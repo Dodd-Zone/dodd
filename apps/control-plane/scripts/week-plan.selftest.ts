@@ -46,6 +46,18 @@ void (async () => {
     const labels = [...markup.matchAll(/<h3 class="wk-col-h"><span>([^<]+)<\/span>/g)].map((m) => m[1]);
     assert.deepEqual(labels, ["Overdue", "Today", "Tue 15", "Wed 16", "Later", "Waiting or blocked", "No dates"]);
   });
+  check("Later, Waiting or blocked and No dates are their own labelled section under the dated grid, each count linked from the summary", () => {
+    const grid = markup.slice(markup.indexOf('<div class="wk-grid">'), markup.indexOf('<section class="wk-apart"'));
+    assert.deepEqual([...grid.matchAll(/<h3 class="wk-col-h"><span>([^<]+)<\/span>/g)].map((m) => m[1]), ["Overdue", "Today", "Tue 15", "Wed 16"]);
+    const apart = markup.slice(markup.indexOf('<section class="wk-apart"'));
+    assert.match(apart, /<h3 class="wk-apart-h">Not on a day<\/h3>/);
+    assert.deepEqual([...apart.matchAll(/<h3 class="wk-col-h"><span>([^<]+)<\/span>/g)].map((m) => m[1]), ["Later", "Waiting or blocked", "No dates"]);
+    const summary = markup.slice(0, markup.indexOf('<div class="wk-grid">'));
+    for (const id of ["wk-later", "wk-stuck", "wk-none"]) {
+      assert.match(summary, new RegExp(`href="#${id}"`));
+      assert.match(markup, new RegExp(`<section id="${id}" class="wk-col"`));
+    }
+  });
   check("a busy day lists every task: nothing is hidden behind +N more", () => {
     assert.equal((markup.match(/<span class="wk-task-title">Review the migration step/g) ?? []).length, 9);
     assert.doesNotMatch(markup, /\+\d+ more/);
