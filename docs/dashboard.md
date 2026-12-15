@@ -272,17 +272,23 @@ today's reports, the notices sessions sent this week). A group shows its first t
 rows and "Show N more".
 
 **Open agenda** (`lib/data/today-agenda.ts`). The user's open tasks with a switch:
-**All open**, **Planned today** (a planned day on or before today), **Overdue** and
-**Blocked** (waiting or blocked), each with its count, and "Open Tasks" for the full
-list. Under the switch, the week in one line (`horizon` in `lib/data/today-plan.ts`:
+**All open** (the `open` scope: the same count as Tasks), **Planned today** (every open
+task with a planned day on or before today, never cut to the top picks), **Overdue** and
+**Waiting or blocked** (one filter for both; its group shows the split, "2 waiting · 0
+blocked", from the same `waiting` and `blocked` scopes as the Board's columns), each with
+its count, and "Open Tasks" for the full list. Under the switch, the week in one line (`horizon` in `lib/data/today-plan.ts`:
 overdue, today, later this week, dated after the window) links to the weekly plan,
 which lives on Tasks (Tasks > Week). Under All open:
 - **Now**: the task to start with (the first overdue, else the first started, else the
   first pick), with Start, Reschedule and Skip, and the tasks a Claude session is working
   on (presence, active in the last 10 minutes).
 - The rest in groups, each task once: **Overdue**, **In progress** (started, not late, or
-  with a live session), **Can work on** (open, by the order above; the top picks, the rest
-  in Tasks), and **Waiting or blocked**, folded and never in the plan, even when overdue.
+  with a live session), **Can work on** (open, by the order above; the top five picks,
+  marked "top 5 of N" when there are more), and **Waiting or blocked**, folded and never in
+  the plan, even when overdue.
+- When All open lists fewer tasks than its count, a line says how many it shows and what
+  it leaves out (picks beyond the top five, tasks ready for an agent or planned for a
+  later day), with a link to all open tasks.
 
 A row shows the key, priority, title, project, owner, planned day and deadline, one
 signal (a live session, a question waiting, owned by an agent), its checklist progress and
@@ -449,9 +455,12 @@ back alone and is listed on the Settings tab; branding never fails a page.
 Both pages use the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`).
 The list (frames `0185`, `0134`) is the heading, a filter and status switch with a live-updates
 pill, and a register: one row per roadmap (a card on a phone) with its status, progress (done
-of total, a bar by status), streams, steps waiting on you, drift and when it was updated, then
+of total, a bar by status), streams, what waits on you, drift and when it was updated, then
 "Waiting on you" as a list across every roadmap, each step with an Open step link into its
-stream. A roadmap opens under a heading with a record key line (slug
+stream. What waits on you is owner actions plus open questions asked by the roadmap's
+tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for the register, the
+heading, each stream card ("1 decision for you") and the brief; a question belongs to the
+first stream whose step uses its task. A roadmap opens under a heading with a record key line (slug
 and kind) and, on a phone, Back. Under it a summary card shows done, total and
 percent, the status, drift and ready counts, and a stacked progress bar with a
 count for each status. Streams follow as panels with their own header bar. Steps,

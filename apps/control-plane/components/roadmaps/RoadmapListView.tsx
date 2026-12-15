@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { RoadmapSummary, RoadmapItemStatus } from "@dodd/roadmaps/types";
+import { sumWaiting, waitingParts, waitingText } from "@dodd/roadmaps/waiting";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
@@ -54,7 +55,7 @@ function Progress({ r }: { r: RoadmapSummary }) {
 const Waiting = ({ r }: { r: RoadmapSummary }) =>
   r.waitingCount > 0 ? (
     <span className="rm-badge" data-tone="warn" title="Explicit owner actions plus open decision_ask questions on roadmap tasks">
-      <Icon name="warning" size={13} /> {plural(r.waitingCount, "step")}
+      <Icon name="warning" size={13} /> {waitingParts(r.waiting)}
     </span>
   ) : (
     <span className="rl-none">none</span>
@@ -96,14 +97,14 @@ export function RoadmapListView({ roadmaps, waiting, now }: { roadmaps: RoadmapS
   );
 
   const active = counts.active;
-  const waitingTotal = roadmaps.reduce((n, r) => n + r.waitingCount, 0);
+  const waitingAll = sumWaiting(roadmaps.map((r) => r.waiting));
   const updated = (r: RoadmapSummary) => ago(r.mtime, now) || "—";
 
   return (
     <div className="rm-page">
       <PageHeading
         title="Roadmaps"
-        sub={`${plural(roadmaps.length, "roadmap")} · ${active} active · ${plural(waitingTotal, "step")} wait${waitingTotal === 1 ? "s" : ""} on you`}
+        sub={`${plural(roadmaps.length, "roadmap")} · ${active} active · ${waitingText(waitingAll)}`}
       />
 
       <div className="mbar">

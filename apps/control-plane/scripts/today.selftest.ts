@@ -6,7 +6,7 @@ import type { Task } from "@dodd/tasks";
 import { buildWorkPlan, liveByTask } from "../lib/data/today-plan.ts";
 import { buildSide, type SideInput } from "../lib/data/today-side.ts";
 import { filterTasks, groupTasks, tasksPageView, type TaskScope } from "../lib/tasks-view.ts";
-import { projectCounts, projectKeyOfChoices, scopeHref } from "@dodd/tasks/selectors";
+import { countScope, projectCounts, projectKeyOfChoices, scopeHref } from "@dodd/tasks/selectors";
 import type { AttentionItem } from "../lib/data/attention.ts";
 import { buildAgenda } from "../lib/data/today-agenda.ts";
 import { answersOf, decisionIdOf, isShortAnswer } from "../lib/today-answer.ts";
@@ -262,10 +262,44 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
   });
   check("agenda: the view counts match their rows", () => {
     for (const v of agenda.views.filter((x) => x.id !== "all")) assert.equal(v.count, agenda.groups[v.id].reduce((n, g) => n + g.tasks.length, 0), v.id);
-    assert.equal(agenda.views[0].count, plan.overdue.length + plan.doing.length + plan.open.length + plan.stuck.length);
   });
   check("agenda: Planned today is a planned day on or before today", () => {
     assert.deepEqual(agenda.groups.planned.flatMap((g) => g.tasks.map((t) => t.title)), ["due fri"]);
+  });
+  // V60-13 and V60-54: each count is the records its name says, from the scope Tasks and the Board use.
+  const brief = "## Brief\nDo it.";
+  const counted = [
+    ...Array.from({ length: 7 }, (_, i) => task({ title: `plan check ${i + 1}`, scheduled: TODAY, priority: "p3" })),
+    task({ title: "pick a" }), task({ title: "pick b" }),
+    task({ title: "agent planned", owner: "ai", body: brief, scheduled: TODAY }),
+    task({ title: "later", scheduled: "2026-12-01" }),
+    task({ title: "on hold", status: "waiting" }),
+    task({ title: "stuck", status: "blocked", category: "blocked" } as Partial<Task> & { title: string }),
+    task({ title: "closed", status: "done", category: "closed" } as Partial<Task> & { title: string }),
+  ];
+  const cPlan = buildWorkPlan(counted, TODAY, []);
+  const cAgenda = buildAgenda(cPlan);
+  const view = (id: string) => cAgenda.views.find((v) => v.id === id)!;
+  check("agenda: Planned today lists every planned task, not only the top five picks", () => {
+    const planned = cAgenda.groups.planned.flatMap((g) => g.tasks.map((t) => t.title)).sort();
+    assert.deepEqual(planned, [...Array.from({ length: 7 }, (_, i) => `plan check ${i + 1}`), "agent planned"].sort());
+    assert.equal(view("planned").count, 8);
+  });
+  check("agenda: All open is the Tasks page's open count; the cut is named with what is not listed", () => {
+    const tasksPage = tasksPageView({ tasks: counted, today: TODAY }, { project: "", label: "", owner: "", q: "" });
+    assert.equal(view("all").count, tasksPage.allOpen);
+    assert.equal(view("all").count, 13);
+    assert.equal(cAgenda.groups.all.find((g) => g.id === "open")?.detail, "top 5 of 9");
+    assert.equal(cAgenda.omitted?.count, 6);
+    assert.equal(cAgenda.omitted?.text, "Showing 7 of 13 open tasks. Not listed here: 4 more you can work on beyond the top 5, and 2 ready for an agent or planned for a later day.");
+    assert.equal(cAgenda.omitted?.href, scopeHref("open"));
+    assert.equal(buildAgenda(buildWorkPlan([task({ title: "only" })], TODAY, [])).omitted, null, "nothing cut, nothing said");
+  });
+  check("agenda: the combined filter says so and splits into the Board's Waiting and Blocked", () => {
+    assert.equal(view("blocked").label, "Waiting or blocked");
+    assert.equal(view("blocked").count, countScope(counted, "waiting", TODAY) + countScope(counted, "blocked", TODAY));
+    assert.equal(cAgenda.groups.blocked[0].detail, `${countScope(counted, "waiting", TODAY)} waiting · ${countScope(counted, "blocked", TODAY)} blocked`);
+    assert.equal(cAgenda.groups.blocked[0].detail, "1 waiting · 1 blocked");
   });
   check("answers: two or three options of a few words are short; long or many are not", () => {
     assert.ok(isShortAnswer(["yes", "no", "later"]));

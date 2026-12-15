@@ -24,10 +24,10 @@ void (async () => {
   const NOW = Date.parse("2026-12-15T10:00:00Z");
   const counts = (done: number, total: number) => ({ done, doing: 0, waiting: 0, blocked: 0, todo: total - done, total, pct: Math.round((done / total) * 100) }) as RoadmapSummary["counts"];
   const summary = (over: Partial<RoadmapSummary>): RoadmapSummary => ({
-    slug: "core", title: "Public core", status: "active", kind: "initiative", streamCount: 2, streams: [], waitingCount: 0, driftCount: 0, readyCount: 0, counts: counts(9, 14), mtime: NOW - 2 * 3600_000, ...over,
+    slug: "core", title: "Public core", status: "active", kind: "initiative", streamCount: 2, streams: [], waiting: { actions: 0, decisions: 0, total: 0 }, waitingCount: 0, driftCount: 0, readyCount: 0, counts: counts(9, 14), mtime: NOW - 2 * 3600_000, ...over,
   });
   const roadmaps = [
-    summary({ waitingCount: 2, driftCount: 1 }),
+    summary({ waiting: { actions: 1, decisions: 1, total: 2 }, waitingCount: 2, driftCount: 1 }),
     summary({ slug: "meridian", title: "Meridian Q4", status: "draft", kind: "mission", streamCount: 1, counts: counts(0, 6), mtime: NOW - 9 * 86400_000 }),
   ];
   const full = { waitingOnOwner: [
@@ -66,7 +66,8 @@ void (async () => {
   check("a row shows progress, streams, what waits on you, drift and the age", () => {
     assert.match(html, /9 of 14 · 64%/);
     assert.match(html, /2 streams/);
-    assert.match(html, /2 steps<\/span>/);
+    assert.match(html, /1 action and 1 decision<\/span>/, "the badge names a decision as a decision");
+    assert.match(html, /1 active · 1 action and 1 decision for you/);
     assert.match(html, /1 drifted/);
     assert.match(html, /2h ago/);
   });
