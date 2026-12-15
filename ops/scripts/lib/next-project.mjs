@@ -3,8 +3,24 @@
 // a private dist directory. Default launch and adapter build contracts stay put.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { DEFAULT_DASHBOARD_PORT, nextDashboardArgs } from './launch-port.mjs';
 const projects = new Map();
+
+/**
+ * Next's CLI for the dashboard. A source tree's pnpm install links it into the dashboard's
+ * own node_modules; a release artifact's install is hoisted, so it sits in the core's root
+ * node_modules and is found by Node's resolution from the dashboard folder.
+ */
+export function nextBin(dashboard, dist = 'source') {
+  const local = path.join(dashboard, 'node_modules', 'next', 'dist', 'bin', 'next');
+  if (dist !== 'artifact') return local;
+  try {
+    return createRequire(path.join(dashboard, 'package.json')).resolve('next/dist/bin/next');
+  } catch {
+    return local;
+  }
+}
 
 /**
  * The dashboard's web process: { command, args, cwd }. A source tree runs `next dev`
@@ -15,7 +31,7 @@ const projects = new Map();
 export function nextWebCommand(dashboard, env, port, dist = 'source') {
   return {
     command: process.execPath,
-    args: [path.join(dashboard, 'node_modules', 'next', 'dist', 'bin', 'next'), ...nextDashboardArgs(port, dist)],
+    args: [nextBin(dashboard, dist), ...nextDashboardArgs(port, dist)],
     cwd: dist === 'artifact' ? dashboard : nextProject(dashboard, env, port),
   };
 }

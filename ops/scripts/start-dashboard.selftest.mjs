@@ -86,7 +86,16 @@ try {
   const artDash = path.join(artifact, 'apps', 'control-plane');
   const web = nextWebCommand(artDash, dashboardEnvironment({}, 4000, 'artifact'), 4000, 'artifact');
   check('artifact: next start from the dashboard folder itself', web.cwd === artDash && web.args[1] === 'start' && web.command === process.execPath, web);
-  check('artifact: the Next binary is the shipped one', web.args[0] === path.join(artDash, 'node_modules', 'next', 'dist', 'bin', 'next'));
+  check('artifact: no Next found, the dashboard path is named (the start fails loudly)', web.args[0] === path.join(artDash, 'node_modules', 'next', 'dist', 'bin', 'next'));
+  // A release artifact's install is hoisted: Next sits in the core's root node_modules, not the dashboard's.
+  const hoisted = path.join(artifact, 'node_modules', 'next');
+  fs.mkdirSync(path.join(hoisted, 'dist', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(hoisted, 'package.json'), '{"name":"next","version":"0.0.0"}\n');
+  fs.writeFileSync(path.join(hoisted, 'dist', 'bin', 'next'), '');
+  fs.writeFileSync(path.join(artDash, 'package.json'), '{"name":"@dodd/control-plane"}\n');
+  const hoistedWeb = nextWebCommand(artDash, {}, 4000, 'artifact');
+  check('artifact: the hoisted Next in the core root is found', hoistedWeb.args[0] === path.join(hoisted, 'dist', 'bin', 'next'), hoistedWeb.args[0]);
+  check('source: Next stays the dashboard-local one', nextWebCommand(path.join(source, 'apps', 'control-plane'), {}, 38472).args[0] === path.join(source, 'apps', 'control-plane', 'node_modules', 'next', 'dist', 'bin', 'next'));
   check('artifact: no private project mirror on a selected port', !fs.readdirSync(artDash).some((n) => n.startsWith('.next-launch-')), fs.readdirSync(artDash));
 
   // The supervised web role, both modes.
