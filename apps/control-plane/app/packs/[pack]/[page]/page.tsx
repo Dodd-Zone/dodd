@@ -53,7 +53,7 @@ export default async function PackPage({ params, searchParams }: { params: Promi
   return (
     <div className="sys">
       {/* The switch below names the page, so the top bar says what it holds; on a phone that line moves into the page, where it wraps in full. */}
-      <PageHeading title={pack.label} sub={<span className="pk-sub" title={page.description}>{page.description ?? page.label}</span>} back={{ href: "/packs", label: "Packs" }} />
+      <PageHeading title={pack.label} sub={<span className="pk-page-sub" title={page.description}>{page.description ?? page.label}</span>} back={{ href: "/packs", label: "Packs" }} />
       <div className="sys-body">
         <div className="pulse-page pk-hosted">
           <PackHostBar pack={pack} current={page.id} />

@@ -64,6 +64,6 @@
   .pk-host-back { display: none; }
   .pk-host .c-seg { width: 100%; }
   .pk-desc { display: block; }
-  .pf-sub:has(.pk-sub) { display: none; }
+  .pf-sub:has(.pk-page-sub) { display: none; }
   .pk-pages .c-btn { min-height: 44px; }
 }
