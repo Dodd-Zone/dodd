@@ -825,6 +825,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         streams: r.streams.map((s) => ({ id: s.id, title: s.title, pct: s.counts.pct })),
         waiting,
         waitingCount: waiting.total,
+        waitingDecisionIds: r.waitingOnOwner.flatMap((w) => (w.kind === "decision" && w.decisionId ? [w.decisionId] : [])),
         driftCount: r.driftCount,
         readyCount: r.readyCount,
         counts: r.counts,

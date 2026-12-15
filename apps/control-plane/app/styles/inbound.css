@@ -31,6 +31,12 @@
 .ib-line[data-tone="warn"] .i { color: var(--warn); }
 .ib-line[data-tone="danger"] .i { color: var(--danger); }
 
+/* A source's own failure message, folded under the plain sentence (SourceDetail). */
+.ib-detail { margin-top: 8px; color: var(--fg-2); }
+.ib-detail > summary { width: fit-content; min-height: 32px; display: flex; align-items: center; cursor: pointer; font: 500 13px/18px var(--font-sans); }
+.ib-detail > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+.ib-detail > pre { margin: 4px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); font: 400 12px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .ib-keys { margin: 0; color: var(--fg-3); font-family: var(--font-sans); font-size: 13px; }
 .ib-keys kbd {
   font: 600 12px/1 var(--font-mono);
@@ -93,8 +99,7 @@
    record, so the secondary columns (repo, updated) go and Record, Details and Done shrink to icons. The facts are in the
    inspector, and on a phone each row is a card with all of them. */
 @media (min-width: 761px) and (max-width: 1240px) {
-  .ib-board .tbl .tbl-mono,
-  .ib-board .tbl .tbl-dim { display: none; }
+  .ib-board .tbl :is(.tbl-mono, .tbl-dim):not(.tbl-fill) { display: none; }
   .ib-board .tbl .pt-col-detail .c-btn span,
   .ib-board .tbl .ib-archive-label,
   .ib-board .tbl .ib-mark-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -103,15 +108,16 @@
 }
 
 /* Beside the inspector the list has about a third of the page: only the title, the state and the row buttons stay,
-   with icons for the two buttons. The hidden facts are in the inspector. */
+   with icons for the two buttons. The hidden facts are in the inspector. Scoped to the provider table (.ib-table), so a
+   pack page and System > Jobs follow Inbound. Optional columns are secondary too (they already go on a phone); the fill
+   column is the row's identity and is never hidden. */
 @media (min-width: 1241px) {
   /* The page's bottom bar covers the last 80px of the viewport: keep the inspector's actions above it. */
-  .ib-board .pf-register[data-inspector] > .c-inspector { max-height: calc(100vh - 80px); }
-  .ib-board .pf-register[data-inspector] .tbl .tbl-mono,
-  .ib-board .pf-register[data-inspector] .tbl .tbl-dim { display: none; }
+  .ib-table .pf-register[data-inspector] > .c-inspector { max-height: calc(100vh - 80px); }
+  .ib-table .pf-register[data-inspector] .tbl :is(.tbl-mono, .tbl-dim, .tbl-opt):not(.tbl-fill) { display: none; }
   /* The marks (Owner decision, Returned) stay beside the open record: they are what the owner scans for. */
   .ib-board .pf-register[data-inspector] .tbl .ib-col-record { width: 1%; }
-  .ib-board .pf-register[data-inspector] .tbl .pt-col-detail .c-btn span,
+  .ib-table .pf-register[data-inspector] .tbl .pt-col-detail .c-btn span,
   .ib-board .pf-register[data-inspector] .tbl .ib-archive-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ib-board .pf-register[data-inspector] .tbl .ib-archive { padding: 0 10px; min-width: 36px; justify-content: center; }
 }
@@ -133,6 +139,15 @@
   .ib-seg > a { min-height: 44px; }
   .ibd-search { flex-basis: 100%; max-width: none; min-height: 44px; }
   .ib-seg--filters > a { min-height: 44px; }
+  /* Filters that run past the edge scroll, with a shade at the right edge while more are hidden: the shade is fixed to the
+     box and a cover in the surface colour travels with the chips, so it hides the shade once the last chip is in view. The
+     cover is solid across the whole 24px shade, so none of it shows on a row that fits. */
+  .ib-seg--filters {
+    background:
+      linear-gradient(to left, var(--surface-1) 24px, transparent) right center / 32px 100% no-repeat local,
+      linear-gradient(to left, color-mix(in srgb, var(--fg) 30%, transparent), transparent) right center / 24px 100% no-repeat scroll,
+      var(--surface-1);
+  }
   .ib-switch { min-height: 44px; }
   .ib-returned { min-height: 44px; }
   .ib-returned-act { min-height: 44px; padding: 0 4px; }

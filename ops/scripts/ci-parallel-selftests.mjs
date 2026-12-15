@@ -218,12 +218,29 @@ export async function runSuites(list, { timeoutMs = suiteTimeoutMs(), concurrenc
   }
 }
 
-if (isMainModule(import.meta.url)) {
-  const timeoutMs = suiteTimeoutMs();
-  const concurrency = suiteConcurrency();
-  console.log(`ci-parallel-selftests: ${suites.length} suites, concurrency ${concurrency}, ${(timeoutMs / 1000).toFixed(0)} s limit each`);
-  const results = await runSuites(suites, { timeoutMs, concurrency });
-  const timedOut = results.filter((r) => r.timedOut).map((r) => r.name);
-  if (timedOut.length) console.error(`ci-parallel-selftests: timed out (killed): ${timedOut.join(', ')}`);
-  if (results.some((r) => !r.ok)) process.exitCode = 1;
+/**
+ * Run `list` and return the exit code: 0 when every suite passed, 1 when one failed, and
+ * 128 + the signal number when Ctrl-C (SIGINT, 130) or SIGTERM (143) stopped the run.
+ */
+export async function main(list = suites, { timeoutMs = suiteTimeoutMs(), concurrency = suiteConcurrency(), stdio = 'inherit', log = console.log, error = console.error } = {}) {
+  let signal = null;
+  const note = (name) => { signal ??= name; };
+  process.once('SIGINT', note);
+  process.once('SIGTERM', note);
+  try {
+    log(`ci-parallel-selftests: ${list.length} suites, concurrency ${concurrency}, ${(timeoutMs / 1000).toFixed(0)} s limit each`);
+    const results = await runSuites(list, { timeoutMs, concurrency, stdio, log, error });
+    const timedOut = results.filter((r) => r.timedOut).map((r) => r.name);
+    if (timedOut.length) error(`ci-parallel-selftests: timed out (killed): ${timedOut.join(', ')}`);
+    if (signal) {
+      error(`ci-parallel-selftests: stopped by ${signal}`);
+      return 128 + os.constants.signals[signal];
+    }
+    return results.some((r) => !r.ok) ? 1 : 0;
+  } finally {
+    process.off('SIGINT', note);
+    process.off('SIGTERM', note);
+  }
 }
+
+if (isMainModule(import.meta.url)) process.exitCode = await main();

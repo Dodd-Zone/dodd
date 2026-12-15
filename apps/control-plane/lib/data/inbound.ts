@@ -93,6 +93,8 @@ export interface SourceResult {
   stale?: boolean;
   ageMs?: number;
   error?: string;
+  /** The provider's own message behind `error` (a tool's output): shown folded under it, as text. */
+  detail?: string;
   hint?: string;
   summary?: unknown;
   producer?: SourceProducer;
@@ -294,6 +296,15 @@ export function visibleCount(s: SourceResult | undefined): number {
   return (s?.rows ?? []).filter((r) => !r.archived).length;
 }
 
+/** A source tab's count as text: a number, "N+" when the source failed part-way (it has rows and an error), and
+ *  "could not read" when it failed with none, so a failure is never read as nothing waiting. */
+export function countLabel(s: SourceResult | undefined): string {
+  const n = visibleCount(s);
+  if (!s?.error) return String(n);
+  // "0+" would say nothing: a failed read whose rows are all archived reads like one that returned none.
+  return n ? `${n}+` : "could not read";
+}
+
 // ============ Helpers ============
 
 function ageLabel(iso?: string): string {
@@ -461,6 +472,11 @@ export async function buildPulseSources(): Promise<{ tabs: SourceTab[]; sources:
  *  not on an Inbound tab or System. */
 function onPackPages(): Set<string> {
   return new Set(contributions().pages.flatMap((p) => p.decl.sources));
+}
+
+/** Whether a module page (contributes.pages) lists the source, so it is not an Inbound tab. */
+export function listedOnPage(id: string): boolean {
+  return onPackPages().has(id);
 }
 
 /** The sources a pack page lists, in its order, read like System's. */

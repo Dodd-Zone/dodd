@@ -11,12 +11,36 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
  *  "Etc/Unknown", which Intl then refuses with a RangeError. */
 export function validZone(timeZone: string | undefined): string | undefined {
   if (!timeZone || timeZone === "Etc/Unknown") return undefined;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-    return timeZone;
-  } catch {
-    return undefined;
+  let ok = usable.get(timeZone);
+  if (ok === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone });
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    usable.set(timeZone, ok);
   }
+  return ok ? timeZone : undefined;
+}
+const usable = new Map<string, boolean>();
+
+// The server's offset for a zone this runtime does not know (a browser older than the server's zone data):
+// its times are counted at that offset rather than in the browser's own zone. Set by WorkspaceClock.
+const serverOffsets = new Map<string, number>();
+
+/** Count `timeZone` at the server's offset (minutes east of UTC) where this runtime lacks the zone. */
+export function rememberZoneOffset(timeZone: string, minutes: number): void {
+  if (!validZone(timeZone) && Number.isFinite(minutes)) serverOffsets.set(timeZone, minutes);
+}
+
+/** The offset a runtime-unknown zone is counted at, if the server sent one. */
+const fallbackOffset = (timeZone: string | undefined) => (timeZone !== undefined && !validZone(timeZone) ? serverOffsets.get(timeZone) : undefined);
+
+/** A zone's offset from UTC at an instant, in minutes east (Asia/Yerevan: 240). */
+export function zoneOffsetMinutes(at: Date, timeZone?: string): number {
+  const p = parts(at, timeZone);
+  return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(at.getTime() / 60_000) * 60_000) / 60_000);
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -38,7 +62,9 @@ function format(timeZone: string | undefined, zoneName: boolean): Intl.DateTimeF
 }
 
 function parts(at: Date, timeZone?: string): Record<string, string> {
-  return Object.fromEntries(format(timeZone, false).formatToParts(at).map((p) => [p.type, p.value]));
+  const off = fallbackOffset(timeZone);
+  const [when, zone] = off === undefined ? [at, timeZone] : [new Date(at.getTime() + off * 60_000), "UTC"];
+  return Object.fromEntries(format(zone, false).formatToParts(when).map((p) => [p.type, p.value]));
 }
 
 const toDate = (at: Date | string | number) => (at instanceof Date ? at : new Date(at));
@@ -61,6 +87,11 @@ export function stampInZone(at: Date | string | number, timeZone?: string): stri
 export function zoneLabel(at: Date | string | number, timeZone?: string): string {
   const d = toDate(at);
   if (Number.isNaN(d.getTime())) return "";
+  const off = fallbackOffset(timeZone);
+  if (off !== undefined) {
+    const m = Math.abs(off) % 60;
+    return off === 0 ? "UTC" : `GMT${off < 0 ? "-" : "+"}${Math.floor(Math.abs(off) / 60)}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
+  }
   const name = format(timeZone, true).formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "";
   return name === "GMT" || name === "GMT+0" ? "UTC" : name;
 }

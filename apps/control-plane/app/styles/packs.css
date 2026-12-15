@@ -50,6 +50,10 @@
 .pk-host-id { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
 .pk-about-page { max-width: 760px; }
 .pk-content { min-width: 0; }
+/* The first source's caption sits under the host bar without a band of its own (the page's gap is enough). */
+.pk-content > .pulse-health-source:first-child { margin-top: 0; }
+/* A pack page's description: in the top bar on a wide screen, here on a phone. */
+.pk-desc { display: none; margin: 0; color: var(--fg-2); font-size: 13px; line-height: 18px; }
 
 @media (max-width: 760px) {
   .pk-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -59,5 +63,7 @@
   /* The top bar carries Back to Packs on a phone; the host frame does not repeat it. */
   .pk-host-back { display: none; }
   .pk-host .c-seg { width: 100%; }
+  .pk-desc { display: block; }
+  .pf-sub:has(.pk-page-sub) { display: none; }
   .pk-pages .c-btn { min-height: 44px; }
 }

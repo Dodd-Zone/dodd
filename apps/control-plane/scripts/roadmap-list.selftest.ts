@@ -109,6 +109,16 @@ void (async () => {
     assert.equal(roadmapsBriefLine(withLive), "Roadmaps: 2 active, 1 waiting on you -> /roadmaps");
   });
 
+  check("a question on a task two roadmaps use counts once across roadmaps: heading, list and brief agree", () => {
+    const asked = { waiting: { actions: 0, decisions: 1, total: 1 }, waitingCount: 1, waitingDecisionIds: ["D-1"] };
+    const both = [summary({ slug: "a", title: "A", ...asked }), summary({ slug: "b", title: "B", mtime: NOW - 86400_000, ...asked })];
+    const one = { waitingOnOwner: [{ kind: "decision", title: "Ship now?", decisionId: "D-1" }] } as unknown as ResolvedRoadmap;
+    const shared = waitingRows(both, () => one);
+    assert.deepEqual(shared.map((r) => r.slug), ["a"]);
+    assert.match(render({ roadmaps: both, waiting: shared, now: NOW }), /2 roadmaps · 2 active · 1 decision for you/);
+    assert.equal(roadmapsBriefLine(both), "Roadmaps: 2 active, 1 waiting on you -> /roadmaps");
+  });
+
   check("nothing waiting: the sentence, not an empty list", () => {
     const e = render({ roadmaps: [], waiting: [], now: NOW });
     assert.match(e, /No roadmaps yet/);

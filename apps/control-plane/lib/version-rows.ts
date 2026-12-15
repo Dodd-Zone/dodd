@@ -40,6 +40,14 @@ const PACK_WORD: Record<PackStateRow["state"], { label: string; severity: Severi
 
 type VersionRow = VersionRowData;
 
+/** Whether release `a` is later than `b` ("0.61.0" > "0.60.2"); false when either is not x.y.z. */
+function laterThan(a: string, b: string): boolean {
+  const parts = (v: string) => v.replace(/^v/, "").split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
 export const short = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
 
 /** What the core row says under its name: every reason it is not green (most serious first), the
@@ -60,9 +68,11 @@ function coreNote(s: InstallStatus, reasons: string[]): string | null {
 export function versionRows(s: InstallStatus, packs: PackStateRow[]): VersionRow[] {
   const core = versionHealth(versionFactsOf(s, "core"));
   // "Newest release" is what a successful release check of that repo found (its `latest`); the installed
-  // version is never a stand-in for it. Before a check, or when the fetch failed, the cell says so.
+  // version is never a stand-in for it. Before a check, or when the fetch failed, the cell says so. A newer
+  // release the checkout's own tags show (`newer`, what "Update waiting" reads) wins over an older check.
   const newestOf = (name: string, newer: string | null): { newest: string | null; newestState: NewestState } => {
     const r = s.lastCheck?.repos.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (newer && (!r?.latest || r.fetchError || laterThan(newer, r.latest))) return { newest: newer, newestState: "known" };
     if (!r) return { newest: null, newestState: "unchecked" };
     if (r.fetchError) return { newest: null, newestState: "failed" };
     return { newest: r.latest ?? newer, newestState: "known" };

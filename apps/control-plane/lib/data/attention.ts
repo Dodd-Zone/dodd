@@ -3,7 +3,7 @@ import "server-only";
 import type { Report } from "@/lib/scan";
 import type { InboundFeed } from "@/lib/data/inbound";
 import { contributions } from "@/lib/data/contributions";
-import { listPacks } from "@/lib/data/packs";
+import { packPageOfSource } from "@/lib/data/packs";
 import type { InvestigationRow } from "@/lib/investigations";
 import type { JobWithState } from "@dodd/jobs";
 import type { AttentionRule } from "@/lib/overview-registry";
@@ -442,13 +442,7 @@ export const ATTENTION_SHOWN = 20;
 
 /** Where every item of a source is listed: the pack page that shows it, else its Inbound tab. */
 function sourceHref(source: string): string {
-  try {
-    const page = listPacks().flatMap((p) => p.pages).find((p) => p.sources.includes(source));
-    if (page) return page.href;
-  } catch {
-    /* the Inbound tab is always there */
-  }
-  return `/inbound?tab=${encodeURIComponent(source)}`;
+  return packPageOfSource(source)?.href ?? `/inbound?tab=${encodeURIComponent(source)}`;
 }
 
 /** The named attention rules a module can declare (lib/overview-registry.ts). A provider may

@@ -40,8 +40,9 @@ import { RunStrip, SeverityChip } from "@/components/ui/Chips";
 import { healthOf } from "@/lib/job-health";
 import { Icon } from "@/components/ui/Icon";
 import { describeCron } from "@/lib/format/display";
-import { formatCost, nextDueLabel } from "@/lib/pulse-format";
+import { formatCost, nextRunFact } from "@/lib/pulse-format";
 import { SourceTable } from "@/components/inbound/tables";
+import { SourceDetail } from "@/components/inbound/SourceDetail";
 import type { SourceTab } from "@/components/inbound/sources";
 import type { InboundRow } from "@/lib/data/inbound";
 import type { FreshnessLine } from "@/lib/format/freshness";
@@ -130,11 +131,16 @@ export interface PulseHealthSource {
   rows: InboundRow[];
   freshness: FreshnessLine | null;
   error: string | null;
+  /** The provider's own message behind `error`, folded under it. */
+  detail?: string | null;
 }
 
 /** Module sources as sections: a heading, how fresh the data is, and the
- *  source's table. System > Jobs and the pack pages draw them. */
-export function HealthSources({ health }: { health: PulseHealthSource[] }) {
+ *  source's table. System > Jobs and the pack pages draw them. A pack page
+ *  passes its address's `?tab=&filter=` (what the filter links carry): the
+ *  filter applies to the source named by `tab`, or to every source without one. */
+export function HealthSources({ health, query = {} }: { health: PulseHealthSource[]; query?: { tab?: string; filter?: string } }) {
+  const filterOf = (id: string) => (query.filter && (!query.tab || query.tab === id) ? query.filter : "");
   return (
     <>
       {health.map((h) => (
@@ -143,7 +149,9 @@ export function HealthSources({ health }: { health: PulseHealthSource[] }) {
             <h2 className="grp">{h.tab.label}</h2>
             {h.freshness && <span className={h.freshness.tone === "muted" ? "pulse-dim" : h.freshness.tone === "danger" ? "pulse-late" : "pulse-warn"}>{h.freshness.text}</span>}
           </div>
-          {h.error && !h.rows.length ? <p className="pulse-dim">{h.error}</p> : <SourceTable rows={h.rows} tab={h.tab} filter="" />}
+          {/* A failed read says so, with the provider's detail, above whatever rows it still returned. */}
+          {h.error ? <><p className="pulse-dim">{h.error}</p><SourceDetail detail={h.detail} /></> : null}
+          {h.error && !h.rows.length ? null : <SourceTable rows={h.rows} tab={h.tab} filter={filterOf(h.tab.id)} />}
         </section>
       ))}
     </>
@@ -185,6 +193,8 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const filter = { cat: params.get("jcat") ?? "", state: params.get("jstate") ?? "", runner: params.get("jrunner") ?? "", q: params.get("jq") ?? "" };
+  // A source's filter chips link to ?tab=<source>&filter=<id>, as on a pack page.
+  const sourceQuery = { tab: params.get("tab") ?? undefined, filter: params.get("filter") ?? undefined };
   const jgroup = params.get("jgroup");
   const grouping: JobGrouping = jgroup === "category" || jgroup === "none" || jgroup === "state" ? jgroup : "source";
   const setParam = useCallback(
@@ -365,7 +375,6 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     const st = j.state;
     const blocked = blockedTools(st);
     const w = st?.last30d;
-    const next = st ? nextDueLabel(st, { off: schedulerOff, paused }) : "—";
     const tag = stateTag(j);
     const label = st?.display.name || j.name;
     return (
@@ -392,8 +401,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
           {describeCron(st?.cron ?? null) ?? st?.cron ?? "—"}
         </span>
         <span className="jx" data-late={(st?.late && firing) || undefined}>
-          {/* Without run state there is nothing to read; a tracked job with no next due time has none. */}
-          <span className="j-fact-label">Next run: </span>{next === "—" ? (st ? "none" : "unavailable") : next}
+          <span className="j-fact-label">Next run: </span>{nextRunFact(st, { off: schedulerOff, paused })}
         </span>
         <span className="jr"><RunStrip runs={st?.recent ?? []} size="small" /></span>
         <span className="jt">
@@ -584,7 +592,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
                 <span>No scheduled jobs are defined. Definitions live in &lt;module&gt;/jobs/&lt;job&gt;/ under modules/ and the workspace moduleRoots.</span>
               </p>
             )}
-            <HealthSources health={health} />
+            <HealthSources health={health} query={sourceQuery} />
           </div>
         }
         list={(reg) => (
@@ -661,7 +669,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
             )}
             {/* Health data from modules (page: pulse), e.g. a CI build tree. It
                 used to be an Inbound tab; builds are health, not mail. */}
-            <HealthSources health={health} />
+            <HealthSources health={health} query={sourceQuery} />
           </div>
         )}
         inspector={(id) => {

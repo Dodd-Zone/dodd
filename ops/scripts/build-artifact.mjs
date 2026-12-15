@@ -15,7 +15,7 @@
 //      the hoisted linker + `next build` (`--skip-typecheck`: CI already typechecked);
 //   3. ship tree: the tag's files again + the production install (`--prod`, hoisted)
 //      + ensure-native + the build tree's `.next` without `cache/`;
-//   4. prune (lib/release-artifact.mjs corePruneRules), refuse when a shipped text file
+//   4. prune (lib/release-artifact.mjs corePruneRules), refuse when a shipped file (any bytes)
 //      holds this machine's home folder, user name or work folder (skipped when CI=true
 //      or with --allow-local-paths: such an artifact is for local tests only), write
 //      dodd-release.json, and write into --out: the tarball, `<stem>.dodd-release.json`
@@ -168,10 +168,12 @@ export async function build(o, env = process.env) {
         recursive: true, verbatimSymlinks: true, filter: (src) => src !== cache && !src.startsWith(cache + path.sep),
       }));
     }
+    const forbidden = localPaths({ env, allow: o.allowLocalPaths, work });
+    if (!forbidden.length) console.log(`[build-artifact] local-path scan skipped (${o.allowLocalPaths ? '--allow-local-paths' : 'CI=true'})`);
     const res = await assembleArtifact({
       root: shipDir, outDir: o.out, release, buildIdFile: NEXT_BUILD_ID,
       prune: corePruneRules({ platform: process.platform, arch: process.arch, keepSwc: o.keepSwc }),
-      forbidden: localPaths({ env, allow: o.allowLocalPaths, work }),
+      forbidden,
     });
     const m = res.manifest;
     console.log(`[build-artifact] ${m.artifact}: ${m.totals.files} files, ${(m.totals.bytes / 1e6).toFixed(1)} MB unpacked, `
