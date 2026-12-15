@@ -14,8 +14,14 @@
 .tk-link:hover { color: var(--accent); }
 
 /* The toolbar (frame 0152): the view switch as one joined control, Task settings at the end. */
-.tk-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tk-toolbar { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .tk-toolbar .tk-settings-link { margin-left: auto; }
+.tk-quick-slot { flex: 1 1 220px; min-width: 0; }
+/* Beside an inspector the row is tight: below 1600px Task settings keeps its icon and its tooltip, and quick add gets the room. */
+@media (min-width: 761px) and (max-width: 1599px) {
+  .tk-toolbar-settings .tk-settings-link { min-width: 32px; justify-content: center; }
+  .tk-toolbar-settings .tk-settings-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 .tk-late { color: var(--danger); }
 .tk-warn { color: var(--warn); }
@@ -121,6 +127,14 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
    band across all columns; each cell is a drop target. It scrolls sideways when the columns do not fit. */
 .tk-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tk-board-wrap { display: flex; flex-direction: column; gap: var(--space-4); min-height: 0; }
+/* An edge fade on each side that has more columns (BoardView sets data-more-*), so a cut column reads as "scroll". */
+.tk-board-scroll { position: relative; min-width: 0; }
+.tk-board-scroll::before, .tk-board-scroll::after {
+  content: ""; position: absolute; top: 1px; bottom: 1px; width: 40px; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 120ms;
+}
+.tk-board-scroll::before { left: 1px; background: linear-gradient(to right, var(--surface-0), transparent); }
+.tk-board-scroll::after { right: 1px; background: linear-gradient(to left, var(--surface-0), transparent); }
+.tk-board-scroll[data-more-left]::before, .tk-board-scroll[data-more-right]::after { opacity: 1; }
 .tk-board {
   display: grid; overflow-x: auto; align-items: stretch; gap: 1px; border: 1px solid var(--line); border-radius: var(--radius-tile);
   background: var(--line); /* the 1px gaps are the grid's rules */
@@ -167,11 +181,13 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-list { display: flex; flex-direction: column; gap: var(--space-5); }
 .tk-list > .tk-rows { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); }
 .tk-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tk-filters select, .tk-filters .sel, .tk-filters input {
+.tk-filters select, .tk-filters .sel, .tk-filters input, .tk-filter-panel select, .tk-filter-panel .sel {
   font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-1); min-height: 36px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 12px;
 }
 .tk-filters input { min-width: 220px; }
+.tk-filter-panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tk-filter-panel[hidden] { display: none; }
 
 /* Task panel: always inside the page frame's Inspector, where tk-detail--inspector drops this frame. */
 .tk-detail {
@@ -268,7 +284,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 /* The inspector's column is narrow wherever it sits, so a phone is the only width that stacks the fields. */
 @media (max-width: 760px) {
   .tk-fields { grid-template-columns: minmax(0, 1fr); }
-  .tk-quick-field, .tk-field input, .tk-field select, .tk-field .sel, .tk-filters select, .tk-filters .sel, .tk-filters input { min-height: 44px; }
+  .tk-quick-field, .tk-field input, .tk-field select, .tk-field .sel, .tk-filters select, .tk-filters .sel, .tk-filters input, .tk-filter-panel .sel { min-height: 44px; }
   .tk-seg button { min-height: 42px; }
   .tk-settings-link, .tk-quick-add { min-height: 44px; }
 }
@@ -285,6 +301,11 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tc-when { font-size: 12px; color: var(--fg-faint); }
 .tc-session { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-left: auto; }
 .tc-item .tx { font-size: 13px; }
+/* A sticky box stops short of the scroller's own padding, so the panel's bottom padding (--tk-inset) is added back. */
+.tc-composer { position: sticky; bottom: calc(-1 * var(--tk-inset, 0px)); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 calc(8px + var(--tk-inset, 0px)); background: var(--tk-sticky, var(--surface-0)); }
+.c-inspector { --tk-sticky: var(--surface-1); --tk-inset: 14px; }
+.rg-inspector { --tk-sticky: var(--surface-0); }
+.rg-inspector[data-mode="sheet"] { --tk-sticky: var(--surface-1); }
 .tc-compose { display: flex; gap: 8px; align-items: flex-end; }
 .tc-compose textarea {
   flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-2); resize: vertical;
@@ -308,7 +329,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-card-top .tk-prio[data-rank="0"] { color: var(--danger); }
 
 /* The filter bar above every view, and the Settings link beside the view switch. */
-.tk-more > .tk-filters input { min-width: 200px; flex: 1 1 200px; }
+.tk-more > .tk-filters input { min-width: 140px; flex: 1 1 160px; }
 .tk-settings-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; text-decoration: none; color: var(--fg); font-size: 13px; }
 .tk-settings-link:hover { color: var(--accent); }
 .tk-settings-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
@@ -434,7 +455,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 /* The inspector is the page's second column, full height beside the register, and scrolls inside itself (a sheet or a full page, from the frame's own rules, below 1241px).
    Inside the scrolling register column a sticky inspector would start below the filters, with its footer under the fold. */
 @media (min-width: 1241px) {
-  .tk-page[data-inspector] { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); }
+  .tk-page[data-inspector] { grid-template-columns: minmax(0, 1fr) clamp(400px, 38%, 560px); }
   .tk-page > .c-inspector { margin: 14px 28px 14px 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius-tile); }
 }
 
@@ -453,8 +474,14 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 
 /* The weekly plan (WeekPlan): one column per day that has something on it. */
 .wk { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.wk-sum { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--fg-3); font-size: 13px; }
-.wk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); align-items: start; }
+.wk-sum { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--fg-3); font-size: 13px; }
+.wk-sum .i { flex: none; align-self: center; }
+.wk-sum--apart { margin-top: calc(-1 * var(--space-2)); padding-left: 20px; }
+.wk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 6 * var(--space-3)) / 7)), 1fr)); gap: var(--space-3); align-items: start; }
+.wk-apart { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.wk-apart-h { margin: 0; font: 600 14px var(--font-display); color: var(--fg); }
+.wk-grid--apart { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.wk-col { scroll-margin-top: var(--space-4); }
 .wk-col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-4); border-radius: 14px; background: var(--surface-0); border: 1px solid var(--line); }
 .wk-col-h { display: flex; align-items: baseline; gap: 6px; margin: 0 0 2px; font: 500 var(--text-label) var(--font-mono); color: var(--fg-3); }
 .wk-col-h .s-count { margin-left: auto; }
@@ -476,7 +503,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .wk-task-title { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .wk-task-facts { font-size: 12px; color: var(--fg-3); }
 @media (max-width: 760px) {
-  .wk-grid { grid-template-columns: minmax(0, 1fr); }
+  .wk-grid, .wk-grid--apart { grid-template-columns: minmax(0, 1fr); }
   .wk-task { min-height: 44px; }
 }
 
@@ -594,9 +621,13 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .tk-more { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .tk-filters-toggle, .tk-more-settings { display: none; }
+.tk-filters-button { display: inline-flex; align-items: center; }
+.tk-shown { margin-left: auto; white-space: nowrap; }
+.tk-narrow-only { display: none; }
 .tk-toolbar-settings { margin-left: auto; }
 .tk-filters-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: var(--surface-3); font: 500 12px var(--font-mono); }
-.tk-reg td[data-primary] { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tk-page--register .rg-list { container: tk-list / inline-size; }
+.tk-reg .tk-reg-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .tk-reg-key { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .tk-reg-key .tk-row-id { font: 500 12px var(--font-mono); color: var(--technical); }
 .tk-reg-project { display: inline-flex; align-items: center; min-width: 0; font: 12px var(--font-mono); color: var(--fg-3); }
@@ -608,15 +639,26 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-reg [data-tone="danger"] { color: var(--danger); }
 .tk-reg [data-tone="warn"] { color: var(--warn); }
 .tk-reg-facts { display: none; }
+/* Beside the inspector the list is narrow: the Plan / Due column gives way to the dates under the title (the other columns stay). */
+@container tk-list (max-width: 799px) {
+  .tk-reg .tk-reg-plandue { display: none; }
+  .tk-reg .tk-reg-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 12px var(--font-mono); color: var(--fg-3); }
+  .tk-reg .tk-reg-facts .tk-reg-fact-more, .tk-reg .tk-reg-facts .tk-reg-plan[data-none] { display: none; }
+  .tk-reg .tk-reg-facts :is(.tk-reg-plan, .tk-reg-due) { display: inline; }
+}
 .tk-reg-empty { padding: var(--space-6) var(--frame-px, 24px); margin: 0; }
 .tk-reg .rg-group .tk-pdot { margin-right: 6px; }
 @media (max-width: 760px) {
   /* One control row before the first task (DESIGN.md): the views and Filters; the rest opens under it. */
   .tk-filters-toggle { display: inline-flex; min-height: 44px; }
-  .tk-toolbar-settings { display: none; }
+  .tk-filters-button, .tk-toolbar-settings { display: none; }
   .tk-more-settings { display: inline-flex; }
-  .tk-controls:not([data-open]) > .tk-more { display: none; }
-  .tk-toolbar { flex-wrap: nowrap; gap: 8px; }
+  .tk-controls:not([data-open]) :is(.tk-more, .tk-quick-slot) { display: none; }
+  /* Open, quick add is the row under the views and the button; the filters follow. */
+  .tk-toolbar { flex-wrap: wrap; align-items: center; gap: 8px; }
+  .tk-quick-slot { flex: 1 1 100%; order: 3; }
+  .tk-narrow-only { display: inline; }
+  .tk-wide-only { display: none; }
   .tk-toolbar .c-seg { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tk-page--register .rg-toolbar { padding: 8px 16px; }
   .tk-controls[data-open] .tk-filters { flex-wrap: wrap; overflow: visible; }
@@ -626,7 +668,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   .rg-table.tk-reg tr.rg-row td[data-primary] { order: 0; flex: none; }
   .tk-reg th:nth-child(n+3), .tk-reg-col { display: none !important; }
   .tk-reg-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 12px var(--font-mono); color: var(--fg-3); }
-  .tk-reg-facts .tk-reg-plan, .tk-reg-facts .tk-reg-due { display: inline; }
+  .tk-reg-facts .tk-reg-plan, .tk-reg-facts .tk-reg-due, .tk-reg .tk-reg-facts .tk-reg-fact-more { display: inline; }
 }
 
 /* The task in the register's inspector pane: its body sits on the pane's padding. */
