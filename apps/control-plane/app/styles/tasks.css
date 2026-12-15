@@ -33,34 +33,24 @@
 .tk-clear { color: var(--fg-3); font-size: 13px; margin: 0; }
 .tk-spacer { flex: 1; }
 
-/* Tags: neutral, outlined. Priority 1 and AI carry their own signal, not a tint. */
-.tk-chip {
-  display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--line); border-radius: var(--radius-lg);
-  font-size: 12px; color: var(--fg-3); white-space: nowrap; max-width: 100%; min-width: 0;
-}
+/* The tag shape is shared with StatusTag in components.css. */
+.tk-chip { min-width: 0; color: var(--fg-3); }
 .tk-chip .i { width: 13px; height: 13px; }
 /* Chips an installed package adds to a task (task detail and Work rows). */
 .tk-pack-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 /* A long project slug ends in an ellipsis inside its card (the title has it whole). */
 .tk-chip-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tk-chip[data-tone="accent"] { color: var(--accent); border-color: var(--accent); }
-.tk-chip[data-tone="danger"] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
-.tk-chip[data-tone="warn"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.tk-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-weak); }
+.tk-chip[data-tone="danger"] { color: var(--danger); background: var(--danger-weak); }
+.tk-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
 
 /* Quick add (frame 0152): the field and Add task, then a token per shortcut it understood. */
 .tk-quick { display: flex; flex-direction: column; gap: var(--space-4); }
-.tk-quick-row { display: flex; gap: 12px; align-items: stretch; }
+.tk-quick-row { display: flex; gap: 12px; align-items: center; }
 .tk-quick-row > .tk-quick-field { flex: 1 1 auto; min-width: 0; }
-.tk-quick-add { flex: none; }
-.tk-token { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 3px; font: 12px var(--font-mono); color: var(--fg-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.tk-token[data-tone="warn"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: var(--warn-weak); }
-.tk-quick-field {
-  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg-3);
-}
-.tk-quick-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-quick-input { flex: 1; min-width: 0; box-sizing: border-box; font: inherit; font-size: 13px; color: var(--fg); background: transparent; border: 0; outline: none; padding: 0; min-height: 34px; }
-.tk-quick-input::placeholder { color: var(--fg-3); }
+.tk-quick-add { flex: none; min-height: var(--field-height); }
+.tk-token { overflow: hidden; text-overflow: ellipsis; }
+.tk-token[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
 .tk-quick-preview { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
 .tk-quick-title { color: var(--fg); }
 .tk-quick-hint { margin-left: auto; color: var(--fg-3); font-size: 12px; }
@@ -182,7 +172,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-list > .tk-rows { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); }
 .tk-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tk-filters select, .tk-filters .sel, .tk-filters input, .tk-filter-panel select, .tk-filter-panel .sel {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-1); min-height: 36px;
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); min-height: var(--field-height);
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 12px;
 }
 .tk-filters input { min-width: 220px; }
@@ -196,14 +186,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   min-height: 0; overflow: auto;
   padding: 16px 18px; display: flex; flex-direction: column; gap: var(--space-5); font-size: var(--text-body);
 }
-.tk-pill {
-  display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--font-display); border-radius: var(--radius-full); padding: 2px 10px 2px 8px;
-  color: var(--fg-3); border: 1px solid var(--line-strong);
-}
-.tk-pill[data-status="doing"] { color: var(--accent); border-color: var(--accent); }
-.tk-pill[data-status="waiting"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 70%, transparent); background: color-mix(in srgb, var(--warn) 11%, transparent); }
-.tk-pill[data-status="blocked"] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 70%, transparent); background: color-mix(in srgb, var(--danger) 11%, transparent); }
-.tk-pill[data-status="done"] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 70%, transparent); background: color-mix(in srgb, var(--ok) 11%, transparent); }
 .tk-save { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok); }
 .tk-save[data-state="saving"] { color: var(--fg-3); }
 .tk-save[data-state="dirty"] { color: var(--warn); }
@@ -212,14 +194,14 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-close:hover { color: var(--fg); }
 .tk-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
 .tk-title-input {
-  font: 600 18px var(--font-display); color: var(--fg); background: var(--surface-1); width: 100%; box-sizing: border-box;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 6px 12px; min-height: 40px;
+  font: 600 18px/22px var(--font-display); color: var(--fg); background: var(--field-ground); width: 100%; box-sizing: border-box;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 6px 12px; min-height: var(--field-height);
 }
 .tk-title-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-line); }
 .tk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
 .tk-field { display: flex; flex-direction: column; gap: 3px; margin: 5px 0; font-size: 13px; color: var(--fg-3); min-width: 0; }
 .tk-field input, .tk-field select, .tk-field .sel {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-1); min-height: 36px;
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); min-height: var(--field-height);
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 10px; min-width: 0; color-scheme: dark;
 }
 .tk-field input:focus, .tk-field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
@@ -243,7 +225,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .tk-notes textarea {
   width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: 13px; line-height: 1.5;
-  color: var(--fg); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 8px 10px; resize: vertical;
+  color: var(--fg); background: var(--field-ground); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 8px 10px; resize: vertical;
 }
 .tk-notes textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 .tk-notes-bar { display: flex; gap: 8px; margin-top: var(--space-3); }
@@ -284,9 +266,8 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 /* The inspector's column is narrow wherever it sits, so a phone is the only width that stacks the fields. */
 @media (max-width: 760px) {
   .tk-fields { grid-template-columns: minmax(0, 1fr); }
-  .tk-quick-field, .tk-field input, .tk-field select, .tk-field .sel, .tk-filters select, .tk-filters .sel, .tk-filters input, .tk-filter-panel .sel { min-height: 44px; }
   .tk-seg button { min-height: 42px; }
-  .tk-settings-link, .tk-quick-add { min-height: 44px; }
+  .tk-settings-link { min-height: 44px; }
 }
 
 /* ---- Comments (TaskComments.tsx): you in the accent, agents in grey ---- */
@@ -297,7 +278,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
 .tc-who { font-size: 12px; font-weight: 600; color: var(--fg); }
 .tc-item[data-author="me"] .tc-who { color: var(--accent); }
-.tc-kind { font-family: var(--font-mono); font-size: 12px; padding: 0 6px; border-radius: var(--radius-full); color: var(--fg-3); border: 1px solid var(--line-strong); }
+.tc-kind { color: var(--fg-3); }
 .tc-when { font-size: 12px; color: var(--fg-faint); }
 .tc-session { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-left: auto; }
 .tc-item .tx { font-size: 13px; }
@@ -308,8 +289,8 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .rg-inspector[data-mode="sheet"] { --tk-sticky: var(--surface-1); }
 .tc-compose { display: flex; gap: 8px; align-items: flex-end; }
 .tc-compose textarea {
-  flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-2); resize: vertical;
-  border: 1px solid transparent; border-radius: var(--radius); padding: 8px 10px; color-scheme: dark;
+  flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); resize: vertical;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px; color-scheme: dark;
 }
 .tc-compose textarea:focus { outline: none; border-color: var(--accent); }
 .tc-empty { margin: 0; }
@@ -322,10 +303,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-status-dot[data-cat="blocked"] { border-color: var(--danger); }
 .tk-status-dot[data-cat="closed"] { border-color: var(--ok); background: var(--ok); }
 .tk-status-dot[data-cat="closed"][data-status="dropped"] { background: transparent; border-style: dashed; border-color: var(--fg-4); }
-.tk-pill[data-cat="active"] { color: var(--accent); border-color: var(--accent); }
-.tk-pill[data-cat="waiting"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 70%, transparent); background: color-mix(in srgb, var(--warn) 11%, transparent); }
-.tk-pill[data-cat="blocked"] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 70%, transparent); background: color-mix(in srgb, var(--danger) 11%, transparent); }
-.tk-pill[data-cat="closed"] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 70%, transparent); background: color-mix(in srgb, var(--ok) 11%, transparent); }
 .tk-card-top .tk-prio[data-rank="0"] { color: var(--danger); }
 
 /* The filter bar above every view, and the Settings link beside the view switch. */
@@ -340,18 +317,15 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 
 /* Labels and project as chips inside one field (components/tasks/Pickers.tsx). */
 .tk-tags {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 36px; padding: 4px 8px; box-sizing: border-box;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); cursor: text; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: var(--field-height); padding: 4px 8px; box-sizing: border-box;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--field-ground); cursor: text; min-width: 0;
 }
 .tk-tags[data-focus] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 .tk-field .tk-tags input, .tk-tags input {
   flex: 1 1 80px; min-width: 60px; min-height: 26px; padding: 0 2px; border: 0; background: transparent; box-shadow: none;
   font: inherit; font-size: 13px; color: var(--fg); outline: none;
 }
-.tk-tag {
-  display: inline-flex; align-items: center; gap: 4px; padding: 1px 3px 1px 8px; border: 1px solid var(--line); border-radius: var(--radius-lg);
-  background: var(--surface-2); color: var(--fg); font-size: 13px; max-width: 100%; white-space: nowrap;
-}
+.tk-tag { color: var(--fg); padding-right: 3px; }
 .tk-tag em { font-style: normal; font-size: 12px; color: var(--fg-3); }
 .tk-tag button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg-3); cursor: pointer; }
 .tk-tag button:hover { color: var(--fg); background: var(--surface-0); }
@@ -375,8 +349,8 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-modal .capture-header { display: flex; align-items: center; justify-content: space-between; }
 .tk-modal-body { display: flex; flex-direction: column; gap: 6px; }
 .tk-modal textarea, .tk-modal .tk-field input {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-1); border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg); padding: 8px 10px; color-scheme: dark; resize: vertical;
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg); padding: 6px 10px; color-scheme: dark; resize: vertical;
 }
 .tk-modal textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 .tk-field em { font-style: normal; font-size: 12px; }
@@ -408,7 +382,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .ts-table th { text-align: left; font: 500 12px var(--font-mono); color: var(--fg-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .ts-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ts-table input:not([type="checkbox"]) {
-  width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--surface-1); min-height: 32px;
+  width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--field-ground); min-height: var(--field-height);
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 8px; color-scheme: dark;
 }
 .ts-table input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
@@ -463,7 +437,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-detail.tk-detail--inspector { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
 .c-inspector-actions .tk-save { margin-left: auto; }
 .c-inspector-actions .abtn { min-height: 36px; }
-.c-inspector-meta .tk-pill { font-size: 12px; padding: 0 8px; vertical-align: 1px; }
 @media (max-width: 760px) {
   .c-inspector-actions .abtn { min-height: 44px; }
 }
@@ -534,7 +507,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-pp-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tk-pp-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg-3); }
 .tk-pp-filter, .tk-pp-typed input {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-1); min-height: 32px; box-sizing: border-box;
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); min-height: var(--field-height); box-sizing: border-box;
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 10px; color-scheme: dark;
 }
 .tk-pp-list { list-style: none; margin: 0; padding: 4px; overflow: auto; min-height: 220px; max-height: 46vh; border: 1px solid var(--line); border-radius: var(--radius-lg); }
@@ -580,7 +553,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 /* The task editor on a phone: every control is a 44px target (B19). A label's remove button keeps its small
    look; its box is 44px and its negative margins keep the tag one line tall. */
 @media (max-width: 760px) {
-  .tk-title-input { min-height: 44px; }
   .tk-seg button { min-height: 44px; }
   .tk-tags { padding-top: 0; padding-bottom: 0; }
   .tk-field .tk-tags input, .tk-tags input { min-height: 44px; }
@@ -592,12 +564,10 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 /* An engine placeholder (Q87): what a later release adds, drawn as a dashed note, never a control. */
 .tk-engine { margin: 0; padding: 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius); text-align: center; font: 12px var(--font-mono); color: var(--fg-3); }
 /* The status in the inspector reads like the register's tag (square, its category's colour). */
-.tk-pill { border-radius: 3px; border: 0; padding: 0 6px; height: 20px; font: 500 12px var(--font-sans); color: var(--fg-2); background: var(--surface-3); }
-.tk-pill[data-cat="active"] { color: var(--info); border: 0; background: var(--info-weak); }
-.tk-pill[data-cat="waiting"] { color: var(--warn); border: 0; background: var(--warn-weak); }
-.tk-pill[data-cat="blocked"] { color: var(--danger); border: 0; background: var(--danger-weak); }
-.tk-pill[data-cat="closed"] { color: var(--ok); border: 0; background: var(--ok-weak); }
-.c-inspector-meta .tk-pill { height: 18px; font-size: 12px; padding: 0 6px; }
+.tk-pill[data-cat="active"] { color: var(--info); background: var(--info-weak); }
+.tk-pill[data-cat="waiting"] { color: var(--warn); background: var(--warn-weak); }
+.tk-pill[data-cat="blocked"] { color: var(--danger); background: var(--danger-weak); }
+.tk-pill[data-cat="closed"] { color: var(--ok); background: var(--ok-weak); }
 
 /* Today's groups are register panels: the heading, then rows edge to edge (frame 0113). */
 .tk-group { padding: 12px 0 0; gap: var(--space-3); overflow: hidden; }

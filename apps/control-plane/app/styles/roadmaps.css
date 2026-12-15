@@ -30,13 +30,10 @@
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 .rm-link-item { display: inline-flex; align-items: center; gap: 5px; }
-.rm-pr-badge {
-  font-size: 12px; font-family: var(--font-mono); padding: 1px 6px; border-radius: 5px;
-  border: 1px solid var(--line); background: var(--surface-2); color: var(--fg-3);
-}
-.rm-pr-open { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ok); }
-.rm-pr-merged { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
-.rm-pr-closed { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); color: var(--danger); }
+.rm-pr-badge { color: var(--fg-3); }
+.rm-pr-open { background: var(--ok-weak); color: var(--ok); }
+.rm-pr-merged { background: var(--accent-weak); color: var(--accent); }
+.rm-pr-closed { background: var(--danger-weak); color: var(--danger); }
 .rm-badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .rm-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .rm-badge[data-tone="warn"] { color: var(--warn); }
@@ -90,10 +87,7 @@
 .rm-you-item:hover { background: var(--surface-3); border-radius: 6px; }
 .rm-you-body { min-width: 0; overflow-wrap: anywhere; }
 .rm-you-title { font-weight: 500; }
-.rm-tag {
-  font-size: 12px; color: var(--fg-2); background: var(--surface-2); border: 1px solid var(--line);
-  border-radius: 6px; padding: 2px 8px; justify-self: start;
-}
+.rm-tag { justify-self: start; }
 
 .rm-stream { padding: 0; overflow: hidden; }
 .rm-stream > h2 { padding: 12px 0 0; }
@@ -139,20 +133,16 @@
 .rm-item:hover { background: var(--surface-2); }
 .rm-item[data-status="done"] .rm-item-title { color: var(--fg-3); }
 
-.rm-pill {
-  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600;
-  border-radius: 10px; padding: 2px 8px; justify-self: start;
-}
-.rm-p-done { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-.rm-p-doing { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
-.rm-p-waiting { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
-.rm-p-blocked { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
-.rm-p-ready { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.rm-pill { justify-self: start; }
+.rm-p-done, .rm-p-ready { background: var(--ok-weak); color: var(--ok); }
+.rm-p-doing { background: var(--info-weak); color: var(--info); }
+.rm-p-waiting { background: var(--warn-weak); color: var(--warn); }
+.rm-p-blocked { background: var(--danger-weak); color: var(--danger); }
 .rm-p-todo { background: var(--surface-2); color: var(--fg-3); }
 
 .rm-item-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.rm-you { font-size: 12px; font-weight: 500; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; font-family: var(--font-mono); }
-.rm-live-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); border-radius: 6px; padding: 0 6px; }
+.rm-you { color: var(--warn); background: var(--warn-weak); }
+.rm-live-pill { color: var(--ok); background: var(--ok-weak); }
 .rm-note { color: var(--fg-3); font-size: 13px; margin-top: 2px; }
 .rm-drift { display: flex; align-items: center; gap: 4px; color: var(--danger); font-size: 13px; margin-top: 2px; }
 .rm-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; }
@@ -241,7 +231,7 @@
 .rl-waiting { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
 .rl-waiting h2 { margin: 0 0 8px; font: 600 18px var(--font-display); }
 .rl-waiting h2 small { margin-left: 6px; color: var(--fg-3); font: 400 13px var(--font-sans); }
-.rl-wait-list { list-style: none; margin: 0; padding: 0; }
+.rl-wait-list { max-width: 108ch; list-style: none; margin: 0; padding: 0; }
 .rl-wait-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .rl-wait-key { color: var(--warn); font: 600 13px var(--font-mono); overflow-wrap: anywhere; }
 .rl-wait-body { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }

@@ -6,13 +6,13 @@
 .page p { line-height: 1.6; }
 .form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
 .form label { display: grid; gap: 8px; flex: 1 1 240px; color: var(--fg-2); }
-.form input, .form select { width: 100%; min-height: 44px; padding: 10px 12px; background: var(--surface-1); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; font-size: 13px; }
+.form input, .form select { width: 100%; min-height: var(--field-height); padding: 6px 12px; background: var(--field-ground); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--radius); font: inherit; font-size: 13px; }
 /* D8/D16: opening a context commits nothing, so the button is secondary (no emerald), in the page font. */
 .form button { min-height: 44px; padding: 10px 20px; background: var(--surface-1); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .form button:hover { background: var(--surface-3); }
 .form :focus-visible, .page a:focus-visible, .page summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .searchField { display: grid; gap: 8px; flex: 1 1 240px; color: var(--fg-2); }
-.searchRow { display: flex; gap: 8px; }
+.searchRow { display: flex; align-items: center; gap: 8px; }
 .searchRow .wordToggle { position: relative; flex: 0 0 44px; width: 44px; display: inline-flex; gap: 0; align-items: center; justify-content: center; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-1); color: var(--fg-2); font: 600 14px/1 var(--font-mono); cursor: pointer; user-select: none; }
 .searchRow .wordToggle input { position: absolute; inset: 0; width: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
 .searchRow .wordToggle:has(input:checked) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }

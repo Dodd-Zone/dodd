@@ -209,7 +209,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
             {confirming ? null : (
               <button
                 type="button"
-                className="abtn abtn--primary"
+                className={isClaude ? "abtn" : "abtn abtn--primary"}
                 onClick={() => (isClaude ? setConfirming(true) : void trigger())}
                 disabled={busy === "trigger"}
                 title={isClaude ? "Run now: spends tokens" : "Run now"}

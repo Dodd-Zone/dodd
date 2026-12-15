@@ -167,7 +167,7 @@ function ActionButtons({ actions, primary = true }: { actions: AttentionAction[]
   return (
     <>
       {actions.map((a, i) => {
-        const variant = i === 0 && primary ? "open" : a.tone === "danger" ? "danger" : i > 1 ? "ghost" : undefined;
+        const variant = i === 0 && primary && a.href ? "open" : a.tone === "danger" ? "danger" : i > 1 ? "ghost" : undefined;
         return a.href ? (
           <Link key={a.label} href={a.href} className="s-btn" data-size="sm" data-variant={variant} onClick={(e) => e.stopPropagation()}>
             {a.label}
@@ -279,7 +279,7 @@ function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: 
   return (
     <>
       {!t.started && t.bucket !== "doing" && !stuck(t) && moves.canStart ? (
-        <button type="button" className="s-btn" data-size="sm" data-variant="open" disabled={busy} onClick={stop(() => void moves.start(t))}>
+        <button type="button" className="s-btn" data-size="sm" disabled={busy} onClick={stop(() => void moves.start(t))}>
           Start
         </button>
       ) : null}
@@ -376,7 +376,7 @@ function Now({ plan, queue, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; q
             ) : (
               <>
                 {!t.started && t.bucket !== "doing" && moves.canStart ? (
-                  <button type="button" className="s-btn" data-variant="open" disabled={moves.busy === t.id} onClick={() => void moves.start(t)}>
+                  <button type="button" className="s-btn" disabled={moves.busy === t.id} onClick={() => void moves.start(t)}>
                     Start
                   </button>
                 ) : null}

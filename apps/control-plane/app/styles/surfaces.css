@@ -113,28 +113,13 @@
 @media (prefers-reduced-motion: reduce) { .s-dot[data-pulse="true"] { animation: none; } }
 
 /* ---- Chip: a small pill, never the loudest thing in a row ---- */
-.s-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: var(--surface-2);
-  color: var(--fg-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-mono);
-  font-weight: 500;
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
+.s-chip { flex: none; }
 /* A tag in the Carbon shape (components.css .c-tag): a tint fill, no border. */
 .s-chip[data-tone="ok"] { background: var(--ok-weak); color: var(--ok); }
 .s-chip[data-tone="warn"] { background: var(--warn-weak); color: var(--warn); }
 .s-chip[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
 .s-chip[data-tone="accent"] { background: var(--accent-weak); color: var(--accent); }
-.s-chip[data-quiet="true"] { background: transparent; border-color: var(--line-strong); color: var(--fg-3); }
+.s-chip[data-quiet="true"] { background: var(--surface-2); color: var(--fg-3); }
 
 /* ---- Skeleton ----
    Bounded by construction: the Async contract has no state in which a
@@ -160,12 +145,12 @@
    their controls (task fields, dialogs, the schedule editor) add `.sel` to
    their own input rules for shape and ground; this is the default. */
 .sel {
-  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px;
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: var(--field-height);
   font: inherit; font-size: 13px; color: var(--fg); text-align: left; cursor: pointer;
-  background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
+  background: var(--field-ground); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
   padding: 0 8px 0 11px; transition: border-color 0.12s, background 0.12s;
 }
-.sel[data-size="sm"] { font-size: 13px; min-height: 32px; padding: 0 8px 0 10px; }
+.sel[data-size="sm"] { font-size: 13px; min-height: var(--field-height); padding: 0 8px 0 10px; }
 .sel:hover:not(:disabled) { border-color: var(--fg); }
 .sel[data-open] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 .sel:disabled { opacity: 0.5; cursor: default; }

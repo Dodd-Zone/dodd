@@ -109,7 +109,7 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
           )}
           inspector={chosen ? (
             <Inspector title={chosen.name} meta={<>{chosen.key} · <ProjectStatus status={chosen.status} /></>} open onClose={close} closeLabel="Back"
-              actions={<Link className="pj-open" href={`/projects/${chosen.key}`}>Open project</Link>}>
+              actions={<Link className="c-btn" href={`/projects/${chosen.key}`}>Open project</Link>}>
               <dl className="pj-facts">
                 <dt>Repositories</dt><dd>{chosen.repos.length ? chosen.repos.join(", ") : "None"}</dd>
                 <dt>Tasks</dt><dd>{chosen.open} open · {chosen.closed} completed{chosen.late ? ` · ${chosen.late} overdue` : ""}</dd>
