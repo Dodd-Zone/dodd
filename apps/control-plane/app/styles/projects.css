@@ -89,12 +89,15 @@
 @media (max-width: 1100px) { .pj-settings { grid-template-columns: minmax(0, 1fr); } }
 
 /* Overview widgets, report and app frames, and the host dialogs (G4b, G5, G8). */
-.pj-widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 8px; margin: 14px 0 0; }
+/* Tiles keep a bounded width, so a wider page adds room beside them, not a different wrap (V60-66). */
+.pj-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 18rem)); gap: 8px; margin: 14px 0 0; }
 .pj-widget { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--project-accent, var(--line-strong)); border-radius: var(--radius); background: var(--surface-1); min-width: 0; }
 .pj-widget h2 { margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
 .pj-widget-value { margin: 4px 0 0; font: 600 18px/28px var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pj-widget-value span { color: var(--fg-3); font-size: 13px; font-weight: 400; }
 .pj-widget-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
+/* The date and the time stay together; the word "Updated" is what wraps first. */
+.pj-widget-meta time { white-space: nowrap; }
 .pj-widget-meta [data-tone="ok"] { color: var(--ok); }
 .pj-widget-meta [data-tone="warn"] { color: var(--warn); }
 .pj-widget-meta [data-tone="danger"] { color: var(--danger); }
@@ -179,7 +182,24 @@ p.pj-cap-note { color: var(--warn); }
   .pj-switch { flex: 1 1 0; width: auto; min-width: 0; }
   .pj-config { min-height: 44px; margin-left: 0; flex: none; }
 }
-/* Beside the inspector the register has about two thirds of the page: the workspace column gives way first. */
+/* Beside the inspector the register has about two thirds of the page: the workspace column gives way first, then
+   (under 1440px) the repositories, which the inspector lists anyway, so Decisions and Details stay in view (V60-23). */
+@media (min-width: 1241px) and (max-width: 1439px) {
+  .pf-register[data-inspector] .pj-table .pj-repos { display: none; }
+  /* The name column may be narrower, so the five columns fit the card at every width in the range. */
+  .pf-register[data-inspector] .pj-table td:first-child { min-width: 150px; }
+}
+/* Where the inspector is a sheet (761 to 1240px) the table has the whole page, and still not room for the repositories too. */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .pj-table .pj-repos { display: none; }
+  .pj-table td:first-child { min-width: 150px; }
+}
+/* Below 1440px the overdue note drops under the count (the Open column stays narrow), with or without the inspector. */
+@media (min-width: 761px) and (max-width: 1439px) {
+  .pj-table .pj-num small { display: block; }
+  .pj-table .pj-late-dot { display: none; }
+}
+
 @media (min-width: 1241px) {
   .pf-register[data-inspector] .pj-table .pj-ws { display: none; }
 }

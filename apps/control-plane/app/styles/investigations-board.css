@@ -183,10 +183,15 @@ a.inv-superseded-target:hover { text-decoration: underline; }
 /* A narrow list pane (laptop and under) cannot hold six columns: a row wraps, counts say what they count. */
 @media (max-width: 1280px) {
   .inv-cols { display: none; }
-  .inv-page .inv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-height: 64px; }
+  /* The row is a button that stacks (a column) by default; the compact form lays its facts side by side and
+     wraps them, so a narrow card never scrolls sideways (V60-17). */
+  .inv-page .inv-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-height: 64px; max-width: 100%; }
   .inv-cell-title { flex: 1 0 100%; }
   .inv-cell-num { text-align: left; }
   .inv-cell-num::after { content: " " attr(data-label); color: var(--fg-3); }
+  /* The ticket and review cells name themselves, so "none" and "never" are never bare. */
+  .inv-cell-tickets, .inv-cell-reviewed { white-space: normal; }
+  .inv-cell-tickets::before, .inv-cell-reviewed::before { content: attr(data-label) " "; color: var(--fg-3); }
 }
 @media (max-width: 900px) {
   .libpage-body > .inv-page { grid-template-columns: minmax(0, 1fr); }
