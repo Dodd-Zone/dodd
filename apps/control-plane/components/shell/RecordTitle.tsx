@@ -5,13 +5,13 @@
 // (lib/page-titles.ts), so opening a record names it and closing it drops the name, with no state of its own.
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { fullTitle } from "@/lib/page-titles";
+import { fullTitle, titleQueryOf } from "@/lib/page-titles";
 
 export function RecordTitle() {
   const path = usePathname();
   const params = useSearchParams();
   useEffect(() => {
-    const title = fullTitle(path, Object.fromEntries(params.entries()));
+    const title = fullTitle(path, titleQueryOf(params));
     if (document.title !== title) document.title = title;
   }, [path, params]);
   return null;

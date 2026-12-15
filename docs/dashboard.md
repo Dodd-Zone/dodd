@@ -1393,7 +1393,8 @@ then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
-it names a record only while that record is open.
+it names a record only while that record is open. A record's name or an id taken from the address is cut at
+40 characters, and the error pages are titled "This page could not be shown · Dodd" and "Something went wrong · Dodd".
 
 ## Keyboard
 

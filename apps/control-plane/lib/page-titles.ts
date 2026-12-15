@@ -124,6 +124,13 @@ export function pageMeta(path: string, query: TitleQuery = {}): Metadata {
   return { title: documentTitle(path, query) };
 }
 
+/** An address's query as a title query: every value of a repeated key, so the first one wins, as it does for the page. */
+export function titleQueryOf(params: { keys(): Iterable<string>; getAll(key: string): string[] }): TitleQuery {
+  const query: TitleQuery = {};
+  for (const key of new Set(params.keys())) query[key] = params.getAll(key);
+  return query;
+}
+
 /** The whole tab title, suffix included (what Next's title template makes of documentTitle). */
 export function fullTitle(path: string, query: TitleQuery = {}): string {
   return `${documentTitle(path, query)} · ${SITE_TITLE}`;

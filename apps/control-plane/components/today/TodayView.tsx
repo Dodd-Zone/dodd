@@ -38,7 +38,7 @@ import { buildAgenda, type AgendaView } from "@/lib/data/today-agenda";
 import { answersOf, decisionIdOf, isShortAnswer } from "@/lib/today-answer";
 import { AnswerProvider, AnswerStatus, useAnswers } from "@/components/today/AnswerUndo";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { focusWithin, singleKeyAllowed, stepRow } from "@/lib/shortcuts";
+import { focusWithin, singleKeyAllowed, stepAgenda } from "@/lib/shortcuts";
 
 export interface TodayMeta {
   projects: ProjectChoice[];
@@ -429,30 +429,29 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
   const rows = useRef<(HTMLDivElement | null)[]>([]);
   const agendaRef = useRef<HTMLElement | null>(null);
   const groups = agenda.groups[view];
-  const flat = groups.filter((g) => !g.folded).flatMap((g) => g.tasks);
   const h = plan.horizon;
   const todayCount = h.days.find((d) => d.today)?.tasks.length ?? 0;
   const ahead = h.days.filter((d) => !d.today).reduce((n, d) => n + d.tasks.length, 0);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (document.querySelector('[aria-modal="true"]') || !singleKeyAllowed(e) || !flat.length) return;
+      if (document.querySelector('[aria-modal="true"]') || !singleKeyAllowed(e)) return;
       // j and k move through the agenda only while focus is in it (WCAG 2.1.4); Tab into a row to start.
       if (!focusWithin(agendaRef.current, document.activeElement)) return;
       if (e.key === "j" || e.key === "k") {
         e.preventDefault();
-        // From the row that has focus (a Tab or a click moves focus without touching `sel`).
-        const focused = rows.current.slice(0, flat.length).findIndex((r) => !!r && r.contains(document.activeElement));
-        setSel((s) => {
-          const n = stepRow(focused, s, e.key === "j" ? 1 : -1, flat.length);
-          rows.current[n]?.focus();
-          return n;
-        });
+        // Over the rows that are shown (a closed group's rows keep their boxes but cannot take focus), from the row that
+        // has focus: a Tab or a click moves focus without touching `sel`.
+        const shown = rows.current.map((r) => ({ visible: !!r && r.getClientRects().length > 0 && !r.closest("details:not([open])"), focused: !!r && r.contains(document.activeElement) }));
+        const to = stepAgenda(shown, sel, e.key === "j" ? 1 : -1);
+        if (to === null) return;
+        rows.current[to]?.focus();
+        setSel(to);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [flat.length]);
+  }, [sel]);
 
   let i = -1;
   const row = (t: PlanTask) => {
@@ -485,7 +484,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
         </h2>
         <div className="td-seg" role="group" aria-label="Agenda view">
           {agenda.views.map((v) => (
-            <button key={v.id} type="button" aria-pressed={v.id === view} onClick={() => setView(v.id)}>
+            <button key={v.id} type="button" aria-pressed={v.id === view} onClick={() => { setView(v.id); setSel(-1); }}>
               {v.label} ({v.count})
             </button>
           ))}

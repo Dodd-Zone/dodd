@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { focusWithin, isTypingTarget, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, stepRow, type KeyStorage } from "../lib/shortcuts";
+import { focusWithin, isTypingTarget, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, stepAgenda, stepRow, type AgendaRow, type KeyStorage } from "../lib/shortcuts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -107,6 +107,28 @@ check("j and k move from the row that has focus, not from a stale selection", ()
   assert.equal(stepRow(0, 0, -1, 8), 0, "stays in range at the start");
 });
 
+// The agenda as rendered: "Waiting or blocked" is a closed <details> after the open groups (rows 3 and 4 are inside it).
+const agenda = (focus: number, closed = [3, 4]): AgendaRow[] => Array.from({ length: 5 }, (_, i) => ({ visible: !closed.includes(i), focused: i === focus }));
+
+check("j and k walk the rows that are shown: a closed group is skipped, an opened one is walked", () => {
+  assert.equal(stepAgenda(agenda(2), -1, 1), 2, "at the last shown row, j stays (not the top)");
+  assert.equal(stepAgenda(agenda(1), -1, 1), 2);
+  assert.equal(stepAgenda(agenda(2), -1, -1), 1);
+  assert.equal(stepAgenda(agenda(-1), -1, 1), 0, "focus on a control, nothing selected: the first row");
+  assert.equal(stepAgenda(agenda(2, []), -1, 1), 3, "opened group: its rows join the order");
+  assert.equal(stepAgenda(agenda(3, []), -1, 1), 4, "focus on a row inside the opened group moves within it");
+  assert.equal(stepAgenda(agenda(4, []), -1, -1), 3, "k from the opened group's last row");
+  assert.equal(stepAgenda(agenda(4, []), -1, 1), 4, "end of the order: stays");
+  assert.equal(stepAgenda(agenda(-1, [0, 1, 2, 3, 4]), -1, 1), null, "no row is shown: nothing to move to");
+});
+
+check("a view switch starts the keys afresh", () => {
+  // After a switch the selection is -1 (TodayView), so a stale index from the old view cannot be the start.
+  assert.equal(stepAgenda(agenda(-1), 2, 1), 2, "a stale selection of the old view (row 2) would step to the end");
+  assert.equal(stepAgenda(agenda(-1), -1, 1), 0, "reset: the first row");
+  assert.equal(stepAgenda(agenda(-1), 4, 1), 0, "a selection inside a now-closed group is not a start: the first row");
+});
+
 const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 check("every single-key handler goes through the switch", () => {
@@ -115,6 +137,9 @@ check("every single-key handler goes through the switch", () => {
   const today = src("components/today/TodayView.tsx");
   assert.match(today, /!singleKeyAllowed\(e\)/, "today: switch");
   assert.match(today, /focusWithin\(\s*agendaRef\.current,\s*document\.activeElement\s*\)/, "today: j and k need focus in the agenda");
+  assert.match(today, /stepAgenda\(/, "today: j and k step over the shown rows");
+  assert.match(today, /closest\("details:not\(\[open\]\)"\)/, "today: a closed group's rows are not shown (a closed details keeps their boxes)");
+  assert.match(today, /setView\(v\.id\);\s*setSel\(-1\)/, "today: a view switch clears the selection");
   assert.match(today, /<section\s+ref=\{agendaRef\}\s+className="s-section td-agenda"/, "today: the agenda is the focus region");
   // Only a single-character key is gated: Enter (opens a row) and Escape keep working with the switch off.
   assert.match(src("components/inbound/InboundBoard.tsx"), /e\.key\.length === 1\s*&&\s*!shortcutsOn\(\)/, "inbound: j, k, e, o");

@@ -79,12 +79,31 @@ export function singleKeyAllowed(e: KeyLike, storage: KeyStorage | null = browse
 }
 
 /**
- * The agenda row a j or k press moves from: the row that has focus, else the last one the keys selected.
- * Returns the row to move to, kept inside `count` rows.
+ * The position a j or k press moves from: the row that has focus, else the last one the keys selected.
+ * Returns the position to move to, kept inside `count` rows.
  */
 export function stepRow(focused: number, selected: number, delta: 1 | -1, count: number): number {
   const from = focused >= 0 ? focused : selected;
   return Math.max(0, Math.min(count - 1, from + delta));
+}
+
+/** One agenda row as it is rendered: in a folded group it is not visible until the group is opened. */
+export interface AgendaRow {
+  visible: boolean;
+  focused: boolean;
+}
+
+/**
+ * The agenda row (an index into `rows`, in render order) a j or k press moves to, or null when no row is
+ * shown. Only the rows that are shown take part, so a closed group is skipped and an opened one is walked;
+ * the move starts from the focused row, else from `selected` (an index into `rows`, -1 for none).
+ */
+export function stepAgenda(rows: AgendaRow[], selected: number, delta: 1 | -1): number | null {
+  const shown = rows.map((r, index) => ({ r, index })).filter(({ r }) => r.visible);
+  if (!shown.length) return null;
+  const at = shown.findIndex(({ r }) => r.focused);
+  const from = shown.findIndex(({ index }) => index === selected);
+  return shown[stepRow(at, from, delta, shown.length)].index;
 }
 
 /** Whether the focus is inside `region` (the agenda keys j and k act only there). */
