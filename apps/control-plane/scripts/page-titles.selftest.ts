@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, SITE_TITLE, TITLE_TEMPLATE } from "../lib/page-titles";
+import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
 
@@ -85,6 +85,13 @@ check("a view name from the address cannot reach Object.prototype, and a long na
   assert.equal(fullTitle("/tasks", { task: "$&$1" }), "$&$1 · Tasks · Dodd", "no replacement patterns in a record name");
 });
 
+check("a repeated key names the first record, as the page opens it", () => {
+  const params = new URLSearchParams("task=A&task=B&view=week");
+  assert.equal(params.get("task"), "A", "the page opens the first");
+  assert.equal(fullTitle("/", titleQueryOf(params)), "A · Today · Dodd");
+  assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Tasks · Week · Dodd");
+});
+
 check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {
   // The client keeps the title from the live address (RecordTitle), so opening then closing is these two titles.
   for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "id", "c1a0de00-0000"], ["/sessions/codex", "id", "c1a0de00-0000"]] as const) {
@@ -141,6 +148,7 @@ check("the pages that open records by shallow routing keep their tab title in st
     assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle \/>/, file);
   }
   assert.match(fs.readFileSync(path.join(APP, "missions", "page.tsx"), "utf8"), /pageMeta\("\/missions", await searchParams\)/, "a direct load of /missions?mission=");
+  assert.match(fs.readFileSync(path.join(APP, "sessions", "[agent]", "page.tsx"), "utf8"), /await searchParams\)/, "a direct load of /sessions/<agent>?id=");
 });
 
 check("the error boundaries are titled in the same shape", () => {

@@ -7,6 +7,7 @@
 import { PageHeading } from "@/components/ui/PageFrame";
 import { settle } from "@/components/library/health-sections";
 import { DoddStatus, statusLine } from "@/components/system/DoddStatus";
+import { ShortcutsSwitch } from "@/components/system/ShortcutsSwitch";
 import { getInstallStatus } from "@/lib/data/install";
 import { packStates } from "@/lib/pack-state";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
@@ -32,6 +33,9 @@ export default async function StatusPage() {
       <div className="sys-body">
         <div className="pulse-page ds-page">
           <DoddStatus status={status} error={"error" in install ? install.error : undefined} packs={packs.rows} packsError={packs.error} />
+          <div className="ds">
+            <ShortcutsSwitch />
+          </div>
         </div>
       </div>
     </div>

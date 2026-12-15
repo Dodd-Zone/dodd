@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { safeExternalHref } from "@/lib/safe-href";
+import { shortcutsOn } from "@/lib/shortcuts";
 
 async function postArchive(source: string, row: InboundRow, archived: boolean): Promise<void> {
   const res = await fetch("/api/inbound/archive", {
@@ -121,6 +122,7 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length === 1 && !shortcutsOn()) return; // j, k, e and o can be switched off; Enter and Escape stay
       const keys = orderedKeys();
       const at = selected ? keys.indexOf(selected) : -1;
       if (e.key === "j" || e.key === "k") {
