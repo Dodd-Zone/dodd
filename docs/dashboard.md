@@ -954,12 +954,16 @@ tab follows.
 
 **Filtering.** Type to filter by label, project, id and model. Press Enter to
 search the full text of every transcript: your messages, Claude's replies, tool
-inputs and outputs.
+inputs and outputs. A conversation of any length is searched (a short one is not
+hidden), and only the newest search's results are shown: a slower earlier answer is
+dropped.
 
 **Detail:**
-- the conversation;
+- the conversation (Conversation and Tool calls are a tablist: one Tab stop, the
+  arrow keys, Home and End move between them);
 - tool calls, with errors and blocked calls in full;
-- stats and topics;
+- one compact line of stats (turns, errors, blocked, tokens with the output share,
+  compactions) between the tracking panel and the tabs, and topics;
 - a copy-resume button (`cd "<folder>"; claude --resume <id>`, for PowerShell or
   bash).
 

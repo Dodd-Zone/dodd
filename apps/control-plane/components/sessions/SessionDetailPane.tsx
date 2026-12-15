@@ -14,14 +14,16 @@
 // run-state row, joined on the session id, holds claude's total_cost_usd),
 // otherwise the transcript's own cost field when it has one.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { SessionDetail, SessionMessage, SessionToolCall } from "@/lib/types";
 import { projectBase, formatTokens, formatSpan, rowLabel } from "@/lib/page-format";
 import { formatCost } from "@/lib/pulse-format";
 import { CopyResume } from "@/components/sessions/CopyResume";
 import { SESSION_AGENTS, type SessionAgent } from "@/lib/session-agents";
+import { nextTabIndex } from "@/components/ui/Tabs";
 import { SafeMarkdown as TranscriptText, type SafeMarkdownLinks } from "@/components/ui/SafeMarkdown";
 
+const TABS = ["conversation", "tools"] as const;
 const BLOCKED = "__blocked__";
 const ERRORS = "__errors__";
 
@@ -169,7 +171,7 @@ function Conversation({ messages, speaker }: { messages: SessionMessage[]; speak
   );
 }
 
-function Stat({ label, value, tone, onClick }: { label: string; value: ReactNode; tone?: "danger" | "warn"; onClick?: () => void }) {
+function Stat({ label, value, tone, title, onClick }: { label: string; value: ReactNode; tone?: "danger" | "warn"; title?: string; onClick?: () => void }) {
   const body = (
     <>
       <span className="sd-stat-value">{value}</span>
@@ -177,11 +179,11 @@ function Stat({ label, value, tone, onClick }: { label: string; value: ReactNode
     </>
   );
   return onClick ? (
-    <button type="button" className="sd-stat" data-tone={tone} onClick={onClick}>
+    <button type="button" className="sd-stat" data-tone={tone} title={title} onClick={onClick}>
       {body}
     </button>
   ) : (
-    <span className="sd-stat" data-tone={tone}>
+    <span className="sd-stat" data-tone={tone} title={title}>
       {body}
     </span>
   );
@@ -207,8 +209,10 @@ export function SessionDetailPane({
   /** The tracking panel (link to a task, dismiss), shown under the header. */
   tracking?: ReactNode;
 }) {
-  const [tab, setTab] = useState<"conversation" | "tools">("conversation");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("conversation");
   const [openTool, setOpenTool] = useState<string | null>(null);
+  const tabBase = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // The list sits under the whole chip cloud; bring it into view when a chip is picked.
@@ -283,6 +287,15 @@ export function SessionDetailPane({
         ? formatCost(detail.costUSD)
         : null;
 
+  // The WAI-ARIA tabs pattern (the shared Tabs'): one Tab stop, arrows, Home and End move and select.
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const next = nextTabIndex(e.key, TABS.indexOf(tab), TABS.length);
+    if (next == null) return;
+    e.preventDefault();
+    setTab(TABS[next]);
+    tabRefs.current[next]?.focus();
+  };
+
   const openCalls = (key: string) => {
     setTab("tools");
     setOpenTool(key);
@@ -315,21 +328,37 @@ export function SessionDetailPane({
 
       <div className="sd-stats">
         <Stat label="turns" value={turns} />
-        <Stat label="tool calls" value={detail.toolUseCount || 0} onClick={summary.length ? () => openCalls(summary[0].name) : undefined} />
         <Stat label="errors" value={errors} tone={errors ? "danger" : undefined} onClick={callErrors ? () => openCalls(ERRORS) : undefined} />
         {blockedKnown ? <Stat label="blocked" value={blocked} tone={blocked ? "warn" : undefined} onClick={blocked ? () => openCalls(BLOCKED) : undefined} /> : null}
-        <Stat label="tokens" value={formatTokens(tokensTotal)} />
-        <Stat label="out" value={formatTokens(tokens.output)} />
+        <Stat
+          label={`tokens · ${formatTokens(tokens.output)} out`}
+          value={formatTokens(tokensTotal)}
+          title={`Input ${formatTokens(tokens.input)}, output ${formatTokens(tokens.output)}, cache read ${formatTokens(tokens.cacheRead)}`}
+        />
         {detail.compactionCount ? <Stat label="compactions" value={detail.compactionCount} /> : null}
       </div>
 
-      <div className="sd-tabs" role="tablist" aria-label="Session views">
-        <button type="button" role="tab" aria-selected={tab === "conversation"} className="sd-tab" onClick={() => setTab("conversation")}>
-          Conversation
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "tools"} className="sd-tab" onClick={() => setTab("tools")}>
-          Tool calls <span className="sd-tab-count">{detail.toolUseCount || 0}</span>
-        </button>
+      <div className="sd-tabs">
+        <div className="sd-tablist" role="tablist" aria-label="Session views" onKeyDown={onTabKey}>
+          {TABS.map((t, i) => (
+            <button
+              key={t}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${tabBase}-tab-${t}`}
+              aria-selected={tab === t}
+              aria-controls={`${tabBase}-panel`}
+              tabIndex={tab === t ? 0 : -1}
+              className="sd-tab"
+              onClick={() => setTab(t)}
+            >
+              {t === "conversation" ? "Conversation" : <>Tool calls <span className="sd-tab-count">{detail.toolUseCount || 0}</span></>}
+            </button>
+          ))}
+        </div>
         {tab === "conversation" && messages.length > 6 ? (
           <button type="button" className="sd-jump" onClick={() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}>
             Jump to the end
@@ -337,7 +366,7 @@ export function SessionDetailPane({
         ) : null}
       </div>
 
-      <div className="sd-body">
+      <div className="sd-body" role="tabpanel" id={`${tabBase}-panel`} aria-labelledby={`${tabBase}-tab-${tab}`}>
         {tab === "conversation" ? (
           <Conversation messages={messages} speaker={agent.speaker} />
         ) : (
