@@ -113,6 +113,10 @@ export function TaskRead({
     </>
   );
   const work = [task.repo, task.branch, task.worktree, task.pr, task.worker].some(Boolean) || Boolean(chips?.length);
+  // A package's chip that names the branch (a worktree's) is the Branch row itself, with its state: the branch is shown once.
+  const branch = task.branch?.trim();
+  const branchChip = branch ? chips?.find((c) => c.label.trim() === branch) : undefined;
+  const stateChips = branchChip ? chips?.filter((c) => c !== branchChip) : chips;
 
   return (
     <div className="tk-read">
@@ -135,8 +139,8 @@ export function TaskRead({
           <div className="tk-field-label">Work</div>
           <dl className="tk-facts">
             {task.repo ? fact("Repo", <TaskLinkView value={task.repo} onCopy={copied} />) : null}
-            {task.branch ? fact("Branch", <code>{task.branch}</code>) : null}
-            {chips?.length ? fact("State", <TaskChips chips={chips} />) : null}
+            {task.branch ? fact("Branch", branchChip ? <TaskChips chips={[branchChip]} /> : <code>{task.branch}</code>) : null}
+            {stateChips?.length ? fact("State", <TaskChips chips={stateChips} />) : null}
             {task.worktree ? fact("Worktree", <TaskLinkView value={task.worktree} onCopy={copied} />) : null}
             {task.pr ? fact("PR", <TaskLinkView value={task.pr} onCopy={copied} />) : null}
             {task.worker

@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { RoadmapSummary, RoadmapItemStatus } from "@dodd/roadmaps/types";
+import type { RoadmapSummary } from "@dodd/roadmaps/types";
 import { sumWaiting, waitingParts, waitingText } from "@dodd/roadmaps/waiting";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -16,16 +16,8 @@ import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { ago } from "@/lib/format/display";
 import type { RoadmapWaitingRow } from "@/lib/roadmap-waiting";
 import { RoadmapLive, useRoadmapLive } from "./RoadmapLive";
+import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
-
-const STATUS_KEYS: RoadmapItemStatus[] = ["done", "doing", "waiting", "blocked", "todo"];
-const STATUS_LABEL: Record<RoadmapItemStatus, string> = {
-  done: "done",
-  doing: "in progress",
-  waiting: "waiting",
-  blocked: "blocked",
-  todo: "to do",
-};
 
 const TABS = [
   { id: "active", label: "Active", title: "Roadmaps with work in progress" },
@@ -45,9 +37,7 @@ function Progress({ r }: { r: RoadmapSummary }) {
       <span className="rl-progress-text">
         {r.counts.done} of {r.counts.total} · {r.counts.pct}%
       </span>
-      <div className="rm-stack" role="img" aria-label={`${r.counts.done} of ${r.counts.total} done`}>
-        {STATUS_KEYS.map((st) => (r.counts[st] ? <span key={st} className={`rm-seg rm-g-${st}`} style={{ flex: r.counts[st] }} title={`${STATUS_LABEL[st]}: ${r.counts[st]}`} /> : null))}
-      </div>
+      <CompletionBar done={r.counts.done} total={r.counts.total} pct={r.counts.pct} />
     </div>
   );
 }

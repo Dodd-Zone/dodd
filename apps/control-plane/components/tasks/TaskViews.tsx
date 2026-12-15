@@ -10,7 +10,7 @@
 // it to that project, priority or owner too). Statuses, their order and their
 // meaning (category) come from the task settings.
 
-import { Fragment, useMemo, useState, type DragEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { Task, TaskPatch } from "@/lib/tasks-client";
 import { ApiError, patchTask } from "@/lib/tasks-client";
 import { categoryOfTask, checklistOf, compareFocus, compareTasks, focusStep, isDueToday, isOpen, isOverdue, isReadyForAgent, isScheduledNow } from "@dodd/tasks/derive";
@@ -220,7 +220,14 @@ function TodayBuckets({ tasks, today, onOpen, selected, meta, hideProject }: Omi
 export function TodayView({ tasks, today, onOpen, selected, meta, group }: ViewProps) {
   const open = useMemo(() => tasks.filter(isOpen), [tasks]);
   if (!open.length) {
-    return <p className="tk-empty tk-empty-big">No open tasks here. Add one above, change the filters, or capture a thought in the brain dump and triage it later.</p>;
+    // The add field is above the list on a desktop and behind "Add & filter" on a phone (tasks.css): say only the one that is true.
+    return (
+      <p className="tk-empty tk-empty-big">
+        No open tasks here.{" "}
+        <span className="tk-wide-only">Add one above, change the filters, or capture a thought in the brain dump and triage it later.</span>
+        <span className="tk-narrow-only">Use Add &amp; filter to add one or change the filters, or capture a thought in the brain dump and triage it later.</span>
+      </p>
+    );
   }
   const clear = !open.some((t) => isOverdue(t, today) || isDueToday(t, today) || categoryOfTask(t) === "active" || isScheduledNow(t, today));
   const props = { today, onOpen, selected, meta };
@@ -257,6 +264,23 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
   const [drop, setDrop] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState<Record<string, { status: string; lane?: string }>>({});
+  // Columns past either edge of the scrolling grid: an edge fade and a line of text say so (V60-76).
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => setMore((m) => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      return m.left === left && m.right === right ? m : { left, right };
+    });
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", measure); ro.disconnect(); };
+  }, [tasks.length]);
 
   const columns = meta.statuses.filter((s) => s.board !== false);
   const cutoff = new Date(Date.now() - DONE_SHOWN_DAYS * 86_400_000).toISOString();
@@ -290,12 +314,13 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
 
   const allTasks = tasks;
   const shownIn = (t: Task, col: (typeof columns)[number]) => statusOf(t) === col.id && (col.category !== "closed" || (t.done_at ?? t.updated) >= cutoff);
-  const template = { gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))` };
+  const template = { gridTemplateColumns: `repeat(${columns.length}, minmax(200px, 1fr))` };
   // Frame 0152: one grid. The status columns head it once, each lane (a project, a priority, an owner) is a band across them.
   return (
     <div className="tk-board-wrap">
       {error ? <div className="tk-error" role="alert"><Icon name="error" size={14} />{error}</div> : null}
-      <div className="tk-board" role="list" aria-label="Tasks by status" style={template}>
+      <div className="tk-board-scroll" data-more-left={more.left ? "" : undefined} data-more-right={more.right ? "" : undefined}>
+      <div ref={scroller} className="tk-board" role="list" aria-label="Tasks by status" style={template}>
         {columns.map((col) => (
           <div key={col.id} className="tk-col-head" role="presentation" data-status={col.id} data-cat={col.category}>
             <span>{col.label}</span>
@@ -371,8 +396,9 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
           );
         })}
       </div>
+      </div>
       {group !== "none" && !lanes.length ? <p className="tk-empty">No tasks match these filters.</p> : null}
-      <p className="tk-dim tk-board-hint">Drag a card to change its status{group !== "none" ? `; to another lane to change its ${group}` : ""}. The status menu in a task does the same from the keyboard.</p>
+      <p className="tk-dim tk-board-hint">Drag a card to change its status{group !== "none" ? `; to another lane to change its ${group}` : ""}. The status menu in a task does the same from the keyboard.{more.left || more.right ? " Scroll sideways for the other columns." : ""}</p>
     </div>
   );
 }
@@ -415,27 +441,30 @@ export function TaskRegister({ rows, groups, today, meta, reg, hideProject }: { 
     return (
       <tr key={t.id} className="rg-row tk-row" data-status={t.status} data-cat={categoryOfTask(t)} {...reg.rowProps(t.id)}>
         <td data-primary="">
-          <span className="tk-reg-key">
-            <RegisterRowLink id={t.id} className="tk-row-id">{t.key ?? t.id}</RegisterRowLink>
-            {p ? <span className="tk-reg-project"><ProjectDot color={p.color} />{p.name}</span> : null}
-            <TaskChips chips={meta.chips?.[t.id]} />
-          </span>
-          <span className="tk-row-title">{t.title}</span>
-          <span className="tk-reg-facts">
-            {t.priority ? <span data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}>{t.priority.toUpperCase()}</span> : null}
-            <span>{who}</span>
-            <PlanDue t={t} today={today} />
-            {cl.total ? <span>{cl.done}/{cl.total}</span> : null}
-          </span>
+          <div className="tk-reg-main">
+            <span className="tk-reg-key">
+              <RegisterRowLink id={t.id} className="tk-row-id">{t.key ?? t.id}</RegisterRowLink>
+              {p ? <span className="tk-reg-project"><ProjectDot color={p.color} />{p.name}</span> : null}
+              <TaskChips chips={meta.chips?.[t.id]} />
+            </span>
+            <span className="tk-row-title">{t.title}</span>
+            {/* On a phone every fact is here; beside the inspector, when the Plan / Due column does not fit, only the dates. */}
+            <span className="tk-reg-facts">
+              {t.priority ? <span className="tk-reg-fact-more" data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}><span className="sr-only">Priority </span>{t.priority.toUpperCase()}</span> : null}
+              <span className="tk-reg-fact-more"><span className="sr-only">Owner </span>{who}</span>
+              <PlanDue t={t} today={today} />
+              {cl.total ? <span className="tk-reg-fact-more"><span className="sr-only">Steps </span>{cl.done}/{cl.total}</span> : null}
+            </span>
+          </div>
         </td>
         <td className="tk-reg-status"><StatusTag t={t} meta={meta} /></td>
         <td className="rg-mono tk-reg-col"><span data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}>{t.priority ? t.priority.toUpperCase() : "–"}</span> · {who}</td>
-        {split ? null : <td className="rg-mono tk-reg-col tk-reg-plandue"><PlanDue t={t} today={today} /></td>}
+        <td className="rg-mono tk-reg-col tk-reg-plandue"><PlanDue t={t} today={today} /></td>
         <td className="rg-mono rg-end tk-reg-col">{cl.total ? `${cl.done}/${cl.total}` : "–"}</td>
       </tr>
     );
   };
-  const cols = split ? 4 : 5;
+  const cols = 5;
   return (
     <table className="rg-table tk-reg" data-split={split ? "" : undefined}>
       <caption className="sr-only">Tasks</caption>
@@ -444,7 +473,7 @@ export function TaskRegister({ rows, groups, today, meta, reg, hideProject }: { 
           <th scope="col">Task</th>
           <th scope="col" style={{ width: 112 }}>Status</th>
           <th scope="col" className="rg-mono" style={{ width: 96 }}>Pri / Who</th>
-          {split ? null : <th scope="col" className="rg-mono" style={{ width: 150 }}>Plan / Due</th>}
+          <th scope="col" className="rg-mono tk-reg-plandue" style={{ width: 150 }}>Plan / Due</th>
           <th scope="col" className="rg-mono rg-end" style={{ width: 64 }}>Steps</th>
         </tr>
       </thead>

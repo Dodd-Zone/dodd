@@ -136,6 +136,7 @@ const suites = [
   { name: 'control-plane project access selftest', cwd: '../../apps/control-plane', args: ['--conditions=react-server', '--import', 'tsx', 'scripts/project-access.selftest.ts'] },
   { name: 'control-plane project branding selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/project-branding.selftest.ts'] },
   { name: 'control-plane inbox selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/inbox.selftest.ts'] },
+  { name: 'control-plane task read selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/tasks-views.selftest.ts'] },
   { name: 'control-plane weekly plan selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/week-plan.selftest.ts'] },
   { name: 'control-plane old urls selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/old-urls.selftest.ts'] },
   { name: 'control-plane 404 page selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/not-found.selftest.ts'] },

@@ -32,8 +32,8 @@
   opacity: 0.65;
 }
 .abtn .i { color: inherit; }
-.abtn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
-.abtn--primary:hover { background: var(--accent); border-color: var(--accent); filter: brightness(1.08); }
+.abtn--primary:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.abtn--primary:hover:not(:disabled) { filter: brightness(1.08); }
 .abtn--primary:active { filter: brightness(0.9); transform: translateY(1px); }
 .abtn--primary kbd { opacity: 1; }
 .abtn--danger { border-color: var(--danger); color: var(--danger); }
@@ -56,11 +56,11 @@
 
 /* ---- Inputs ---- */
 .a-input {
-  min-height: 36px;
+  min-height: var(--field-height);
   padding: 0 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  background: var(--field-ground);
   color: var(--fg);
   font: inherit;
   font-size: 13px;

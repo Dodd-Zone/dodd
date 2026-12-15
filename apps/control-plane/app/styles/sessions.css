@@ -23,7 +23,7 @@
 .ss-c-track { display: flex; justify-content: flex-end; min-width: 0; }
 /* Muted text on the selected row's fill (--surface-3) is 4.45:1 as --fg-3; --fg-2 keeps 4.5:1 (V60-70). */
 .ss-row[data-active] :is(.ss-id, .ss-c-model, .ss-tag:not([data-tone])) { color: var(--fg-2); }
-.ss-tag { font: 400 12px/18px var(--font-mono); padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--fg-3); white-space: nowrap; }
+.ss-tag { color: var(--fg-3); }
 .ss-tag[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
 .ss-tag[data-tone="ok"] { color: var(--ok); background: var(--ok-weak); }
 .ss-tag[data-tone="danger"] { color: var(--danger); background: var(--danger-weak); }
@@ -137,10 +137,7 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .sd-when { font-family: var(--font-mono); font-size: 12px; color: var(--fg-faint); }
 .sd-cmd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-2); }
 .sd-toolrun { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
-.sd-toolchip {
-  font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); padding: 2px 8px;
-  border-radius: var(--radius-full); border: 1px solid var(--line); background: var(--surface-1);
-}
+.sd-toolchip { color: var(--fg-3); }
 .sd-toolchip em { font-style: normal; color: var(--fg-faint); margin-left: 3px; }
 .sd-divider {
   display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--fg-faint);
@@ -188,9 +185,12 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .sd-event-facts { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
 .sd-divider[data-tone="warn"] { color: var(--warn); }
 .tx-path { border-bottom: 1px dotted var(--fg-4); cursor: help; }
-.ss-track-mission { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.ss-track a.pill { text-decoration: none; }
-.ss-track a.pill:hover { border-color: var(--accent); color: var(--accent); }
+.ss-track-mission { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ss-track a.pill {
+  display: block; min-width: 0; max-width: 100%; line-height: 20px;
+  overflow: hidden; text-overflow: ellipsis; text-decoration: none;
+}
+.ss-track a.pill:hover { background: var(--accent-weak); color: var(--accent); }
 
 /* =============================================================
    Atlas / Coral overrides (design bundle: screens.css, "sessions"). The
@@ -198,10 +198,10 @@ button.sd-stat:hover { border-color: var(--line-strong); }
    ============================================================= */
 .sessions-shell { padding: var(--frame-pt) var(--frame-px) 24px; gap: 12px; }
 .sessions-shell .sessions-toolbar input[type="search"] {
-  flex: 1 1 320px; max-width: none; min-height: 36px; padding: 0 12px; border-radius: var(--radius-lg); font-size: 13px;
+  flex: 1 1 320px; max-width: none; min-height: var(--field-height); padding: 0 12px; border-radius: var(--radius-lg); font-size: 13px;
 }
 .sessions-shell .sessions-toolbar input[type="search"]:focus { box-shadow: 0 0 0 3px var(--accent-line); }
-.sessions-shell .sessions-toolbar select, .sessions-shell .sessions-toolbar .sel { border-radius: var(--radius-lg); min-height: 36px; padding: 0 8px 0 11px; font-size: 13px; }
+.sessions-shell .sessions-toolbar select, .sessions-shell .sessions-toolbar .sel { border-radius: var(--radius-lg); min-height: var(--field-height); padding: 0 8px 0 11px; font-size: 13px; }
 
 .sessions-list { border-radius: var(--radius-tile); }
 .ss-copy { border-radius: var(--radius-lg); }
@@ -213,7 +213,7 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .ss-track[data-state="untracked"] { border-color: var(--line-strong); border-left-color: var(--fg-3); }
 .ss-track-label { font: 500 12px var(--font-mono); color: var(--fg); }
 .ss-track[data-state="untracked"] .ss-track-label { color: var(--fg); }
-.ss-track-actions select, .ss-track-actions .sel, .ss-track-actions input { border-radius: var(--radius-lg); min-height: 36px; background: var(--surface-1); font-size: 13px; }
+.ss-track-actions select, .ss-track-actions .sel, .ss-track-actions input { border-radius: var(--radius-lg); min-height: var(--field-height); background: var(--field-ground); font-size: 13px; }
 /* The numbers are one compact strip, so the conversation stays above the fold (V60-32). */
 .sd-stats { gap: 2px 14px; padding-top: 8px; }
 .sd .ss-track { margin-top: 10px; padding: 8px 12px; gap: 6px; }
@@ -232,16 +232,22 @@ button.sd-stat { padding: 2px 6px; margin: 0 -6px; background: var(--surface-0);
 .sd-msg[data-role="user"] { background: color-mix(in srgb, var(--accent) 9%, var(--surface-0)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .sd-msg[data-role="assistant"] { background: var(--surface-0); border: 1px solid var(--line); }
 .sd-who { font-family: var(--font-display); }
-.sd-toolchip { background: transparent; border-color: var(--line-strong); font-size: 12px; border-radius: var(--radius-lg); }
 .tx a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .tx code { background: var(--surface-0); border: 1px solid var(--line); }
 .tx-code, .tx-table, .tx-paste pre { background: var(--surface-0); border-radius: var(--radius-lg); }
 .sd-event { border-radius: var(--radius-lg); }
 
 @media (max-width: 760px) {
-  /* Phone (0172): one chip row with an end fade, and each session as a stacked row: its label and tracking, then project, kind, model and start. */
-  .sessions-toolbar .c-seg { width: 100%; mask-image: linear-gradient(to right, #000 85%, transparent); }
-  .ss-agents { margin-left: 0; }
+  /* The agent switch shows the filtered count. The header already counts untracked sessions. */
+  .sessions-shell .sessions-toolbar { gap: 6px; }
+  /* At 320px the search keeps room to type; the agent label shortens first and its count stays. */
+  .sessions-shell .sessions-toolbar input[type="search"] { flex: 1 1 0; min-width: 112px; }
+  .ss-notice[data-all] { display: none; }
+  .sessions-toolbar .sel.ss-scope { flex: 1 1 0; min-width: 0; max-width: max-content; }
+  .sessions-toolbar .sel.ss-scope .sel-hint { flex: none; }
+  .sessions-toolbar .sel-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sessions-toolbar .compact-filters .sel { max-width: 100%; }
+  .sessions-toolbar .abtn { flex-basis: 100%; min-height: 44px; }
   .ss-cols { display: none; }
   .sessions-body { margin-bottom: 0; }
   .ss-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t k" "m m"; gap: 4px 10px; padding: 12px 16px; }

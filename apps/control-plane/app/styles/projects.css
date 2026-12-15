@@ -29,8 +29,7 @@
 .pj-late { color: var(--warn); }
 .pj-more { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg); font: inherit; cursor: pointer; }
 .pj-more:hover { background: var(--surface-3); }
-.pj-more:focus-visible, .pj-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pj-open { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: var(--radius-lg); background: var(--primary); color: var(--primary-fg); font-weight: 600; text-decoration: none; }
+.pj-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .pj-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0 0 16px; }
 .pj-facts dt { color: var(--fg-3); font: 400 12px/20px var(--font-mono); }
@@ -73,7 +72,6 @@
   .pj-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pj-more { min-height: 44px; }
   .pj-list a { min-height: 24px; }
-  .pj-overview { padding-left: 10px; }
 }
 
 /* ---- Settings tab ---- */
@@ -91,12 +89,15 @@
 @media (max-width: 1100px) { .pj-settings { grid-template-columns: minmax(0, 1fr); } }
 
 /* Overview widgets, report and app frames, and the host dialogs (G4b, G5, G8). */
-.pj-widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 8px; margin: 14px 0 0; }
+/* Tiles keep a bounded width, so a wider page adds room beside them, not a different wrap (V60-66). */
+.pj-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 18rem)); gap: 8px; margin: 14px 0 0; }
 .pj-widget { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--project-accent, var(--line-strong)); border-radius: var(--radius); background: var(--surface-1); min-width: 0; }
 .pj-widget h2 { margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
 .pj-widget-value { margin: 4px 0 0; font: 600 18px/28px var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pj-widget-value span { color: var(--fg-3); font-size: 13px; font-weight: 400; }
 .pj-widget-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
+/* The date and the time stay together; the word "Updated" is what wraps first. */
+.pj-widget-meta time { white-space: nowrap; }
 .pj-widget-meta [data-tone="ok"] { color: var(--ok); }
 .pj-widget-meta [data-tone="warn"] { color: var(--warn); }
 .pj-widget-meta [data-tone="danger"] { color: var(--danger); }
@@ -110,7 +111,6 @@
 .pj-dialog h2 { margin: 0 0 8px; font: 600 14px var(--font-display); }
 .pj-dialog p { margin: 0 0 12px; overflow-wrap: anywhere; }
 .pj-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.pj-dialog-actions .pj-open { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
 .pj-dialog-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 720px) { .pj-dialog { inset: auto 8px 8px 8px; width: auto; } }
 
@@ -159,12 +159,8 @@ p.pj-cap-note { color: var(--warn); }
 }
 
 /* ---- R11 redraw (frames 0112, 0118, 0119, 0133): status tags, the heading row with Project config, the register ---- */
-.projects .mr-status {
-  padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-1);
-  color: var(--fg-2); font: 500 12px/16px var(--font-mono);
-}
-.projects .mr-status[data-status="active"] { border-color: transparent; background: var(--ok-weak); color: var(--ok); }
-.projects .mr-status[data-status="paused"] { color: var(--warn); }
+.projects .mr-status[data-status="active"] { background: var(--ok-weak); color: var(--ok); }
+.projects .mr-status[data-status="paused"] { background: var(--warn-weak); color: var(--warn); }
 .pj-meta { margin-top: 12px; }
 .pj-switch { margin-left: 0; }
 .pj-config {
@@ -186,7 +182,24 @@ p.pj-cap-note { color: var(--warn); }
   .pj-switch { flex: 1 1 0; width: auto; min-width: 0; }
   .pj-config { min-height: 44px; margin-left: 0; flex: none; }
 }
-/* Beside the inspector the register has about two thirds of the page: the workspace column gives way first. */
+/* Beside the inspector the register has about two thirds of the page: the workspace column gives way first, then
+   (under 1440px) the repositories, which the inspector lists anyway, so Decisions and Details stay in view (V60-23). */
+@media (min-width: 1241px) and (max-width: 1439px) {
+  .pf-register[data-inspector] .pj-table .pj-repos { display: none; }
+  /* The name column may be narrower, so the five columns fit the card at every width in the range. */
+  .pf-register[data-inspector] .pj-table td:first-child { min-width: 150px; }
+}
+/* Where the inspector is a sheet (761 to 1240px) the table has the whole page, and still not room for the repositories too. */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .pj-table .pj-repos { display: none; }
+  .pj-table td:first-child { min-width: 150px; }
+}
+/* Below 1440px the overdue note drops under the count (the Open column stays narrow), with or without the inspector. */
+@media (min-width: 761px) and (max-width: 1439px) {
+  .pj-table .pj-num small { display: block; }
+  .pj-table .pj-late-dot { display: none; }
+}
+
 @media (min-width: 1241px) {
   .pf-register[data-inspector] .pj-table .pj-ws { display: none; }
 }
