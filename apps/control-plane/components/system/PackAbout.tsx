@@ -87,7 +87,11 @@ export function packStateChip(row: PackStateRow | null): { severity: Severity; l
   return { severity: "critical", label: "Unavailable" };
 }
 
-export function PackAboutBody({ data }: { data: PackAboutData }) {
+/**
+ * `level` is the heading level of the body's sections: 2 on the pack's own page (under its h1),
+ * 3 in the /packs inspector, whose title is already an h2. Sub-sections sit one level below.
+ */
+export function PackAboutBody({ data, level = 3 }: { data: PackAboutData; level?: 2 | 3 }) {
   if (data.kind === "missing") {
     return (
       <div className="pk-about">
@@ -120,6 +124,8 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
   const all = Object.values(jobs).flat();
   const on = all.filter((j) => j.enabled).length;
   const rel = releaseLine(release);
+  const H = level === 2 ? "h2" : "h3";
+  const Sub = level === 2 ? "h3" : "h4";
   return (
     <div className="pk-about">
       {pack.description ? <p className="pk-lead">{pack.description}</p> : null}
@@ -132,7 +138,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
 
       {pack.pages.length ? (
         <section className="pk-sec" aria-label="Pages">
-          <h3>Pages</h3>
+          <H className="pk-sec-h">Pages</H>
           <ul className="pk-pages">
             {pack.pages.map((p) => (
               <li key={p.id}>
@@ -148,7 +154,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
       ) : null}
 
       <section className="pk-sec" aria-label="Checkout">
-        <h3>Checkout</h3>
+        <H className="pk-sec-h">Checkout</H>
         <dl className="pk-kv">
           <dt>Folder</dt>
           <dd className="pk-path"><code>{pack.dir}</code><CopyValue value={pack.dir} label="the folder path" /></dd>
@@ -166,7 +172,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
         const cfg = Object.entries(config[m.name] ?? {});
         return (
           <section key={m.name} className="pk-sec" aria-label={`Module ${m.name}`}>
-            <h3>Module · {m.name} · {rows.length} job{rows.length === 1 ? "" : "s"}</h3>
+            <H className="pk-sec-h">Module · {m.name} · {rows.length} job{rows.length === 1 ? "" : "s"}</H>
             {rows.length ? (
               <ul className="pk-jobs">
                 {rows.map((j) => (
@@ -183,7 +189,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
             )}
             {cfg.length ? (
               <>
-                <h4>Config</h4>
+                <Sub className="pk-sub-h">Config</Sub>
                 <dl className="pk-kv">
                   {cfg.map(([k, v]) => (
                     <div key={k} className="pk-fact">
@@ -196,7 +202,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
             ) : null}
             {m.secrets.length ? (
               <>
-                <h4 title="Names only. Each pack script loads its own env file, so presence is not checked here.">Secrets it names</h4>
+                <Sub className="pk-sub-h" title="Names only. Each pack script loads its own env file, so presence is not checked here.">Secrets it names</Sub>
                 <p className="pk-chips">
                   {m.secrets.map((s) => (
                     <code key={s} className="jtag">{s}</code>

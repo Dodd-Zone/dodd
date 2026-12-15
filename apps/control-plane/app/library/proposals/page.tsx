@@ -94,15 +94,17 @@ export default async function ProposalsPage({ searchParams }: { searchParams: Pr
   const ideaRow = (i: ProposalItem) => {
     const n = 1 + (i.mentions?.length ?? 0);
     return (
-      <Link key={i.cid} role="listitem" href={ideaHref(i.cid)} className="kn-row" data-selected={i.cid === chosen?.cid ? "true" : undefined}>
-        <span className="kn-row-main">
-          <b>{i.draft.title}</b>
-          <small>{i.cid}</small>
-        </span>
-        <span className="kn-row-seen">raised in {n}</span>
-        <span className="kn-row-sug">{i.draft.layer}</span>
-        <span className="kn-row-age">{ago(i.created)}</span>
-      </Link>
+      <div key={i.cid} role="listitem">
+        <Link href={ideaHref(i.cid)} className="kn-row" data-selected={i.cid === chosen?.cid ? "true" : undefined}>
+          <span className="kn-row-main">
+            <b>{i.draft.title}</b>
+            <small>{i.cid}</small>
+          </span>
+          <span className="kn-row-seen">raised in {n}</span>
+          <span className="kn-row-sug">{i.draft.layer}</span>
+          <span className="kn-row-age">{ago(i.created)}</span>
+        </Link>
+      </div>
     );
   };
   const layers = [...new Set(pendingAll.map((i) => i.draft.layer))].sort();
@@ -111,13 +113,14 @@ export default async function ProposalsPage({ searchParams }: { searchParams: Pr
 
   return (
     <Stack gap={6} className="jv-page ll-page">
-      <Text role="meta" tone="muted">
-        Improvement ideas sessions wrote down (improvement-candidates in their logs, read daily by proposals-intake). Decide where each goes: a
-        core proposal opens an issue in {data?.repo ?? "the core repo"} for the ship path, a pack or workspace change becomes a task, knowledge
-        becomes a lesson candidate, and an idea that is already built is marked done. A suggestion (left by dodd:improve) says which it recommends
-        and why; Apply runs it. Nothing is posted until you press a button.
-        {data?.instance?.kind === "work" ? " This is a work install: an issue whose text the leak scan flags is refused." : ""}
-      </Text>
+      <details>
+        <summary>How proposals work</summary>
+        <Text role="meta" tone="muted">
+          Sessions suggest improvements in their logs. Preview a core change as a GitHub issue, turn a pack or workspace change into a task,
+          send knowledge to lessons, or mark completed work done. Only Create issue posts to GitHub.
+          {data?.instance?.kind === "work" ? " This work install blocks issues flagged by the leak scan." : ""}
+        </Text>
+      </details>
       {data?.intake?.errors.length ? <details><summary>{data.intake.errors.length} intake error(s); valid ideas were retained</summary>{data.intake.errors.map((e, i) => <p key={i}>{e.path}: {e.error}</p>)}</details> : null}
       {layers.length > 1 ? (
         <Row gap={3} align="baseline">

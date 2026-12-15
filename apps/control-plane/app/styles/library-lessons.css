@@ -47,6 +47,12 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-count[data-over] { color: var(--danger); }
 
 .ll-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ll-issue-preview { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ll-issue-preview .ll-source { color: var(--fg-2); }
+.ll-page > details > summary { cursor: pointer; min-height: 24px; }
+@media (max-width: 760px) {
+  .ll-page > details > summary { min-height: 44px; line-height: 44px; }
+}
 .ll-actions select { font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; max-width: 260px; }
 .ll-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 .ll-done { font-size: 12px; color: var(--ok); }

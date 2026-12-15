@@ -49,8 +49,14 @@ export interface TodayMeta {
   chips?: Record<string, DashboardTaskChip[]>;
 }
 
-/** Needs-you rows shown before the "Also waiting" line (frame 0111 shows two, 0151 three). */
+/**
+ * Needs you shows its first four rows, two on a short laptop so the first agenda action stays in reach
+ * (1280x720, 1366x768). CSS applies the cut (today.css, same query) so the server's first paint already
+ * has the right count; the script only reads it to unfold a held answer below the cut.
+ */
+const SHORT_DESKTOP = "(min-width: 1024px) and (max-height: 820px)";
 const NEED_ROWS = 4;
+const NEED_ROWS_SHORT = 2;
 /** Rows of an Agents or Dodd group before "Show N more". */
 const CAP_SIDE = 3;
 
@@ -242,12 +248,12 @@ function AnswerButtons({ actions, onOpenQuestion, more = false }: { actions: Att
   );
 }
 
-/** Start (move to the first active status) and Done (the first closed one), with ifUpdated. */
+/** Move to the first active status or close the task, with ifUpdated. */
 function useTaskMoves(meta: TodayMeta) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
-  const active = meta.statuses.find((s) => s.category === "active")?.id;
+  const active = meta.statuses.find((s) => s.category === "active");
   const closed = meta.statuses.find((s) => s.id === "done")?.id ?? meta.statuses.find((s) => s.category === "closed")?.id;
   async function move(t: PlanTask, status: string | undefined) {
     if (!status || busy) return;
@@ -262,13 +268,35 @@ function useTaskMoves(meta: TodayMeta) {
       setBusy(null);
     }
   }
-  return { busy, error, start: (t: PlanTask) => move(t, active), done: (t: PlanTask) => move(t, closed), canStart: Boolean(active), canDone: Boolean(closed) };
+  return { busy, error, active, start: (t: PlanTask) => move(t, active?.id), done: (t: PlanTask) => move(t, closed), canDone: Boolean(closed) };
 }
 type Moves = ReturnType<typeof useTaskMoves>;
 
 const stuck = (t: PlanTask) => t.bucket === "waiting" || t.bucket === "blocked";
 
-/** The row's buttons: the question's answers when one waits, else Start, Reschedule or Open, Done. */
+function MarkActive({ t, moves, small }: { t: PlanTask; moves: Moves; small?: boolean }) {
+  if (t.started || t.bucket === "doing" || !moves.active) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="s-btn"
+        data-size={small ? "sm" : undefined}
+        data-variant="primary"
+        disabled={moves.busy === t.id}
+        onClick={(e) => {
+          e.stopPropagation();
+          void moves.start(t);
+        }}
+      >
+        Mark as {moves.active.label}
+      </button>
+      {t.owner === "ai" ? <span className="t-meta td-status-note">Changes task status only</span> : null}
+    </>
+  );
+}
+
+/** Show a pending question's answers in place of the task actions. */
 function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: Moves; onOpen: () => void; onOpenQuestion: (id: string) => void }) {
   if (t.signal?.kind === "question") return <AnswerButtons actions={t.signal.actions} onOpenQuestion={onOpenQuestion} />;
   const stop = (fn: () => void) => (e: React.MouseEvent) => {
@@ -278,11 +306,7 @@ function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: 
   const busy = moves.busy === t.id;
   return (
     <>
-      {!t.started && t.bucket !== "doing" && !stuck(t) && moves.canStart ? (
-        <button type="button" className="s-btn" data-size="sm" disabled={busy} onClick={stop(() => void moves.start(t))}>
-          Start
-        </button>
-      ) : null}
+      {!stuck(t) ? <MarkActive t={t} moves={moves} small /> : null}
       <button type="button" className="s-btn" data-size="sm" onClick={stop(onOpen)}>
         {t.due ? "Reschedule" : "Open"}
       </button>
@@ -375,11 +399,7 @@ function Now({ plan, queue, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; q
               <AnswerButtons actions={t.signal.actions} onOpenQuestion={onOpenQuestion} />
             ) : (
               <>
-                {!t.started && t.bucket !== "doing" && moves.canStart ? (
-                  <button type="button" className="s-btn" disabled={moves.busy === t.id} onClick={() => void moves.start(t)}>
-                    Start
-                  </button>
-                ) : null}
+                <MarkActive t={t} moves={moves} />
                 <button type="button" className="s-btn" onClick={() => onOpen(t.id)}>
                   {t.due ? "Reschedule" : "Open"}
                 </button>
@@ -590,19 +610,20 @@ function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: Side
   const groups = tab?.groups ?? [];
   const rows = groups.filter((g) => g.rows.length).flatMap((g) => g.rows.map((r) => ({ r, group: g.id })));
   const calm = groups.find((g) => g.id === "broken" && !g.rows.length);
-  const shown = rows.slice(0, NEED_ROWS);
   const rest = rows.slice(NEED_ROWS);
+  const restShort = rows.slice(NEED_ROWS_SHORT);
   // An answer held or being sent from the sheet stays in view with its Undo, even when its row is below the fold.
   const answers = useAnswers();
-  const restBusy = rest.some(({ r }) => {
+  const lastBusy = rows.reduce((at, { r }, i) => {
     const id = decisionIdOf(r.actions);
-    return id ? answers.stateOf(id) !== null : false;
-  });
+    return id && answers.stateOf(id) !== null ? i : at;
+  }, -1);
   // Opened, never closed, from here: Undo puts the buttons back in the same unfolded place.
   const also = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (restBusy && also.current) also.current.open = true;
-  }, [restBusy]);
+    const cut = window.matchMedia(SHORT_DESKTOP).matches ? NEED_ROWS_SHORT : NEED_ROWS;
+    if (lastBusy >= cut && also.current) also.current.open = true;
+  }, [lastBusy]);
   return (
     <section className="s-section td-needs" id="td-need" aria-labelledby="td-need-h">
       <header className="s-section-head">
@@ -615,29 +636,29 @@ function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: Side
           </span>
         ) : null}
       </header>
-      {shown.length ? (
+      {rows.length ? (
         <div className="td-need-list">
-          {shown.map(({ r, group }) => (
+          {rows.map(({ r, group }) => (
             <NeedRow key={r.id} r={r} group={group} onOpen={onOpen} onOpenQuestion={onOpenQuestion} />
           ))}
         </div>
       ) : (
         <p className="td-pi-empty">Nothing waits on you: no question, review or investigation is open.</p>
       )}
-      {rest.length ? (
-        <details className="td-also" ref={also}>
+      {restShort.length ? (
+        // Opening it shows every row above; with four or fewer rows it is only there on a short laptop.
+        <details className="td-also" data-short-only={rest.length ? undefined : ""} ref={also}>
           <summary>
             <span className="td-also-line">
-              Also waiting ({rest.length}): {rest.map(({ r }) => r.title).join(" · ")}
+              <span className="td-also-tall">Also waiting ({rest.length}): {rest.map(({ r }) => r.title).join(" · ")}</span>
+              <span className="td-also-short">Also waiting ({restShort.length}): {restShort.map(({ r }) => r.title).join(" · ")}</span>
             </span>
-            <span className="td-also-open">Also waiting ({rest.length})</span>
+            <span className="td-also-open">
+              <span className="td-also-tall">Also waiting ({rest.length})</span>
+              <span className="td-also-short">Also waiting ({restShort.length})</span>
+            </span>
             <span className="a-link td-also-all">Show all {rows.length}</span>
           </summary>
-          <div className="td-need-list">
-            {rest.map(({ r, group }) => (
-              <NeedRow key={r.id} r={r} group={group} onOpen={onOpen} onOpenQuestion={onOpenQuestion} />
-            ))}
-          </div>
         </details>
       ) : null}
       {calm?.empty ? <p className="td-calm">{calm.empty}</p> : null}
@@ -647,7 +668,7 @@ function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: Side
           Review changes and requests{review?.count != null ? ` (${review.count}${review.partial ? "+" : ""})` : ""} →
         </Link>
       </p>
-      {children}
+      <div className="td-folds">{children}</div>
     </section>
   );
 }
