@@ -81,7 +81,7 @@ The full table, with what each mark rests on, is in
 
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
-| Windows | Used daily | Self-tested locally | Self-tested locally |
+| Windows | Used daily | Used daily | Used daily |
 | Linux, WSL | Self-tested | Self-tested | Self-tested |
 | macOS | Unverified | Unverified | Unverified |
 
