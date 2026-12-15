@@ -37,6 +37,8 @@
 .jrow:hover { background: var(--surface-2); }
 .jrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .jrow[data-selected] { background: var(--surface-3); box-shadow: inset 3px 0 0 var(--accent); }
+/* Muted text on the selected fill (--surface-3) is 4.45:1 as --fg-3; --fg-2 keeps 4.5:1 (V60-70). */
+.jrow[data-selected] :is(.jn-id, .jn small, .jtag:not([data-tone="attention"])) { color: var(--fg-2); }
 .jn { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .jn b { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-weight: 600; }
 .jn-name { font: 600 14px/20px var(--font-sans); }

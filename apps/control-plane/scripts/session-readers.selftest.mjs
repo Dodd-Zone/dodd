@@ -207,6 +207,19 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   const f = run("claude-sessions.cjs", ["--filter", "pelican sixty"], CL).json || [];
   check("claude search finds the session", f.length === 1 && f[0].matchCount > 0, f);
 }
+{
+  // A genuine conversation of two lines: the list read and the transcript search must both keep it.
+  const SHORT = "c1aude00-0000-4000-8000-000000000002";
+  fs.writeFileSync(path.join(proj, `${SHORT}.jsonl`), jsonl([
+    { type: "user", sessionId: SHORT, cwd: workDir, timestamp: cts(20), message: { role: "user", content: "How do we rollback the reporting migration after a failed export" } },
+    { type: "assistant", sessionId: SHORT, cwd: workDir, timestamp: cts(21), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Run the rollback script, then re-run the export." }] } },
+  ]));
+  const list = run("claude-sessions.cjs", [], CL).json || [];
+  check("claude list keeps a two-line conversation", list.some((s) => s.sessionId === SHORT), list.map((s) => s.sessionId));
+  const hit = run("claude-sessions.cjs", ["--filter", "rollback"], CL).json || [];
+  check("claude search finds a term in a short conversation", hit.length === 1 && hit[0].sessionId === SHORT, hit.map((s) => s.sessionId));
+  fs.rmSync(path.join(proj, `${SHORT}.jsonl`));
+}
 
 // ---- Antigravity ----
 const agyHome = path.join(tmp, "gemini");
