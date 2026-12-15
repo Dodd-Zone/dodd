@@ -21,6 +21,7 @@
 import Link from "next/link";
 import { isValidElement, type ReactNode } from "react";
 import { PageTitle } from "@/components/shell/TopBar";
+import { TabStrip } from "@/components/ui/TabStrip";
 
 export function PageHeading({
   title,
@@ -49,14 +50,14 @@ export interface PageTab {
 
 export function PageTabs({ label, tabs, current }: { label: string; tabs: PageTab[]; current: string }) {
   return (
-    <nav aria-label={label} className="pf-tabs c-tablist">
+    <TabStrip label={label} className="pf-tabs c-tablist" current={current}>
       {tabs.map((t) => (
         <Link key={t.id} href={t.href} className="c-tab" aria-current={t.id === current ? "page" : undefined} data-group={t.group || undefined}>
           <span>{t.label}</span>
           {t.badge != null ? <span className="c-tab-badge">{t.badge}</span> : null}
         </Link>
       ))}
-    </nav>
+    </TabStrip>
   );
 }
 
