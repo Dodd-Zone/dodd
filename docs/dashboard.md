@@ -347,6 +347,7 @@ closes a dialog, `1`-`9` go to a page.
 ### Missions `/missions`
 
 A register of every mission, initiative and investigation, with the inspector beside it.
+On phones, **Filters** beside search opens the status and project controls. **Investigations** opens the workbench.
 The map of territories was dropped in v0.53; an old `/missions?view=map` link shows the register.
 
 **Register.** One row per mission (frames `0158`, `0105`): title with its project and folder
@@ -926,7 +927,9 @@ header row (session, project, kind, model, started, length, cost, tracking):
 interactive sessions grouped by the day they started, on the workspace's clock ("Today · 15 Dec",
 "Yesterday · 14 Dec", a weekday and date within the week, then the month; a session resumed today stays
 under the day it started), then the scheduled runs grouped by job with their cost; each row names the session id and, with several transcript folders, the folder.
-On a phone each is a stacked row. A list that cannot be read, is still loading, or is
+On a phone each is a stacked row. The agent switch shows the number of visible sessions.
+**Filters** opens the project and kind controls. When every visible session is untracked,
+the count in the header replaces the notice. A list that cannot be read, is still loading, or is
 empty uses the state kit's error, loading and empty blocks. The detail of a session
 opens in the shared Inspector: beside the list above 1240px, a sheet below that, and a
 full page with Back on a phone. Escape closes it.
@@ -1317,6 +1320,7 @@ job and mission changes from `.dodd/activity/`, plus job runs from run-state, as
 table grouped by day: time, area (a failed or degraded run says so in words), the
 event, its record (a link where it has one) and who did it (you in the dashboard,
 Claude through the MCP server, the scheduler, a script). 100 at a time, with Show more.
+On phones, **Filters** shows the selected area and opens both period and area controls.
 Filter with:
 - `?days=1|7|30|90` and `?area=task|inbox|decision|session|job|mission`, two joined
   controls with a count per area;

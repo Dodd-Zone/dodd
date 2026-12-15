@@ -450,10 +450,10 @@ export function TaskRegister({ rows, groups, today, meta, reg, hideProject }: { 
             <span className="tk-row-title">{t.title}</span>
             {/* On a phone every fact is here; beside the inspector, when the Plan / Due column does not fit, only the dates. */}
             <span className="tk-reg-facts">
-              {t.priority ? <span className="tk-reg-fact-more" data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}>{t.priority.toUpperCase()}</span> : null}
-              <span className="tk-reg-fact-more">{who}</span>
+              {t.priority ? <span className="tk-reg-fact-more" data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}><span className="sr-only">Priority </span>{t.priority.toUpperCase()}</span> : null}
+              <span className="tk-reg-fact-more"><span className="sr-only">Owner </span>{who}</span>
               <PlanDue t={t} today={today} />
-              {cl.total ? <span className="tk-reg-fact-more">{cl.done}/{cl.total}</span> : null}
+              {cl.total ? <span className="tk-reg-fact-more"><span className="sr-only">Steps </span>{cl.done}/{cl.total}</span> : null}
             </span>
           </div>
         </td>
