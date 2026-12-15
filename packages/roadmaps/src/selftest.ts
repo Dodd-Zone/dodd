@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
-import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, updateRoadmapStep } from "./index.ts";
+import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
 const contentDir = join(ws, "content");
@@ -125,6 +125,16 @@ streams:
     writeFileSync(join(revs, "1"), "{ torn");
     const offered = (id: string) => getRoadmap(contentDir, stateDir, "2026-test-program")!.waitingOnOwner.find((w) => w.decisionId === id)?.decisionExpected;
     assert.equal(offered(open.id), "unanswered");
+    // A question asked by a stream step's task waits in that stream: the stream card, the register and the
+    // brief all count it with the owner action (one tally), never "0 waiting on you" above the question.
+    const rm = getRoadmap(contentDir, stateDir, "2026-test-program")!;
+    assert.equal(rm.waitingOnOwner.find((w) => w.decisionId === open.id)?.streamId, "alpha");
+    assert.deepEqual(tallyWaiting(rm.waitingOnOwner, "alpha"), { actions: 1, decisions: 2, total: 3 });
+    assert.equal(waitingText(tallyWaiting(rm.waitingOnOwner, "alpha")), "1 action and 2 decisions for you");
+    assert.equal(waitingText(tallyWaiting(rm.waitingOnOwner, "no-such-stream")), "nothing waiting on you");
+    const listed = listRoadmaps(contentDir, stateDir).find((r) => r.slug === "2026-test-program")!;
+    assert.deepEqual(listed.waiting, { actions: 1, decisions: 2, total: 3 });
+    assert.equal(listed.waitingCount, 3);
     const expected = offered(damaged.id)!;
     assert.match(expected, /^damaged:1:[a-f0-9]{64}$/);
     assert.equal(claimAnswer(stateDir, damaged.id, { expected, requestId: "roadmap-click-1", choice: "yes" }).answer?.rev, 2);

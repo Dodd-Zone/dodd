@@ -10,6 +10,7 @@ import type {
   RoadmapCustomSection,
   RoadmapItemStatus,
 } from "@dodd/roadmaps/types";
+import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
 import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -114,7 +115,7 @@ function matchesFilter(it: ResolvedRoadmapItem, filter: FilterMode, q: string): 
   return true;
 }
 
-function StreamCard({ s, onSelect }: { s: ResolvedRoadmapStream; onSelect: (id: string) => void }) {
+function StreamCard({ s, waiting, onSelect }: { s: ResolvedRoadmapStream; waiting: WaitingTally; onSelect: (id: string) => void }) {
   return (
     <a
       className="rm-scard"
@@ -161,7 +162,7 @@ function StreamCard({ s, onSelect }: { s: ResolvedRoadmapStream; onSelect: (id: 
               <Icon name="bot" size={12} /> {s.liveWorker.harness}
             </span>
           ) : (
-            `${s.ownerActions.length} waiting on you`
+            waitingText(waiting)
           )}
         </span>
       </div>
@@ -362,7 +363,7 @@ export function RoadmapDetailView({
       {roadmap.streams.length > 0 ? (
         <div className="rm-scards">
           {roadmap.streams.map((s) => (
-            <StreamCard key={s.id} s={s} onSelect={jumpToStream} />
+            <StreamCard key={s.id} s={s} waiting={tallyWaiting(roadmap.waitingOnOwner, s.id)} onSelect={jumpToStream} />
           ))}
         </div>
       ) : (
