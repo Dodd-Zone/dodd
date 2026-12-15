@@ -510,7 +510,9 @@ each displayed count stands for. A scope is a rule over one task and today's dat
 took, so the number, the Tasks list its link opens, the brief's group and the MCP `task_list` `scope` are the
 same records. A task in two scopes counts in both. "Today" is the workspace's date, on the machine that holds
 the workspace: Today computes with it and Tasks receives it from the server, so a browser in another time
-zone sees the same overdue and due-today records on both pages.
+zone sees the same overdue and due-today records on both pages. The root layout also hands the browser that
+machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): the task inspector, Quick
+add's `today` and weekdays, Inbox capture times and the Sessions day groups all use it.
 
 | Scope | Records |
 | --- | --- |
@@ -615,7 +617,10 @@ A `<day>` can be:
 - `2026-11-02`;
 - `11-02`, which rolls over to next year if the date has passed.
 
-A token that is not understood stays in the title and is flagged.
+A token that is not understood stays in the title and is flagged. A date the calendar lacks
+(`due:2027-02-30`, `on:04-31`) is refused with "not a real date" and nothing is saved; the
+task API, the MCP tools and the task schema refuse it too. A hand-edited task file with such a
+date shows it as written, marked "not a real date".
 
 **Task detail.**
 - A task opens in **read mode**: the title, status, priority, project, due date,
@@ -799,7 +804,8 @@ processed yet, **newest captured first** (the order of the dates the rows show; 
 with no `captured` date counts by its file time), as a register, with the open note
 beside it. The heading says how many are waiting and that items from outside are in
 Inbound, which is separate. A row is its note's file key (`note-5`), its captured
-date, its title and the start of its text.
+date and time on the workspace's clock (the zone is in the row's tooltip and the open note's heading,
+"2026-12-15 18:16 GMT+4"), its title and the start of its text.
 - **Quick capture** (the panel above the list; desktop only, a phone uses the tab
   bar's Capture) saves one line to the Inbox, the same call as the top bar
   (`POST /api/inbox`). It makes no task.
@@ -872,8 +878,9 @@ Interactive, Scheduled, Untracked) and the agent switch (Claude Code, Codex), th
 two as joined controls with counts. A strip says how many sessions of the last 7 days
 no task or session log records, with Show them. The sessions are one register with a
 header row (session, project, kind, model, started, length, cost, tracking):
-interactive sessions by recency, then the scheduled runs grouped by job with their
-cost; each row names the session id and, with several transcript folders, the folder.
+interactive sessions grouped by the day they started, on the workspace's clock ("Today · 15 Dec",
+"Yesterday · 14 Dec", a weekday and date within the week, then the month; a session resumed today stays
+under the day it started), then the scheduled runs grouped by job with their cost; each row names the session id and, with several transcript folders, the folder.
 On a phone each is a stacked row. A list that cannot be read, is still loading, or is
 empty uses the state kit's error, loading and empty blocks. The detail of a session
 opens in the shared Inspector: beside the list above 1240px, a sheet below that, and a

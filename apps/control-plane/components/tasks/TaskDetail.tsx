@@ -30,6 +30,7 @@ import { LabelInput, ProjectPicker } from "@/components/tasks/Pickers";
 import { ProjectModal } from "@/components/tasks/ProjectModal";
 import { PathList } from "@/components/tasks/PathList";
 import { TaskRead } from "@/components/tasks/TaskRead";
+import { useWorkspaceToday } from "@/components/shell/WorkspaceClock";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { Inspector } from "@/components/ui/Inspector";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
@@ -263,7 +264,7 @@ export function TaskDetail({
     );
   }
 
-  const today = localDate();
+  const today = useWorkspaceToday();
   const cl = checklistOf(body);
   const brief = briefOf(body);
   const checklistItems: { text: string; done: boolean }[] = [];

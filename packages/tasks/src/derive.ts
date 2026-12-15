@@ -25,6 +25,16 @@ export function localDate(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** True for a YYYY-MM-DD that names a day on the calendar. Date.parse rolls an
+ *  overflow over ("2027-02-30" reads as 2 March), so the parts must come back
+ *  unchanged: 2028-02-29 passes, 2027-02-29, 2027-02-30 and 2027-04-31 do not. */
+export function isCalendarDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+}
+
 /** Lower-case words joined by "-", for file names. */
 export function slugify(title: string, max = 48, fallback = "task"): string {
   const s = title

@@ -1,6 +1,8 @@
 // The Inbox page's note rows and search (app/inbox, components/inbox/InboxView.tsx). Pure and client-safe;
 // pinned by scripts/j-more.selftest.ts.
 
+import { stampInZone, zoneLabel } from "@/lib/zone-time";
+
 export interface InboxNoteRow {
   id: string;
   title: string;
@@ -35,8 +37,15 @@ export interface ProcessedNote {
 /** The file name a person knows a note by: "inbox/2026-12-12-note-5.md" -> "note-5" (the date is shown beside it). */
 export const noteKey = (id: string) => id.replace(/^inbox\//, "").replace(/\.md$/, "").replace(/^\d{4}-\d{2}-\d{2}-/, "");
 
-/** "2026-12-12T09:12:00.000Z" -> "2026-12-12 09:12". */
-export const noteStamp = (iso: string) => iso.slice(0, 16).replace("T", " ");
+/** When a note was captured, on the workspace's clock: "2026-12-12T09:12:00.000Z" in Asia/Yerevan ->
+ *  "2026-12-12 13:12" (V60-59: slicing the UTC text showed captures four hours early, with no zone). */
+export const noteStamp = (iso: string, timeZone?: string) => stampInZone(iso, timeZone) || iso;
+
+/** The same, naming its zone: "2026-12-12 13:12 GMT+4". */
+export const noteStampZoned = (iso: string, timeZone?: string) => {
+  const stamp = stampInZone(iso, timeZone);
+  return stamp ? `${stamp} ${zoneLabel(iso, timeZone)}` : iso;
+};
 
 /** The part of a note's text after its title (a capture "name: rest" keeps the name as the title), on one line, cut at 140. */
 export function noteExcerpt(n: Pick<InboxNoteRow, "title" | "text">): string {

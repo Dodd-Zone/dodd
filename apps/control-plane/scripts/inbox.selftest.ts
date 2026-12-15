@@ -47,7 +47,7 @@ void (async () => {
   check("a row reads as a key, a date and the start of the text", () => {
     assert.equal(noteKey("inbox/2026-12-12-note-5.md"), "note-5");
     assert.equal(noteKey("inbox/no-date.md"), "no-date");
-    assert.equal(noteStamp("2026-12-12T09:12:00.000Z"), "2026-12-12 09:12");
+    assert.equal(noteStamp("2026-12-12T09:12:00.000Z", "UTC"), "2026-12-12 09:12");
     assert.equal(noteExcerpt({ title: "Ledger", text: "Ledger: ask the accountant" }), "ask the accountant");
     assert.equal(noteExcerpt({ title: "Long", text: "x ".repeat(200) }).length, 141);
   });

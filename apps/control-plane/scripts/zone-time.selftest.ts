@@ -1,0 +1,109 @@
+// Self-test: dates and times on the workspace's clock (lib/zone-time.ts, V60-46, V60-47, V60-59, V60-68).
+// The process runs as a browser far ahead of the workspace (TZ below), so a helper that reads the process
+// clock instead of the workspace's zone fails here.
+// Run: node --import tsx scripts/zone-time.selftest.ts
+process.env.TZ = "Pacific/Kiritimati"; // UTC+14, the "browser"
+const WS = "Pacific/Pago_Pago"; // UTC-11, the workspace: always another calendar day than the browser
+
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { dateInZone, dayGroup, groupByDay, stampInZone } from "../lib/zone-time";
+import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
+import { dueLabel, localDate, parseDay, parseQuickAdd, type Task } from "../lib/tasks-client";
+
+void (async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { WorkspaceClock } = await import("../components/shell/WorkspaceClock");
+  const { TaskRead } = await import("../components/tasks/TaskRead");
+
+  let passed = 0;
+  const failed: string[] = [];
+  const check = (name: string, fn: () => void) => {
+    try {
+      fn();
+      passed += 1;
+      console.log(`  ok  ${name}`);
+    } catch (err) {
+      failed.push(name);
+      console.log(`  FAIL  ${name}\n${String((err as Error)?.message ?? err).split("\n").slice(0, 10).join("\n")}`);
+    }
+  };
+
+  check("Quick add refuses days the calendar lacks and keeps real ones as typed (V60-46)", () => {
+    for (const bad of ["2027-02-29", "2027-02-30", "2027-04-31"]) {
+      const q = parseQuickAdd(`Pay rent due:${bad}`, "2026-12-15");
+      assert.equal(q.due, undefined, bad);
+      assert.deepEqual(q.badDates, [`due:${bad}`]);
+    }
+    assert.equal(parseQuickAdd("Leap day due:2028-02-29", "2026-12-15").due, "2028-02-29");
+    assert.equal(parseQuickAdd("x on:2027-04-30", "2026-12-15").scheduled, "2027-04-30");
+    assert.deepEqual(parseQuickAdd("x on:04-31", "2026-12-15").badDates, ["on:04-31"]);
+    assert.equal(parseDay("02-29", "2026-12-15"), "2028-02-29", "the next 29 February, not one that does not exist");
+    assert.deepEqual(parseQuickAdd("Plan due:nextweek", "2026-12-15").unparsed, ["due:nextweek"], "words still go to unparsed");
+  });
+
+  check("a hand-edited impossible date is shown as written, not as the day it rolls over to", () => {
+    assert.equal(dueLabel("2027-02-30", "2026-12-15"), "2027-02-30 (not a real date)");
+    assert.equal(dueLabel("2027-03-02", "2026-12-15"), "2 Mar 2027");
+  });
+
+  check("shortcut days count from the workspace's date, not the browser's (V60-47)", () => {
+    const now = new Date();
+    const wsToday = dateInZone(now, WS);
+    assert.notEqual(localDate(now), wsToday, "the fixture needs the browser on another day");
+    assert.equal(parseQuickAdd("Island due:today", wsToday).due, wsToday);
+    assert.equal(parseDay("tomorrow", "2026-12-31"), "2027-01-01");
+    assert.equal(parseDay("fri", "2026-12-15"), "2026-12-18");
+    assert.equal(parseDay("tue", "2026-12-15"), "2026-12-22", "a weekday is the next one, never today");
+  });
+
+  check("the inspector says the same as the list when the browser is a day ahead (V60-47)", () => {
+    const wsToday = dateInZone(new Date(), WS);
+    const task = { id: "T-0008", title: "Orbit", status: "todo", owner: "me", due: wsToday, created: "", updated: "", body: "", path: "tasks/T-0008.md", extra: {} } as unknown as Task;
+    const inspector = h(TaskRead, { task, body: "", statuses: [{ id: "todo", label: "To do", category: "open" }], priorities: [], projects: [] } as never);
+    const shown = renderToStaticMarkup(h(WorkspaceClock, { timeZone: WS, children: inspector }));
+    assert.match(shown, /Due today/);
+    assert.doesNotMatch(shown, /late/);
+    // Without the workspace's zone it counts on the browser's clock: the disagreement V60-47 reported.
+    assert.match(renderToStaticMarkup(inspector), /days? late/);
+  });
+
+  check("Inbox capture times are on the workspace's clock, day included near midnight (V60-59)", () => {
+    // 18:16 in Yerevan (UTC+4) was shown as 14:16, the UTC text with its zone cut off.
+    assert.equal(noteStamp("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16");
+    assert.equal(noteStamp("2026-12-15T20:30:00.000Z", "Asia/Yerevan"), "2026-12-16 00:30");
+    assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16 GMT+4");
+    assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "UTC"), "2026-12-15 14:16 UTC");
+    assert.equal(noteStamp("not a time", "UTC"), "not a time");
+  });
+
+  check("day groups name real dates: Today, Yesterday, weekdays, then months (V60-68)", () => {
+    assert.equal(dayGroup("2026-12-15", "2026-12-15").label, "Today · 15 Dec");
+    assert.equal(dayGroup("2026-12-14", "2026-12-15").label, "Yesterday · 14 Dec");
+    assert.equal(dayGroup("2026-12-12", "2026-12-15").label, "Sat 12 Dec");
+    assert.equal(dayGroup("2026-12-08", "2026-12-15").label, "December");
+    assert.equal(dayGroup("2025-11-30", "2026-12-15").label, "November 2025");
+    assert.equal(dayGroup("2026-12-31", "2027-01-01").label, "Yesterday · 31 Dec 2026");
+  });
+
+  check("sessions group by the day they started in the workspace's zone; a resumed one stays on its day (V60-68)", () => {
+    const rows = [
+      { id: "resumed", start: "2026-12-10T09:00:00Z", last: "2026-12-15T10:00:00Z" },
+      { id: "late-night", start: "2026-12-14T21:30:00Z" }, // 01:30 on the 15th in Yerevan, the 14th in UTC
+      { id: "older", start: "2026-12-12T08:00:00Z" },
+      { id: "undated" },
+    ];
+    const groups = groupByDay(rows, (r) => r.start, "2026-12-15", "Asia/Yerevan");
+    assert.deepEqual(groups.map((g) => [g.label, g.rows.map((r) => r.id)]), [
+      ["Today · 15 Dec", ["late-night"]],
+      ["Sat 12 Dec", ["older"]],
+      ["Thu 10 Dec", ["resumed"]],
+      ["Date unknown", ["undated"]],
+    ]);
+    assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30");
+  });
+
+  console.log(`\n${passed} passed, ${failed.length} failed`);
+  if (failed.length) process.exit(1);
+})();

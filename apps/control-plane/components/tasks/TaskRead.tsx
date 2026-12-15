@@ -7,7 +7,8 @@
 // copies the whole path on click, a [[wiki-link]] stays a wiki-link.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { categoryOfTask, localDate } from "@dodd/tasks/derive";
+import { categoryOfTask } from "@dodd/tasks/derive";
+import { useWorkspaceToday } from "@/components/shell/WorkspaceClock";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { classifyLink, shortPath } from "@/lib/task-links";
 import { SafeMarkdown } from "@/components/ui/SafeMarkdown";
@@ -100,7 +101,7 @@ export function TaskRead({
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(null), ok ? 1600 : 6000);
   };
-  const today = localDate();
+  const today = useWorkspaceToday();
   const status = statuses.find((s) => s.id === task.status);
   const priority = task.priority ? priorities.find((p) => p.id === task.priority)?.label ?? task.priority : null;
   const project = task.project ? projects.find((p) => p.value === task.project) : undefined;

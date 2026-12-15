@@ -1,8 +1,9 @@
 // Client side of Tasks: API calls, the quick-add parser and date helpers.
-// No server imports; @dodd/tasks is used for types only.
+// No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
 
 import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
+import { addDays, isCalendarDate } from "@dodd/tasks/derive";
 
 export type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
@@ -151,25 +152,29 @@ export function localDate(d: Date = new Date()): string {
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /** "today", "tomorrow", "mon".."sun" (next one, never today), "+3" (days),
- *  "2026-10-25" or "10-25" -> YYYY-MM-DD; anything else -> null. */
-export function parseDay(word: string, now: Date = new Date()): string | null {
+ *  "2026-10-25" or "10-25" -> YYYY-MM-DD; anything else, or a day the calendar
+ *  lacks ("2027-02-30"), -> null. Counted from `today`, the workspace's date
+ *  (useWorkspaceToday), not the browser's. */
+export function parseDay(word: string, today: string = localDate()): string | null {
   const w = word.toLowerCase().trim();
-  const at = (days: number) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
-  if (w === "today" || w === "tod") return at(0);
-  if (w === "tomorrow" || w === "tom") return at(1);
+  if (w === "today" || w === "tod") return today;
+  if (w === "tomorrow" || w === "tom") return addDays(today, 1);
   const plus = w.match(/^\+(\d{1,3})d?$/);
-  if (plus) return at(Number(plus[1]));
+  if (plus) return addDays(today, Number(plus[1]));
   const dow = DAYS.findIndex((d) => w.startsWith(d) && w.length >= 3);
   if (dow >= 0) {
-    const diff = ((dow - now.getDay() + 7) % 7) || 7;
-    return at(diff);
+    const diff = ((dow - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7) || 7;
+    return addDays(today, diff);
   }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return isCalendarDate(w) ? w : null;
   const md = w.match(/^(\d{1,2})-(\d{1,2})$/);
   if (md) {
-    const y = now.getFullYear();
-    const cand = `${y}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`;
-    return cand < localDate(now) ? `${y + 1}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}` : cand;
+    // The next such day: this year's, else a later year's (29 February waits for a leap year).
+    const y = Number(today.slice(0, 4));
+    for (let year = y; year <= y + 4; year++) {
+      const cand = `${year}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`;
+      if (isCalendarDate(cand) && cand >= today) return cand;
+    }
   }
   return null;
 }
@@ -183,6 +188,8 @@ const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 export function dueLabel(due: string | undefined, today = localDate()): string {
   if (!due) return "";
   if (due === today) return "today";
+  // A hand-edited file may hold a day the calendar lacks: show it as written, never as the day it rolls over to.
+  if (!isCalendarDate(due)) return `${due} (not a real date)`;
   const d = new Date(`${due}T00:00:00`);
   const t = new Date(`${today}T00:00:00`);
   const days = Math.round((d.getTime() - t.getTime()) / 86_400_000);
@@ -204,12 +211,14 @@ export interface QuickAdd {
   scheduled?: string;
   /** Tokens that looked like shortcuts but did not parse (shown, kept in the title). */
   unparsed: string[];
+  /** due: or on: tokens with a date the calendar lacks ("due:2027-02-30"): Quick add refuses to save them. */
+  badDates?: string[];
 }
 
 /** Pull shortcuts out of a one-line task:
  *    #label   @project   !p1 !p2 !p3   due:fri   on:mon (scheduled)   ai   me
  *  Everything else is the title. "Fix login #ci @web-app !p1 due:fri ai". */
-export function parseQuickAdd(line: string, now: Date = new Date()): QuickAdd {
+export function parseQuickAdd(line: string, today: string = localDate()): QuickAdd {
   const out: QuickAdd = { title: "", unparsed: [] };
   const words: string[] = [];
   for (const tok of line.trim().split(/\s+/).filter(Boolean)) {
@@ -221,10 +230,12 @@ export function parseQuickAdd(line: string, now: Date = new Date()): QuickAdd {
     } else if ((m = tok.match(/^!(p?[123])$/i))) {
       out.priority = `p${m[1].replace(/^p/i, "")}`;
     } else if ((m = tok.match(/^(due|on):(.+)$/i))) {
-      const day = parseDay(m[2], now);
+      const day = parseDay(m[2], today);
       if (day) {
         if (m[1].toLowerCase() === "due") out.due = day;
         else out.scheduled = day;
+      } else if (/^\d{4}-\d{1,2}-\d{1,2}$|^\d{1,2}-\d{1,2}$/.test(m[2])) {
+        (out.badDates ??= []).push(tok);
       } else {
         out.unparsed.push(tok);
         words.push(tok);

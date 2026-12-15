@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/Button";
 import { Inspector } from "@/components/ui/Inspector";
 import { PageHeading, RegisterLayout } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
-import { noteExcerpt, noteKey, noteStamp, type InboxNoteRow, type ProcessedNote } from "@/lib/inbox-notes";
+import { noteExcerpt, noteKey, noteStamp, noteStampZoned, type InboxNoteRow, type ProcessedNote } from "@/lib/inbox-notes";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 
 const SHOWN_MAX = 200;
 /** The note's file name ("2026-12-12-note-5.md"): what the inspector names it by, and what [[links]] and the Library use. */
@@ -61,6 +62,8 @@ export function InboxView({
   const router = useRouter();
   const { registerRefresh } = useShellUI();
   const [busy, setBusy] = useState(false);
+  // Capture times on the workspace's clock, whatever zone the browser is in (the server renders the same text).
+  const zone = useWorkspaceZone();
   const [stage, setStage] = useState<Stage | null>(null);
   const [beside, setBeside] = useState(false);
   // The row just chosen, shown at once while the server answers with the note in the address (a press and a click need no wait).
@@ -215,8 +218,8 @@ export function InboxView({
                     {rows.map((n) => (
                       <li key={n.id} className="ib-row" data-selected={n.id === selected ? "true" : undefined}>
                         <span className="ib-row-key">{noteKey(n.id)}</span>
-                        <time className="ib-row-when" dateTime={n.when}>
-                          {noteStamp(n.when)}
+                        <time className="ib-row-when" dateTime={n.when} title={`Captured ${noteStampZoned(n.when, zone)}`}>
+                          {noteStamp(n.when, zone)}
                         </time>
                         <Link href={href(n.id, query)} className="ib-row-title" aria-current={n.id === selected ? "true" : undefined} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setPicked(n.id); }}>
                           {n.title}
@@ -240,7 +243,7 @@ export function InboxView({
             inspector={
               <Inspector
                 title={result ? "Processed note" : "Captured note"}
-                meta={note ? `${fileOf(note.id)} · ${noteStamp(note.when)}` : processed ? fileOf(processed.note) : undefined}
+                meta={note ? `${fileOf(note.id)} · ${noteStampZoned(note.when, zone)}` : processed ? fileOf(processed.note) : undefined}
                 open={isOpen}
                 onClose={close}
                 closeLabel="Back"

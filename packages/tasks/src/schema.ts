@@ -7,6 +7,7 @@
 // keys are kept untouched (someone may add their own in VS Code).
 
 import { z } from "zod";
+import { isCalendarDate } from "./derive.ts";
 
 /** The built-in statuses and priorities: what a workspace without
  *  content/tasks/settings.yaml uses. The ones in use come from the settings
@@ -31,7 +32,7 @@ const priorityId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,15}$/, "a priority id
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD")
-  .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)), "not a real date");
+  .refine(isCalendarDate, "not a real date: that month has no such day");
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 /** An absolute path on this machine: "C:\x", "C:/x", "\\server\share" or "/x". */

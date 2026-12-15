@@ -95,6 +95,8 @@ try {
   check("task_create writes a task", created.id === "T-0001" && readdirSync(join(contentDir, "tasks"))[0].startsWith("T-0001-"), JSON.stringify(created));
   const badCreate = await call("task_create", { title: "x", due: "tomorrow" });
   check("task_create with a bad date is a tool error, nothing written", (badCreate as Result).isError === true && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(badCreate));
+  const feb30 = await call("task_create", { title: "x", due: "2027-02-30" });
+  check("task_create with 30 February is a tool error naming it, nothing written", (feb30 as Result).isError === true && /not a real date/.test(JSON.stringify(feb30)) && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(feb30));
 
   const ai = body(await call("task_create", { title: "Draft the release notes", owner: "ai", body: "## Brief\nSummarise the merged PRs.\n" }));
   const list = body(await call("task_list"));
