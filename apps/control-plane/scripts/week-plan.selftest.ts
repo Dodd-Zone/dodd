@@ -43,7 +43,7 @@ void (async () => {
   const markup = html(plan(all), busy[0].id);
 
   check("columns run Overdue, Today, the later days, Later, Waiting or blocked, No dates", () => {
-    const labels = [...markup.matchAll(/<h3 class="wk-col-h"><span>([^<]+)<\/span>/g)].map((m) => m[1]);
+    const labels = [...markup.matchAll(/<h2 class="wk-col-h"><span>([^<]+)<\/span>/g)].map((m) => m[1]);
     assert.deepEqual(labels, ["Overdue", "Today", "Tue 15", "Wed 16", "Later", "Waiting or blocked", "No dates"]);
   });
   check("a busy day lists every task: nothing is hidden behind +N more", () => {
