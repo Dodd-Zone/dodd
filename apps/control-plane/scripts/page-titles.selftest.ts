@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { documentTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, SITE_TITLE, TITLE_TEMPLATE } from "../lib/page-titles";
+import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, SITE_TITLE, TITLE_TEMPLATE } from "../lib/page-titles";
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
 
@@ -32,7 +32,9 @@ const tab = (url: string) => {
   const u = new URL(url, "http://dodd.invalid");
   const query: Record<string, string> = {};
   u.searchParams.forEach((v, k) => (query[k] = v));
-  return TITLE_TEMPLATE.replace("%s", documentTitle(u.pathname, query));
+  const title = fullTitle(u.pathname, query);
+  assert.equal(title, TITLE_TEMPLATE.replace("%s", () => documentTitle(u.pathname, query)), "the suffix is the layout's template");
+  return title;
 };
 
 // The addresses of the v0.60 sweep (fixture ids only).
@@ -74,6 +76,26 @@ check("an unknown address and a bad query get a sane title", () => {
   assert.deepEqual(pageMeta("/inbox"), { title: "Inbox" });
 });
 
+check("a view name from the address cannot reach Object.prototype, and a long name is cut", () => {
+  assert.equal(documentTitle("/tasks", { view: "constructor" }), "Tasks");
+  assert.equal(documentTitle("/tasks", { view: "__proto__" }), "Tasks");
+  const long = "T-" + "9".repeat(200);
+  assert.ok(documentTitle("/tasks", { task: long }).length <= 40 + " · Tasks".length, "record cut");
+  assert.ok(documentTitle("/projects/" + "x".repeat(200)).length <= 40 + " · Projects".length, "project id cut");
+  assert.equal(fullTitle("/tasks", { task: "$&$1" }), "$&$1 · Tasks · Dodd", "no replacement patterns in a record name");
+});
+
+check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {
+  // The client keeps the title from the live address (RecordTitle), so opening then closing is these two titles.
+  for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "id", "c1a0de00-0000"], ["/sessions/codex", "id", "c1a0de00-0000"]] as const) {
+    const open = fullTitle(path, { [param]: id });
+    const closed = fullTitle(path, {});
+    assert.notEqual(open, closed, path);
+    assert.ok(open.includes(id.slice(0, 8)), `${path}: ${open}`);
+    assert.ok(!closed.includes(id.slice(0, 8)), `${path}: ${closed}`);
+  }
+});
+
 // ---- the page files
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -112,6 +134,19 @@ check("every PAGE_TITLES entry is a page that exists and the titles are distinct
   for (const r of Object.keys(PAGE_TITLES)) assert.ok(routes.has(r), `${r} has no page`);
   const values = Object.values(PAGE_TITLES);
   assert.equal(new Set(values).size, values.length);
+});
+
+check("the pages that open records by shallow routing keep their tab title in step", () => {
+  for (const file of ["components/today/TodayView.tsx", "components/tasks/TasksView.tsx", "components/missions/MissionsView.tsx", "components/sessions/SessionsView.tsx"]) {
+    assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle \/>/, file);
+  }
+  assert.match(fs.readFileSync(path.join(APP, "missions", "page.tsx"), "utf8"), /pageMeta\("\/missions", await searchParams\)/, "a direct load of /missions?mission=");
+});
+
+check("the error boundaries are titled in the same shape", () => {
+  assert.notEqual(ERROR_TITLES.page, ERROR_TITLES.frame);
+  assert.match(fs.readFileSync(path.join(APP, "error.tsx"), "utf8"), /ERROR_TITLES\.page/);
+  assert.match(fs.readFileSync(path.join(APP, "global-error.tsx"), "utf8"), /ERROR_TITLES\.frame/);
 });
 
 check("the layout and the not-found pages carry titles", () => {

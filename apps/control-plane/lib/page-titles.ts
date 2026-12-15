@@ -49,9 +49,19 @@ export const NOT_FOUND_TITLES = {
   roadmap: "Roadmap not found",
 } as const;
 
+/** The title of the error boundaries (app/error.tsx, app/global-error.tsx). */
+export const ERROR_TITLES = {
+  page: "This page could not be shown",
+  frame: "Something went wrong",
+} as const;
+
 export type TitleQuery = Record<string, string | string[] | undefined>;
 
 const TASK_VIEWS: Record<string, string> = { today: "", week: "Week", board: "Board", list: "List" };
+
+/** The longest a record's name or an id taken from the address may be in a title. */
+const MAX_NAME = 40;
+const clip = (v: string) => (v.length > MAX_NAME ? `${v.slice(0, MAX_NAME - 1)}…` : v);
 
 function one(query: TitleQuery, key: string): string {
   const v = query[key];
@@ -88,7 +98,7 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
     } catch {
       return s;
     }
-  });
+  }).map(clip);
   let base: string | undefined = PAGE_TITLES[clean];
   if (base === undefined) {
     if (seg[0] === "projects" && seg.length === 2) base = `${seg[1]} · Projects`;
@@ -99,15 +109,22 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
     else return NOT_FOUND_TITLES.page;
   }
   if (clean === "/tasks") {
-    const view = TASK_VIEWS[one(query, "view")];
+    const asked = one(query, "view");
+    const view = Object.hasOwn(TASK_VIEWS, asked) ? TASK_VIEWS[asked] : "";
     if (view) base = `Tasks · ${view}`;
   }
-  const open = OPEN_RECORD[clean];
+  // Sessions has a page per agent (/sessions/codex), all opening a record through ?id=.
+  const open = OPEN_RECORD[seg[0] === "sessions" ? "/sessions" : clean];
   const record = open ? one(query, open[0]) : "";
-  return record ? `${open![1](record)} · ${base}` : base;
+  return record ? `${clip(open![1](record))} · ${base}` : base;
 }
 
 /** Next metadata for the page at `path`; pass the page's query where a view or record changes the title. */
 export function pageMeta(path: string, query: TitleQuery = {}): Metadata {
   return { title: documentTitle(path, query) };
+}
+
+/** The whole tab title, suffix included (what Next's title template makes of documentTitle). */
+export function fullTitle(path: string, query: TitleQuery = {}): string {
+  return `${documentTitle(path, query)} · ${SITE_TITLE}`;
 }
