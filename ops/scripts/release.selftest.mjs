@@ -21,6 +21,32 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RELEASE = path.join(HERE, 'release.mjs');
 const GATE = path.join(HERE, 'release-pr-check.mjs');
 
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(['1', '2', '3', '4', '5'].map((p) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const m = /^(\d+)\/(\d+) release checks passed$/.exec(lines.at(-1) ?? '');
+    if (m) { totalPassed += Number(m[1]); totalFailed += Number(m[2]) - Number(m[1]); lines.pop(); }
+    else if (r.code !== 0) totalFailed += 1;
+    if (lines.length && lines.some(Boolean)) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`${totalPassed}/${totalPassed + totalFailed} release checks passed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
+
 let passed = 0;
 let failed = 0;
 const check = (name, cond, detail = '') => {
@@ -33,6 +59,7 @@ const check = (name, cond, detail = '') => {
 
 // ---------------------------------------------------------------- pure parts
 
+if (want('1')) {
 check('gate: stage + "Release 1.2.3" into main passes', releasePrProblems({ baseRef: 'main', headRef: 'stage', headRepo: 'o/r', repo: 'o/r', title: 'Release 1.2.3' }).length === 0);
 check('gate: a feature branch into main fails', releasePrProblems({ baseRef: 'main', headRef: 'feat/x', headRepo: 'o/r', repo: 'o/r', title: 'Release 1.2.3' }).some((p) => /only stage merges into main/.test(p)));
 check('gate: a wrong title fails', releasePrProblems({ baseRef: 'main', headRef: 'stage', headRepo: 'o/r', repo: 'o/r', title: 'Release 1.2' }).some((p) => /not "Release x.y.z"/.test(p)));
@@ -138,10 +165,11 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   check('lock verdict: an unreadable lock (not being written) is stale', v({ unreadable: true, mtimeMs: 0 }).stale);
   check('describeReleaseLock names version, session and phase', /release 0\.22\.1 by session abcdef12 \(pid 7, phase checks/.test(describeReleaseLock(h({}))));
 }
+}
 
 // ---------------------------------------------------------------- temp repos
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'release-selftest-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `release-selftest-${partArg}-`));
 const gitEnv = {
   ...process.env,
   GIT_AUTHOR_NAME: 'Self Test', GIT_AUTHOR_EMAIL: 'selftest@example.com',
@@ -310,7 +338,7 @@ async function race(file, holderPid) {
 
 try {
   // ---------- the lock primitive under a race
-  {
+  if (want('1')) {
     const free = path.join(tmp, 'race', 'free.json');
     const a = await race(free);
     const winner = readLockAt(free)?.pid;
@@ -323,7 +351,7 @@ try {
 
   // ---------- the prod upgrade plan's blockers: a single checkout and the versions layout.
   // One source repo (init, then an annotated v1.0.0, then a later commit), installed both ways.
-  {
+  if (want('1')) {
     const P = path.join(tmp, 'prod');
     const src = path.join(P, 'src');
     fs.mkdirSync(src, { recursive: true });
@@ -391,25 +419,30 @@ try {
   }
 
   // ---------- the retired one-shot and bad flags
-  let r = release(['1.1.0']);
-  check('one-shot release.mjs <version>: refused, prints both steps', r.status === 2 && /retired/.test(r.out) && /--prepare/.test(r.out) && /--finish/.test(r.out), r.out);
-  r = release(['1.1.0', '--prepare', '--finish']);
-  check('--prepare with --finish: refused', r.status === 2 && /not both/.test(r.out), r.out);
-  r = release(['1.1.0', '--prepare', '--skip-ci']);
-  check('--skip-ci is gone', r.status === 2 && /gone/.test(r.out), r.out);
-  r = release(['1.1.0', '--prepare', '--bundle', tmp]);
-  check('--bundle needs --finish', r.status === 2 && /--bundle goes with --finish/.test(r.out), r.out);
+  let r;
+  if (want('1')) {
+    r = release(['1.1.0']);
+    check('one-shot release.mjs <version>: refused, prints both steps', r.status === 2 && /retired/.test(r.out) && /--prepare/.test(r.out) && /--finish/.test(r.out), r.out);
+    r = release(['1.1.0', '--prepare', '--finish']);
+    check('--prepare with --finish: refused', r.status === 2 && /not both/.test(r.out), r.out);
+    r = release(['1.1.0', '--prepare', '--skip-ci']);
+    check('--skip-ci is gone', r.status === 2 && /gone/.test(r.out), r.out);
+    r = release(['1.1.0', '--prepare', '--bundle', tmp]);
+    check('--bundle needs --finish', r.status === 2 && /--bundle goes with --finish/.test(r.out), r.out);
 
-  // ---------- --prepare refusals
-  r = release(['1.1.0', '--prepare']);
-  check('--prepare on main: refused, names the stage checkout to make', r.status === 2 && /runs in a checkout of stage/.test(r.out) && /worktree add/.test(r.out), r.out);
+    // ---------- --prepare refusals
+    r = release(['1.1.0', '--prepare']);
+    check('--prepare on main: refused, names the stage checkout to make', r.status === 2 && /runs in a checkout of stage/.test(r.out) && /worktree add/.test(r.out), r.out);
+  }
   sh(work, ['switch', '-q', 'stage']);
-  put(path.join(work, 'stray.txt'), 'x\n');
-  r = release(['1.1.0', '--prepare']);
-  check('--prepare with uncommitted changes: refused', r.status === 2 && /uncommitted changes/.test(r.out) && /stray\.txt/.test(r.out), r.out);
-  fs.rmSync(path.join(work, 'stray.txt'));
-  r = release(['1.0.0', '--prepare']);
-  check('--prepare with a version not above package.json: refused', r.status === 2 && /not above the current version 1\.0\.0/.test(r.out), r.out);
+  if (want('1')) {
+    put(path.join(work, 'stray.txt'), 'x\n');
+    r = release(['1.1.0', '--prepare']);
+    check('--prepare with uncommitted changes: refused', r.status === 2 && /uncommitted changes/.test(r.out) && /stray\.txt/.test(r.out), r.out);
+    fs.rmSync(path.join(work, 'stray.txt'));
+    r = release(['1.0.0', '--prepare']);
+    check('--prepare with a version not above package.json: refused', r.status === 2 && /not above the current version 1\.0\.0/.test(r.out), r.out);
+  }
 
   sh(seed, ['fetch', '-q', 'origin']);
   sh(seed, ['switch', '-q', '-c', 'stage', 'origin/stage']);
@@ -418,13 +451,15 @@ try {
   sh(seed, ['add', '-A']);
   sh(seed, ['commit', '-q', '-m', 'Add a feature (#3)']);
   sh(seed, ['push', '-q', 'origin', 'stage']);
-  r = release(['1.1.0', '--prepare']);
-  check('--prepare behind origin/stage: refused with the pull command', r.status === 2 && /not level with origin\/stage/.test(r.out) && /pull --ff-only/.test(r.out), r.out);
+  if (want('1')) {
+    r = release(['1.1.0', '--prepare']);
+    check('--prepare behind origin/stage: refused with the pull command', r.status === 2 && /not level with origin\/stage/.test(r.out) && /pull --ff-only/.test(r.out), r.out);
+  }
   sh(work, ['pull', '-q', '--ff-only']);
 
   // ---------- --prepare and the upgrade steps (changelog/unreleased.md), in a second
   // clone: each case is a commit on origin/stage, put back afterwards, so `work` is untouched.
-  {
+  if (want('2')) {
     const alt = path.join(tmp, 'alt');
     spawnSync('git', ['clone', '-q', origin, alt], { env: gitEnv });
     sh(alt, ['switch', '-q', 'stage']);
@@ -476,7 +511,7 @@ try {
 
   // Fresh prepares must render the written, dated section, including folded
   // fragments. A resumed prepare already reads it, so compare both paths.
-  for (const mixed of [false, true]) {
+  if (want('2')) for (const mixed of [false, true]) {
     const name = mixed ? 'mixed legacy and fragments' : 'fragment-only';
     const fixture = path.join(tmp, mixed ? 'fresh-mixed' : 'fresh-fragments');
     const fixtureOrigin = path.join(fixture, 'origin.git');
@@ -534,8 +569,10 @@ try {
       preview(resumedBody) === freshPreview && resumedBody.includes(`\n\n${datedBody}\n\n</details>`), resumedBody || resumed.out);
   }
 
+  if (want('3') || want('5')) {
   const stageBefore = originRev('refs/heads/stage');
   const dryPrepare = ['1.1.0', '--prepare', '--dry-run'];
+  if (want('3')) {
   r = release(dryPrepare, { CHECK_FAIL: '1' });
   check('--prepare reuses a successful ci.yml stage push whose parallel jobs together ran the commands',
     r.status === 0 && /reusing passed stage push CI/.test(r.out) && !/\$ node ok\.mjs/.test(r.out) && reuseLookups(r).map((c) => c.args[1]).join('\n') ===
@@ -551,6 +588,14 @@ try {
     r.status === 0 && /\$ node ok\.mjs/.test(r.out) && timing(r, 'Prepare checks: passed locally (0.125 s)'), r.out);
   for (const [mode, lookups] of [
     ['pr', 1], ['other-workflow', 1], ['other-branch', 1], ['other-sha', 1], ['missing', 1], ['pending', 1],
+  ]) {
+    r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: mode });
+    check(`--prepare with ${mode} reuse evidence: falls back to local checks without polling`,
+      r.status === 2 && /check failed: node ok\.mjs/.test(r.out) && reuseLookups(r).length === lookups && !r.calls.some((c) => ghSub(c) === 'run list'), r);
+  }
+  }
+  if (want('5')) {
+  for (const [mode, lookups] of [
     ['failure', 1], ['unreadable', 1], ['skipped-job', 2], ['skipped-step', 2],
     ['missing-job', 2], ['other-job-sha', 2],
   ]) {
@@ -584,8 +629,11 @@ try {
     r.status === 2 && /resuming: .*not pushed yet/.test(r.out) && /check failed: node ok\.mjs/.test(r.out) &&
     originRev('refs/heads/stage') === stageBefore && reuseLookups(r).length === 1 && reuseLookups(r)[0].args[1].includes(`head_sha=${unpublished}&`), r);
   sh(work, ['reset', '-q', '--keep', stageBefore]);
+  }
+  }
 
   // ---------- the GitHub layer: an open release PR for another version
+  if (want('1')) {
   r = release(['1.1.0', '--prepare'], { STUB_PR_OPEN: '1', STUB_PR_TITLE: 'Release 1.0.5' });
   check('--prepare while "Release 1.0.5" is open: refused naming it, nothing edited or committed, no lock',
     r.status === 2 && /another stage -> main PR is open: #7 "Release 1\.0\.5"/.test(r.out) && !r.calls.some((c) => ['pr edit', 'pr create'].includes(ghSub(c))) &&
@@ -607,6 +655,10 @@ try {
   r = release(['1.1.0', '--prepare', '--dry-run']);
   check('--prepare --dry-run: exit 0, plan printed, nothing committed, no PR created or edited', r.status === 0 && /Dry run/.test(r.out) && sh(work, ['log', '-1', '--format=%s']) === 'Add a feature (#3)' && !r.calls.some((c) => ['pr edit', 'pr create'].includes(ghSub(c))), r.out);
   check('--prepare runs gh as the --gh-user account (token from gh auth token)', r.calls[0] && ghSub(r.calls[0]) === 'auth token' && r.calls.filter((c) => c.args[0] !== 'auth').every((c) => c.token === 'tok-selftest-0000'), r.calls);
+  }
+
+  if (want('4')) {
+  plantLock({ version: '1.0.7', session: 'dead-session-123456', pid: DEAD_PID, phase: 'checks' });
 
   r = release(['1.1.0', '--prepare'], { STUB_CI: 'missing-then-failure' });
   check('--prepare with red CI: release commit pushed to stage, no PR, says how to resume', r.status === 2 && /CI failed/.test(r.out) && /rerun this command to resume/.test(r.out) &&
@@ -793,6 +845,7 @@ try {
   sh(work, ['merge', '-q', '--ff-only', 'origin/stage']);
   r = release(['1.3.0', '--prepare']);
   check('--prepare while main has a merge stage lacks: refused with the fix', r.status === 2 && /has commits that stage does not/.test(r.out), r.out);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

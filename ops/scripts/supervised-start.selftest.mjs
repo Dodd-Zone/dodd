@@ -26,6 +26,31 @@ import { isPidAlive } from "./pack-services.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = path.join(CORE, "ops", "scripts", "service-supervisor.mjs");
+const partArg = process.argv.includes("--part") ? process.argv[process.argv.indexOf("--part") + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(["1", "2", "3"].map((p) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [self, "--part", p], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    let out = "";
+    let err = "";
+    c.stdout.on("data", (d) => { out += d; });
+    c.stderr.on("data", (d) => { err += d; });
+    c.on("close", (code) => resolve({ code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const m = /^(\d+)\/(\d+) passed$/.exec(lines.at(-1) ?? "");
+    if (m) { totalPassed += Number(m[1]); totalFailed += Number(m[2]) - Number(m[1]); lines.pop(); }
+    else if (r.code !== 0) totalFailed += 1;
+    if (lines.length && lines.some(Boolean)) console.log(lines.join("\n"));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`${totalPassed}/${totalPassed + totalFailed} passed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === "all" || partArg === p;
 const FIXTURE_JOBS = ["fx-alpha", "fx-beta", "fx-gamma"];
 const FAST = { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 };
 let passed = 0;
@@ -45,7 +70,7 @@ async function eventually(fn, ms = 10000, every = 50) {
     await sleep(every);
   }
 }
-const tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-supervised-start-")));
+const tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `dodd-supervised-start-${partArg}-`)));
 const supervisors = [];
 const strayPids = [];
 let wsCount = 0;
@@ -87,7 +112,7 @@ function fakeSupervisor({ webState = "ready", throwOnStart = null } = {}) {
 
 try {
   // ---------------------------------------------------------------- tier 1 ----
-  {
+  if (want("1")) {
     check("DODD_SUPERVISOR=0 keeps the direct start", supervisedStartBlocked({ DODD_HOME: "/w", DODD_SUPERVISOR: "0" }) === "DODD_SUPERVISOR=0");
     check("no workspace keeps the direct start", /no workspace/.test(supervisedStartBlocked({}) ?? ""));
     check("a workspace attempts a supervised start", supervisedStartBlocked({ DODD_HOME: "/w" }) === null);
@@ -167,7 +192,7 @@ try {
   }
 
   // ---------------------------------------------------------------- tier 2 ----
-  {
+  if (want("1")) {
     const ws = newWorkspace();
     const [p1, p2, p3] = await freePorts(3);
     const lines = [];
@@ -212,7 +237,7 @@ try {
 
   // B1: the launcher commits to the supervised path only once web is ready. Until then
   // the scheduler is not started, so a fallback cannot cut a catch-up run short.
-  {
+  if (want("2")) {
     const opts = { backoff: FAST, heartbeatMs: 200, healthIntervalMs: 300, stopGraceMs: 4000, readyTimeoutMs: 15000 };
     const ws = newWorkspace();
     const [pw] = await freePorts(1);
@@ -324,7 +349,7 @@ try {
   // SIGTERM and SIGHUP (a closed console window) each stop it gracefully. The signal is
   // delivered in-process through a test-only IPC message, because on Windows another
   // process cannot send these signals to Node.
-  if (loadSqlite()) {
+  if (want("1") && loadSqlite()) {
     for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
       const ws = newWorkspace(); // scheduled jobs paused: nothing runs
       const role = spawn(process.execPath, [SCHEDULER_BOOTSTRAP], {
@@ -347,7 +372,7 @@ try {
   }
 
   // ---------------------------------------------------------------- tier 3 ----
-  {
+  if (want("3")) {
     const sqlite = loadSqlite();
     if (!sqlite) {
       check("tier 3 needs built-in node:sqlite (Node 22.13+)", false);

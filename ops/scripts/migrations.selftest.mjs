@@ -9,12 +9,37 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { satisfies } from './lib/changelog.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-migrations-'));
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(['1', '2', '3'].map((p) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const m = /^(\d+)\/(\d+) migrations checks passed$/.exec(lines.at(-1) ?? '');
+    if (m) { totalPassed += Number(m[1]); totalFailed += Number(m[2]) - Number(m[1]); lines.pop(); }
+    else if (r.code !== 0) totalFailed += 1;
+    if (lines.length && lines.some(Boolean)) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`${totalPassed}/${totalPassed + totalFailed} migrations checks passed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), `dodd-migrations-${partArg}-`));
 let passed = 0;
 let failed = 0;
 const check = (name, cond, detail = '') => {
@@ -35,6 +60,17 @@ const script = (name, args) => {
   const r = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', name), ...args], { encoding: 'utf8', input: '', env: { ...process.env, DODD_HOME: '', JARVIS_HOME: '' } });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
+const scriptAsync = (name, args, extraEnv = {}) => new Promise((resolve) => {
+  const c = spawn(process.execPath, [path.join(CORE, 'ops', 'scripts', name), ...args], {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, DODD_HOME: '', JARVIS_HOME: '', ...extraEnv },
+  });
+  let out = '';
+  c.stdout.on('data', (d) => { out += d; });
+  c.stderr.on('data', (d) => { out += d; });
+  c.on('close', (status) => resolve({ status, out }));
+});
 /** Every file of a workspace (text), without the move and migration records. */
 const snapshot = (ws) => {
   const out = {};
@@ -93,6 +129,7 @@ const fx = (ws, home, args) => script('migrate.mjs', ['--ws', ws, '--home', home
 const fxStatus = (ws, home) => JSON.parse(fx(ws, home, ['--json']).out).migrations;
 
 try {
+  if (want('1')) {
   // ---- version ranges (requires.core)
   check('satisfies: lower bound', satisfies('0.3.0', '>=0.3.0') && !satisfies('0.2.9', '>=0.3.0'));
   check('satisfies: every comparator must hold', satisfies('0.4.2', '>=0.3.0 <0.5.0') && !satisfies('0.5.0', '>=0.3.0 <0.5.0'));
@@ -176,9 +213,10 @@ try {
     check('--revert undoes the run: the config and the new file are back, and the migration is pending again',
       rv.status === 0 && read(path.join(ws, 'dodd.config.yaml')) === cfg && !fs.existsSync(path.join(ws, 'content', 'fixture-note.md')) && stateOf(fxStatus(ws, home))['0901'] === 'pending', rv.out);
   }
+  }
 
   // ---- doctor on a current workspace: the migrations row, the index budget, frontmatter language
-  {
+  if (want('2')) {
     const { ws, home } = newWorkspace('doctor');
     const fmDir = path.join(ws, 'content', 'labs', 'fm-lang');
     fs.mkdirSync(fmDir, { recursive: true });
@@ -198,7 +236,16 @@ try {
     const budgetFixture = new Db(path.join(indexFolder, 'content.db'));
     budgetFixture.exec("CREATE TABLE meta(key TEXT, value TEXT); INSERT INTO meta VALUES ('rebuildMs', '2001')");
     budgetFixture.close();
-    const doc = script('doctor.mjs', ['--ws', ws, '--home', home, '--quick', '--json']);
+
+    // A workspace still named for the pre-0.2.0 name is reported, with where to read about it.
+    const oldFx = newWorkspace('doctor-legacy');
+    fs.renameSync(path.join(oldFx.ws, 'dodd.config.yaml'), path.join(oldFx.ws, 'jarvis.config.yaml'));
+    fs.renameSync(path.join(oldFx.ws, '.dodd'), path.join(oldFx.ws, '.jarvis'));
+
+    const [doc, old] = await Promise.all([
+      scriptAsync('doctor.mjs', ['--ws', ws, '--home', home, '--quick', '--json']),
+      scriptAsync('doctor.mjs', ['--ws', oldFx.ws, '--home', oldFx.home, '--quick', '--json']),
+    ]);
     let report = null;
     try {
       report = JSON.parse(doc.out.slice(doc.out.indexOf('{')));
@@ -218,10 +265,6 @@ try {
       check('doctor: YAML, JSON and plain files are not flagged', !!fmRow && !/plain|yaml-lang|json-lang|rule/.test(fmRow.detail), JSON.stringify(fmRow));
       check('doctor: exit code follows the failures', (doc.status === 1) === report.counts.fail > 0, `${doc.status} ${JSON.stringify(report.counts)}`);
     }
-    // A workspace still named for the pre-0.2.0 name is reported, with where to read about it.
-    fs.renameSync(path.join(ws, 'dodd.config.yaml'), path.join(ws, 'jarvis.config.yaml'));
-    fs.renameSync(path.join(ws, '.dodd'), path.join(ws, '.jarvis'));
-    const old = script('doctor.mjs', ['--ws', ws, '--home', home, '--quick', '--json']);
     let oldRows = [];
     try { oldRows = JSON.parse(old.out.slice(old.out.indexOf('{'))).rows; } catch { /* below */ }
     const nameRow = oldRows.find((x) => x.section === 'Config' && x.check === 'file name');
@@ -229,47 +272,49 @@ try {
   }
 
   // ---- doctor's presence row: fresh, stale, missing, unreadable, DODD_PRESENCE=0; never a failure
-  {
-    const { ws, home } = newWorkspace('presence');
-    const dir = path.join(ws, '.dodd', 'presence');
-    const plant = (session, minutesAgo, harness = 'claude-code') => put(path.join(dir, `${session}.json`), JSON.stringify({ session, harness, lastEvent: 'tool', lastSeen: new Date(Date.now() - minutesAgo * 60_000).toISOString() }));
-    const presenceRow = (env = {}) => {
-      const r = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'doctor.mjs'), '--ws', ws, '--home', home, '--quick', '--json'], { encoding: 'utf8', input: '', env: { ...process.env, DODD_HOME: '', JARVIS_HOME: '', DODD_PRESENCE: '', ...env } });
+  if (want('3')) {
+    const plant = (dir, session, minutesAgo, harness = 'claude-code') => put(path.join(dir, `${session}.json`), JSON.stringify({ session, harness, lastEvent: 'tool', lastSeen: new Date(Date.now() - minutesAgo * 60_000).toISOString() }));
+    const presenceRow = async (fx, env = {}) => {
+      const r = await scriptAsync('doctor.mjs', ['--ws', fx.ws, '--home', fx.home, '--quick', '--json'], { DODD_PRESENCE: '', ...env });
       try {
-        return JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))).rows.find((x) => x.section === 'Claude Code' && x.check === 'presence') || null;
+        return JSON.parse(r.out.slice(r.out.indexOf('{'))).rows.find((x) => x.section === 'Claude Code' && x.check === 'presence') || null;
       } catch {
         return null;
       }
     };
-    let row = presenceRow();
-    check('presence: no folder with the plugin enabled is a warning with the hint, not a failure', row?.result === 'warn' && row.detail.includes('DODD_PRESENCE') && !fs.existsSync(dir), JSON.stringify(row));
+    const fxEmpty = newWorkspace('presence-empty');
+    const fxFresh = newWorkspace('presence-fresh');
+    plant(path.join(fxFresh.ws, '.dodd', 'presence'), 'aaaaaaaa-1111-4111-8111-111111111111', 4, 'codex');
+    plant(path.join(fxFresh.ws, '.dodd', 'presence'), 'bbbbbbbb-2222-4222-8222-222222222222', 30 * 60);
+    put(path.join(fxFresh.ws, '.dodd', 'presence', 'cccccccc-3333-4333-8333-333333333333.json'), '{ not json');
+    const fxStale = newWorkspace('presence-stale');
+    const staleDir = path.join(fxStale.ws, '.dodd', 'presence');
+    plant(staleDir, 'bbbbbbbb-2222-4222-8222-222222222222', 30 * 60);
+    put(path.join(staleDir, 'cccccccc-3333-4333-8333-333333333333.json'), '{ not json');
+    const fxBad = newWorkspace('presence-bad');
+    put(path.join(fxBad.ws, '.dodd', 'presence', 'cccccccc-3333-4333-8333-333333333333.json'), '{ not json');
+    const fxNoPlugin = newWorkspace('presence-noplugin');
+    put(path.join(fxNoPlugin.ws, '.claude', 'settings.json'), '{}');
 
-    plant('aaaaaaaa-1111-4111-8111-111111111111', 4, 'codex');
-    plant('bbbbbbbb-2222-4222-8222-222222222222', 30 * 60);
-    put(path.join(dir, 'cccccccc-3333-4333-8333-333333333333.json'), '{ not json');
-    row = presenceRow();
-    check('presence: a fresh file is ok, counts only the last day, names the newest harness', row?.result === 'ok' && /^1 session\(s\) seen in the last day, newest 4 min ago \(codex\)/.test(row.detail) && row.detail.includes('1 unreadable'), JSON.stringify(row));
-
-    fs.rmSync(path.join(dir, 'aaaaaaaa-1111-4111-8111-111111111111.json'));
-    row = presenceRow();
-    check('presence: only stale files is a warning with the hint', row?.result === 'warn' && row.detail.includes('newest 30 h ago') && row.detail.includes('DODD_PRESENCE'), JSON.stringify(row));
-    check('presence: doctor deletes nothing, stale or unreadable', fs.existsSync(path.join(dir, 'bbbbbbbb-2222-4222-8222-222222222222.json')) && fs.existsSync(path.join(dir, 'cccccccc-3333-4333-8333-333333333333.json')));
-
-    fs.rmSync(path.join(dir, 'bbbbbbbb-2222-4222-8222-222222222222.json'));
-    row = presenceRow();
-    check('presence: only an unreadable file is a warning', row?.result === 'warn' && row.detail.includes('no readable file'), JSON.stringify(row));
-
-    row = presenceRow({ DODD_PRESENCE: '0' });
-    check('presence: DODD_PRESENCE=0 is info, never a warning', row?.result === 'info' && row.detail.includes('DODD_PRESENCE=0'), JSON.stringify(row));
-
-    fs.rmSync(dir, { recursive: true, force: true });
-    put(path.join(ws, '.claude', 'settings.json'), '{}');
-    row = presenceRow();
-    check('presence: no folder without the plugin is info', row?.result === 'info', JSON.stringify(row));
+    const [rEmpty, rFresh, rStale, rBad, rOff, rNoPlugin] = await Promise.all([
+      presenceRow(fxEmpty),
+      presenceRow(fxFresh),
+      presenceRow(fxStale),
+      presenceRow(fxBad),
+      presenceRow(fxBad, { DODD_PRESENCE: '0' }),
+      presenceRow(fxNoPlugin),
+    ]);
+    check('presence: no folder with the plugin enabled is a warning with the hint, not a failure', rEmpty?.result === 'warn' && rEmpty.detail.includes('DODD_PRESENCE') && !fs.existsSync(path.join(fxEmpty.ws, '.dodd', 'presence')), JSON.stringify(rEmpty));
+    check('presence: a fresh file is ok, counts only the last day, names the newest harness', rFresh?.result === 'ok' && /^1 session\(s\) seen in the last day, newest 4 min ago \(codex\)/.test(rFresh.detail) && rFresh.detail.includes('1 unreadable'), JSON.stringify(rFresh));
+    check('presence: only stale files is a warning with the hint', rStale?.result === 'warn' && rStale.detail.includes('newest 30 h ago') && rStale.detail.includes('DODD_PRESENCE'), JSON.stringify(rStale));
+    check('presence: doctor deletes nothing, stale or unreadable', fs.existsSync(path.join(staleDir, 'bbbbbbbb-2222-4222-8222-222222222222.json')) && fs.existsSync(path.join(staleDir, 'cccccccc-3333-4333-8333-333333333333.json')));
+    check('presence: only an unreadable file is a warning', rBad?.result === 'warn' && rBad.detail.includes('no readable file'), JSON.stringify(rBad));
+    check('presence: DODD_PRESENCE=0 is info, never a warning', rOff?.result === 'info' && rOff.detail.includes('DODD_PRESENCE=0'), JSON.stringify(rOff));
+    check('presence: no folder without the plugin is info', rNoPlugin?.result === 'info', JSON.stringify(rNoPlugin));
   }
 
   // ---- run records (contract section 5, M1-M6): journaled writes, failure revert, --revert, declared writes
-  {
+  if (want('1')) {
     const M = await import('./lib/migrations.mjs');
     const { scanMigrationSource } = await import('./lib/migration-runs.mjs');
     const CRASH = new Error('simulated crash');
@@ -512,7 +557,7 @@ try {
 }
 
 // upgrade.mjs keeps what migrate.mjs printed (runTee): shown as it comes and kept for the log.
-{
+if (want('1')) {
   const { runTee } = await import('./lib/tee.mjs');
   const shown = [];
   const r = await runTee(process.execPath, ['-e', "console.log('0901 applied'); console.error('0902 needs your yes'); process.exit(3)"], { write: (s) => shown.push(s) });
@@ -522,7 +567,7 @@ try {
 
 // Every migration has its own number: --apply 0021 and --skip 0021 match ids by prefix, so two
 // files with one number would resolve to whichever sorts first. The fixtures follow the same rule.
-{
+if (want('1')) {
   const here = path.dirname(fileURLToPath(import.meta.url));
   for (const dir of [path.join(here, '..', '..', 'migrations'), path.join(here, 'fixtures', 'migrations')]) {
     const numbers = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^\d{4}-.*\.mjs$/.test(n)).map((n) => n.slice(0, 4)) : [];
