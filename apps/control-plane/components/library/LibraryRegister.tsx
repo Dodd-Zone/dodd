@@ -104,7 +104,7 @@ export function LibraryRegister({
             </td>
             <td data-label="Type">{kind}</td>
             <td data-label="Status">
-              {it.status ? <span className="kn-tag">{it.status}</span> : it.kind === "report" && it.job ? <span className="kn-quiet">{it.job}</span> : <span className="kn-quiet">&mdash;</span>}
+              {it.status ? <span className="kn-tag" title={it.status}>{it.status}</span> : it.kind === "report" && it.job ? <span className="kn-quiet">{it.job}</span> : <span className="kn-quiet">&mdash;</span>}
             </td>
             <td className="kn-where" data-label="In" title={it.id}>
               {where}
