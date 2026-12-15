@@ -255,6 +255,7 @@ async function checkInbound(workspace, get, origin) {
   const missing = await page("/inbound?tab=missing&filter=unknown");
   assert.deepEqual(rowKeys(missing), [REVIEW_KEY, ROUTINE_KEY], "unknown tab and filter use the defaults");
   assert.match(missing, /No installed source is called “missing”; showing github/, "and say the asked source is not there");
+  assert.match(missing, />broken<span class="ib-seg-count">could not read<\/span>/, "a failed source's tab says so instead of a count of 0");
   assert.ok(bookmarked.includes("Review &lt;fixture&gt; &amp; details"));
   assert.ok(bookmarked.includes('href="https://example.invalid/reviews/17?title=fix%20docs&amp;mode=open"'));
   const reviewChip = bookmarked.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>Awaiting my review</);
@@ -376,5 +377,13 @@ async function checkPackPage(workspace, page, get) {
   const target = moved.headers.get("location") ?? body.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i)?.[1]?.replaceAll("&amp;", "&");
   assert.equal(target?.replace(/^https?:\/\/[^/]+/, ""), `${route}?tab=hosted&filter=mine`, "the old Inbound address opens the pack page");
   assert.deepEqual(rowKeys(body), [], "and draws no Inbound tab in its place");
-  console.log("PASS pack page filters, cell titles and the old Inbound address");
+
+  // A failed read: the plain error, and the provider's own message folded under it as text, never markup.
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({
+    cached: false, rows: [], error: "Hosted rows could not be read.", detail: "tool exit 4: <b>sign in</b> first",
+  }));
+  const failed = await page(route);
+  assert.ok(failed.includes("Hosted rows could not be read."));
+  assert.match(failed, /<details class="ib-detail"><summary>Details<\/summary><pre>tool exit 4: &lt;b&gt;sign in&lt;\/b&gt; first<\/pre><\/details>/, "the detail is folded and escaped");
+  console.log("PASS pack page filters, cell titles, source detail and the old Inbound address");
 }

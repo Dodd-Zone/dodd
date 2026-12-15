@@ -12,7 +12,8 @@ import { getInbound } from "@/lib/data/server";
 import { InboundBoard } from "@/components/inbound/InboundBoard";
 import { SourceSwitch } from "@/components/inbound/SourceSwitch";
 import { findTab, type SourceTab } from "@/components/inbound/sources";
-import { visibleCount, type InboundFeed } from "@/lib/data/inbound";
+import { countLabel, type InboundFeed } from "@/lib/data/inbound";
+import { SourceDetail } from "@/components/inbound/SourceDetail";
 import { describeFreshness } from "@/lib/format/freshness";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
@@ -100,8 +101,8 @@ export default async function InboundPage({
             <SourceSwitch
               current={tab.id}
               tone={note?.tone === "warn" ? "warn" : undefined}
-              // The same visibleCount() the nav badge sums (issue #6).
-              tabs={tabs.map((s) => ({ id: s.id, label: s.label, count: visibleCount(feed.sources[s.id]) }))}
+              // The same visibleCount() the nav badge sums (issue #6), as text: a failed source says so instead of 0.
+              tabs={tabs.map((s) => ({ id: s.id, label: s.label, count: countLabel(feed.sources[s.id]) }))}
             >
               {note && !failed ? <span title={note.title}>{tab.label} · {note.text.charAt(0).toUpperCase() + note.text.slice(1)}</span> : null}
             </SourceSwitch>
@@ -111,6 +112,7 @@ export default async function InboundPage({
             {failed && note ? (
               <ErrorBlock title={`${tab.label} could not be read`} source={tab.label}>
                 {note.text}
+                <SourceDetail detail={feed.sources[tab.id]?.detail} />
               </ErrorBlock>
             ) : (
               <InboundBoard key={tab.id} tab={tab} rows={feed.sources[tab.id]?.rows ?? []} filter={filter} />

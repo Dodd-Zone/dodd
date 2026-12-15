@@ -42,6 +42,7 @@ import { Icon } from "@/components/ui/Icon";
 import { describeCron } from "@/lib/format/display";
 import { formatCost, nextDueLabel } from "@/lib/pulse-format";
 import { SourceTable } from "@/components/inbound/tables";
+import { SourceDetail } from "@/components/inbound/SourceDetail";
 import type { SourceTab } from "@/components/inbound/sources";
 import type { InboundRow } from "@/lib/data/inbound";
 import type { FreshnessLine } from "@/lib/format/freshness";
@@ -130,6 +131,8 @@ export interface PulseHealthSource {
   rows: InboundRow[];
   freshness: FreshnessLine | null;
   error: string | null;
+  /** The provider's own message behind `error`, folded under it. */
+  detail?: string | null;
 }
 
 /** Module sources as sections: a heading, how fresh the data is, and the
@@ -146,7 +149,7 @@ export function HealthSources({ health, query = {} }: { health: PulseHealthSourc
             <h2 className="grp">{h.tab.label}</h2>
             {h.freshness && <span className={h.freshness.tone === "muted" ? "pulse-dim" : h.freshness.tone === "danger" ? "pulse-late" : "pulse-warn"}>{h.freshness.text}</span>}
           </div>
-          {h.error && !h.rows.length ? <p className="pulse-dim">{h.error}</p> : <SourceTable rows={h.rows} tab={h.tab} filter={filterOf(h.tab.id)} />}
+          {h.error && !h.rows.length ? <><p className="pulse-dim">{h.error}</p><SourceDetail detail={h.detail} /></> : <SourceTable rows={h.rows} tab={h.tab} filter={filterOf(h.tab.id)} />}
         </section>
       ))}
     </>

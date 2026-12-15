@@ -44,6 +44,8 @@ export interface ProviderContext {
 // Indirection keeps the dashboard bundler from rewriting installed package paths.
 const requireProvider: NodeJS.Require = Reflect.get(moduleBuiltin, "createRequire")(import.meta.url);
 const loaded = new Map<string, DashboardProvider>();
+/** The longest `detail` a source result keeps (a failure message, not a log). */
+const DETAIL_MAX = 4000;
 
 /** Installed providers run with the same trust as installed Node jobs. Restart to reload code. */
 export function loadDashboardProvider(module: ModuleInfo, context: ProviderContext): DashboardProvider | null {
@@ -83,6 +85,8 @@ export function loadDashboardProvider(module: ModuleInfo, context: ProviderConte
         source.rows.some(row => !row || typeof row.key !== "string" || typeof row.type !== "string")) {
       throw new Error("Dashboard provider returned an invalid source result.");
     }
+    // `detail` is the provider's raw message behind `error`: kept as bounded text, dropped when it is not text.
+    if (source.detail !== undefined) source = { ...source, detail: typeof source.detail === "string" ? source.detail.slice(0, DETAIL_MAX) : undefined };
     if (source.table !== undefined) {
       source = { ...source, table: parseDashboardTable(source.table) };
       if (source.rows.some(row => !Object.hasOwn(source.table!.items, row.key))) {

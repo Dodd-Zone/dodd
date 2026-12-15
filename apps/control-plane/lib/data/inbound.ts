@@ -93,6 +93,8 @@ export interface SourceResult {
   stale?: boolean;
   ageMs?: number;
   error?: string;
+  /** The provider's own message behind `error` (a tool's output): shown folded under it, as text. */
+  detail?: string;
   hint?: string;
   summary?: unknown;
   producer?: SourceProducer;
@@ -292,6 +294,14 @@ function prepare(src: InboundSource, res: SourceResult, archive: ArchiveStore): 
 /** The one count for a source: rows a tab shows by default. */
 export function visibleCount(s: SourceResult | undefined): number {
   return (s?.rows ?? []).filter((r) => !r.archived).length;
+}
+
+/** A source tab's count as text: a number, "N+" when the source failed part-way (it has rows and an error), and
+ *  "could not read" when it failed with none, so a failure is never read as nothing waiting. */
+export function countLabel(s: SourceResult | undefined): string {
+  const n = visibleCount(s);
+  if (!s?.error) return String(n);
+  return s.rows.length ? `${n}+` : "could not read";
 }
 
 // ============ Helpers ============
