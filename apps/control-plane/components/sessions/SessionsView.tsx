@@ -29,7 +29,7 @@
 // Deep-link: ?id=<sessionId> pre-selects a session.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { getSessions, getSessionDetail } from "@/lib/api-client";
 import type { SessionListRow, SessionDetail } from "@/lib/types";
 import { projectBase, rowLabel } from "@/lib/page-format";
@@ -39,7 +39,8 @@ import { SessionTracking, type TrackingState } from "@/components/sessions/Sessi
 import { Select } from "@/components/primitives/Select";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { Segmented } from "@/components/ui/Segmented";
-import { RegisterSplit, type RowProps } from "@/components/register/RegisterSplit";
+import { CompactFilters } from "@/components/ui/CompactFilters";
+import { RegisterSplit, useSplitMode, type RowProps } from "@/components/register/RegisterSplit";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/ui/StateBlocks";
 import { RecordTitle } from "@/components/shell/RecordTitle";
@@ -186,8 +187,21 @@ function InspectedId({ id, onId }: { id: string; onId: (id: string | null) => vo
 }
 
 /** The agent switch (Claude Code, Codex, ...): one segment per agent with sessions; the page's own agent stays even with none. */
-function AgentTabs({ current, tabs }: { current: SessionAgentId; tabs: SessionAgentTab[] }) {
+function AgentTabs({ current, tabs, count }: { current: SessionAgentId; tabs: SessionAgentTab[]; count?: number }) {
+  const router = useRouter();
   const shown = tabs.some((t) => t.id === current) ? tabs : [...tabs, { id: current, label: sessionAgent(current)!.label, count: 0 }];
+  if (count != null) {
+    return (
+      <Select
+        className="ss-scope"
+        aria-label="Agent"
+        value={current}
+        disabled={shown.length === 1}
+        options={shown.map((t) => ({ value: t.id, label: t.label, hint: t.id === current ? count : t.count }))}
+        onChange={(id) => router.push(agentPath(id))}
+      />
+    );
+  }
   if (shown.length < 2) return null;
   return (
     <Segmented className="ss-agents" label="Agents" value={current} options={shown.map((t) => ({ id: t.id, label: t.label, count: t.count, href: agentPath(t.id) }))} />
@@ -196,6 +210,7 @@ function AgentTabs({ current, tabs }: { current: SessionAgentId; tabs: SessionAg
 
 export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?: SessionAgentId; tabs?: SessionAgentTab[] }) {
   const agent = sessionAgent(agentId)!;
+  const phone = useSplitMode() === "page";
   const isClaude = agent.id === "claude";
   const kinds = isClaude ? KINDS : agent.id === "codex" ? CODEX_KINDS : [{ id: "all" as Kind, label: "All", title: "Every session in the list" }];
   const searchParams = useSearchParams();
@@ -377,7 +392,8 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
       <div className="sessions-toolbar">
         <input
           type="search"
-          placeholder="Filter by label, project, id or model · Enter searches transcripts"
+          placeholder={phone ? "Filter…" : "Filter by label, project, id or model · Enter searches transcripts"}
+          title="Filter by label, project, id or model · Enter searches transcripts"
           value={search}
           onChange={(e) => {
             onSearchChange(e.target.value);
@@ -389,35 +405,38 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
           }}
           aria-label="Filter sessions; press Enter to search every transcript: your messages, replies and tool calls"
         />
-        <Select
-          aria-label="Project"
-          value={project}
-          options={projects.map((p) => ({
-            value: p,
-            label: p === "all" ? "Project: all" : p,
-            hint: p === "all" ? sessions.length : sessions.filter((s) => projectBase(s.cwd) === p).length,
-          }))}
-          onChange={setProject}
-        />
-        <Segmented
-          className="ss-kinds"
-          label="Which sessions"
-          value={kind}
-          onSelect={(id) => setKind(id as Kind)}
-          options={kinds.map((k) => ({
-            id: k.id,
-            label: k.label,
-            title: k.title,
-            count:
-              k.id === "untracked" ? untrackedCount
-              : k.id === "scheduled" ? scheduledCount
-              : k.id === "interactive" ? interactiveCount
-              : k.id === "handed" ? handedCount
-              : k.id === "yours" ? sessions.length - handedCount
-              : sessions.length,
-          }))}
-        />
-        <AgentTabs current={agent.id} tabs={tabs} />
+        {phone ? <AgentTabs current={agent.id} tabs={tabs} count={filtered.length} /> : null}
+        <CompactFilters summary={project !== "all" || kind !== "all" ? "On" : undefined}>
+          <Select
+            aria-label="Project"
+            value={project}
+            options={projects.map((p) => ({
+              value: p,
+              label: p === "all" ? "Project: all" : p,
+              hint: p === "all" ? sessions.length : sessions.filter((s) => projectBase(s.cwd) === p).length,
+            }))}
+            onChange={setProject}
+          />
+          <Segmented
+            className="ss-kinds"
+            label="Which sessions"
+            value={kind}
+            onSelect={(id) => setKind(id as Kind)}
+            options={kinds.map((k) => ({
+              id: k.id,
+              label: k.label,
+              title: k.title,
+              count:
+                k.id === "untracked" ? untrackedCount
+                : k.id === "scheduled" ? scheduledCount
+                : k.id === "interactive" ? interactiveCount
+                : k.id === "handed" ? handedCount
+                : k.id === "yours" ? sessions.length - handedCount
+                : sessions.length,
+            }))}
+          />
+        </CompactFilters>
+        {phone ? null : <AgentTabs current={agent.id} tabs={tabs} />}
         {deep ? (
           <button type="button" className="abtn abtn--small" onClick={() => setDeep(null)}>
             Clear search
@@ -426,7 +445,7 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
       </div>
 
       {isClaude && untrackedCount > 0 && kind !== "untracked" && !deep ? (
-        <p className="jattn ss-notice" role="status">
+        <p className="jattn ss-notice" role="status" data-all={filtered.length > 0 && filtered.every(isUntracked) ? "" : undefined}>
           <span>
             {untrackedCount} session{untrackedCount === 1 ? "" : "s"} from the last {UNTRACKED_DAYS} days {untrackedCount === 1 ? "is" : "are"} not linked to a task or a session log
           </span>

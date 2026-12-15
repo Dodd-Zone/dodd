@@ -28,6 +28,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/Icon";
+import { TabStrip } from "@/components/ui/TabStrip";
 import { activeDestinationId, activePageId, isTabPath, type NavDestination } from "@/lib/nav";
 
 interface TopBarState {
@@ -131,7 +132,7 @@ export function DestinationTabs({ nav, pathname, badges }: { nav: NavDestination
   const current = activePageId(dest.children, pathname);
   // A page under a tab (/projects/ATLAS, /tasks/settings) is a detail: on a phone its Back is the way out, so the chip row hides (shell.css).
   return (
-    <nav className="dest-tabs" aria-label={`${dest.label} pages`} data-detail={isTabPath(dest, pathname) ? undefined : ""}>
+    <TabStrip className="dest-tabs" label={`${dest.label} pages`} current={current} detail={!isTabPath(dest, pathname)}>
       {dest.children.map((p) => {
         const n = badges[p.id];
         return (
@@ -141,6 +142,6 @@ export function DestinationTabs({ nav, pathname, badges }: { nav: NavDestination
           </Link>
         );
       })}
-    </nav>
+    </TabStrip>
   );
 }

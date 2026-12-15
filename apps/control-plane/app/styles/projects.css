@@ -67,7 +67,6 @@
   .pj-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pj-more { min-height: 44px; }
   .pj-list a { min-height: 24px; }
-  .pj-overview { padding-left: 10px; }
 }
 
 /* ---- Settings tab ---- */

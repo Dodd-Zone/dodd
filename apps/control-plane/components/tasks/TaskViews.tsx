@@ -422,10 +422,10 @@ export function TaskRegister({ rows, groups, today, meta, reg, hideProject }: { 
           </span>
           <span className="tk-row-title">{t.title}</span>
           <span className="tk-reg-facts">
-            {t.priority ? <span data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}>{t.priority.toUpperCase()}</span> : null}
-            <span>{who}</span>
+            {t.priority ? <span data-tone={prio?.tone && prio.tone !== "none" ? prio.tone : undefined}><span className="sr-only">Priority </span>{t.priority.toUpperCase()}</span> : null}
+            <span><span className="sr-only">Owner </span>{who}</span>
             <PlanDue t={t} today={today} />
-            {cl.total ? <span>{cl.done}/{cl.total}</span> : null}
+            {cl.total ? <span><span className="sr-only">Steps </span>{cl.done}/{cl.total}</span> : null}
           </span>
         </td>
         <td className="tk-reg-status"><StatusTag t={t} meta={meta} /></td>

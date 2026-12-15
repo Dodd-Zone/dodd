@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { eventually, settle } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const phone = { kinds: ["phone"] };
+
+flow("phone.current-link", phone, async ({ page, go }) => {
+  const checkCurrent = async (selector) => {
+    const link = page.locator(`${selector} [aria-current="page"]`);
+    await eventually(async () => {
+      const visible = await link.evaluate((el) => {
+        const bounds = el.parentElement.getBoundingClientRect();
+        const tab = el.getBoundingClientRect();
+        return tab.width > 0 && tab.left >= bounds.left - 1 && tab.right <= bounds.right + 1;
+      });
+      assert.ok(visible, `selected link in ${selector} fits on ${page.url()}`);
+    });
+  };
+  await go("/inbound");
+  await checkCurrent(".dest-tabs");
+  await page.locator('.dest-tabs [data-page="inbox"]').click();
+  await page.waitForURL("**/inbox");
+  await checkCurrent(".dest-tabs");
+  await go("/library/health");
+  await checkCurrent(".dest-tabs");
+  await go("/projects/ATLAS?tab=settings");
+  await checkCurrent(".pf-tabs");
+});
+
+flow("phone.filters", phone, async ({ page, go }) => {
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await go("/activity");
+  await filters.click();
+  const area = page.getByRole("group", { name: "Area" });
+  await area.getByRole("link", { name: /^Decision/ }).click();
+  await page.waitForURL((url) => url.searchParams.get("area") === "decision");
+  await page.reload();
+  await filters.waitFor();
+  assert.match(await filters.innerText(), /Decision/);
+
+  await go("/missions");
+  const status = page.getByRole("group", { name: "Status" });
+  assert.equal(await status.count(), 0);
+  await filters.click();
+  await status.getByRole("button", { name: /^Draft/ }).click();
+  await filters.click();
+  await filters.click();
+  assert.match(await status.locator('[aria-pressed="true"]').innerText(), /^Draft/);
+
+  await go("/sessions");
+  await filters.waitFor();
+  assert.equal(await page.getByRole("group", { name: "Which sessions" }).count(), 0);
+  await filters.click();
+  await page.getByRole("button", { name: /^Scheduled/ }).click();
+  await filters.click();
+  const scope = page.getByRole("button", { name: /^Agent: Claude Code/ });
+  assert.equal(await scope.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
+  await scope.click();
+  await page.getByRole("option", { name: /Codex/ }).click();
+  await page.waitForURL("**/sessions/codex");
+  await settle(page);
+  const codex = page.getByRole("button", { name: /^Agent: Codex/ });
+  await codex.waitFor();
+  assert.equal(await codex.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
+});
+
+flow("phone.table-headers", phone, async ({ page, go }) => {
+  for (const [path, table, expected] of [
+    ["/tasks?view=list", "Tasks", ["Task", "Status"]],
+    ["/packs", "Installed packs", ["Pack", "Version", "State"]],
+    ["/library", "Library documents", ["Document", "Type", "Status", "Updated", "Actions"]],
+    ["/activity", "Activity, newest first", ["Time", "Area", "Event", "Record"]],
+  ]) {
+    await go(path);
+    const grid = page.getByRole("table", { name: table, exact: true });
+    await grid.waitFor();
+    assert.deepEqual(await grid.getByRole("columnheader").allTextContents(), expected, path);
+    const firstRow = grid.getByRole("row").filter({ has: page.getByRole("cell").nth(1) }).first();
+    assert.equal(await firstRow.getByRole("cell").count(), expected.length, path);
+  }
+});
+
+flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
+  await go("/");
+  let controls = 0;
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.press("Tab");
+    const clearance = await page.evaluate(() => {
+      const focused = document.activeElement;
+      if (!focused.closest("main")) return null;
+      return document.querySelector(".phone-tabs").getBoundingClientRect().top - focused.getBoundingClientRect().bottom;
+    });
+    if (clearance == null) continue;
+    controls++;
+    assert.ok(clearance >= 3, `focus ring clears the phone bar at step ${i + 1}`);
+  }
+  assert.ok(controls > 0, "Tab reached the page controls");
+});

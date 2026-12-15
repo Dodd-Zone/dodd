@@ -246,6 +246,8 @@
 /* ---- Dodd status (frame 0178; phone 0179): one Versions table, migrations with their commands, releases, updates ---- */
 .ds { display: flex; flex-direction: column; gap: 16px; max-width: 1100px; }
 .ds-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ds-tools > :first-child { min-inline-size: 0; }
+.ds-tools .t-mono { white-space: normal; overflow-wrap: anywhere; }
 .ds-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .ds-keys { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .ds-keys-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font: 500 13px/20px var(--font-sans); cursor: pointer; }
@@ -333,12 +335,13 @@
 @media (max-width: 1240px) { .act-row { grid-template-columns: 56px 100px minmax(0, 1fr) minmax(100px, 160px); } .act-c-by { display: none; } }
 @media (max-width: 760px) {
   .act-wrap { margin-inline: -16px; border-radius: 0; border-inline: 0; }
-  .act-cols { display: none; }
+  .act-page .jtools { flex-direction: row; }
+  .act-page .compact-filters { order: 1; }
   .act-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "t a" "e e" "r r"; gap: 4px 10px; padding: 12px 16px; }
   .act-c-time { grid-area: t; } .act-c-area { grid-area: a; } .act-c-event { grid-area: e; } .act-c-rec { grid-area: r; font-size: 12px; }
   .act-c-rec a { display: inline-flex; align-items: center; min-height: 44px; }
-  .act-search, .act-search input { width: 100%; }
-  .act-search input { min-height: 44px; }
+  .act-search { flex: 1 1 0; min-width: 0; }
+  .act-search input { min-height: 44px; width: 100%; }
   .act-foot .c-btn { min-height: 44px; }
 }
 

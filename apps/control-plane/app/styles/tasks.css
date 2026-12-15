@@ -624,7 +624,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   /* A row: key and project with the status tag, the title, then one mono facts line (0117). */
   .rg-table.tk-reg tr.rg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; }
   .rg-table.tk-reg tr.rg-row td[data-primary] { order: 0; flex: none; }
-  .tk-reg-col { display: none !important; }
+  .tk-reg th:nth-child(n+3), .tk-reg-col { display: none !important; }
   .tk-reg-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 12px var(--font-mono); color: var(--fg-3); }
   .tk-reg-facts .tk-reg-plan, .tk-reg-facts .tk-reg-due { display: inline; }
 }
