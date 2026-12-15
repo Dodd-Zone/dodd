@@ -6,6 +6,8 @@
 import Link from "next/link";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
+import type { Metadata } from "next";
+import { NOT_FOUND_TITLES } from "@/lib/page-titles";
 
 const PLACES: { href: string; label: string }[] = [
   { href: "/", label: "Today" },
@@ -40,3 +42,5 @@ export default function NotFound() {
     </div>
   );
 }
+
+export const metadata: Metadata = { title: NOT_FOUND_TITLES.page };

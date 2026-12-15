@@ -69,17 +69,16 @@ pnpm. See [npm's guide to global install permissions](https://docs.npmjs.com/res
 
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
-| Windows | Used daily | Self-tested locally | Self-tested locally |
+| Windows | Used daily | Used daily | Used daily |
 | Linux, WSL | Self-tested | Self-tested | Self-tested |
 | macOS | Unverified | Unverified | Unverified |
 
-- **Used daily:** the maintainer runs it on this pair.
+- **Used daily:** the maintainer runs Dodd with this harness on this platform
+  every day, and the self-tests pass there too. CI has no Windows job, so there
+  is no public run to link, and no one has rehearsed a full fresh-clone install
+  on a second machine yet.
 - **Self-tested:** the self-tests and the sync scripts (`codex-sync`, `agy-sync`)
   pass on disposable workspaces, and CI runs the self-tests on Ubuntu.
-- **Self-tested locally:** the same self-tests pass on the maintainer's Windows
-  machine; CI has no Windows job, so there is no public run to link. No one has
-  rehearsed a full fresh-clone install on a second machine yet, and sessions in
-  the native Codex and Antigravity apps are not covered.
 - **Unverified:** never run. The macOS commands in this guide are written from
   the code, not from a Mac. CI has a macOS job, but it is off until the
   repository variable `MACOS_CI` is set to `1` (docs/shipping.md, "macOS CI").

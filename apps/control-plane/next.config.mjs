@@ -58,9 +58,11 @@ const nextConfig = {
   // redirect as a fallback, and scripts/legacy-redirects.selftest.ts pins the two together.
   // Lesson approval and the knowledge-update review moved from the Library to Review in v0.53 (Q84): the
   // old addresses keep working (old session logs, the lessons CLI's printed page, bookmarks); a #lesson-id
-  // fragment stays with the browser.
+  // fragment stays with the browser. A browser that asks for /favicon.ico by habit is sent to the icon
+  // app/icon.svg serves, instead of a 404 in the console on every first load.
   async redirects() {
     return [
+      { source: "/favicon.ico", destination: "/icon.svg", permanent: false },
       ...["/investigations", "/library/investigations"].map((source) => ({ source, destination: "/missions/investigations", permanent: false })),
       { source: "/library/project-context/updates", destination: "/review/updates", permanent: false },
       { source: "/library/lessons", has: [{ type: "query", key: "tab", value: "pending" }], destination: "/review/lessons", permanent: false },

@@ -36,9 +36,15 @@ export function dueLabel(iso: string | null | undefined): string {
 /** The "next due" line for a job, honest about jobs this scheduler does not
  *  fire: a switched-off job keeps a stale next_due_at in run-state, and a job
  *  managed elsewhere never gets one, so neither may read "overdue". */
-export function nextDueLabel(st: { enabled: boolean; managedBy: string; nextDueAt: string | null; late?: boolean }): string {
+export function nextDueLabel(
+  st: { enabled: boolean; managedBy: string; nextDueAt: string | null; late?: boolean },
+  scheduler: { off?: boolean; paused?: boolean } = {},
+): string {
   if (st.managedBy !== "jobs") return `runs on ${st.managedBy}'s scheduler`;
   if (!st.enabled) return "off";
+  // A switched-on job whose scheduler is off or paused has no next run: a stale time would promise one.
+  if (scheduler.off) return "not scheduled";
+  if (scheduler.paused) return "paused";
   const due = st.nextDueAt ? Date.parse(st.nextDueAt) : NaN;
   // Past its fire: inside the grace the scheduler's sweep is still expected
   // to run it; past the grace (st.late, computed by @dodd/jobs) it is late.

@@ -6,6 +6,10 @@
 import { notFound } from "next/navigation";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { PackAboutBody, PackHostBar, loadPackAbout } from "@/components/system/PackAbout";
+import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { listPacks } from "@/lib/data/packs";
+import { packStates } from "@/lib/pack-state";
+import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -31,4 +35,11 @@ export default async function PackAboutPage({ params }: { params: Promise<{ pack
       </div>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ pack: string }> }) {
+  const { pack } = await params;
+  // A pack that is not installed gets the missing-page title; the page itself answers 404.
+  const known = listPacks().some((p) => p.id === pack) || packStates(ROOT, WORKSPACE_ROOT).some((p) => p.id === pack);
+  return known ? pageMeta(`/packs/${encodeURIComponent(pack)}`) : { title: NOT_FOUND_TITLES.packPage };
 }

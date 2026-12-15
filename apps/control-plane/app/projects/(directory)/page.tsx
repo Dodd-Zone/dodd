@@ -3,6 +3,7 @@
 
 import { ProjectsView, type ProjectGlance } from "@/components/projects/ProjectsView";
 import { loadProjects } from "@/lib/data/projects";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -19,3 +20,5 @@ export default async function ProjectsPage() {
   }
   return <ProjectsView model={model} glance={glance} />;
 }
+
+export const metadata = pageMeta("/projects");

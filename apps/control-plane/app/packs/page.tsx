@@ -15,6 +15,7 @@ import { listPacks } from "@/lib/data/packs";
 import { packReleases } from "@/lib/data/install";
 import { jobsWithState } from "@/lib/jobs";
 import { packStates, type PackStateRow } from "@/lib/pack-state";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -98,3 +99,5 @@ export default async function PacksPage({ searchParams }: { searchParams: Promis
     </div>
   );
 }
+
+export const metadata = pageMeta("/packs");

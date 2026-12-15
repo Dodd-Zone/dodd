@@ -7,6 +7,7 @@ import { TaskSettingsView, type TaskSettingsPageData } from "@/components/tasks/
 import { projectCounts } from "@dodd/tasks/selectors";
 import { projectResolver } from "@dodd/tasks";
 import { linkChoices, taskStore, trashedNotes } from "@/lib/data/tasks";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -34,3 +35,5 @@ export default async function TaskSettingsPage() {
   // Keyed by the file's mtime: after a save (or a project added in the dialog) the editor starts again from the file.
   return <TaskSettingsView key={settings.mtime} data={data} />;
 }
+
+export const metadata = pageMeta("/tasks/settings");

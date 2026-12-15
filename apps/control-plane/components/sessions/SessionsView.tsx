@@ -42,18 +42,13 @@ import { Segmented } from "@/components/ui/Segmented";
 import { RegisterSplit, type RowProps } from "@/components/register/RegisterSplit";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/ui/StateBlocks";
+import { RecordTitle } from "@/components/shell/RecordTitle";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { dateInZone, groupByDay, shortDay, stampInZone } from "@/lib/zone-time";
 import { agentPath, sessionAgent, type SessionAgent, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
 
 const SEARCH_DEBOUNCE_MS = 220;
 const LIST_LIMIT = 200;
-const BUCKET_ORDER = ["today", "yesterday", "week", "month", "older"] as const;
-const BUCKET_LABEL: Record<(typeof BUCKET_ORDER)[number], string> = {
-  today: "Today",
-  yesterday: "Yesterday",
-  week: "This week",
-  month: "This month",
-  older: "Older",
-};
 
 type Kind = "all" | "interactive" | "scheduled" | "untracked" | "yours" | "handed";
 
@@ -83,18 +78,6 @@ function isUntracked(s: SessionListRow): boolean {
   return !!t && Date.now() - t < UNTRACKED_DAYS * 86_400_000;
 }
 
-function bucketFor(mtime?: string): (typeof BUCKET_ORDER)[number] {
-  const t = mtime ? Date.parse(mtime) : 0;
-  if (!t) return "older";
-  const ms = Date.now() - t;
-  const day = 86_400_000;
-  if (ms < day) return "today";
-  if (ms < 2 * day) return "yesterday";
-  if (ms < 7 * day) return "week";
-  if (ms < 30 * day) return "month";
-  return "older";
-}
-
 /** Render the reader's **term** markers as <mark>, everything else as text. */
 function Snippet({ text }: { text: string }) {
   const parts = text.split(/\*\*(.+?)\*\*/g);
@@ -117,13 +100,12 @@ function rowState(s: SessionListRow): "failed" | "untracked" | "scheduled" | "tr
 }
 
 
-/** "08:14" today, else "Dec 6, 19:40". */
-function startedLabel(iso?: string): string {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (Number.isNaN(t)) return "";
-  const d = new Date(t);
-  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
-  return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${hm}`;
+/** "08:14" today, else "6 Dec, 19:40": on the workspace's clock, like the day groups. */
+function startedLabel(iso: string | undefined, timeZone: string | undefined): string {
+  const stamp = iso ? stampInZone(iso, timeZone) : "";
+  if (!stamp) return "";
+  const today = dateInZone(new Date(), timeZone);
+  return stamp.slice(0, 10) === today ? stamp.slice(11) : `${shortDay(stamp.slice(0, 10), today)}, ${stamp.slice(11)}`;
 }
 
 /** "42m", "1h 05m", "14s": from the first to the last message. */
@@ -166,10 +148,11 @@ function SessionRowItem({
   agent: SessionAgent;
 }) {
   const state = rowState(s);
+  const zone = useWorkspaceZone();
   return (
     <button type="button" className="ss-row" data-active={active || undefined} data-state={state} {...rowProps}>
       <span className="ss-c-title">
-        <span className="ss-item-title">{s.job ? `${s.job}${s.startTime ? ` · ${startedLabel(s.startTime)}` : ""}` : rowLabel(s)}</span>
+        <span className="ss-item-title">{s.job ? `${s.job}${s.startTime ? ` · ${startedLabel(s.startTime, zone)}` : ""}` : rowLabel(s)}</span>
         {s.matchSnippet ? (
           <span className="ss-item-snippet">
             <Snippet text={s.matchSnippet} />
@@ -185,7 +168,7 @@ function SessionRowItem({
       <span className="ss-c-proj" title={s.cwd}>{projectBase(s.cwd)}</span>
       <span className="ss-c-kind">{s.job ? "Scheduled" : "Interactive"}</span>
       <span className="ss-c-model">{s.model ?? ""}</span>
-      <span className="ss-c-start" suppressHydrationWarning>{startedLabel(s.startTime ?? s.mtime)}</span>
+      <span className="ss-c-start" suppressHydrationWarning>{startedLabel(s.startTime ?? s.mtime, zone)}</span>
       <span className="ss-c-len">{lengthLabel(s)}</span>
       <span className="ss-c-cost">{s.run?.costUsd != null ? formatCost(s.run.costUsd) : ""}</span>
       <span className="ss-c-track">{agent.id === "claude" ? <TrackingTag s={s} state={state} /> : null}</span>
@@ -219,6 +202,7 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
   const urlId = searchParams.get("id");
 
   const [sessions, setSessions] = useState<SessionListRow[] | null>(null);
+  const zone = useWorkspaceZone();
   const [listError, setListError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -329,13 +313,13 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
     return out;
   }, [sessions, deep, kind, project, debouncedSearch]);
 
-  // Groups: by job when looking at scheduled runs only, by recency otherwise,
-  // and none for deep-search results (they are ordered by relevance).
-  // Groups: interactive sessions by recency, then scheduled runs by job with
-  // their cost; none for deep-search results (they are ordered by relevance).
+  // Groups: interactive sessions by the workspace day they started on (the
+  // Started column; a session resumed today stays under its own day), then
+  // scheduled runs by job with their cost; none for deep-search results (they
+  // are ordered by relevance).
   const groups = useMemo(() => {
     if (deep) return [{ key: "matches", label: `Matches · ${filtered.length}`, rows: filtered }];
-    const byBucket = new Map<string, SessionListRow[]>();
+    const interactive: SessionListRow[] = [];
     const byJob = new Map<string, SessionListRow[]>();
     for (const s of filtered) {
       if (s.job) {
@@ -344,20 +328,23 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
         byJob.get(j)!.push(s);
         continue;
       }
-      const b = bucketFor(s.mtime);
-      if (!byBucket.has(b)) byBucket.set(b, []);
-      byBucket.get(b)!.push(s);
+      interactive.push(s);
     }
     return [
-      ...BUCKET_ORDER.filter((b) => byBucket.has(b)).map((b) => ({ key: b, label: `${BUCKET_LABEL[b]} · ${byBucket.get(b)!.length}`, rows: byBucket.get(b)! })),
+      ...groupByDay(interactive, (s) => s.startTime ?? s.mtime, dateInZone(new Date(), zone), zone).map((g) => ({ key: `day:${g.key}`, label: `${g.label} · ${g.rows.length}`, rows: g.rows })),
       ...[...byJob.entries()].map(([job, rows]) => {
         const cost = rows.reduce((n, r) => n + (r.run?.costUsd ?? 0), 0);
         return { key: `job:${job}`, label: `Scheduled · ${job} · ${rows.length} run${rows.length === 1 ? "" : "s"}${cost ? ` · ${formatCost(cost)}` : ""}`, rows };
       }),
     ];
-  }, [filtered, deep]);
+  }, [filtered, deep, zone]);
 
-  const heading = (sub: string) => <PageHeading title="Activity" sub={sub} />;
+  const heading = (sub: string) => (
+    <>
+      <RecordTitle />
+      <PageHeading title="Activity" sub={sub} />
+    </>
+  );
   if (listError && !sessions) {
     return (
       <div className="sessions-shell">

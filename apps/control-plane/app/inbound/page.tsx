@@ -17,6 +17,7 @@ import { describeFreshness } from "@/lib/format/freshness";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
 import { Icon } from "@/components/ui/Icon";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -143,3 +144,5 @@ function problemLines(feed: InboundFeed, tabs: SourceTab[], skip?: string): Note
   for (const p of feed.problems) out.push({ tone: "danger", text: `${p}.` });
   return out;
 }
+
+export const metadata = pageMeta("/inbound");

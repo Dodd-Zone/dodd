@@ -35,6 +35,7 @@ import { navigating } from "@/components/shell/navigating";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
 import { KIND_ICON, LibraryRegister } from "@/components/library/LibraryRegister";
+import { shortcutsOn } from "@/lib/shortcuts";
 
 const SEARCH_DEBOUNCE_MS = 180;
 
@@ -217,6 +218,7 @@ export function LibraryShell({
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length === 1 && !shortcutsOn()) return; // j, k, r, / and m can be switched off; Escape stays
       switch (e.key) {
         case "j":
           e.preventDefault();
@@ -329,14 +331,6 @@ export function LibraryShell({
           <button type="button" className="s-btn lib-more-btn" aria-expanded={moreShown} onClick={() => setMoreOpen(!moreShown)}>
             {[job, kind, tag].filter(Boolean).length ? `Filters · ${[job, kind, tag].filter(Boolean).length}` : "Filters"}
           </button>
-          <div className="kn-seg lib-layout" role="group" aria-label="Show the list as">
-            <Link href={withParams({ layout: null })} className="kn-seg-btn" aria-current={feed ? undefined : "true"} data-active={feed ? undefined : "true"}>
-              Register
-            </Link>
-            <Link href={withParams({ layout: "feed" })} className="kn-seg-btn" aria-current={feed ? "true" : undefined} data-active={feed ? "true" : undefined}>
-              Feed
-            </Link>
-          </div>
         </div>
         <Row gap={4} className="lib-toolbar">
           <label className="lib-search">
@@ -461,6 +455,15 @@ export function LibraryShell({
               job: {job} &times;
             </Link>
           )}
+          {/* With the chips, the switch took a third of the row and pushed them onto a third line at 1280 (V60-60). */}
+          <div className="kn-seg lib-layout" role="group" aria-label="Show the list as">
+            <Link href={withParams({ layout: null })} className="kn-seg-btn" aria-current={feed ? undefined : "true"} data-active={feed ? undefined : "true"}>
+              Register
+            </Link>
+            <Link href={withParams({ layout: "feed" })} className="kn-seg-btn" aria-current={feed ? "true" : undefined} data-active={feed ? "true" : undefined}>
+              Feed
+            </Link>
+          </div>
         </Row>
 
         <div className="lib-scroll">

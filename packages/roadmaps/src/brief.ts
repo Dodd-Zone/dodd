@@ -2,12 +2,13 @@
 // MCP server's files-only dodd_brief, so both say the same thing.
 
 import type { RoadmapSummary } from "./types.ts";
+import { countsAsWaiting, sumWaiting } from "./waiting.ts";
 
 /** "Roadmaps: 2 active, 1 step ready, 3 waiting on you, 1 drift -> /roadmaps", or "" with no active roadmap. */
 export function roadmapsBriefLine(summaries: readonly RoadmapSummary[]): string {
-  const active = summaries.filter((r) => r.status !== "complete" && r.status !== "archived");
+  const active = summaries.filter(countsAsWaiting);
   if (!active.length) return "";
-  const waiting = active.reduce((acc, r) => acc + r.waitingCount, 0);
+  const waiting = sumWaiting(active).total;
   const drift = active.reduce((acc, r) => acc + r.driftCount, 0);
   const ready = active.reduce((acc, r) => acc + r.readyCount, 0);
   const parts = [

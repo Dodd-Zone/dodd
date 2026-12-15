@@ -25,6 +25,31 @@ export function localDate(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** True for a YYYY-MM-DD that names a day on the calendar. Date.parse rolls an
+ *  overflow over ("2027-02-30" reads as 2 March), so the parts must come back
+ *  unchanged: 2028-02-29 passes, 2027-02-29, 2027-02-30 and 2027-04-31 do not. */
+export function isCalendarDate(s: string): boolean {
+  return dateProblem(s) === null;
+}
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** Why a string is not a YYYY-MM-DD calendar date, in words for the person who typed it, or null when it is
+ *  one: "use YYYY-MM-DD" (20270203, 2027-2-3, ""), "no month 13: use 01 to 12", "not a real date: February
+ *  2027 has no day 30". */
+export function dateProblem(s: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return "use YYYY-MM-DD";
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // Years below 1000 are typos ("0026-12-15"), and the dashboard's local Date arithmetic reads 0-99 as 1900-1999.
+  if (y < 1000) return `no year ${m[1]}: use a four-digit year from 1000`;
+  if (mo < 1 || mo > 12) return `no month ${m[2]}: use 01 to 12`;
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d);
+  if (d < 1 || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return `not a real date: ${MONTH_NAMES[mo - 1]} ${m[1]} has no day ${m[3]}`;
+  return null;
+}
+
 /** Lower-case words joined by "-", for file names. */
 export function slugify(title: string, max = 48, fallback = "task"): string {
   const s = title

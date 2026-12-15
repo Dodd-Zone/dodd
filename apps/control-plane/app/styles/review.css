@@ -81,7 +81,7 @@
 .rv-tag[data-kind="activation"] { color: var(--ok); background: var(--ok-weak); }
 .rv-row-ref { grid-area: ref; min-width: 0; color: var(--fg); font: 600 12px/18px var(--font-mono); overflow-wrap: anywhere; }
 .rv-row-title { grid-area: title; min-width: 0; overflow-wrap: anywhere; color: var(--fg); font: 400 14px/20px var(--font-sans); text-decoration: none; }
-.rv-row-title:focus-visible { outline: none; }
+.rv-row-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .rv-row-title::after { content: ""; position: absolute; inset: 0; }
 .rv-row-detail { grid-area: detail; min-width: 0; color: var(--fg-3); font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
 .rv-row .rv-status { grid-area: chip; justify-self: start; max-width: 100%; padding: 1px 8px; border-radius: var(--radius-sm); font: 500 12px/18px var(--font-mono); }
@@ -229,7 +229,7 @@
 .ac-row[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
 .ac-row:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ac-row-title { grid-area: title; min-width: 0; overflow-wrap: break-word; color: var(--fg); font: 600 13px/20px var(--font-mono); text-decoration: none; }
-.ac-row-title:focus-visible { outline: none; }
+.ac-row-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .ac-row-title::after { content: ""; position: absolute; inset: 0; }
 .ac-kind { grid-area: kind; color: var(--fg-2); font: 400 13px/20px var(--font-mono); }
 .ac-row .rv-status { grid-area: chip; justify-self: start; max-width: 100%; padding: 1px 8px; border-radius: var(--radius-sm); font: 500 12px/18px var(--font-mono); }
