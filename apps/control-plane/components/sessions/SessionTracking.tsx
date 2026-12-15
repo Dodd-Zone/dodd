@@ -129,7 +129,7 @@ export function SessionTracking({
 
       {mode === "idle" ? (
         <div className="ss-track-actions">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => setMode("link")}>
+          <button type="button" className="btn" disabled={busy} onClick={() => setMode("link")}>
             {linked ? "Link another task" : "Link to a task"}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => setMode("create")}>

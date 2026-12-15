@@ -21,7 +21,7 @@
 .ss-c-model { color: var(--fg-3); }
 .ss-c-len, .ss-c-cost { text-align: right; }
 .ss-c-track { display: flex; justify-content: flex-end; min-width: 0; }
-.ss-tag { font: 400 12px/18px var(--font-mono); padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--fg-3); white-space: nowrap; }
+.ss-tag { color: var(--fg-3); }
 .ss-tag[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
 .ss-tag[data-tone="ok"] { color: var(--ok); background: var(--ok-weak); }
 .ss-tag[data-tone="danger"] { color: var(--danger); background: var(--danger-weak); }
@@ -135,10 +135,7 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .sd-when { font-family: var(--font-mono); font-size: 12px; color: var(--fg-faint); }
 .sd-cmd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-2); }
 .sd-toolrun { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
-.sd-toolchip {
-  font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); padding: 2px 8px;
-  border-radius: var(--radius-full); border: 1px solid var(--line); background: var(--surface-1);
-}
+.sd-toolchip { color: var(--fg-3); }
 .sd-toolchip em { font-style: normal; color: var(--fg-faint); margin-left: 3px; }
 .sd-divider {
   display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--fg-faint);
@@ -196,10 +193,10 @@ button.sd-stat:hover { border-color: var(--line-strong); }
    ============================================================= */
 .sessions-shell { padding: var(--frame-pt) var(--frame-px) 24px; gap: 12px; }
 .sessions-shell .sessions-toolbar input[type="search"] {
-  flex: 1 1 320px; max-width: none; min-height: 36px; padding: 0 12px; border-radius: var(--radius-lg); font-size: 13px;
+  flex: 1 1 320px; max-width: none; min-height: var(--field-height); padding: 0 12px; border-radius: var(--radius-lg); font-size: 13px;
 }
 .sessions-shell .sessions-toolbar input[type="search"]:focus { box-shadow: 0 0 0 3px var(--accent-line); }
-.sessions-shell .sessions-toolbar select, .sessions-shell .sessions-toolbar .sel { border-radius: var(--radius-lg); min-height: 36px; padding: 0 8px 0 11px; font-size: 13px; }
+.sessions-shell .sessions-toolbar select, .sessions-shell .sessions-toolbar .sel { border-radius: var(--radius-lg); min-height: var(--field-height); padding: 0 8px 0 11px; font-size: 13px; }
 
 .sessions-list { border-radius: var(--radius-tile); }
 .ss-copy { border-radius: var(--radius-lg); }
@@ -211,7 +208,7 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .ss-track[data-state="untracked"] { border-color: var(--line-strong); border-left-color: var(--fg-3); }
 .ss-track-label { font: 500 12px var(--font-mono); color: var(--fg); }
 .ss-track[data-state="untracked"] .ss-track-label { color: var(--fg); }
-.ss-track-actions select, .ss-track-actions .sel, .ss-track-actions input { border-radius: var(--radius-lg); min-height: 36px; background: var(--surface-1); font-size: 13px; }
+.ss-track-actions select, .ss-track-actions .sel, .ss-track-actions input { border-radius: var(--radius-lg); min-height: var(--field-height); background: var(--field-ground); font-size: 13px; }
 .sd-stat { padding: 6px 12px; border-radius: var(--radius-lg); background: var(--surface-0); border: 1px solid var(--line); flex-direction: column; align-items: flex-start; gap: 0; min-width: 84px; }
 .sd-stat-value { font: 600 18px var(--font-display); }
 .sd-tab { min-height: 40px; }
@@ -220,7 +217,6 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .sd-msg[data-role="user"] { background: color-mix(in srgb, var(--accent) 9%, var(--surface-0)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .sd-msg[data-role="assistant"] { background: var(--surface-0); border: 1px solid var(--line); }
 .sd-who { font-family: var(--font-display); }
-.sd-toolchip { background: transparent; border-color: var(--line-strong); font-size: 12px; border-radius: var(--radius-lg); }
 .tx a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .tx code { background: var(--surface-0); border: 1px solid var(--line); }
 .tx-code, .tx-table, .tx-paste pre { background: var(--surface-0); border-radius: var(--radius-lg); }

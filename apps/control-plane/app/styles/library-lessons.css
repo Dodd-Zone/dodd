@@ -35,8 +35,9 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .ll-grid .ll-wide { grid-column: 1 / -1; }
 .ll-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-3); min-width: 0; }
-.ll-field input, .ll-field select, .ll-field textarea {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong);
+.ll-field input:not([type="checkbox"]), .ll-field select, .ll-field textarea, .ll-merge-input {
+  min-height: var(--field-height);
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); border: 1px solid var(--line-strong);
   border-radius: var(--radius); padding: 6px 10px; min-width: 0; outline: none;
 }
 .ll-field textarea { resize: vertical; line-height: 1.5; min-height: 56px; }
@@ -54,7 +55,7 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 @media (max-width: 720px) {
   .ll-grid { grid-template-columns: minmax(0, 1fr); }
 }
-.ll-merge-input { font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; width: 260px; max-width: 100%; color-scheme: dark; }
+.ll-merge-input { width: 260px; max-width: 100%; color-scheme: dark; }
 .ll-merge-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 
 /* ---- Frames 0099 (desktop) and 0129 (phone): the lessons page on the page frame ---- */

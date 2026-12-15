@@ -45,15 +45,7 @@
 .ib-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .ib-toolbar .ib-switch { margin-left: auto; }
 .ib-seg--filters > a { min-height: 34px; padding: 0 12px; font-size: 13px; }
-.ibd-search {
-  flex: 0 1 280px; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); color: var(--fg-3);
-}
-.ibd-search { flex-direction: row; }
-.ibd-search input { flex: 1; min-width: 0; width: auto; min-height: 0; margin: 0; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; color: var(--fg); font: inherit; font-size: 13px; }
-.ibd-search input:focus, .ibd-search input:focus-visible { outline: none; box-shadow: none; }
-.ibd-search input::placeholder { color: var(--fg-3); }
-.ibd-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
+.ibd-search { flex: 0 1 280px; min-width: 0; flex-direction: row; }
 .ibd-search-count { color: var(--fg-3); font: 500 12px var(--font-mono); white-space: nowrap; }
 .ib-error { margin: 0; color: var(--danger); font: 500 13px/18px var(--font-sans); }
 .ib-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; border: 0; background: none; color: var(--fg-2); font: 500 13px/1 var(--font-sans); cursor: pointer; }

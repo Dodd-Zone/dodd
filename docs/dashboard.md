@@ -95,8 +95,8 @@ title and context line; the shell draws them in the bar (`TopBar.tsx`, `PageTitl
 A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
 with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 `/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
-destination's name and the h1 stays in the page for screen readers. The context line gives
-way before the title; a cut title shows its whole text as a tooltip. At 1024px and below
+destination's name and the h1 stays in the page for screen readers. The context line wraps
+to two lines. A cut title shows its whole text as a tooltip. At 1024px and below
 search and Quick capture show only their icons.
 
 **Destination tabs.** Under the bar on Work, Knowledge, Activity and System: the
@@ -117,14 +117,15 @@ be read) and the owner with the date. Work's own pages are its chip row.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
-in the same place on every page and the list pattern does not jump sideways between pages.
+in the same place on every page. List pages stay left-aligned and stop growing at
+1720px, including the inspector.
 
 ## Look
 
 The look is Carbon, the v0.50 design system.
 - **Dark only.** There is no light theme; the dashboard ignores the OS setting.
 - **Emerald** marks what is interactive and selected, and fills the one committing
-  action on a screen; **platinum** fills Quick capture (Q89). Coral, amber, emerald and blue mean only blocked,
+  action on a screen. **Platinum** fills Quick capture and the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
   attention, done and active, and always come with an icon and a word, so a status
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
@@ -148,7 +149,7 @@ The look is Carbon, the v0.50 design system.
   (32px, 44px on a phone: primary is emerald for the one action that commits a
   decision or a write, open is platinum for the primary open action, then
   secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
-  `StatusTag` (a square tinted tag with a glyph and a mono word; `tagTone()` maps a
+  `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
   status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
   (a joined control for a page's views or queues) and `FilterChips` (square chips
   with counts), both buttons or links, 44px on a phone; `SegmentedProgress` (1px
@@ -177,7 +178,8 @@ The look is Carbon, the v0.50 design system.
   Pages move onto the blocks slice by slice.
 - **Icons** are an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
-- **Controls.** Form fields are 36px high (44px under 760px) and buttons 38px. Links
+- **Controls.** Single-line fields are 36px high (44px at 760px and below). They
+  share the `--surface-0` background with multiline fields. Links
   use the text color with an accent underline. Dropdowns, dates and times use the
   dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
   `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's

@@ -30,13 +30,12 @@
 /* The counts after processing (errata E5). */
 .cm .cm-counts { margin: 0; padding: 10px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-weak); color: var(--fg-2); font: 500 13px/18px var(--font-mono); }
 .cm .cm-counts b { color: var(--fg); font-weight: 600; }
-.cm a.btn.primary { display: inline-flex; align-items: center; text-decoration: none; }
 .cm .cm-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--fg-2); text-wrap: pretty; }
 
 .cm .capture-footer { align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; }
 .cm .cm-foot-note { font-family: var(--font-mono); font-size: var(--text-mono); color: var(--fg-3); min-width: 0; }
 .cm .cm-actions { display: flex; gap: 8px; margin-left: auto; }
-.cm .cm-actions .btn { min-height: 36px; padding: 0 16px; font-size: 13px; border-radius: var(--radius); }
+.cm .cm-actions :is(.btn, .c-btn) { min-height: 36px; padding: 0 16px; font-size: 13px; border-radius: var(--radius); }
 .cm .cm-actions .btn:not(.primary) { border-color: var(--line); }
 .cm .cm-actions .btn:not(.primary):hover { background: var(--surface-2); border-color: var(--line-strong); }
 .cm .cm-actions .btn.primary { font-weight: 600; }
@@ -50,7 +49,7 @@
   .cm .capture-footer { flex-direction: column; align-items: stretch; }
   .cm .cm-foot-note { display: none; }
   .cm .cm-actions { margin-left: 0; }
-  .cm .cm-actions .btn { flex: 1 1 0; justify-content: center; min-height: 44px; }
+  .cm .cm-actions :is(.btn, .c-btn) { flex: 1 1 0; justify-content: center; min-height: 44px; }
 }
 
 /* Quick capture (frames 0182/0183): the optional project picker, and the phone sheet's grabber. */

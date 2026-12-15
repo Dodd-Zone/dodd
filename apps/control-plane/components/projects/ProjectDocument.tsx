@@ -170,7 +170,7 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
           <p>The page asks to open <code>{external}</code> in a new tab.</p>
           <div className="pj-dialog-actions">
             <button type="button" className="pj-more" onClick={() => setExternal(null)}>Cancel</button>
-            <button type="button" className="pj-open" autoFocus onClick={() => { window.open(external, "_blank", "noopener,noreferrer"); setExternal(null); }}>Open link</button>
+            <button type="button" className="c-btn c-btn--open" autoFocus onClick={() => { window.open(external, "_blank", "noopener,noreferrer"); setExternal(null); }}>Open link</button>
           </div>
         </div>
       ) : null}
@@ -185,7 +185,7 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
           <p>This leaves this machine and cannot be taken back.</p>
           <div className="pj-dialog-actions">
             <button type="button" className="pj-more" onClick={() => { reply(pending.id, { ok: false, code: "declined" }); setPending(null); }}>Cancel</button>
-            <button type="button" className="pj-open" autoFocus onClick={() => { const p = pending; setPending(null); void call(p.id, p.action, p.input, p.digest); }}>Send</button>
+            <button type="button" className="c-btn c-btn--primary" autoFocus onClick={() => { const p = pending; setPending(null); void call(p.id, p.action, p.input, p.digest); }}>Send</button>
           </div>
         </div>
       ) : null}
