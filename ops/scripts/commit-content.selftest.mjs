@@ -11,7 +11,32 @@ import { fileURLToPath } from 'node:url';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(CORE, 'ops', 'scripts', 'commit-content.mjs');
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-commit-content-'));
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(['1', '2', '3', '4'].map((p) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const m = /^commit-content selftest: (\d+) passed, (\d+) failed$/.exec(lines.at(-1) ?? '');
+    if (m) { totalPassed += Number(m[1]); totalFailed += Number(m[2]); lines.pop(); }
+    else if (r.code !== 0) totalFailed += 1;
+    if (lines.length && lines.some(Boolean)) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`commit-content selftest: ${totalPassed} passed, ${totalFailed} failed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), `dodd-commit-content-${partArg}-`));
 let passed = 0;
 let failed = 0;
 const check = (name, cond, detail = '') => {
@@ -82,6 +107,7 @@ const ledger = (ws) => {
 const filesIn = (ws, ref = 'HEAD') => g(ws, 'show', '--name-only', '--format=', ref).split('\n').filter(Boolean).sort();
 
 // 1. Refusals: no DODD_HOME, not a git repo, not on main, nothing selected, path outside.
+if (want('1')) {
 {
   const { ws, dir } = setup();
   let r = run('', ['--paths', 'content']);
@@ -265,8 +291,10 @@ const filesIn = (ws, ref = 'HEAD') => g(ws, 'show', '--name-only', '--format=', 
   const missing = run(ws, ['--machine', '--push', '--dry-run']);
   check('preview: unreachable origin gives a clear failure', missing.status === 3 && missing.out.includes('could not read origin/main'), missing.out);
 }
+}
 
 // 5. Secret scan: a token-shaped string aborts, unstages, prints file and rule only.
+if (want('2')) {
 {
   const { ws } = setup();
   const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5); // built at runtime so the core's own leak scan stays clean
@@ -339,8 +367,10 @@ const filesIn = (ws, ref = 'HEAD') => g(ws, 'show', '--name-only', '--format=', 
   check('rebase: remote has the commit on top of the other one', g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && g(ws, 'log', '-2', '--format=%s').split('\n')[1] === 'other pc');
   check('rebase: ledger has the post-rebase sha', ledger(ws)[0]?.sha === g(ws, 'rev-parse', 'HEAD'));
 }
+}
 
 // 8. Failed network publication survives a restart without further file changes.
+if (want('3')) {
 {
   const { ws, remote, dir } = setup();
   const oldRemote = g(remote, 'rev-parse', 'main');
@@ -468,6 +498,8 @@ for (const recorded of [false, true]) {
 }
 
 // 11. Corrupt history is refused rather than forgetting pending publication.
+}
+if (want('4')) {
 {
   const { ws, remote } = setup();
   const base = g(remote, 'rev-parse', 'main');
@@ -543,6 +575,7 @@ for (const recorded of [true, false]) {
   const r = run(ws, ['--machine', '--push']);
   check(`pending secret: refuses a ${recorded ? 'recorded' : 'unrecorded'} commit`, r.status === 1 && /token-github/.test(r.out) && /secret scan of unpublished history/.test(r.out), r.out);
   check('pending secret: remote unchanged and secret not echoed', g(remote, 'rev-parse', 'main') === base && !r.out.includes(fake));
+}
 }
 
 fs.rmSync(TMP, { recursive: true, force: true });

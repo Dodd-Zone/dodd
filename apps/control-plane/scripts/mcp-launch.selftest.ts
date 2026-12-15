@@ -119,7 +119,7 @@ async function main() {
     console.log("mcp-launch selftest: spawn/health/stop ok");
   } finally {
     stop();
-    fs.rmSync(scratch, { recursive: true, force: true });
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   console.log("mcp-launch selftest: ok");
 }

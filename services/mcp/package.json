@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "selftest": "node --import tsx src/selftest.ts && node --import tsx src/project-context.selftest.ts && node --import tsx src/project-boundary.selftest.ts && node --import tsx src/loopback.selftest.ts && node --import tsx src/pack-tools.selftest.ts"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-tools.selftest.ts src/selftest.ts src/project-context.selftest.ts src/project-boundary.selftest.ts src/loopback.selftest.ts"
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",

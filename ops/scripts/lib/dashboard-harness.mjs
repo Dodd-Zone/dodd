@@ -35,7 +35,7 @@ export async function waitForHealth(base, getLog) {
       /* not up yet */
     }
     if (Date.now() > deadline) throw new Error(`the dashboard did not start:\n${getLog().slice(-2000)}`);
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 100));
   }
 }
 
@@ -50,6 +50,20 @@ export async function launchBrowser(playwright, explicit) {
     }
   }
   throw new Error(`no Chrome or Edge could start (pass --browser <exe>):\n${errors.join("\n")}`);
+}
+
+/** Launch a shared headless Chromium server so multiple test files connect without re-launching browsers. */
+export async function launchBrowserServer(playwright, explicit) {
+  const attempts = [explicit && { executablePath: explicit }, { channel: "chrome" }, { channel: "msedge" }, {}].filter(Boolean);
+  const errors = [];
+  for (const a of attempts) {
+    try {
+      return await playwright.chromium.launchServer({ headless: true, ...a });
+    } catch (e) {
+      errors.push(`${JSON.stringify(a)}: ${String(e.message).split("\n")[0]}`);
+    }
+  }
+  throw new Error(`no Chrome or Edge server could start (pass --browser <exe>):\n${errors.join("\n")}`);
 }
 
 /**
@@ -73,6 +87,24 @@ export const nextBin = (app) => path.join(app, "node_modules", "next", "dist", "
 export function buildDashboard({ app, env }) {
   const built = spawnSync(process.execPath, [nextBin(app), "build"], { cwd: app, env, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60_000 });
   if (built.error || built.status !== 0) throw new Error(`next build failed:\n${((built.stdout ?? "") + (built.stderr ?? "")).slice(-3000)}`);
+}
+
+/** Async `next build` so callers can overlap fixture generation with compilation. */
+export function buildDashboardAsync({ app, env }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [nextBin(app), "build"], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    let out = "";
+    const append = (d) => { out = (out + d).slice(-16_000); };
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    const timer = setTimeout(() => { stopTree(child); reject(new Error(`next build timed out:\n${out.slice(-3000)}`)); }, 15 * 60_000);
+    child.once("error", (err) => { clearTimeout(timer); reject(err); });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`next build failed:\n${out.slice(-3000)}`));
+    });
+  });
 }
 
 /** Kill a child and its children. Windows: taskkill /T first, while the parent still exists to find them by. */

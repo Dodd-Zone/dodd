@@ -7,12 +7,38 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { passedPushChecks } from './lib/release-flow.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TRAIN = path.join(HERE, 'train.mjs');
+
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(['1', '2', '3'].map((p) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const m = /^train selftest: (\d+) passed, (\d+) failed$/.exec(lines.at(-1) ?? '');
+    if (m) { totalPassed += Number(m[1]); totalFailed += Number(m[2]); lines.pop(); }
+    else if (r.code !== 0) totalFailed += 1;
+    if (lines.length && lines.some(Boolean)) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`train selftest: ${totalPassed} passed, ${totalFailed} failed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
 
 let passed = 0;
 let failed = 0;
@@ -24,7 +50,7 @@ const check = (name, cond, detail = '') => {
   }
 };
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'train-selftest-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `train-selftest-${partArg}-`));
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_NOSYSTEM: '1' };
 const sh = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const put = (file, s) => {
@@ -129,12 +155,14 @@ try {
   const pin = (n) => `${n}@${gh.prs[n].headRefOid.slice(0, 9)}`;
 
   // --- usage
+  let r;
+  if (want('1')) {
   check('no arguments: usage (2)', train().status === 2);
   check('create without --prs: usage (2)', train('create', '1').status === 2);
   check('status with --prs: usage (2)', train('status', '1', '--prs', '11').status === 2);
 
   // --- create
-  let r = train('create', '1', '--prs', `11@${A.slice(0, 9)},12`);
+  r = train('create', '1', '--prs', `11@${A.slice(0, 9)},12`);
   check('create needs every PR pinned', r.status === 1 && /pin every PR/.test(r.out) && /12@<sha>/.test(r.out) && !ref('train/1'), r);
   r = train('create', '1', '--prs', `11@${A.slice(0, 9)},${pin(12)}`, '--dry-run');
   check('create --dry-run pushes nothing', r.status === 0 && /dry run/.test(r.out) && !ref('train/1'), r);
@@ -160,8 +188,12 @@ try {
   saveGh();
   r = train('create', '4', '--prs', pin(14));
   check('a closed PR is refused', r.status === 1 && /#14 is closed/.test(r.out), r);
+  }
 
-  // --- status
+  // --- status, land refusals, drop, and land
+  if (want('2')) {
+  if (!ref('train/1')) train('create', '1', '--prs', `11@${A.slice(0, 9)},${pin(12)}`);
+  const t1 = ref('train/1');
   r = train('status', '1');
   check('status with no run: 3, names members and base', r.status === 3 && /no ci run yet/.test(r.out) && /#11@/.test(r.out) && /still there/.test(r.out), r);
   gh.runs[t1] = 'in_progress';
@@ -208,34 +240,6 @@ try {
   gh.prs[11].headRefOid = A;
   saveGh();
 
-  // --- forged and hand-changed trains
-  r = train('create', '7', '--prs', pin(15));
-  r = train('status', '7');
-  check('a PR title that looks like a trailer is not read as one', /#15@/.test(r.out) && !/#12@/.test(r.out), r);
-  check('passedPushChecks: an empty command list is never a pass', passedPushChecks({ repo: 'o/r', branch: 'train/7', sha: ref('train/7'), commands: [], env: {} }) === false);
-  train('drop', '7', '15');
-  r = train('create', '8', '--prs', pin(12));
-  const hand = path.join(tmp, 'hand');
-  sh(tmp, 'clone', '-q', '-b', 'train/8', origin, hand);
-  put(path.join(hand, 'sneaked.txt'), 'x\n');
-  sh(hand, 'add', '-A');
-  sh(hand, 'commit', '-q', '--amend', '--no-edit');
-  sh(hand, 'push', '-q', '--force', 'origin', 'HEAD:train/8');
-  gh.runs[ref('train/8')] = 'success';
-  saveGh();
-  r = train('land', '8');
-  check('land refuses a train changed by hand (a rebuild gives another tree)', r.status === 1 && /changed by hand/.test(r.out) && ref('stage') === stage1, r);
-  // The fixture identity (gitEnv): a hosted CI runner has no git user.
-  const forged = execFileSync('git', ['--git-dir', origin, 'commit-tree', `${A}^{tree}`, '-p', stage1, '-p', A, '-m', `Merge #12 (x) into train/9\n\nTrain-PR: 12 ${B}`], { encoding: 'utf8', env: gitEnv }).trim();
-  execFileSync('git', ['--git-dir', origin, 'update-ref', 'refs/heads/train/9', forged], { env: gitEnv });
-  r = train('status', '9');
-  check('a trailer naming a commit the merge does not merge is refused', r.status === 1 && /does not merge that commit/.test(r.out), r);
-  r = train('create', '10', '--prs', pin(16));
-  gh.runs[ref('train/10')] = 'success';
-  saveGh();
-  r = train('land', '10', '--dry-run');
-  check('land names the CI commands a train removes', r.status === 0 && /removes 1 CI command/.test(r.out) && /- node ok2\.mjs/.test(r.out), r);
-
   // --- land
   // A post-merge hook that changes the landing commit: the final tree check refuses it.
   const hook = path.join(dir, '.git', 'hooks', 'post-merge');
@@ -258,8 +262,41 @@ try {
   r = train('create', '5', '--prs', pin(11));
   check('a PR already in stage is refused', r.status === 1 && /already in stage/.test(r.out) && !ref('train/5'), r);
   delete gh.prs[11].state;
+  }
+
+  // --- forged and hand-changed trains
+  if (want('3')) {
+  const stageBase = ref('stage');
+  r = train('create', '7', '--prs', pin(15));
+  r = train('status', '7');
+  check('a PR title that looks like a trailer is not read as one', /#15@/.test(r.out) && !/#12@/.test(r.out), r);
+  check('passedPushChecks: an empty command list is never a pass', passedPushChecks({ repo: 'o/r', branch: 'train/7', sha: ref('train/7'), commands: [], env: {} }) === false);
+  train('drop', '7', '15');
+  r = train('create', '8', '--prs', pin(12));
+  const hand = path.join(tmp, 'hand');
+  sh(tmp, 'clone', '-q', '-b', 'train/8', origin, hand);
+  put(path.join(hand, 'sneaked.txt'), 'x\n');
+  sh(hand, 'add', '-A');
+  sh(hand, 'commit', '-q', '--amend', '--no-edit');
+  sh(hand, 'push', '-q', '--force', 'origin', 'HEAD:train/8');
+  gh.runs[ref('train/8')] = 'success';
+  saveGh();
+  r = train('land', '8');
+  check('land refuses a train changed by hand (a rebuild gives another tree)', r.status === 1 && /changed by hand/.test(r.out) && ref('stage') === stageBase, r);
+  // The fixture identity (gitEnv): a hosted CI runner has no git user.
+  const forged = execFileSync('git', ['--git-dir', origin, 'commit-tree', `${A}^{tree}`, '-p', stageBase, '-p', A, '-m', `Merge #12 (x) into train/9\n\nTrain-PR: 12 ${B}`], { encoding: 'utf8', env: gitEnv }).trim();
+  execFileSync('git', ['--git-dir', origin, 'update-ref', 'refs/heads/train/9', forged], { env: gitEnv });
+  r = train('status', '9');
+  check('a trailer naming a commit the merge does not merge is refused', r.status === 1 && /does not merge that commit/.test(r.out), r);
+  r = train('create', '10', '--prs', pin(16));
+  gh.runs[ref('train/10')] = 'success';
+  saveGh();
+  r = train('land', '10', '--dry-run');
+  check('land names the CI commands a train removes', r.status === 0 && /removes 1 CI command/.test(r.out) && /- node ok2\.mjs/.test(r.out), r);
+  }
 
   // --- drop the last member deletes the train
+  if (want('1')) {
   r = train('create', '6', '--prs', pin(12));
   check('create 6', r.status === 0 && !!ref('train/6'), r);
   gh.runs[ref('train/6')] = 'success';
@@ -273,6 +310,7 @@ try {
   r = train('drop', '6', '12');
   check('dropping the last member deletes the train', r.status === 0 && !ref('train/6'), r);
   check('no temp worktree is left behind', worktrees() === 1);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
