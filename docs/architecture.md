@@ -268,7 +268,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `cache/inbound/*.json` | Rows written by independently installed Inbound packs. | Yes. Refilled on the next fetch. |
 | `cache/github-inbound.json` | Last good GitHub search results. | Yes. The next Inbound load blocks on `gh` once. |
 | `cache/upstream/state.json` | upstream-watch cursors. | Not without reason: it re-baselines and drops unreported drift. |
-| `inbound/archive.json` | Rows you marked Done on Inbound. | No. |
+| `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |
 | `decisions/Q-*.json` | Questions in the decisions queue. | No. |
 | `sessions/dismissed/<id>` | Sessions you dismissed. | No, or they come back as untracked. |
