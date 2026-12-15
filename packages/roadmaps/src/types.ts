@@ -226,6 +226,8 @@ export interface RoadmapSummary {
   waiting: WaitingTally;
   /** waiting.total. */
   waitingCount: number;
+  /** The open questions among them, so a question on a task two roadmaps use counts once across roadmaps. */
+  waitingDecisionIds?: string[];
   driftCount: number;
   readyCount: number;
   counts: StatusCounts;

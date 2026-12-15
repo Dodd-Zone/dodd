@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { focusWithin, isTypingTarget, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, stepAgenda, stepRow, type AgendaRow, type KeyStorage } from "../lib/shortcuts";
+import { focusWithin, isTypingTarget, pageKeyAllowed, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, stepAgenda, stepRow, type AgendaRow, type KeyStorage } from "../lib/shortcuts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -87,6 +87,21 @@ check("a plain key acts only outside fields, with no modifier, when nothing hand
   assert.equal(singleKeyAllowed({ target: null }, storage), false, "switched off, no target");
 });
 
+check("a page's keys: letters follow the switch, Enter and Escape stay, none is taken from a field", () => {
+  const storage = memoryStorage();
+  const body = { tagName: "BODY" };
+  const input = { tagName: "INPUT" };
+  assert.equal(pageKeyAllowed({ key: "j", target: body }, storage), true);
+  assert.equal(pageKeyAllowed({ key: "j", target: body, defaultPrevented: true }, storage), false, "a letter another handler took");
+  assert.equal(pageKeyAllowed({ key: "Enter", target: input }, storage), false, "Enter in a field");
+  assert.equal(pageKeyAllowed({ key: "Escape", target: body, ctrlKey: true }, storage), false, "a modified Escape");
+  setShortcutsOn(false, storage);
+  assert.equal(pageKeyAllowed({ key: "j", target: body }, storage), false, "a letter, switched off");
+  assert.equal(pageKeyAllowed({ key: "/", target: body }, storage), false, "/, switched off");
+  assert.equal(pageKeyAllowed({ key: "Enter", target: body }, storage), true, "Enter, switched off");
+  assert.equal(pageKeyAllowed({ key: "Escape", target: body }, storage), true, "Escape, switched off");
+});
+
 check("j and k act only while focus is inside the agenda", () => {
   const inside = { id: "row" };
   const outside = { id: "status" };
@@ -142,8 +157,9 @@ check("every single-key handler goes through the switch", () => {
   assert.match(today, /setView\(v\.id\);\s*setSel\(-1\)/, "today: a view switch clears the selection");
   assert.match(today, /<section\s+ref=\{agendaRef\}\s+className="s-section td-agenda"/, "today: the agenda is the focus region");
   // Only a single-character key is gated: Enter (opens a row) and Escape keep working with the switch off.
-  assert.match(src("components/inbound/InboundBoard.tsx"), /e\.key\.length === 1\s*&&\s*!shortcutsOn\(\)/, "inbound: j, k, e, o");
-  assert.match(src("components/library/LibraryShell.tsx"), /e\.key\.length === 1\s*&&\s*!shortcutsOn\(\)/, "library: j, k, r, /, m");
+  // Inbound and Library gate through pageKeyAllowed (checked above), so Enter and Escape keep working with the switch off.
+  assert.match(src("components/inbound/InboundBoard.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "inbound: j, k, e, o");
+  assert.match(src("components/library/LibraryShell.tsx"), /if \(!pageKeyAllowed\(e\)\) return;/, "library: j, k, r, /, m");
 });
 
 check("the switch is on the System status page", () => {

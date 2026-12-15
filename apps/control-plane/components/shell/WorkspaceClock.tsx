@@ -5,11 +5,13 @@
 // capture times on the workspace's clock, and the server render and hydration produce the same text.
 
 import { createContext, use, type ReactNode } from "react";
-import { dateInZone } from "@/lib/zone-time";
+import { dateInZone, rememberZoneOffset } from "@/lib/zone-time";
 
 const Zone = createContext<string | undefined>(undefined);
 
-export function WorkspaceClock({ timeZone, children }: { timeZone: string; children: ReactNode }) {
+/** `offsetMinutes`: the zone's offset on the server when the page was made, used where the browser lacks the zone. */
+export function WorkspaceClock({ timeZone, offsetMinutes, children }: { timeZone: string; offsetMinutes: number; children: ReactNode }) {
+  rememberZoneOffset(timeZone, offsetMinutes);
   return <Zone.Provider value={timeZone}>{children}</Zone.Provider>;
 }
 

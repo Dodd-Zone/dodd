@@ -50,7 +50,10 @@ void (async () => {
   check("tasks under a label no project claims are a part of the total, named in the header and listed (V60-22)", () => {
     const other = render(model({ openTotal: 14, otherLabels: [{ label: "side project", open: 1 }] }));
     assert.match(other, /14 open · 11 in projects/);
-    assert.match(other, /1 under other labels/);
+    assert.match(other, /<a href="\/tasks\?project=side%20project">1 under other labels<\/a>/, "one label: the header links to its tasks");
+    const two = render(model({ openTotal: 15, otherLabels: [{ label: "a", open: 1 }, { label: "b", open: 1 }] }));
+    assert.match(two, /<a href="#pj-other-labels">2 under other labels<\/a>/, "several: the header links to their list");
+    assert.match(two, /id="pj-other-labels"/);
     assert.match(other, /aria-label="Tasks under other labels"/);
     assert.match(other, /not listed above/);
     assert.match(render(model({ projects: [], openTotal: 1, otherLabels: [{ label: "side", open: 1 }] })), /whose project is not listed<\/span>/, "no projects listed, so nothing above");

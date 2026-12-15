@@ -79,6 +79,16 @@ export function singleKeyAllowed(e: KeyLike, storage: KeyStorage | null = browse
 }
 
 /**
+ * For a page's own key handler (Inbound, Library): a single-character key is a shortcut and goes through
+ * singleKeyAllowed, so the switch turns it off; a named key (Enter, Escape) stays on, but is still not taken
+ * from a field or from a press with a modifier.
+ */
+export function pageKeyAllowed(e: KeyLike & { key: string }, storage: KeyStorage | null = browserStorage()): boolean {
+  if (e.key.length === 1) return singleKeyAllowed(e, storage);
+  return !(e.ctrlKey || e.metaKey || e.altKey) && !isTypingTarget(e.target);
+}
+
+/**
  * The position a j or k press moves from: the row that has focus, else the last one the keys selected.
  * Returns the position to move to, kept inside `count` rows.
  */

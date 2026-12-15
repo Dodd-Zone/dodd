@@ -436,7 +436,7 @@ The Inbound contract is `@dodd/core-lib/inbound-contract` (selftest: `node packa
 
 A chip cell may name an `icon` from the host's chip icons. In a `mono` column a text cell truncates with its full value as the tooltip, and wraps on a phone. Any cell may carry a `title` (at most 500 characters), its tooltip: a cell that shows a shortened value, such as a path's last folders, keeps the whole value there.
 
-On a pack page each source's filters are links to `?tab=<source id>&filter=<filter id>` on that page; the page reads them as Inbound does. Beside an open inspector (wider than 1240px) a provider table, on Inbound or a pack page, hides its `mono`, `dim` and `optional` columns, never its `fill` column, which is the row's identity.
+On a pack page each source's filters are links to `?tab=<source id>&filter=<filter id>` on that page; the page reads them as Inbound does. Beside an open inspector (wider than 1240px) a provider table, on Inbound, a pack page or System > Jobs, hides its `mono`, `dim` and `optional` columns, never its `fill` column, which is the row's identity. System > Jobs applies a source's filter links the same way. A source whose read failed part-way shows its error, and the provider's `detail` folded under it, above the rows it returned (on Inbound as a warning, and its tab reads `N+`).
 
 An item may carry a `detail`, which the host draws in its Inspector beside the table (layout L1, register + inspector; a sheet at 1240px and below, a full page on a phone). The row gets a Details button. A detail is data only:
 

@@ -147,7 +147,11 @@ The look is Carbon, the v0.50 design system.
   on any other size in a stylesheet or inline style, and on an uppercase label.
 - **Components.** The shared Carbon pieces are in `components/ui/`: `Button`
   (32px, 44px on a phone: primary is emerald for the one action that commits a
-  decision or a write, open is platinum for the primary open action, then
+  decision or a write, open is platinum for the primary open action (at most one per
+  page, panel or dialog: the button that opens what it is for, such as Inbox's Process
+  note, a processed note's Open <key>, a Today question's Answer…, a mission's Open in
+  workbench, an error page's Try again or the not-found page's Go to Today; any other
+  open action there is secondary), then
   secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
   `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
   status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
@@ -698,7 +702,10 @@ and Dodd's own install is Dodd status.
 **Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
 At 1240px and under, opening an item replaces the list with the reader, and "Back to
 the list" (or Escape) returns to it with the list scrolled where it was and focus on
-the row that was open. On a phone the views are one scrolling row of chips (the
+the row that was open. The list drops columns by its own width: Location below 860px, Type below
+700px. With the reader open beside it, that hides Location in windows up to about 1700px wide
+and Type at about 1366px and narrower (measured: Type hidden at 1280 and 1366, Location still
+hidden at 1536). On a phone the views are one scrolling row of chips (the
 current one scrolled into view), each document is one block, and every link and button
 is a 44px target (B19 for the Knowledge pages; e2e `11-library`).
 URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?layout=feed`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.

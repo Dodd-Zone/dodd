@@ -151,9 +151,12 @@ export function localDate(d: Date = new Date()): string {
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
+/** "20270203" (the compact form of a full date) as "2027-02-03"; anything else unchanged. */
+const dashed = (w: string) => w.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+
 /** Why a day written as numbers ("2027-02-30", "2027-2-3", "04-31") is not one; null for anything else. */
 function dayProblem(word: string): string | null {
-  const w = word.trim();
+  const w = dashed(word.trim());
   if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(w)) return dateProblem(w);
   const md = /^(\d{1,2})-(\d{1,2})$/.exec(w);
   // 2000 is a leap year, so only a month-day no year has is refused ("02-29" waits for one).
@@ -161,11 +164,11 @@ function dayProblem(word: string): string | null {
 }
 
 /** "today", "tomorrow", "mon".."sun" (next one, never today), "+3" (days),
- *  "2026-10-25" or "10-25" -> YYYY-MM-DD; anything else, or a day the calendar
+ *  "2026-10-25", "20261025" or "10-25" -> YYYY-MM-DD; anything else, or a day the calendar
  *  lacks ("2027-02-30"), -> null. Counted from `today`, the workspace's date
  *  (useWorkspaceToday), not the browser's. */
 export function parseDay(word: string, today: string = localDate()): string | null {
-  const w = word.toLowerCase().trim();
+  const w = dashed(word.toLowerCase().trim());
   if (w === "today" || w === "tod") return today;
   if (w === "tomorrow" || w === "tom") return addDays(today, 1);
   const plus = w.match(/^\+(\d{1,3})d?$/);

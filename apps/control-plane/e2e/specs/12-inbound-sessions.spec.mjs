@@ -60,8 +60,12 @@ flow("sessions.search-race", { kinds: ["desktop"] }, async ({ page, go }) => {
   await box.press("Enter");
   const foot = page.locator(".ss-foot");
   await foot.getByText(/mention "atlas export"/).waitFor({ state: "visible" });
-  release(); // the older answer lands now
-  await page.waitForTimeout(600);
+  // The older answer lands now (or its request is dropped); wait for it, then for the page to render what it does with it.
+  const isOld = (r) => /filter=rollback/.test(r.url());
+  const landed = Promise.race([page.waitForEvent("requestfinished", isOld), page.waitForEvent("requestfailed", isOld)]);
+  release();
+  await landed;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
   assert.match(await foot.innerText(), /"atlas export"/, "the older query's answer did not replace the newer one");
   assert.equal(await box.inputValue(), "atlas export");
 });
@@ -81,4 +85,11 @@ flow("sessions.tabs", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.equal(await tabs.first().getAttribute("aria-selected"), "true", "Home selects the first tab");
   const panel = page.getByRole("tabpanel");
   assert.equal(await tabs.first().getAttribute("aria-controls"), await panel.getAttribute("id"), "the tab controls its panel");
+  assert.equal(await panel.getAttribute("tabindex"), "0", "the panel takes focus, so its content is reachable by keyboard");
+  // The token breakdown opens from the keyboard, cache writes included.
+  const tokens = page.locator("button.sd-stat", { hasText: "tokens" });
+  await tokens.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await tokens.getAttribute("aria-expanded"), "true");
+  assert.match(await page.locator(".sd-token-breakdown").innerText(), /cache read .*, cache write /);
 });

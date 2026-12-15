@@ -12,7 +12,7 @@ import { getInbound } from "@/lib/data/server";
 import { InboundBoard } from "@/components/inbound/InboundBoard";
 import { SourceSwitch } from "@/components/inbound/SourceSwitch";
 import { findTab, type SourceTab } from "@/components/inbound/sources";
-import { countLabel, type InboundFeed } from "@/lib/data/inbound";
+import { countLabel, listedOnPage, type InboundFeed } from "@/lib/data/inbound";
 import { SourceDetail } from "@/components/inbound/SourceDetail";
 import { describeFreshness } from "@/lib/format/freshness";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -67,9 +67,15 @@ export default async function InboundPage({
   // The open source's own failure is shown in full in place of its register; a problem
   // with any source (open or not) is one line under the toolbar.
   const failed = note?.tone === "danger";
+  // A source that failed part-way still shows what it returned, under a warning that says so.
+  const partial = failed && Boolean(feed && tab && feed.sources[tab.id]?.rows.length);
   const lines = feed ? problemLines(feed, tabs, tab?.id) : [];
   // An unknown tab still opens the default (saved links stay valid), but says so rather than passing for the asked one.
-  if (asked && tab && tab.id !== asked) lines.unshift({ tone: "warn", text: `No installed source is called “${asked.slice(0, 60)}”; showing ${tab.label}.` });
+  // A source that a module page outside any pack lists is installed, but no dashboard page shows it.
+  if (asked && tab && tab.id !== asked) {
+    const name = `“${asked.slice(0, 60)}”`;
+    lines.unshift({ tone: "warn", text: listedOnPage(asked) ? `The source ${name} is listed by a module page that is not part of a pack, so no page shows it; showing ${tab.label}.` : `No installed source is called ${name}; showing ${tab.label}.` });
+  }
 
   // The heading's one line: what is waiting, across every source.
   const live = feed ? tabs.flatMap((s) => feed.sources[s.id]?.rows ?? []).filter((r) => !r.archived) : [];
@@ -109,13 +115,21 @@ export default async function InboundPage({
 
             {lines.length > 0 && <ProblemLine lines={lines} />}
 
-            {failed && note ? (
+            {failed && note && !partial ? (
               <ErrorBlock title={`${tab.label} could not be read`} source={tab.label}>
                 {note.text}
                 <SourceDetail detail={feed.sources[tab.id]?.detail} />
               </ErrorBlock>
             ) : (
-              <InboundBoard key={tab.id} tab={tab} rows={feed.sources[tab.id]?.rows ?? []} filter={filter} />
+              <>
+                {partial && note ? (
+                  <div className="ib-partial">
+                    <ProblemLine lines={[{ tone: "warn", text: `${tab.label} could not be read in full: ${note.text}. Below are the records it returned.` }]} />
+                    <SourceDetail detail={feed.sources[tab.id]?.detail} />
+                  </div>
+                ) : null}
+                <InboundBoard key={tab.id} tab={tab} rows={feed.sources[tab.id]?.rows ?? []} filter={filter} />
+              </>
             )}
           </>
         )

@@ -12,7 +12,7 @@ import { CORE_SOURCE, OTHER_GROUP, groupJobs, sourceForDir } from "../lib/job-gr
 import { checkCaption, releaseTagText, versionRows } from "../lib/version-rows.ts";
 import { healthOf } from "../lib/job-health.ts";
 import type { JobSummary } from "../lib/types.ts";
-import { nextDueLabel } from "../lib/pulse-format.ts";
+import { nextDueLabel, nextRunFact } from "../lib/pulse-format.ts";
 import type { PackStateRow } from "../lib/pack-state.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
@@ -323,6 +323,14 @@ check("Status: after a check, Newest release is the check's latest tag, not the 
   assert.equal(rows[1].installed, "0.3.0");
   assert.deepEqual(rows.slice(1).map((r) => [r.newestState, r.newest]), [["known", "0.2.0"], ["known", "0.2.0"]]);
 });
+check("Status: a release newer than the last check (Update waiting) is the Newest release, not the older check", () => {
+  const ok = { checkedAt: fresh, errors: [], repos: [rb("dodd-core", { latest: "0.60.0" })] };
+  const live = { ...statusOf(ok), newerRelease: "0.61.0" } as InstallStatus;
+  const [core] = versionRows(live, states);
+  assert.deepEqual([core.state.label, core.newestState, core.newest], ["Update waiting", "known", "0.61.0"]);
+  const older = { ...statusOf({ ...ok, repos: [rb("dodd-core", { latest: "0.62.0" })] }), newerRelease: "0.61.0" } as InstallStatus;
+  assert.equal(versionRows(older, states)[0].newest, "0.62.0");
+});
 check("Status: the caption names the last check, or why no release is known", () => {
   assert.match(checkCaption(null), /not checked yet/);
   assert.match(checkCaption({ checkedAt: fresh, errors: [], repos: [rb("dodd-core")] }), /as of the last release check/);
@@ -356,6 +364,10 @@ check("Jobs: a switched-on job has no next run while the scheduler is off or pau
   const st = { enabled: true, managedBy: "jobs", nextDueAt: soon };
   assert.match(nextDueLabel(st), /^in /);
   assert.equal(nextDueLabel(st, { off: true }), "not scheduled");
+  // The row's fact: a tracked job with no next due time has none; without run state it is unknown.
+  assert.equal(nextRunFact({ ...st, nextDueAt: null }), "none");
+  assert.equal(nextRunFact(null), "unavailable");
+  assert.equal(nextRunFact({ ...st, nextDueAt: null }, { off: true }), "not scheduled");
   assert.equal(nextDueLabel(st, { paused: true }), "paused");
   assert.equal(nextDueLabel({ ...st, enabled: false }, { off: true }), "off");
   assert.equal(nextDueLabel({ ...st, managedBy: "cron" }, { off: true }), "runs on cron's scheduler");
