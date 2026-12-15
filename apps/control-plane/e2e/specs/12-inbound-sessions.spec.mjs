@@ -43,3 +43,42 @@ flow("inbound.returned", { server: "rw" }, async ({ page, phone, base, go }) => 
   await page.getByText(other).first().waitFor({ state: "visible" });
   assert.equal(await page.getByRole("button", { name: "Show all" }).count(), 0, "the filter is gone with the banner");
 });
+
+// Transcript search shows only the newest query: a slow earlier answer must not replace it (V60-30).
+flow("sessions.search-race", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/sessions");
+  const box = page.getByRole("searchbox");
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route(/\/api\/sessions\?.*filter=rollback/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await box.fill("rollback");
+  await box.press("Enter");
+  await box.fill("atlas export");
+  await box.press("Enter");
+  const foot = page.locator(".ss-foot");
+  await foot.getByText(/mention "atlas export"/).waitFor({ state: "visible" });
+  release(); // the older answer lands now
+  await page.waitForTimeout(600);
+  assert.match(await foot.innerText(), /"atlas export"/, "the older query's answer did not replace the newer one");
+  assert.equal(await box.inputValue(), "atlas export");
+});
+
+// The session views are a WAI-ARIA tablist: one Tab stop, arrows move, each tab names its panel (V60-69).
+flow("sessions.tabs", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/sessions");
+  await page.locator(".ss-row").first().click();
+  const tabs = page.getByRole("tab");
+  await tabs.first().waitFor({ state: "visible" });
+  assert.deepEqual(await tabs.evaluateAll((els) => els.map((e) => e.tabIndex)), [0, -1], "only the selected tab is a Tab stop");
+  await tabs.first().focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true", "ArrowRight selects the next tab");
+  assert.ok(await tabs.nth(1).evaluate((e) => e === document.activeElement), "and moves focus to it");
+  await page.keyboard.press("Home");
+  assert.equal(await tabs.first().getAttribute("aria-selected"), "true", "Home selects the first tab");
+  const panel = page.getByRole("tabpanel");
+  assert.equal(await tabs.first().getAttribute("aria-controls"), await panel.getAttribute("id"), "the tab controls its panel");
+});
