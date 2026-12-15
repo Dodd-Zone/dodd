@@ -2,6 +2,7 @@
 // Self-test for the per-suite time limit in ci-parallel-selftests.mjs: a suite that prints
 // "passed" and then never exits (with a child of its own that never exits either) is killed,
 // process tree and all, and fails by name; a passing and a failing suite keep their results.
+// Also the run's exit code (130 on Ctrl-C) and run-scripts.mjs naming its failed scripts.
 // Throwaway scripts under the OS temp folder; nothing else is started.
 //
 //   node ops/scripts/ci-parallel-selftests.selftest.mjs
@@ -9,7 +10,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_SUITE_TIMEOUT_MS, runSuites, suiteConcurrency, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_SUITE_TIMEOUT_MS, main, runSuites, suiteConcurrency, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
 import { isPidAlive } from './pack-services.mjs';
 
 let passed = 0;
@@ -21,6 +24,7 @@ const check = (name, cond, detail = '') => {
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-ci-parallel-'));
 const put = (name, text) => { const f = path.join(TMP, name); fs.writeFileSync(f, text); return f; };
 const grandPidFile = path.join(TMP, 'grandchild.pid');
@@ -96,6 +100,21 @@ try {
   check('bounded pool caps concurrency and preserves input result order',
     peak <= 2 && bounded.map((r) => r.name).join(',') === 's0,s1,s2,s3' && bounded.every((r) => r.ok),
     `peak=${peak} order=${bounded.map((r) => r.name).join(',')}`);
+
+  // The exit code: 0 all passed, 1 a suite failed, 130 Ctrl-C (SIGINT stops the running suites).
+  const quiet = { timeoutMs: 10_000, stdio: 'ignore', log: () => {}, error: () => {} };
+  check('main: every suite passing exits 0', await main([{ name: 'ok', cwd: TMP, args: [ok] }], quiet) === 0);
+  check('main: a failing suite exits 1', await main([{ name: 'ok', cwd: TMP, args: [ok] }, { name: 'bad', cwd: TMP, args: [bad] }], quiet) === 1);
+  const idle = put('idle.mjs', 'setInterval(() => {}, 1000);\n');
+  const interruptedAt = Date.now();
+  setTimeout(() => process.emit('SIGINT', 'SIGINT'), 500);
+  const interrupted = await main([{ name: 'idle', cwd: TMP, args: [idle] }], quiet);
+  check('main: Ctrl-C stops the run and exits 130, not 1', interrupted === 130 && Date.now() - interruptedAt < 9_000, `exit ${interrupted} after ${Date.now() - interruptedAt} ms`);
+
+  // run-scripts.mjs names the failed scripts in its final summary line.
+  const rs = spawnSync(process.execPath, [path.join(HERE, 'run-scripts.mjs'), ok, bad], { encoding: 'utf8', windowsHide: true });
+  const summary = rs.stderr.split(/\r?\n/).find((l) => l.startsWith('run-scripts: ')) ?? '';
+  check('run-scripts: the final summary names the failed script, not the passing one', rs.status === 1 && summary.includes('1/2 passed, 1 failed') && summary.endsWith(`: ${bad}`) && !summary.includes(ok), `${rs.status} ${summary}`);
 } finally {
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`warning: could not remove ${TMP}: ${e.code}`); }
 }

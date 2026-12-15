@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ownerFile, parseNetstatListeners, processSnapshot, proveDashboardOwner, recheckDashboardOwner, registerDashboardOwner, sameProcess, terminateOwnedDashboard } from './lib/dashboard-ownership.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { installContractPack } from '../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs';
+import { processIdentity } from './pack-services.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STOP = path.resolve(HERE, '../../apps/control-plane/stop-running.mjs');
@@ -208,6 +209,20 @@ try {
       check('stopping the serving dashboard runs stopEntry with this workspace', r.status === 0 && !await listening(portA) && ran() && path.resolve(fs.readFileSync(receipt, 'utf8')) === path.resolve(fx.ws) && /Stopped dashboard extension fx-notes/.test(r.output), r.output);
       await cleanup(a); await cleanup(b);
     } finally { fx.cleanup(); }
+  }
+  // A workspace with recorded pack services but no config file still has them stopped: the stop
+  // keys on .dodd/services, not on dodd.config.yaml.
+  {
+    const ws = workspace('services-without-config'), port = await freePort();
+    const service = launch(['-e', 'setInterval(() => {}, 1000)']);
+    check('pack service fixture runs', await until(() => processIdentity(service.pid)?.creationTime), service.output);
+    const state = path.join(ws, '.dodd', 'services', 'fx-service.json');
+    fs.mkdirSync(path.dirname(state), { recursive: true });
+    writeJsonAtomic(state, { id: 'fx-service', pid: service.pid, creationTime: processIdentity(service.pid).creationTime });
+    const res = await stop(ws, port);
+    check('a stop without dodd.config.yaml still stops recorded pack services',
+      !fs.existsSync(path.join(ws, 'dodd.config.yaml')) && res.status === 0 && await until(() => !alive(service)) && !fs.existsSync(state), res.output);
+    await cleanup(service);
   }
   // Localized Windows netstat states can span two words (e.g. "EN ATTENTE", "A ESCUTAR"); empty tables signal fallback.
   {
