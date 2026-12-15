@@ -34,6 +34,13 @@ export const checkpointText = (m: MissionCard) => (m.checkpoints ? (m.checkpoint
 const tasksWord = (n: number) => (n === 0 ? "No open tasks" : `${n} open task${n === 1 ? "" : "s"}`);
 export const keyLine = (m: MissionCard) => `${m.project ? `${m.project} · ` : ""}${m.slug}`;
 
+/** Under the title, where the checkpoint and next-step columns are hidden (a narrow list): one line, and only what is filled in. */
+function CompactFacts({ m }: { m: MissionCard }) {
+  const cp = m.checkpoints?.total ? `${checkpointText(m)} checkpoints` : null;
+  if (!cp && !m.next) return null;
+  return <small className="mr-compact">{[cp, m.next ? `Next: ${m.next}` : null].filter(Boolean).join(" · ")}</small>;
+}
+
 export function MissionRegister({ label, noun, cards, empty }: { label: string; noun: string; cards: MissionCard[]; empty: string }) {
   const reg = useRegister();
   if (!cards.length) return <p className="empty-note">{empty}</p>;
@@ -66,8 +73,8 @@ export function MissionRegister({ label, noun, cards, empty }: { label: string; 
           <th scope="col">{noun.charAt(0).toUpperCase() + noun.slice(1)}</th>
           <th scope="col" className="mr-st">Status</th>
           <th scope="col" className="mr-num">Open tasks</th>
-          <th scope="col" className="mr-cp">Checkpoints</th>
-          <th scope="col">Next step</th>
+          <th scope="col" className="mr-cp mr-wide">Checkpoints</th>
+          <th scope="col" className="mr-wide">Next step</th>
         </tr>
       </thead>
       <tbody>
@@ -76,14 +83,15 @@ export function MissionRegister({ label, noun, cards, empty }: { label: string; 
             <td>
               <RegisterRowLink id={rowId(m)} className="mr-title">{m.title}</RegisterRowLink>
               <small className="mr-key">{keyLine(m)}</small>
+              <CompactFacts m={m} />
               {m.flags.length ? <span className="mr-flags">{m.flags.map((f) => <Flag key={f.rank} f={f} />)}</span> : null}
             </td>
             <td className="mr-st">
               <MissionStatus status={m.status} />
             </td>
             <td className="mr-num">{m.tasks.length}</td>
-            <td className="mr-cp">{checkpointText(m)}</td>
-            <td>{m.next ?? "—"}</td>
+            <td className="mr-cp mr-wide">{checkpointText(m)}</td>
+            <td className="mr-wide">{m.next ?? "—"}</td>
           </tr>
         ))}
       </tbody>

@@ -70,7 +70,8 @@ void (async () => {
     const at = css.indexOf("@media (max-width: 1280px)");
     const laptop = css.slice(at, css.indexOf("@media (max-width: 900px)", at));
     assert.match(laptop, /\.inv-cols \{ display: none; \}/);
-    assert.match(laptop, /\.inv-page \.inv-row \{ display: flex; flex-wrap: wrap;/);
+    assert.match(laptop, /\.inv-page \.inv-row \{ display: flex; flex-direction: row; flex-wrap: wrap;/, "the compact row lays its facts side by side (V60-17)");
+    assert.match(laptop, /\.inv-cell-tickets::before, \.inv-cell-reviewed::before \{ content: attr\(data-label\)/, "the ticket and review cells name themselves");
     const phone = css.slice(css.lastIndexOf("@media (max-width: 900px)"));
     assert.match(phone, /\.inv-foot \.btn, \.inv-status-btn, \.inv-pin-btn, \.inv-filter \{ min-height: 44px; \}/);
     assert.doesNotMatch(css.slice(css.indexOf(".inv-cols")), /#[0-9a-fA-F]{3,8}\b|\brgba?\(/);

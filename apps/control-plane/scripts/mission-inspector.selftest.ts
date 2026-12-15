@@ -193,8 +193,8 @@ void (async () => {
   check("the register shows checkpoints per mission and has no per-row Inspect control (D5)", () => {
     const m = renderToStaticMarkup(h(MissionRegister, { label: "Missions", noun: "mission", cards: joined.missions, empty: "none" }));
     assert.doesNotMatch(m, />Inspect</);
-    assert.match(m, /<td class="mr-cp">2 of 5<\/td>/);
-    assert.match(m, /<td class="mr-cp">none<\/td>/);
+    assert.match(m, /<td class="mr-cp mr-wide">2 of 5<\/td>/);
+    assert.match(m, /<td class="mr-cp mr-wide">none<\/td>/);
   });
 
   check("phone card meta items share a centre line; a phone reader hides the picker, overview and updates", () => {
