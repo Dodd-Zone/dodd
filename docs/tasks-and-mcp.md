@@ -146,7 +146,7 @@ Examples of the boundary:
 | `status` | a status id from the task settings (built in: `todo`, `doing`, `blocked`, `waiting`, `done`, `dropped`) |
 | `owner` | `me` or `ai` |
 | `priority` | a priority id from the task settings (built in: `p1`, `p2`, `p3`) |
-| `due`, `scheduled` | `YYYY-MM-DD` |
+| `due`, `scheduled` | `YYYY-MM-DD`, a day that exists on the calendar (see below) |
 | `project` | a project key from the task settings (a key or a name is accepted and stored as the key), or free text up to 120 characters |
 | `key` | set by the store: the task's key in its project, e.g. `CSA-12` |
 | `labels` | up to 20, each up to 40 characters |
@@ -163,6 +163,14 @@ Examples of the boundary:
 | `worker` | `{ session, harness }`: the session on the task now and its harness (`claude-code`, `codex`, ...), at least one of the two. Not `owner`, which says who the task is for (`me` or `ai`) |
 
 All five work fields are optional: a task without them loads and saves as before.
+
+**Dates must exist.** `due` and `scheduled` are checked on every write (the dashboard API, the MCP
+`task_create` and `task_update` tools, Quick add): a value that is not a calendar day is refused with a
+message saying why, "use YYYY-MM-DD" (`20270203`, `2027-2-3`), "no month 13: use 01 to 12", or "not a
+real date: February 2027 has no day 30". Core 0.60 and earlier saved such a date and showed it as the day it
+rolled over to (30 February as 2 March). A task file that already holds one still loads, its date shown as
+written; a patch that does not set `due` or `scheduled` still saves, and one that does must give a real date
+(or `null` to clear it).
 
 **Rules**
 

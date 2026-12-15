@@ -28,7 +28,7 @@ export {
   compareTasks,
   slugsNamedBy,
 } from "./store.ts";
-export { addDays, daysBetween, focusStep, compareFocus, isCalendarDate, CLOSE_DAYS } from "./derive.ts";
+export { addDays, daysBetween, focusStep, compareFocus, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
 export type { TaskStore, TaskStoreOptions, SettingsRemap } from "./store.ts";
 export { briefOf, checklistOf, localDate, slugify, splitFrontmatter, joinFrontmatter } from "./format.ts";
 export { captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";

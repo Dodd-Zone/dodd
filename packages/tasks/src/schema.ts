@@ -7,7 +7,7 @@
 // keys are kept untouched (someone may add their own in VS Code).
 
 import { z } from "zod";
-import { isCalendarDate } from "./derive.ts";
+import { dateProblem } from "./derive.ts";
 
 /** The built-in statuses and priorities: what a workspace without
  *  content/tasks/settings.yaml uses. The ones in use come from the settings
@@ -29,10 +29,11 @@ export const CLOSED: readonly TaskStatus[] = ["done", "dropped"];
 const statusId = z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/, "a status id from the task settings");
 const priorityId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,15}$/, "a priority id from the task settings");
 
-const date = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD")
-  .refine(isCalendarDate, "not a real date: that month has no such day");
+/** A day on the calendar, written YYYY-MM-DD; one message saying what is wrong (dateProblem). */
+const date = z.string().superRefine((s, ctx) => {
+  const problem = dateProblem(s);
+  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+});
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 /** An absolute path on this machine: "C:\x", "C:/x", "\\server\share" or "/x". */

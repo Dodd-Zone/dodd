@@ -29,10 +29,24 @@ export function localDate(d: Date = new Date()): string {
  *  overflow over ("2027-02-30" reads as 2 March), so the parts must come back
  *  unchanged: 2028-02-29 passes, 2027-02-29, 2027-02-30 and 2027-04-31 do not. */
 export function isCalendarDate(s: string): boolean {
+  return dateProblem(s) === null;
+}
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** Why a string is not a YYYY-MM-DD calendar date, in words for the person who typed it, or null when it is
+ *  one: "use YYYY-MM-DD" (20270203, 2027-2-3, ""), "no month 13: use 01 to 12", "not a real date: February
+ *  2027 has no day 30". */
+export function dateProblem(s: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return false;
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+  if (!m) return "use YYYY-MM-DD";
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12) return `no month ${m[2]}: use 01 to 12`;
+  // setUTCFullYear, not Date.UTC, which reads years 0-99 as 1900-1999.
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d);
+  if (d < 1 || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return `not a real date: ${MONTH_NAMES[mo - 1]} ${m[1]} has no day ${m[3]}`;
+  return null;
 }
 
 /** Lower-case words joined by "-", for file names. */

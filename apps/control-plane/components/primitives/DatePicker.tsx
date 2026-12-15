@@ -15,6 +15,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/Icon";
+import { isCalendarDate } from "@dodd/tasks/derive";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { dateInZone } from "@/lib/zone-time";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DOW = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
@@ -23,13 +26,15 @@ const GAP = 6;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const toIso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
+/** A day on the calendar, or null: a hand-edited "2027-13-01" or "2027-02-30" is not one. */
 const parse = (iso: string): [number, number, number] | null => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const m = isCalendarDate(iso) ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) : null;
   return m ? [Number(m[1]), Number(m[2]) - 1, Number(m[3])] : null;
 };
+/** "26 Oct 2026"; a value that is not a calendar day is shown as written. */
 export function formatDate(iso: string): string {
   const p = parse(iso);
-  return p ? `${p[2]} ${MONTHS[p[1]].slice(0, 3)} ${p[0]}` : "";
+  return p ? `${p[2]} ${MONTHS[p[1]].slice(0, 3)} ${p[0]}` : iso ? `${iso} (not a real date)` : "";
 }
 const addDays = (iso: string, n: number) => {
   const p = parse(iso)!;
@@ -72,6 +77,8 @@ export function DatePicker({
   const [place, setPlace] = useState<Place | null>(null);
   const [focus, setFocus] = useState("");
   const [today, setToday] = useState("");
+  // Today is the workspace's date (V60-47): a browser a day ahead must not pick tomorrow.
+  const zone = useWorkspaceZone();
 
   const view = parse(focus) ?? [new Date().getFullYear(), new Date().getMonth(), 1];
 
@@ -88,14 +95,13 @@ export function DatePicker({
 
   const openPop = useCallback(() => {
     if (disabled) return;
-    const n = new Date();
-    const t = toIso(n.getFullYear(), n.getMonth(), n.getDate());
+    const t = dateInZone(new Date(), zone);
     setToday(t);
     setFocus(parse(value) ? value : t);
     focusAfter.current = true;
     placePop();
     setOpen(true);
-  }, [disabled, value, placePop]);
+  }, [disabled, value, placePop, zone]);
 
   const close = useCallback((refocus = true) => {
     setOpen(false);

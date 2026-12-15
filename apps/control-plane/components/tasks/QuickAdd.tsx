@@ -25,7 +25,7 @@ export function QuickAdd({
   // The workspace's day, not the browser's: "due:today" in a browser a day ahead is still the workspace's today.
   const today = useWorkspaceToday();
   const parsed = useMemo(() => parseQuickAdd(line, today), [line, today]);
-  const badDates = parsed.badDates?.length ? `${parsed.badDates.join(", ")}: not a real date; fix it before adding` : null;
+  const badDates = parsed.badDates?.length ? `${parsed.badDates.join("; ")}. Fix it before adding.` : null;
   const knownProject = !parsed.project || projects.some((p) => p.value.toLowerCase() === parsed.project!.toLowerCase() || p.name.toLowerCase() === parsed.project!.toLowerCase());
   const hints = useMemo(
     () => [...projects.map((p) => ({ value: `@${p.value}`, hint: p.group === "project" ? p.name : "not in the settings" })), ...labels.map((l) => ({ value: `#${l}` }))],

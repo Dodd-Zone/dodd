@@ -3,7 +3,7 @@
 
 import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
-import { addDays, isCalendarDate } from "@dodd/tasks/derive";
+import { addDays, dateProblem, isCalendarDate } from "@dodd/tasks/derive";
 
 export type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
@@ -151,6 +151,15 @@ export function localDate(d: Date = new Date()): string {
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
+/** Why a day written as numbers ("2027-02-30", "2027-2-3", "04-31") is not one; null for anything else. */
+function dayProblem(word: string): string | null {
+  const w = word.trim();
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(w)) return dateProblem(w);
+  const md = /^(\d{1,2})-(\d{1,2})$/.exec(w);
+  // 2000 is a leap year, so only a month-day no year has is refused ("02-29" waits for one).
+  return md ? dateProblem(`2000-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`)?.replace(" 2000 ", " ") ?? null : null;
+}
+
 /** "today", "tomorrow", "mon".."sun" (next one, never today), "+3" (days),
  *  "2026-10-25" or "10-25" -> YYYY-MM-DD; anything else, or a day the calendar
  *  lacks ("2027-02-30"), -> null. Counted from `today`, the workspace's date
@@ -211,7 +220,8 @@ export interface QuickAdd {
   scheduled?: string;
   /** Tokens that looked like shortcuts but did not parse (shown, kept in the title). */
   unparsed: string[];
-  /** due: or on: tokens with a date the calendar lacks ("due:2027-02-30"): Quick add refuses to save them. */
+  /** due: or on: tokens written as a date that is not one, with the reason ("due:2027-02-30: not a real date:
+   *  February 2027 has no day 30"): Quick add refuses to save them. */
   badDates?: string[];
 }
 
@@ -234,8 +244,8 @@ export function parseQuickAdd(line: string, today: string = localDate()): QuickA
       if (day) {
         if (m[1].toLowerCase() === "due") out.due = day;
         else out.scheduled = day;
-      } else if (/^\d{4}-\d{1,2}-\d{1,2}$|^\d{1,2}-\d{1,2}$/.test(m[2])) {
-        (out.badDates ??= []).push(tok);
+      } else if (dayProblem(m[2])) {
+        (out.badDates ??= []).push(`${tok}: ${dayProblem(m[2])}`);
       } else {
         out.unparsed.push(tok);
         words.push(tok);

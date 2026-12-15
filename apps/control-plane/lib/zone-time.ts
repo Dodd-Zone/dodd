@@ -7,13 +7,27 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** The zone if Intl can use it, else undefined. Node reports an unreadable TZ ("garbage", "UTC+4") as
+ *  "Etc/Unknown", which Intl then refuses with a RangeError. */
+export function validZone(timeZone: string | undefined): string | undefined {
+  if (!timeZone || timeZone === "Etc/Unknown") return undefined;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
 const formats = new Map<string, Intl.DateTimeFormat>();
 function format(timeZone: string | undefined, zoneName: boolean): Intl.DateTimeFormat {
   const key = `${timeZone ?? ""}|${zoneName}`;
   let f = formats.get(key);
   if (!f) {
+    // A zone this runtime does not know (a browser older than the server's zone data) falls back to its own
+    // zone rather than failing the page.
     f = new Intl.DateTimeFormat("en-US", {
-      timeZone,
+      timeZone: validZone(timeZone),
       ...(zoneName
         ? { timeZoneName: "shortOffset" }
         : { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
@@ -58,14 +72,15 @@ export function shortDay(day: string, today: string): string {
 }
 
 /** A list group for the day an item belongs to, counted in the workspace's days: "Today · 15 Dec",
- *  "Yesterday · 14 Dec", "Sat 13 Dec" within a week, then the month ("November", "December 2025"). The key
+ *  "Yesterday · 14 Dec", "Sat 13 Dec" within a week (or ahead of today), then the month ("November", "December 2025"). The key
  *  sorts newest first as a string. */
 export function dayGroup(day: string, today: string): { key: string; label: string } {
   const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
   if (Number.isNaN(days)) return { key: "0000", label: "Date unknown" };
   if (days === 0) return { key: day, label: `Today · ${shortDay(day, today)}` };
   if (days === 1) return { key: day, label: `Yesterday · ${shortDay(day, today)}` };
-  if (days > 1 && days < 7) return { key: day, label: `${DAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]} ${shortDay(day, today)}` };
+  // Within the past week, or after today (a clock that ran fast): its weekday and date, never a month group.
+  if (days < 7) return { key: day, label: `${DAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]} ${shortDay(day, today)}` };
   const month = MONTHS_LONG[Number(day.slice(5, 7)) - 1];
   return { key: day.slice(0, 7), label: day.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${day.slice(0, 4)}` };
 }

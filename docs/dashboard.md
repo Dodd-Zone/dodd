@@ -618,8 +618,9 @@ A `<day>` can be:
 - `11-02`, which rolls over to next year if the date has passed.
 
 A token that is not understood stays in the title and is flagged. A date the calendar lacks
-(`due:2027-02-30`, `on:04-31`) is refused with "not a real date" and nothing is saved; the
-task API, the MCP tools and the task schema refuse it too. A hand-edited task file with such a
+(`due:2027-02-30`, `on:04-31`) or one not written YYYY-MM-DD (`due:2027-2-3`) is refused with
+the reason and nothing is saved; the task API, the MCP tools and the task schema refuse it too
+(docs/tasks-and-mcp.md). A hand-edited task file with such a
 date shows it as written, marked "not a real date".
 
 **Task detail.**
