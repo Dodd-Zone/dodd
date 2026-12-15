@@ -291,6 +291,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await page.getByRole("alert").filter({ hasText: "edit did not save and was dropped" }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail("the dropped Waiting on edit was dropped silently"));
     await done().click();
     await readMode().catch(() => assert.fail("Done stays open on a field that is no longer in the form"));
+    assert.equal(await page.getByText("edit did not save and was dropped").count(), 0, "the dropped-edit notice outlived the form");
     assert.equal((await read(t.id)).status, "todo");
   }
 
@@ -357,9 +358,10 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
   if (!phone) {
     const t = await open(1_500);
     let sent = 0;
-    page.on("request", (r) => {
+    const count = (r) => {
       if (r.method() === "PATCH" && r.url().endsWith(`/api/tasks/${t.id}`)) sent++;
-    });
+    };
+    page.on("request", count);
     const notes = page.getByLabel("Notes");
     await notes.fill("alpha");
     const first = patched(t.id);
@@ -367,6 +369,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click(); // the blur queues the same notes again
     await first;
     await page.waitForTimeout(2_000); // a second save would have gone out by now
+    page.off("request", count);
     assert.equal(sent, 1, "notes that were already saved were saved again");
     // Reopened, the task edits and closes with one Done.
     await page.locator(".tk-row", { hasText: t.title }).first().click();

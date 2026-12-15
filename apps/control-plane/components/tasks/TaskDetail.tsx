@@ -373,6 +373,7 @@ export function TaskDetail({
     async (patch: TaskPatch, field?: string): Promise<boolean> => {
       const cur = taskRef.current;
       if (!cur) return false;
+      if (!field) setError(null);
       // Notes that already are the saved notes go nowhere (the same notes queued twice, the second after the first landed).
       if (patch.body !== undefined && sameNotes(patch.body, cur.body)) {
         adopt(cur, { sent: patch.body });
@@ -380,7 +381,6 @@ export function TaskDetail({
       }
       // Notes go out only over the saved notes they were typed on: after a conflict the user chooses first.
       if (patch.body !== undefined && !sameNotes(baseRef.current, cur.body)) return false;
-      if (!field) setError(null);
       try {
         const next = await patchTask(id, patch, cur.updated);
         adopt(next, patch.body !== undefined ? { sent: patch.body } : {});
@@ -461,7 +461,10 @@ export function TaskDetail({
       for (let i = 0; i < 3 && !sameNotes(bodyRef.current, baseRef.current); i++) {
         if (!(await saveBody())) return;
       }
-      if (sameNotes(bodyRef.current, baseRef.current)) setEditing(false);
+      if (sameNotes(bodyRef.current, baseRef.current)) {
+        setError(null); // a notice about the form (a dropped edit) does not outlive it
+        setEditing(false);
+      }
     } finally {
       closing.current = false;
     }
