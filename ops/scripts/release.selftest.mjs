@@ -82,8 +82,8 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   // Every event classifies; ci-select.mjs selects every group for pushes and manual runs (ci-select.selftest).
   check('ci.yml: the changes job runs on every event, through ci-select.mjs',
     /\n  changes:\n    runs-on:/.test(ci) && /\n {12}node ops\/scripts\/ci-select\.mjs\n/.test(ci));
-  check('ci.yml: pushes and manual runs keep Node 26; pull requests run Node 24 only',
-    ci.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[24, 26]') }}"));
+  check('ci.yml: pushes and manual runs run Node 24 and 26; pull requests run Node 26 only',
+    ci.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
   check('ci.yml: PR checks require successful code classification while changelog stays independent',
     /needs\.changes\.result == 'success' && needs\.changes\.outputs\.code == 'true'/.test(ci) && !/changelog:\n\s+needs:/.test(ci));
 }

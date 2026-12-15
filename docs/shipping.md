@@ -179,7 +179,7 @@ follows it.
      with fallbacks, so an install can update before it migrates.
 5. **Pull request** into `stage`, the repo's default branch (`gh pr create` and
    `wt land` target it). CI runs the leak scan with the private denylist, the
-   typecheck and the self-tests the changed paths select, on Node 24
+   typecheck and the self-tests the changed paths select, on Node 26
    ([maintenance.md](maintenance.md), "CI cost and the runner"; the full suite on
    Node 24 and 26 runs on the merge train and on `stage`, "Merge train" below); `pr-text.yml` leak-scans the PR's title and body
    (`--text`) on every open, edit and push, since the file scan never sees them.
