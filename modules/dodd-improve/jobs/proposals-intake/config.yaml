@@ -1,0 +1,32 @@
+name: proposals-intake
+description: >
+  Reads improvement candidates from local session artifacts and reports, groups recurring ideas, and updates the Proposals review queue. It never posts anything automatically.
+platform: local
+frequency: daily
+time: "07:35"
+timezone: UTC
+created: 2026-10-26
+
+display:
+  name: "Proposals Intake"
+  label: "PI"
+  color: "#8b5cf6"
+  summary: "Builds the Proposals review queue from improvement ideas recorded in sessions and reports."
+  category: "Learning loop"
+  group: "Learning loop"
+
+runner: node
+exec:
+  command: node
+  args: ["intake.mjs"]
+  base: job
+allowedTools: []
+model: none
+timeoutMin: 5
+# On by default: it reads local files (and lists open issues with gh, best effort)
+# and costs nothing.
+enabled: true
+ingestsExternalContent: false
+managedBy: jobs
+outputs:
+  - .dodd/proposals/queue.json

@@ -1,0 +1,21 @@
+schema: dodd.pack/1
+id: fx-notes-pack
+version: 1.0.0
+label: Notes fixture pack
+packApi: 1
+host:
+  core: ">=0.41.0 <1.0.0"
+dependencies:
+  optional:
+    fx-charts: ">=1.0.0 <2.0.0"
+contributions:
+  - { id: notes-provider, type: provider, entry: modules/fx-notes/dist/provider.cjs }
+  - { id: notes-startup, type: startup, entry: modules/fx-notes/dist/startup.cjs }
+  - { id: notes-digest, type: job, entry: modules/fx-notes/jobs/notes-digest/config.yaml }
+  - { id: notes, type: page, entry: modules/fx-notes/dodd.module.yaml }
+  - { id: notes-sync, type: service, entry: modules/fx-notes/dodd.module.yaml }
+  - { id: charts, type: page, entry: modules/fx-notes/dodd.module.yaml, needs: [fx-charts] }
+config:
+  scope: workspace
+  fields:
+    folder: { type: string, default: notes }

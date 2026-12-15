@@ -1,0 +1,333 @@
+#!/usr/bin/env node
+// Self-test for ops/scripts/ci-select.mjs and lib/ci-paths.mjs: the path map
+// (unmapped selects everything, docs-only nothing), the gates in ci.yml agree
+// with it (each command's own file selects its step, a job runs when any of its
+// steps can), and the CLI against a temp git repo (no network).
+//
+//   node ops/scripts/ci-select.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
+import { gitIn, reusablePushRun, trainCandidate } from './lib/release-flow.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..', '..');
+const SCRIPT = path.join(HERE, 'ci-select.mjs');
+
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
+  }
+};
+const groups = (files) => selectGroups(files).groups.join(' ');
+
+// --- the map
+check('no changed files: no group', groups([]) === '');
+check('docs-only: no group', groups(['docs/shipping.md', 'changelog/unreleased/x.md', 'CHANGELOG.md', 'README.md']) === '');
+check('a .md outside the docs folders is unmapped: every group', groups(['apps/README.md']) === CI_GROUPS.join(' '));
+for (const f of ['package.json', 'pnpm-lock.yaml', '.github/workflows/ci.yml', 'templates/workspace/x.md', 'modules/updates/module.yaml']) {
+  check(`unmapped ${f}: every group`, groups([f]) === CI_GROUPS.join(' '), selectGroups([f]));
+}
+check('unmapped beside a dashboard file: still every group', groups(['apps/control-plane/app/page.tsx', 'package.json']) === CI_GROUPS.join(' '));
+check('control-plane-only: every group but hooks', groups(['apps/control-plane/app/page.tsx', 'apps/control-plane/lib/x.ts']) === 'packages scripts dashboard');
+check('Windows separators are normalized', groups(['migrations\\0001-x.mjs']) === 'scripts dashboard');
+check('no group name contains another (ci.yml matches by substring)', CI_GROUPS.every((a) => CI_GROUPS.every((b) => a === b || !a.includes(b))));
+check('plugins: every group', groups(['plugins/dodd/hooks/git-guard.mjs']) === CI_GROUPS.join(' '));
+check('ops: every group', groups(['ops/scripts/train.mjs']) === CI_GROUPS.join(' '));
+check('packages: every group', groups(['packages/core-lib/src/x.mjs']) === CI_GROUPS.join(' '));
+check('the unmapped files are reported', selectGroups(['docs/a.md', 'x.txt']).unmapped.join() === 'x.txt');
+
+// --- ci.yml: the gates
+const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8').split(/\r?\n/);
+const jobs = {};
+let job = null;
+let inJobIf = false;
+for (let i = 0; i < ci.length; i++) {
+  const line = ci[i];
+  const head = /^ {2}([\w-]+):$/.exec(line);
+  if (head) {
+    job = jobs[head[1]] = { ifText: '', steps: [] };
+    continue;
+  }
+  if (!job) continue;
+  if (/^ {4}if:/.test(line)) inJobIf = true;
+  else if (/^ {4}\S/.test(line)) inJobIf = false;
+  if (inJobIf) job.ifText += line;
+  const run = /^\s*- run: (.+)$/.exec(line);
+  if (run) {
+    // The gate is one of the step's own keys: the next line, or the one after a timeout-minutes.
+    const GATE = /^\s+if: contains\(env\.CI_GROUPS, '(\w+)'\)$/;
+    const gate = GATE.exec(ci[i + 1] ?? '') ?? (/^\s+timeout-minutes:/.test(ci[i + 1] ?? '') ? GATE.exec(ci[i + 2] ?? '') : null);
+    job.steps.push({ command: run[1].trim(), group: gate?.[1] ?? null });
+  }
+}
+const HEAVY = ['checks', 'checks-scripts', 'checks-dashboard'];
+const ALWAYS = /^pnpm install|^pnpm -r typecheck$|ensure-native/;
+check('the three self-test jobs are found', HEAVY.every((j) => jobs[j]?.steps.length > 5), Object.keys(jobs));
+const jobGroups = (j) => [...jobs[j].ifText.matchAll(/contains\(needs\.changes\.outputs\.groups, '(\w+)'\)/g)].map((m) => m[1]);
+// A job's gate is code == 'true' plus, when present, an OR of groups.
+const jobRuns = (j, sel) => sel.length > 0 && (jobGroups(j).length === 0 || jobGroups(j).some((g) => sel.includes(g)));
+for (const j of HEAVY) {
+  for (const s of jobs[j].steps) {
+    if (ALWAYS.test(s.command)) check(`${j}: "${s.command}" is not gated`, s.group === null, s);
+    else check(`${j}: "${s.command}" is gated on a known group`, CI_GROUPS.includes(s.group), s);
+  }
+  const stepGroups = [...new Set(jobs[j].steps.map((s) => s.group).filter(Boolean))];
+  check(`${j}: the job runs whenever one of its steps would`, jobGroups(j).length === 0 || stepGroups.every((g) => jobGroups(j).includes(g)), { job: jobGroups(j), steps: stepGroups });
+  check(`${j}: needs the changes job and passes CI_GROUPS to its steps`,
+    jobs[j].ifText.includes("needs.changes.result == 'success'") && ci.join('\n').includes('CI_GROUPS: ${{ needs.changes.outputs.groups }}'));
+}
+
+// Fail-safe: a change to the file a command runs selects that command.
+const pkgDirs = {};
+for (const top of ['packages', 'services', 'apps']) {
+  for (const d of fs.readdirSync(path.join(ROOT, top))) {
+    const pj = path.join(ROOT, top, d, 'package.json');
+    if (fs.existsSync(pj)) pkgDirs[JSON.parse(fs.readFileSync(pj, 'utf8')).name] = `${top}/${d}`;
+  }
+}
+for (const j of HEAVY) {
+  for (const s of jobs[j].steps.filter((x) => x.group)) {
+    const filter = /^pnpm --filter (\S+) (?:exec \S+ (\S+)|\S+)/.exec(s.command);
+    const file = filter ? `${pkgDirs[filter[1]]}/${filter[2] ?? 'package.json'}` : s.command.split(/\s+/)[1];
+    check(`changing ${file} selects "${s.command}"`, selectGroups([file]).groups.includes(s.group), { file, group: s.group });
+  }
+}
+
+// Sources a command tests but does not run itself.
+const stepGroup = (command) => HEAVY.flatMap((j) => jobs[j].steps).find((s) => s.command === command)?.group;
+// Paths built at run time and scanned folders, which the import guard below cannot see.
+for (const [file, command] of [
+  ['migrations/0001-x.mjs', 'node ops/scripts/migrations.selftest.mjs'],
+  ['plugins/dodd/hooks/lessons-hook.mjs', 'pnpm --filter @dodd/lessons selftest'], // spawned by the lessons selftests
+  ['plugins/dodd/hooks/hooks.json', 'node packages/core-lib/src/state-layout.selftest.mjs'], // scans plugins/
+  ['plugins/dodd/skills/x/SKILL.md', 'pnpm --filter @dodd/control-plane selftest'], // frontmatter-safety scans plugins/
+  ['migrations/0001-x.mjs', 'pnpm --filter @dodd/control-plane selftest'], // and migrations/
+]) {
+  check(`changing ${file} selects "${command}"`, !!stepGroup(command) && selectGroups([file]).groups.includes(stepGroup(command)), { file, group: stepGroup(command) });
+}
+
+const mig = selectGroups(['migrations/0001-x.mjs']).groups;
+check('migrations-only: no package or hook step runs, the script and dashboard steps do',
+  HEAVY.flatMap((j) => jobs[j].steps).every((s) => !s.group || ['scripts', 'dashboard'].includes(s.group) === mig.includes(s.group)));
+check('a job with no selected step is skipped', !jobRuns('checks-scripts', ['hooks']) && jobRuns('checks', ['hooks']));
+check('docs-only: no self-test job runs', HEAVY.every((j) => !jobRuns(j, [])));
+check('every group (a push): every job runs', HEAVY.every((j) => jobRuns(j, CI_GROUPS)));
+
+const text = ci.join('\n');
+check('PRs run Node 24 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[24, 26]') }}"));
+check('pushes to train branches run CI', text.includes("branches: [main, stage, 'train/**']"));
+check('the changes job may read Actions runs (train reuse) and fetches the landing\'s parents',
+  /\n  changes:\n    runs-on: [^\n]+\n    permissions:\n      contents: read\n      actions: read\n/.test(text) && text.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}"));
+check('a PR is classified by its base\'s ci-select.mjs; a base without it selects every group',
+  text.includes('elif git cat-file -e "$BASE:ops/scripts/ci-select.mjs" 2>/dev/null; then') &&
+  text.includes('git worktree add -q --detach "$RUNNER_TEMP/ci-base" "$BASE"') &&
+  text.includes('node "$RUNNER_TEMP/ci-base/ops/scripts/ci-select.mjs"') &&
+  text.includes(`printf 'groups=${CI_GROUPS.join(' ')}\\ncode=true\\n' | tee -a "$GITHUB_OUTPUT"`));
+check('a train push cancels the older run of the same train; stage and main never',
+  /group: ci-\$\{\{ github\.event\.pull_request\.number \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/train\/'\) && github\.ref\) \|\| github\.sha \}\}/.test(text) &&
+  /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/train\/'\)\) \}\}/.test(text));
+
+// --- the import guard: every file a gated command loads (following relative,
+// @dodd/* and @/ imports, and script paths named in string literals) must be
+// mapped to that command's group, or be unmapped (which selects every group).
+const CODE = /\.(mjs|cjs|js|ts|tsx|mts)$/;
+const SKIP = /(^|\/)(node_modules|\.next[^/]*|dist)\//;
+const rel = (abs) => path.relative(ROOT, abs).split(path.sep).join('/');
+const isFile = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+function resolveFile(base) {
+  const tries = [base, ...['.ts', '.tsx', '.mts', '.mjs', '.js', '.cjs'].map((e) => base + e),
+    base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), base.replace(/\.mjs$/, '.mts'),
+    ...['index.ts', 'index.tsx', 'index.mjs', 'index.js'].map((i) => path.join(base, i))];
+  return tries.find((p) => CODE.test(p) && isFile(p)) ?? null;
+}
+const pkgJson = {};
+for (const [name, dir] of Object.entries(pkgDirs)) pkgJson[name] = JSON.parse(fs.readFileSync(path.join(ROOT, dir, 'package.json'), 'utf8'));
+function resolvePackage(spec) {
+  const m = /^(@dodd\/[^/]+)(\/.*)?$/.exec(spec);
+  if (!m || !pkgDirs[m[1]]) return null;
+  const pj = pkgJson[m[1]];
+  const sub = m[2] ? `.${m[2]}` : '.';
+  let target = typeof pj.exports === 'string' && sub === '.' ? pj.exports : pj.exports?.[sub];
+  while (target && typeof target === 'object') target = target.import ?? target.default ?? target.types ?? Object.values(target)[0];
+  target ??= sub === '.' ? pj.main ?? 'src/index' : sub;
+  return resolveFile(path.join(ROOT, pkgDirs[m[1]], target));
+}
+function deps(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  const dir = path.dirname(file);
+  const out = new Set();
+  const specs = [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g)].map((m) => m[1]);
+  for (const s of specs) {
+    let f = null;
+    if (s.startsWith('.')) f = resolveFile(path.resolve(dir, s));
+    else if (s.startsWith('@dodd/')) f = resolvePackage(s);
+    else if (s.startsWith('@/') && rel(file).startsWith('apps/control-plane/')) f = resolveFile(path.join(ROOT, 'apps/control-plane', s.slice(2)));
+    if (f) out.add(f);
+  }
+  // Scripts a file runs by path: string literals naming a code file, from this
+  // folder, the repo root, or a `cwd:` folder the file names.
+  const cwds = [dir, ROOT, ...[...text.matchAll(/cwd:\s*['"]([^'"]+)['"]/g)].map((m) => path.resolve(dir, m[1]))];
+  for (const m of text.matchAll(/['"]([\w@./-]+\.(?:mjs|cjs|js|ts|tsx))['"]/g)) {
+    const f = cwds.map((c) => path.resolve(c, m[1])).find(isFile);
+    if (f) out.add(f);
+  }
+  return [...out].filter((f) => rel(f) && !rel(f).startsWith('..') && !SKIP.test(rel(f)));
+}
+const walkDir = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+  const p = path.join(d, e.name);
+  if (SKIP.test(`${rel(p)}/`)) return [];
+  return e.isDirectory() ? walkDir(p) : CODE.test(e.name) ? [p] : [];
+});
+/** The files a ci.yml command starts from. */
+function roots(command) {
+  const filter = /^pnpm --filter (\S+) (.+)$/.exec(command);
+  if (!filter) return [path.join(ROOT, command.split(/\s+/)[1])];
+  const dir = path.join(ROOT, pkgDirs[filter[1]]);
+  const [verb, ...rest] = filter[2].split(/\s+/);
+  if (verb === 'exec') return [path.join(dir, rest.at(-1))];
+  if (verb === 'build') return walkDir(dir);
+  const script = pkgJson[filter[1]].scripts?.[verb] ?? '';
+  return [...script.matchAll(/(\S+\.(?:mjs|js|ts|tsx))/g)].map((m) => path.join(dir, m[1]));
+}
+const reach = new Map();
+function closure(command) {
+  const seen = new Set();
+  const stack = roots(command).filter(isFile);
+  check(`the import guard finds the files of "${command}"`, stack.length > 0);
+  while (stack.length) {
+    const f = stack.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    if (!reach.has(f)) reach.set(f, deps(f));
+    stack.push(...reach.get(f));
+  }
+  return seen;
+}
+const gaps = new Map();
+for (const j of HEAVY) {
+  for (const s of jobs[j].steps.filter((x) => x.group)) {
+    for (const f of closure(s.command)) {
+      const rule = ruleFor(rel(f));
+      if (rule && !rule.groups.includes(s.group)) {
+        const key = `${rule.glob} lacks ${s.group}`;
+        if (!gaps.has(key)) gaps.set(key, `${rel(f)} <- ${s.command}`);
+      }
+    }
+  }
+}
+check('every file a gated command loads selects that command\'s group', gaps.size === 0, Object.fromEntries(gaps));
+
+// --- the CLI
+const cli = (args, env = {}) => {
+  const out = path.join(tmp, `out-${Math.random().toString(36).slice(2)}`);
+  const base = { ...process.env, GITHUB_OUTPUT: out };
+  for (const k of ['EVENT', 'BASE', 'HEAD']) delete base[k];
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: 'utf8', env: { ...base, ...env } });
+  return { status: r.status, out: r.stdout + r.stderr, file: fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '' };
+};
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-select-'));
+const repo = path.join(tmp, 'repo');
+const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
+const put = (rel, s) => {
+  fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+  fs.writeFileSync(path.join(repo, rel), s);
+};
+try {
+  fs.mkdirSync(repo);
+  git('init', '-q', '-b', 'stage');
+  put('ops/scripts/a.mjs', 'a\n');
+  put('docs/a.md', 'a\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  put('docs/a.md', 'b\n');
+  git('commit', '-q', '-am', 'docs');
+  const docs = git('rev-parse', 'HEAD');
+  let r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: docs });
+  check('CLI, docs-only PR: groups=none code=false in GITHUB_OUTPUT', r.status === 0 && r.file === 'groups=none\ncode=false\n', r);
+  git('mv', 'ops/scripts/a.mjs', 'apps-moved.mjs');
+  git('commit', '-q', '-m', 'move');
+  r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: git('rev-parse', 'HEAD') });
+  check('CLI, a rename counts both paths (the unmapped new one: every group)', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = cli([], { EVENT: 'push' });
+  check('CLI, a push: every group', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = cli(['--files', 'migrations/a.mjs']);
+  check('CLI --files: scripts and dashboard', r.status === 0 && /groups=scripts dashboard\ncode=true/.test(r.out), r);
+  r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: '0'.repeat(40) });
+  check('CLI, an unreadable diff fails the job', r.status !== 0 && !r.file, r);
+  r = cli([], { EVENT: 'pull_request' });
+  check('CLI, a PR without SHAs is a usage error', r.status === 2, r);
+
+  // A train landing on stage: stub gh answers the train run (DODD_GH_BIN).
+  put('.github/workflows/ci.yml', 'jobs:\n  checks:\n    steps:\n      - run: node ok.mjs\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'ci');
+  const stage = git('rev-parse', 'HEAD');
+  git('checkout', '-q', '-b', 'train/7');
+  put('apps/control-plane/x.ts', 'x\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'pr');
+  git('checkout', '-q', '-b', 'tr', stage);
+  git('merge', '-q', '--no-ff', '-m', 'Merge #5 (abc) into train/7', 'train/7');
+  const trainHead = git('rev-parse', 'HEAD');
+  git('checkout', '-q', 'stage');
+  git('merge', '-q', '--no-ff', '-m', 'Merge train/7: #5', trainHead);
+  const landing = git('rev-parse', 'HEAD');
+  const stub = path.join(tmp, 'gh-stub.mjs');
+  fs.writeFileSync(stub, [
+    "const a = process.argv.slice(2);",
+    "const mode = process.env.STUB_MODE;",
+    "if (mode === 'down') { process.stderr.write('gh: no network\\n'); process.exit(1); }",
+    "if (a[1].includes('/workflows/ci.yml/runs?')) {",
+    "  const q = new URLSearchParams(a[1].split('?')[1]);",
+    "  const ok = mode !== 'failure';",
+    "  console.log(JSON.stringify({ workflow_runs: q.get('head_sha') === process.env.STUB_TRAIN ? [{ id: 3, run_attempt: 1, path: '.github/workflows/ci.yml', event: 'push', head_branch: q.get('branch'), head_sha: q.get('head_sha'), status: 'completed', conclusion: ok ? 'success' : 'failure' }] : [] }));",
+    "} else console.log(JSON.stringify({ jobs: [{ head_sha: process.env.STUB_TRAIN, status: 'completed', conclusion: 'success', steps: [{ name: 'Run node ok.mjs', status: 'completed', conclusion: 'success' }] }] }));",
+  ].join('\n'));
+  const land = (sha, extra = {}) => cli([], { EVENT: 'push', REF: 'refs/heads/stage', SHA: sha, REPO: 'o/r', GH_TOKEN: 'x', DODD_GH_BIN: stub, STUB_TRAIN: trainHead, ...extra });
+  r = land(landing);
+  check('CLI, a train landing on stage with a passed train run: no self-tests', r.status === 0 && r.file === 'groups=none\ncode=false\n' && /train\/7 passed/.test(r.out), r);
+  r = land(landing, { STUB_MODE: 'failure' });
+  check('CLI, a train landing whose train run failed: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(landing, { STUB_MODE: 'down' });
+  check('CLI, a train landing when gh fails: full suite', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(landing, { REF: 'refs/heads/main' });
+  check('CLI, the same commit pushed to main: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  put('extra.txt', 'drift\n');
+  git('add', '-A');
+  git('commit', '-q', '--amend', '--no-edit');
+  r = land(git('rev-parse', 'HEAD'));
+  check('CLI, a landing whose tree differs from the train head: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(trainHead);
+  check('CLI, a train head pushed to stage as is (fast-forward): no self-tests', r.file === 'groups=none\ncode=false\n', r);
+  // release.mjs --prepare: the stage run, else the train run of the same tree.
+  const g = gitIn(repo);
+  const env = { ...process.env, GH_TOKEN: 'x', DODD_GH_BIN: stub, STUB_TRAIN: trainHead };
+  check('trainCandidate: a landing names the train head; an ordinary commit nothing',
+    JSON.stringify(trainCandidate(g, landing)) === JSON.stringify({ branch: 'train/7', sha: trainHead }) && trainCandidate(g, stage) === null);
+  check('reusablePushRun: no stage run, so the train run of the same tree',
+    JSON.stringify(reusablePushRun({ g, repo: 'o/r', sha: landing, commands: ['node ok.mjs'], env })) === JSON.stringify({ branch: 'train/7', sha: trainHead }));
+  check('reusablePushRun: a command the train run did not pass: nothing',
+    reusablePushRun({ g, repo: 'o/r', sha: landing, commands: ['node ok.mjs', 'node other.mjs'], env }) === null);
+  r = land(stage);
+  check('CLI, an ordinary stage push: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log(`ci-select selftest: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

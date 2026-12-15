@@ -1,0 +1,36 @@
+"use client";
+
+// The dashboard's error boundary, inside the shell: a page that throws while
+// it renders shows this instead of Next's default page (which sets its own
+// inline black text, unreadable on the dark canvas). The rail and phone tabs
+// stay, so the owner can leave. The error's message is not shown (a server
+// error's text can carry paths); the digest ties the screen to the server log.
+// A layout that throws is caught by global-error.tsx instead.
+
+import Link from "next/link";
+import { FocusFrame, RetryRouteButton } from "@/components/shell/ErrorFrame";
+import { ErrorBlock } from "@/components/ui/StateBlocks";
+
+export default function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  return (
+    <div className="st-page">
+      <title>Dodd: this page could not be shown</title>
+      <FocusFrame>
+        <ErrorBlock
+          label="Page error"
+          titleAs="h1"
+          title="This page could not be shown"
+          actions={
+            <>
+              <RetryRouteButton reset={reset} />
+              <Link href="/" className="c-btn c-btn--secondary">Go to Today</Link>
+            </>
+          }
+        >
+          <p>Something failed while the page was being prepared. Nothing you saved was changed. Try again, or go back to Today.</p>
+          {error.digest ? <p className="st-digest">Error reference: <code>{error.digest}</code></p> : null}
+        </ErrorBlock>
+      </FocusFrame>
+    </div>
+  );
+}

@@ -1,0 +1,124 @@
+// Synchronous queue transactions shared by the dashboard, CLI and intake jobs.
+// Atomic replacement prevents torn writes; this lock also prevents lost updates.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+
+export function readQueueState(file, version, defaults) {
+  let text;
+  try { text = fs.readFileSync(file, "utf8"); }
+  catch (e) { if (e.code === "ENOENT") return defaults(); throw e; }
+  let q;
+  try { q = JSON.parse(text); }
+  catch { throw new Error(`Invalid queue JSON: ${file}; preserve the file and restore a reviewed backup`); }
+  if (!q || typeof q !== "object" || Array.isArray(q) || q.version !== version || !Array.isArray(q.items) ||
+      q.items.some((i) => !i || typeof i.cid !== "string" || typeof i.status !== "string" || typeof i.source?.path !== "string" || typeof i.draft?.title !== "string" || typeof i.draft?.summary !== "string") ||
+      (q.seen !== undefined && (!q.seen || typeof q.seen !== "object" || Array.isArray(q.seen))) ||
+      (q.sourceDigests !== undefined && (!q.sourceDigests || typeof q.sourceDigests !== "object" || Array.isArray(q.sourceDigests))) ||
+      ["recurrences", "escalations"].some((key) => q[key] !== undefined && (!q[key] || typeof q[key] !== "object" || Array.isArray(q[key])))) {
+    throw new Error(`Unsupported or invalid queue state: ${file}; preserve the file for review`);
+  }
+  return { ...defaults(), ...q };
+}
+
+export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const token = crypto.randomUUID();
+  const until = Date.now() + waitMs;
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token }), { flag: "wx" });
+      break;
+    } catch (e) {
+      // Windows reports a lock file that another writer is deleting as EPERM or EACCES
+      // ("delete pending"), not EEXIST: that is also "someone holds it", so wait.
+      if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
+      // Never steal a lock based on age: a live writer may be doing slow I/O.
+      // Interrupted locks are explicit errors, requiring review rather than races
+      // between competing automatic stale-lock removals.
+      if (Date.now() >= until) throw new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock`);
+      Atomics.wait(sleeper, 0, 0, 25);
+    }
+  }
+  try { return fn(); }
+  finally {
+    try {
+      if (JSON.parse(fs.readFileSync(lock, "utf8")).token === token) fs.unlinkSync(lock);
+    } catch { /* Never remove another writer's lock. */ }
+  }
+}
+
+const canonical = (v) => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object"
+  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v;
+export const draftDigest = (draft) => crypto.createHash("sha256").update(JSON.stringify(canonical(draft))).digest("hex").slice(0, 24);
+
+// Exact draft identity is stable across source reordering. Revisions never inherit
+// a decision just because they occupy an old array position or share its title.
+// `status` and `expiryDays` are what a new item starts with: the lessons queue holds
+// new candidates back (admit below); the proposals queue keeps offering them at once.
+export function sourceCandidate(q, { source, draft, why = "", prefix = source.kind, status = "pending", expiryDays = 30, now = Date.now() }) {
+  const digest = draftDigest(draft);
+  const cid = `${prefix}:${source.path}#draft-${digest}`;
+  const matches = (i) => i.source?.path === source.path && i.source?.kind === source.kind;
+  const exact = q.items.find((i) => matches(i) && draftDigest(i.draft) === digest);
+  if (exact) {
+    exact.sourceDigest = digest; // Adopt legacy position-based items in place.
+    return { existing: exact, cid, digest };
+  }
+  const previous = q.items.filter((i) => matches(i) && i.draft?.title === draft.title).at(-1);
+  if (previous) previous.supersededBy = cid;
+  const created = new Date(now).toISOString();
+  return { cid, digest, item: { cid, source, draft, why, status, created, expiresAt: new Date(Date.parse(created) + expiryDays * 86_400_000).toISOString(), sourceDigest: digest, ...(previous ? { revises: previous.cid } : {}) } };
+}
+
+// ---- admission: how many new candidates are offered for a decision
+
+export const INTAKE_MAX_NEW_PER_WEEK = 5;
+export const INTAKE_WINDOW_DAYS = 7;
+
+/** Distinct sessions (else source paths) an item has been seen in. */
+export const evidenceSessions = (item) => new Set((item.evidence ?? []).map((e) => e.source?.session ?? e.source?.path));
+
+/**
+ * Claim key: the category and the title, lower-cased with every run of non-letters and
+ * non-digits as one space. Equal keys are one claim; similar titles stay separate (the
+ * duplicate hint is enough). A title with nothing left has no key.
+ */
+export function claimKey(draft) {
+  const title = String(draft?.title ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return title ? crypto.createHash("sha256").update(`${draft.category ?? "topic"}\n${title}`).digest("hex") : null;
+}
+
+const decided = (item) => item && item.status !== "pending" && item.status !== "deferred";
+
+/** The held-back items in the order they are admitted: reopened, then revisions of decided items, then most-seen, oldest. */
+export function heldOrder(items) {
+  const byCid = new Map(items.map((i) => [i.cid, i]));
+  const rank = (i) => (i.reopens ? 0 : i.revises && decided(byCid.get(i.revises)) ? 1 : 2);
+  return items
+    // An older draft that a newer revision replaced is not admitted: the revision takes its place.
+    .filter((i) => i.status === "deferred" && !i.supersededBy)
+    .sort((a, b) => rank(a) - rank(b) || evidenceSessions(b).size - evidenceSessions(a).size || String(a.created).localeCompare(String(b.created)) || a.cid.localeCompare(b.cid));
+}
+
+/**
+ * The deferred items to admit now (pure): the budget is `max` minus the items admitted in
+ * the last `windowDays` days (a rolling window), taken in `heldOrder`. Pending items with no
+ * `admittedAt` (from before admission existed) are neither counted nor held.
+ */
+export function admit(items, { now = Date.now(), max = INTAKE_MAX_NEW_PER_WEEK, windowDays = INTAKE_WINDOW_DAYS } = {}) {
+  const since = now - windowDays * 86_400_000;
+  const used = items.filter((i) => i.admittedAt && Date.parse(i.admittedAt) > since).length;
+  return heldOrder(items).slice(0, Math.max(0, max - used));
+}
+
+export function beginIdentityIntake(q) {
+  if (q.sourceIdentity !== 2) {
+    // One safe re-read adopts legacy exact drafts without changing their cids or
+    // decisions. Queue additions remain backward-compatible version 1 records.
+    q.seen = {};
+    q.sourceIdentity = 2;
+  }
+}

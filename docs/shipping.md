@@ -1,0 +1,1439 @@
+# Shipping changes
+
+One person can run Dodd on several PCs (a work laptop, a personal PC, later
+installs other people use). Each install is a core checkout, optional packs, and a
+workspace. The core is shared: every install runs the same released versions of
+it. Workspace content and configuration stay with their install. Independently
+versioned packs have their own repository, changelog and release tags; only
+installs that opt into a pack receive its updates.
+
+Each workspace names its install in `dodd.config.yaml`
+([configuration.md](configuration.md)):
+
+```yaml
+instance:
+  name: work        # lower-case id
+  kind: work        # work | personal | shared
+```
+
+## Where a change goes
+
+Ask these in order and stop at the first yes:
+
+| # | Question | Where it goes |
+| --- | --- | --- |
+| 1 | Is it about another project's code or repo? | That repo, not Dodd |
+| 2 | Is it knowledge: a fact, a gotcha, a how-to sessions should know? | A **lesson** (`docs/lessons.md`); `portable: true` when it is not tied to one install |
+| 3 | Is it content: a mission, an initiative, a note, a report, a task? | The **workspace**; never shipped |
+| 4 | Does it name an org, a person, an internal host, a ticket project, or need org credentials? | That org's **pack**, or a personal pack for personal-only logic ([modules-and-packs.md](modules-and-packs.md)) |
+| 5 | Is it a value for something generic: a schedule, a channel, a repo, a path? | **Workspace config** (`dodd.config.yaml`, module config, `.env`); the mechanism it configures goes in the core |
+| 6 | Is it machinery any install could use: code, a schema, a job, a skill, an agent, a hook, a doc, a `CLAUDE.core.md` rule, a template, a launcher? | The **core** |
+
+A change that spans rows is split: the mechanism goes in the core, the values and
+the org parts stay local. Examples:
+- **Job descriptions:** the `display.summary` field and its display on the jobs page went in the
+  core; the summaries of an org's jobs went in its pack.
+- **The browser launcher (`open.bat`):** it began as a launcher in one workspace,
+  so other installs never got it. It belongs in the core, with a three-line stub
+  in each workspace.
+- **A gotcha about a tool:** a lesson, not code.
+
+When the answer is unclear, ask the user in one line rather than guess.
+
+## Delivery contract and acceptance evidence
+
+Before implementation or release naming, record the requested outcome, the
+core/pack/workspace/lesson owner of each part, target repository/account, package
+identity separately from installation scope, and the user action that proves
+completion. Reuse existing user direction and authorization; clarify only
+material unknowns. Personal values belong in the workspace record, not shared
+examples or public issues.
+
+Acceptance records state the action, actual checkout/build and runtime/tool,
+observed effect, reload/re-entry/persistence result where relevant, and remaining
+unverified boundaries. Distinguish implemented, automatically tested, manually
+observed, released and installed. A synthetic fixture, viewport or adapted tool
+supports only the claim it exercises; test the actual public entry point and
+relevant data shape before claiming that workflow works. Use a controlled local
+copy or representative sanitized cases for private data; do not log its values.
+
+Workspace-only content/config follows a local commit path without a core
+release. A standalone pack follows the dev, PR, checks, merge, version/changelog,
+tag and install flow in its own repository. It does not become a core dependency
+or enable itself in other workspaces. Knowledge follows the lesson queue.
+Pack issues/PRs target that pack's repository and use its documented checks;
+core-specific pnpm suites and core migration paths apply to core changes only.
+
+### Platform and harness support
+
+Record the support declaration for Dodd machinery in the task, brief or proposal
+before editing. For each changed action or capability, identify the affected
+Claude Code, Codex and Antigravity pairs on Windows, macOS and Linux (including
+WSL). Group pairs with the same support. For each unsupported or partial pair,
+state what fails, why, and the existing equivalent or proposed workaround.
+List the source checks, fixtures or live runs you intend to use as evidence.
+
+Reuse the owner's recorded direction for the scope, exceptions and workarounds.
+When a material support choice is still open, record the decision before making
+edits that depend on it. Keep install-specific values in the workspace record.
+Use shareable references and generic examples in outward text.
+
+Fill in the **Platform and harness support** section of the
+[core PR template](../.github/pull_request_template.md) with a stable reference to
+the pre-work record and results for the final PR head. State intended support
+as **declared**, available registrations and enabled runners as **configured**,
+results backed by source, fixtures or live runs as **observed**, and checks
+still awaiting evidence as **pending**. Name the relevant commit, harness, OS
+and architecture for each result. A source review or fixture only supports
+the behavior it exercises. Record pack or workspace rollout in its own layer.
+Unrelated workspace content edits follow the local path above.
+
+### macOS CI
+
+`ci.yml` has a `macos` job on hosted `macos-latest` (case-insensitive APFS, no
+PowerShell). It installs, typechecks, runs the core self-tests that `checks` runs plus
+the launcher, update, release and dashboard ones, and builds the dashboard. It is the
+only macOS evidence a PR can cite; with no run, macOS stays **pending** in the
+support table.
+
+- **`MACOS_CI`**, a repository variable, switches the job on. While it is `1`, the job
+  runs for the release PR (head `stage`, in this repo, into `main`), pushes to `main`
+  and every manual run. While it is unset (the default), the job is skipped and the
+  `ci` workflow stays green. It never runs on feature PRs or pushes to `stage`.
+  Setting or deleting it is a repository setting the owner or coordinator changes
+  (`gh variable set MACOS_CI --repo Dodd-Zone/dodd --body 1`), not a PR.
+- **Cost.** On this private repo a hosted macOS minute is billed at about 10 Linux
+  minutes against the Actions allowance (about 2,000 a month on the Free plan).
+  Once the repository is public, standard hosted runners, macOS included, are free
+  and this cost no longer applies. A run's macOS time is not measured yet. The Linux jobs it mirrors take 3 to 5
+  minutes each on hosted runners, and the macOS job runs their steps one after
+  another plus a dashboard build. Expect roughly 15 to 25 macOS minutes, about 150
+  to 250 minutes of allowance, per run; replace this with a measured run. With `MACOS_CI=1`
+  that is one run per release PR push and per push to `main`, plus each manual run.
+  When the allowance runs out GitHub refuses every job, `release.mjs` included
+  ([maintenance.md](maintenance.md), "CI cost and the runner").
+- **One-off check of a branch without the variable:** a manual run with the `macos`
+  input, `gh workflow run ci.yml --repo Dodd-Zone/dodd --ref <branch> -f macos=true`
+  (or Actions > ci > Run workflow, tick `macos`). It also runs the full Linux suite on
+  Node 24 and 26, as every manual run does. Link the run in the PR's support table.
+
+### Repository-bound PR handoffs
+
+Before opening a pull request, record the target repository, base, head and
+publication owner. Check that the selected tool is bound to the intended
+repository and that its account or connector can read it. If a private repository
+returns 404, check connector installation and repository access separately from
+the thread or tool's repository binding. Use an available supported route with
+the required authorization and linking behavior; do not place credentials in a
+handoff or diagnostic.
+
+## The life of a core change
+
+The `dodd:ship` skill walks a session through these steps; the `dodd:admin` agent
+follows it.
+
+1. **Start current.** Run `node ops/scripts/upgrade.mjs --check` in the core: work
+   on top of the latest release.
+2. **Propose.** For anything bigger than a fix, open an issue on the core repo with
+   the Proposal template (`.github/ISSUE_TEMPLATE/proposal.md`):
+   - the problem and the evidence (session logs, failures);
+   - the layer and why (the table above);
+   - the design: what goes in the core, what stays local;
+   - whether a workspace migration is needed;
+   - which `docs/` pages change, and the test plan.
+
+   Issues bypass the leak scan of the repo's files, so scan the text first:
+   `node ops/scripts/leak-scan.mjs --text <file>` (`-` reads stdin). **Outward text
+   names no absolute path:** a relative path, or one that starts at a placeholder
+   (`<org>`, `<workspace>`, `<core>`, `<checkout>`, `<worktree>`, `<tmp>`, `<home>`,
+   `<host>`, or `{work_instance}/x`), is fine. Text mode flags any drive-letter or
+   UNC path without a placeholder segment (`abs-path`), `/Users/<n>` and `/home/<n>`
+   (`user-path`), and this machine's home folder, account name in a path and host
+   name (not in CI; `LEAK_SCAN_IDENTITY=0` drops those three). On a `work` install,
+   a hit means rewrite it, not post it. The git guard asks before a `gh` call or
+   commit message to Dodd-Zone/dodd carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
+   this step through the Proposals queue ("Ideas from sessions" below).
+3. **Branch.** `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping),
+   in a worktree of the dev clone made from a freshly fetched `origin/stage`
+   ("Where a core or pack change is made" below). Every change, docs-only
+   included, goes through a branch and a PR into `stage`; `main` takes nothing
+   but release merges ("Releasing" below). A harness that names branches its own
+   way (Codex's `codex/`, the Desktop app's `claude/`) is renamed to this rule
+   before the push.
+4. **Build it, to this definition of done:**
+   - org and personal values come from config, never from code, prompts or
+     examples;
+   - `pnpm -r typecheck` and the self-tests pass (`maintenance.md`);
+   - `node ops/scripts/leak-scan.mjs --untracked` is clean;
+   - every `docs/` page the change touches is updated;
+   - the PR adds a changelog fragment, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`
+     ("Changelog fragments" below); anything an existing install must do by hand
+     goes in its `## Upgrade steps`. A PR never edits `CHANGELOG.md` or
+     `changelog/unreleased.md`;
+   - a change an existing workspace needs (a config key, a `content.yaml` kind, a
+     renamed file) is a migration, not an upgrade note ("Workspace migrations"
+     below);
+   - `node ops/scripts/doctor.mjs` learns to check anything new worth checking (a
+     config key, a layout rule, a required file);
+   - a renamed or removed name keeps working until the minor version after next,
+     with fallbacks, so an install can update before it migrates.
+5. **Pull request** into `stage`, the repo's default branch (`gh pr create` and
+   `wt land` target it). CI runs the leak scan with the private denylist, the
+   typecheck and the self-tests the changed paths select, on Node 24
+   ([maintenance.md](maintenance.md), "CI cost and the runner"; the full suite on
+   Node 24 and 26 runs on the merge train and on `stage`, "Merge train" below); `pr-text.yml` leak-scans the PR's title and body
+   (`--text`) on every open, edit and push, since the file scan never sees them.
+   `wt land` writes local paths in its body as placeholders. On pull requests into `stage` it also checks the
+   changelog (`ops/scripts/changelog-check.mjs`): a change under `apps/`,
+   `packages/`, `services/`, `plugins/`, `modules/`, `migrations/`, `ops/`,
+   `templates/` or `CLAUDE.core.md` must add a valid changelog fragment (a known
+   `type` and a non-empty `summary`); a fragment any PR adds must be valid. A PR
+   that still adds a line under `## Unreleased` (opened before fragments) passes
+   with a warning. The `skip-changelog` label passes a change no install needs
+   to hear about. Merge
+   with a merge commit (squash and rebase are disabled on the repo) when it passes
+   and the maintainer approves. **Since the merge train is in use, PRs reach
+   `stage` only through `train.mjs land`** ("Merge train" below): nobody merges
+   one into `stage` on GitHub. A PR into `main` fails CI unless it is
+   the release PR ("Releasing").
+6. **Release** when the changes should reach the other installs (below): a
+   reviewed PR from `stage` into `main`.
+7. **Upgrade** every other install (below).
+
+A change made on any install follows the same path, because they all push to the
+same core repo. Work on the PC that has the context, then upgrade the others.
+
+### Merge train
+
+When several PRs are ready, the maintainer lands them together instead of one by
+one (each would run the full CI again on `stage`). `ops/scripts/train.mjs` keeps
+no state of its own: the train branch `train/<n>` is the record. Each merge on it
+is `Merge #<pr> (<sha>) into train/<n>` with a `Train-PR: <pr> <sha>` trailer, and
+its base is the first commit below them.
+
+1. `node ops/scripts/train.mjs create <n> --prs 12@<sha>,13@<sha>,...` starts from
+   `origin/stage` and merges each PR head with `--no-ff`, in the given order, then
+   pushes `train/<n>`. Every PR is pinned to the head its review passed
+   (`<pr>@<sha>`; an unpinned one is refused); a PR whose head has moved, that is not open into `stage`, that is already in
+   `stage` or that conflicts is refused by number. About six PRs per train.
+2. The push to `train/**` runs the full `ci` workflow (every group, Node 24 and
+   26). A newer push to the same train cancels the older run.
+   `node ops/scripts/train.mjs status <n>` shows the members, whether `stage` has
+   moved and the run (exit 0 passed, 1 failed, 3 not finished).
+3. A failing member: `train.mjs drop <n> <pr>` rebuilds the train from the current
+   `stage` without it (deleting the branch when none is left), and CI runs again.
+4. `node ops/scripts/train.mjs land <n>` lands only when `stage` is still the
+   train's base, every member is open at its pinned head and a full `ci` run passed
+   on the train head (each command of the train's `ci.yml` in a passed step, as
+   `release.mjs` checks). It also rebuilds base + the pinned merges and requires
+   the train head's tree, so a train changed by hand is refused, and it names any
+   CI command the train removes from `stage`'s `ci.yml`. It merges `train/<n>` into `stage` with a merge commit
+   (`Merge train/<n>: #12, #13`, the same tree as the train head), pushes `stage`
+   with a lease, deletes the train branch, and checks that GitHub marked every
+   member merged. If `stage` moved, it refuses and prints the
+   `create <n> --replace --prs ...` command that rebuilds the train on it.
+5. The push to `stage` does not run the self-tests again: its `changes` job
+   (`ci-select.mjs`) finds the passed full run of the train head, which has the
+   same tree, and selects no group. Any doubt (no such run, a different tree, a
+   failed lookup) runs the full suite. `release.mjs --prepare` reuses the same
+   train run.
+
+`--dry-run` does everything but the pushes. The git work happens in a temporary
+detached worktree, so the checkout it runs in is never switched or changed. It
+needs `git` and an authenticated `gh` with push rights to `stage`.
+
+**On red.** `train.mjs status <n>` links the run. The failing job and step name the
+self-test; the area it covers, or each member's own PR run (which ran that
+self-test if the member touched its area), points to the member that broke it.
+Either drop that member (`train.mjs drop <n> <pr>`) and land the rest, or have
+it fixed: its author pushes the fix to the PR, it passes review again, and the
+train is rebuilt with the new pin, `train.mjs create <n> --replace --prs
+<pr>@<newsha>,...` (every other member keeps its pin). A red caused by two
+members together shows up only on the train: drop one, and land it in the next
+train once it is rebased.
+
+**Stacked PRs.** A train member must be based on `stage`: `create` refuses a PR
+whose base is another branch. Put the bottom of a stack in a train, or the whole
+stack once each layer is retargeted (`gh pr edit <pr> --base stage`, in order,
+bottom first; a higher layer already contains the lower ones, so list them
+bottom first). After the train lands, retarget each remaining dependent PR to
+`stage` with the same command; GitHub shows only its own commits from then on.
+
+## Ideas from sessions
+
+Ideas for Dodd come out of sessions, the way lessons do, and wait in a queue for a
+person to say where they go.
+
+1. **At the end of a session,** `dodd:session-summary` writes them into the
+   interaction log's optional `improvement-candidates:` block. Each has a `title`,
+   a `summary`, the `layer` (`core`, `pack`, `workspace`, `lesson` or `unsure`),
+   `evidence` and an optional `detail` (at most 2,000 characters: the evidence, the
+   concrete change and where, how to check it), which the Proposals page and the
+   issue text show. `dodd:improve` and the weekly `dodd-improve-weekly` job write the
+   same block into their reports. `lessons.mjs logs` validates it.
+2. **The `proposals-intake` job** (node, daily 07:35, on by default, free) reads
+   new logs and reports into `<state>/proposals/queue.json`. Logs come from every
+   session folder (missions, meta initiatives, `meta/sessions/`, `meta/reviews/`);
+   a review's report is any session folder's `report.md`, normally
+   `content/meta/reviews/<session>/report.md`.
+   - A candidate's source and full draft determine its identity. Reordering the
+     source preserves prior reviews; changed content is a new pending revision,
+     linked to earlier same-source/title drafts without inheriting their decisions.
+     Existing IDs, decisions and manually merged mentions are retained.
+   - Similar titles produce a possible-duplicate hint on a separate idea, rather
+     than automatically collapsing different descriptions or a decided item.
+   - Ideas that match an open issue in the core repo are marked (best effort,
+     through `gh`). A failed lookup preserves the last-known hints and records
+     the attempted and last-successful check times; the page marks stale hints.
+     The maintenance GitHub CLI runner bounds each call to 30 seconds. The lookup
+     reads at most 200 open issues, so a hint is advice rather than proof of absence.
+   - **Once per install,** `node ops/scripts/proposals.mjs intake --backfill` also
+     imports the "Improvements" bullets of older session summaries.
+   - Parse and candidate errors are shown by source in the run log and Proposals
+     page. Valid entries are retained, the run exits nonzero, and failed source
+     portions remain retryable. Backfill is not marked complete after a read failure.
+     Both intake queues refuse corrupt existing state and serialize cooperating
+     writers; see [Lessons](lessons.md), "The queue", for locks and recovery.
+3. **On the Proposals page** (`/library/proposals`), filter waiting ideas by
+   structured logs and reports or older summary imports when useful. All sources
+   remain visible by default and filtering never changes the queue. On that page, or with
+   `ops/scripts/proposals.mjs`, each idea:
+   - **becomes a core proposal:** an issue in the core repo, in the Proposal
+     template's shape. Its text is leak-scanned first. On a `work` install a
+     finding refuses it; elsewhere it needs a confirmation. The repo is
+     `modules.dodd-improve.config.proposalsRepo`, else the core's `origin`. It
+     is opened as the gh account `modules.dodd-improve.config.ghUser`, else the
+     `DODD_GH_ACCOUNTS` account for the repo's
+     owner. It fails closed: when gh has no token for that
+     account nothing is posted and the page says which account to sign in
+     (`gh auth login`); it never falls back to gh's active account;
+   - **becomes a task** (a pack or workspace change);
+   - **goes to the lesson queue** (knowledge, not machinery);
+   - **is merged** into another idea, or **rejected**;
+   - **is done:** it is already built (`proposals.mjs done <cid> --ref <pr|release>
+     --note <how>`). An idea already sent to an issue or a task is marked done the
+     same way once it lands; until then the page lists it under "Sent to an issue or
+     a task".
+
+   Nothing is posted until a person presses the button or runs the command. The
+   dashboard's `POST /api/proposals` `issue` action (and its `force` past a leak-scan
+   finding) answers only the Proposals page's own same-origin request: curl, an
+   agent's fetch or a script gets 403 `browser-only`.
+4. **Suggestions.** `dodd:improve` reviews the queue and leaves a suggestion on
+   each item it looked at: the action it recommends (`done`, `merge`, `issue`,
+   `task`, `lesson`, `reject` or `keep`), a target for a merge, and why
+   (`proposals.mjs suggest <cid> --action <a> --note <why>`, or `suggest --file`
+   for a batch). The page shows it with an **Apply** button and filters by it
+   (`?suggested=`). A suggestion decides nothing; a decision removes it.
+
+A core proposal then follows "The life of a core change" from its step 3.
+
+## Versions and the changelog
+
+- **Versions** follow semver, set in the core's `package.json`:
+  - **patch** (`0.2.1`): fixes;
+  - **minor** (`0.3.0`): features, new config keys, workspace migrations;
+  - **major**: a change an install cannot upgrade through without a migration that
+    drops old names.
+- **The changelog** (`CHANGELOG.md`) has one `## <version> (<date>)` section per
+  release, newest first. What is merged and not yet released waits as
+  fragments in `changelog/unreleased/` ("Changelog fragments", below);
+  `release.mjs --prepare` writes it into the new section. `## Unreleased` (it may
+  name the version it is heading for, `## Unreleased (0.3.0)`) holds only lines
+  from before fragments, which the release folds in.
+- **Release files:** each release has `changelog/<version>.md` with the details
+  and the upgrade steps, assembled from the fragments ("Upgrade notes for other
+  installs", below).
+- **Upgrade notes:** a section's `### Upgrade notes` is its last block: a pointer
+  to `changelog/<version>.md`, or `None.` (older sections hold the steps
+  themselves). `upgrade.mjs` prints each release's steps after upgrading.
+- **The plugin's own version** (`plugins/dodd/.claude-plugin/plugin.json`) is
+  separate. It changes when the plugin does; `claude plugin list` shows it.
+  `release` does not touch it.
+
+### Release notes
+
+The CHANGELOG is the detailed record. The GitHub release page is a short summary
+that `release.mjs --finish` builds from the version's section
+(`ops/scripts/lib/release-notes.mjs`; `--prepare` previews it in the release PR):
+
+```markdown
+<one-line summary>
+
+### Highlights
+- **<Name>:** <one line, the effect for the user>. (#NN)
+
+### Changes
+**Added**
+- <short title> (#NN)
+
+**Changed** / **Fixed** (the same; an empty group is left out)
+
+### Upgrade notes
+<the "## Upgrade steps" of changelog/<version>.md and a link to the file at the
+tag; for a release without the file, the section's "### Upgrade notes"; or "None.">
+
+### Pull requests
+#NN · #NN · #NN (release)
+
+**Full changelog:** vPREV...vTHIS · **Install:** Update now on Dodd status, or `node ops/scripts/upgrade.mjs`
+```
+
+To make that mechanical while the text stays hand-written, every entry of a
+version's CHANGELOG section starts with a **tag** and a **short title**. A
+changelog fragment ("Changelog fragments" below) writes it for you: its `type` is
+the tag and its `summary` is the rest, so write the summary as
+`<short title> — <full text>`:
+
+```markdown
+---
+type: Added
+summary: "Model/effort advisor: suggests a model or effort, never switches; off with `DODD_MODEL_ADVICE=0` — the full prose, as long as it needs (files, exports, self-tests)."
+---
+```
+
+The release writes it as `- **Added:** Model/effort advisor: suggests ... — the full prose ...`.
+
+- **Tag:** the fragment's `type`. `Added`, `Changed` and `Fixed` pick the group on the
+  release page; `Security` is grouped with Fixed and `Removed` with Changed there.
+- **Short title:** the text before ` — ` (an em dash with a space each side; ` -- `
+  also works). The release page shows only the title, so write it as one plain line
+  with the user-visible effect first: no file paths, function names or test counts
+  (those stay in the full text after the dash). An off switch or config key may be
+  named once when the user needs it.
+- **`Summary:` and `Highlights:`** (optional lines at the top of a section) are not
+  part of a fragment. A fragment-only release gets the generated summary (how many
+  changes of each kind, or the single change's line) and no Highlights. Only a
+  section that already carries them, from lines written under `## Unreleased`
+  before fragments, keeps them: `Summary:` is the page's first line, and
+  `Highlights:` is 2 to 4 hand-written bullets under it, ended by a blank line. A
+  highlight whose bold name is an entry's title, or the part of it before a colon,
+  gets that entry's PR number.
+- **PR numbers** come from git: each PR's merge commit (`Merge pull request #NN`)
+  or squash subject (`... (#NN)`) since the previous tag, matched to the line the
+  PR added: the line its changelog fragment becomes, or a line it added under
+  `## Unreleased`. A `(#NN)` written in an entry wins. The release PR (merged from
+  `stage`) is listed last as `(release)`.
+- **Untagged lines still work** (old `## Unreleased` lines): a line without a tag
+  is `Changed` (a legacy `Fixed:` / `Fix:` / `Added:` prefix, or a `### Features` /
+  `### Fixes` heading above it, picks its group), shown with its first sentence,
+  cut to about 180 characters. A bold lead (`- **Stage release flow.** ...`) is its
+  title. The changelog check warns about a new untagged line and does not fail.
+- The annotated tag and the bundle's `UPGRADE.md` keep the full section.
+
+### Changelog fragments
+
+Parallel PRs used to conflict on the same lines of `CHANGELOG.md` and
+`changelog/unreleased.md`. Now **each PR adds one new file**,
+`changelog/unreleased/<YYYY-MM-DD>-<short-slug>.md`, and edits neither:
+
+```markdown
+---
+type: Fixed # Added | Changed | Fixed | Security | Removed
+summary: "Short title — what an install notices, in one line."
+---
+
+## What changed
+Optional details for changelog/<version>.md.
+
+## Upgrade steps
+- **After:** Optional; the labels are Before, Automatic, After, Optional, Verify.
+```
+
+`changelog/unreleased/README.md` has the format: the file name, a quoted
+`summary` when it has a `#`, and only the two headings. `changelog-check` fails a
+PR that changes shipped code without adding a valid fragment (editing or renaming
+an old one is not an entry), and any PR that adds, edits or renames an invalid
+one; the `skip-changelog` label still passes a change no install needs to hear
+about. It warns when a PR adds a fragment and also a line under `## Unreleased`
+(listed twice at release). `release.mjs --prepare` reads every fragment (not `README.md`),
+sorts them by type, then file name, and writes:
+
+- `- **<type>:** <summary>` lines into the new version's `CHANGELOG.md` section,
+  before its `### Upgrade notes` pointer;
+- `changelog/<version>.md` from the `## What changed` sections and the
+  `## Upgrade steps` merged by label (`None.` when no fragment has steps).
+
+It folds in what the old convention left: the lines still under `## Unreleased`
+stay in the section, and `changelog/unreleased.md` joins the release file (its
+details, summary and steps). It then `git rm`s the fragments and
+`unreleased.md` in the `Release <version>` commit; nothing re-creates the old
+file. The result has the format `upgrade.mjs` and `publish-release.mjs` already
+read. Without fragments `--prepare` behaves as before (the `unreleased.md`
+route). The release page maps each PR from the merge commit that added its
+fragment, and from `CHANGELOG.md` lines as before. That merge commit is a
+`Merge pull request #NN from ...`, a squash subject ending `(#NN)`, or a
+merge-train member `Merge #NN (<pin>) into train/<n>` (the train's landing on
+`stage` is not a PR; its members are). Security entries are grouped
+with Fixed, Removed with Changed, on the page.
+
+### Upgrade notes for other installs
+
+Every release says what another install must do for it: the migrations that run,
+the config to set by hand, the jobs to enable, the restarts, and how to check it
+worked. Write it **in the same PR as the change**, while you still know it.
+
+- **Where:** your PR's changelog fragment (above): `## What changed` (the detail:
+  what the change does, files, flags, PRs) and `## Upgrade steps`. The release
+  merges every fragment's steps by label into `changelog/<version>.md`, in the
+  shape of `changelog/_template.md`. (Before fragments the PRs shared
+  `changelog/unreleased.md`; the release still folds in what it holds.)
+- **The steps:** five bullets with these bold labels, in this order (sub-bullets
+  are fine):
+
+  ```markdown
+  ## Upgrade steps
+
+  - **Before:** what to do before upgrading (close sessions, hold a config key).
+  - **Automatic:** what `upgrade.mjs` does by itself (migrations by id).
+  - **After:** what to do by hand afterwards (commit a file, restart, enable a job).
+  - **Optional:** what an install may turn on or off (env switches, profile keys).
+  - **Verify:** how to see it worked (doctor, a page, a command).
+  ```
+
+  Write "nothing." for a label with nothing, or the single line `None.` for the
+  whole section when an install has nothing to do.
+- **Write it for another install:** `<core>`, `<workspace>` and `<pack>` instead
+  of this machine's paths; conditional steps marked ("if you use Codex", "if a
+  profile sets X"); no org-specific names in the core (the leak scan runs on it).
+  No `###` headings inside the steps.
+- **Think through:** migrations (and whether they ask), manual config, new or
+  changed jobs and whether they are on by default, a dashboard restart (a
+  `config.yaml` or scheduler change), hooks and MCP tools that need a session
+  restart, new profile or config keys an older core would reject, env switches,
+  and the check that shows it worked.
+- **`release.mjs --prepare` refuses**, before anything changes (`--dry-run` says
+  the same), when a fragment is invalid, or, with no fragments, when
+  `changelog/unreleased.md` is missing, has no `## Upgrade steps`, or the steps
+  are empty (comments only, or the template's `...`). `None.` passes. Missing or
+  out-of-order labels are a warning (without fragments). With fragments the
+  release commit writes `changelog/<version>.md` with a dated heading and removes
+  the fragments; without them it renames `unreleased.md` to that file and writes
+  a fresh one from the template. Either way it ends the dated CHANGELOG section
+  with the pointer:
+
+  ```markdown
+  ### Upgrade notes
+
+  See [`changelog/<version>.md`](<link at the tag>) for the steps (Before, Automatic, After, Optional, Verify).
+  ```
+
+  or `None.` when the steps are `None.` (a section that already has an
+  `### Upgrade notes` block keeps it).
+- **Why the CHANGELOG pointer:** every released `upgrade.mjs` reads
+  `CHANGELOG.md` at the target tag and prints each section's `### Upgrade notes`
+  under "Do these by hand", so an old install still sees where the steps are.
+  From this convention on, `upgrade.mjs` reads `changelog/<v>.md` at the target
+  tag itself and prints its steps, labelled `core <version>` or
+  `<pack> <version>`, for the core and every pack; a release without the file
+  falls back to the CHANGELOG block. The release page, the release PR and the
+  bundle's `UPGRADE.md` show the same steps.
+- **A miss:** tags never move, so a step forgotten in a release is fixed in the
+  next one: write or correct `changelog/<old version>.md` and the old section's
+  pointer (link it on `stage`, since the old tag lacks the file). Installs that
+  upgrade past it read the corrected text from the new tag.
+
+## Releasing
+
+**Two branches.** `stage` is the default branch: every change lands there, by a
+PR. `main` takes only releases: a PR from `stage` into `main`, titled
+`Release x.y.z`, reviewed, validated and tested before it is merged with a merge
+commit. Each `v<version>` tag is on such a merge, and prod checkouts take only
+tags.
+
+**Enforcement.** GitHub branch protection is not available on the repo's plan, so
+the rule lives in our tooling:
+- **CI:** `.github/workflows/release-pr.yml` fails every PR into `main` whose head
+  is not this repo's `stage` or whose title is not `Release x.y.z`
+  (`ops/scripts/release-pr-check.mjs`). The changelog check skips PRs into `main`
+  (their section is already dated). CI runs on pushes to `stage` and `main`. macOS runs only while `MACOS_CI` is `1`, and then for the release PR and pushes to `main` ("macOS CI" above);
+  the other triggers, the runners and the cancel rules are in
+  `docs/maintenance.md`, "CI cost and the runner".
+- **`release.mjs`:** the one-shot `release.mjs <version>` on `main` is retired
+  (it prints the two steps below). `--finish` refuses unless `main` is the merged
+  release PR with green CI.
+- **The git guard** (`plugins/dodd/hooks/git-guard.mjs`) denies a `git push` that
+  would update `main` of Dodd-Zone/dodd, from any checkout (`main`, `HEAD:main`,
+  `x:refs/heads/main`, `:main`, `--all`, a bare push from `main`), and a push of a
+  `v<X.Y.Z>` tag to it (`v1.2.3`, `refs/tags/v1.2.3`, `<src>:refs/tags/v1.2.3`,
+  `tag v1.2.3`, `--tags`, `--follow-tags`, `--mirror`). That is stricter than "the
+  tag is on `main`" on purpose: a release tag has one author, `release.mjs
+  --finish`. Scripts that run git themselves are not seen by the guard: `--finish`,
+  which pushes only the tag and `stage`, is the one path to a release.
+- **A release tag must be on `main` (S-15).** `lib/releases.mjs` offers a `v<X.Y.Z>`
+  tag as a release only when its commit is reachable from origin's `main`, in one
+  place (`releaseTagState`) that `upgrade.mjs`, the release check, the Dodd status
+  page and doctor all read. `fetchTags` keeps origin's `main` in the private ref
+  `refs/dodd/release-check/main` beside the tags (a release folder gains no
+  `origin/*` branch). A tag that fails is listed as ignored, with why; with an
+  origin but no `main` fetched yet nothing is offered until the next fetch.
+  When the private ref exists it is authoritative; an older `origin/main` cannot
+  authorize a tag it excludes. `release.mjs --finish --bundle` puts `main` in the
+  bundle for `upgrade.mjs --from`; bundles without that ref are refused.
+- **wt:** the dodd-core profile's `baseRef: origin/stage`, so `wt create` branches
+  from `stage` and `wt land` opens the PR into `stage` ([worktrees.md](worktrees.md)).
+
+**0. Write the upgrade notes for other installs.** Read the fragments in
+`changelog/unreleased/` on `stage` (and `changelog/unreleased.md`, while it
+holds entries): every merged PR should have added its details and steps. Fill the
+gaps, check each step against the code, and settle the `## Upgrade steps` (or
+`None.`) by editing those fragments in a PR into `stage` before preparing (a PR
+that changes only fragments touches no shipped path, so it needs no new fragment of
+its own; "Upgrade notes for other
+installs" above has the shape and what to think through).
+
+**1. Prepare,** in a checkout of `stage` (a worktree of the dev clone, installed):
+
+```bash
+git -C <dev clone> fetch origin
+git -C <dev clone> worktree add <wtRoot>/dodd-core/release-0.22.0 stage
+pnpm install --frozen-lockfile                     # in that worktree
+node ops/scripts/release.mjs 0.22.0 --prepare --dry-run
+node ops/scripts/release.mjs 0.22.0 --prepare
+```
+
+The script must run on the branch `stage` itself, not on a branch made from it.
+`worktree add ... stage` fails when another worktree already has `stage` checked
+out (`git -C <dev clone> worktree list` shows it): use that one.
+
+It refuses unless the checkout is on `stage`, clean and level with `origin/stage`
+(it names the fix); the version is above `package.json`'s; there is something to
+release (a valid fragment, or content under `## Unreleased`); without fragments,
+`changelog/unreleased.md` has filled `## Upgrade steps` (`None.` counts);
+the tag is new; and `stage` contains `main` (a `main` that moved on is
+brought into `stage` by a PR first). Then it takes the **release lock**, in two
+layers:
+- **GitHub (both PCs):** it refuses when a PR `stage` -> `main` for another version
+  is open, naming it (`another stage -> main PR is open: #71 "Release 0.22.1"`).
+  It never edits or retitles that PR (two sessions once both prepared 0.19.0 that
+  way). An open PR with this version's title is a rerun and resumes. The check runs
+  again before the PR step, since another PR may open during the CI wait.
+- **This machine:** it takes `<workspace>/.dodd/locks/release-<owner>-<name>.json`
+  with exactly one winner (hard link of a complete temp file; a stale lock is
+  renamed to a tombstone in `locks/old/` by one taker at a time, through a
+  `.takeover` guard, and taken again). The record names the
+  version, session (`CLAUDE_CODE_SESSION_ID`, or `--session <id>`), pid, host,
+  start time and phase: `checks` (nothing changed yet), `pushed`, `pr-open`. A
+  second `--prepare` refuses and names the holder. A lock whose process is gone is
+  taken over when it is the same version (a rerun), or another version that stopped
+  before its PR opened; in `pr-open` it holds while that PR is open or merged but
+  not finished, and is freed by the tag or a closed PR. The same session rerunning
+  the same version always resumes. A failure in phase `checks` gives the lock back.
+  The workspace is `DODD_HOME`, else the org layout's prod workspace; with neither,
+  this layer is skipped with a warning. `--dry-run` only reports whether the lock
+  is free or held, and by whom.
+- Taking the lock appends a `release.hold` notice to
+  `<workspace>/.dodd/notices/<YYYY-MM>.jsonl` ("hold merges into `stage`"), and
+  `--finish` appends `release.done` (an aborted prepare writes `release.done` with
+  `aborted: true`). The release PR's checklist states the hold for merges made in
+  the GitHub UI. Between the two PCs the window before the PR opens stays covered
+  by git only: `--prepare` pushes `stage` without force, and the version gate
+  refuses a version that is not higher.
+
+Then, in order:
+1. it runs the leak scan with `--untracked --require-denylist` and makes one
+   attempt to find passing CI for the exact checked-out `HEAD`. Reuse requires
+   a completed, successful push run of `.github/workflows/ci.yml` on `stage`
+   in which successful jobs for that commit (`checks`, `checks-scripts` and
+   `checks-dashboard` run in parallel) together ran each command in the local replay.
+   When `HEAD` is a merge-train landing (`Merge train/<n>: ...` with the same tree
+   as its second parent, the train head) or a train head itself, a passed push run
+   of that train head on `train/<n>`, checked the same way, counts too ("Merge
+   train" above). The run lookup and, if needed, the job lookup each have a five-second
+   limit. Missing, pending, failed or incomplete evidence starts the local
+   typecheck and self-tests immediately, including in a dry run. The local
+   replay uses the same commands as `node ops/scripts/ci-local.mjs`.
+2. sets the version in `package.json`, dates the changelog section, commits
+   `Release <version>` on `stage` and pushes `stage`;
+3. waits for CI on that commit (`--ci-timeout <minutes>`, default 45); it must pass;
+4. gathers the evidence that does not block (local paths in it become `<org>`,
+   `<checkout>`, `<tmp>`, `<home>` and the host name `<host>`, through
+   `packages/core-lib/src/redact-local.mjs`; the finished PR body is then
+   leak-scanned with the text rules, and a finding stops it before any `gh` call;
+   `--finish` does the same for the release notes and tag text before the tag
+   push): `doctor.mjs --quick` on the staging
+   workspace copy; what upgrading the prod checkout would do (its version, the
+   release sections and upgrade notes in between) and what would block it (changes,
+   commits the release does not contain; a single checkout off `main`; in the
+   versions layout, a release folder not detached exactly at `v<its version>`),
+   read-only; and a smoke check of
+   the staging dashboard started from this checkout (`staging.mjs start --core`,
+   `/status` and `/api/brief`, then stopped by its pid). Each is skipped, with the
+   reason, when there is nothing to check (no staging copy, no `node_modules`,
+   port 38473 busy: it never replaces someone else's dashboard; `--no-smoke`);
+5. opens the PR `stage` -> `main` titled `Release <version>` (or refreshes the body
+   of the open one with that title), with the evidence, the commits since the last release, the upgrade notes,
+   a preview of the GitHub release notes and a checklist (review, test on staging, approve, merge with a merge commit,
+   then `--finish`) as its body, assigned to the `gh` account, and prints its URL.
+   The preview and PR changelog use the written, dated release section, including
+   folded fragments and any legacy Unreleased entries, on both fresh and resumed
+   prepares.
+
+A rerun picks up where it stopped. When `HEAD` is already `Release <version>`,
+prepare checks that commit before pushing it if needed. An unpublished release
+commit without passing CI for its own SHA runs the local suite. Prepare waits
+for CI on the release commit again after a slow or flaky run. Re-run a flaky job
+on GitHub first. When CI on the release commit fails for a real reason, the fix
+goes into `stage` by a PR and the next patch version is
+prepared: `package.json` already says the failed version, which stays dated in the
+changelog but is never tagged. `--dry-run` runs the checks and prints the plan,
+changing nothing.
+
+The prepare timing summary reports the local denylist scan, CI lookup and any
+local replay, release commit, stage push, release CI wait, evidence collection
+and release PR creation or update. Reused checks report only the time to
+verify the exact-stage CI evidence. A resumed prepare reports a skipped push
+when the commit is already on remote stage. The evidence timing lists the
+outcomes of Doctor, the prod plan and smoke separately. A prepare dry run
+still times the denylist scan and verification and marks the later phases
+skipped.
+
+**2. Review.** The maintainer reads the diff and the evidence, tries it on staging
+(`staging.mjs refresh`, then `start --core <the stage checkout>`), approves, and
+merges with **Create a merge commit** (not squash or rebase: `main` keeps the
+reviewed commits, and `--finish` checks for the merge).
+
+**3. Finish,** after the merge, from any clean checkout of the core (the same
+`stage` worktree is fine):
+
+```bash
+node ops/scripts/release.mjs 0.22.0 --finish --dry-run
+node ops/scripts/release.mjs 0.22.0 --finish
+```
+
+It fetches and refuses unless `origin/main`'s tip is a merge commit whose second
+parent is the `stage` commit `Release <version>`, with the same content (so `main`
+took nothing that is not on `stage`), `package.json` at that version, and CI on the
+merge passed. Then it tags the merge `v<version>` (annotated, the changelog
+section as its message), pushes the tag, removes this version's local release lock
+and writes `release.done` (a lock of another version is left alone), and makes the
+GitHub release: title
+`Dodd <version>`, the release notes ("Release notes" above) as its notes, marked Latest
+(`gh release create v<version> --verify-tag --latest`; edited when it exists, so a
+rerun is safe). If that fails, the tag stays pushed and the script prints the exact
+`gh` command to rerun (the notes file is kept for it). Last, it fast-forwards
+`origin/stage` to `main`, so the two match again. When `stage` took a merge after
+the release commit it cannot fast-forward: the script says to bring `main` into
+`stage` with a PR (`--base stage --head main`, merged with a merge commit) and
+exits 1, the tag and GitHub release done. `--bundle <dir>` also writes a bundle
+for a PC without the remote ("Without the remote").
+
+The finish timing summary reports the CI wait on the merge commit and the
+publication phase, from tagging through the GitHub release, any configured
+snapshot publication, stage synchronization and the optional bundle. A finish
+dry run still waits for CI and marks publication skipped. Both summaries use
+monotonic elapsed time, include the run outcome and total from the start of
+preconditions, and omit phases the run could not reach after an error.
+Compare runs with the same mode and scope, including any wait done in a
+separate dry run.
+
+Prod then picks the release up as before: Update now on Dodd status, or
+`upgrade.mjs`. The pack's `ops/release.mjs` makes its GitHub release the same way,
+titled `dodd-acme <version>`, with the same release notes format and convention.
+
+**Which account `gh` runs as.** Every `gh` call of the release (the CI checks, the
+release PR and the GitHub release) runs as one account, settled before anything changes:
+`--gh-user <login>` if given, else the owner's entry in `DODD_GH_ACCOUNTS`
+([configuration.md](configuration.md)), else a `GH_TOKEN` already set, else `gh`'s
+active account. The run prints which, before the checks. A named account whose
+token `gh auth token --user` cannot give, or whose token signs in as someone else,
+stops the release there; it never falls back to the active account. The token is
+passed in the environment, never printed. When the core's remote belongs to a
+personal account and `gh`'s active account is a work one, set
+`DODD_GH_ACCOUNTS=<owner>=<personal login>` once for the user (the workspace's
+`CLAUDE.md` names the login), or pass `--gh-user <personal login>` to each release.
+The generated PR shows a portable finish command. If you selected an account
+explicitly, use the continuation printed locally by `--prepare` or supply the
+account override when running `--finish`.
+
+## Publishing to a release repo
+
+The core's repository holds its whole history. To let someone install and update
+Dodd without seeing that history, publish each release to a second, **release-only
+repo**: one commit per release, each the full tree of the release, so a reader with
+access to it gets the code, the changelog and the updates, and nothing else.
+
+```bash
+node ops/scripts/publish-release.mjs <version> --dry-run   # everything but the push
+node ops/scripts/publish-release.mjs <version>
+```
+
+**Where it goes is config, never code.** `release.publishRepos` in the workspace's
+`dodd.config.yaml` lists `owner/name` repos on the same host as the core's `origin`
+([configuration.md](configuration.md)). `--repo <owner/name|url|path>` (repeatable)
+and `DODD_RELEASE_PUBLISH_REPOS` override it for one run. `release.mjs --finish`
+runs the script for each configured repo after the tag and the GitHub release
+(`--no-publish` skips it); a failure is listed at the end like a failed GitHub
+release and never undoes the tag. Rerun the script by hand after fixing it.
+
+**What it does**, per repo, in this order:
+
+1. **Only a release.** `v<version>` must be a release of the checkout: a tag on
+   origin's `main` (`releaseTagState`, S-15). A target that is the checkout's own
+   origin is refused.
+2. **Export** the tree of the tag with `git archive`, without `.github/workflows`.
+   The release repo runs no CI on purpose: the core's workflows need secrets (the
+   leak-scan denylist) and gate pull requests the repo never gets. Dropping them is
+   safer than relying on someone disabling Actions there (a fork or a new owner would
+   run them again). The rest of `.github/` ships. The script checks that every file,
+   mode and byte equals the tag's tree. Track workspace package `bin` targets
+   with mode `100755` in the core so pnpm can link them on macOS and Linux
+   without making the released checkout dirty.
+3. **Leak scan** of exactly what will be pushed: `leak-scan.mjs --require-denylist`
+   over the exported tree (the denylist is found from the core checkout, as for CI),
+   and the outward-text rules over the commit and tag messages. A finding refuses
+   before anything is pushed and prints no term.
+4. **One commit** on the release repo's `main`, on top of the previous snapshot (the
+   first is a root commit), so a file deleted since the last release is deleted there
+   too. Author, committer and tagger are `Dodd release <noreply@users.noreply.github.com>`
+   at UTC, in an isolated git config: never the local identity, signing or hooks.
+5. **Annotated tag** `v<version>`, its message the CHANGELOG section, then
+   `git push --atomic origin main v<version>` (no force). A version already there with
+   the same tree is a no-op; with another tree it is refused (a published tag is never
+   moved); an older version after a newer one is refused (snapshots go in order).
+
+The script runs git itself, so the git guard does not see its pushes. The guard's
+tag rule covers only Dodd-Zone/dodd (`RELEASE_TAG_REPOS`), so even a hand push of a tag to the release repo is not
+denied; `git-guard.selftest.mjs` pins both.
+
+**Setting one up.** Create an empty private repo (no README, license or
+`.gitignore`, so the first snapshot is the root), add `release.publishRepos`, and
+publish the versions you want readers to have, oldest first. Readers need read
+access only: they clone it like any remote (`git clone <release repo url> dodd-core`,
+then the install steps in [setup.md](setup.md), "Get the core"), and cannot push back,
+so they keep their changes in their workspace. Each snapshot's
+`main` carries its tag, so their release check, Update now and `upgrade.mjs` see it
+as a release; only tags on the repo's `main` are offered. Test it without touching a real repo:
+`node ops/scripts/publish-release.selftest.mjs` (temp repos).
+
+**What a reader does not get:** history, the development workflows, and the
+`.git` data of the core. They do get every file of each release, so anything in the
+tree is in the snapshot: the leak scan is the gate.
+
+## Dev, staging and prod on one machine
+
+The dashboard you use every day (prod) runs from checkouts that only ever take
+releases. Changes are made, and tried, somewhere else:
+
+```
+<org>\
+  dodd\                 prod workspace (your content)            dashboard on 38472
+  dodd-core\            prod core: at a release tag, never edited
+  packages\<pack>\      prod packs: at a release tag, never edited
+  dev\
+    dodd-core\          dev core: its own clone, clean on main, the base for worktrees
+    packages\<pack>\    dev packs: clones or separately provisioned artifacts
+    dodd\               staging: a copy of dodd\                  dashboard on 38473
+<wtRoot>\<repo>\<slug>\ one worktree of a dev clone per change, on feat/ or fix/
+```
+
+`dev\` mirrors the org folder, so every relative reference in it (`start.bat`'s
+`..\dodd-core`, `CLAUDE.md`'s imports, `moduleRoots`, a pack's `link:`
+dependencies) points at the dev copies with no rewriting.
+
+```bash
+node ops/scripts/staging.mjs setup     # once: clone the core and the packs into dev\, install them
+node ops/scripts/staging.mjs refresh   # copy the prod workspace into dev\dodd (replaces the copy)
+node ops/scripts/staging.mjs start     # a dev core checkout's dashboard on the copy: http://localhost:38473
+node ops/scripts/staging.mjs status    # branches, the copy's age, which checkout serves 38473
+```
+
+- **setup** clones each repo from its prod checkout's `origin` and installs it.
+  In the versions layout ("Updating without closing sessions" below) the prod core
+  and packs are junctions to release folders; `staging.mjs` names each by its
+  junction (`packages\<pack>`, never `versions\<pack>@<version>`), so its dev clone
+  is `dev\packages\<pack>`, and it runs from the prod core as well.
+  A pack installed without git (an unpacked archive) cannot be cloned. Setup finds
+  it already in `<org>/dev/packages/<pack>`, or copies it when you ask:
+  `staging.mjs setup --artifact <pack>` copies the installed prod folder (read
+  only), and `--artifact <pack>=<folder>` copies an unpacked build you chose.
+  The source must hold every module root the workspace names, contain no link
+  and, for a pack with a dashboard provider, its built provider file; the
+  destination is never replaced. With none of these, setup stops and names each
+  pack, where staging expects it and the options, so a configured module root is
+  never left missing without saying so.
+  For a pack distributed as an artifact, provision a separate build compatible
+  with the core and platform you plan to test under `<org>/dev/packages/<pack>`.
+  For example, an artifact with a `modules/` directory goes at
+  `<org>/dev/packages/<pack>/modules` when the workspace names
+  `../packages/<pack>/modules`. Use the pack's distribution artifact and staging
+  configuration. Keep production pack files, credentials and pack state in prod.
+  After staging the Git checkouts, setup reports any configured package roots
+  still unavailable and exits nonzero.
+- **refresh** builds the new copy beside the old one (`devdodd.new`) and swaps it
+  in only when it is complete and checked, so a failed refresh keeps the old copy.
+  Refresh refuses while a dashboard serves the staging copy or the port's
+  workspace cannot be verified. A dashboard serving a different workspace can
+  stay up during refresh. Stop that listener yourself before running start.
+  If a configured module root in the staging package tree is unavailable,
+  refresh reports its path and keeps the prior copy.
+  A leftover `.old` recovery path from a previous refresh is kept. A later
+  successful refresh can install a new copy beside it.
+  It copies the workspace without `.git` (nothing in staging can push to
+  the workspace repo), `node_modules`, run locks, SQLite side files or nested
+  workspace copies under `.dodd/` (`upgrade-backups/`, a staging preview: the state
+  backup leaves them out too). Databases go through SQLite's online backup, while
+  prod keeps writing them; a destination of about 255 characters or more (which
+  SQLite cannot open on Windows) goes through a short temporary path. Prod paths in
+  the config files (`CLAUDE.md`, the top-level yaml and json files,
+  `content/tasks/settings.yaml`, each `content/projects/**/project.yaml`) become dev
+  paths, and the refresh stops if any of them still names the prod workspace.
+  `.claude/` and prose (missions, sessions, evidence) are history and read-only
+  references: left as copied. `doctor` run in the copy probes the port the copy was
+  refreshed or started on. `start.bat` and
+  `open.bat` are replaced by ones that start the staging dashboard. The config is
+  marked `instance.staging: true`, named `<name>-staging`, with every scheduled
+  job paused. What exists only in the old copy is not lost: the files listed in
+  its `staging-keep.txt` (one workspace-relative path per line, `#` comments;
+  for example a `project-context.yaml` being tried there) are put back, and any
+  other top-level file prod does not have is saved to `.staging-dropped/`. The
+  refresh prints both.
+- **start** runs a dev core checkout's dashboard on the copy, on 38473, without
+  the scheduler: the checkout `staging.mjs` runs from when that is the dev clone
+  or a worktree of it, else the dev clone, or the one `--core` names ("Trying a
+  worktree branch on staging" below). Only one runs at a time. It shows a STAGING badge, and it refuses what would reach outside
+  the copy: opening an issue from a proposal, and accepting or merging a lesson
+  candidate made from a Claude memory (that rewrites the real memory file). Run
+  now asks first, because what a job sends is real.
+  Start checks the selected staging package roots, including `--pack`
+  destinations, before `--replace` can stop the serving dashboard.
+  If a Git worktree's module directory disappears, start can still resolve
+  the pack from its checkout and use the module root in the selected checkout.
+  If that root is missing too, start reports the unavailable path.
+- **Claude sessions** belong in the prod workspace, also when building the core
+  or a pack (they work in the change's worktree through absolute paths, "Where a
+  core or pack change is made" below), never in `dev\dodd`: the staging copy is
+  for the staging dashboard. Its `.claude/` is left as copied, pointing at prod, so a session
+  opened there by mistake cannot repoint the user-level `dodd` plugin. The Dodd
+  MCP server is registered for your user against the prod workspace, so its
+  `task_*` tools write prod tasks wherever a session runs.
+- **Secrets:** the copy has the workspace's `.env` files, so a node job run from
+  staging reaches the real services. It is a local folder like the workspace;
+  `refresh` replaces it.
+
+**The flow:**
+1. Branch and change in a worktree of the dev clone (`dev\dodd-core`,
+   `dev\packages\<pack>`), as below. The dev dashboard is staging, so a change is
+   tried on a fresh copy of your real content (`refresh`, `start`) before any PR.
+2. PR into `stage`, CI, merge, as "The life of a core change" above. Dodd status
+   (/status) then lists the PR under "Waiting for a release" after the next
+   `release-check` run (Check for releases runs it at once), for the core and each
+   pack.
+3. Release through the reviewed PR `stage` -> `main`: `release.mjs <version>
+   --prepare` from a `stage` checkout, then `--finish` after the merge
+   ("Releasing"; a pack: its own `ops/release.mjs`).
+4. Prod picks it up: `release-check` fetches the new tags each morning, Dodd
+   status (/status) and Needs you show it, and **Update now** installs it
+   ([dashboard.md](dashboard.md), "Dodd status"). `upgrade.mjs` from a plain
+   terminal does the same.
+
+### Where a core or pack change is made
+
+The `dodd:ship` skill repeats this word for word.
+
+**The rule.** A core or pack change is made in a git worktree of the dev clone (`<org>/dev/dodd-core`, `<org>/dev/packages/<pack>`), at `<wtRoot>/<repo>/<slug>`, on `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping). `wtRoot` comes from `<DODD_HOME>/profiles/_defaults.yaml` and defaults to `<user Documents>/Projects/.wt`. `dodd wt create <repo> <slug>` makes the worktree once that tool ships; until then, the equivalent is:
+
+```bash
+git -C <dev clone> fetch origin
+git -C <dev clone> worktree add --no-track -b feat/<slug> <wtRoot>/<repo>/<slug> origin/stage
+```
+
+- Worktrees branch from the repo's base ref: `origin/stage` for the core (the profile's `baseRef`; a repo without a stage branch uses `origin/main`).
+- The dev clone itself stays clean on `main`: it is the base clone every worktree is made from. Releases are prepared in a `stage` worktree ("Releasing").
+- Never edit the prod checkouts (`<org>/dodd-core`, `<org>/packages/<pack>`): the dashboard runs from them and they take only releases.
+- Never make a core or pack change in a Desktop worktree of the workspace. The session stays in the workspace with the Desktop Worktree toggle off, and works in the `.wt` worktree through absolute paths (`git -C <worktree>`, file tools on `<worktree>/...`).
+- Worktrees do not share `node_modules`: run `pnpm install` in the worktree before its checks.
+- `--no-track` keeps the branch from tracking `origin/stage`; the first push is `git push -u origin feat/<slug>`.
+- Remove the worktree only after its PR is merged (`docs/worktrees.md`).
+
+**Trying a worktree branch on staging.** Staging serves a worktree directly; the dev clone is never switched or detached for it. Run `staging.mjs` from the worktree: it finds the org folder from the dev clone the worktree belongs to (its `git-common-dir`), not from the worktree's own location, and `start` serves the checkout it runs from. `--core <checkout>` names another worktree of the dev clone (or the dev clone itself), `--pack <checkout>` points the staging copy's `moduleRoots` at a pack worktree (a later `start` without it puts them back on `<org>/dev/packages/<pack>`), and `--org <org>` overrides the org folder. `start` installs the checkout's dependencies when it has no `node_modules`.
+
+```bash
+node <worktree>/ops/scripts/staging.mjs refresh     # only when the copy is stale; it replaces the shared copy
+node <worktree>/ops/scripts/staging.mjs start       # http://localhost:38473, never 38472 (prod)
+node <worktree>/ops/scripts/staging.mjs start --pack <wtRoot>/<pack>/<slug>   # with a pack worktree
+node <worktree>/ops/scripts/staging.mjs status      # which checkout the staging dashboard serves
+```
+
+- **One staging dashboard at a time, and one staging copy.** Agents working in parallel take turns: `start` refuses while another checkout serves 38473 and names it (path, branch, pid, since when); `status` shows the same. `--replace` stops that dashboard (by its recorded pid, never anything on 38472) and serves yours; use it only when the other run is yours or finished. `refresh` refuses while the dashboard runs, since it replaces the copy for whoever is testing on it.
+- A pack worktree's `link:` dependencies are relative to the dev clone's place in the org folder and may not resolve from `<wtRoot>`; a pack job that needs them can fail there even when its definitions load.
+
+`doctor.mjs` holds prod to it: the core and each pack sit exactly on a release
+tag with no changes ("pinned to a release"). In a dev clone or on a staging copy
+it reports the branch, local commits and the MCP registration as information.
+
+## Upgrading
+
+In each other install, in the core checkout:
+
+```bash
+node ops/scripts/upgrade.mjs --check
+node ops/scripts/upgrade.mjs --ws <workspace>
+```
+
+- `--check` fetches the release tags and shows the changelog between this version
+  and the latest, plus any checkout or versions-layout blockers. It changes
+  no workspace files or installed links. `--check --json` exposes these in `blockers`. On Windows the
+  CLI checks for process holders during the upgrade itself, indicated by
+  `processCheck: "run-only"` in the JSON plan. The dashboard checks its process
+  blockers separately during the Update now preview.
+- **Packs** come along: each git checkout behind the workspace's `moduleRoots`
+  goes to the newest release tag (fetched from its own `origin`) whose
+  `dodd.pack.yaml` `host.core` range includes the target core, with its
+  changelog shown and `pnpm install` run in it. "Up to date" means the core and
+  every pack. `--to` picks only the core's version.
+- **Version selection** (v0.52): the candidates are the installed release and the
+  pack's release tags above it; a pack never moves down. Each candidate's
+  manifest is read tolerantly (only `schema`, `id`, `packApi`, `host.core` and
+  required dependencies), so a release that uses manifest keys this core does not
+  know is still chosen by its range. When the newest release excludes the target
+  but the installed one fits, the installed one is kept and the plan says why. A
+  release with no contract manifest has no range and stays a candidate, marked
+  `unprotected`. When no release fits, not even the installed one, the plan
+  refuses with `pack-incompatible` before anything stops, unless the owner passes
+  `--allow-stopped <pack id>` (repeatable; `update.mjs` passes it through): the
+  pack then stays installed at its version, keeps its lock entry, settings, state,
+  history and on/off value, and the gate holds it as incompatible on the new core.
+  A pack-only update checks against the running core; a pack that no release fits
+  is already held there, so it is kept and does not block. A pack whose lock pin is
+  `origin: adopted` (bytes the owner confirmed by hash) is never moved: the plan keeps
+  it and says so. To take a newer release, install it and adopt it with `dodd packs
+  lock`. When the target core is outside the adopted release's range, it refuses with
+  `pack-incompatible` like any other pack. Required dependencies
+  among the planned packs must be in range (`dependency-version`). The JSON plan
+  lists each pack's `id`, `choice` (`update`, `keep`, `stopped` or
+  `unprotected`) and `reason`, the `consents`, and `problems`
+  (`{ code, pack?, message }`, beside the `blockers` text); `planId` covers the
+  choices and consents.
+- When the workspace declares a launch strategy, preview and apply check that
+  adapter against the selected core and pack releases, including packs that
+  stay at their installed release. They use the workspace's pack overrides and
+  existing lock pins. This checks manifests and available files without running
+  the adapter or building the dashboard. Update now checks the plan again
+  before stopping processes. If the selected revisions or adapter inputs
+  change, review the new plan and retry. Build receipt checks still run after
+  switching releases.
+- **Pack ranges:** preview and apply also check every installed pack's
+  `host.core` range (from its `dodd.pack.yaml` at the selected release, or as
+  installed when it stays) against the target core, with the pack host gate.
+  A pack whose range excludes the target is a blocker that names the pack, its
+  range and the target: install a pack release whose range includes the target
+  first, or turn the pack off. A pack the owner turned off does not block. A
+  pack without a contract manifest has no range: when the core moves it is
+  listed as a warning (`warnings` in the JSON plan), "unprotected", and not
+  blocked. Update now refuses on these blockers before it stops anything.
+  The target version is the release's own `package.json`, which must match
+  its tag. A planned manifest this core cannot validate (a newer key, say) is
+  still checked by its `host.core` alone; without a readable range it blocks
+  as invalid. A pack named by `--allow-stopped` is not a blocker here either.
+  Apply checks the ranges again just before the switch. Pass
+  `--ws <workspace>`: without a workspace the plan warns that pack ranges were
+  not checked.
+- Without it, `upgrade` refuses when:
+  - there are uncommitted changes;
+  - there are local commits the release does not contain (push them as a branch
+    and open a PR first);
+  - any process runs from the core checkout. Installing over files a running
+    process holds open fails on Windows. That includes the dashboard, and **every
+    Claude session**, which starts the Dodd MCP server from the core, idle or
+    not. So run it from a plain terminal with Claude closed, or pass
+    `--stop-mcp`: when Dodd MCP servers are all that blocks, it stops them and
+    goes on. Those sessions stay open but lose the Dodd tools until they are
+    restarted. Anything else (the dashboard, another script) still blocks.
+- After your yes, it:
+  1. fast-forwards to the release tag;
+  2. runs `pnpm install` and `ensure-native`;
+  3. runs the new release's workspace migrations (`migrate.mjs --apply`, which
+     shows them and asks again) and `doctor.mjs`;
+  4. prints the upgrade notes, and logs to `<workspace>/.dodd/upgrades/`. The log
+     keeps everything the migrations printed (each one's result), while they
+     still ask their questions on the terminal.
+
+  `--to <version>` picks an older release; `--yes` skips both questions.
+
+  Steps 3 and 4 start the new release's scripts from disk, so they are always the
+  release's own. The one exception is the upgrade to 0.3.0: the 0.2.0 `upgrade.mjs`
+  doing it has no migration step, so 0.3.0's upgrade notes say to run
+  `migrate.mjs` once by hand.
+
+Then do the upgrade notes, any migration that waits for your yes, and restart the
+dashboard.
+
+### The update transaction (v0.52)
+
+From v0.52 every apply is one journaled transaction (`ops/scripts/lib/upgrade-txn.mjs` on
+`lib/update-transaction.mjs`). A failure or a crash always leaves one consistent
+selection: the core and pack links, `dodd.packs.lock.json`, `versions/state.json` and the
+migrated files all belong to the release set the update started from, or, after the
+commit, to the new one. The journal is private state in
+`<workspace>/.dodd/updates/txn/<id>/`; the committed selection and the one before it are
+kept in `<workspace>/.dodd/updates/selections/`.
+
+| Phase | Dashboard | What happens |
+| --- | --- | --- |
+| prepare | running | Take the update lock; record where the update starts from; install each moving release in its own folder; smoke-test the new core's Dodd MCP server; check the pack ranges again; the **new** core's `packs.mjs check --what-if` judges the planned folders and lock: every pack active now (except one stopped with `--allow-stopped`) must stay active, and the launch strategy must resolve. A failure here changes nothing that runs. |
+| commit | stopped | Switch (lock, pack links, core link, `state.json`), run the new core's migrations as one journaled run, then the new core's `packs.mjs check` on the real lock and module roots. A failed switch, migration run or check rolls everything back, migrations included. |
+| finalize | running | Record the commit, save the selections, release the lock, remove release folders nothing uses. |
+
+`upgrade.mjs --yes` runs them in one go, with the dashboard stopped (as before).
+`--phase prepare`, `--phase commit --txn <id>`, `--phase finalize --txn <id>` and `--phase
+rollback --txn <id>` run one each, for a driver that keeps the dashboard up during prepare.
+An apply needs a workspace (`--ws`), and a target core from v0.52 on (it must have
+`packs.mjs check`); the plan refuses an older one with `to-core-unsupported`.
+
+**Update now** (`update.mjs`) runs the phases around the dashboard: prepare while it runs
+(status `preparing`; a failure here leaves it running, untouched), then the stop, commit,
+the adapter's build and the start, then finalize. When the new release does not build or
+does not listen in time (V4), the update rolls back (`rolling-back`) and builds and starts
+the previous release: the result is `rolled-back`, or `failed` with both errors when the
+previous release does not start either; the files on disk are then the previous release.
+A commit that rolled back reports `rolled-back`, or `rollback-incomplete` when a migrated
+file changed since the migration and was left alone. A commit phase that died without
+finishing its rollback (killed, or the rollback itself failed) is recovered with `--recover`
+while the dashboard is still stopped; when recovery does not finish, nothing is started and the
+status names the recover command. A V4 rollback never runs under a listener it cannot stop with
+the launcher's ownership proof: the update then ends `failed` and names the command to run once
+that process is gone. Every phase runs from the old core's real folder, never through the core link.
+
+**Rolling back by hand.** `versions.mjs rollback --ws <ws> [--yes]` goes back to the previous
+committed selection, as a transaction of kind `rollback`: exactly the repos whose release
+differs, and that selection's lock bytes. Two repos updated at different times do not both
+go back to their own previous release. It refuses with `prev-missing` when a folder of that
+selection is gone (GC never removes one: it keeps every folder the current and the previous
+selection name). Workspace migrations stay applied unless `--revert-migrations` reverts the
+run of the transaction you leave. It refuses right after a rollback (a second one would roll
+forward: Update moves forward again), and when the previous selection is from before a pack moved
+into the layout (`dodd packs add` or `install`, whose transactions name the whole selection):
+that pack has no release folder to go back to. Before the first committed selection, rollback
+still moves each repo to its own previous release.
+
+**The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
+release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted
+`Dodd-Zone` origin, the tag on main, the folder exactly at the tag) and moves each pin to the
+planned release with `planLock`: version, commit, modules and installed bytes. A pack without
+a pin stays without one; pins are added only by `dodd packs lock`. A pinned pack that cannot be
+re-pinned (it no longer verifies, its tag moved) refuses in prepare. The JSON plan lists the
+pins that move under `lock.changes`. When it lists any, the launch adapter preflight already
+judges the workspace's `launch.strategy` against that candidate lock, built the same way from
+copies of the planned releases (the tag's files through a scratch index, checked as releases the
+same way), so an adapter pack that moves is not held by the pin it replaces; a candidate that
+cannot be built blocks before anything stops. The switch writes the new lock first, and a rollback puts
+the old bytes back. A single checkout cannot re-pin (it has no prepared folder before the
+stop): a pinned pack that would move there is refused with `lock-needs-layout`.
+
+**After a crash** (a power cut, a killed terminal) `upgrade.mjs` and Update now refuse
+with `txn-pending` until the transaction is finished: `node ops/scripts/upgrade.mjs --recover
+--ws <ws>` says what it would do, `--yes` does it. Recovery never runs a forward step: a
+transaction that switched nothing is abandoned, one that did is rolled back, and one
+whose every step finished while its dashboard runs from the new release is committed.
+Running it again after another crash finishes the job. A crash while the new core's migrations
+ran is rolled back with them: the run carries the transaction's id even when the journal never
+recorded it. When a rollback meets a migrated file that changed since (`rollback-incomplete`),
+the message names each file and the copy of it from before the update. Restore either version
+and run `--recover --yes` again, or keep the files as they are with `--recover --yes
+--keep-changes`, which finishes the transaction as `rolled-back` with those files recorded. On Windows a crash can leave no
+core link at all, so each journal folder has `recover.cmd` and `recover.sh` that call
+the old core by its real path.
+
+**A single checkout** (no versions layout) keeps the journal and the lock handling, but
+nothing can be installed before the stop: commit fast-forwards and installs, and a
+rollback resets each checkout to the revision it started from and installs again.
+
+**The update acceptance** (`ops/scripts/update-acceptance.mjs`, contract row F10) rehearses
+all of this on disposable installs before a release that changes the updater:
+
+```
+node ops/scripts/update-acceptance.mjs --from v0.51.0 --candidate <ref> [--repo <core repo>] [--dashboard]
+```
+
+It needs the `--from` tag in `--repo`: it rehearses the 0.51 to 0.52 path, so in a repository whose
+history starts at 0.60.0 it cannot run until it is moved onto a later `--from` release, and its
+`m0020` row needs a candidate that still has that migration.
+It builds the `--from` release from its tag with packs, in the versions layout, releases the
+candidate as a simulated next version on local bare repositories that stand in for
+`github.com/Dodd-Zone` (git may use only local files; no network, no GitHub), and then runs the
+old updater to the candidate, migration `0020-pack-installs` (and twice more), the first pack
+lock with an adoption by hash, a core-and-packs update, a pack-only update, an incompatible
+target refused before anything stops, `versions.mjs rollback`, a killed update at several
+journal steps with its recovery, a pack whose folder is gone and a damaged pinned file. After
+each row it compares the links, `versions/state.json`, the lock bytes, the journal, the gate's
+pack states and a hash of the workspace data. The packs are fixtures with the catalog's names;
+their own code is not run. `--dashboard` adds Update now with a running dashboard (a console
+window opens on Windows). Everything stays in one new temp folder with `report.md` and
+`report.json`; it never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+
+### Updating without closing sessions (the versions layout)
+
+With single checkouts, an update rewrites the folder that every open Claude
+session's Dodd MCP server runs from, so it refuses while one runs (or `--stop-mcp`
+cuts those sessions off). The versions layout installs each release in its own
+folder instead, and an update no longer needs anything but the dashboard stopped:
+
+```
+<org>\
+  dodd-core            -> junction to versions\dodd-core@0.26.0   (every reference keeps this path)
+  packages\dodd-acme     -> junction to versions\dodd-acme@0.8.0
+  versions\
+    state.json         each repo: its link, its bare store, current and previous release
+    dodd-core.git\     bare store; each release folder is a detached worktree of it
+    dodd-core@0.25.0\  the previous release (kept: rollback, and sessions still on it)
+    dodd-core@0.26.0\  the current release
+    dodd-core@0.24.0-legacy\   the single checkout from before adopt (kept for undo)
+    leases\<pid>.json  a running Dodd MCP server and the release folder it runs from
+```
+
+- **What an update does** (`upgrade.mjs`, and Update now through `update.mjs`):
+  install each moving release into `versions\<name>@<version>` (worktree, `pnpm
+  install`, `ensure-native`) while everything keeps running; start the new core's Dodd
+  MCP server once against the workspace (a smoke test); only then move the junctions
+  (about 2 ms each); run the new release's migrations and `doctor.mjs`; remove release
+  folders nothing uses. A failure before the junctions move changes nothing that runs.
+- **Open Claude sessions keep their release.** Node resolves a script started through
+  the junction to the real folder, so a session's Dodd MCP server keeps loading its
+  files from the release it started with, until the session is restarted. New
+  sessions, every hook call and the restarted dashboard get the new release. Restart
+  Claude to move every session to it (closing and reopening the app once a day does).
+  A session that stays open across two updates keeps its folder too: the server
+  writes a lease, and cleanup keeps any folder a live lease names, plus the current and
+  previous release. Windows preflight also allows the esbuild service spawned
+  by a leased legacy stdio MCP server to keep running in that folder. Other
+  helpers using the checkout still block. New client registrations use shared
+  HTTP by default, so the legacy stdio case applies only to older open sessions
+  and clients configured for stdio.
+- **Hooks and instructions** are read through the junction: an old session gets the
+  new hook scripts on its next call, with the hook wiring (`hooks.json`) it loaded at
+  start. So a hook script is never removed or renamed within a release; keep a stub
+  for one release.
+- **Tool changes stay additive.** A session that already loaded a tool's schema keeps
+  it until it restarts (Claude Code re-reads the tool list, but the model keeps
+  the schema it has). New tools and new optional fields are safe; a removed tool, a
+  renamed field or a newly required one needs an upgrade note telling users to restart
+  sessions.
+- **The dashboard still restarts** (it runs the scheduler), but the install happens
+  before it stops, so it is down only for the junction move, the migrations and its
+  start. Its first page loads compile in the new folder.
+
+```bash
+node ops/scripts/versions.mjs status            # the links, the release folders and why each is kept
+node ops/scripts/versions.mjs adopt --ws <ws>   # what adopting would do; --yes does it
+node ops/scripts/versions.mjs rollback --ws <ws> --yes   # back to the previous committed selection
+node ops/scripts/versions.mjs gc --yes          # remove release folders nothing uses
+node ops/scripts/versions.mjs undo --yes        # back to single checkouts (the -legacy folders)
+```
+
+**Adopting** (once per install, with the dashboard stopped; Claude sessions may stay
+open): `adopt` checks that the core and each pack behind `moduleRoots` sit exactly on a
+release tag, clean, with an `origin`, at `<org>\dodd-core` and `<org>\packages\<pack>`
+(a pack's `link:../../../../dodd-core` dependency needs that depth). It makes a bare
+store per repo (a local clone, its `origin` set to the checkout's), installs the current
+release into its folder, smoke-tests the Dodd MCP server, and only then renames each
+checkout to `versions\<name>@<version>-legacy` and puts a junction in its place. A
+checkout that cannot be renamed (`EBUSY`: a terminal, an editor or another process has
+its working folder in it) stops the switch, and the checkouts already moved go back. Open sessions'
+Dodd MCP servers keep running through the rename (their working folder is elsewhere,
+and Windows allows renaming a folder whose files are loaded). Nothing registered
+changes: the MCP registration, the plugin marketplace, `start.bat`, the `CLAUDE.md`
+imports and `moduleRoots` all keep naming `<org>\dodd-core` and `<org>\packages\<pack>`.
+
+**Moving packs into the layout** (v0.52). The updater can only move, check and roll back a pack that
+is a Git install in the layout. Two commands get one there, each with a preview (no change without
+`--yes`), refused while the dashboard runs (`--port`, else `DODD_DASHBOARD_PORT`, else 38472), and
+done as one update transaction of kind `install` that a failure or `upgrade.mjs --recover` undoes:
+
+- `dodd packs add <org>/packages/<repo>`: a clean Git checkout exactly at its release tag, with a
+  trusted origin, that is not in `state.json` yet (Worktrees on an install adopted before it was
+  a release). It is registered at the **same** version: the bare store is cloned from it, the
+  release folder prepared, and its covered bytes must equal the checkout's (local changes stop it).
+- `dodd packs install <id> [--url <clone url>]`: a pack named in `packages/core-lib/src/pack-catalog.json`
+  (the generic Dodd packs; not a trust list). The clone URL is the core's origin with the
+  repository name replaced; a core whose origin is not `Dodd-Zone` needs `--url`. It installs the
+  highest release whose `host.core` holds the running core, verified as a release, and refuses
+  (`modules-missing`) when that release lacks a module the folder there has. A non-Git copy at
+  `<org>/packages/<repo>` is replaced; with nothing there it is a fresh install, and the command
+  prints the `moduleRoots` line to add.
+
+Either way the old folder is kept as `versions\<repo>@<version>-legacy` until `versions.mjs gc
+--include-legacy`, and a pinned or newly installed pack's entry in `dodd.packs.lock.json` follows.
+Every store the installer touches gets `core.autocrlf=false` and `core.eol=lf`, so a release folder
+has the tag's exact bytes on every machine. `doctor.mjs` lists each `moduleRoots` pack that still
+needs `packs add` or `packs install` (`ops/scripts/lib/pack-moves.mjs`; run them from a terminal with
+the dashboard stopped, checkouts first, then catalog packs: workspace-automation, widget, GitHub), and a
+`moduleRoots` line that names a release folder instead of the link. The updater's `not-in-layout` blocker names `dodd packs add`.
+
+**Undo** puts each `-legacy` folder back at its path (it refuses when one is gone:
+`gc --include-legacy` removes them) and sets `state.json` aside; the release folders
+stay until you delete `versions\`. After an update, undo returns to the release from
+before adopt; the workspace migrations since stay applied.
+
+**Not removed while in use:** a folder is removed only when it is not the current or
+the previous release and no live lease names it; even then it is first renamed aside
+(refused while a process has its working folder in it) and its native files deleted
+(refused while loaded or running), and on any refusal it is put back untouched. A
+recursive delete of a folder in use would stop part-way, after deleting its JS files.
+
+## Workspace migrations
+
+A core change that an existing workspace needs (a new config key, a `content.yaml`
+kind, a renamed file) ships as a migration, so every install catches up the same
+way, however far behind it is. A new workspace from `templates/workspace/` already
+has the change and needs none.
+
+The chain starts empty at 0.60.0, the first public release: a 0.60.0 workspace needs no
+migration, and the next one is `0021-<slug>.mjs` (`migrations/README.md`). Numbers 0001 to
+0020 were used before 0.60.0 and are never reused.
+
+```bash
+node ops/scripts/migrate.mjs --ws <workspace>              # status: what each would do
+node ops/scripts/migrate.mjs --ws <workspace> --apply      # apply the automatic ones
+node ops/scripts/migrate.mjs --ws <workspace> --apply 0021 # one that needs your yes
+node ops/scripts/migrate.mjs --ws <workspace> --skip 0021  # decline it
+node ops/scripts/migrate.mjs --ws <workspace> --plan --json # dry run: each pending one's plan and declared writes
+node ops/scripts/migrate.mjs --ws <workspace> --revert <run> # undo one --apply run
+```
+
+**Runs.** Each `--apply` is one run, `<state>/migrations/runs/<run id>/run.json`
+(`dodd.migration-run/1`). Every write a migration makes through its context is
+journaled write-ahead: the entry and a copy of the bytes it replaces are on disk
+before the file changes. If a migration fails, the whole run is reverted and nothing after it runs.
+`migrations.json` names the run of each applied migration. `--revert <run>` undoes a
+run newest write first. A file that changed since the run is left alone and listed, and
+the run ends `partial` (exit 1). A full revert makes the run's migrations pending
+again. A saved copy is used only when it matches its recorded sha256. A direct
+`apply()` call outside a run, as in a test, is journaled in a run of its own. Writes land at the real path: a write through a link changes the file it points at and keeps the link, and `remove` and `move` refuse a link. A rewritten file keeps its mode, and a revert restores it.
+
+**Writing one:** `migrations/NNNN-<slug>.mjs`, the next free number, exporting:
+- `id` (the file name without `.mjs`), `title` (one line);
+- `consent: true` when it changes anything outside the workspace (user-level
+  settings, memory files), or needs a person to read a dry run first. It then runs
+  only when named with `--apply <id>`; `upgrade` and `doctor` list it;
+- `detect(ctx)`, read-only: `{ needed: false }` when the workspace already has the
+  change, whoever made it; `{ needed: true, plan }` with what `apply` would do; or
+  `{ manual }` when a person has to decide (for example two candidate folders);
+- `apply(ctx)`: makes the change and returns `{ changed: [paths] }`.
+
+**From `JOURNALED_FROM` (0018) on, so every new migration:**
+- an automatic migration writes only inside the workspace and only through
+  `ctx.writeDoc`, `ctx.writeFile`, `ctx.remove`, `ctx.move` and `ctx.mkdir`. The
+  self-test scans these files for direct `fs` writes, renames, removes and
+  `child_process`.
+- `detect` also returns `writes: [{ op, path }]` (`op` is `write`, `create`,
+  `remove`, `move` with `to`, or `mkdir`; parent folders of a declared path need
+  no entry). A write that was not declared, or whose real path leaves the
+  workspace, fails the migration before it happens (`undeclared-write`,
+  `outside-workspace`), and the run is reverted.
+
+A consent migration may still call a script with `ctx.runScript`; that script needs
+its own preview and undo.
+
+Rules:
+- **`detect` is the truth.** A workspace changed by hand, or by an old update
+  package, must come out `needed: false`, and nothing is written for it.
+  `<state>/migrations.json` only records what the runner applied or was told to
+  skip.
+- **Idempotent.** The runner asks `detect` again after `apply`, and fails the
+  migration if it is still needed.
+- **Keep what people wrote.** Edit YAML through `ctx.readDoc` and `ctx.writeDoc`,
+  which keep comments and order, back the file up under
+  `<state>/migrations/backups/` and journal the write. Don't rewrite a whole file.
+- **Ask for paths, don't keep them.** `ctx.configFile()` and `ctx.stateDir()` are
+  resolved on each call, because a migration may move them.
+- **Reuse scripts.** A large change with its own backup and rollback stays a
+  script; the migration detects the need and calls it with `ctx.runScript` (a
+  consent migration only).
+- **Content moves.** A layout change the core makes is a migration, with consent,
+  a dry-run plan and a rollback (build it on `ops/scripts/lib/content-move.mjs`). A move that needs judgement (which mission
+  a session belongs to, whether a mission is really about Dodd) is a person's:
+  `doctor.mjs` reports what looks out of place, and the person runs
+  `move-content.mjs` ([maintenance.md](maintenance.md), "Moving content").
+- **Test it** in `ops/scripts/migrations.selftest.mjs`: one fixture that needs it,
+  one that already has it, and a second `--apply` that changes nothing. The runner
+  itself is tested there on the fixture chain in `ops/scripts/fixtures/migrations/`
+  (an automatic, a consent and a manual one), through `migrate.mjs --migrations <dir>`.
+
+### Workspaces from before 0.60
+
+Releases before 0.60.0 were never public, and their migrations (0001 to 0020) are not
+in this core. A workspace made by one of them must have applied all twenty before it
+moves to 0.60.0: run `migrate.mjs` from that older core until it says "Up to date",
+then switch cores. `doctor.mjs` names what such a workspace still lacks and points
+here: the pre-0.2.0 names (`jarvis.config.yaml`, `.jarvis/`, the `jarvis@jarvis`
+plugin, the `jarvis` MCP server), and a `metaMission` key or meta mission from
+before 0.5.0. The code that read those names stays, so such a workspace still
+starts; rename them with `ops/scripts/migrate-dodd-rename.mjs` (`--user` for
+the user settings) and move Dodd's own sessions into `content/meta/` with
+`move-content.mjs`.
+
+An install on such a core cannot reach 0.60.0 with Update now or `upgrade.mjs`: the public
+repository's history starts at 0.60.0, so the installed release is not contained in it (the
+"cannot fast-forward" blocker), and the old core trusts packs only from its old org. Move it by
+hand with the dashboard stopped: point each store in `versions/` at the Dodd-Zone repository and
+fetch it, prepare the 0.60.0 core folder and the packs' new releases beside the old ones, switch
+the links and `versions/state.json`, then, with the new core, write the pack lock again (`dodd
+packs lock`; a pack that is not a Dodd-Zone release is adopted by hash) and run `doctor.mjs`.
+The old folders stay until `versions.mjs gc`, so switching the links back undoes the move.
+
+## Checking an install
+
+`node ops/scripts/doctor.mjs --ws <workspace>` checks the tools, the core checkout,
+the workspace config and files, the content layout, Claude Code's registration, the
+lessons, pending migrations, and whether each pack's `requires.core` fits this core.
+It changes nothing ([maintenance.md](maintenance.md), "Checking an install").
+
+## Packs and core versions
+
+A pack's module manifests may say which cores they work with:
+
+```yaml
+requires:
+  core: ">=0.3.0"        # space-separated comparators: >=, >, <=, <, =
+```
+
+A core outside the range skips that module and says why (System > Jobs, `job-config
+validate`, `doctor`). Cores before 0.3.0 reject the key and drop the module, so a
+pack adds it only once every install it runs on is at 0.3.0 or later.
+
+## Without the remote
+
+A PC that cannot reach the core repo gets a bundle:
+1. `node ops/scripts/release.mjs <version> --finish --bundle <dir>` writes
+   `dodd-core-<version>.bundle` (every release tag) and an `UPGRADE.md`.
+2. Copy both over.
+3. On that PC, run `node ops/scripts/upgrade.mjs --from <bundle>`.
+
+## Two GitHub accounts on one machine
+
+When the core lives under a personal account and the machine's `gh` is signed in
+to a work account as well:
+
+- **Commits and pushes** follow git config: an `includeIf "hasconfig:remote.*.url:..."`
+  that sets the personal author for the core's remote, and a `url.<ssh-alias>.insteadOf`
+  that pushes through the personal key. Dodd reads the core's repo from such a
+  rewritten remote (`git@<alias>:owner/name.git`) like any other.
+- **Dodd's own `gh` calls** (proposal issues, the CI checks, the
+  release PR and the GitHub release in `release.mjs`) follow `DODD_GH_ACCOUNTS` ([configuration.md](configuration.md)).
+  `release.mjs --gh-user <login>` overrides it for one release ([Releasing](#releasing)).
+- **Your own `gh` calls** in a shell are yours to route (a shell function that
+  sets `GH_TOKEN` from `gh auth token --user` for the personal owners).
+
+## Keeping org material out
+
+The core repo may be read by anyone its owner shares it with, so the core must
+never hold org or personal values (`CLAUDE.md` in the core). The leak scan checks
+this with generic rules plus a private denylist (where it is found:
+[modules-and-packs.md](modules-and-packs.md), "Rules for the core"; from a
+`.wt` worktree it is found beside the dev clone, and a scan that finds none
+prints a warning saying where it looked):
+- **`--untracked`** also reads new files git does not track yet. `release` uses it.
+- **`--history`** reads every version of every file in every commit. Run it before
+  a repo is pushed anywhere for the first time, because history is published too.
+
+On a `work` install, org material stays in the workspace and the org's pack. It
+reaches other installs only after a person decides it should.
+
+## Moving folders and renaming
+
+To move a workspace, the core or a pack to new paths, use
+`ops/scripts/move-workspace.mjs`. It carries Claude Code, desktop app and Codex
+sessions with the folder ([maintenance.md](maintenance.md), "Moving folders").
+`ops/scripts/migrate-dodd-rename.mjs` is the 0.2.0 rename of a workspace's own
+names (`CHANGELOG.md`).

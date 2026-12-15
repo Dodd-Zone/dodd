@@ -1,0 +1,1172 @@
+// The logic of the git guard (git-guard.mjs): find each git invocation in a Bash or
+// PowerShell command, work out the directory it runs in, and decide whether it is a
+// mutating git command inside a protected checkout. Pure apart from the file-system
+// checks, which are injectable so the selftest runs Windows cases on any OS.
+//
+// Protected checkouts come from three places:
+//   1. <DODD_HOME>/profiles/*.yaml: each repo's `protected` list and its `base` clone
+//      (a repo with `landing: ff-main`, the workspace, has no protected base).
+//   2. Built in: the prod core and prod pack checkouts beside the workspace,
+//      <DODD_HOME>/../dodd-core and every folder in <DODD_HOME>/../packages, and, in the
+//      versions layout, every release folder and store under <DODD_HOME>/../versions.
+//   3. DODD_PROTECTED_PATHS: extra paths, separated by semicolons.
+// The workspace itself (DODD_HOME) is never protected: it commits to main by rule.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+
+/** Subcommands denied in a protected checkout. `branch` is denied only with a
+ *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
+export const DENIED = new Set([
+  "switch", "checkout", "merge", "rebase", "reset", "commit", "push", "pull", "cherry-pick",
+  "revert", "stash", "clean", "am", "apply", "restore",
+]);
+
+/** `git branch` flags that only list. A branch name with none of these creates a branch. */
+const BRANCH_LIST_FLAGS = new Set([
+  "-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+  "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format",
+  "--column", "--no-column", "--color", "--no-color", "-i", "--ignore-case", "--abbrev", "--no-abbrev",
+]);
+const BRANCH_MUTATING_FLAGS = new Set([
+  "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force",
+  "-u", "--set-upstream-to", "--unset-upstream", "--edit-description", "-t", "--track", "--no-track",
+]);
+
+/** Explicit listing modes and modifiers accepted by git tag. */
+const TAG_LIST_MODES = new Set([
+  "-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+]);
+const TAG_LIST_OPTIONS = new Set([
+  "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "-i", "--ignore-case",
+]);
+
+/** git global options that take a separate value (`git -c k=v status`). */
+const GLOBAL_WITH_VALUE = new Set(["-c", "--exec-path", "--namespace", "--config-env", "--super-prefix", "--list-cmds", "--attr-source"]);
+
+// ---------------------------------------------------------------------------
+// Tokenizer: words and control operators, with quotes, for bash and PowerShell
+// ---------------------------------------------------------------------------
+
+/**
+ * Split a command line into tokens: { w: word } or { op: "&&" | "||" | ";" | "|" | "&" | "\n" | "(" | ")" }.
+ * Single and double quotes group (no expansion is tracked). A backslash escapes the next
+ * character only before a quote or space, so Windows paths keep their backslashes.
+ * A backtick escapes the next character (PowerShell). `$( ... )` is kept inside the word.
+ */
+export function tokenize(src) {
+  const out = [];
+  let cur = "";
+  let has = false;
+  const push = () => {
+    if (has) out.push({ w: cur });
+    cur = "";
+    has = false;
+  };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if ((c === "<" && src[i + 1] === "<" && src[i + 2] !== "<") || (c === "@" && (src[i + 1] === "'" || src[i + 1] === '"') && /^\r?\n/.test(src.slice(i + 2)))) {
+      // A heredoc (<<EOF, <<'EOF', <<-EOF) or a PowerShell here-string (@' ... '@):
+      // its body is data, not commands. Skip from the next newline to the closing line.
+      push();
+      let close;
+      let j;
+      if (c === "@") {
+        close = (line) => line.startsWith(src[i + 1] + "@");
+        j = i + 2;
+      } else {
+        const m = /^<<-?\s*(['"]?)([A-Za-z0-9_.-]+)\1/.exec(src.slice(i));
+        if (!m) {
+          cur += "<<";
+          has = true;
+          i++;
+          continue;
+        }
+        const tag = m[2];
+        close = (line) => line.trim() === tag;
+        j = i + m[0].length;
+        // The rest of this line (e.g. `| git commit -F -`, `)"`) is still command text.
+        const nl = src.indexOf("\n", j);
+        const restOfLine = nl < 0 ? src.slice(j) : src.slice(j, nl);
+        const bodyEnd = (() => {
+          if (nl < 0) return src.length;
+          let k = nl + 1;
+          while (k < src.length) {
+            const e = src.indexOf("\n", k);
+            const line = e < 0 ? src.slice(k) : src.slice(k, e);
+            if (close(line)) return e < 0 ? src.length : e;
+            if (e < 0) return src.length;
+            k = e + 1;
+          }
+          return src.length;
+        })();
+        out.push(...tokenize(restOfLine));
+        i = bodyEnd - 1;
+        continue;
+      }
+      let k = src.indexOf("\n", j) + 1;
+      let endAt = src.length;
+      while (k > 0 && k < src.length) {
+        const e = src.indexOf("\n", k);
+        const line = e < 0 ? src.slice(k) : src.slice(k, e);
+        if (close(line)) {
+          endAt = k + 2;
+          break;
+        }
+        if (e < 0) break;
+        k = e + 1;
+      }
+      cur = "<here-string>";
+      has = true;
+      i = endAt - 1;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      // Find the closing quote; inside double quotes skip \" and `" escapes.
+      let end = i + 1;
+      for (; end < src.length; end++) {
+        if (src[end] === c) break;
+        if (c === '"' && (src[end] === "\\" || src[end] === "`") && src[end + 1] === '"') end++;
+      }
+      // No closing quote (a message with a stray apostrophe): the rest is one word.
+      // The git directory and subcommand come before it, so they are already read.
+      cur += src.slice(i + 1, end).replace(/[\\`]"/g, '"');
+      has = true;
+      i = end;
+      continue;
+    }
+    if (c === "\\" && (src[i + 1] === '"' || src[i + 1] === "'" || src[i + 1] === " ")) {
+      cur += src[i + 1];
+      has = true;
+      i++;
+      continue;
+    }
+    if (c === "\\" && src[i + 1] === "\n") {
+      i++;
+      continue;
+    }
+    if (c === "`" && i + 1 < src.length) {
+      if (src[i + 1] === "\n") {
+        i++;
+        continue;
+      }
+      cur += src[i + 1];
+      has = true;
+      i++;
+      continue;
+    }
+    if (c === "$" && src[i + 1] === "(") {
+      // Command substitution: keep it in the word, balanced.
+      let depth = 0;
+      let j = i + 1;
+      for (; j < src.length; j++) {
+        if (src[j] === "(") depth++;
+        else if (src[j] === ")" && --depth === 0) break;
+      }
+      cur += src.slice(i, j + 1);
+      has = true;
+      i = j;
+      continue;
+    }
+    if (c === "#" && !has) {
+      // A comment runs to the end of the line.
+      const nl = src.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl - 1;
+      continue;
+    }
+    if (c === " " || c === "\t" || c === "\r") {
+      push();
+      continue;
+    }
+    const two = src.slice(i, i + 2);
+    if (two === "&&" || two === "||") {
+      push();
+      out.push({ op: two });
+      i++;
+      continue;
+    }
+    if (c === ";" || c === "|" || c === "\n" || c === "(" || c === ")" || c === "{" || c === "}") {
+      // `{`/`}` group like `(`/`)` for this purpose; `2>&1` style redirects stay words.
+      if ((c === "{" || c === "}") && has) {
+        cur += c;
+        continue;
+      }
+      push();
+      out.push({ op: c === "{" ? "(" : c === "}" ? ")" : c });
+      continue;
+    }
+    if (c === "&") {
+      if (has && /[<>]$/.test(cur)) {
+        cur += c; // 2>&1
+        continue;
+      }
+      push();
+      // PowerShell call operator `& git ...`: a word position marker, not a separator.
+      out.push({ op: "&" });
+      continue;
+    }
+    cur += c;
+    has = true;
+  }
+  push();
+  return out;
+}
+
+/** Group tokens into simple commands: [{ words, sep }] where sep is the operator after it. */
+export function splitCommands(tokens) {
+  const cmds = [];
+  let words = [];
+  for (const t of tokens) {
+    if (t.w !== undefined) {
+      words.push(t.w);
+      continue;
+    }
+    if (t.op === "&" && words.length === 0) continue; // PowerShell `& git ...`
+    if (t.op === "(") {
+      if (words.length) cmds.push({ words, sep: ";" });
+      words = [];
+      cmds.push({ open: true });
+      continue;
+    }
+    if (t.op === ")") {
+      if (words.length) cmds.push({ words, sep: ";" });
+      words = [];
+      cmds.push({ close: true });
+      continue;
+    }
+    if (words.length) cmds.push({ words, sep: t.op });
+    else if (cmds.length && cmds[cmds.length - 1].words) cmds[cmds.length - 1].sep = t.op;
+    words = [];
+  }
+  if (words.length) cmds.push({ words, sep: ";" });
+  return cmds;
+}
+
+// ---------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------
+
+/** Path helpers for one flavour: Windows (case-insensitive, drive letters, git-bash /c/ paths) or POSIX. */
+export function pathFlavor(win) {
+  const p = win ? path.win32 : path.posix;
+  const toNative = (s) => {
+    let x = String(s);
+    if (win) {
+      const m = /^\/(?:mnt\/)?([a-zA-Z])(?:\/|$)(.*)$/.exec(x);
+      if (m) x = `${m[1].toUpperCase()}:/${m[2]}`;
+      x = x.replace(/\//g, "\\");
+    }
+    return x;
+  };
+  const resolve = (base, s) => p.resolve(toNative(base), toNative(s));
+  const key = (s) => {
+    let x = p.resolve(toNative(s));
+    if (win) x = x.toLowerCase();
+    return x.replace(/[\\/]+$/, "");
+  };
+  /** Is `dir` the same as, or inside, `root`? Segment-wise, so `dodd` is not a prefix of `dodd-core`. */
+  const inside = (dir, root) => {
+    const d = key(dir);
+    const r = key(root);
+    if (d === r) return true;
+    const rel = p.relative(r, d);
+    return rel !== "" && !rel.startsWith("..") && !p.isAbsolute(rel);
+  };
+  return { p, win, toNative, resolve, key, inside };
+}
+
+/** Expand ~, $VAR, ${VAR} and $env:VAR. Returns null when something cannot be expanded. */
+export function expandWord(word, env, home) {
+  if (word.includes("$(") || word.includes("`")) return null;
+  let s = word;
+  if (s === "~" || s.startsWith("~/") || s.startsWith("~\\")) s = home + s.slice(1);
+  let failed = false;
+  s = s.replace(/\$env:([A-Za-z_][A-Za-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (_m, a, b, c) => {
+    const name = a || b || c;
+    const v = env[name] ?? (a ? Object.entries(env).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1] : undefined);
+    if (v === undefined || v === "") failed = true;
+    return v ?? "";
+  });
+  if (failed) return null;
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// Finding git invocations and their directories
+// ---------------------------------------------------------------------------
+
+const CD_COMMANDS = new Set(["cd", "chdir", "pushd", "set-location", "sl", "push-location"]);
+const POP_COMMANDS = new Set(["popd", "pop-location"]);
+const WRAPPERS = new Set(["command", "builtin", "exec", "nohup", "time", "sudo", "env", "nice"]);
+const SHELLS = new Set(["bash", "sh", "zsh", "bash.exe", "sh.exe"]);
+const POWERSHELLS = new Set(["powershell", "pwsh", "powershell.exe", "pwsh.exe"]);
+
+const baseName = (w) => w.replace(/^.*[\\/]/, "").toLowerCase();
+const isGit = (w) => {
+  const b = baseName(w);
+  return b === "git" || b === "git.exe";
+};
+
+/**
+ * Every git invocation in `command`, with the directory it runs in.
+ * Returns [{ dir, args, sub, raw }] where dir is null when it cannot be worked out.
+ * Throws on input it cannot parse (the caller fails open).
+ */
+export function findGitInvocations(command, { cwd, env = process.env, home = os.homedir(), win = process.platform === "win32", exists = fs.existsSync, depth = 0 } = {}) {
+  const fl = pathFlavor(win);
+  const found = [];
+  const cmds = splitCommands(tokenize(command));
+  let dir = cwd;
+  let prevDir = cwd;
+  const stack = [];
+  const scopes = [];
+  let skipChain = false; // after a failed cd joined by &&
+
+  const resolveDir = (target) => {
+    if (dir === null) return null;
+    const ex = expandWord(target, env, home);
+    if (ex === null) return null;
+    return fl.resolve(dir, ex);
+  };
+
+  for (const c of cmds) {
+    if (c.open) {
+      scopes.push(dir);
+      continue;
+    }
+    if (c.close) {
+      if (scopes.length) dir = scopes.pop();
+      continue;
+    }
+    if (skipChain) {
+      skipChain = c.sep === "&&";
+      continue;
+    }
+    let words = c.words.slice();
+    // Leading VAR=value assignments (bash) and wrappers.
+    let gitDirEnv = null;
+    let workTreeEnv = null;
+    while (words.length) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(words[0]);
+      if (m) {
+        if (m[1] === "GIT_DIR") gitDirEnv = m[2];
+        if (m[1] === "GIT_WORK_TREE") workTreeEnv = m[2];
+        words.shift();
+        continue;
+      }
+      if (WRAPPERS.has(baseName(words[0])) && words.length > 1) {
+        words.shift();
+        while (words.length && /^-/.test(words[0])) words.shift();
+        continue;
+      }
+      break;
+    }
+    if (!words.length) continue;
+    const head = baseName(words[0]);
+
+    if (CD_COMMANDS.has(head)) {
+      // Skip flags: bash `cd -L/-P/-e/-@`, PowerShell `-Path`/`-LiteralPath`/`-PassThru`.
+      const target = words.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? null;
+      const before = dir;
+      let next;
+      if (target === null) next = home;
+      else if (target === "-") next = prevDir;
+      else next = resolveDir(target);
+      const ok = next !== null && (next === home || exists(next));
+      if (head === "pushd" || head === "push-location") stack.push(before);
+      if (ok) {
+        prevDir = before;
+        dir = next;
+      } else if (next === null) {
+        // A target we cannot expand: we no longer know where later commands run.
+        dir = null;
+      } else if (c.sep === "&&") {
+        // `cd missing && git ...`: the chain stops, git never runs.
+        skipChain = true;
+      }
+      // `cd missing; git ...` (or a newline): the cd failed and git runs in the old dir.
+      continue;
+    }
+    if (POP_COMMANDS.has(head)) {
+      if (stack.length) dir = stack.pop();
+      continue;
+    }
+    if (SHELLS.has(head) || POWERSHELLS.has(head)) {
+      // bash -c "...", powershell -Command "...": parse the inner command too.
+      const i = words.findIndex((w, k) => k > 0 && /^(-c|-command|-Command|--command)$/i.test(w));
+      if (i > 0 && words[i + 1] !== undefined && depth < 3 && dir !== null) {
+        found.push(...findGitInvocations(words.slice(i + 1).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
+      }
+      continue;
+    }
+    if (!isGit(words[0])) continue;
+
+    // git [global options] <sub> [args]
+    let gdir = dir;
+    if (workTreeEnv) gdir = resolveDir(workTreeEnv);
+    else if (gitDirEnv) {
+      const gd = resolveDir(gitDirEnv);
+      gdir = gd === null ? null : fl.p.dirname(gd);
+    }
+    const args = words.slice(1);
+    let k = 0;
+    let workTree = null;
+    let gitDir = null;
+    for (; k < args.length; k++) {
+      const a = args[k];
+      if (a === "-C") {
+        const t = args[++k];
+        if (t === undefined) break;
+        const ex = expandWord(t, env, home);
+        gdir = gdir === null || ex === null ? null : fl.resolve(gdir, ex);
+        continue;
+      }
+      const wt = /^--work-tree(?:=(.*))?$/.exec(a);
+      if (wt) {
+        workTree = wt[1] ?? args[++k];
+        continue;
+      }
+      const gd = /^--git-dir(?:=(.*))?$/.exec(a);
+      if (gd) {
+        gitDir = gd[1] ?? args[++k];
+        continue;
+      }
+      if (GLOBAL_WITH_VALUE.has(a)) {
+        k++;
+        continue;
+      }
+      if (a.startsWith("-")) continue;
+      break;
+    }
+    if (workTree !== null) {
+      const ex = expandWord(workTree, env, home);
+      gdir = gdir === null || ex === null ? null : fl.resolve(gdir, ex);
+    } else if (gitDir !== null) {
+      const ex = expandWord(gitDir, env, home);
+      gdir = gdir === null || ex === null ? null : fl.p.dirname(fl.resolve(gdir, ex));
+    }
+    const sub = args[k] ?? null;
+    found.push({ dir: gdir, sub, args: args.slice(k + 1), raw: words.join(" ") });
+  }
+  return found;
+}
+
+/** Is this git invocation one the guard denies in a protected checkout? */
+export function isMutating(sub, args) {
+  if (!sub) return false;
+  const s = sub.toLowerCase();
+  if (DENIED.has(s)) return true;
+  if (s === "tag") {
+    if (args.length === 0) return false;
+    if (!TAG_LIST_MODES.has(args[0].split("=")[0])) return true;
+    const separator = args.indexOf("--");
+    const options = separator < 0 ? args : args.slice(0, separator);
+    return options.some((arg) => {
+      if (!arg.startsWith("-")) return false;
+      const flag = arg.split("=")[0];
+      return !TAG_LIST_MODES.has(flag) && !TAG_LIST_OPTIONS.has(flag) && !/^-n\d*$/.test(arg);
+    });
+  }
+  if (s === "branch") {
+    if (args.some((a) => BRANCH_MUTATING_FLAGS.has(a.split("=")[0]))) return true;
+    if (args.some((a) => BRANCH_LIST_FLAGS.has(a.split("=")[0]))) return false;
+    return args.some((a) => !a.startsWith("-"));
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// The protected set
+// ---------------------------------------------------------------------------
+
+let yamlMod;
+/** The `yaml` package, from the lessons package beside this plugin; null when absent. */
+function yamlLib() {
+  if (yamlMod !== undefined) return yamlMod;
+  try {
+    const req = createRequire(new URL("../../../packages/lessons/package.json", import.meta.url));
+    yamlMod = req("yaml");
+  } catch {
+    yamlMod = null;
+  }
+  return yamlMod;
+}
+
+/** Every repo entry in <home>/profiles/*.yaml: [{ file, repo }]. Unreadable files are skipped (noted on stderr). */
+function profileEntries(home, { win, readDir, readFile, parseYaml }) {
+  const fl = pathFlavor(win);
+  const dir = fl.p.join(fl.toNative(home), "profiles");
+  let files = [];
+  try {
+    files = readDir(dir).filter((f) => /\.ya?ml$/i.test(f)).map((f) => ({ file: fl.p.join(dir, f), label: f }));
+  } catch {
+    files = []; // no profiles folder yet
+  }
+  const projects = fl.p.join(fl.toNative(home), "content", "projects");
+  try {
+    for (const name of readDir(projects)) {
+      if (typeof name !== "string" || name.startsWith(".") || name.startsWith("_")) continue;
+      files.push({ file: fl.p.join(projects, name, "project.yaml"), label: `../content/projects/${name}/project.yaml` });
+    }
+  } catch {
+    // A workspace without project content can still use legacy profiles.
+  }
+  const parse = files.length ? (parseYaml ?? yamlLib()?.parse) : null;
+  const out = [];
+  let machine;
+  if (parse) {
+    try {
+      machine = parse(readFile(fl.p.join(fl.toNative(home), ".dodd", "machine.yaml")));
+    } catch (e) {
+      // The parser's message can quote the file's private paths; name only the error kind.
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${e.code ?? e.name ?? "unreadable"})\n`);
+    }
+  }
+  for (const { file, label } of files) {
+    if (!parse) break;
+    let doc;
+    try {
+      doc = parse(readFile(file));
+    } catch (e) {
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file}: ${e.message}\n`);
+      continue;
+    }
+    for (const repo of canonicalRepos(doc, machine) ?? profileRepos(doc)) out.push({ file: label, repo });
+  }
+  return out;
+}
+
+/**
+ * A canonical manifest's repositories (version 1, `key`, `repos[].{id, remote, packs}`) joined with the
+ * private machine registry (`projects.<KEY>.repos.<id>.base`, `packs.worktrees`): one legacy-shaped entry per
+ * repository, so a clone bound only in .dodd/machine.yaml is still protected.
+ */
+function canonicalRepos(doc, machine) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc) || doc.version !== 1 || typeof doc.key !== "string" || !Array.isArray(doc.repos)) return null;
+  const bound = machine?.projects?.[doc.key]?.repos;
+  return doc.repos.filter((r) => r && typeof r === "object").map((r) => {
+    const local = bound && typeof bound === "object" ? bound[r.id] : undefined;
+    const portable = r.packs?.worktrees && typeof r.packs.worktrees === "object" ? r.packs.worktrees : {};
+    const priv = local?.packs?.worktrees && typeof local.packs.worktrees === "object" ? local.packs.worktrees : {};
+    const merge = (key) => [...(Array.isArray(portable[key]) ? portable[key] : []), ...(Array.isArray(priv[key]) ? priv[key] : [])];
+    return { ...portable, ...priv, remote: r.remote, base: local?.base, protected: merge("protected"), protectedBranches: merge("protectedBranches") };
+  });
+}
+
+/** Repo entries in one profile file, whatever its shape: { repos: [...] }, a list, one repo, or a map of repos. */
+function profileRepos(doc) {
+  if (!doc || typeof doc !== "object") return [];
+  if (Array.isArray(doc)) return doc.filter((r) => r && typeof r === "object");
+  if (Array.isArray(doc.repos)) return doc.repos.filter((r) => r && typeof r === "object");
+  if (doc.repos && typeof doc.repos === "object") return Object.values(doc.repos).filter((r) => r && typeof r === "object");
+  if ("base" in doc || "protected" in doc) return [doc];
+  return Object.values(doc).filter((r) => r && typeof r === "object" && ("base" in r || "protected" in r));
+}
+
+/**
+ * Protected checkouts: [{ path, kind: "protected" | "base", source }].
+ * `home` is the workspace (DODD_HOME); null when unknown (then only DODD_PROTECTED_PATHS apply).
+ */
+export function protectedCheckouts({ home, env = process.env, win = process.platform === "win32", readDir = (d) => fs.readdirSync(d), readFile = (f) => fs.readFileSync(f, "utf8"), parseYaml } = {}) {
+  const fl = pathFlavor(win);
+  const out = [];
+  const add = (p, kind, source) => {
+    if (!p || typeof p !== "string") return;
+    const abs = home ? fl.resolve(home, p) : fl.p.isAbsolute(fl.toNative(p)) ? fl.toNative(p) : null;
+    if (abs) out.push({ path: abs, kind, source });
+  };
+  if (home) {
+    add(fl.p.join(fl.toNative(home), "..", "dodd-core"), "protected", "built-in (prod core)");
+    // Prod packs: each folder in <org>/packages (a release-tag checkout, or in the versions layout
+    // a junction into versions/). Listed one by one: a checkout with its own .git below a protected
+    // root counts as nested and is allowed, so protecting packages/ as a whole would protect none.
+    const packagesDir = fl.p.join(fl.toNative(home), "..", "packages");
+    let packs = [];
+    try { packs = readDir(packagesDir); } catch { /* no packages folder */ }
+    for (const name of packs) add(fl.p.join(packagesDir, name), "protected", "built-in (prod pack)");
+    // The versions layout: every installed release folder and bare store (ops/scripts/lib/versions.mjs).
+    add(fl.p.join(fl.toNative(home), "..", "versions"), "protected", "built-in (prod release folders)");
+    for (const { file: f, repo: r } of profileEntries(home, { win, readDir, readFile, parseYaml })) {
+      const prot = Array.isArray(r.protected) ? r.protected : r.protected ? [r.protected] : [];
+      for (const p of prot) add(p, "protected", `profiles/${f}`);
+      if (r.base && r.landing !== "ff-main") add(r.base, "base", `profiles/${f}`);
+    }
+  }
+  for (const p of String(env.DODD_PROTECTED_PATHS ?? "").split(";").map((s) => s.trim()).filter(Boolean)) {
+    add(p, "protected", "DODD_PROTECTED_PATHS");
+  }
+  // The workspace is never protected, whatever a profile says.
+  return home ? out.filter((e) => fl.key(e.path) !== fl.key(home)) : out;
+}
+
+/** Resolve junctions, symlinks and 8.3 short names when the path exists; else the path as is. */
+function realish(p, realpath) {
+  try {
+    return realpath(p);
+  } catch {
+    return p;
+  }
+}
+
+/**
+ * The protected checkout `dir` is in, or null. A checkout nested inside a protected one
+ * (a `.git` file or folder strictly below the protected root, e.g. a linked worktree under
+ * `<base>/.claude/worktrees/`) is a different checkout and is not protected.
+ */
+export function protectedMatch(dir, entries, { win = process.platform === "win32", exists = fs.existsSync, realpath = fs.realpathSync.native } = {}) {
+  const fl = pathFlavor(win);
+  const d = realish(dir, realpath);
+  for (const e of entries) {
+    const root = realish(e.path, realpath);
+    if (!fl.inside(d, root)) continue;
+    let cur = fl.p.resolve(fl.toNative(d));
+    let nested = false;
+    while (fl.key(cur) !== fl.key(root)) {
+      if (exists(fl.p.join(cur, ".git"))) {
+        nested = true;
+        break;
+      }
+      const up = fl.p.dirname(cur);
+      if (up === cur) break;
+      cur = up;
+    }
+    if (!nested) return e;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Protected branches: pushes nobody makes by hand, from any checkout
+// ---------------------------------------------------------------------------
+
+/**
+ * Branches no `git push` may update, whatever checkout it runs from:
+ * [{ repo: "owner/name" (lower case), branch, source }]. Built in: main of
+ * dodd-zone/dodd, which takes only release merges (stage -> main through the PR
+ * release.mjs --prepare opens; release.mjs --finish pushes only the tag and stage).
+ * Also a profile repo's `protectedBranches: [main]` (with its `remote`), and
+ * DODD_PROTECTED_BRANCHES ("owner/name:branch;owner/name:branch").
+ */
+export function protectedBranches({ home, env = process.env, win = process.platform === "win32", readDir = (d) => fs.readdirSync(d), readFile = (f) => fs.readFileSync(f, "utf8"), parseYaml } = {}) {
+  const out = [{ repo: "dodd-zone/dodd", branch: "main", source: "built-in (the core's stage flow)" }];
+  if (home) {
+    for (const { file, repo: r } of profileEntries(home, { win, readDir, readFile, parseYaml })) {
+      const list = Array.isArray(r.protectedBranches) ? r.protectedBranches : r.protectedBranches ? [r.protectedBranches] : [];
+      if (!r.remote || typeof r.remote !== "string") continue;
+      const repo = repoOfUrl(r.remote) ?? r.remote.toLowerCase(); // owner/name or a GitHub URL
+      for (const b of list) if (typeof b === "string" && b) out.push({ repo, branch: b, source: `profiles/${file}` });
+    }
+  }
+  for (const item of String(env.DODD_PROTECTED_BRANCHES ?? "").split(";").map((s) => s.trim()).filter(Boolean)) {
+    const m = /^([^:\s]+\/[^:\s]+):(\S+)$/.exec(item);
+    if (m) out.push({ repo: m[1].toLowerCase(), branch: m[2], source: "DODD_PROTECTED_BRANCHES" });
+  }
+  return out;
+}
+
+/** owner/name from a GitHub remote URL (https, ssh, scp-like with a host alias), lower case; null otherwise. */
+export function repoOfUrl(url) {
+  const s = String(url ?? "").trim();
+  const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s) ?? /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** `git push` options that take a separate value. */
+const PUSH_WITH_VALUE = new Set(["--repo", "-o", "--push-option", "--receive-pack", "--exec"]);
+
+/**
+ * Where a `git push <args>` goes: { remote, branches, all }. remote is the first
+ * positional (null: the default); branches are the destination branch names
+ * (refs/heads/ stripped; tags and other refs left out); all is true for --all,
+ * --branches and --mirror. HEAD, @ and no refspec at all mean the current branch
+ * (`current`, from the caller; null when unknown). A delete (`:main`, `--delete main`) counts.
+ */
+export function pushTargets(args, { current = null } = {}) {
+  let remote = null;
+  const specs = [];
+  let all = false;
+  let del = false;
+  let tagsOnly = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") continue;
+    if (a.startsWith("-")) {
+      const name = a.split("=")[0];
+      if (name === "--all" || name === "--branches" || name === "--mirror") all = true;
+      else if (name === "--delete" || name === "-d") del = true;
+      else if (name === "--tags") tagsOnly = true;
+      else if (name === "--repo" && a.includes("=")) remote = a.slice(7);
+      else if (PUSH_WITH_VALUE.has(name) && !a.includes("=")) {
+        if (name === "--repo") remote = args[i + 1] ?? null;
+        i++;
+      }
+      continue;
+    }
+    if (remote === null) remote = a;
+    else specs.push(a);
+  }
+  const branches = [];
+  const norm = (ref) => {
+    if (ref === "HEAD" || ref === "@") return current;
+    if (ref.startsWith("refs/heads/")) return ref.slice(11);
+    if (ref.startsWith("refs/")) return null; // tags, notes, other namespaces
+    return ref;
+  };
+  for (const raw of specs) {
+    const spec = raw.replace(/^\+/, "");
+    const i = spec.indexOf(":");
+    let dst;
+    if (i < 0) dst = norm(spec);
+    else dst = norm(spec.slice(i + 1) || spec.slice(0, i));
+    if (dst) branches.push(dst);
+  }
+  if (!specs.length && !all && !tagsOnly && !del && current) branches.push(current);
+  return { remote, branches, all };
+}
+
+/** git config/plumbing reads for the push check, in `dir`: stdout trimmed, or null. */
+function gitQueryReal(dir, args) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/**
+ * The protected branch a `git push` invocation would update, or null.
+ * gitQuery(dir, args) reads git (injectable for the selftest).
+ */
+export function protectedPush(inv, branchesList, gitQuery = gitQueryReal) {
+  if (String(inv.sub ?? "").toLowerCase() !== "push" || inv.dir === null) return null;
+  const current = gitQuery(inv.dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const t = pushTargets(inv.args, { current });
+  let remote = t.remote;
+  let dests = t.branches;
+  if (remote === null) {
+    // `git push` / `git push --all`: the branch's push remote (`@{push}` is "<remote>/<branch>").
+    const up = gitQuery(inv.dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}"]);
+    const slash = up ? up.indexOf("/") : -1;
+    remote = slash > 0 ? up.slice(0, slash) : "origin";
+    if (slash > 0 && !t.all && dests.length === 1 && dests[0] === current) dests = [up.slice(slash + 1)];
+  }
+  const looksLikeUrl = /[:/\\]/.test(remote);
+  const url = looksLikeUrl ? remote : gitQuery(inv.dir, ["remote", "get-url", "--push", remote]);
+  const repo = repoOfUrl(url);
+  if (!repo) return null;
+  for (const pb of branchesList) {
+    if (pb.repo !== repo) continue;
+    if (t.all || dests.includes(pb.branch)) return { ...pb, remote, url };
+  }
+  return null;
+}
+
+export function protectedPushReason(inv, hit) {
+  return [
+    `Dodd git guard: \`git push\` would update \`${hit.branch}\` of ${hit.repo} (remote ${hit.remote}; from ${hit.source}).`,
+    `\`${hit.branch}\` takes only release merges: every change is a branch from the repo's base (origin/stage for the core) and a PR into stage (\`wt land\`),`,
+    "and a release reaches main only through the reviewed PR stage -> main that `node ops/scripts/release.mjs <version> --prepare` opens,",
+    "merged with a merge commit, then `node ops/scripts/release.mjs <version> --finish` (it pushes only the tag and stage).",
+    "Pushing other branches is allowed; pushing a release tag (v1.2.3) is not, see the tag rule. docs/shipping.md, \"Releasing\".",
+  ].join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// Release tags (S-15): only release.mjs --finish pushes a v<X.Y.Z> tag
+// ---------------------------------------------------------------------------
+
+/** Repos whose v<X.Y.Z> tags are releases an install will offer and run. */
+export const RELEASE_TAG_REPOS = ["dodd-zone/dodd"];
+
+const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+
+/**
+ * The release tags a `git push <args>` would send: { remote, tags, all }. tags are
+ * the v<X.Y.Z> names given as `v1.2.3`, `refs/tags/v1.2.3`, `<src>:refs/tags/v1.2.3`
+ * or `tag v1.2.3`; all is true for --tags, --follow-tags and --mirror (every tag, or
+ * those reachable from what is pushed). Deleting a tag is not a push of one.
+ */
+export function pushReleaseTags(args) {
+  let remote = null;
+  const specs = [];
+  let all = false;
+  let del = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") continue;
+    if (a.startsWith("-")) {
+      const name = a.split("=")[0];
+      if (name === "--tags" || name === "--follow-tags" || name === "--mirror") all = true;
+      else if (name === "--delete" || name === "-d") del = true;
+      else if (name === "--repo" && a.includes("=")) remote = a.slice(7);
+      else if (PUSH_WITH_VALUE.has(name) && !a.includes("=")) {
+        if (name === "--repo") remote = args[i + 1] ?? null;
+        i++;
+      }
+      continue;
+    }
+    if (remote === null) remote = a;
+    else specs.push(a);
+  }
+  const tags = [];
+  if (!del) {
+    for (let i = 0; i < specs.length; i++) {
+      let spec = specs[i].replace(/^\+/, "");
+      if (spec === "tag" && specs[i + 1]) spec = specs[++i];
+      const c = spec.indexOf(":");
+      const dst = (c < 0 ? spec : spec.slice(c + 1) || spec.slice(0, c)).replace(/^refs\/tags\//, "");
+      if (RELEASE_TAG.test(dst)) tags.push(dst);
+    }
+  }
+  return { remote, tags, all: all && !del };
+}
+
+/**
+ * The release-tag push a `git push` invocation makes to a repo in tagRepos, or null.
+ * It is stricter than "the tag is on main": the one legitimate push of a release
+ * tag is release.mjs --finish, which runs git itself and is not seen here.
+ */
+export function releaseTagPush(inv, tagRepos = RELEASE_TAG_REPOS, gitQuery = gitQueryReal) {
+  if (String(inv.sub ?? "").toLowerCase() !== "push" || inv.dir === null) return null;
+  const t = pushReleaseTags(inv.args);
+  if (!t.all && !t.tags.length) return null;
+  let remote = t.remote;
+  if (remote === null) {
+    const up = gitQuery(inv.dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}"]);
+    const slash = up ? up.indexOf("/") : -1;
+    remote = slash > 0 ? up.slice(0, slash) : "origin";
+  }
+  const url = /[:/\\]/.test(remote) ? remote : gitQuery(inv.dir, ["remote", "get-url", "--push", remote]);
+  const repo = repoOfUrl(url);
+  if (!repo || !tagRepos.includes(repo)) return null;
+  return { repo, remote, url, tags: t.tags, all: t.all };
+}
+
+export function releaseTagPushReason(hit) {
+  return [
+    `Dodd git guard: \`git push\` would send ${hit.all ? "tags (--tags, --follow-tags or --mirror)" : hit.tags.join(", ")} to ${hit.repo} (remote ${hit.remote}).`,
+    "A v<X.Y.Z> tag there is a release: the release check offers it and \"Update now\" installs it, so it must point at the reviewed merge on main.",
+    "Only `node ops/scripts/release.mjs <version> --finish` pushes one, after the stage -> main PR is merged. Never push a release tag by hand;",
+    "for a test, tag locally or use a name that is not v<X.Y.Z>. This rule is stricter than \"the tag is on main\" on purpose.",
+    "docs/shipping.md, \"Releasing\".",
+  ].join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// The decision
+// ---------------------------------------------------------------------------
+
+export function denyReason(inv, entry) {
+  const base = entry.kind === "base";
+  const what = base ? "a base clone (it stays clean on its default branch)" : "a protected checkout (nobody changes it by hand; prod checkouts take only releases)";
+  const clone = base ? entry.path : "<the repo's base clone, e.g. the dev clone>";
+  return [
+    `Dodd git guard: \`git ${inv.sub}\` would run in ${what}: ${entry.path} (from ${entry.source}).`,
+    "Make code changes in a worktree instead:",
+    "`wt create <repo> <slug>` when the Dodd wt tool is installed (it branches from the profile's baseRef); otherwise",
+    `\`git -C ${clone} fetch origin\`, then \`git -C ${clone} worktree add <worktree-root>/<repo>/<slug> -b feat/<slug> <baseRef>\``,
+    "(<baseRef> is the profile's: origin/stage for the core, origin/main for most repos),",
+    "then run every git command as `git -C <absolute worktree path> ...` (a failed `cd` leaves you where you were).",
+    "Read-only git (status, log, diff, show, fetch, worktree, branch listing) is allowed here.",
+    base
+      ? "This base clone may also `switch main`/`master`, `switch --detach <ref>` and `pull --ff-only`. Core releases go through `node ops/scripts/release.mjs <version> --prepare`, then `--finish` (docs/shipping.md), not hand commits on main."
+      : "",
+  ].filter(Boolean).join(" ");
+}
+
+/**
+ * Decide one PreToolUse call. Returns { decision: "deny", reason } or null (allow).
+ * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir }.
+ */
+export function decide(input, opts = {}) {
+  const tool = input?.tool_name;
+  if (tool !== "Bash" && tool !== "PowerShell") return null;
+  const command = input?.tool_input?.command;
+  if (typeof command !== "string" || !/git/i.test(command)) return null;
+  const env = opts.env ?? process.env;
+  const win = opts.win ?? process.platform === "win32";
+  const exists = opts.exists ?? fs.existsSync;
+  const cwd = input.cwd || process.cwd();
+  const invs = findGitInvocations(command, { cwd, env, home: opts.homeDir ?? os.homedir(), win, exists });
+  // A push to a protected branch (main of dodd-zone/dodd) is denied from any checkout,
+  // worktrees included, so this runs before the protected-checkout set is consulted.
+  const pushes = invs.filter((i) => i.dir !== null && String(i.sub ?? "").toLowerCase() === "push");
+  if (pushes.length) {
+    const pbs = protectedBranches({ home: opts.home ?? null, env, win, readDir: opts.readDir, readFile: opts.readFile, parseYaml: opts.parseYaml });
+    for (const inv of pushes) {
+      const hit = protectedPush(inv, pbs, opts.gitQuery);
+      if (hit) return { decision: "deny", reason: protectedPushReason(inv, hit), dir: inv.dir, sub: inv.sub, entry: hit };
+      const tagHit = releaseTagPush(inv, RELEASE_TAG_REPOS, opts.gitQuery);
+      if (tagHit) return { decision: "deny", reason: releaseTagPushReason(tagHit), dir: inv.dir, sub: inv.sub, entry: tagHit };
+    }
+  }
+  const risky = invs.filter((i) => i.dir !== null && isMutating(i.sub, i.args));
+  if (!risky.length) return null;
+  const entries = protectedCheckouts({ home: opts.home ?? null, env, win, readDir: opts.readDir, readFile: opts.readFile, parseYaml: opts.parseYaml });
+  if (!entries.length) return null;
+  const prot = entries.filter((e) => e.kind !== "base");
+  const bases = entries.filter((e) => e.kind === "base");
+  const mopts = { win, exists, realpath: opts.realpath };
+  for (const inv of risky) {
+    // A protected path wins over a base clone at the same place.
+    const hit = protectedMatch(inv.dir, prot, mopts) ?? (baseAllowed(inv.sub, inv.args) ? null : protectedMatch(inv.dir, bases, mopts));
+    if (hit) return { decision: "deny", reason: denyReason(inv, hit), dir: inv.dir, sub: inv.sub, entry: hit };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// The release hold (decision C-N3): ask before an agent merges a PR
+// ---------------------------------------------------------------------------
+
+/**
+ * The `gh pr merge` calls in a command, each with the repo it names (`--repo` /
+ * `-R`, else null: the repo of the directory gh runs in). [] when there are none.
+ */
+export function prMerges(command) {
+  const out = [];
+  for (const c of splitCommands(tokenize(String(command ?? "")))) {
+    const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
+    for (let i = 0; i + 2 < words.length; i++) {
+      const b = baseName(words[i]);
+      if ((b !== "gh" && b !== "gh.exe") || words[i + 1] !== "pr" || words[i + 2] !== "merge") continue;
+      let repo = null;
+      for (let j = i + 3; j < words.length; j++) {
+        const a = words[j];
+        if (a === "--repo" || a === "-R") repo = words[j + 1] ?? null;
+        else if (a.startsWith("--repo=")) repo = a.slice(7);
+        else if (/^-R\S/.test(a)) repo = a.slice(2);
+      }
+      out.push({ repo: repo ? repo.toLowerCase().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "") : null });
+    }
+  }
+  return out;
+}
+
+/**
+ * Ask (never deny) before `gh pr merge` on a repo with a release hold in force:
+ * a merge into stage now adds unreviewed commits to the open release PR.
+ * holdFor(repo) returns the release.hold notice or null; cwdRepo() the owner/name
+ * of the directory the hook runs in (for a merge with no --repo).
+ */
+export function holdDecision(input, { holdFor, cwdRepo = () => null }) {
+  const tool = input?.tool_name;
+  if (tool !== "Bash" && tool !== "PowerShell") return null;
+  const merges = prMerges(input?.tool_input?.command);
+  for (const m of merges) {
+    const repo = m.repo ?? cwdRepo();
+    if (!repo) continue;
+    const hold = holdFor(repo);
+    if (!hold) continue;
+    const version = hold.data?.version ? ` ${hold.data.version}` : "";
+    return {
+      decision: "ask",
+      reason: [
+        `Dodd release hold: release${version} of ${repo} is being prepared${hold.session ? ` (session ${String(hold.session).slice(0, 8)})` : ""} since ${String(hold.at).slice(0, 16).replace("T", " ")} UTC.`,
+        "A merge into stage now adds unreviewed commits to the open release PR (release.mjs --finish then refuses, or cannot fast-forward stage).",
+        "Confirm only if this PR does not go into stage, or the maintainer asked for it. The hold ends with release.mjs --finish (a release.done notice).",
+      ].join(" "),
+      repo,
+      hold: hold.id,
+    };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Outward text: ask before a PR, issue, release or commit message carries a leak
+// ---------------------------------------------------------------------------
+
+/** Repos whose text the outward guard scans: dodd-zone/dodd, plus DODD_OUTWARD_REPOS ("owner/name;..."). */
+export function outwardRepos(env = process.env) {
+  const extra = String(env.DODD_OUTWARD_REPOS ?? "").split(/[;,\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return new Set(["dodd-zone/dodd", ...extra]);
+}
+
+const normRepo = (r) => (r ? String(r).toLowerCase().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/+$/, "") : null);
+
+// gh <group> <action>: the flags that carry text inline and the ones that name a file.
+const GH_TEXT = {
+  "pr create": { inline: ["--title", "-t", "--body", "-b"], file: ["--body-file", "-F"] },
+  "pr edit": { inline: ["--title", "-t", "--body", "-b"], file: ["--body-file", "-F"] },
+  "pr comment": { inline: ["--body", "-b"], file: ["--body-file", "-F"] },
+  "pr review": { inline: ["--body", "-b"], file: ["--body-file", "-F"] },
+  "pr merge": { inline: ["--subject", "-t", "--body", "-b"], file: ["--body-file", "-F"] },
+  "issue create": { inline: ["--title", "-t", "--body", "-b"], file: ["--body-file", "-F"] },
+  "issue edit": { inline: ["--title", "-t", "--body", "-b"], file: ["--body-file", "-F"] },
+  "issue comment": { inline: ["--body", "-b"], file: ["--body-file", "-F"] },
+  "release create": { inline: ["--title", "-t", "--notes", "-n"], file: ["--notes-file", "-F"] },
+  "release edit": { inline: ["--title", "-t", "--notes", "-n"], file: ["--notes-file", "-F"] },
+};
+
+/** The value of a flag at words[j]: `--x v`, `--x=v` or `-xv`; null when words[j] is not that flag. */
+function flagValue(words, j, names) {
+  const a = words[j];
+  for (const n of names) {
+    if (a === n) return { value: words[j + 1] ?? null, used: 2 };
+    if (n.startsWith("--") && a.startsWith(n + "=")) return { value: a.slice(n.length + 1), used: 1 };
+    if (!n.startsWith("--") && n.length === 2 && a.startsWith(n) && a.length > 2 && !a.startsWith("--")) return { value: a.slice(2), used: 1 };
+  }
+  return null;
+}
+
+/**
+ * The text each gh call and git commit in `command` would post, with its repo:
+ * [{ what, repo, texts: [{ label, text } | { label, file }] }]. repo is the --repo /
+ * -R value (gh), the repos/<owner>/<name> path (gh api), else null (the repo of the
+ * directory it runs in: `dir`). Heredoc and stdin bodies are not seen.
+ */
+export function outwardTexts(command, { cwd, env = process.env, home = os.homedir(), win = process.platform === "win32", exists = fs.existsSync } = {}) {
+  const out = [];
+  for (const c of splitCommands(tokenize(String(command ?? "")))) {
+    const words = c.words ?? [];
+    for (let i = 0; i + 1 < words.length; i++) {
+      const b = baseName(words[i]);
+      if (b !== "gh" && b !== "gh.exe") continue;
+      const group = words[i + 1];
+      if (group === "api") {
+        const texts = [];
+        let repo = null;
+        for (let j = i + 2; j < words.length; j++) {
+          const a = words[j];
+          const f = flagValue(words, j, ["--field", "-F", "--raw-field", "-f"]);
+          if (f) {
+            const v = f.value ?? "";
+            const eq = v.indexOf("=");
+            if (eq > 0) {
+              const val = v.slice(eq + 1);
+              if (val.startsWith("@") && val.length > 1) texts.push({ label: `${v.slice(0, eq)} (file)`, file: val.slice(1) });
+              else texts.push({ label: v.slice(0, eq), text: val });
+            }
+            j += f.used - 1;
+            continue;
+          }
+          const inp = flagValue(words, j, ["--input"]);
+          if (inp) {
+            if (inp.value && inp.value !== "-") texts.push({ label: "--input", file: inp.value });
+            j += inp.used - 1;
+            continue;
+          }
+          const m = /^\/?repos\/([^/\s]+)\/([^/\s?]+)/.exec(a);
+          if (m && !repo) repo = `${m[1]}/${m[2]}`;
+        }
+        if (texts.length) out.push({ what: "gh api", repo: normRepo(repo), dir: cwd ?? null, texts });
+        continue;
+      }
+      const key = `${group} ${words[i + 2] ?? ""}`;
+      const spec = GH_TEXT[key];
+      if (!spec) continue;
+      const texts = [];
+      let repo = null;
+      for (let j = i + 3; j < words.length; j++) {
+        const r = flagValue(words, j, ["--repo", "-R"]);
+        if (r) {
+          repo = r.value;
+          j += r.used - 1;
+          continue;
+        }
+        const t = flagValue(words, j, spec.inline);
+        if (t) {
+          if (t.value !== null) texts.push({ label: words[j].split("=")[0].slice(0, 12), text: t.value });
+          j += t.used - 1;
+          continue;
+        }
+        const f = flagValue(words, j, spec.file);
+        if (f) {
+          if (f.value && f.value !== "-") texts.push({ label: words[j].split("=")[0].slice(0, 12), file: f.value });
+          j += f.used - 1;
+        }
+      }
+      if (texts.length) out.push({ what: `gh ${key}`, repo: normRepo(repo), dir: cwd ?? null, texts });
+    }
+  }
+  // git commit -m / -F: the message is published with the next push.
+  for (const inv of findGitInvocations(command, { cwd, env, home, win, exists })) {
+    if (String(inv.sub ?? "").toLowerCase() !== "commit") continue;
+    const texts = [];
+    const args = inv.args;
+    for (let j = 0; j < args.length; j++) {
+      const m = flagValue(args, j, ["--message", "-m"]);
+      if (m) {
+        if (m.value !== null) texts.push({ label: "-m", text: m.value });
+        j += m.used - 1;
+        continue;
+      }
+      const f = flagValue(args, j, ["--file", "-F"]);
+      if (f) {
+        if (f.value && f.value !== "-") texts.push({ label: "-F", file: f.value, base: inv.dir });
+        j += f.used - 1;
+      }
+    }
+    if (texts.length) out.push({ what: "git commit", repo: null, dir: inv.dir, texts });
+  }
+  return out;
+}
+
+/**
+ * Ask (never deny) before outward text to a shareable repo (outwardRepos) carries
+ * a leak-scan finding: a local path, this machine's name, a token shape, a
+ * denylisted term. opts: scan(text) -> [{ line, rule, shown }] (masked),
+ * repoOf(dir) -> owner/name or null, readFile, env, win, exists, cwd.
+ */
+export function outwardDecision(input, { scan, repoOf = () => null, readFile = (f) => fs.readFileSync(f, "utf8"), env = process.env, win = process.platform === "win32", exists = fs.existsSync, homeDir = os.homedir() } = {}) {
+  const tool = input?.tool_name;
+  if (tool !== "Bash" && tool !== "PowerShell") return null;
+  const command = input?.tool_input?.command;
+  if (typeof command !== "string" || !/\bgh\b|git/i.test(command)) return null;
+  const cwd = input.cwd || process.cwd();
+  const fl = pathFlavor(win);
+  const repos = outwardRepos(env);
+  for (const o of outwardTexts(command, { cwd, env, home: homeDir, win, exists })) {
+    const repo = o.repo ?? (o.dir ? normRepo(repoOf(o.dir)) : null);
+    if (!repo || !repos.has(repo)) continue;
+    for (const t of o.texts) {
+      let text = t.text;
+      if (text === undefined) {
+        const ex = expandWord(t.file, env, homeDir);
+        if (ex === null) continue;
+        try {
+          text = readFile(fl.resolve(t.base ?? o.dir ?? cwd, ex));
+        } catch {
+          continue; // not written yet, or unreadable: fail open
+        }
+      }
+      const hits = scan(String(text));
+      if (!hits.length) continue;
+      const list = hits.slice(0, 5).map((h) => `line ${h.line} ${h.rule} ${h.shown}`).join("; ");
+      return {
+        decision: "ask",
+        reason: [
+          `Dodd outward-text guard: the ${t.label} of this \`${o.what}\` for ${repo} has ${hits.length} leak-scan finding(s): ${list}${hits.length > 5 ? "; ..." : ""}.`,
+          "Local paths, this machine's name and org terms must not reach this repo: replace them with placeholders (<org>, <workspace>, <home>) and run it again.",
+          "Confirm only if the text is meant to name them (an example path, say).",
+        ].join(" "),
+        repo,
+        what: o.what,
+      };
+    }
+  }
+  return null;
+}
+
+const DEFAULT_BRANCHES = new Set(["main", "master"]);
+/**
+ * What a base clone may still do to stay usable: go back to its default branch
+ * (`switch main`, `checkout master`), detach to try a ref (`switch --detach <ref>`,
+ * the staging procedure), and fast-forward (`pull --ff-only`). Never on protected paths.
+ */
+export function baseAllowed(sub, args) {
+  const s = String(sub ?? "").toLowerCase();
+  const quiet = (a) => a === "-q" || a === "--quiet";
+  const rest = args.filter((a) => !quiet(a));
+  if (s === "switch") {
+    if (rest.includes("--detach") || rest.includes("-d")) {
+      return rest.every((a) => a === "--detach" || a === "-d" || !a.startsWith("-"));
+    }
+    return rest.length === 1 && DEFAULT_BRANCHES.has(rest[0]);
+  }
+  if (s === "checkout") return rest.length === 1 && DEFAULT_BRANCHES.has(rest[0]);
+  if (s === "pull") return rest.includes("--ff-only") && rest.every((a) => a === "--ff-only" || !a.startsWith("-"));
+  return false;
+}

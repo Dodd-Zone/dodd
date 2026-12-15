@@ -1,0 +1,123 @@
+/* =============================================================
+   Register + inspector v2 (components/register, v0.53 step R4;
+   frames 0160, 0158, 0113, 0153, 0164, 0154). Role variables only
+   (tokens.css). Breakpoints are the shell's: 1241px and up the
+   split, 761-1240px a sheet, 760px and less a detail page.
+   No page cards: the panes are separated by 1px rules.
+   ============================================================= */
+
+/* ---- The split: fills the page canvas; each pane scrolls on its own ---- */
+.rg-split { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 auto; height: 100%; min-height: 0; }
+.rg-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
+.rg-toolbar {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface-0);
+}
+.rg-notice { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--warn-weak); color: var(--warn); font: 500 12px/16px var(--font-mono); }
+.rg-rows { flex: 1 0 auto; }
+
+/* ---- Rows: the selection, hover and keyboard focus, for RegisterTable and a page's own rows ---- */
+[data-register-row] { cursor: pointer; }
+[data-register-row]:hover { background: var(--surface-1); }
+[data-register-row][data-selected] { background: var(--surface-2); }
+[data-register-row]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rg-row-link { color: inherit; text-decoration: none; }
+.rg-row-link:hover { text-decoration: underline; }
+
+/* ---- RegisterTable: column headers, 1px rules, keys in mono ---- */
+.rg-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.rg-table th, .rg-table td { padding: 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.rg-table :is(th, td):first-child { padding-left: 16px; }
+.rg-table :is(th, td):last-child { padding-right: 16px; }
+.rg-table thead th { padding-top: 10px; padding-bottom: 10px; color: var(--fg-3); font: 500 12px/16px var(--font-mono); }
+.rg-table td { color: var(--fg); font: 400 13px/18px var(--font-sans); }
+.rg-table .rg-mono { font-family: var(--font-mono); font-size: 12px; }
+.rg-table .rg-end { text-align: right; }
+.rg-group th { padding: 8px 16px; background: var(--surface-1); color: var(--fg-3); font: 500 12px/16px var(--font-mono); }
+
+/* ---- Inspector v2 ---- */
+.rg-inspector { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; border-left: 1px solid var(--line); background: var(--surface-0); }
+.rg-ins-head { flex: none; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.rg-ins-bar { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.rg-ins-key { color: var(--fg); font: 600 13px/18px var(--font-mono); white-space: nowrap; }
+.rg-ins-tag { display: inline-flex; min-width: 0; }
+.rg-ins-bar-end { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.rg-ins-close {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--fg-2); cursor: pointer;
+}
+.rg-ins-close:hover { background: var(--surface-3); color: var(--fg); }
+.rg-ins-close:focus-visible, .rg-ins-back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rg-ins-back {
+  display: none; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; margin-left: -6px; padding: 0 8px 0 2px;
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--fg-2); font: 500 14px/1 var(--font-sans); cursor: pointer;
+}
+.rg-ins-back:hover { background: var(--surface-3); color: var(--fg); }
+.rg-ins-back-icon { transform: rotate(180deg); }
+.rg-ins-title { margin: 8px 0 0; color: var(--fg); font: 600 16px/22px var(--font-display); overflow-wrap: anywhere; }
+.rg-ins-meta { margin: 6px 0 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
+.rg-ins-banner { flex: none; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--warn-weak); color: var(--warn); font: 500 12px/16px var(--font-mono); }
+.rg-ins-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.rg-ins-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface-0); }
+.rg-ins-note { flex: 1 1 200px; min-width: 0; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
+.rg-ins-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
+
+/* Sections and facts in the body */
+.rg-ins-section { padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.rg-ins-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 10px; color: var(--fg-2); font: 500 12px/16px var(--font-mono); }
+.rg-ins-section-aside { color: var(--fg-3); }
+.rg-facts { margin: 0; padding: 0 20px; }
+.rg-ins-section .rg-facts { padding: 0; }
+.rg-fact { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rg-fact:last-child { border-bottom: 0; }
+.rg-fact dt { flex: none; color: var(--fg-3); font: 400 13px/18px var(--font-sans); }
+.rg-fact dd { min-width: 0; margin: 0; color: var(--fg); font: 500 13px/18px var(--font-mono); text-align: right; overflow-wrap: anywhere; }
+
+/* ---- 1241px and up: the persistent split ---- */
+@media (min-width: 1241px) {
+  .rg-split[data-open] { grid-template-columns: minmax(0, 1fr) clamp(400px, 38%, 560px); }
+}
+
+/* ---- 1240px and less: the first-row default is not shown (also before the script knows the width) ---- */
+@media (max-width: 1240px) {
+  .rg-split[data-implicit] > .rg-inspector { display: none; }
+  .rg-split[data-implicit] [data-register-row][data-selected] { background: transparent; }
+}
+
+/* ---- 761-1240px: a sheet from the right ---- */
+.rg-inspector[data-mode="sheet"] {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 30;
+  width: min(520px, 92vw); height: auto; background: var(--surface-1);
+}
+.rg-inspector[data-mode="sheet"] :is(.rg-ins-actions) { background: var(--surface-1); }
+
+/* ---- 760px and less: the list flows with the page; a record is a full detail page over the tab bar ---- */
+@media (max-width: 760px) {
+  .rg-split { height: auto; }
+  .rg-list { overflow: visible; }
+  .rg-toolbar { padding: 8px 16px; }
+  /* RegisterTable rows stack: the key and tags on one line, the title (primary) on its own line under them. */
+  .rg-table, .rg-table tbody { display: block; }
+  .rg-table thead { display: none; }
+  .rg-table tr.rg-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 44px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .rg-table tr.rg-row td { display: block; padding: 0; border: 0; }
+  .rg-table tr.rg-row td[data-primary] { order: 1; flex: 1 0 100%; font-size: 14px; line-height: 20px; }
+  .rg-table tr.rg-group, .rg-table tr.rg-group th { display: block; }
+}
+.rg-inspector[data-mode="page"] {
+  position: fixed; inset: 0; z-index: 30;
+  width: 100vw; height: auto; border-left: 0; padding-bottom: env(safe-area-inset-bottom);
+}
+.rg-inspector[data-mode="page"] .rg-ins-head { padding: 6px 16px 14px; }
+.rg-inspector[data-mode="page"] .rg-ins-bar { min-height: 44px; }
+.rg-inspector[data-mode="page"] .rg-ins-back { display: inline-flex; }
+.rg-inspector[data-mode="page"] .rg-ins-title { margin-top: 10px; font-size: 18px; line-height: 24px; }
+.rg-inspector[data-mode="page"] :is(.rg-ins-section, .rg-ins-banner) { padding-left: 16px; padding-right: 16px; }
+.rg-inspector[data-mode="page"] .rg-facts { padding: 0 16px; }
+.rg-inspector[data-mode="page"] .rg-ins-section .rg-facts { padding: 0; }
+.rg-inspector[data-mode="page"] .rg-ins-actions { flex-direction: column; align-items: stretch; padding: 12px 16px; }
+.rg-inspector[data-mode="page"] .rg-ins-note { flex: none; }
+.rg-inspector[data-mode="page"] .rg-ins-buttons { margin-left: 0; flex-wrap: nowrap; }
+.rg-inspector[data-mode="page"] .rg-ins-buttons > * { flex: 1 1 0; min-height: 44px; }
+.rg-inspector[data-mode="page"] .rg-ins-bar-end > * { min-width: 44px; min-height: 44px; }

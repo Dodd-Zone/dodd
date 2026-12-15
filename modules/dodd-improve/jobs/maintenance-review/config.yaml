@@ -1,0 +1,30 @@
+name: maintenance-review
+description: >
+  Audits lesson activity, both review queues, project knowledge and stale references, then writes Markdown and JSON maintenance reports for dodd:maintain.
+platform: local
+frequency: monthly
+cron: "30 9 1 * *"   # the 1st of each month, 09:30 (derive-cron has no monthly rule)
+time: "09:30"
+timezone: UTC
+created: 2026-11-11
+output: content/ops-runs/maintenance-review/YYYY-MM/YYYY-MM-DD-maintenance-review.md  # workspace-root-relative; a .json beside it
+
+display:
+  name: "Maintenance Review"
+  label: "MR"
+  color: "#0ea5e9"
+  summary: "Audits learning queues, knowledge health, stale references and cleanup candidates for dodd:maintain."
+  category: "Learning loop"
+  group: "Learning loop"
+
+runner: node
+exec:
+  command: node
+  args: ["maintenance-review.mjs"]
+  base: job
+allowedTools: []
+model: none
+timeoutMin: 10
+enabled: true
+ingestsExternalContent: false
+managedBy: jobs

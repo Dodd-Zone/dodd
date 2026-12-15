@@ -1,0 +1,416 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { stringify } from "yaml";
+import { createProjectContextService, ProjectContextError } from "./index.ts";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-update-"));
+let count = 0;
+const test = (name: string, run: () => void) => { run(); console.log(`OK ${++count}: ${name}`); };
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+function fixture() {
+  const root = path.join(tmp, randomUUID()); fs.mkdirSync(root);
+  const put = (rel: string, text: string) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
+  put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
+  const file = put("content/projects/atlas/README.md", "# Notes\nOriginal guidance.\n");
+  put("content/projects/beacon/README.md", "Other project private content.");
+  const registry = { version: 1, sources: [{ id: "atlas", path: "projects/atlas/README.md", owner: "AA" }, { id: "beacon", path: "projects/beacon/README.md", owner: "BB" }] };
+  const save = () => put("project-context.yaml", stringify(registry)); save();
+  const service = createProjectContextService({ workspaceRoot: root });
+  const propose = () => service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(fs.readFileSync(file, "utf8")), text: "# Notes\nReviewed guidance.\n", reason: "Clarify the documented procedure." });
+  return { root, file, put, registry, save, service, propose };
+}
+function fails(run: () => unknown, code: string) { assert.throws(run, (e: unknown) => e instanceof ProjectContextError && e.code === code); }
+function relatedFixture() {
+  const f = fixture();
+  const second = f.put("content/projects/atlas/method.md", "Original method.\n");
+  f.registry.sources.push({ id: "atlas-method", path: "projects/atlas/method.md", owner: "AA" });
+  f.save();
+  const files = [
+    { sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "Revised guide.\n" },
+    { sourceId: "atlas-method", expectedDigest: hash(fs.readFileSync(second, "utf8")), text: "Revised method.\n" },
+  ];
+  const proposal = f.service.proposeRelatedUpdate({ project: "AA", files, reason: "Keep the guide and its method in sync." });
+  const scope = { project: "AA", proposalId: proposal.id };
+  return { ...f, second, files, proposal, scope,
+    receipt: path.join(f.root, ".dodd", "knowledge-updates", proposal.id + ".receipt.json"),
+    approve: (reviewedDigest = proposal.revisionSetDigest) => f.service.applyRelatedUpdate({ ...scope, reviewedDigest, confirmed: true }),
+    review: () => f.service.getUpdate(scope) };
+}
+try {
+  test("related review lists the exact diff for every file and only applies its full revision once", () => {
+    const f = relatedFixture();
+    const review = f.review();
+    assert("files" in review);
+    assert.deepEqual(review.files.map((file) => file.diff.added), ["Revised guide.", "Revised method."]);
+    assert.equal(f.service.listUpdates(f.scope).updates[0]?.id, f.proposal.id);
+    fails(() => f.approve(hash(f.files[0].text)), "update_conflict");
+    assert(!fs.existsSync(f.receipt));
+    assert.equal(f.approve().alreadyApplied, false);
+    assert.deepEqual([f.file, f.second].map((file) => fs.readFileSync(file, "utf8")), f.files.map((file) => file.text));
+    fs.writeFileSync(f.second, "Later change");
+    assert.equal(f.approve().alreadyApplied, true);
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Later change");
+    const applied = f.review();
+    assert("files" in applied);
+    // The receipt recorded both files as applied; the second was edited since.
+    assert.deepEqual(applied.files.map((file) => file.outcome), ["applied", "conflict"]);
+    assert.equal(applied.status, "applied");
+    fails(() => f.service.proposeRelatedRestore({ ...f.scope, expectedDigest: applied.revisionSetDigest, reason: "Restore with a stale revision set." }), "update_conflict");
+    const restore = f.service.proposeRelatedRestore({ ...f.scope, expectedDigest: applied.currentRevisionSetDigest, reason: "Restore both original sources." });
+    assert("files" in restore);
+    assert.notEqual(restore.id, f.proposal.id);
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Later change");
+    f.service.applyRelatedUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.revisionSetDigest, confirmed: true });
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Original method.\n");
+  });
+  test("a stale member leaves all sources and receipt unchanged", () => {
+    const f = relatedFixture();
+    fs.writeFileSync(f.second, "Concurrent edit");
+    fails(() => f.approve(), "update_conflict");
+    assert.equal(hash(fs.readFileSync(f.file, "utf8")), f.files[0].expectedDigest);
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Concurrent edit");
+    assert(!fs.existsSync(f.receipt));
+    assert.equal(f.service.listUpdates(f.scope).updates[0]?.status, "conflict");
+  });
+  test("interrupted apply preserves actual per-file outcomes and requires reconciliation", () => {
+    const f = relatedFixture();
+    fs.writeFileSync(f.file, f.files[0].text);
+    fs.writeFileSync(f.receipt, JSON.stringify({ status: "intent", revisionSetDigest: f.proposal.revisionSetDigest, files: f.files.map((file, index) => ({ path: index === 0 ? "projects/atlas/README.md" : "projects/atlas/method.md", nextDigest: hash(file.text), outcome: index === 0 ? "applied" : "pending" })) }));
+    const review = f.review();
+    assert("files" in review);
+    assert.equal(review.status, "interrupted");
+    assert.deepEqual(review.files.map((file) => file.outcome), ["applied", "base"]);
+    assert.equal(f.service.listUpdates(f.scope).updates[0]?.status, "interrupted");
+    fails(() => f.approve(), "update_conflict");
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "needs_decision");
+    fs.writeFileSync(f.second, f.files[1].text);
+    const result = f.service.reconcileUpdate(f.scope);
+    assert.equal(result.status, "reconciled");
+    assert.equal(f.review().status, "applied");
+    assert.equal(fs.readFileSync(f.second, "utf8"), f.files[1].text);
+  });
+  test("a forged applied receipt cannot skip the related writes", () => {
+    const f = relatedFixture();
+    fs.writeFileSync(f.receipt, JSON.stringify({ status: "applied", revisionSetDigest: f.proposal.revisionSetDigest, files: f.proposal.files.map((file) => ({ path: file.path, nextDigest: file.nextDigest, outcome: "applied" })) }));
+    fails(() => f.approve(), "update_unavailable");
+    const review = f.review();
+    assert("files" in review);
+    assert.equal(review.status, "conflict");
+    assert.deepEqual(review.files.map((file) => file.outcome), ["base", "base"]);
+    assert.equal(f.service.listUpdates(f.scope).updates[0]?.status, "conflict");
+    assert.equal(fs.readFileSync(f.file, "utf8"), "# Notes\nOriginal guidance.\n");
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Original method.\n");
+  });
+  test("a maximum-size related proposal remains reviewable", () => {
+    // Twenty files near the 1 MiB source limit, each with a change small enough to read.
+    const f = fixture();
+    const large = "a".repeat(900_000) + "\n", revised = large + "Reviewed line.\n";
+    fs.writeFileSync(f.file, large);
+    const files = [{ sourceId: "atlas", expectedDigest: hash(large), text: revised }];
+    for (let i = 1; i < 20; i++) {
+      const sourceId = `atlas-${i}`;
+      f.put(`content/projects/atlas/method-${i}.md`, large);
+      f.registry.sources.push({ id: sourceId, path: `projects/atlas/method-${i}.md`, owner: "AA" });
+      files.push({ sourceId, expectedDigest: hash(large), text: revised });
+    }
+    f.save();
+    const proposal = f.service.proposeRelatedUpdate({ project: "AA", files, reason: "Keep the full related set in one reviewed transaction." });
+    const review = f.service.getUpdate({ project: "AA", proposalId: proposal.id });
+    assert("files" in review);
+    assert.equal(review.files.length, 20);
+    assert(review.files.every((file) => file.diff.added === "Reviewed line." && file.diff.removed === "" && file.diff.truncated === false));
+    assert(JSON.stringify(review).length < 100_000);
+    assert.equal(f.service.listUpdates({ project: "AA" }).updates[0]?.status, "proposed");
+  });
+  test("a related file whose change exceeds the reviewable diff size is refused", () => {
+    const f = fixture();
+    const second = f.put("content/projects/atlas/method.md", "Original method.\n");
+    f.registry.sources.push({ id: "atlas-method", path: "projects/atlas/method.md", owner: "AA" });
+    f.save();
+    const propose = (text: string) => f.service.proposeRelatedUpdate({ project: "AA", reason: "Rewrite the method.", files: [
+      { sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "Revised guide.\n" },
+      { sourceId: "atlas-method", expectedDigest: hash(fs.readFileSync(second, "utf8")), text } ] });
+    fails(() => propose("b".repeat(16_001) + "\n"), "input_invalid");
+    assert.equal(f.service.listUpdates({ project: "AA" }).total, 0);
+    assert.equal(propose("b".repeat(16_000) + "\n").status, "proposed");
+  });
+  test("a half-applied set can be rolled back through a reviewed restore and returns to Review", () => {
+    const f = relatedFixture();
+    fs.writeFileSync(f.file, f.files[0].text);
+    fs.writeFileSync(f.receipt, JSON.stringify({ status: "intent", revisionSetDigest: f.proposal.revisionSetDigest, files: f.proposal.files.map((file, index) => ({ path: file.path, nextDigest: file.nextDigest, outcome: index === 0 ? "applied" : "pending" })) }));
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "needs_decision");
+    const interrupted = f.review();
+    assert("files" in interrupted);
+    assert.equal(interrupted.status, "interrupted");
+    // Only the first file left its original, so the restore is a single-file proposal.
+    const restore = f.service.proposeRelatedRestore({ ...f.scope, expectedDigest: interrupted.currentRevisionSetDigest, reason: "Roll back the half-applied set." });
+    assert(!("files" in restore));
+    assert.equal(restore.path, "projects/atlas/README.md");
+    assert.equal(fs.readFileSync(f.file, "utf8"), f.files[0].text);
+    f.service.applyUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.nextDigest, confirmed: true });
+    assert.equal(fs.readFileSync(f.file, "utf8"), "# Notes\nOriginal guidance.\n");
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "returned_to_review");
+    assert(!fs.existsSync(f.receipt));
+    const returned = f.review();
+    assert("files" in returned);
+    assert.equal(returned.status, "proposed");
+    fails(() => f.service.proposeRelatedRestore({ ...f.scope, expectedDigest: returned.currentRevisionSetDigest, reason: "Nothing left to restore." }), "input_invalid");
+    assert.equal(f.approve().alreadyApplied, false);
+    assert.deepEqual([f.file, f.second].map((file) => fs.readFileSync(file, "utf8")), f.files.map((file) => file.text));
+  });
+  test("a related set too large to read back is refused when proposed", () => {
+    // Text that JSON must escape heavily: the stored record would pass the read limit.
+    const f = fixture();
+    const large = 'a "b"\n'.repeat(150_000), revised = large + "Reviewed line.\n";
+    fs.writeFileSync(f.file, large);
+    const files = [{ sourceId: "atlas", expectedDigest: hash(large), text: revised }];
+    for (let i = 1; i < 20; i++) {
+      const sourceId = `atlas-${i}`;
+      f.put(`content/projects/atlas/method-${i}.md`, large);
+      f.registry.sources.push({ id: sourceId, path: `projects/atlas/method-${i}.md`, owner: "AA" });
+      files.push({ sourceId, expectedDigest: hash(large), text: revised });
+    }
+    f.save();
+    fails(() => f.service.proposeRelatedUpdate({ project: "AA", files, reason: "Too large to store for review." }), "input_invalid");
+    const state = path.join(f.root, ".dodd", "knowledge-updates");
+    assert.equal(fs.existsSync(state) ? fs.readdirSync(state).length : 0, 0);
+    assert.equal(f.service.proposeRelatedUpdate({ project: "AA", files: files.slice(0, 10), reason: "Half the set fits." }).status, "proposed");
+  });
+  test("reconcile looks again under the locks before it removes a receipt", () => {
+    // An apply sits between its intent receipt and its first write when reconcile reads
+    // "every file at its original"; it finishes and drops its locks before reconcile
+    // takes them. The receipt it left says applied and must survive.
+    const f = relatedFixture();
+    const receipt = (status: string, outcome: string) => JSON.stringify({ status, revisionSetDigest: f.proposal.revisionSetDigest, files: f.proposal.files.map((file) => ({ path: file.path, nextDigest: file.nextDigest, outcome })) });
+    fs.writeFileSync(f.receipt, receipt("intent", "pending"));
+    const open = fs.openSync;
+    let finished = false;
+    fs.openSync = ((...args: Parameters<typeof fs.openSync>) => {
+      if (!finished && String(args[0]).endsWith(".lock")) {
+        finished = true;
+        fs.writeFileSync(f.file, f.files[0].text);
+        fs.writeFileSync(f.second, f.files[1].text);
+        fs.writeFileSync(f.receipt, receipt("applied", "applied"));
+      }
+      return open(...args);
+    }) as typeof fs.openSync;
+    try { fails(() => f.service.reconcileUpdate(f.scope), "update_conflict"); } finally { fs.openSync = open; }
+    assert.equal(finished, true);
+    assert.equal(JSON.parse(fs.readFileSync(f.receipt, "utf8")).status, "applied");
+    assert.equal(f.review().status, "applied");
+    assert.equal(fs.readdirSync(path.dirname(f.receipt)).filter((name) => name.endsWith(".lock")).length, 0);
+  });
+  test("reconcile does not return a set to Review while a running apply holds its locks", () => {
+    const f = relatedFixture();
+    fs.writeFileSync(f.receipt, JSON.stringify({ status: "intent", revisionSetDigest: f.proposal.revisionSetDigest, files: f.proposal.files.map((file) => ({ path: file.path, nextDigest: file.nextDigest, outcome: "pending" })) }));
+    const physical = fs.realpathSync(f.second);
+    const lock = f.put(`.dodd/knowledge-updates/${hash(process.platform === "win32" ? physical.toLowerCase() : physical)}.lock`, "running apply");
+    fails(() => f.service.reconcileUpdate(f.scope), "update_busy");
+    assert(fs.existsSync(f.receipt));
+    assert.equal(fs.readFileSync(lock, "utf8"), "running apply");
+    fs.rmSync(lock);
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "returned_to_review");
+    assert(!fs.existsSync(f.receipt));
+    assert.equal(fs.readdirSync(path.dirname(lock)).filter((name) => name.endsWith(".lock")).length, 0);
+  });
+  test("a related lock failure leaves the other writer's lock in place", () => {
+    const f = relatedFixture();
+    const physical = fs.realpathSync(f.second);
+    const lock = f.put(`.dodd/knowledge-updates/${hash(process.platform === "win32" ? physical.toLowerCase() : physical)}.lock`, "other writer");
+    fails(() => f.approve(), "update_busy");
+    assert.equal(fs.readFileSync(lock, "utf8"), "other writer");
+    assert(!fs.existsSync(f.receipt));
+  });
+  test("a global source's proposal reaches every project that can see it, and an exception revokes it", () => {
+    const f = fixture();
+    f.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n  - {key: CC, name: Comet}\n");
+    const file = f.put("content/vault/profiles/gear/README.md", "# Gear\nOne amplifier.\n");
+    const source: Record<string, unknown> = { id: "gear", path: "vault/profiles/gear/README.md", owner: "shared", availability: "global", exceptProjects: ["CC"] };
+    (f.registry.sources as Record<string, unknown>[]).push(source); f.save();
+    const p = f.service.proposeUpdate({ project: "BB", sourceId: "gear", expectedDigest: hash(fs.readFileSync(file, "utf8")), text: "# Gear\nTwo amplifiers.\n", reason: "Bought a second one." });
+    assert.deepEqual(p.projects, ["AA", "BB"]); assert.equal(p.global, true); assert.deepEqual(p.exceptProjects, ["CC"]); assert.equal(p.shared, true);
+    fails(() => f.service.proposeUpdate({ project: "CC", sourceId: "gear", expectedDigest: hash(fs.readFileSync(file, "utf8")), text: "x\n", reason: "r" }), "update_unavailable");
+    source.exceptProjects = ["BB", "CC"]; f.save();
+    fails(() => f.service.getUpdate({ project: "BB", proposalId: p.id }), "update_unavailable");
+    fails(() => f.service.applyUpdate({ project: "BB", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_unavailable");
+    assert(fs.readFileSync(file, "utf8").includes("One amplifier"));
+    const own = f.propose(); assert.equal(own.global, undefined, "a listed source's proposal carries no global fields");
+  });
+  test("proposal persists a diff and before image without changing the source", () => {
+    const f = fixture(), original = fs.readFileSync(f.file, "utf8"), p = f.propose();
+    assert.equal(fs.readFileSync(f.file, "utf8"), original); assert.equal(p.status, "proposed");
+    assert.equal(p.diff.startLine, 2); assert.equal(p.diff.removed, "Original guidance."); assert.equal(p.diff.added, "Reviewed guidance.");
+    const stored = JSON.parse(fs.readFileSync(path.join(f.root, ".dodd/knowledge-updates", `${p.id}.json`), "utf8")); assert.equal(stored.before, original);
+    const inspected = createProjectContextService({ workspaceRoot: f.root }).getUpdate({ project: "AA", proposalId: p.id });
+    assert.equal("nextDigest" in inspected ? inspected.nextDigest : undefined, p.nextDigest);
+  });
+  test("apply requires explicit confirmation of the exact reviewed digest", () => {
+    const f = fixture(), p = f.propose();
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: false }), "input_invalid");
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: "wrong", confirmed: true }), "update_conflict");
+    assert(fs.readFileSync(f.file, "utf8").includes("Original guidance"));
+  });
+  test("a CRLF source stays CRLF when the proposed text uses LF", () => {
+    const f = fixture(), crlf = "# Notes\r\nOriginal guidance.\r\nKeep this line.\r\n"; fs.writeFileSync(f.file, crlf);
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(crlf), text: "# Notes\nReviewed guidance.\nKeep this line.\n", reason: "Clarify on a CRLF file." });
+    assert.equal(p.diff.startLine, 2); assert.equal(p.diff.removed, "Original guidance.\r"); assert.equal(p.diff.added, "Reviewed guidance.\r");
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    assert.equal(fs.readFileSync(f.file, "utf8"), "# Notes\r\nReviewed guidance.\r\nKeep this line.\r\n");
+  });
+  test("an LF source stays LF when the proposed text uses CRLF", () => {
+    const f = fixture(), lf = "# Notes\nOriginal guidance.\nKeep this line.\n"; fs.writeFileSync(f.file, lf);
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(lf), text: "# Notes\r\nReviewed guidance.\r\nKeep this line.\r\n", reason: "CRLF from a Windows host." });
+    assert.equal(p.diff.removed, "Original guidance."); assert.equal(p.diff.added, "Reviewed guidance.");
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    assert.equal(fs.readFileSync(f.file, "utf8"), "# Notes\nReviewed guidance.\nKeep this line.\n");
+  });
+  test("a proposal survives its source ID changing, because it is found by path", () => {
+    const f = fixture(); f.put("content/missions/m1/README.md", "---\nproject: AA\n---\n# Mission one\nOld step.\n");
+    Object.assign(f.registry, { discover: { frontmatter: true } }); f.save();
+    const before = fs.readFileSync(path.join(f.root, "content/missions/m1/README.md"), "utf8");
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "m1", expectedDigest: hash(before), text: before.replace("Old", "New"), reason: "Own mission." });
+    f.registry.sources.push({ id: "renamed-mission", path: "missions/m1/README.md", owner: "AA" }); f.save();
+    assert.equal(f.service.getUpdate({ project: "AA", proposalId: p.id }).status, "proposed");
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    assert(fs.readFileSync(path.join(f.root, "content/missions/m1/README.md"), "utf8").includes("New step."));
+  });
+  test("a frontmatter-discovered source is updatable only by its own project", () => {
+    const f = fixture(); f.put("content/missions/m1/README.md", "---\nproject: AA\n---\n# Mission one\nOld step.\n");
+    Object.assign(f.registry, { discover: { frontmatter: true } }); f.save();
+    const before = fs.readFileSync(path.join(f.root, "content/missions/m1/README.md"), "utf8");
+    fails(() => f.service.proposeUpdate({ project: "BB", sourceId: "m1", expectedDigest: hash(before), text: before.replace("Old", "New"), reason: "Wrong project." }), "update_unavailable");
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "m1", expectedDigest: hash(before), text: before.replace("Old", "New"), reason: "Own mission." });
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    assert(fs.readFileSync(path.join(f.root, "content/missions/m1/README.md"), "utf8").includes("New step."));
+  });
+  test("listing shows this project's proposals newest first, with status, and nothing else", () => {
+    const f = fixture();
+    assert.deepEqual(f.service.listUpdates({ project: "AA" }).updates, []);
+    const first = f.propose();
+    const beacon = path.join(f.root, "content/projects/beacon/README.md");
+    f.service.proposeUpdate({ project: "BB", sourceId: "beacon", expectedDigest: hash(fs.readFileSync(beacon, "utf8")), text: "Changed beacon.", reason: "Beacon change." });
+    f.service.applyUpdate({ project: "AA", proposalId: first.id, reviewedDigest: first.nextDigest, confirmed: true });
+    fs.utimesSync(path.join(f.root, ".dodd/knowledge-updates", `${first.id}.json`), new Date(2020, 0, 1), new Date(2020, 0, 1));
+    const second = f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "# Notes\nThird text.\n", reason: "Later change." });
+    const list = f.service.listUpdates({ project: "AA" });
+    assert.deepEqual(list.updates.map((u) => [u.id, u.status]), [[second.id, "proposed"], [first.id, "applied"]]);
+    assert.equal(list.total, 2); assert(!JSON.stringify(list).includes("beacon"));
+    assert.equal(f.service.listUpdates({ project: "AA", limit: 1 }).truncated, true);
+    f.registry.sources = f.registry.sources.filter((s) => s.id !== "atlas"); f.save();
+    assert.deepEqual(f.service.listUpdates({ project: "AA" }).updates.map((u) => u.status), ["unavailable", "unavailable"]);
+  });
+  test("UTF-8 BOM survives proposal history and application", () => {
+    const f = fixture(); fs.writeFileSync(f.file, "\uFEFFOriginal BOM notes\n");
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash("\uFEFFOriginal BOM notes\n"), text: "\uFEFFUpdated BOM notes\n", reason: "Update the BOM source" });
+    assert.equal(f.service.getUpdate({ project: "AA", proposalId: p.id }).status, "proposed");
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }); assert.equal(fs.readFileSync(f.file, "utf8"), "\uFEFFUpdated BOM notes\n");
+  });
+  test("large diffs are refused before creating a partial-review proposal", () => {
+    const f = fixture(); fails(() => f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "A".repeat(16001), reason: "Too much changed text" }), "input_invalid"); assert(!fs.existsSync(path.join(f.root, ".dodd")));
+  });
+  test("apply is durable and replay does not overwrite later edits", () => {
+    const f = fixture(), p = f.propose(), args = { project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true };
+    assert.equal(f.service.applyUpdate(args).status, "applied"); assert(fs.readFileSync(f.file, "utf8").includes("Reviewed guidance"));
+    fs.writeFileSync(f.file, "Later manual edit"); assert.equal(f.service.applyUpdate(args).alreadyApplied, true); assert.equal(fs.readFileSync(f.file, "utf8"), "Later manual edit");
+  });
+  test("stale proposals conflict and two proposals cannot silently clobber each other", () => {
+    const f = fixture(), a = f.propose(), b = f.propose();
+    f.service.applyUpdate({ project: "AA", proposalId: a.id, reviewedDigest: a.nextDigest, confirmed: true });
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: b.id, reviewedDigest: b.nextDigest, confirmed: true }), "update_conflict");
+    assert.equal(f.service.getUpdate({ project: "AA", proposalId: b.id }).status, "conflict");
+  });
+  test("an external edit before apply remains intact", () => {
+    const f = fixture(), p = f.propose(); fs.writeFileSync(f.file, "External edit");
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_conflict"); assert.equal(fs.readFileSync(f.file, "utf8"), "External edit");
+  });
+  test("restoring history creates a separately reviewed proposal", () => {
+    const f = fixture(), original = fs.readFileSync(f.file, "utf8"), p = f.propose();
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    const restore = f.service.proposeRestore({ project: "AA", proposalId: p.id, expectedDigest: p.nextDigest, reason: "Restore the previous guidance." });
+    assert.notEqual(restore.id, p.id); assert.equal(restore.nextDigest, hash(original)); assert(fs.readFileSync(f.file, "utf8").includes("Reviewed guidance"));
+    f.service.applyUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.nextDigest, confirmed: true }); assert.equal(fs.readFileSync(f.file, "utf8"), original);
+  });
+  test("proposal replacement during lock acquisition cannot apply an unreviewed change", () => {
+    const f = fixture(), p = f.propose(), original = fs.openSync;
+    fs.openSync = ((...args: any[]) => {
+      const fd = (original as any)(...args);
+      if (String(args[0]).endsWith(".lock")) {
+        const proposal = path.join(f.root, `.dodd/knowledge-updates/${p.id}.json`);
+        const record = JSON.parse(fs.readFileSync(proposal, "utf8")); record.after = "Unreviewed replacement"; record.nextDigest = hash(record.after); fs.writeFileSync(proposal, JSON.stringify(record));
+      }
+      return fd;
+    }) as typeof fs.openSync;
+    try { fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_conflict"); }
+    finally { fs.openSync = original; }
+    assert(fs.readFileSync(f.file, "utf8").includes("Original guidance"));
+  });
+  test("POSIX source modes and private history modes are preserved", () => {
+    if (process.platform === "win32") { console.log("SKIP POSIX mode assertions on Windows"); return; }
+    const f = fixture(); fs.chmodSync(f.file, 0o600); const p = f.propose();
+    assert.equal(fs.statSync(path.join(f.root, `.dodd/knowledge-updates/${p.id}.json`)).mode & 0o777, 0o600);
+    f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }); assert.equal(fs.statSync(f.file).mode & 0o777, 0o600);
+  });
+  test("cross-project proposal inspection and update are refused", () => {
+    const f = fixture(), p = f.propose();
+    fails(() => f.service.getUpdate({ project: "BB", proposalId: p.id }), "update_unavailable");
+    fails(() => f.service.proposeUpdate({ project: "BB", sourceId: "atlas", expectedDigest: p.baseDigest, text: "Wrong", reason: "Wrong project" }), "update_unavailable");
+  });
+  test("a shared source can be updated by each project it is shared with, and names them all", () => {
+    const f = fixture(); f.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n  - {key: CC, name: Comet}\n");
+    const shared = f.put("content/vault/method/README.md", "# Method\nOld step.\n");
+    f.registry.sources.push({ id: "method", path: "vault/method/README.md", owner: "shared", sharedWith: ["AA", "BB"] } as any); f.save();
+    const p = f.service.proposeUpdate({ project: "BB", sourceId: "method", expectedDigest: hash("# Method\nOld step.\n"), text: "# Method\nCorrected step.\n", reason: "The step was wrong." });
+    assert.deepEqual(p.projects, ["AA", "BB"]); assert.equal(p.shared, true); assert.equal(p.project, "BB");
+    fails(() => f.service.proposeUpdate({ project: "CC", sourceId: "method", expectedDigest: hash("# Method\nOld step.\n"), text: "x", reason: "Not shared with CC." }), "update_unavailable");
+    fails(() => f.service.getUpdate({ project: "AA", proposalId: p.id }), "update_unavailable");
+    f.service.applyUpdate({ project: "BB", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    assert.equal(fs.readFileSync(shared, "utf8"), "# Method\nCorrected step.\n");
+    const owned = fixture(); (owned.registry.sources[0] as any).sharedWith = ["BB"]; owned.save();
+    assert.deepEqual(owned.propose().projects, ["AA", "BB"]);
+    const own = fixture().propose(); assert.deepEqual(own.projects, ["AA"]); assert.equal(own.shared, false);
+  });
+  test("a duplicate-path alias that does not grant the project blocks updates", () => {
+    const g = fixture(); g.registry.sources.push({ id: "duplicate", path: "projects/atlas/README.md", owner: "BB" }); g.save(); fails(() => g.propose(), "update_unavailable");
+  });
+  test("removing a project from a source's sharing revokes its pending update", () => {
+    const f = fixture(); f.put("content/vault/method/README.md", "# Method\n");
+    f.registry.sources.push({ id: "method", path: "vault/method/README.md", owner: "shared", sharedWith: ["AA", "BB"] } as any); f.save();
+    const p = f.service.proposeUpdate({ project: "BB", sourceId: "method", expectedDigest: hash("# Method\n"), text: "# Method v2\n", reason: "Rename." });
+    (f.registry.sources[2] as any).sharedWith = ["AA"]; f.save();
+    fails(() => f.service.applyUpdate({ project: "BB", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_unavailable");
+  });
+  test("configuration changes revoke a pending update's scope", () => {
+    const f = fixture(), p = f.propose(); f.registry.sources[0].owner = "BB"; f.save();
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_unavailable");
+  });
+  test("interrupted replacement is recoverable from intent and target digest", () => {
+    const f = fixture(), p = f.propose(); fs.writeFileSync(f.file, "# Notes\nReviewed guidance.\n");
+    f.put(`.dodd/knowledge-updates/${p.id}.receipt.json`, JSON.stringify({ status: "intent", nextDigest: p.nextDigest }));
+    assert.equal(f.service.getUpdate({ project: "AA", proposalId: p.id }).status, "interrupted");
+    assert(f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }).recovered);
+  });
+  test("a cooperating writer lock rejects a second writer", () => {
+    const f = fixture(), p = f.propose(), physical = fs.realpathSync(f.file);
+    const lockId = hash(process.platform === "win32" ? physical.toLowerCase() : physical);
+    f.put(`.dodd/knowledge-updates/${lockId}.lock`, "held");
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_busy");
+  });
+  test("symlinked private state and unsafe proposal IDs are refused", () => {
+    const f = fixture(), target = path.join(tmp, randomUUID()); fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(f.root, ".dodd"), process.platform === "win32" ? "junction" : "dir"); fails(() => f.propose(), "update_unavailable");
+    const g = fixture(); fails(() => g.service.getUpdate({ project: "AA", proposalId: "../../escape" }), "update_unavailable"); assert(!fs.existsSync(path.join(g.root, ".dodd")));
+  });
+  test("empty reason, unchanged text, invalid UTF-16 and oversized replacement are rejected", () => {
+    const f = fixture(), args = { project: "AA", sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "New", reason: "Explain" };
+    for (const invalid of [{ reason: " " }, { text: fs.readFileSync(f.file, "utf8") }, { text: "\uD800" }, { text: "a".repeat(1048577) }]) fails(() => f.service.proposeUpdate({ ...args, ...invalid }), "input_invalid");
+  });
+  test("modified proposal content and mismatched receipts cannot be applied", () => {
+    const f = fixture(), p = f.propose(); const file = path.join(f.root, `.dodd/knowledge-updates/${p.id}.json`); const data = JSON.parse(fs.readFileSync(file, "utf8")); data.after = "Tampered"; fs.writeFileSync(file, JSON.stringify(data));
+    fails(() => f.service.getUpdate({ project: "AA", proposalId: p.id }), "update_unavailable");
+    const g = fixture(), q = g.propose(); g.put(`.dodd/knowledge-updates/${q.id}.receipt.json`, JSON.stringify({ status: "intent", nextDigest: "wrong" })); fails(() => g.service.applyUpdate({ project: "AA", proposalId: q.id, reviewedDigest: q.nextDigest, confirmed: true }), "update_unavailable");
+  });
+  console.log(`${count}/${count} update checks passed`);
+} finally { fs.rmSync(tmp, { recursive: true, force: true }); }

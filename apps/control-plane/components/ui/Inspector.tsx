@@ -1,0 +1,95 @@
+"use client";
+
+// Inspector (Carbon base component, layout L1 "register + inspector", frames
+// 0097, 0113, 0136): the selected record's detail beside its list.
+//
+//   above 1240px  a side panel in the page's grid, next to the list
+//   761-1240px    a sheet over the page from the right (modal)
+//   760px & less  a full page with Back (modal, covers the page)
+//
+// The page decides what is selected; the inspector only shows it and calls
+// onClose. Where it is modal (sheet, full page), focus stays inside, Escape
+// closes it and focus returns to the row that opened it
+// (lib/use-modal-focus.ts). Beside the list (above 1240px) Escape closes it too,
+// unless a dialog or the palette is open or focus is in a text field, and focus
+// returns to the row the same way; every page that uses the Inspector gets this
+// here, none repeats it. Opening an inspector never writes anything.
+//
+// A page with no register column to sit in (Today, a roadmap) passes overlay:
+// the inspector is then the sheet from the right at every width, a full page on
+// a phone. The page keeps the record in its address with lib/use-detail-param.ts,
+// so Back closes it.
+// Styles: app/styles/components.css. Pinned by scripts/components.selftest.ts.
+
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Icon } from "@/components/ui/Icon";
+import { useModalFocus } from "@/lib/use-modal-focus";
+
+/** Width at and below which the inspector covers the page instead of sitting beside it. */
+export const INSPECTOR_MODAL_MAX = 1240;
+
+export function Inspector({
+  title,
+  meta,
+  open,
+  onClose,
+  actions,
+  children,
+  closeLabel = "Close",
+  overlay = false,
+}: {
+  title: ReactNode;
+  /** One line under the title: record key, state, scope. */
+  meta?: ReactNode;
+  open: boolean;
+  onClose: () => void;
+  /** The action surface at the foot: buttons and the sentence stating their effect. */
+  actions?: ReactNode;
+  children: ReactNode;
+  /** On a phone the close control reads "Back". */
+  closeLabel?: string;
+  /** Always a sheet over the page, never a column beside the list (pages without a register). */
+  overlay?: boolean;
+}) {
+  const titleId = useId();
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const q = window.matchMedia(`(max-width: ${INSPECTOR_MODAL_MAX}px)`);
+    const on = () => setNarrow(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  const modal = overlay || narrow;
+  const ref = useModalFocus<HTMLDivElement>(open, onClose, { inline: !modal });
+  if (!open) return null;
+  // A dialog is not a complementary landmark: the sheet is a div, the panel beside the list is the aside.
+  const Tag = (modal ? "div" : "aside") as "div";
+  return (
+    <>
+    {/* The scrim behind the sheet (CSS shows it 761px and up): a tap on it closes the sheet. */}
+    {modal ? <div className="c-scrim" aria-hidden="true" onClick={onClose} /> : null}
+    <Tag
+      ref={ref}
+      className="c-inspector"
+      data-modal={modal || undefined}
+      data-overlay={overlay || undefined}
+      role={modal ? "dialog" : "complementary"}
+      aria-modal={modal ? true : undefined}
+      aria-labelledby={titleId}
+    >
+      <header className="c-inspector-head">
+        <button type="button" className="c-inspector-close" onClick={onClose} aria-label={closeLabel}>
+          <Icon name="x" />
+        </button>
+        <div className="c-inspector-titles">
+          <h2 id={titleId}>{title}</h2>
+          {meta ? <p className="c-inspector-meta">{meta}</p> : null}
+        </div>
+      </header>
+      <div className="c-inspector-body">{children}</div>
+      {actions ? <footer className="c-inspector-actions">{actions}</footer> : null}
+    </Tag>
+    </>
+  );
+}

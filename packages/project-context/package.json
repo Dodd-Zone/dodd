@@ -1,0 +1,12 @@
+{
+  "name": "@dodd/project-context",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Provider-neutral scoped project knowledge reads and deliberate updates for Dodd.",
+  "exports": { ".": "./src/index.ts", "./actions": "./src/actions.ts", "./project-views": "./src/project-views.ts", "./project-feeds": "./src/project-feeds.ts", "./project-files": "./src/project-files.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "selftest": "node --import tsx src/selftest.ts && node --import tsx src/updates.selftest.ts && node --import tsx src/list-all-updates.selftest.ts && node --import tsx src/identity.selftest.ts && node --import tsx src/metadata-edit.selftest.ts && node --import tsx src/identity-review.selftest.ts && node --import tsx src/machine-lenient.selftest.ts && node --import tsx src/knowledge-outcomes.selftest.ts && node --import tsx src/project-actions.selftest.ts && node --import tsx src/project-feeds.selftest.ts", "validate": "node --import tsx src/validate.ts" },
+  "dependencies": { "@dodd/activation": "workspace:*", "@dodd/content-index": "workspace:*", "@dodd/core-lib": "workspace:*", "@dodd/tasks": "workspace:*", "yaml": "^2.6.1", "zod": "^3.23.8" },
+  "devDependencies": { "@types/node": "^22.10.0", "tsx": "^4.19.2", "typescript": "^5.7.2" }
+}

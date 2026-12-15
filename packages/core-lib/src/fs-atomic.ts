@@ -1,0 +1,51 @@
+// Durable file writes: nothing the user created or changed may be lost or
+// half-written if the process dies.
+//
+// writeFileSync on an existing file truncates it first and then writes, so a
+// crash (or a killed dashboard) in between leaves an empty or partial file:
+// a mission README without its body, a dodd.config.yaml that no longer
+// parses (which switches every Claude job off). Writing to a temp file in the
+// same folder, flushing it to disk, and renaming it over the target means a
+// reader only ever sees the old file or the complete new one.
+//
+// Synchronous on purpose: callers write before they respond, so a success
+// reply always means the change is on disk.
+
+import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
+
+/** Windows refuses a rename onto a file another process holds open (an editor,
+ *  antivirus, the search indexer) with EPERM/EBUSY/EACCES for a moment. */
+const RETRYABLE = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RETRIES = 8;
+
+function sleepMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function writeFileAtomic(file: string, data: string | Uint8Array, encoding: BufferEncoding = "utf8", mode?: number): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const fd = openSync(tmp, "wx", mode ?? 0o666);
+  try {
+    if (mode !== undefined) fchmodSync(fd, mode & 0o777);
+    if (typeof data === "string") writeSync(fd, data, null, encoding);
+    else writeSync(fd, data);
+    fsyncSync(fd); // on disk before the rename makes it visible
+  } finally {
+    closeSync(fd);
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(tmp, file);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      if (!RETRYABLE.has(code) || attempt >= RETRIES) {
+        rmSync(tmp, { force: true });
+        throw e;
+      }
+      sleepMs(25 * (attempt + 1));
+    }
+  }
+}

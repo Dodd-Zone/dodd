@@ -1,0 +1,759 @@
+/* =============================================================
+   Surfaces, tiles, and controls — the Mission Board kit.
+
+   A Section is a TILE: surface-1, a 1px hairline, 14px corners and
+   the tile padding. The home board is a grid of them, and dense
+   pages keep the frame and go compact inside it.
+
+   Urgency is spent, not sprayed. A calm tile has a hairline and
+   nothing else. data-attention="warn" gives it an amber edge;
+   data-attention="danger" a red edge and a soft glow, the only glow
+   in the app. A tile never changes colour to decorate.
+   ============================================================= */
+
+/* ---- Section (tile) ---- */
+.s-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-tile);
+  padding: 18px var(--tile-pad);
+  transition: border-color var(--dur-tile) var(--ease), box-shadow var(--dur-tile) var(--ease);
+}
+
+.s-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 22px;
+}
+/* A tile's title reads as a title, not as an uppercase label. */
+.s-section-head > .t-label {
+  font-family: var(--font-display);
+  font-size: var(--text-title-md);
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  color: var(--fg);
+}
+
+/* Provenance under the body: where the rows came from and how old they are. */
+.s-section-foot { padding-top: var(--space-4); }
+
+.s-section[data-attention="warn"] { border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.s-section[data-attention="danger"] {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  box-shadow: var(--glow-danger);
+}
+
+.s-section-body { padding-top: var(--space-5); min-width: 0; }
+
+/* Count badge. Rendered only when the data is ready, enforced in
+   Section.tsx rather than left to convention. */
+.s-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.s-count[data-tone="warn"] { background: var(--warn-weak); color: var(--warn); }
+.s-count[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
+.s-count[data-tone="accent"] { background: var(--accent-weak); color: var(--accent); }
+
+/* ---- Row ----
+   The unit of every list. Inside a tile: no full-bleed, a rounded
+   hover, and keyboard or selection marked by a 3px accent edge. */
+.s-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--row-h);
+  padding: var(--space-2) var(--space-4);
+  margin: 0 calc(-1 * var(--space-4));
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+  transition: background var(--dur) var(--ease);
+}
+.s-row:hover { background: var(--surface-0); }
+.s-row:focus-visible { outline: none; background: var(--surface-0); box-shadow: inset 4px 0 0 var(--accent); }
+.s-row[data-selected="true"] { background: var(--surface-0); box-shadow: inset 4px 0 0 var(--accent); }
+.s-row[data-interactive="true"] { cursor: pointer; }
+
+/* Row list: hairlines between, none at the ends. */
+.s-rows > * + * { border-top: 1px solid var(--line); }
+
+/* ---- Status dot ---- */
+.s-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--fg-4);
+}
+.s-dot[data-tone="ok"] { background: var(--ok); }
+.s-dot[data-tone="warn"] { background: var(--warn); }
+.s-dot[data-tone="danger"] { background: var(--danger); }
+.s-dot[data-tone="accent"] { background: var(--accent); }
+.s-dot[data-hollow="true"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fg-4); }
+/* A heartbeat for "failing now", and nothing else. */
+.s-dot[data-pulse="true"] { animation: s-beat 1.6s ease-in-out infinite; }
+@keyframes s-beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .s-dot[data-pulse="true"] { animation: none; } }
+
+/* ---- Chip: a small pill, never the loudest thing in a row ---- */
+.s-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: var(--surface-2);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: 500;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+/* A tag in the Carbon shape (components.css .c-tag): a tint fill, no border. */
+.s-chip[data-tone="ok"] { background: var(--ok-weak); color: var(--ok); }
+.s-chip[data-tone="warn"] { background: var(--warn-weak); color: var(--warn); }
+.s-chip[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
+.s-chip[data-tone="accent"] { background: var(--accent-weak); color: var(--accent); }
+.s-chip[data-quiet="true"] { background: transparent; border-color: var(--line-strong); color: var(--fg-3); }
+
+/* ---- Skeleton ----
+   Bounded by construction: the Async contract has no state in which a
+   skeleton survives a settled fetch, so this cannot become the
+   indefinite shimmer the old cards showed. */
+.s-skeleton {
+  height: 9px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2));
+  background-size: 200% 100%;
+  animation: s-shimmer 1.1s linear infinite;
+}
+@keyframes s-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .s-skeleton { animation: none; }
+}
+
+/* ---- Select (components/primitives/Select.tsx) ----
+   A pill trigger and a raised list portalled to <body>. Hosts that style
+   their controls (task fields, dialogs, the schedule editor) add `.sel` to
+   their own input rules for shape and ground; this is the default. */
+.sel {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px;
+  font: inherit; font-size: 13px; color: var(--fg); text-align: left; cursor: pointer;
+  background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
+  padding: 0 8px 0 11px; transition: border-color 0.12s, background 0.12s;
+}
+.sel[data-size="sm"] { font-size: 13px; min-height: 32px; padding: 0 8px 0 10px; }
+.sel:hover:not(:disabled) { border-color: var(--fg); }
+.sel[data-open] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
+.sel:disabled { opacity: 0.5; cursor: default; }
+.sel-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel[data-empty] .sel-value { color: var(--fg-3); }
+.sel-hint { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
+.sel-chevron { flex: 0 0 auto; color: var(--fg-3); transition: transform 0.15s; }
+.sel[data-open] .sel-chevron { transform: rotate(180deg); color: var(--accent); }
+
+.sel-list {
+  position: fixed; z-index: 1100; margin: 0; padding: 4px; list-style: none; overflow-y: auto; box-sizing: border-box;
+  max-width: min(440px, calc(100vw - 16px));
+  background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px; color: var(--fg); outline: none;
+}
+@keyframes sel-in { from { opacity: 0; transform: translateY(-3px); } }
+.sel-option {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 6px; border-radius: 6px;
+  cursor: pointer; white-space: nowrap; user-select: none;
+}
+.sel-list[data-size="sm"] .sel-option { font-size: 12px; padding: 5px 10px 5px 6px; }
+.sel-option[data-active] { background: var(--surface-0); box-shadow: inset 3px 0 0 var(--accent); }
+.sel-option[aria-selected="true"] { color: var(--fg); }
+.sel-option[aria-disabled] { opacity: 0.45; cursor: default; }
+.sel-check { flex: 0 0 14px; display: inline-flex; color: var(--accent); }
+.sel-option-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sel-option-hint { margin-left: 12px; font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
+@media (prefers-reduced-motion: reduce) { .sel-list { animation: none; } }
+
+/* ---- Navigation in flight (Shell.tsx): a bar across the top from the click. */
+.nav-progress { position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 150; overflow: hidden; pointer-events: none; }
+.nav-progress::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 30%; border-radius: 2px;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent);
+  animation: page-loading-run 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .nav-progress::after { animation: none; width: 100%; opacity: 0.6; } }
+
+/* ---- Page loading (components/shell/PageLoading.tsx) ----
+   The new page shows at once with this; its data streams in behind it. */
+.page-loading { position: relative; display: flex; flex-direction: column; gap: var(--tile-gap); padding: var(--space-6) var(--space-7); min-height: 100%; box-sizing: border-box; }
+.page-loading-bar { position: absolute; inset: 0 0 auto 0; height: 2px; overflow: hidden; }
+.page-loading-bar::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 30%; border-radius: 2px;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent);
+  animation: page-loading-run 1.1s ease-in-out infinite;
+}
+@keyframes page-loading-run { from { left: -30%; } to { left: 100%; } }
+.page-loading-head { display: flex; align-items: center; gap: 10px; font-size: var(--text-meta); color: var(--fg-3); }
+.page-loading-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: s-beat 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .page-loading-bar::after, .page-loading-dot { animation: none; }
+}
+
+/* ---- Empty and error ----
+   Visually distinct on purpose. Empty is quiet and unremarkable; error
+   carries the danger hue and names its source. Reading one as the
+   other was a real failure of the previous UI. */
+.s-empty { color: var(--fg-3); font-size: var(--text-body); padding: var(--space-4) 0; }
+.s-error {
+  color: var(--danger);
+  font-size: var(--text-meta);
+  padding: var(--space-4) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.s-error code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-3);
+  word-break: break-word;
+}
+
+/* ---- Controls ---- */
+.s-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  /* A long label (an answer option) wraps inside its column instead of running past it and being cut. */
+  max-width: 100%;
+  white-space: normal;
+  /* break-word, not anywhere: anywhere lowers min-content, so a one-word button squeezed in a flex row (Process on Library) would break mid-word. */
+  overflow-wrap: break-word;
+  text-align: start;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+/* Carbon kit v0.53 (Q89): emerald primary commits; platinum "open" is the primary open action. */
+.s-btn:hover { background: var(--surface-3); }
+.s-btn[data-variant="primary"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.s-btn[data-variant="primary"]:hover { background: var(--accent); filter: brightness(1.08); }
+.s-btn[data-variant="open"] { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 600; }
+.s-btn[data-variant="open"]:hover { background: var(--fg); border-color: var(--fg); }
+.s-btn[data-variant="ghost"] { background: transparent; border-color: transparent; color: var(--fg-2); }
+.s-btn[data-variant="ghost"]:hover { background: var(--surface-2); color: var(--fg); }
+.s-btn[data-variant="danger"] { background: var(--danger-weak); border-color: transparent; color: var(--danger); }
+.s-btn[data-variant="danger"]:hover { background: color-mix(in srgb, var(--danger) 16%, var(--danger-weak)); filter: none; }
+.s-btn:disabled { background: transparent; border: 1px dashed var(--line-strong); color: var(--fg-3); opacity: 0.45; cursor: not-allowed; filter: none; }
+.s-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Small: actions inside dense rows (Today's task rows and side panel), on --control-h. */
+.s-btn[data-size="sm"] { min-height: var(--control-h); padding: 0 10px; gap: 6px; font-size: var(--text-meta); border-radius: var(--radius); }
+@media (max-width: 760px) { .s-btn, .s-btn[data-size="sm"] { min-height: 44px; } }
+
+.s-link {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+  font-size: var(--text-meta);
+  transition: color var(--dur) var(--ease);
+}
+.s-link:hover { color: var(--accent); }
+
+/* The "show N more" toggle at the end of a MoreRows list. */
+.s-more {
+  all: unset;
+  cursor: pointer;
+  padding: var(--space-3) 0;
+  color: var(--fg-3);
+  font-size: var(--text-meta);
+  transition: color var(--dur) var(--ease);
+}
+.s-more:hover, .s-more:focus-visible { color: var(--accent); }
+
+/* Focus is visible everywhere, without exception. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+
+/* =============================================================
+   Library layout.
+
+   Three regions, and the third only exists when it has content.
+   The old layout was a fixed 3-column grid: at 1600px the panes
+   were about 280 / 715 / 605, so the reader held 40% of the window
+   while displaying nothing but a keyboard-shortcut legend, and the
+   list — the region actually being scanned — got less than half.
+   Here the reader column is absent from the grid until an item is
+   selected, and the list expands into that space.
+   ============================================================= */
+
+.lib {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 0;
+  margin: var(--space-5) 28px 24px;
+  box-sizing: border-box;
+  height: calc(100% - 44px);
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-tile);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+.lib[data-reader="true"] {
+  /* minmax(0, ...) on both content columns so a long unbroken title
+     ellipses instead of forcing the grid wider than the viewport. */
+  grid-template-columns: 232px minmax(0, 1fr) minmax(0, 46%);
+}
+.lib[data-rail-hidden="true"] { grid-template-columns: minmax(0, 1fr); }
+.lib[data-rail-hidden="true"][data-reader="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 46%); }
+.lib[data-rail-hidden="true"] .lib-rail { display: none; }
+
+@media (max-width: 1180px) {
+  /* Below this the three-up split stops being readable: the reader
+     takes the window and the list is reached by dismissing it. */
+  .lib[data-reader="true"] { grid-template-columns: 232px minmax(0, 1fr); }
+  .lib[data-reader="true"] .lib-list { display: none; }
+}
+
+/* ---- rail ---- */
+/* Rail, list and reader are three tiles side by side. */
+.lib-rail {
+  background: transparent;
+  border-right: 1px solid var(--line);
+  padding: 14px 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.lib-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-lg);
+  color: var(--fg);
+  text-decoration: none;
+  font-size: var(--text-body);
+}
+.lib-rail-item:hover { background: var(--surface-0); color: var(--fg); }
+.lib-rail-item[data-active="true"] {
+  background: var(--surface-0);
+  color: var(--accent);
+}
+
+.lib-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lib-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 1px 8px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-3);
+  font-size: var(--text-meta);
+  text-decoration: none;
+}
+.lib-tag:hover { background: var(--surface-0); color: var(--fg); }
+.lib-tag[data-active="true"] { border-color: var(--accent); color: var(--fg); background: transparent; }
+.lib-tag-count { color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+
+/* ---- list ---- */
+.lib-list {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  background: transparent; border-right: 1px solid var(--line); overflow: hidden;
+}
+.lib-toolbar { padding: var(--space-5) var(--space-6) var(--space-4); flex-wrap: wrap; row-gap: var(--space-4); }
+.lib-status { padding: 0 var(--space-6) var(--space-4); }
+
+/* Kind facet. Sits between the toolbar and the status line: the toolbar is
+   where you type, the facet is where you narrow, the status line is what you
+   ended up with. Wraps rather than scrolls — a view with ten kinds in it is
+   worth two rows of chips. */
+.lib-facets {
+  flex-wrap: wrap;
+  padding: 0 var(--space-6) var(--space-4);
+}
+.lib-facets .lib-kind { height: 10px; }
+
+/* A toolbar control with its name attached. The job dropdown read "All jobs"
+   and nothing else, which named its default rather than what it filtered. */
+.lib-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 0 auto;
+}
+
+/* Job-written tags, below the topic tags. Present but visibly secondary —
+   they are a real way to reach a job's reports, just not the first thing the
+   cloud should offer. */
+.lib-tags[data-quiet="true"] .lib-tag {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--fg-faint);
+}
+.lib-tags[data-quiet="true"] .lib-tag:hover {
+  background: var(--surface-2);
+  color: var(--fg-3);
+}
+.lib-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 var(--space-6) var(--space-9);
+  min-height: 0;
+}
+
+/* Day group header. Sticky so the date stays visible while scrolling a
+   long group — with 314 items the grouping is only useful if you can
+   still see which group you are in. */
+.lib-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-1);
+  padding: var(--space-5) 0 var(--space-3);
+  font: 500 12px var(--font-mono);
+  color: var(--fg-3);
+  border-bottom: 1px solid var(--line);
+}
+
+/* The clickable span of a row. A button rather than a link because the
+   row navigates within a client component; it is styled to disappear so
+   the row reads as one surface. */
+.lib-row-hit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Kind is a colour bar AND a word.
+   It was the bar alone, on the theory that the hue is enough once the palette
+   is learned. Twelve kinds is more than a palette can carry: report, session,
+   mission and ops-job read as four shades of the same 3px mark, so the list
+   could not be scanned without a legend that did not exist anywhere. The bar
+   stays — it is a fast visual sort — but the word is what makes the row say
+   what it is.
+
+   The label is fixed-width so titles align down the column; a ragged left
+   edge on the title is worse than the space it costs. */
+.lib-kind {
+  width: 3px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  flex: 0 0 auto;
+  background: var(--fg-4);
+}
+/* min-width, not width. A fixed 8ch clipped "Investigation" to
+   "Investiga…", and widening the column to fit it would have spent 13ch of
+   gutter on every row to accommodate 7 items out of 316. A minimum aligns the
+   titles of every common kind (Report, Session, Mission, Project — all ≤7ch)
+   and lets the rare long one push its own title right, which costs alignment
+   on those rows only and never truncates a label. */
+.lib-kind[data-kind="report"] { background: var(--kind-report); }
+.lib-kind[data-kind="mission"] { background: var(--kind-mission); }
+.lib-kind[data-kind="session"] { background: var(--kind-session); }
+.lib-kind[data-kind="lab"] { background: var(--kind-lab); }
+.lib-kind[data-kind="intel"] { background: var(--kind-intel); }
+.lib-kind[data-kind="decision"] { background: var(--kind-decision); }
+.lib-kind[data-kind="learning"] { background: var(--kind-learning); }
+.lib-kind[data-kind="project"] { background: var(--kind-project); }
+.lib-kind[data-kind="inbox-item"] { background: var(--kind-inbox-item); }
+.lib-kind[data-kind="investigation"] { background: var(--kind-investigation); }
+.lib-kind[data-kind="ops-job"] { background: var(--kind-ops-job); }
+.lib-kind[data-kind="doc"] { background: var(--kind-doc); }
+
+/* ---- reader ---- */
+.lib-reader {
+  background: var(--surface-0);
+  overflow-y: auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* =============================================================
+   Data table.
+
+   The Inbound page previously rendered every source through one
+   generic row: title on the left, and whatever `meta` keys the
+   source happened to carry crammed into a small right-aligned
+   strip. A Jira ticket, a calendar invite and a pull request all
+   looked identical, and the fields that actually distinguish them
+   (repo, channel, ticket key, RSVP) were the least visible thing
+   on the row.
+
+   These sources are tabular data and want a table: named columns,
+   aligned values, and grouping. Not a card, and not a list of
+   title-plus-afterthought.
+   ============================================================= */
+
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--text-body); }
+
+.tbl thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-0);
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--fg-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+/* Group header spans the table. Sticky beneath the column header so
+   you can always see which group you are scrolling through — with
+   82 GitHub rows across a dozen repos that is the whole point. */
+.tbl-group th {
+  position: sticky;
+  top: 33px; /* the column header: 8 + 16 + 8 + its 1px rule */
+  z-index: 1;
+  background: var(--surface-1);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+}
+.tbl-group .tbl-group-count { color: var(--fg-faint); margin-left: var(--space-3); }
+
+/* The register table (Carbon kit v0.53, 0113): mono 12px column headers, 1px
+   rules, rows at least 44px, the selected row on the selected surface. */
+.tbl tbody td {
+  height: 44px;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.tbl tbody tr { transition: background var(--dur) var(--ease); }
+.tbl tbody tr:hover { background: color-mix(in srgb, var(--surface-3) 40%, transparent); }
+.tbl tbody tr[aria-selected="true"] td, .tbl tbody tr[aria-current="true"] td { background: var(--surface-2); }
+
+/* Column behaviours. `tbl-fill` is the one column allowed to absorb
+   slack; everything else sizes to content and never wraps, so values
+   stay in line down the page. `max-width: 0` bounds the fill cell, which an
+   auto-layout table needs before a nowrap title can truncate; without it the
+   longest title sets the table's width and pushes the last columns off. */
+.tbl-fill { width: 100%; max-width: 0; }
+/* A provider's title cell is wrapped in .dashboard-cell (inline-flex): let it shrink to the column so a long title
+   truncates instead of running under the next column. */
+.tbl-fill .dashboard-cell { display: flex; min-width: 0; }
+.tbl-fill .dashboard-cell > .tbl-link { min-width: 0; }
+.tbl-nowrap { white-space: nowrap; }
+.tbl-num { font-variant-numeric: tabular-nums; text-align: right; }
+.tbl-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  white-space: nowrap;
+  color: var(--fg-2);
+}
+.tbl-dim { color: var(--fg-3); }
+
+/* The title cell: a link that fills its column and truncates. */
+.tbl-link {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbl-link:hover { color: var(--accent); }
+
+/* A phone: secondary columns go (Column.optional), titles wrap instead of
+   truncating, so the key, the title, the status and the row action fit. */
+@media (max-width: 760px) {
+  .tbl .tbl-opt { display: none; }
+  .tbl-link { white-space: normal; overflow-wrap: anywhere; }
+  .tbl-mono .tbl-link { white-space: nowrap; overflow-wrap: normal; } /* keys stay whole */
+  .tbl thead th, .tbl tbody td { padding-left: 8px; padding-right: 8px; }
+}
+
+/* ---- Tabs ---- */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 14px;
+  color: var(--fg-3);
+  text-decoration: none;
+  font-size: var(--text-body);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.tab:hover { color: var(--fg); }
+.tab[data-active="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+.tab-count {
+  min-width: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: center;
+  font: 500 12px var(--font-mono);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.tab[data-active="true"] .tab-count { color: var(--fg); }
+
+/* ---- Filter chips ---- */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+/* Square, with counts (Carbon kit v0.53; the same look as components.css .c-chip). */
+.filter-chip:hover { color: var(--fg); border-color: var(--line-strong); }
+.filter-chip[data-active="true"] { background: var(--accent-weak); border-color: var(--accent-line); color: var(--accent); }
+@media (max-width: 760px) { .filter-chip { min-height: 44px; } }
+
+/* ---- Inbound page ---- */
+.ib-table { display: flex; flex-direction: column; gap: var(--space-5); }
+.ib-filters { padding-top: var(--space-2); }
+.ib-review { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.dashboard-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ib-review small { color: var(--fg-3); }
+/* Stated limitations sit under their table, quiet but present. A capability
+   the feed does not have should be visible as a fact, not as an absence the
+   reader has to notice. */
+.ib-note { max-width: 68ch; padding-top: var(--space-3); }
+
+/* ---- Package tables: technical text, register + inspector (layout L1) ---- */
+/* A mono cell (path, branch) truncates with its full value in the tooltip, and
+   wraps on a phone, so nothing overflows at 390px. */
+.dashboard-mono { display: inline-block; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+@media (max-width: 760px) { .dashboard-mono { max-width: none; white-space: normal; overflow-wrap: anywhere; } }
+.tbl tbody tr[data-state="selected"] td { background: var(--surface-2); }
+.pt-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0 0 var(--space-4); }
+.pt-facts dt { color: var(--fg-3); font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
+.pt-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pt-block { margin: 0 0 var(--space-4); }
+.pt-block h3 { margin: 0 0 4px; font: 600 13px var(--font-display); }
+.pt-block p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.pt-pre { margin: 0; padding: 8px; max-height: 320px; overflow: auto; background: var(--surface-2); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--text-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pt-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pt-command { margin: 0 0 var(--space-4); }
+.pt-command-label { margin-bottom: 4px; color: var(--fg-3); font-size: 12px; }
+.pt-command-text { display: block; padding: 8px; background: var(--surface-2); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--text-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pt-command-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.pt-command-status { color: var(--fg-3); font-size: 12px; }
+.pt-note { margin: 0; color: var(--fg-3); }
+
+/* Group header is a disclosure control. */
+.tbl-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.tbl-group-toggle:hover { color: var(--fg); }
+.tbl-caret {
+  flex: 0 0 auto;
+  color: var(--fg-faint);
+  transition: transform var(--dur) var(--ease);
+}
+.tbl-caret[data-open="true"] { transform: rotate(90deg); }
+
+/* Title over its reason; the reason (a warning or an error) wraps in full. */
+.att-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.att-reason { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+
+/* Activity page (/activity): filter links. */
+.act-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.act-filter {
+  display: inline-flex; align-items: center; min-height: 28px; font-size: 12px; font-weight: 500; color: var(--fg-2); text-decoration: none; padding: 0 10px;
+  border: 1px solid var(--line); background: var(--surface-1); border-radius: var(--radius);
+}
+.act-filter[data-on="true"] { color: var(--accent); background: var(--accent-weak); border-color: var(--accent-line); }
+@media (max-width: 760px) { .act-filter { min-height: 44px; } }
+.act-sep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+
+/* ---- Copy a long value (components/primitives/CopyValue.tsx) ---- */
+.c-copy { display: inline-flex; align-items: center; gap: 6px; min-width: 32px; min-height: 32px; margin-left: 6px; padding: 0 6px; vertical-align: middle; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--fg-3); font: inherit; font-size: var(--text-meta); cursor: pointer; }
+.c-copy:hover { color: var(--fg); border-color: var(--line); }
+.c-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Empty, it takes no room; it stays in the accessibility tree so "Copied" is announced. */
+.c-copy-note:empty { margin-left: -6px; }
+@media (max-width: 760px) { .c-copy { min-width: 44px; min-height: 44px; justify-content: center; } }

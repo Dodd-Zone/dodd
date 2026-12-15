@@ -1,0 +1,118 @@
+/* Library: the Lessons page (/library/lessons): the candidate queue, the lesson list,
+   recurring lessons. Uses the tokens in tokens.css and the field look of inbox-editor.css. */
+
+.ll-page > .t-meta { max-width: 780px; }
+
+.ll-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); min-width: 0;
+}
+.ll-card[data-state="done"] { opacity: 0.6; }
+.ll-card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ll-source { font-family: var(--font-mono); font-size: 12px; color: var(--fg-faint); overflow-wrap: anywhere; }
+a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
+.ll-why { font-size: 13px; color: var(--fg-3); line-height: 1.5; }
+.ll-why summary { cursor: pointer; color: var(--fg-faint); }
+.ll-detail { white-space: pre-wrap; margin-top: 4px; }
+/* A held-back candidate: long titles and summaries wrap, never push the page wide. */
+.ll-held-title { font-weight: 600; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.ll-held-summary { overflow-wrap: anywhere; }
+
+/* A source path with its copy and "show in Explorer" buttons (SourcePath.tsx). */
+.ll-path { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; }
+.ll-path .ts-icon { width: 20px; height: 20px; }
+.ll-paths { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; min-width: 0; }
+
+/* A suggestion dodd:improve left next to a candidate or an idea. */
+.ll-suggestion {
+  display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 8px 10px; font-size: 13px; line-height: 1.5;
+  border: 1px solid var(--accent-line, var(--line-strong)); border-radius: var(--radius); background: var(--accent-weak, var(--surface-0));
+  color: var(--fg-2, var(--fg));
+}
+.ll-suggestion[data-action="reject"], .ll-suggestion[data-action="tool-fix"] { border-color: var(--line-strong); background: var(--surface-0, var(--bg)); }
+.ll-suggestion-head { color: var(--fg-3); }
+
+.ll-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ll-grid .ll-wide { grid-column: 1 / -1; }
+.ll-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-3); min-width: 0; }
+.ll-field input, .ll-field select, .ll-field textarea {
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); padding: 6px 10px; min-width: 0; outline: none;
+}
+.ll-field textarea { resize: vertical; line-height: 1.5; min-height: 56px; }
+.ll-field input:focus, .ll-field select:focus, .ll-field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+.ll-field input[data-mono] { font-family: var(--font-mono); font-size: 12px; }
+.ll-count { font-size: 12px; color: var(--fg-faint); align-self: flex-end; }
+.ll-count[data-over] { color: var(--danger); }
+
+.ll-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ll-actions select { font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; max-width: 260px; }
+.ll-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.ll-done { font-size: 12px; color: var(--ok); }
+.ll-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
+
+@media (max-width: 720px) {
+  .ll-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.ll-merge-input { font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0, var(--bg)); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; width: 260px; max-width: 100%; color-scheme: dark; }
+.ll-merge-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
+
+/* ---- Frames 0099 (desktop) and 0129 (phone): the lessons page on the page frame ---- */
+.ll-head { display: flex; flex-direction: column; gap: 6px; }
+.ll-title { margin: 0; font: 600 18px/26px var(--font-display); }
+.ll-lead { margin: 0; max-width: 78ch; color: var(--fg-2); font: 400 14px/20px var(--font-sans); overflow-wrap: anywhere; }
+.ll-page > .pf-tabs { margin-top: 0; }
+.ll-alert { margin: 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-tile); background: var(--warn-weak); overflow-wrap: anywhere; }
+
+/* Learning intake policy: three short lines, beside the queue it governs. */
+.ll-policy { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); }
+.ll-policy h3 { margin: 0 0 6px; font: 600 14px/20px var(--font-sans); }
+.ll-policy ul { margin: 0; padding-left: 18px; color: var(--fg-2); font: 400 13px/20px var(--font-sans); }
+
+/* One pending change: header, a two-column body (the comparison and evidence; how it is delivered), the approval. */
+.ll-pending { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-1); min-width: 0; scroll-margin-top: 16px; }
+.ll-pending-head { display: flex; flex-direction: column; gap: 4px; }
+.ll-pending-key { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--fg-3); font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
+.ll-pending-key code { color: var(--technical); font: inherit; }
+.ll-pending-title { margin: 0; font: 600 18px/24px var(--font-sans); overflow-wrap: anywhere; }
+.ll-pending-note { margin: 0; color: var(--fg-2); font: 400 14px/20px var(--font-sans); overflow-wrap: anywhere; }
+.ll-pending-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-items: start; }
+.ll-pending-main, .ll-pending-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ll-panel { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-0); min-width: 0; }
+.ll-panel h4 { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; font: 600 13px/18px var(--font-sans); }
+.ll-panel h4 span { color: var(--fg-3); font-weight: 400; }
+.ll-panel p { margin: 0; color: var(--fg-2); font: 400 13px/20px var(--font-sans); overflow-wrap: anywhere; }
+.ll-quiet { margin: 0; color: var(--fg-3); font: 400 12px/18px var(--font-sans); overflow-wrap: anywhere; }
+.ll-quiet code { font: 400 12px/18px var(--font-mono); }
+.ll-evidence { margin: 0 0 8px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.ll-diff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 13px/18px var(--font-sans); }
+.ll-diff th, .ll-diff td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.ll-diff thead th { color: var(--fg-3); font: 500 12px/16px var(--font-mono); }
+.ll-diff tbody th { width: 12%; font-weight: 400; }
+.ll-diff tr:last-child > * { border-bottom: 0; }
+.ll-diff pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 12px/18px var(--font-mono); }
+.ll-pending-alert { margin: 0; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius-tile); background: var(--danger-weak); overflow-wrap: anywhere; }
+
+/* The approval: the checkbox, the one line of scope (rule D2), then the button (rule D4). */
+.ll-approve { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ll-approve-check { display: flex; align-items: center; gap: 10px; min-height: 32px; font: 400 14px/20px var(--font-sans); }
+.ll-approve-check input { flex: none; width: 18px; height: 18px; }
+.ll-approve-scope { margin: 0; color: var(--fg-2); font: 400 13px/18px var(--font-sans); }
+.ll-approve-msg { margin: 0; color: var(--fg-2); font: 400 13px/18px var(--font-sans); overflow-wrap: anywhere; }
+
+@media (max-width: 1240px) {
+  .ll-pending-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .ll-pending { padding: 12px; }
+  .ll-diff thead { display: none; }
+  .ll-diff, .ll-diff tbody, .ll-diff tr, .ll-diff th, .ll-diff td { display: block; width: auto !important; }
+  .ll-diff tr { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .ll-diff th, .ll-diff td { border-bottom: 0; padding: 2px 4px; }
+  .ll-diff td::before { content: attr(data-side); display: block; color: var(--fg-3); font-size: 12px; }
+  /* D4: the action surface stays in reach and never covers content. */
+  .ll-approve { position: sticky; bottom: 0; z-index: 1; align-items: stretch; margin: 0 -12px -12px; padding: 12px; background: var(--surface-1); }
+  .ll-approve-check { min-height: 44px; }
+  .ll-approve .c-btn { min-height: 44px; width: 100%; justify-content: center; }
+}
+.ll-panel h4.ll-after { margin-top: 12px; }

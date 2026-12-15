@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "dodd": {
+      "source": { "source": "directory", "path": "<absolute path to your dodd core checkout>" }
+    }
+  },
+  "enabledPlugins": {
+    "dodd@dodd": true
+  }
+}

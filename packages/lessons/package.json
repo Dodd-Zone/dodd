@@ -1,0 +1,29 @@
+{
+  "name": "@dodd/lessons",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Lessons for a Dodd workspace: one file per lesson, matched and injected into Claude Code sessions by the dodd plugin hooks; the lesson queue, session-log checks, knowledge health and source citations. Plain ESM with hand-written types, so hooks run it with no build step.",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    },
+    "./session-roots": {
+      "types": "./src/session-roots.d.ts",
+      "default": "./src/session-roots.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "selftest": "node src/selftest.mjs && node src/rejection-receipt.selftest.mjs && node src/lesson-outcomes.selftest.mjs"
+  },
+  "dependencies": {
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

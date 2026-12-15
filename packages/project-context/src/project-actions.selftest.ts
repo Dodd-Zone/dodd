@@ -1,0 +1,287 @@
+// Actions a project view can be granted (gh-contract 4.6, tests N1-N3): task.get,
+// task.update and knowledge.propose, through the same grant binding a host uses. A view
+// of ATLAS gets the same out-of-scope answer for ORBIT's work as for work that does not
+// exist, task.update needs a current if_updated and cannot move a task, and
+// knowledge.propose only proposes, with the view recorded as the origin.
+//
+//   node --import tsx src/project-actions.selftest.ts
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { ActionConfirmRequired, ActionError, bindActionGrant, confirmDigest, type ActionActor } from "@dodd/core-lib/actions";
+import { taskActionContext, taskGetAction, taskUpdateAction } from "@dodd/tasks/actions";
+import { openTaskStore } from "@dodd/tasks";
+import { knowledgeProposeAction, projectDataSaveAction, projectFeedReadAction, projectTriggerAction, reviewLink, type ProjectActionContext } from "./actions.ts";
+import { refreshFeed } from "./project-feeds.ts";
+import type { ToolInputSchema } from "@dodd/core-lib/pack-tools";
+import { createProjectContextService } from "./index.ts";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-actions-")));
+const contentDir = path.join(root, "content");
+const stateDir = path.join(root, ".dodd");
+const put = (relative: string, text: string) => {
+  const file = path.join(root, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+};
+const code = (expected: ActionError["code"]) => (error: unknown) => {
+  assert(error instanceof ActionError, String(error));
+  assert.equal(error.code, expected);
+  assert.deepEqual(Object.keys(error), ["code"], "no detail about the target");
+  return true;
+};
+const parseRefused = code("invalid");
+let passed = 0;
+const check = async (name: string, run: () => unknown) => { await run(); passed++; console.log(`ok ${passed}: ${name}`); };
+
+try {
+  put("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: Atlas\n");
+  put("content/projects/orbit/project.yaml", "version: 1\nkey: ORBIT\nname: Orbit\n");
+  const atlasGuide = put("content/projects/atlas/README.md", "# Atlas\nOriginal guidance.\n");
+  const atlasMethod = put("content/projects/atlas/method.md", "Original method.\n");
+  const orbitGuide = put("content/projects/orbit/README.md", "# Orbit\nOrbit guidance.\n");
+  put("project-context.yaml", [
+    "version: 1", "sources:",
+    "  - {id: atlas-guide, path: projects/atlas/README.md, owner: ATLAS}",
+    "  - {id: atlas-method, path: projects/atlas/method.md, owner: ATLAS}",
+    "  - {id: orbit-guide, path: projects/orbit/README.md, owner: ORBIT}", "",
+  ].join("\n"));
+  const store = openTaskStore({ contentDir, stateDir });
+  const atlasTask = store.create({ title: "Atlas task", project: "ATLAS" }, "Notes.");
+  const orbitTask = store.create({ title: "Orbit task", project: "ORBIT" });
+  const loose = store.create({ title: "No project" });
+  const service = createProjectContextService({ workspaceRoot: root });
+  const digestOf = (sourceId: string, project = "ATLAS") => service.read({ project, sourceId }).source.provenance!.digest;
+
+  // The host builds the actor from its grant store, never from the request.
+  let grant: Extract<ActionActor, { kind: "granted" }> | null = {
+    kind: "granted", id: "view:ATLAS/app", workspace: contentDir, projects: ["ATLAS"],
+    actions: ["task.get", "task.update", "knowledge.propose"],
+  };
+  const { actor: _, ...taskScope } = taskActionContext({ contentDir, stateDir }, null);
+  const view = {
+    get: bindActionGrant(taskGetAction, taskScope, () => grant),
+    update: bindActionGrant(taskUpdateAction, taskScope, () => grant),
+    propose: bindActionGrant(knowledgeProposeAction, { workspace: contentDir, workspaceRoot: root }, () => grant),
+  };
+  const bytes = (file: string) => fs.readFileSync(file);
+
+  check("N1 ATLAS's view reads and updates only ATLAS tasks; ORBIT, unfiled and missing tasks get one answer", () => {
+    assert.equal(view.get.invoke({ id: atlasTask.id }).value.id, atlasTask.id);
+    const orbitFile = path.join(contentDir, orbitTask.path), before = bytes(orbitFile);
+    for (const id of [orbitTask.id, loose.id, "T-9999", orbitTask.key!]) {
+      assert.throws(() => view.get.invoke({ id }), code("out-of-scope"));
+      assert.throws(() => view.update.invoke({ id, if_updated: orbitTask.updated, patch: { title: "Taken" } }), code("out-of-scope"));
+    }
+    assert.deepEqual(bytes(orbitFile), before);
+  });
+
+  check("N1 ATLAS's view cannot propose on an ORBIT source; the answer equals a source that does not exist", () => {
+    const stateBefore = fs.existsSync(path.join(stateDir, "knowledge-updates")) ? fs.readdirSync(path.join(stateDir, "knowledge-updates")).length : 0;
+    let orbit: unknown, missing: unknown;
+    try { view.propose.invoke({ sourceId: "orbit-guide", expectedDigest: digestOf("orbit-guide", "ORBIT"), text: "# Orbit\nTaken.\n", reason: "Cross-project." }); } catch (e) { orbit = e; }
+    try { view.propose.invoke({ sourceId: "no-such-source", expectedDigest: "0".repeat(64), text: "x\n", reason: "Guess." }); } catch (e) { missing = e; }
+    assert(code("out-of-scope")(orbit));
+    assert.deepEqual(orbit, missing);
+    assert.equal(fs.readFileSync(orbitGuide, "utf8"), "# Orbit\nOrbit guidance.\n");
+    const stateAfter = fs.existsSync(path.join(stateDir, "knowledge-updates")) ? fs.readdirSync(path.join(stateDir, "knowledge-updates")).length : 0;
+    assert.equal(stateAfter, stateBefore);
+  });
+
+  check("N1 the grant is read on every call: another workspace, a missing action or a revoke refuses at once", () => {
+    const current = grant!;
+    grant = { ...current, workspace: path.join(root, "elsewhere") };
+    assert.throws(() => view.get.invoke({ id: atlasTask.id }), code("out-of-scope"));
+    grant = { ...current, actions: ["task.get"] };
+    assert.equal(view.update.available(), false);
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: atlasTask.updated, patch: { title: "x" } }), code("out-of-scope"));
+    assert.throws(() => view.propose.invoke({ sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "x\n", reason: "r" }), code("out-of-scope"));
+    grant = { ...current, projects: ["ATLAS", "ORBIT"] };
+    assert.throws(() => view.propose.invoke({ sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "x\n", reason: "r" }), code("out-of-scope"));
+    grant = null;
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: atlasTask.updated, patch: { title: "x" } }), code("unauthenticated"));
+    grant = current;
+    // The write actions are for granted views only; the local transports keep their own routes.
+    assert.throws(() => taskUpdateAction.invoke({ ...taskScope, actor: { kind: "dashboard" } }, { id: atlasTask.id, if_updated: atlasTask.updated, patch: { title: "x" } }), code("out-of-scope"));
+    assert.throws(() => knowledgeProposeAction.invoke({ workspace: contentDir, workspaceRoot: root, actor: { kind: "local-mcp" } }, { sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "x\n", reason: "r" }), code("out-of-scope"));
+  });
+
+  check("N2 task.update needs if_updated, refuses a stale one, and cannot change the project or the task's links", () => {
+    const file = path.join(contentDir, atlasTask.path), before = bytes(file);
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, patch: { title: "No revision" } }), parseRefused);
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: "2000-01-01T00:00:00.000Z", patch: { title: "Stale" } }), code("stale"));
+    for (const patch of [{ project: "ORBIT" }, { project: null }, { links: ["missions/m1"] }, { refs: ["roadmaps/r1"] }, { sessions: ["s1"] }, { worktree: "x" }, { title: "ok", project: "ORBIT" }]) {
+      assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: atlasTask.updated, patch }), parseRefused, JSON.stringify(patch));
+    }
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: atlasTask.updated, patch: { status: "no-such-status" } }), code("invalid"));
+    assert.deepEqual(bytes(file), before);
+    const done = view.update.invoke({ id: atlasTask.id, if_updated: atlasTask.updated, patch: { title: "Atlas task, renamed", body: "New notes." } });
+    assert.equal(done.value.title, "Atlas task, renamed");
+    assert.equal(done.value.project, "ATLAS");
+    assert.deepEqual(done.receipt, { action: "task.update", target: atlasTask.id, revision: done.value.updated });
+    assert.notEqual(done.value.updated, atlasTask.updated);
+    // The revision the view used is now stale.
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: atlasTask.updated, patch: { title: "Again" } }), code("stale"));
+    // A task the owner moves to ORBIT leaves the view's reach.
+    store.update(atlasTask.id, { project: "ORBIT" });
+    assert.throws(() => view.update.invoke({ id: atlasTask.id, if_updated: store.get(atlasTask.id)!.updated, patch: { title: "Gone" } }), code("out-of-scope"));
+    store.update(atlasTask.id, { project: "ATLAS" });
+  });
+
+  check("N3 knowledge.propose records a proposal from the view and never applies it", () => {
+    const before = fs.readFileSync(atlasGuide, "utf8");
+    assert.throws(() => view.propose.invoke({ project: "ORBIT", sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "x\n", reason: "r" }), parseRefused);
+    assert.throws(() => view.propose.invoke({ localPath: root, sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "x\n", reason: "r" }), parseRefused);
+    assert.throws(() => view.propose.invoke({ sourceId: "atlas-guide", expectedDigest: "0".repeat(64), text: "# Atlas\nStale.\n", reason: "r" }), code("stale"));
+    assert.throws(() => view.propose.invoke({ sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: before, reason: "Unchanged." }), code("invalid"));
+    const made = view.propose.invoke({ sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "# Atlas\nGuidance from the view.\n", reason: "The view's suggestion." });
+    assert.deepEqual(Object.keys(made.value).sort(), ["id", "project", "review", "status"]);
+    assert.equal(made.value.project, "ATLAS");
+    assert.equal(made.value.review, reviewLink("ATLAS", made.value.id));
+    const review = service.getUpdate({ project: "ATLAS", proposalId: made.value.id });
+    assert.equal((review as { origin?: string }).origin, "view:ATLAS/app");
+    assert.equal(review.status, "proposed");
+    assert.equal(fs.readFileSync(atlasGuide, "utf8"), before, "the source is unchanged");
+    assert(!fs.existsSync(path.join(stateDir, "knowledge-updates", `${made.value.id}.receipt.json`)), "no receipt");
+    const stored = JSON.parse(fs.readFileSync(path.join(stateDir, "knowledge-updates", `${made.value.id}.json`), "utf8"));
+    assert.deepEqual(stored.evidence, { projects: ["ATLAS"], linkedProjects: [], localPaths: [] }, "the project is the grant's; no path");
+    // A related set goes through the same action.
+    const set = view.propose.invoke({ reason: "Both files.", files: [
+      { sourceId: "atlas-guide", expectedDigest: digestOf("atlas-guide"), text: "# Atlas\nSet guidance.\n" },
+      { sourceId: "atlas-method", expectedDigest: digestOf("atlas-method"), text: "Set method.\n" },
+    ] });
+    assert.equal((service.getUpdate({ project: "ATLAS", proposalId: set.value.id }) as { origin?: string }).origin, "view:ATLAS/app");
+    assert.equal(fs.readFileSync(atlasMethod, "utf8"), "Original method.\n");
+    // An agent's proposal through the service carries no origin.
+    const agent = service.proposeUpdate({ project: "ATLAS", sourceId: "atlas-method", expectedDigest: digestOf("atlas-method"), text: "Agent method.\n", reason: "Agent." });
+    assert.equal((service.getUpdate({ project: "ATLAS", proposalId: agent.id }) as { origin?: string }).origin, undefined);
+  });
+
+  // ---- G6b: saves, feeds and triggers, with the capability set a host computes.
+  const notes: ToolInputSchema = { type: "object", properties: { text: { type: "string", maxLength: 4000 } }, required: ["text"], additionalProperties: false };
+  const empty: ToolInputSchema = { type: "object", properties: {}, additionalProperties: false };
+  const hits: { auth?: string; body: string }[] = [];
+  const server = http.createServer((req, res) => { let b = ""; req.on("data", (c) => { b += c; }); req.on("end", () => { hits.push({ auth: req.headers.authorization, body: b }); res.writeHead(204); res.end(); }); });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.DODD_FIXTURE_DEPLOY_TOKEN = "deploy-secret-51c0";
+  put(".dodd/machine.yaml", JSON.stringify({ version: 1, providers: { http: {
+    btc: { kind: "feed", url: `${base}/price.json`, projects: ["ATLAS"], allowLoopback: true },
+    orbitfeed: { kind: "feed", url: `${base}/o.json`, projects: ["ORBIT"], allowLoopback: true },
+    deploy: { kind: "trigger", url: `${base}/hooks/deploy?sig=hidden`, projects: ["ATLAS"], allowLoopback: true, effect: "Starts the staging deploy", headers: { Authorization: { env: "DODD_FIXTURE_DEPLOY_TOKEN" } } },
+  } } }));
+  let viewCaps: NonNullable<ProjectActionContext["view"]> = { saves: { notes }, feeds: ["btc", "orbitfeed"], triggers: { deploy: empty } };
+  let confirmed: string | undefined;
+  const hostScope = () => ({ workspace: contentDir, workspaceRoot: root, view: viewCaps, confirmed });
+  const bind = <A extends { available: (c: never) => boolean; invoke: (c: never, i: unknown) => unknown }>(action: A) =>
+    ({ invoke: (input: unknown) => (action.invoke as (c: ProjectActionContext, i: unknown) => unknown)({ ...hostScope(), actor: grant }, input) });
+  grant = { ...grant!, actions: ["project.data.save", "project.feed.read", "project.trigger"] };
+  const save = bind(projectDataSaveAction), feedRead = bind(projectFeedReadAction), trigger = bind(projectTriggerAction);
+  const saved = path.join(contentDir, "projects/atlas/_local/app/notes.json");
+  const git = (...args: string[]) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+
+  await check("N4 project.data.save refuses a schema violation, an oversize body, an ungranted name, a link and a target Git does not ignore", () => {
+    git("init", "-q");
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "x" } }), code("not-ignored"));
+    assert(!fs.existsSync(saved));
+    put(".gitignore", "/.dodd/\n**/_local/\n");
+    assert.throws(() => save.invoke({ name: "notes", value: { text: 5 } }), code("invalid"));
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "x", extra: true } }), code("invalid"));
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "x".repeat(4001) } }), code("invalid"));
+    viewCaps = { ...viewCaps, saves: { notes: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false } } };
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "x".repeat(300 * 1024) } }), code("invalid"));
+    viewCaps = { ...viewCaps, saves: { notes } };
+    assert.throws(() => save.invoke({ name: "other", value: { text: "x" } }), code("out-of-scope"));
+    assert.throws(() => save.invoke({ name: "../notes", value: { text: "x" } }), parseRefused);
+    // A save with no value never writes text that is not JSON, even when every property is optional.
+    viewCaps = { ...viewCaps, saves: { notes: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false } } };
+    assert.throws(() => save.invoke({ name: "notes" }), parseRefused);
+    viewCaps = { ...viewCaps, saves: { notes } };
+    assert(!fs.existsSync(saved));
+    const first = save.invoke({ name: "notes", value: { text: "First note." } }) as { value: { revision: string } };
+    assert.deepEqual(JSON.parse(fs.readFileSync(saved, "utf8")), { text: "First note." });
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." }, ifRevision: "none" }), code("stale"));
+    save.invoke({ name: "notes", value: { text: "Second." }, ifRevision: first.value.revision });
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "Third." }, ifRevision: first.value.revision }), code("stale"));
+    // ORBIT's view has its own folder; a _local link out of the project is refused.
+    const orbitLocal = path.join(contentDir, "projects/orbit/_local");
+    fs.mkdirSync(path.join(root, "outside"), { recursive: true });
+    fs.symlinkSync(path.join(root, "outside"), orbitLocal, process.platform === "win32" ? "junction" : "dir");
+    const current = grant!;
+    grant = { ...current, id: "view:ORBIT/app", projects: ["ORBIT"] };
+    try { assert.throws(() => save.invoke({ name: "notes", value: { text: "x" } }), code("out-of-scope")); }
+    finally { grant = current; if (process.platform === "win32") fs.rmdirSync(orbitLocal); else fs.unlinkSync(orbitLocal); }
+    assert.deepEqual(fs.readdirSync(path.join(root, "outside")), []);
+  });
+
+  await check("project.feed.read returns the cached value of a granted feed; ORBIT's feed and an ungranted one are out-of-scope", async () => {
+    assert.deepEqual((feedRead.invoke({ name: "btc" }) as { value: unknown }).value, { state: "pending" });
+    await refreshFeed(root, "ATLAS", "btc", { fetch: async () => new Response(JSON.stringify({ value: 1, updatedAt: "2026-12-14T08:00:00Z" }), { status: 200 }) });
+    assert.equal(((feedRead.invoke({ name: "btc" }) as { value: { state: string } }).value).state, "ok");
+    assert.throws(() => feedRead.invoke({ name: "orbitfeed" }), code("out-of-scope"));
+    viewCaps = { ...viewCaps, feeds: [] };
+    assert.throws(() => feedRead.invoke({ name: "btc" }), code("out-of-scope"));
+    viewCaps = { ...viewCaps, feeds: ["btc", "orbitfeed"] };
+  });
+
+  await check("N5 project.trigger needs the owner's confirm of this exact input and destination; a frame-made digest or another input is refused", async () => {
+    let asked: ActionConfirmRequired | undefined;
+    try { trigger.invoke({ name: "deploy", input: {} }); } catch (e) { asked = e as ActionConfirmRequired; }
+    assert(asked instanceof ActionConfirmRequired);
+    assert.deepEqual(asked.prompt, { action: "project.trigger", destination: `${base}/hooks/deploy`, effect: "Starts the staging deploy" });
+    assert(!JSON.stringify(asked.prompt).includes("hidden"), "never the query");
+    assert.equal(hits.length, 0, "nothing was sent");
+    assert.throws(() => trigger.invoke({ name: "deploy", input: { extra: 1 } }), code("invalid"), "an invalid input is refused before the owner is asked");
+    confirmed = confirmDigest("project.trigger", { name: "deploy", input: { other: true } }, `${base}/hooks/deploy`);
+    assert.throws(() => trigger.invoke({ name: "deploy", input: {} }), (e) => e instanceof ActionConfirmRequired);
+    // A confirmation field in the input itself is not a confirmation.
+    confirmed = undefined;
+    assert.throws(() => trigger.invoke({ name: "deploy", input: {}, confirmed: asked.digest }), parseRefused);
+    assert.equal(hits.length, 0);
+    // The digest binds the full URL: a changed query after the click voids it and nothing is sent.
+    const machine = (deployUrl: string, projects = ["ATLAS"]) => put(".dodd/machine.yaml", JSON.stringify({ version: 1, providers: { http: {
+      btc: { kind: "feed", url: `${base}/price.json`, projects: ["ATLAS"], allowLoopback: true },
+      orbitfeed: { kind: "feed", url: `${base}/o.json`, projects: ["ORBIT"], allowLoopback: true },
+      deploy: { kind: "trigger", url: deployUrl, projects, allowLoopback: true, effect: "Starts the staging deploy", headers: { Authorization: { env: "DODD_FIXTURE_DEPLOY_TOKEN" } } },
+    } } }));
+    machine(`${base}/hooks/deploy?sig=other`);
+    confirmed = asked.digest;
+    assert.throws(() => trigger.invoke({ name: "deploy", input: {} }), (e) => e instanceof ActionConfirmRequired && e.digest !== asked!.digest);
+    assert.equal(hits.length, 0);
+    // The digest binds the project: ORBIT's view gets another digest for the same trigger and input.
+    machine(`${base}/hooks/deploy?sig=hidden`, ["ATLAS", "ORBIT"]);
+    const atlasGrant = grant!;
+    grant = { ...atlasGrant, id: "view:ORBIT/app", projects: ["ORBIT"] };
+    confirmed = undefined;
+    let orbitAsked: ActionConfirmRequired | undefined;
+    try { trigger.invoke({ name: "deploy", input: {} }); } catch (e) { orbitAsked = e as ActionConfirmRequired; }
+    assert(orbitAsked instanceof ActionConfirmRequired && orbitAsked.digest !== asked.digest);
+    confirmed = asked.digest;
+    assert.throws(() => trigger.invoke({ name: "deploy", input: {} }), (e) => e instanceof ActionConfirmRequired, "ATLAS's confirmation does not work for ORBIT");
+    grant = atlasGrant;
+    machine(`${base}/hooks/deploy?sig=hidden`);
+    assert.equal(hits.length, 0);
+    // The receipt and result come after the request finished.
+    const sent = (await trigger.invoke({ name: "deploy", input: {} })) as { value: unknown; receipt: unknown };
+    assert.deepEqual(sent.value, { ok: true, status: 204 });
+    assert.deepEqual(sent.receipt, { action: "project.trigger", target: "trigger:ATLAS/deploy", revision: undefined });
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].auth, "deploy-secret-51c0");
+    assert(!JSON.stringify(sent).includes("deploy-secret"));
+    confirmed = undefined;
+    const current = grant!;
+    grant = { ...current, id: "view:ORBIT/app", projects: ["ORBIT"] };
+    assert.throws(() => trigger.invoke({ name: "deploy", input: {} }), code("out-of-scope"));
+    grant = current;
+  });
+  server.close();
+
+  console.log(`Project view actions passed (${passed} checks).`);
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}

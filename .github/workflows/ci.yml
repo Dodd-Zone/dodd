@@ -1,0 +1,448 @@
+name: ci
+
+# push: main takes only release merges, stage every change (and the "Release
+# x.y.z" commit, whose CI release.mjs --prepare waits for), train/** a merge train
+# (ops/scripts/train.mjs). pull_request: every PR, into stage or main
+# (release-pr.yml adds the gate for PRs into main). workflow_dispatch: a manual
+# run (it also runs the macOS job when MACOS_CI is 1, or when its `macos` input is
+# ticked: a one-off macOS check of any branch without setting the variable).
+#
+# GitHub-hosted runners only (docs/maintenance.md, "CI cost and the runner"). No job
+# names a self-hosted runner or reads a runner variable, so a fork's pull request can
+# never reach a machine of ours:
+# - the three self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`) and the
+#   browser job `dashboard-e2e` run in parallel on ubuntu-latest;
+# - the short jobs (`leak-scan`, `changelog`, `changes`) run on ubuntu-latest too,
+#   so they never wait for a self-test job;
+# - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
+#   and then only for the release PR (stage -> main), pushes to main and manual runs;
+#   a manual run with the `macos` input runs it whatever the variable;
+# - a PR runs Node 24 only, and only the self-test steps its changed paths select
+#   (ops/scripts/lib/ci-paths.mjs; an unmapped path selects all, docs-only none).
+#   Pushes and manual runs run every step on Node 24 and 26;
+# - a newer push to the same PR, or to the same train branch, cancels its running
+#   run. Pushes to main and stage and manual runs are never cancelled: each has a
+#   group of its own (the commit).
+# The skipped jobs leave the workflow green, which is what release.mjs waits for.
+on:
+  push:
+    branches: [main, stage, 'train/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS job on this run even when MACOS_CI is not 1 (about 10x the minutes)
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/train/') && github.ref) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/train/')) }}
+
+permissions:
+  contents: read
+
+jobs:
+  leak-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The org denylist is a repository secret, never a committed file. It is
+      # passed through env (not interpolated into the script) and the scan prints
+      # denylisted matches masked. On pushes (main, stage) and manual runs a missing secret fails the
+      # gate; pull requests from forks get no secrets and run the generic rules.
+      - name: Leak scan
+        env:
+          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            node ops/scripts/leak-scan.mjs --require-denylist
+          else
+            node ops/scripts/leak-scan.mjs
+          fi
+
+  # A change to shipped code needs a changelog fragment (docs/shipping.md).
+  # Pull requests into stage only: the release PR (stage -> main) has dated the
+  # section, and release-pr.yml gates it instead. The step's run: is not a
+  # "- run:" line, so release.mjs (which replays those) skips it.
+  changelog:
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Changelog entry
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: node ops/scripts/changelog-check.mjs --base "$BASE"
+
+  # Which self-test groups the run needs (ops/scripts/ci-select.mjs): from a PR's
+  # changed paths, every group for pushes and manual runs. Only docs/, changelog/,
+  # CHANGELOG.md and README.md count as docs (a .md elsewhere can be read by a
+  # self-test). A merge-train landing on stage (a merge with the same tree as a
+  # train head whose full run passed) selects none: the train ran the suite
+  # (docs/shipping.md, "Merge train"). The event and SHAs go through env, never
+  # into the script; actions: read lets it read the train's run.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.select.outputs.code }}
+      groups: ${{ steps.select.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Which self-tests does the change need?
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        # A PR is classified by its base's ci-select.mjs and path map, never its own
+        # (a PR could edit them to skip its groups); a base without them selects all.
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            node ops/scripts/ci-select.mjs
+          elif git cat-file -e "$BASE:ops/scripts/ci-select.mjs" 2>/dev/null; then
+            git worktree add -q --detach "$RUNNER_TEMP/ci-base" "$BASE"
+            node "$RUNNER_TEMP/ci-base/ops/scripts/ci-select.mjs"
+          else
+            printf 'groups=packages hooks scripts dashboard\ncode=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # The self-tests are split into three jobs that run at the same time on separate
+  # runners. Each installs on its own. Together they hold every "- run:" line, in
+  # the order release.mjs and ci-local.mjs replay them (lib/ci-commands.mjs), and
+  # release.mjs's reuse of a stage push looks for each command in any passed job
+  # (lib/release-flow.mjs, passedStageChecks). Keep each command in exactly one
+  # job, as a "- run:" line; the repeated ensure-native step is named instead, so
+  # it is replayed once. Balance new self-tests by their time in the CI log.
+  # Each step but install, ensure-native and typecheck is gated on one group
+  # (ops/scripts/lib/ci-paths.mjs); a job runs when a group of its steps is selected.
+  checks:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    # Node 24 is the supported floor, 26 the current release: the same commands on
+    # both, except on PRs (Node 24 only; the train and stage run both).
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[24, 26]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node ops/scripts/ensure-native.mjs
+      - run: pnpm -r typecheck
+      - run: pnpm --filter @dodd/job-config selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/run-state selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/claude-runner selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/jobs selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/tasks selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/project-context selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/content-index selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/mcp selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/lessons selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: pnpm --filter @dodd/activation selftest
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: node plugins/dodd/hooks/git-guard.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/verify-hook.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/model-advisor.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/presence.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/notices.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/agy-hook.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/codex-hook.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node plugins/dodd/hooks/advisor-context.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node packages/core-lib/src/quotas.selftest.mjs
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: node packages/core-lib/src/state-layout.selftest.mjs
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: node packages/core-lib/src/outcomes.selftest.mjs
+        if: contains(env.CI_GROUPS, 'packages')
+      - run: node ops/scripts/state-inventory.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/agent-integration-fixture.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/agent-integration-shim.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/claude-sync.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/attach.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/pack-services.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/migrations.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+
+  checks-scripts:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'scripts') }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
+      - run: node ops/scripts/changelog.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/release-notes.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/ci-select.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/train.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/move-workspace.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/ci-parallel-selftests.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/move-content.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/commit-content.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/service-supervisor.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+
+  checks-dashboard:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        (contains(needs.changes.outputs.groups, 'dashboard') || contains(needs.changes.outputs.groups, 'scripts')) }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
+      - run: node ops/scripts/scheduler-lease.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: pnpm --filter @dodd/control-plane selftest
+        if: contains(env.CI_GROUPS, 'dashboard')
+      - run: pnpm --filter @dodd/control-plane build
+        if: contains(env.CI_GROUPS, 'dashboard')
+      # Core-only (v0.50 4.2): its own build and production server, with no pack, against old worktree residue.
+      - run: node ops/scripts/core-only-smoke.mjs
+        if: contains(env.CI_GROUPS, 'dashboard')
+        timeout-minutes: 20
+      - run: node ops/scripts/jira-markdown.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/dodd.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/codex-sync.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/agy-sync.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/gh-release.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/release.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/publish-release.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/stop-running.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/launcher-ownership.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/stock-launch-port.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/next-project.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/doctor-dashboard.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/mcp-status.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
+        if: contains(env.CI_GROUPS, 'dashboard')
+      - run: node ops/scripts/doctor-install.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/ci-local.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/leak-scan.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/outward-text.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+
+  # The dashboard end-to-end suite (docs/dashboard.md, "End-to-end suite"): the 15 flow cases at 390x844
+  # (touch) and 1440x900 in headless Chrome, over the production build and generated workspaces. It runs
+  # when the `dashboard` group is selected (apps/control-plane, packages, services, ops, plugins) and on
+  # every push and manual run, like checks-dashboard. Its steps are named steps with a `run:` key, not
+  # "- run:" lines, so release.mjs and ci-local.mjs (which replay those) skip it: it needs a browser and takes minutes.
+  # Bugs that exist today are listed in apps/control-plane/e2e/known-bugs.json and expected to fail; a fix
+  # PR removes its id. A failing run uploads its screenshots and server logs.
+  dashboard-e2e:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      # pnpm and temp files stay in the runner's temp folder, like the self-test jobs.
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
+      # Hosted runners have Google Chrome, the only system browser the suite looks for. If an image ever
+      # lacks it, fetch Playwright's Chromium, with its system libraries only where sudo needs no password.
+      - name: Browser
+        run: |
+          if ! command -v google-chrome >/dev/null; then
+            deps=""
+            if sudo -n true 2>/dev/null; then deps="--with-deps"; fi
+            pnpm --filter @dodd/control-plane exec playwright-core install $deps chromium
+          fi
+      - name: Next build cache
+        uses: actions/cache@v4
+        with:
+          path: apps/control-plane/.next-e2e/cache
+          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
+          restore-keys: |
+            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: End-to-end suite
+        run: node apps/control-plane/e2e/run.mjs --out "$RUNNER_TEMP/e2e-out"
+      - name: Failure screenshots and server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-output
+          path: ${{ runner.temp }}/e2e-out
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # macOS: the same install, typecheck and self-tests as `checks`, on a case-insensitive
+  # APFS runner with no PowerShell (docs/setup.md, "macOS"). The step's run: is a block, not
+  # a "- run:" line, so release.mjs (which replays those) does not repeat it locally.
+  # Only while MACOS_CI is 1, and then for the release PR (head stage, in this repo, into
+  # main), pushes to main and manual runs: never on feature PRs or pushes to stage. A manual
+  # run with the `macos` input ticked runs it whatever the variable (docs/shipping.md, "macOS CI").
+  macos:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.macos) || (vars.MACOS_CI == '1' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
+         github.event.pull_request.head.ref == 'stage' &&
+         github.event.pull_request.head.repo.full_name == github.repository)
+      ))
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install, typecheck, self-tests
+        run: |
+          set -e
+          pnpm install --frozen-lockfile
+          node ops/scripts/ensure-native.mjs
+          pnpm -r typecheck
+          pnpm --filter @dodd/job-config selftest
+          pnpm --filter @dodd/run-state selftest
+          pnpm --filter @dodd/jobs selftest
+          pnpm --filter @dodd/tasks selftest
+          pnpm --filter @dodd/project-context selftest
+          pnpm --filter @dodd/mcp selftest
+          pnpm --filter @dodd/lessons selftest
+          node plugins/dodd/hooks/git-guard.selftest.mjs
+          node ops/scripts/migrations.selftest.mjs
+          node ops/scripts/versions.selftest.mjs
+          node ops/scripts/update-transaction.selftest.mjs
+          node ops/scripts/move-content.selftest.mjs
+          node ops/scripts/commit-content.selftest.mjs
+          node ops/scripts/publish-release.selftest.mjs
+          node ops/scripts/mcp-status.selftest.mjs
+          pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
+          node ops/scripts/stop-running.selftest.mjs
+          node ops/scripts/launcher-ownership.selftest.mjs
+          node ops/scripts/stock-launch-port.selftest.mjs
+          node ops/scripts/next-project.selftest.mjs
+          node ops/scripts/release.selftest.mjs
+          node ops/scripts/pipeline.selftest.mjs
+          node ops/scripts/leak-scan.selftest.mjs
+          pnpm --filter @dodd/control-plane selftest
+          pnpm --filter @dodd/control-plane build

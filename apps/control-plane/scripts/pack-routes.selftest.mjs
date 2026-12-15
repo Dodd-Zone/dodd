@@ -1,0 +1,326 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import next from "next";
+import { CONTRACT_PACK_ID, installContractPack, installSiblingPack, writeMachineFile } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+
+const GITHUB_PACK = "fx-github";
+const BROKEN_PACK = "fx-broken-feed";
+const HUNG_PACK = "fx-hung-feed";
+const REVIEW_KEY = "fixture/project#17";
+const ROUTINE_KEY = "fixture/project#18";
+const REVIEW_URL = "https://example.invalid/reviews/17?title=fix%20docs&mode=open";
+const REVIEW_AT = "2026-01-01T00:00:00Z";
+const FOLLOW_UP_FILTER = "review + follow-up&next";
+const BOOKMARK = "/inbound?tab=github&filter=review";
+
+if (process.argv[2]) {
+  try {
+    process.exit(await run(process.argv[2]));
+  } catch (error) {
+    console.error(error);
+    process.exit(1);
+  }
+}
+
+const fx = installContractPack("dodd-pack-routes-");
+const held = installSiblingPack(fx.ws, "fx-held", "1.0.0");
+const manifest = path.join(held.dir, "dodd.pack.yaml");
+fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace(">=0.41.0 <1.0.0", ">=999.0.0"));
+writeConfig(fx.ws);
+fs.writeFileSync(path.join(fx.moduleDir, "dodd.module.yaml"), `name: fx-notes
+contributes:
+  inbound:
+    - { id: fx-feed, label: Fixture feed, reader: rows-file, renderer: github, cache: fx-feed.json, producer: notes-digest }
+    - { id: fx-tc, label: Old TeamCity, reader: teamcity-builds, cache: ci/teamcity.json, renderer: ci-tree }
+  overview:
+    - { id: fx-ci, tile: ci-health, title: Fixture CI, cache: fx-feed.json }
+  pages:
+    - { id: notes, label: Notes, sources: [fx-feed] }
+`);
+const cache = path.join(fx.ws, ".dodd", "cache");
+fs.mkdirSync(cache, { recursive: true });
+fs.writeFileSync(path.join(cache, "fx-feed.json"), JSON.stringify({ fetchedAt: new Date().toISOString(), rows: [] }));
+writeMachineFile(fx.ws, `version: 1\npackOverrides:\n  ${CONTRACT_PACK_ID}: { enabled: false }\n`);
+
+try {
+  const result = spawnSync(process.execPath, [process.argv[1], fx.ws], { stdio: "inherit" });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+} finally {
+  fx.cleanup();
+}
+
+async function run(workspace) {
+  Object.assign(process.env, {
+    DODD_HOME: workspace,
+    DODD_SCHEDULER: "0",
+    DODD_MCP_HTTP: "0",
+    DODD_MCP_BRIDGE: "0",
+    DODD_NO_BROWSER: "1",
+    DODD_WIDGET: "0",
+    HOME: workspace,
+    USERPROFILE: workspace,
+    DODD_DIST_DIR: ".next-ui",
+    NEXT_TELEMETRY_DISABLED: "1",
+  });
+  // An empty activation baseline, so Review counts only what this test is about (Review has its own paused item before one: scripts/activation-page.selftest.ts).
+  (await import("@dodd/activation")).approveCurrentGroups(workspace, { expected: {} });
+  const server = http.createServer();
+  let app;
+  let failed = 0;
+  function check(name, test) {
+    try {
+      test();
+      console.log(`PASS ${name}`);
+    } catch (error) {
+      failed++;
+      console.error(`FAIL ${name}: ${error.message}`);
+    }
+  }
+  try {
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    process.env.PORT = String(port);
+    app = next({ dev: true, dir: process.cwd(), hostname: "127.0.0.1", port, httpServer: server });
+    const handler = app.getRequestHandler();
+    await app.prepare();
+    server.on("request", handler);
+    const origin = `http://127.0.0.1:${port}`;
+    const get = (route) => fetch(`${origin}${route}`, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+
+    for (const route of ["/packs/fx-unknown", "/packs/fx-unknown/notes"]) {
+      const response = await get(route);
+      await response.text();
+      check(`${route} returns HTTP 404`, () => assert.equal(response.status, 404));
+    }
+    for (const route of [`/packs/${CONTRACT_PACK_ID}`, `/packs/${CONTRACT_PACK_ID}/notes`]) {
+      const response = await get(route);
+      const html = await response.text();
+      check(`${route} reports the installed pack is off`, () => {
+        assert.equal(response.status, 200);
+        assert.match(html, /This pack is turned off/);
+        assert.match(html, /in the Versions table/);
+      });
+    }
+    const heldResponse = await get("/packs/fx-held");
+    const heldHtml = await heldResponse.text();
+    check("a held pack keeps its About page", () => {
+      assert.equal(heldResponse.status, 200);
+      assert.ok(heldHtml.includes("This pack is installed and its pages are unavailable."));
+    });
+
+    // Warm Today's job list while the pack is off.
+    const before = await get("/");
+    assert.equal(before.status, 200);
+    await before.text();
+
+    // Enable the pack without starting the scheduler.
+    const enabled = await fetch(`http://127.0.0.1:${port}/api/packs/${CONTRACT_PACK_ID}/enabled`, {
+      method: "POST",
+      headers: { origin: `http://127.0.0.1:${port}`, "sec-fetch-site": "same-origin", "content-type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    assert.equal(enabled.status, 200, await enabled.text());
+    const jobs = await (await get("/api/jobs")).json();
+    assert.ok(jobs.some((job) => job.id === "notes-digest"), "job definition is visible with scheduler off");
+    const page = await get(`/packs/${CONTRACT_PACK_ID}/notes`);
+    const html = await page.text();
+    assert.equal(page.status, 200);
+    check("contributed page shows the data's age and that the scheduler is off", () => {
+      assert.ok(html.includes("scheduler is off"), "expected the scheduler-off freshness message");
+      assert.ok(!html.includes("its job notes-digest is not installed"));
+    });
+    const today = await get("/");
+    const todayHtml = await today.text();
+    check("Today renders after enabling the pack, without a missing-job message", () => {
+      assert.equal(today.status, 200);
+      assert.ok(!todayHtml.includes("its job notes-digest is not installed"));
+      // The module still declares the retired ci-health tile: no card, and one line saying it was removed.
+      assert.ok(!todayHtml.includes("Fixture CI"), "the retired tile draws no card");
+      assert.match(todayHtml, /ci-health(&#x27;|')? was removed/);
+    });
+    // The same for the retired Inbound reader and renderer: the source is skipped, the page says why.
+    const inboundPage = await get("/inbound");
+    const inboundHtml = await inboundPage.text();
+    check("Inbound skips a source with the retired TeamCity reader and says it was removed", () => {
+      assert.equal(inboundPage.status, 200);
+      assert.match(inboundHtml, /reader (&#x27;|')?teamcity-builds(&#x27;|')? was removed/);
+      assert.ok(!inboundHtml.includes("Old TeamCity"), "the retired source draws no tab");
+    });
+    await checkInbound(workspace, get, origin);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await app?.close();
+  }
+  return failed ? 1 : 0;
+}
+
+function writeConfig(workspace, extraPacks = []) {
+  const moduleRoots = [CONTRACT_PACK_ID, "fx-held", ...extraPacks].map(id => `packs/${id}/modules`);
+  fs.writeFileSync(path.join(workspace, "dodd.config.yaml"), JSON.stringify({
+    moduleRoots, jobs: { "notes-digest": { enabled: true } },
+  }));
+}
+
+function installProvider(workspace, packId, sourceId, provider) {
+  const { dir, moduleRoot } = installSiblingPack(workspace, packId, "1.0.0");
+  fs.appendFileSync(path.join(dir, "dodd.pack.yaml"), "contributions:\n  - { id: feed, type: provider, entry: provider.cjs }\n");
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: packId }));
+  fs.writeFileSync(path.join(dir, "provider.cjs"), `exports.version = 1;\n${provider}\n`);
+  fs.writeFileSync(path.join(moduleRoot, packId, "dodd.module.yaml"), JSON.stringify({
+    name: packId,
+    dashboardProvider: { version: 1, entry: "../../provider.cjs" },
+    contributes: { inbound: [{ id: sourceId, label: sourceId, reader: "provider", renderer: "provider" }] },
+  }));
+  return dir;
+}
+
+function writeGithubRows(dir, reviewAt) {
+  const rows = [
+    { source: "github", srcLabel: "GitHub", key: REVIEW_KEY, type: "pr-review", age_iso: reviewAt, url: REVIEW_URL,
+      decision: { kind: "review-request", label: "Review requested" } },
+    { source: "github", srcLabel: "GitHub", key: ROUTINE_KEY, type: "pr-mine", age_iso: REVIEW_AT },
+    // A provider that repeats a key with older activity: the host keeps one row, the newest.
+    { source: "github", srcLabel: "GitHub", key: REVIEW_KEY, type: "pr-review", age_iso: "2025-12-01T00:00:00Z", url: "https://example.invalid/older",
+      decision: { kind: "review-request", label: "Older duplicate" } },
+  ];
+  const table = {
+    version: 1,
+    columns: [{ header: "Pull request" }],
+    filters: [
+      { id: "", label: "All" },
+      { id: "review", label: "Awaiting my review" },
+      { id: FOLLOW_UP_FILTER, label: "Follow-up" },
+    ],
+    empty: "No fixture rows",
+    items: {
+      [REVIEW_KEY]: { group: "fixture/project", sort: reviewAt, filters: ["", "review"],
+        cells: [[{ kind: "link", text: "Review <fixture> & details", href: REVIEW_URL }]] },
+      [ROUTINE_KEY]: { group: "fixture/project", sort: REVIEW_AT, filters: ["", FOLLOW_UP_FILTER], cells: [[{ text: "Routine update" }]] },
+    },
+  };
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ rows, table, cached: false }));
+}
+
+async function checkInbound(workspace, get, origin) {
+  const page = async (route) => {
+    const response = await get(route);
+    assert.equal(response.status, 200, route);
+    return response.text();
+  };
+  const feed = async () => {
+    const response = await get("/api/inbound");
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const post = (route, body) => fetch(`${origin}${route}`, {
+    method: "POST",
+    headers: { origin, "sec-fetch-site": "same-origin", "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000),
+  });
+  const reviewIds = (html) => [...html.matchAll(/<li[^>]*data-item-id="([^"]+)"/g)].map(match => match[1]);
+  const railCount = (html) => html.replace(/<!-- -->/g, "").match(/, (?:at least )?(\d+) waiting for a decision/)?.[1] ?? "0";
+  const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
+
+  assert.match(await page(BOOKMARK), /No Inbound sources are installed/);
+  assert.deepEqual((await feed()).tabs, []);
+
+  const github = installProvider(workspace, GITHUB_PACK, "github", `
+    const read = () => JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "rows.json"), "utf8"));
+    exports.createDashboardProvider = () => ({ readSource: async () => read(), cachedSource: read });
+  `);
+  writeGithubRows(github, REVIEW_AT);
+  installProvider(workspace, BROKEN_PACK, "broken", `
+    exports.createDashboardProvider = () => ({
+      readSource: async () => { throw new Error("Synthetic sibling read failed"); },
+      cachedSource: () => null,
+    });
+  `);
+  writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK]);
+  // The dashboard rechecks module roots after its two-second contribution cache expires.
+  await delay(2100);
+
+  const bookmarked = await page(BOOKMARK);
+  assert.deepEqual(rowKeys(bookmarked), [REVIEW_KEY], "saved GitHub filter selects the review row");
+  assert.deepEqual(rowKeys(await page(`${BOOKMARK}&tab=broken&filter=unknown`)), [REVIEW_KEY], "first query values win");
+  assert.deepEqual(rowKeys(await page("/inbound?tab=missing&filter=unknown")), [REVIEW_KEY, ROUTINE_KEY], "unknown tab and filter use the defaults");
+  assert.ok(bookmarked.includes("Review &lt;fixture&gt; &amp; details"));
+  assert.ok(bookmarked.includes('href="https://example.invalid/reviews/17?title=fix%20docs&amp;mode=open"'));
+  const reviewChip = bookmarked.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>Awaiting my review</);
+  assert.ok(reviewChip, "the review filter is a link");
+  assert.equal(new URL(reviewChip[1].replaceAll("&amp;", "&"), `${origin}${BOOKMARK}`).href, `${origin}${BOOKMARK}`);
+  const links = [...bookmarked.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)]
+    .map(match => new URL(match[1].replaceAll("&amp;", "&"), `${origin}${BOOKMARK}`));
+  const followUp = links.find(link => link.origin === origin && link.pathname === "/inbound" &&
+    link.searchParams.get("filter") === FOLLOW_UP_FILTER);
+  assert.ok(followUp, "filter link encodes its query value");
+  assert.equal(followUp.searchParams.get("tab"), "github");
+  assert.deepEqual(rowKeys(await page(followUp.pathname + followUp.search)), [ROUTINE_KEY], "the decoded filter selects its own row");
+  console.log("PASS Inbound bookmarks, query fallback and encoded links");
+
+  const before = await feed();
+  assert.deepEqual(before.sources.github.rows.map(({ source, key }) => [source, key]), [
+    ["github", REVIEW_KEY], ["github", ROUTINE_KEY],
+  ]);
+  assert.equal(before.sources.github.rows[0].url, REVIEW_URL);
+  assert.deepEqual(before.sources.github.rows.map(row => row.id), [`github:${REVIEW_KEY}`, `github:${ROUTINE_KEY}`], "rows carry the host identity");
+  assert.equal((await post("/api/inbound/archive", { source: "github", key: "bad\nkey", archived: true })).status, 400, "an unusable key cannot be archived");
+  assert.equal(before.sources.broken.error, "Synthetic sibling read failed");
+  // One review request, one identity: the Review item id is the Inbound row id with its prefix. The routine PR update is Inbound only.
+  const review = await page("/review");
+  assert.deepEqual(reviewIds(review), [`inbound:${before.sources.github.rows[0].id}`], "the review request is in Review, the routine update is not");
+  assert.deepEqual(before.all.map(row => row.id).sort(), [`github:${REVIEW_KEY}`, `github:${ROUTINE_KEY}`].sort(), "both rows are in Inbound");
+  assert.ok(review.includes("Review requested") && !review.includes("Older duplicate"), "Review shows the provider's label, from the newest of two rows with one key");
+  assert.deepEqual(before.sources.github.rows.map(row => row.key), [REVIEW_KEY, ROUTINE_KEY], "the repeated key is one row in Inbound");
+  assert.equal(railCount(await page(BOOKMARK)), "1", "the rail count includes the Inbound decision request");
+  assert.match(review, /could not be read in full: [^<]*broken: Synthetic sibling read failed/, "a failing sibling source is named in Review, not read as nothing waiting");
+  assert.match(await page("/inbound?tab=broken"), /Synthetic sibling read failed/);
+  const archived = await post("/api/inbound/archive", { source: "github", key: REVIEW_KEY, archived: true, activityAt: REVIEW_AT });
+  assert.equal(archived.status, 200);
+  assert.deepEqual(await archived.json(), { ok: true, source: "github", key: REVIEW_KEY, archived: true });
+  const archiveFile = path.join(workspace, ".dodd", "inbound", "archive.json");
+  const archive = fs.readFileSync(archiveFile, "utf8");
+  assert.equal(JSON.parse(archive)[`github:${REVIEW_KEY}`].activityAt, REVIEW_AT);
+  assert.deepEqual(rowKeys(await page(BOOKMARK)), []);
+  assert.deepEqual((await feed()).all.map(row => row.key), [ROUTINE_KEY]);
+  assert.deepEqual(reviewIds(await page("/review")), [], "archiving the row in Inbound clears it from Review");
+  assert.equal(railCount(await page(BOOKMARK)), "0", "and from the rail count");
+  writeGithubRows(github, "2026-01-02T00:00:00Z");
+  assert.deepEqual(rowKeys(await page(BOOKMARK)), [REVIEW_KEY], "new activity resurfaces the same row");
+  assert.deepEqual(reviewIds(await page("/review")), [`inbound:github:${REVIEW_KEY}`], "and the same Review item");
+  assert.equal(railCount(await page(BOOKMARK)), "1", "and the rail count");
+  console.log("PASS Inbound source identity, archive, reappearance and independent source failure");
+
+  const disabled = await post(`/api/packs/${GITHUB_PACK}/enabled`, { enabled: false });
+  assert.equal(disabled.status, 200, await disabled.text());
+  assert.equal((await feed()).sources.github, undefined);
+  const fallback = await page(BOOKMARK);
+  assert.match(fallback, /Synthetic sibling read failed/);
+  assert.deepEqual(rowKeys(fallback), []);
+  assert.deepEqual(reviewIds(await page("/review")), [], "a disabled provider leaves no decision request in Review");
+  assert.equal(railCount(fallback), "0", "a disabled provider is not counted in the rail");
+  assert.equal(fs.readFileSync(archiveFile, "utf8"), archive);
+  console.log("PASS Inbound with an absent or disabled provider");
+
+  // A provider that never answers cannot hold Review: it renders what the caches know, with a partial state.
+  const enabled = await post(`/api/packs/${GITHUB_PACK}/enabled`, { enabled: true });
+  assert.equal(enabled.status, 200, await enabled.text());
+  installProvider(workspace, HUNG_PACK, "hung", `
+    exports.createDashboardProvider = () => ({ readSource: () => new Promise(() => {}), cachedSource: () => null });
+  `);
+  writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HUNG_PACK]);
+  await delay(2100);
+  const started = Date.now();
+  const slow = await page("/review");
+  assert.ok(Date.now() - started < 60_000, "Review answered while a provider never did");
+  assert.match(slow, /could not be read in full: [^<]*Inbound: Inbound feed did not respond within \d+ms/, "the hung provider is named as a partial state");
+  assert.deepEqual(reviewIds(slow), [`inbound:github:${REVIEW_KEY}`], "the item the caches know is still listed");
+  console.log("PASS Review with a provider that never answers");
+}

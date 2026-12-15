@@ -1,0 +1,340 @@
+// The stage -> main release flow of release.mjs (docs/shipping.md, "Releasing"):
+// the checks a release PR into main must pass, the merge release.mjs --finish
+// tags, waiting for CI, and the evidence written into the release PR. Pure apart
+// from git and gh, which take a directory or an injectable runner, so the
+// selftests run them against temp repos and a stub gh.
+import { execFileSync } from 'node:child_process';
+import { runGh } from './gh.mjs';
+import { versionInfo } from './versions.mjs';
+
+/** The release PR title, and the subject of the release commit on stage. */
+export const RELEASE_TITLE = /^Release (\d+\.\d+\.\d+)$/;
+/** The branch every change lands in, and the branch only releases reach. */
+export const STAGE = 'stage';
+export const MAIN = 'main';
+
+/** git in one directory: run (throws) and try (null on failure). */
+export function gitIn(dir) {
+  const run = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }).trim();
+  const tryRun = (...a) => {
+    try {
+      return run(...a);
+    } catch {
+      return null;
+    }
+  };
+  return { run, try: tryRun };
+}
+
+/**
+ * Why a pull request into main is not a release PR, or [] when it is. Only PRs
+ * whose base is main are gated: the head must be this repo's stage branch and the
+ * title "Release x.y.z". The CI job release-pr runs this (release-pr-check.mjs).
+ */
+export function releasePrProblems({ baseRef, headRef, headRepo, repo, title }) {
+  if (baseRef && baseRef !== MAIN) return [];
+  const problems = [];
+  if (headRef !== STAGE) problems.push(`the head branch is "${headRef ?? ''}": only ${STAGE} merges into ${MAIN}. Open the PR into ${STAGE} instead (every change lands there first; docs/shipping.md).`);
+  if (repo && headRepo && headRepo.toLowerCase() !== repo.toLowerCase()) problems.push(`the head branch comes from ${headRepo}, not ${repo}`);
+  if (!RELEASE_TITLE.test(String(title ?? ''))) problems.push(`the title "${title ?? ''}" is not "Release x.y.z": release PRs are opened by release.mjs <version> --prepare`);
+  return problems;
+}
+
+/**
+ * The merge release.mjs --finish tags: <ref> (origin/main) must be a merge commit
+ * whose second parent is the stage commit "Release <version>", on <stageRef>,
+ * with the same content (main takes nothing that is not on stage).
+ * Returns { sha, releaseCommit, problems }.
+ */
+export function releaseMerge(g, { ref, stageRef, version }) {
+  const line = g.try('rev-list', '--parents', '-n', '1', ref);
+  if (!line) return { sha: null, releaseCommit: null, problems: [`cannot read ${ref}: fetch it first`] };
+  const [sha, ...parents] = line.split(/\s+/);
+  const short = sha.slice(0, 7);
+  if (parents.length !== 2) {
+    const subject = g.try('log', '-1', '--format=%s', sha);
+    return {
+      sha,
+      releaseCommit: null,
+      problems: [`${ref} (${short} "${subject}") is not a merge commit (${parents.length} parent${parents.length === 1 ? '' : 's'}). ` +
+        `The release PR is merged with "Create a merge commit" (not squash or rebase), and only after that does --finish run.`],
+    };
+  }
+  const rel = parents[1];
+  const problems = [];
+  const subject = g.try('log', '-1', '--format=%s', rel);
+  if (subject !== `Release ${version}`) {
+    problems.push(`the branch merged into ${ref} (${short}) ends in ${rel.slice(0, 7)} "${subject}", not "Release ${version}": merge the PR that release.mjs ${version} --prepare opened`);
+  }
+  let pkgVersion = null;
+  try {
+    pkgVersion = JSON.parse(g.try('show', `${sha}:package.json`) ?? '{}').version ?? null;
+  } catch {
+    pkgVersion = null;
+  }
+  if (pkgVersion !== version) problems.push(`package.json at ${short} says ${pkgVersion ?? 'nothing'}, not ${version}`);
+  if (g.try('merge-base', '--is-ancestor', rel, stageRef) === null) problems.push(`${rel.slice(0, 7)} is not on ${stageRef}: the merged branch was not ${STAGE}`);
+  if (g.try('rev-parse', `${sha}^{tree}`) !== g.try('rev-parse', `${rel}^{tree}`)) {
+    problems.push(`${ref} (${short}) does not have the same content as the release commit ${rel.slice(0, 7)}: ${MAIN} had changes that are not on ${STAGE}. ` +
+      `Bring them to ${STAGE} through a PR, then prepare the release again.`);
+  }
+  return { sha, releaseCommit: rel, problems };
+}
+
+/**
+ * The open stage -> main PR that stops a --prepare of <version>: one whose title
+ * is not "Release <version>" (another release is in review; preparing now would
+ * add this release's commits to it). The same title is a rerun, which resumes.
+ * `prs` are gh pr list rows ({ number, title, url }). Returns the row or null.
+ */
+export function blockingReleasePr(prs, version) {
+  return (prs ?? []).find((p) => String(p?.title ?? '') !== `Release ${version}`) ?? null;
+}
+
+/** The local release lock's file name for a repo: release-<owner>-<name>.json. */
+export function releaseLockName(repo) {
+  return `release-${String(repo).toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}.json`;
+}
+
+/** The phases a release lock goes through: checks (nothing changed yet), pushed ("Release x" is on stage), pr-open. */
+export const LOCK_PHASES = ['checks', 'pushed', 'pr-open'];
+
+/** "release 0.23.0 by session abc12345 (pid 123, phase checks, since ...)": who holds a release lock. */
+export function describeReleaseLock(h) {
+  if (!h) return 'nobody';
+  if (h.unreadable) return `an unreadable lock file (modified ${new Date(h.mtimeMs).toISOString()})`;
+  const who = h.session ? `session ${String(h.session).slice(0, 8)}` : 'a session with no id';
+  return `release ${h.version ?? '?'} by ${who} (pid ${h.pid ?? '?'}${h.host ? ` on ${h.host}` : ''}, phase ${h.phase ?? '?'}, since ${h.startedAt ?? '?'})`;
+}
+
+/**
+ * May a --prepare of <version> take over the release lock `holder`? (design
+ * 2026-11-08-agent-coordination, section 5, "Release lock")
+ *   - a live holder process (not this one) holds it, whatever the version;
+ *   - a dead holder of the same version is a rerun: taken over (resume);
+ *   - a dead holder of another version that stopped before its PR opened
+ *     (phase checks or pushed) is stale;
+ *   - one whose PR opened (phase pr-open) holds it while that PR is open, or is
+ *     merged but not finished (no tag); a closed PR or a finished release frees it.
+ * ctx: { alive(pid), selfPid, session, tagExists(version), prState(version) -> open | merged | closed | none | unknown }.
+ * Returns { stale, why }.
+ */
+export function releaseLockVerdict(holder, version, ctx) {
+  if (!holder) return { stale: true, why: 'no lock' };
+  if (holder.unreadable) return { stale: true, why: 'the lock file is unreadable and not being written' };
+  const desc = describeReleaseLock(holder);
+  // The same session rerunning the same version resumes, even when Windows has
+  // already handed the old run's pid to another process.
+  if (holder.version === version && holder.session && ctx.session && holder.session === ctx.session) return { stale: true, why: `a rerun of ${version} by the same session` };
+  if (holder.pid && holder.pid !== ctx.selfPid && ctx.alive(holder.pid)) return { stale: false, why: `${desc} is running now` };
+  if (holder.version === version) return { stale: true, why: `a rerun of ${version} (its last --prepare stopped in phase ${holder.phase ?? '?'})` };
+  if (holder.phase !== 'pr-open') return { stale: true, why: `${desc} stopped before its PR opened` };
+  if (ctx.tagExists(holder.version)) return { stale: true, why: `release ${holder.version} is finished (tag v${holder.version})` };
+  const pr = ctx.prState(holder.version);
+  if (pr === 'open') return { stale: false, why: `${desc}: its PR "Release ${holder.version}" is open. Merge it and run --finish, or close it, first` };
+  if (pr === 'merged') return { stale: false, why: `${desc}: its PR is merged but the release is not finished. Run release.mjs ${holder.version} --finish first` };
+  if (pr === 'unknown') return { stale: false, why: `${desc}: could not read the state of its PR from GitHub` };
+  return { stale: true, why: `the PR "Release ${holder.version}" was closed without a merge` };
+}
+
+/** The state of the "ci" workflow from gh run list rows: missing, running, failed or passed. */
+export function ciState(runs, name = 'ci') {
+  const ci = (runs ?? []).filter((r) => r.name === name);
+  if (!ci.length) return 'missing';
+  if (ci.some((r) => r.status !== 'completed')) return 'running';
+  if (ci.some((r) => r.conclusion !== 'success')) return 'failed';
+  return 'passed';
+}
+
+/** Block the thread (the release scripts are sequential). */
+export function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms));
+}
+
+/**
+ * Wait for the "ci" workflow on <sha> to finish. A run takes a few seconds to
+ * appear after a push, so "missing" is waited for too, up to timeoutMs.
+ * Returns { state: passed | failed | timeout | error, runs, error, waited }.
+ */
+export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_000, intervalMs = 20_000, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
+  const start = now();
+  let last = null;
+  for (;;) {
+    const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event,url'], { env });
+    if (r.status !== 0) return { state: 'error', runs: [], error: firstLine(r.stderr) || `gh exited ${r.status}`, waited: now() - start };
+    let runs;
+    try {
+      runs = JSON.parse(r.stdout || '[]');
+    } catch (e) {
+      return { state: 'error', runs: [], error: `unreadable gh output (${e.message})`, waited: now() - start };
+    }
+    const state = ciState(runs);
+    const ci = runs.filter((x) => x.name === 'ci');
+    if (state === 'passed' || state === 'failed') return { state, runs: ci, error: null, waited: now() - start };
+    if (now() - start >= timeoutMs) return { state: 'timeout', last: state, runs: ci, error: null, waited: now() - start };
+    if (state !== last) log(state === 'missing' ? `  waiting for CI to start on ${sha.slice(0, 7)}...` : `  CI is running on ${sha.slice(0, 7)}${ci[0]?.url ? ` (${ci[0].url})` : ''}; waiting...`);
+    last = state;
+    sleep(intervalMs);
+  }
+}
+
+/** One bounded attempt to confirm that the stage push ran the local replay commands. */
+export function passedStageChecks({ repo, sha, commands, env }) {
+  return passedPushChecks({ repo, branch: STAGE, sha, commands, env });
+}
+
+/**
+ * One bounded attempt to confirm that a push of <sha> to <branch> (stage, or a
+ * merge train's train/<n>) ran every command in passed ci.yml jobs.
+ */
+export function passedPushChecks({ repo, branch, sha, commands, env }) {
+  // No commands would make "every command passed" true of any run.
+  if (!Array.isArray(commands) || !commands.length) return false;
+  const root = `repos/${repo}/actions`;
+  const lookup = (endpoint) => {
+    const r = runGh(['api', endpoint], { env, timeoutMs: 5_000 });
+    if (r.status !== 0) return null;
+    try {
+      return JSON.parse(r.stdout);
+    } catch {
+      return null;
+    }
+  };
+  const runs = lookup(`${root}/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}&event=push&head_sha=${sha}&per_page=1`)?.workflow_runs;
+  const run = Array.isArray(runs) ? runs[0] : null;
+  const passed = (item) => item?.status === 'completed' && item.conclusion === 'success';
+  if (!passed(run) || run.path !== '.github/workflows/ci.yml' || run.event !== 'push' ||
+      run.head_branch !== branch || run.head_sha !== sha ||
+      !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) return false;
+
+  // ci.yml splits the commands over parallel jobs (checks, checks-scripts,
+  // checks-dashboard), so collect the passed steps of every passed job of this
+  // commit. The default page (30 jobs) holds every job ci.yml defines.
+  const jobs = lookup(`${root}/runs/${run.id}/attempts/${run.run_attempt}/jobs`)?.jobs;
+  if (!Array.isArray(jobs)) return false;
+  const ran = jobs.filter((job) => job?.head_sha === sha && passed(job) && Array.isArray(job.steps));
+  // Unnamed GitHub Actions run steps are labeled "Run <command>". If a step is
+  // skipped, moved, or relabeled, fall back to the checkout's local replay.
+  const steps = new Set(ran.flatMap((job) => job.steps.filter(passed).map((step) => step.name)));
+  return commands.every((command) => steps.has(`Run ${command}`));
+}
+
+/**
+ * The merge-train run that may stand for <sha> (docs/shipping.md, "Merge train"):
+ * a train landing "Merge train/<n>: ..." whose second parent (the train head) has
+ * the same tree, or a train head itself ("Merge #<pr> (...) into train/<n>").
+ * Returns { branch, sha } or null. The subject only names the branch to look up;
+ * passedPushChecks then needs a passed full run of that exact commit, and the tree
+ * check means it tested the same content.
+ */
+export function trainCandidate(g, sha) {
+  const subject = g.try('log', '-1', '--format=%s', sha) ?? '';
+  const landing = /^Merge train\/([A-Za-z0-9][A-Za-z0-9._-]*): /.exec(subject);
+  if (landing) {
+    const head = g.try('rev-parse', '--verify', '--quiet', `${sha}^2`);
+    if (!head || g.try('rev-parse', `${sha}^{tree}`) !== g.try('rev-parse', `${head}^{tree}`)) return null;
+    return { branch: `train/${landing[1]}`, sha: head };
+  }
+  const member = / into train\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(subject);
+  return member ? { branch: `train/${member[1]}`, sha } : null;
+}
+
+/**
+ * The passed full push run that covers <sha>: its own stage push, else the merge
+ * train it landed from. Returns { branch, sha } of the run, or null.
+ */
+export function reusablePushRun({ g, repo, sha, commands, env, stage = true }) {
+  if (stage && passedPushChecks({ repo, branch: STAGE, sha, commands, env })) return { branch: STAGE, sha };
+  const train = trainCandidate(g, sha);
+  if (train && passedPushChecks({ repo, branch: train.branch, sha: train.sha, commands, env })) return train;
+  return null;
+}
+
+/**
+ * What would keep the prod core checkout at `dir` from taking a release (read-only).
+ * `release` is a gitIn() of the release checkout, `releaseCommit` the release commit,
+ * `prodVersion` the version in the prod checkout's package.json.
+ *
+ * A single checkout must be on main: upgrade.mjs fast-forwards it. In the versions
+ * layout (lib/versions.mjs) the prod path is a junction to versions/<name>@<version>,
+ * a worktree detached at v<version>: that is its normal state, so there HEAD must sit
+ * exactly on the tag v<prodVersion> instead. Either way uncommitted changes and a HEAD
+ * the release does not contain block it. Returns { layout: 'versions' | 'single', state, blockers }.
+ */
+export function prodBlockers(dir, { release, releaseCommit, prodVersion }) {
+  const pg = gitIn(dir);
+  const blockers = [];
+  const dirty = (pg.try('status', '--porcelain') ?? '').split('\n').filter(Boolean);
+  if (dirty.length) blockers.push(`${dirty.length} uncommitted change(s)`);
+  const branch = pg.try('branch', '--show-current');
+  const head = pg.try('rev-parse', 'HEAD');
+  const folder = versionInfo(dir);
+  const layout = folder && !folder.legacy ? 'versions' : 'single';
+  let state = branch ? `on ${branch}` : 'detached';
+  if (layout === 'versions') {
+    const tag = `v${prodVersion}`;
+    // Peeled: release tags are annotated, so the tag object itself is not HEAD.
+    const tagCommit = pg.try('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
+    if (branch) blockers.push(`a release folder on branch ${branch}, not detached at ${tag}`);
+    else if (!head || tagCommit !== head) blockers.push(`a release folder whose HEAD ${head ? head.slice(0, 7) : '?'} is not at ${tag}${tagCommit ? '' : ` (no tag ${tag})`}`);
+    else state = `detached at ${tag}`;
+  } else if (branch !== MAIN) blockers.push(`on ${branch ? `branch ${branch}` : 'a detached HEAD'}, not ${MAIN}`);
+  if (head && release.try('cat-file', '-e', `${head}^{commit}`) === null) blockers.push(`its HEAD ${head.slice(0, 7)} is not in this repo (local commits there?)`);
+  else if (head && release.try('merge-base', '--is-ancestor', head, releaseCommit) === null) blockers.push(`its HEAD ${head.slice(0, 7)} is not contained in the release, so it cannot fast-forward`);
+  return { layout, state, blockers };
+}
+
+/** One evidence row: { check, result: ok | failed | skipped | info, detail }. */
+export const evidence = (check, result, detail = '') => ({ check, result, detail: String(detail ?? '').trim() });
+
+/** Format Doctor evidence before Markdown escaping or the outward scan. */
+export function doctorReleaseEvidence(result) {
+  const lines = `${result.stdout ?? ''}${result.stderr ?? ''}`.split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const summary = lines.filter((line) => /\d+ failed, \d+ warning/.test(line)).pop() ?? lines.at(-1) ?? '';
+  const fails = lines.filter((line) => /^FAIL\b/.test(line)).slice(0, 6);
+  // A nonzero Doctor exit on the staging copy is informational for the release reviewer.
+  return evidence('doctor --quick on the staging copy', result.status === 0 ? 'ok' : 'info', [`exit ${result.status ?? 'none'}: ${summary}`, ...fails].join('\n'));
+}
+
+const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', info: 'info' };
+const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+
+/**
+ * The body of the release PR stage -> main: what is in it, the evidence, and the
+ * checklist for the reviewer. The command uses the operator's local account settings.
+ */
+export function releasePrBody({ version, releaseCommit, rows, commits = [], notes = '', changelog = '', releaseNotes = '', stagingCommand = '' }) {
+  const lines = [
+    `Release ${version}: merges \`${STAGE}\` (${String(releaseCommit).slice(0, 7)}, "Release ${version}") into \`${MAIN}\`.`,
+    'Opened by `release.mjs --prepare`; docs/shipping.md, "Releasing", has the flow.',
+    '',
+    '## Evidence',
+    '',
+    '| Check | Result | Detail |',
+    '| --- | --- | --- |',
+    ...rows.map((r) => `| ${cell(r.check)} | ${MARK[r.result] ?? cell(r.result)} | ${cell(r.detail)} |`),
+    '',
+  ];
+  if (commits.length) lines.push(`## Changes since the last release (${commits.length})`, '', ...commits.map((c) => `- ${c}`), '');
+  if (notes) lines.push('## Upgrade notes', '', notes.trim(), '');
+  if (releaseNotes) {
+    lines.push('<details><summary>GitHub release notes (preview: <code>--finish</code> publishes these, with this PR\'s number added as the release PR)</summary>', '', releaseNotes.trim(), '', '</details>', '');
+  }
+  if (changelog) lines.push('<details><summary>Changelog section</summary>', '', changelog.trim(), '', '</details>', '');
+  lines.push(
+    '## Checklist for the reviewer',
+    '',
+    '- [ ] Review the diff (`main...stage`) and the evidence above.',
+    `- [ ] Test it on staging${stagingCommand ? `: \`${stagingCommand}\`` : ''}, then the pages and jobs this release touches.`,
+    `- [ ] Hold merges into \`${STAGE}\` until this PR is merged and \`--finish\` ran: a merge into \`${STAGE}\` now adds unreviewed commits to this PR (and \`--finish\` then refuses, or cannot fast-forward \`${STAGE}\`).`,
+    '- [ ] Approve, then merge with **Create a merge commit** (not squash or rebase: `main` keeps the reviewed commits, and `--finish` checks for the merge).',
+    `- [ ] After the merge: \`node ops/scripts/release.mjs ${version} --finish\` (tags the merge, makes the GitHub release, fast-forwards \`${STAGE}\` to \`${MAIN}\`). See the account selection instructions in docs/shipping.md if you need a local override.`,
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+function firstLine(s) {
+  return String(s ?? '').trim().split('\n')[0];
+}

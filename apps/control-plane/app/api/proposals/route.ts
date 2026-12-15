@@ -1,0 +1,112 @@
+// POST /api/proposals  body { cid, action, title?, summary?, into?, force?, note? }
+//   preview the issue text "issue" would post, the repo, and the leak scan's findings
+//   issue   opens a GitHub issue in the core repo from the proposal (title and summary
+//           edits applied). An owner click only: a request that is not the dashboard
+//           page's own (curl, an agent's fetch, a script) gets 403 browser-only, so an
+//           agent can never post, and so never force. The text is leak-scanned first:
+//           on a work install any finding refuses (422); elsewhere the first try
+//           returns 409 with the findings, and a second click with force: true posts it.
+//   task    makes a Dodd task (project: the source mission) and records its id
+//   lesson  queues it as a lesson candidate (decided on the Lessons page)
+//   merge   folds it into proposal `into` (its mentions count for that one)
+//   reject  keeps it as rejected, so it is not offered again
+//   done    it is already built: `note` says where (a PR, a release, a file). Also for an
+//           idea already sent to an issue or a task.
+// docs/shipping.md, "Ideas from sessions".
+
+import { NextResponse } from "next/server";
+import { markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal } from "@dodd/lessons";
+import { parseSessionPath } from "@dodd/lessons/session-roots";
+import { TaskValidationError } from "@dodd/tasks";
+import { WORKSPACE_ROOT } from "@/lib/config";
+import { instanceOf, proposalsRepo, runGh, scanText } from "@/lib/data/proposals";
+import { STAGING_REFUSED, isStaging } from "@/lib/staging";
+import { taskStore } from "@/lib/data/tasks";
+import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
+import { invalidateLinkCache } from "@/lib/links";
+import { makeLogger } from "@/lib/logger";
+
+const log = makeLogger("proposals");
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+export async function POST(req: Request) {
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
+  }
+  // Posting to GitHub (and forcing past the leak scan) is the owner's click on the Proposals page.
+  if (body.action === "issue" && !sameOriginBrowserRequest(req)) {
+    return NextResponse.json({ error: "Opening a GitHub issue from a proposal is a click on the dashboard's Proposals page (/library/proposals). Agents can make it a task or leave it pending.", code: "browser-only" }, { status: 403 });
+  }
+  const cid = str(body.cid);
+  if (!cid) return NextResponse.json({ error: "cid is required" }, { status: 400 });
+  const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
+  if (!item) return NextResponse.json({ error: `no proposal ${cid}` }, { status: 404 });
+  // An idea sent to an issue or a task can still be marked done; every other action needs it pending.
+  const open = item.status === "pending" || (body.action === "done" && (item.status === "issue" || item.status === "task"));
+  if (!open) return NextResponse.json({ error: `already ${item.status}` }, { status: 409 });
+  const title = str(body.title);
+  const summary = str(body.summary);
+  try {
+    switch (body.action) {
+      case "preview": {
+        // What "issue" would post, and what the leak scan says about it. Changes nothing.
+        const inst = instanceOf();
+        const issue = proposalIssue(item, { title, summary, instance: inst?.name, instanceKind: inst?.kind ?? null });
+        const s = scanText(`${issue.title}\n\n${issue.body}`);
+        return NextResponse.json({ ...issue, repo: proposalsRepo(), findings: s.findings, lines: s.lines, work: inst?.kind === "work" });
+      }
+      case "issue": {
+        if (isStaging()) return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });
+        const inst = instanceOf();
+        try {
+          const r = proposalToIssue(WORKSPACE_ROOT, cid, { repo: proposalsRepo(), runGh, scan: scanText, instanceKind: inst?.kind ?? null, force: body.force === true, title, summary, instance: inst?.name });
+          log.info("proposal issue opened", { cid, url: r.outcome?.ref });
+          return NextResponse.json(r);
+        } catch (e) {
+          const msg = (e as Error).message;
+          if (/work install/.test(msg)) return NextResponse.json({ error: msg }, { status: 422 });
+          if (/confirm to post anyway/.test(msg)) return NextResponse.json({ error: msg, needsConfirm: true }, { status: 409 });
+          throw e;
+        }
+      }
+      case "task": {
+        // The task's project: the session's mission or initiative, "meta" for Dodd's
+        // own sessions and reviews, else "dodd" (an idea from outside a session folder).
+        const mission = parseSessionPath(item.source.path)?.parent.slug ?? /^missions\/([^/]+)\//.exec(item.source.path)?.[1];
+        const sources = [item.source, ...(item.mentions ?? [])].map((m) => `- [[${m.path.replace(/\.md$/i, "")}]]`).join("\n");
+        try {
+          const task = taskStore().create(
+            { title: (title ?? item.draft.title).slice(0, 200), project: (mission ?? "dodd").slice(0, 120), source: `proposal:${cid}`.slice(0, 200) },
+            `An improvement idea from the Proposals page (layer: ${item.draft.layer}).\n\n${summary ?? item.draft.summary}\n\nRaised in:\n${sources}\n`,
+          );
+          invalidateLinkCache();
+          return NextResponse.json(proposalToTask(WORKSPACE_ROOT, cid, task.id));
+        } catch (e) {
+          if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
+          throw e;
+        }
+      }
+      case "lesson":
+        return NextResponse.json(proposalToLesson(WORKSPACE_ROOT, cid, { title, summary }));
+      case "merge": {
+        const into = str(body.into);
+        if (!into) return NextResponse.json({ error: "into (a proposal cid) is required" }, { status: 400 });
+        return NextResponse.json(mergeProposal(WORKSPACE_ROOT, cid, into));
+      }
+      case "reject":
+        return NextResponse.json(rejectProposal(WORKSPACE_ROOT, cid, str(body.note) ?? ""));
+      case "done":
+        return NextResponse.json(markProposalDone(WORKSPACE_ROOT, cid, { note: str(body.note) ?? "", ref: str(body.ref) ?? "" }));
+      default:
+        return NextResponse.json({ error: "action must be issue, task, lesson, merge, reject or done" }, { status: 400 });
+    }
+  } catch (err) {
+    const msg = (err as Error).message;
+    // "has no token for it": the Proposals gh account is not signed in (lib/proposals-gh.ts); nothing was posted.
+    const status = /^no proposal|already|required|cannot|no core repo|has no token for it/.test(msg) ? 400 : 500;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}

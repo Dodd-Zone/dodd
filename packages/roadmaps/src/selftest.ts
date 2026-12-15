@@ -1,0 +1,395 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
+import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, updateRoadmapStep } from "./index.ts";
+
+const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
+const contentDir = join(ws, "content");
+const stateDir = join(ws, ".dodd");
+mkdirSync(contentDir, { recursive: true });
+mkdirSync(stateDir, { recursive: true });
+
+try {
+  const store = openTaskStore({ contentDir, stateDir });
+  const t1 = store.create({ title: "Done task", status: "done", owner: "ai", project: "META" });
+  const t2 = store.create({ title: "Open umbrella", status: "doing", owner: "ai", project: "META" });
+  const t3 = store.create({ title: "Still open single", status: "doing", owner: "me", project: "META" });
+
+  const rmDir = join(contentDir, "roadmaps", "2026-test-program");
+  mkdirSync(join(rmDir, "streams"), { recursive: true });
+
+  writeFileSync(
+    join(rmDir, "README.md"),
+    `---\ntype: roadmap\ntitle: Test Program\nstatus: active\n---\n\n# Test Program\n`,
+  );
+
+  writeFileSync(
+    join(rmDir, "streams", "alpha.yaml"),
+    `stream: alpha
+title: Alpha stream
+updated: "2026-11-24T10:00:00Z"
+owner_actions:
+  - title: Approve cutover
+    task: ${t3.id}
+    why: blocks phase 2
+phases:
+  - id: "1"
+    title: Foundation
+    items:
+      - step: "1.1"
+        title: Closed task auto-reconciles
+        status: doing
+        task: ${t1.id}
+      - step: "1.2"
+        title: Umbrella step done while umbrella open
+        status: done
+        task: ${t2.id}
+      - step: "1.3"
+        title: Umbrella step doing
+        status: doing
+        task: ${t2.id}
+      - step: "1.4"
+        title: Single task marked done prematurely
+        status: done
+        task: ${t3.id}
+`,
+  );
+
+  const summaries = listRoadmaps(contentDir, stateDir);
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0].title, "Test Program");
+  assert.equal(summaries[0].streamCount, 1);
+  assert.equal(summaries[0].waitingCount, 1);
+  // 1.1 (closed task vs doing) + 1.4 (single open task vs done) = 2 drifts; 1.2 (umbrella) is NOT flagged.
+  assert.equal(summaries[0].driftCount, 2);
+
+  const detail = getRoadmap(contentDir, stateDir, "2026-test-program");
+  assert.ok(detail);
+  const items = detail.streams[0].phases[0].items;
+  assert.equal(items[0].effectiveStatus, "done");
+  assert.ok(items[0].drift?.includes(t1.id));
+  assert.equal(items[1].drift, undefined);
+  assert.ok(items[3].drift?.includes(t3.id));
+  assert.equal(detail.counts.done, 3);
+  assert.equal(detail.counts.doing, 1);
+  assert.equal(detail.counts.total, 4);
+
+  assert.equal(getRoadmap(contentDir, stateDir, "../escape"), null);
+
+  // Path traversal in roadmap.yaml streams[].file must be blocked
+  const travDir = join(contentDir, "roadmaps", "2026-traversal-check");
+  mkdirSync(travDir, { recursive: true });
+  writeFileSync(
+    join(travDir, "roadmap.yaml"),
+    `title: Traversal Check\nstreams:\n  - file: ../../.env\n`,
+  );
+  const trav = getRoadmap(contentDir, stateDir, "2026-traversal-check");
+  assert.ok(trav);
+  assert.ok(trav.streams[0]?.error?.includes("escapes"));
+
+  // Custom markdown sections (inline + file + traversal guard) and taskKey on waitingOnOwner
+  writeFileSync(join(rmDir, "notes.md"), "### Linked Notes\n\n- Verified **file** section.\n");
+  writeFileSync(
+    join(rmDir, "roadmap.yaml"),
+    `title: Test Program
+sections:
+  - title: Inline Summary
+    content: "Hello **world**"
+  - title: External Notes
+    file: notes.md
+    open: false
+  - title: Escaping Section
+    file: ../../.env
+streams:
+  - file: streams/alpha.yaml
+`,
+  );
+  const withSec = getRoadmap(contentDir, stateDir, "2026-test-program");
+  assert.ok(withSec);
+  assert.equal(withSec.sections.length, 3);
+  assert.equal(withSec.sections[0].open, true);
+  assert.ok(withSec.sections[0].markdown.includes("Hello **world**"));
+  assert.equal(withSec.sections[1].open, false);
+  assert.ok(withSec.sections[1].markdown.includes("Linked Notes"));
+  assert.ok(withSec.sections[2].error?.includes("escapes"));
+  assert.equal(withSec.waitingOnOwner[0]?.taskKey, t3.key);
+  {
+    // The answer buttons send the state the page shows: unanswered, or the actual
+    // damaged revision (never a hard-coded 0 that would always conflict).
+    const ask = () => askDecision(stateDir, { question: "Cut over now?", options: ["yes", "no"], asked_by: { kind: "task", ref: t3.id } }, { resolveTask: taskResolver(store) });
+    const open = ask(), damaged = ask();
+    const revs = join(stateDir, "decisions", `${damaged.id}.revs`);
+    mkdirSync(revs, { recursive: true });
+    writeFileSync(join(revs, "1"), "{ torn");
+    const offered = (id: string) => getRoadmap(contentDir, stateDir, "2026-test-program")!.waitingOnOwner.find((w) => w.decisionId === id)?.decisionExpected;
+    assert.equal(offered(open.id), "unanswered");
+    const expected = offered(damaged.id)!;
+    assert.match(expected, /^damaged:1:[a-f0-9]{64}$/);
+    assert.equal(claimAnswer(stateDir, damaged.id, { expected, requestId: "roadmap-click-1", choice: "yes" }).answer?.rev, 2);
+    assert.equal(getDecision(stateDir, damaged.id)!.answer?.task_id, t3.id);
+    assert.equal(offered(damaged.id), undefined, "an answered question leaves the page");
+    // A question bound to no task when asked is never placed under a task that holds its ref now.
+    const unbound = ask();
+    const file = join(stateDir, "decisions", `${unbound.id}.json`);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), task_id: null }));
+    assert.equal(offered(unbound.id), undefined);
+  }
+  assert.equal(withSec.status, "active");
+  assert.equal(summaries[0].streams[0]?.title, "Alpha stream");
+
+  // Derived status: draft when all todo, complete when all done
+  const draftDir = join(contentDir, "roadmaps", "2026-draft-rm");
+  mkdirSync(draftDir, { recursive: true });
+  writeFileSync(
+    join(draftDir, "roadmap.yaml"),
+    `title: Draft Roadmap\nphases:\n  - id: "1"\n    title: P1\n    items:\n      - title: Not started\n        status: todo\n`,
+  );
+  assert.equal(getRoadmap(contentDir, stateDir, "2026-draft-rm")?.status, "draft");
+
+  const doneDir = join(contentDir, "roadmaps", "2026-done-rm");
+  mkdirSync(doneDir, { recursive: true });
+  writeFileSync(
+    join(doneDir, "roadmap.yaml"),
+    `title: Done Roadmap\nphases:\n  - id: "1"\n    title: P1\n    items:\n      - title: Finished\n        status: done\n`,
+  );
+  assert.equal(getRoadmap(contentDir, stateDir, "2026-done-rm")?.status, "complete");
+
+  // A blocked step becomes ready when its blocking task or dependency closes (derived; the file is not rewritten).
+  {
+    // A registered project gives its tasks keys (META-1), which a blocker may name.
+    writeFileSync(join(contentDir, "tasks", "settings.yaml"), "projects:\n  - key: META\n    name: Meta\n");
+    const blocker = store.create({ title: "Vendor approval", status: "waiting", owner: "me", project: "META" });
+    const other = store.create({ title: "Second approval", status: "todo", owner: "me", project: "META" });
+    const rdDir = join(contentDir, "roadmaps", "2026-ready-rm");
+    mkdirSync(join(rdDir, "streams"), { recursive: true });
+    const streamFile = join(rdDir, "streams", "main.yaml");
+    writeFileSync(
+      streamFile,
+      `stream: main
+title: Main
+phases:
+  - id: "1"
+    title: Gate
+    items:
+      - step: "1.1"
+        title: Prepare the cutover
+        status: todo
+        task: ${other.id}
+      - step: "1.2"
+        title: Cut over
+        status: blocked
+        blocked_by: [${blocker.id}]
+      - step: "1.3"
+        title: Announce
+        status: blocked
+        depends_on: ["1.1"]
+      - step: "1.4"
+        title: Two blockers
+        status: blocked
+        blocked_by: [${blocker.id}, ${other.key}]
+      - step: "1.5"
+        title: Typo in the blocker
+        status: blocked
+        blocked_by: [T-9999]
+      - step: "1.6"
+        title: Blocked with no declared blocker
+        status: blocked
+      - step: "1.7"
+        title: Already started
+        status: doing
+        blocked_by: [${blocker.id}]
+`,
+    );
+    const text = readFileSync(streamFile, "utf8");
+    assert.ok(other.key, "the second task has a project key");
+    const items = () => getRoadmap(contentDir, stateDir, "2026-ready-rm")!.streams[0].phases[0].items;
+    const byStep = (step: string) => items().find((i) => i.step === step)!;
+    assert.ok(!items().some((i) => i.ready), "nothing is ready while its blockers are open");
+    assert.equal(byStep("1.2").effectiveStatus, "blocked");
+    assert.equal(byStep("1.2").blockers?.[0].resolved, false);
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-ready-rm")!.readyCount, 0);
+
+    store.update(blocker.id, { status: "done" });
+    assert.equal(byStep("1.2").ready, true, "the blocking task closed");
+    assert.equal(byStep("1.2").effectiveStatus, "todo", "a step stored as blocked reports todo once ready");
+    assert.equal(byStep("1.2").blockers?.[0].resolved, true);
+    assert.equal(byStep("1.3").ready, undefined, "a dependency step that is not done keeps its dependents blocked");
+    assert.equal(byStep("1.4").ready, undefined, "one open blocker among two keeps the step blocked");
+    assert.equal(byStep("1.5").ready, undefined, "an unknown blocker never releases a step");
+    assert.equal(byStep("1.6").ready, undefined, "a blocked step with no declared blocker is not ready");
+    assert.equal(byStep("1.7").ready, undefined, "a started step is not reported ready");
+    assert.equal(listRoadmaps(contentDir, stateDir).find((r) => r.slug === "2026-ready-rm")!.readyCount, 1);
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-ready-rm")!.streams[0].readyCount, 1);
+
+    store.update(other.id, { status: "done" });
+    assert.equal(byStep("1.3").ready, true, "the dependency step is done through its closed task");
+    assert.equal(byStep("1.4").ready, true, "a task key resolves and both blockers are closed");
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-ready-rm")!.readyCount, 3);
+    assert.equal(readFileSync(streamFile, "utf8"), text, "readiness is derived: the stream file is not rewritten");
+  }
+
+  // Review findings: unquoted numbers, invalid entries, self-references, ambiguous ids, task keys in
+  // `task:`, and the roadmap's status once its only blocked step is released.
+  {
+    const gate = store.create({ title: "Gate task", status: "todo", owner: "me", project: "META" });
+    const closedLinked = store.create({ title: "Linked by key", status: "done", owner: "me", project: "META" });
+    const closedSelf = store.create({ title: "Same id as a step", status: "done", owner: "me" });
+    assert.ok(closedLinked.key, "a registered project gives a key");
+    const dir = join(contentDir, "roadmaps", "2026-review-rm");
+    mkdirSync(join(dir, "streams"), { recursive: true });
+    writeFileSync(join(dir, "README.md"), `---\ntype: roadmap\ntitle: Review\n---\n`);
+    writeFileSync(
+      join(dir, "streams", "a.yaml"),
+      `stream: a
+title: A
+phases:
+  - id: "1"
+    title: P
+    items:
+      - step: 1.1
+        title: One point one
+        status: done
+      - step: 1.10
+        title: One point ten
+        status: todo
+      - step: 1.2
+        title: Unquoted step
+        status: todo
+      - step: 2.1
+        title: Gate and an unquoted step
+        status: blocked
+        blocked_by: [${gate.id}, 1.2]
+      - step: 2.2
+        title: Names 1.10, not 1.1
+        status: blocked
+        blocked_by: [1.10]
+      - step: 2.3
+        title: Gate and an invalid entry
+        status: blocked
+        blocked_by: [${gate.id}, {x: 1}]
+      - id: ${closedSelf.id}
+        title: Names itself, a closed task has the same id
+        status: blocked
+        blocked_by: [${closedSelf.id}]
+      - step: 2.5
+        title: Duplicate id in two other streams
+        status: blocked
+        depends_on: [dup]
+      - step: 2.6
+        title: Qualified ref
+        status: blocked
+        depends_on: ["b:dup"]
+      - step: 2.7
+        title: Linked by a lower-case key
+        status: todo
+        task: ${closedLinked.key!.toLowerCase()}
+`,
+    );
+    writeFileSync(join(dir, "streams", "b.yaml"), `stream: b\ntitle: B\nphases:\n  - id: "1"\n    title: P\n    items:\n      - id: dup\n        title: Done dup\n        status: done\n`);
+    writeFileSync(join(dir, "streams", "c.yaml"), `stream: c\ntitle: C\nphases:\n  - id: "1"\n    title: P\n    items:\n      - id: dup\n        title: Open dup\n        status: todo\n`);
+    const rm = () => getRoadmap(contentDir, stateDir, "2026-review-rm")!;
+    const step = (s: string) => rm().streams.find((x) => x.id === "a")!.phases[0].items.find((i) => i.step === s || i.id === s)!;
+
+    store.update(gate.id, { status: "done" });
+    const s21 = step("2.1");
+    assert.equal(s21.blockers?.map((b) => b.ref).join(), `${gate.id},1.2`, "an unquoted 1.2 is kept as a step ref");
+    assert.equal(s21.ready, undefined, "an unquoted step that is not done keeps the step blocked after the task closes");
+    assert.equal(step("1.10").title, "One point ten", "an unquoted step 1.10 keeps its trailing zero");
+    assert.equal(step("2.2").ready, undefined, "blocked_by 1.10 names step 1.10 (todo), not step 1.1 (done)");
+    const s23 = step("2.3");
+    assert.equal(s23.ready, undefined, "an invalid blocker entry never releases a step");
+    assert.equal(s23.blockers?.find((b) => b.kind === "unknown")?.reason, "is not a step or task reference");
+    const self = step(closedSelf.id);
+    assert.equal(self.ready, undefined, "a step that names itself is not released by a closed task with the same id");
+    assert.equal(self.blockers?.[0].reason, "names this step itself");
+    const s25 = step("2.5");
+    assert.equal(s25.ready, undefined, "an id two other streams share is ambiguous: the step stays blocked");
+    assert.match(s25.blockers?.[0].reason ?? "", /matches 2 steps/);
+    assert.equal(step("2.6").ready, true, "<stream>:<step> picks one of the duplicates");
+    const s27 = step("2.7");
+    assert.equal(s27.effectiveStatus, "done", "a closed task linked by its key in any case marks the step done");
+    assert.equal(s27.linkedTask?.id, closedLinked.id);
+
+    // Round 2: a query stream that lists a closed task does not make that task's blocker ambiguous, and a
+    // step id with a colon resolves as written unless a different <stream>:<step> also matches.
+    {
+      const closedGate = store.create({ title: "Closed gate in a query", status: "done", owner: "me", labels: ["rd2-query"] });
+      const qdir = join(contentDir, "roadmaps", "2026-review2-rm");
+      mkdirSync(join(qdir, "streams"), { recursive: true });
+      writeFileSync(join(qdir, "README.md"), `---\ntype: roadmap\ntitle: Review 2\n---\n`);
+      writeFileSync(
+        join(qdir, "streams", "main.yaml"),
+        `stream: main
+title: Main
+phases:
+  - id: "1"
+    title: P
+    items:
+      - id: "qa:signoff"
+        title: Literal colon id
+        status: done
+      - step: "w1"
+        title: Waits on a closed task a query also lists
+        status: blocked
+        blocked_by: [${closedGate.id}]
+      - step: "w2"
+        title: Waits on a literal colon id
+        status: blocked
+        blocked_by: ["qa:signoff"]
+      - step: "w3"
+        title: Waits on a colon id that is also <stream>:<step>
+        status: blocked
+        blocked_by: ["rel:ship"]
+      - id: "rel:ship"
+        title: Literal rel:ship
+        status: done
+`,
+      );
+      writeFileSync(join(qdir, "streams", "query.yaml"), `stream: query\ntitle: Query\nquery:\n  labels: [rd2-query]\n  includeClosed: true\n`);
+      writeFileSync(join(qdir, "streams", "rel.yaml"), `stream: rel\ntitle: Rel\nphases:\n  - id: "1"\n    title: P\n    items:\n      - id: ship\n        title: Rel ship\n        status: done\n`);
+      const rm2 = getRoadmap(contentDir, stateDir, "2026-review2-rm")!;
+      assert.ok(rm2.streams.find((x) => x.id === "query")!.phases[0].items.some((i) => i.id === closedGate.id), "the query stream lists the closed task");
+      const st = (s: string) => rm2.streams.find((x) => x.id === "main")!.phases[0].items.find((i) => i.step === s || i.id === s)!;
+      assert.equal(st("w1").ready, true, `a closed task's blocker is not ambiguous because a query stream lists it: ${JSON.stringify(st("w1").blockers)}`);
+      assert.equal(st("w1").blockers?.[0].kind, "task");
+      assert.equal(st("w2").ready, true, `a literal step id with a colon resolves: ${JSON.stringify(st("w2").blockers)}`);
+      assert.equal(st("w3").ready, undefined, "a ref that is both a literal id and a different <stream>:<step> stays blocked");
+      assert.match(st("w3").blockers?.[0].reason ?? "", /names both step rel:ship and step ship in stream rel/);
+    }
+
+    // Status: a roadmap whose only blocked step is released stays active.
+    const solo = join(contentDir, "roadmaps", "2026-solo-rm");
+    mkdirSync(solo, { recursive: true });
+    const soloGate = store.create({ title: "Solo gate", status: "todo", owner: "me" });
+    writeFileSync(join(solo, "roadmap.yaml"), `title: Solo\nphases:\n  - id: "1"\n    title: P\n    items:\n      - title: Waits\n        status: blocked\n        blocked_by: [${soloGate.id}]\n      - title: Later\n        status: todo\n`);
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-solo-rm")!.status, "active");
+    store.update(soloGate.id, { status: "done" });
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-solo-rm")!.readyCount, 1);
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-solo-rm")!.status, "active", "releasing the only blocked step keeps the roadmap active");
+    assert.equal(listRoadmaps(contentDir, stateDir).find((r) => r.slug === "2026-solo-rm")!.status, "active");
+    assert.match(roadmapsBriefLine(listRoadmaps(contentDir, stateDir)), /\d+ steps? ready/, "the brief line counts ready steps");
+  }
+
+  // updateRoadmapStep, syncRoadmap, and auditRoadmaps
+  const upd = updateRoadmapStep({
+    contentDir,
+    stateDir,
+    slug: "2026-test-program",
+    streamId: "alpha",
+    stepId: "1.3",
+    status: "done",
+    note: "Updated via MCP helper",
+  });
+  assert.equal(upd.updated, true);
+  const synced = syncRoadmap({ contentDir, stateDir, slug: "2026-test-program" });
+  assert.equal(synced.updatedCount, 1); // step 1.1 had closed task t1 while stream said doing
+
+  const probs = auditRoadmaps(contentDir, stateDir);
+  assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
+
+  console.log("roadmaps selftest: all checks passed");
+} finally {
+  rmSync(ws, { recursive: true, force: true });
+}

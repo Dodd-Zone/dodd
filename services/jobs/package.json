@@ -1,0 +1,30 @@
+{
+  "name": "@dodd/jobs",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Local node-cron scheduler: discover -> reconcile -> catch-up -> schedule -> execute -> record. Consumed as TS source via tsx (no build step).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts",
+    "jobs": "node --import tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@dodd/claude-runner": "workspace:*",
+    "@dodd/core-lib": "workspace:*",
+    "@dodd/job-config": "workspace:*",
+    "@dodd/tasks": "workspace:*",
+    "@dodd/run-state": "workspace:*",
+    "cron-parser": "^4.9.0",
+    "node-cron": "^4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

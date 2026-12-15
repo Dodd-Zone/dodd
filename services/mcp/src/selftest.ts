@@ -1,0 +1,909 @@
+// Self-test for the Dodd MCP server against a throwaway workspace (never the
+// real one). Part one drives every tool through the SDK client in-process; part
+// two starts the real launcher as a child process from an unrelated folder, the
+// way Claude Code does, and talks to it over stdio.
+//
+//   pnpm --filter @dodd/mcp selftest
+
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import http from "node:http";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { startHttpMcpServer } from "./http.ts";
+import { createDoddServer } from "./server.ts";
+import { answerDecision, answerPreconditionOf, claimAnswer, getDecision, buildBrief, BRIEF_MAX_CHARS, BRIEF_WORKSPACE_HEADER, workspaceFingerprint } from "@dodd/tasks";
+import { busyBriefInput, seedBusyWorkspace } from "../../../packages/tasks/src/brief-fixture.ts";
+import { capBrief } from "./brief-cap.ts";
+import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
+import { readNotices, unreadFor } from "@dodd/core-lib/notices";
+import { writeSessionLog } from "./session-log-tools.ts";
+
+let pass = 0;
+let total = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${detail})` : ""}`);
+}
+
+type Result = { isError?: boolean; content: { type: string; text?: string }[] };
+function body(r: unknown): any {
+  const text = (r as Result).content.find((c) => c.type === "text")?.text ?? "";
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+const LAUNCHER = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "dodd-mcp.mjs");
+const ws = mkdtempSync(join(tmpdir(), "dodd-mcp-"));
+const contentDir = join(ws, "content");
+const stateDir = join(ws, ".dodd");
+mkdirSync(contentDir, { recursive: true });
+const elsewhere = mkdtempSync(join(tmpdir(), "dodd-mcp-cwd-"));
+
+try {
+  // --- part one: every tool, in-process ---
+  const server = createDoddServer({ contentDir, stateDir });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await server.connect(st);
+  const client = new Client({ name: "selftest", version: "0" });
+  await client.connect(ct);
+  const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
+
+  const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+  const catalogFile = new URL("../../../ops/parity/capabilities.json", import.meta.url);
+  const catalog = JSON.parse(readFileSync(catalogFile, "utf8"));
+  const declaredTools: string[] = catalog.capabilities.filter((r: { kind: string }) => r.kind === "mcp-tool")
+    .map((r: { id: string }) => r.id.slice("mcp-tool:".length)).sort();
+  check("catalog matches core-only SDK tools/list", JSON.stringify(tools) === JSON.stringify(declaredTools));
+  check("the core has no exchange_* tools, and the parity catalog lists none", !tools.some(name => name.startsWith("exchange_")) && !declaredTools.some(name => name.startsWith("exchange_")));
+
+  const expected = ["activity_list", "content_read", "content_search", "decision_ask", "decision_get", "decision_list", "inbox_archive", "inbox_capture", "inbox_list", "inbox_triage", "project_list", "task_comment", "task_create", "task_get", "task_link_session", "task_list", "task_update", "dodd_brief", "project_get", "knowledge_search", "knowledge_read", "project_context", "project_relationships", "knowledge_propose_update", "knowledge_propose_related_update", "knowledge_update_get", "knowledge_update_list", "knowledge_reconcile_update", "knowledge_propose_restore", "knowledge_propose_related_restore"].sort();
+  expected.push("presence_list", "presence_set", "notice_send", "session_find", "session_log_write", "roadmap_list", "roadmap_get", "roadmap_step_update", "roadmap_sync"); expected.sort();
+  check("lists task, workspace and knowledge tools", JSON.stringify(tools) === JSON.stringify(expected), tools.join(","));
+  const registeredTools = await client.listTools();
+  const sessionFindRegistration = registeredTools.tools.find((tool) => tool.name === "session_find");
+  check("session_find registration stays within the shared MCP schema budget",
+    !!sessionFindRegistration && JSON.stringify(sessionFindRegistration).length <= 4_000,
+    String(JSON.stringify(sessionFindRegistration ?? {}).length));
+  // A workspace that still lists the retired exchange pack gets no exchange_* tools: the pack is inert here.
+  const exchangeModule = join(ws, "optional-modules", "exchange");
+  const exchangeConfig = join(ws, "dodd.config.yaml");
+  mkdirSync(exchangeModule, { recursive: true });
+  writeFileSync(join(exchangeModule, "dodd.module.yaml"), "name: exchange\n");
+  writeFileSync(exchangeConfig, "moduleRoots: [optional-modules]\n");
+  const [withClient, withServer] = InMemoryTransport.createLinkedPair();
+  const installedServer = createDoddServer({ contentDir, stateDir });
+  const installedClient = new Client({ name: "exchange-pack-selftest", version: "0" });
+  await installedServer.connect(withServer);
+  await installedClient.connect(withClient);
+  const installedTools = (await installedClient.listTools()).tools.map(tool => tool.name).sort();
+  check("a workspace that still lists the exchange pack exposes no exchange_* tool, and the same tools as without it", !installedTools.some(name => name.startsWith("exchange_")) && JSON.stringify(installedTools) === JSON.stringify(tools), installedTools.join(","));
+  await installedClient.close();
+  rmSync(exchangeConfig);
+  rmSync(join(ws, "optional-modules"), { recursive: true, force: true });
+
+  const created = body(await call("task_create", { title: "Renew the staging certificate", priority: "p1", due: "2000-01-01", labels: ["ops"] }));
+  check("task_create writes a task", created.id === "T-0001" && readdirSync(join(contentDir, "tasks"))[0].startsWith("T-0001-"), JSON.stringify(created));
+  const badCreate = await call("task_create", { title: "x", due: "tomorrow" });
+  check("task_create with a bad date is a tool error, nothing written", (badCreate as Result).isError === true && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(badCreate));
+
+  const ai = body(await call("task_create", { title: "Draft the release notes", owner: "ai", body: "## Brief\nSummarise the merged PRs.\n" }));
+  const list = body(await call("task_list"));
+  check("task_list puts the overdue task first", list.total === 2 && list.tasks[0].id === "T-0001", JSON.stringify(list));
+  check("task_list filters ready-for-agent", body(await call("task_list", { ready_for_agent: true })).tasks.map((t: any) => t.id).join() === ai.id);
+
+  const got = body(await call("task_get", { id: "t-0002" }));
+  check("task_get is case-insensitive and returns the body", got.id === "T-0002" && got.body.includes("## Brief"));
+  const checkedRead = await call("task_get", { id: got.id, if_updated: got.updated });
+  check("task_get accepts the matching revision", body(checkedRead).updated === got.updated);
+  const staleRead = await call("task_get", { id: got.id, if_updated: "2000-01-01T00:00:00.000Z" });
+  check("task_get refuses a stale revision without returning the task", staleRead.isError === true &&
+    body(staleRead).code === "stale" && body(staleRead).body === undefined);
+  check("task_get on a missing id is a tool error", (await call("task_get", { id: "T-9999" }) as Result).isError === true);
+
+  const upd = body(await call("task_update", { id: "T-0002", status: "doing", append: "Started: found 12 PRs.", if_updated: got.updated }));
+  check("task_update changes fields and appends to the body", upd.status === "doing" && upd.body.includes("## Brief") && upd.body.trimEnd().endsWith("Started: found 12 PRs."), JSON.stringify(upd));
+  const stale = await call("task_update", { id: "T-0002", status: "done", if_updated: got.updated });
+  check("a stale if_updated is a tool error naming the current version", (stale as Result).isError === true && body(stale).updated_now === upd.updated, JSON.stringify(body(stale)));
+  check("task_update with nothing to change is a tool error", (await call("task_update", { id: "T-0002" }) as Result).isError === true);
+  const cleared = body(await call("task_update", { id: "T-0001", due: null }));
+  check("null clears a field", cleared.due === undefined && cleared.id === "T-0001");
+
+  const sid = "0f0e0d0c-0b0a-0908-0706-050403020100";
+  const linked = body(await call("task_link_session", { id: "T-0002", session_id: sid }));
+  const afterLink = body(await call("task_get", { id: "T-0002" }));
+  check("task_link_session records the session", linked.id === "T-0002" && afterLink.resume[0] === `claude --resume ${sid}`);
+  check("task_link_session returns the current updated timestamp", typeof linked.updated === "string" && linked.updated === afterLink.updated);
+  const updatedAfterLink = await call("task_update", { id: linked.id, if_updated: linked.updated, append: "Verified the linked session." });
+  check("task_update accepts the version returned by task_link_session", !updatedAfterLink.isError && body(updatedAfterLink).body.includes("Verified the linked session."));
+  check("a non-id session is refused", (await call("task_link_session", { id: "T-0002", session_id: "../x" }) as Result).isError === true);
+
+  const cm = body(await call("task_comment", { id: "t-0002", text: "Picked this up.", session_id: sid }));
+  const withComments = body(await call("task_get", { id: "T-0002" }));
+  check("task_comment writes as the agent, with its session", cm.author.kind === "agent" && cm.author.name === "claude" && cm.session === sid, JSON.stringify(cm));
+  check("task_get returns the comments", withComments.comments.length === 1 && withComments.comments[0].text === "Picked this up.");
+  check("an empty comment is a tool error", (await call("task_comment", { id: "T-0002", text: " " }) as Result).isError === true);
+
+  const note = body(await call("inbox_capture", { text: "Offsite: book a room and send the agenda", source: "selftest" }));
+  const note2 = body(await call("inbox_capture", { text: "Already done: rotate the key" }));
+  check("inbox_capture writes notes", body(await call("inbox_list")).total === 2 && note.id.startsWith("inbox/"));
+  const badTriage = await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room" }, { title: "Agenda", priority: "urgent" }] });
+  check("inbox_triage with one bad task writes nothing", (badTriage as Result).isError === true && body(await call("inbox_list")).total === 2 && body(await call("task_list")).total === 2, JSON.stringify(body(badTriage)));
+  const tri = body(await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room", project: "offsite" }, { title: "Send the agenda", project: "offsite", owner: "ai", body: "## Brief\nOne page.\n" }] }));
+  check("inbox_triage creates the tasks and archives the note", tri.tasks.length === 2 && /^inbox\/triaged\//.test(tri.archived_as) && body(await call("inbox_list")).total === 1, JSON.stringify(tri));
+  check("triaged tasks name the archived note as source", body(await call("task_get", { id: tri.tasks[0].id })).source === tri.archived_as);
+  const arch = body(await call("inbox_archive", { note_id: note2.id, reason: "done already" }));
+  check("inbox_archive empties the inbox", /^inbox\/triaged\//.test(arch.archived_as) && body(await call("inbox_list")).total === 0);
+  check("archiving a gone note is a tool error", (await call("inbox_archive", { note_id: note2.id, reason: "x" }) as Result).isError === true);
+
+  mkdirSync(join(contentDir, "projects", "work", "billing"), { recursive: true });
+  const pl = body(await call("project_list"));
+  check("project_list offers used names, labels and the statuses", pl.projects.some((p: any) => p.value === "offsite" && p.group === "used") && pl.labels[0] === "ops" && pl.statuses.some((s: any) => s.id === "done" && s.category === "closed") && pl.priorities[0].id === "p1", JSON.stringify(pl));
+  {
+    // A legacy project may carry a working directory for dashboard pickers; the tool output never does.
+    const settingsFile = join(contentDir, "tasks", "settings.yaml");
+    const prior = existsSync(settingsFile) ? readFileSync(settingsFile, "utf8") : null;
+    mkdirSync(join(contentDir, "tasks"), { recursive: true });
+    writeFileSync(settingsFile, ["projects:", "  - key: DIRP", "    name: Directory project", "    dir: /synthetic/private/location", ""].join("\n"));
+    const withDir = body(await call("project_list"));
+    check("project_list lists a legacy project without its working directory", withDir.projects.some((p: any) => p.value === "DIRP") && !JSON.stringify(withDir).includes("synthetic"), JSON.stringify(withDir.projects));
+    // A registered project that absorbed the free-text label "offsite" as an alias: task_list by its key lists those tasks.
+    const listAll = body(await call("task_list", { limit: 500 })).tasks as { id: string; project?: string }[];
+    const offsite = listAll.filter((t) => t.project === "offsite").map((t) => t.id).sort();
+    writeFileSync(settingsFile, ["projects:", "  - key: OFF", "    name: Off site", "    aliases: [offsite]", ""].join("\n"));
+    const byKey = (body(await call("task_list", { project: "OFF", limit: 500 })).tasks as { id: string }[]).map((t) => t.id).sort();
+    check("task_list: a project's key lists the tasks still filed under its alias", offsite.length > 0 && JSON.stringify(byKey) === JSON.stringify(offsite), JSON.stringify({ offsite, byKey }));
+    const unfiled = body(await call("task_list", { unfiled: true, limit: 500 })).tasks as { id: string; project?: string }[];
+    check("task_list: unfiled lists exactly the tasks with no project; project 'none' is a project name", unfiled.length === listAll.filter((t) => !t.project).length && unfiled.every((t) => !t.project) && body(await call("task_list", { project: "none" })).total === 0);
+    if (prior === null) rmSync(settingsFile); else writeFileSync(settingsFile, prior);
+  }
+  const qa = body(await call("decision_ask", { question: "Ship on Friday?", options: ["yes", "wait"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" } }));
+  check("decision_ask stores an open question", /^Q-/.test(qa.id) && body(await call("decision_list")).total === 1);
+  check("decision_ask with one option is a tool error", (await call("decision_ask", { question: "Ok?", options: ["yes"], asked_by: { kind: "job", ref: "x" } }) as Result).isError === true);
+  check("an unanswered question has no answer yet", body(await call("decision_get", { id: qa.id })).answer === undefined);
+  answerDecision(stateDir, qa.id, "wait");
+  const got2 = body(await call("decision_get", { id: qa.id }));
+  check("decision_get returns the answer", got2.answer?.choice === "wait" && body(await call("decision_list")).total === 0);
+  check("reading an answer marks it delivered", !!body(await call("decision_get", { id: qa.id })).delivered_at);
+  const numbered = claimAnswer(stateDir, qa.id, { expected: answerPreconditionOf(getDecision(stateDir, qa.id)!), requestId: "mcp-r1-request", choice: "yes" });
+  const numberedRead = body(await call("decision_get", { id: qa.id }));
+  check("actual MCP read retains r1 and its claim identity", numberedRead.answer.rev === 1 && numberedRead.answer.claim_digest === numbered.answer!.claim_digest);
+  check("actual MCP acknowledges the numbered snapshot", !!getDecision(stateDir, qa.id)?.delivered_at);
+  {
+    // A task's question is bound when asked: to the task its ref names, or to none.
+    const bound = body(await call("decision_ask", { question: "Bound to a task?", options: ["yes", "no"], asked_by: { kind: "task", ref: created.id } }));
+    const unbound = body(await call("decision_ask", { question: "Bound to nothing?", options: ["yes", "no"], asked_by: { kind: "task", ref: "ZZZ-404" } }));
+    check("decision_ask binds a task question to the task it names, or to none", bound.task_id === created.id && unbound.task_id === null, JSON.stringify({ bound: bound.task_id, unbound: unbound.task_id }));
+    for (const q of [bound, unbound]) answerDecision(stateDir, q.id, "no");
+    // A numbered task answer saved by a process that stopped before delivering
+    // reaches the task on the next decision_list, and decision_get reports it.
+    const pending = body(await call("decision_ask", { question: "Delivered by a reader?", options: ["yes", "no"], asked_by: { kind: "task", ref: created.id } }));
+    claimAnswer(stateDir, pending.id, { expected: "unanswered", requestId: "mcp-task-r1", choice: "yes" });
+    check("a saved task answer is pending before any reader", !getDecision(stateDir, pending.id)?.delivered_at);
+    await call("decision_list");
+    const comments = body(await call("task_get", { id: created.id })).comments as { decision?: { id: string; rev: number } }[];
+    // A no-task answer is reported by decision_list, and by task_get only for the task its ref names.
+    const nowhere = body(await call("decision_ask", { question: "Reaches no task?", options: ["yes", "no"], asked_by: { kind: "task", ref: "ZZZ-405" } }));
+    claimAnswer(stateDir, nowhere.id, { expected: "unanswered", requestId: "mcp-no-task-r1", choice: "yes" });
+    const listed = body(await call("decision_list")) as { delivery_problems?: { id: string; status: string }[] };
+    const shown = body(await call("task_get", { id: created.id })) as { delivery_problems?: { id: string }[] };
+    check("a no-task answer is reported by decision_list but not on an unrelated task_get", !!listed.delivery_problems?.some((r) => r.id === nowhere.id && r.status === "no-task") && !shown.delivery_problems?.some((r) => r.id === nowhere.id), JSON.stringify({ listed: listed.delivery_problems, shown: shown.delivery_problems }));
+    const jobQ = body(await call("decision_ask", { question: "Only my run may settle this?", options: ["yes", "no"], asked_by: { kind: "job", ref: "fixture-job" } }));
+    answerDecision(stateDir, jobQ.id, "yes");
+    await call("decision_get", { id: jobQ.id });
+    check("decision_get leaves a job's answer for the run whose prompt contains it", !getDecision(stateDir, jobQ.id)?.delivered_at);
+    check("decision_list delivers it once, as a task comment", comments.filter((c) => c.decision?.id === pending.id && c.decision?.rev === 1).length === 1 && !!body(await call("decision_get", { id: pending.id })).delivered_at);
+  }
+  {
+    // A blocked roadmap step reports ready through roadmap_get / roadmap_list once its blocking task closes.
+    const gate = (body(await call("task_list", { limit: 1 })).tasks as { id: string }[])[0];
+    const gateBefore = body(await call("task_get", { id: gate.id }));
+    const rmDir = join(contentDir, "roadmaps", "2026-ready-check");
+    mkdirSync(join(rmDir, "streams"), { recursive: true });
+    writeFileSync(join(rmDir, "README.md"), "---\ntype: roadmap\ntitle: Ready check\n---\n\n# Ready check\n");
+    const streamFile = join(rmDir, "streams", "main.yaml");
+    const streamText = ["stream: main", "title: Main", "phases:", '  - id: "1"', "    title: Gate", "    items:", '      - step: "1.1"', "        title: Go live", "        status: blocked", `        blocked_by: [${gate.id}]`, ""].join("\n");
+    writeFileSync(streamFile, streamText);
+    const step = async () => body(await call("roadmap_get", { slug: "2026-ready-check" })).streams[0].phases[0].items[0];
+    await call("task_update", { id: gate.id, status: "waiting", waiting_on: "legal", if_updated: gateBefore.updated });
+    const before = await step();
+    check("roadmap_get: a step with an open blocker stays blocked", before.effectiveStatus === "blocked" && before.ready === undefined && before.blockers?.[0]?.resolved === false, JSON.stringify(before));
+    await call("task_update", { id: gate.id, status: "done" });
+    const after = await step();
+    const listed = (body(await call("roadmap_list")).roadmaps as any[]).find((r) => r.slug === "2026-ready-check");
+    check("roadmap_get: the step is ready once its blocking task closes, derived from the task", after.ready === true && after.effectiveStatus === "todo" && after.blockers?.[0]?.resolved === true && listed?.readyCount === 1, JSON.stringify(after));
+    check("the stream file was not rewritten", readFileSync(streamFile, "utf8") === streamText);
+    check("roadmap_list: a roadmap whose only blocked step is released stays active", listed?.status === "active", JSON.stringify(listed));
+    process.env.DODD_DASHBOARD_URL = "http://127.0.0.1:9"; // nothing listens: the files-only brief
+    const rmBrief = (((await call("dodd_brief")) as Result).content[0].text ?? "") as string;
+    delete process.env.DODD_DASHBOARD_URL;
+    check("dodd_brief from the files has the roadmap line with its ready step", /Roadmaps: 1 active, 1 step ready/.test(rmBrief), rmBrief);
+    rmSync(rmDir, { recursive: true, force: true });
+    await call("task_update", { id: gate.id, status: gateBefore.status, ...(gateBefore.waiting_on ? { waiting_on: gateBefore.waiting_on } : {}) }); // put the shared fixture back
+  }
+  const act = body(await call("activity_list", { area: "task" }));
+  check("activity_list returns the task changes made through the tools", act.total > 0 && act.events.every((e: any) => e.kind.startsWith("task.")) && act.events.some((e: any) => e.kind === "task.created"), JSON.stringify(act).slice(0, 200));
+  process.env.DODD_DASHBOARD_URL = "http://127.0.0.1:9"; // nothing listens: the files-only brief
+  const brief = (((await call("dodd_brief")) as Result).content[0].text ?? "") as string;
+  check("dodd_brief falls back to the files and says what is unknown", brief.startsWith("# Dodd brief") && brief.includes("Health unknown") && brief.length <= BRIEF_MAX_CHARS, brief.slice(0, 200));
+  {
+    // A count in the brief is the records task_list returns for the same scope.
+    const stated = (label: string) => Number(new RegExp("(^|; )" + label + ": ([0-9]+)", "m").exec(brief)?.[2] ?? 0);
+    const scoped = async (scope: string) => body(await call("task_list", { scope, limit: 500 })).total as number;
+    check("task_list scope returns the records behind the brief's counts", (await scoped("overdue")) === stated("Overdue") && (await scoped("due-today")) === stated("Due today") && (await scoped("in-progress")) === stated("In progress") && (await scoped("waiting")) === stated("Waiting") && (await scoped("blocked")) === stated("Blocked") && (await scoped("open")) === Number(/## Today [(]([0-9]+) open/.exec(brief)?.[1]), brief.slice(0, 400));
+    // A session's next action (presence_set) reaches the brief an agent reads first, even without the dashboard.
+    const nextSid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    setPresenceNote(stateDir, nextSid, { next: "Re-run the MCP selftest, then hand off", task: "T-0001" });
+    process.env.DODD_DASHBOARD_URL = "http://127.0.0.1:9";
+    const briefWithNext = (((await call("dodd_brief")) as Result).content[0].text ?? "") as string;
+    rmSync(join(stateDir, "presence", nextSid + ".json"), { force: true });
+    check("dodd_brief names a session's next action and its task", briefWithNext.includes("## Next actions (1)") && briefWithNext.includes("T-0001 Re-run the MCP selftest, then hand off (session aaaaaaaa,") && briefWithNext.length <= BRIEF_MAX_CHARS, briefWithNext.slice(0, 500));
+    check("task_list scope names the scope it applied", body(await call("task_list", { scope: "overdue" })).scope === "overdue" && (await call("task_list", { scope: "nonsense" }) as Result).isError === true);
+  }
+  delete process.env.DODD_DASHBOARD_URL;
+
+  // --- busy day through the MCP: dashboard-backed and files-only, both inside the budget ---
+  {
+    const bws = mkdtempSync(join(tmpdir(), "dodd-mcp-busy-"));
+    const bc = join(bws, "content");
+    const bs = join(bws, ".dodd");
+    let stub: http.Server | undefined;
+    try {
+      seedBusyWorkspace(bc, bs);
+      const bserver = createDoddServer({ contentDir: bc, stateDir: bs });
+      const [bct, bst] = InMemoryTransport.createLinkedPair();
+      await bserver.connect(bst);
+      const bclient = new Client({ name: "selftest-busy", version: "0" });
+      await bclient.connect(bct);
+      const text = async () => ((await bclient.callTool({ name: "dodd_brief", arguments: {} })) as Result).content[0].text ?? "";
+
+      process.env.DODD_DASHBOARD_URL = "http://127.0.0.1:9";
+      const fallback = await text();
+      check("busy day, files-only MCP brief: inside 3000, names the unknown data, keeps missions", fallback.length <= BRIEF_MAX_CHARS && fallback.includes("Health unknown") && fallback.includes("## Sessions\nUnknown: the dashboard could not be reached") && fallback.includes("## Active missions (7)") && fallback.includes("from the workspace files; the dashboard could not be reached"), fallback);
+      renameSync(join(bs, "decisions"), join(bs, "saved-decisions"));
+      writeFileSync(join(bs, "decisions"), "not a directory");
+      const partial = await text();
+      check("an unreadable decisions directory does not suppress tasks or active missions", partial.includes("Questions waiting for an answer: unknown") && partial.includes("55 open tasks") && partial.includes("## Active missions (7)"), partial);
+      renameSync(join(bs, "decisions"), join(bs, "unreadable-decisions"));
+      renameSync(join(bs, "saved-decisions"), join(bs, "decisions"));
+
+      const dashText = buildBrief({ ...busyBriefInput(bc, bs, "dashboard"), extras: ["Roadmaps: 2 active -> /roadmaps"] });
+      let dashReply = dashText;
+      // The workspace the stub dashboard says it serves: this one, another, or none (an older dashboard).
+      let served: string | null = "another";
+      stub = http.createServer((req, res) => {
+        res.writeHead(200, { "content-type": "text/markdown", ...(served ? { [BRIEF_WORKSPACE_HEADER]: served } : {}) });
+        res.end(req.url?.startsWith("/api/brief") ? dashReply : "");
+      });
+      await new Promise<void>((r) => stub!.listen(0, "127.0.0.1", () => r()));
+      process.env.DODD_DASHBOARD_URL = `http://127.0.0.1:${(stub.address() as { port: number }).port}`;
+      // A dashboard for another workspace answers (the default URL while this server serves a second one):
+      // its brief, tasks and next actions are not this workspace's, so the files-only brief is used.
+      served = workspaceFingerprint({ contentDir: join(tmpdir(), "some-other-workspace", "content"), stateDir: join(tmpdir(), "some-other-workspace", ".dodd") });
+      setPresenceNote(bs, "bbbbbbbb-1111-2222-3333-444444444444", { doing: "x", next: "Own workspace next step" });
+      const foreign = await text();
+      check("dodd_brief ignores a dashboard brief from another workspace and uses its own files and next actions", !foreign.includes("sync-job-3: failed") && foreign.includes("serves another workspace") && foreign.includes("Own workspace next step"), foreign);
+      served = null;
+      check("dodd_brief ignores a dashboard brief that names no workspace", (await text()).includes("serves another workspace"));
+      served = workspaceFingerprint({ contentDir: bc, stateDir: bs });
+      const viaDash = await text();
+      check("busy day, dashboard-backed MCP brief: inside 3000 with jobs, sessions and missions", viaDash.length <= BRIEF_MAX_CHARS && viaDash.includes("sync-job-3: failed 4 runs in a row") && viaDash.includes("6 untracked this week") && viaDash.includes("## Active missions (7)") && viaDash.includes("Roadmaps: 2 active") && viaDash.includes("(from the dashboard"), viaDash);
+      // A second content tree whose .dodd is a junction (a link elsewhere) to this workspace's state folder:
+      // the same state, another workspace. Its server must not take this workspace's dashboard brief.
+      {
+        const twin = join(bws, "twin");
+        const twinContent = join(twin, "content");
+        mkdirSync(twinContent, { recursive: true });
+        let linked = false;
+        try {
+          symlinkSync(bs, join(twin, ".dodd"), "junction");
+          linked = realpathSync.native(join(twin, ".dodd")) === realpathSync.native(bs);
+        } catch {
+          linked = false;
+        }
+        if (!linked) {
+          console.log("SKIP two content trees sharing a state folder (could not create a junction or symlink here)");
+        } else {
+          const twinWs = { contentDir: twinContent, stateDir: join(twin, ".dodd") };
+          check("two content trees that share one state folder have different workspace ids", workspaceFingerprint(twinWs) !== workspaceFingerprint({ contentDir: bc, stateDir: bs }));
+          check("the workspace id is the same through a linked path to the same folders", workspaceFingerprint({ contentDir: bc, stateDir: join(twin, ".dodd") }) === workspaceFingerprint({ contentDir: bc, stateDir: bs }));
+          const tserver = createDoddServer(twinWs);
+          const [tct, tst] = InMemoryTransport.createLinkedPair();
+          await tserver.connect(tst);
+          const tclient = new Client({ name: "selftest-twin", version: "0" });
+          await tclient.connect(tct);
+          const twinBrief = ((await tclient.callTool({ name: "dodd_brief", arguments: {} })) as Result).content[0].text ?? "";
+          check("dodd_brief for a content tree sharing the state folder ignores the other tree's dashboard brief", !twinBrief.includes("sync-job-3: failed") && twinBrief.includes("serves another workspace"), twinBrief.slice(0, 400));
+          await tclient.close();
+        }
+      }
+      check("a dashboard brief within the budget passes through unchanged", capBrief(dashText) === dashText && dashText.length <= BRIEF_MAX_CHARS, String(dashText.length));
+      const oldDashboard = capBrief(`${"x".repeat(50)}
+`.repeat(70) + "(from the dashboard)");
+      check("an oversized dashboard brief loses whole body lines, not the footer", oldDashboard.length <= BRIEF_MAX_CHARS && oldDashboard.endsWith("(from the dashboard)"), String(oldDashboard.length));
+      const longFooter = `(from the dashboard: ${"x".repeat(430)})`;
+      dashReply = `${"x".repeat(3100)}\n## Jobs\n\n${longFooter}`;
+      const noSummary = await text();
+      check("MCP caps an oversized dashboard body and keeps the whole footer", noSummary.length <= BRIEF_MAX_CHARS && noSummary.includes("## Jobs") && noSummary.endsWith(longFooter), String(noSummary.length));
+      await bclient.close();
+    } finally {
+      delete process.env.DODD_DASHBOARD_URL;
+      stub?.close();
+      rmSync(bws, { recursive: true, force: true });
+    }
+  }
+
+  // --- presence_set and notice_send run the leak scan: a fake one here (the real one is checked below) ---
+  const fakeScan = (text: string) => (text.includes("SECRET-TERM") ? { findings: 1, lines: ["line 3  denylist  (denylisted term)"] } : { findings: 0, lines: [] });
+  const xServer = createDoddServer({ contentDir, stateDir }, { scan: fakeScan });
+  const [xc, xs] = InMemoryTransport.createLinkedPair();
+  await xServer.connect(xs);
+  const xClient = new Client({ name: "selftest-scan", version: "0" });
+  await xClient.connect(xc);
+  const x = (name: string, args: Record<string, unknown> = {}) => xClient.callTool({ name, arguments: args });
+
+  // --- presence_set / presence_list ---
+  {
+    const PS = "ffffffff-6666-4666-8666-666666666666";
+    const savedSid = process.env.CLAUDE_CODE_SESSION_ID;
+    delete process.env.CLAUDE_CODE_SESSION_ID;
+    const noSid = await x("presence_set", { doing: "work" });
+    check("presence_set without a session id is a tool error", (noSid as Result).isError === true && /session id/.test(body(noSid).error));
+    const leak = await x("presence_set", { session_id: PS, doing: "token SECRET-TERM here" });
+    check("presence_set: a leak-scan finding refuses the write, nothing written", (leak as Result).isError === true && /leak scan/.test(body(leak).error) && !existsSync(join(stateDir, "presence", `${PS}.json`)), JSON.stringify(body(leak)));
+    const set = body(await x("presence_set", { session_id: PS, doing: "U2 presence feed", next: "open the PR", task: "T-0062" }));
+    check("presence_set writes the note", set.session === "ffffffff" && set.note.doing === "U2 presence feed" && set.task === "T-0062", JSON.stringify(set));
+    const pl = body(await x("presence_list"));
+    const row = pl.sessions.find((s: any) => s.session === "ffffffff");
+    check("presence_list shows the session working, with its note and task", row?.state === "working" && row.note.next === "open the PR" && row.task === "T-0062" && !JSON.stringify(pl).includes(PS), JSON.stringify(pl));
+    check("presence_list filters by repo", body(await x("presence_list", { repo: "nobody/none" })).total === 0);
+    rmSync(join(stateDir, "presence"), { recursive: true, force: true });
+    if (savedSid !== undefined) process.env.CLAUDE_CODE_SESSION_ID = savedSid;
+  }
+  // --- notice_send: the agent-to-agent note (kind note) ---
+  {
+    const A = "aaaaaaaa-1111-4111-8111-111111111111"; // sender, on o/x
+    const B = "bbbbbbbb-2222-4222-8222-222222222222"; // on o/x
+    const C = "cccccccc-3333-4333-8333-333333333333"; // on o/y
+    for (const [s, repo] of [[A, "o/x"], [B, "o/x"], [C, "o/y"]] as const) {
+      setPresenceNote(stateDir, s, { doing: "notice test" });
+      patchPresence(stateDir, s, { repo });
+    }
+    const gets = (s: string, repo: string, id: string) => unreadFor(stateDir, { session: s, repos: [repo] }).some((n) => n.id === id);
+    const toB = body(await x("notice_send", { session_id: A, to: "bbbbbbbb", text: "I took T-0070, leave it to me" }));
+    check("notice_send to a session: an 8-char id resolves, only that session gets it", !!toB.id && toB.to === "bbbbbbbb" && gets(B, "o/x", toB.id) && !gets(A, "o/x", toB.id) && !gets(C, "o/y", toB.id), JSON.stringify(toB));
+    const stored = readNotices(stateDir).find((n) => n.id === toB.id);
+    check("notice_send stores kind note, the sender, the full target id and no repo", stored?.kind === "note" && stored.session === A && stored.by === "session aaaaaaaa" && stored.to === B && stored.repo === null && stored.text === "Note from session aaaaaaaa: I took T-0070, leave it to me", JSON.stringify(stored));
+    const toRepo = body(await x("notice_send", { session_id: A, to: "o/x", text: "landing on o/x in 5 min" }));
+    check("notice_send to a repo: sessions on it, not others, not the sender", gets(B, "o/x", toRepo.id) && !gets(C, "o/y", toRepo.id) && !gets(A, "o/x", toRepo.id) && readNotices(stateDir).find((n) => n.id === toRepo.id)?.repo === "o/x" && JSON.stringify(toRepo.sessions_now) === JSON.stringify(["bbbbbbbb"]), JSON.stringify(toRepo));
+    const toAll = body(await x("notice_send", { session_id: A, to: "all", text: "stage is red, hold merges" }));
+    check("notice_send to all: everyone except the sender", gets(B, "o/x", toAll.id) && gets(C, "o/y", toAll.id) && !gets(A, "o/x", toAll.id) && toAll.sessions_now.length === 2, JSON.stringify(toAll));
+    const long = body(await x("notice_send", { session_id: A, to: "all", text: `first line\n${"y".repeat(400)}` }));
+    const longText = readNotices(stateDir).find((n) => n.id === long.id)?.text ?? "";
+    check("notice_send caps the text at one line of 300 characters", longText.startsWith("Note from session aaaaaaaa: first line y") && !longText.includes("\n") && longText.length === "Note from session aaaaaaaa: ".length + 300 && longText.endsWith("…"), String(longText.length));
+    const before = readNotices(stateDir).length;
+    const bad = [await x("notice_send", { session_id: A, to: "a/b/c", text: "x" }), await x("notice_send", { session_id: A, to: "not valid!", text: "x" }), await x("notice_send", { session_id: A, to: "dddddddd", text: "x" }), await x("notice_send", { session_id: A, to: "aaaaaaaa", text: "x" })];
+    check("notice_send refuses a bad to, an unknown session and the sender itself", bad.every((r) => (r as Result).isError === true) && readNotices(stateDir).length === before, bad.map((r) => body(r).error).join(" | "));
+    const leak = await x("notice_send", { session_id: A, to: "all", text: "the key is SECRET-TERM" });
+    check("notice_send: a leak-scan finding refuses, nothing appended", (leak as Result).isError === true && /leak scan/.test(body(leak).error) && readNotices(stateDir).length === before, JSON.stringify(body(leak)));
+    rmSync(join(stateDir, "presence"), { recursive: true, force: true });
+    rmSync(join(stateDir, "notices"), { recursive: true, force: true });
+  }
+  await xClient.close();
+
+  // --- the real leak scan (leak-scan.ts) behind presence_set when no scan is injected ---
+  {
+    const denylist = join(ws, "denylist.txt");
+    writeFileSync(denylist, "SECRET-TERM\n");
+    const savedDeny = process.env.LEAK_SCAN_DENYLIST_FILE;
+    process.env.LEAK_SCAN_DENYLIST_FILE = denylist;
+    const realServer = createDoddServer({ contentDir, stateDir });
+    const [rc, rs] = InMemoryTransport.createLinkedPair();
+    await realServer.connect(rs);
+    const realClient = new Client({ name: "selftest-real-scan", version: "0" });
+    await realClient.connect(rc);
+    const RS = "eeeeeeee-5555-4555-8555-555555555555";
+    try {
+      const flaggedNote = (await realClient.callTool({ name: "presence_set", arguments: { session_id: RS, doing: "has SECRET-TERM in it" } })) as Result;
+      check("the real leak scan refuses a denylisted term in presence_set, nothing written", flaggedNote.isError === true && /leak scan/.test(body(flaggedNote).error) && !existsSync(join(stateDir, "presence", `${RS}.json`)), JSON.stringify(body(flaggedNote)));
+      const cleanNote = (await realClient.callTool({ name: "presence_set", arguments: { session_id: RS, doing: "an ordinary note" } })) as Result;
+      check("the real leak scan lets a clean presence_set through", cleanNote.isError !== true && body(cleanNote).note?.doing === "an ordinary note", JSON.stringify(body(cleanNote)));
+    } finally {
+      await realClient.close();
+      if (savedDeny === undefined) delete process.env.LEAK_SCAN_DENYLIST_FILE;
+      else process.env.LEAK_SCAN_DENYLIST_FILE = savedDeny;
+      rmSync(join(stateDir, "presence"), { recursive: true, force: true });
+    }
+  }
+  // A task in a settings project is reachable by its key.
+  writeFileSync(join(contentDir, "tasks", "settings.yaml"), "projects:\n  - key: OPS\n    name: Operations\n");
+  const keyed = body(await call("task_create", { title: "Rotate the keys", project: "operations" }));
+  const byKey = body(await call("task_get", { id: "ops-1" }));
+  const keyComment = body(await call("task_comment", { id: "OPS-1", text: "By key." }));
+  check("a project by name gets its key, and the key works for task_get and task_comment", keyed.key === "OPS-1" && byKey.id === keyed.id && keyComment.text === "By key." && body(await call("task_get", { id: keyed.id })).comments.length === 1, JSON.stringify({ keyed: keyed.key, byKey: byKey.id }));
+
+  await client.close();
+
+  // --- part two: the real launcher, from another folder, over stdio ---
+  const refused = spawnSync(process.execPath, [LAUNCHER], { cwd: elsewhere, env: { ...process.env, DODD_HOME: "" }, encoding: "utf8", timeout: 30_000 });
+  check("without DODD_HOME the launcher refuses to start", refused.status === 1 && refused.stderr.includes("DODD_HOME is not set") && refused.stdout === "", `${refused.status} ${refused.stderr}`);
+
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
+  env.DODD_HOME = ws;
+  const stdio = new StdioClientTransport({ command: process.execPath, args: [LAUNCHER], cwd: elsewhere, env, stderr: "pipe" });
+  const remote = new Client({ name: "selftest-stdio", version: "0" });
+  await remote.connect(stdio);
+  const remoteList = body(await remote.callTool({ name: "task_list", arguments: {} }));
+  check("launcher started from another folder serves the workspace over stdio", remoteList.total === 5, JSON.stringify(remoteList).slice(0, 200));
+  const remoteCreate = body(await remote.callTool({ name: "task_create", arguments: { title: "Made over stdio" } }));
+  check("a write over stdio lands in the workspace", remoteCreate.id === "T-0006" && readdirSync(join(contentDir, "tasks")).some((f) => f.startsWith("T-0006-")));
+  const remoteRead = body(await remote.callTool({ name: "task_get", arguments: { id: remoteCreate.id, if_updated: remoteCreate.updated } }));
+  check("the stdio launcher serves the revision-checked task read", remoteRead.id === remoteCreate.id && remoteRead.updated === remoteCreate.updated);
+  const stdioQuestion = body(await remote.callTool({ name: "decision_ask", arguments: { question: "Numbered stdio read?", options: ["yes", "no"], asked_by: { kind: "session", ref: "stdio-fixture" } } }));
+  claimAnswer(stateDir, stdioQuestion.id, { expected: "unanswered", requestId: "stdio-r1-request", choice: "yes" });
+  check("real stdio reader acknowledges the numbered snapshot", body(await remote.callTool({ name: "decision_get", arguments: { id: stdioQuestion.id } })).answer.rev === 1 && !!getDecision(stateDir, stdioQuestion.id)?.delivered_at);
+  await remote.close();
+  check("nothing written to the launcher's working directory", readdirSync(elsewhere).length === 0, readdirSync(elsewhere).join(","));
+} finally {
+  rmSync(ws, { recursive: true, force: true });
+  rmSync(elsewhere, { recursive: true, force: true });
+}
+
+// --- session_log_write (T-0118 slice 3): a session logs itself from any working folder ---
+{
+  const lw = mkdtempSync(join(tmpdir(), "dodd-mcp-log-"));
+  const lc = join(lw, "content");
+  const sid = "1234abcd-0000-1111-2222-333344445555";
+  mkdirSync(join(lc, "meta", "initiatives", "2026-11-16-review-x", "sessions"), { recursive: true });
+  writeFileSync(join(lc, "meta", "initiatives", "2026-11-16-review-x", "README.md"), "---\ntype: initiative\naliases: [review-x]\nstatus: active\n---\n# R\n");
+  mkdirSync(join(lc, "tasks"), { recursive: true });
+  writeFileSync(join(lc, "tasks", "T-0900-something.md"), `---\nid: T-0900\ntitle: x\nproject: META\nlinks:\n  - "[[review-x]]"\nsessions:\n  - ${sid}\n---\n`);
+  const lean = (extra = "") => `---\ntype: session\nschema: 3\nharness: claude-code\ndate: 2026-11-19\nstatus: complete\n---\n\n# Lean\n\nDone.\n${extra}`;
+  const res = (r: any) => ({ err: !!r.isError, v: JSON.parse(r.content[0].text) });
+
+  let r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean() }, new Date("2026-11-19T10:00:00Z")));
+  check("session_log_write files a session under its task's linked initiative", !r.err && r.v.path === "content/meta/initiatives/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md", JSON.stringify(r.v));
+  const written = readFileSync(join(lw, r.v.path), "utf8");
+  check("session_log_write adds session_id to the frontmatter", written.includes(`session_id: ${sid}`));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "handoff", content: "---\ntype: session\n---\n# H\n" }));
+  check("a second write for the session reuses its folder", !r.err && r.v.folder === "content/meta/initiatives/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd" && r.v.created === false, JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(`\nuse ghp_${"B".repeat(36)} here\n`) }));
+  check("a token in the text refuses the write, naming the rule and line, not the value", r.err && JSON.stringify(r.v).includes("token-github") && !JSON.stringify(r.v).includes("ghp_"), JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean('\nconfig: "password": "<redacted>" and api_key = abcdef123456\n') }));
+  check("a credential-named key is a warning, a placeholder nothing", !r.err && (r.v.warnings ?? []).length === 1, JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean("\n```yaml\nfriction-signals:\n  - type: retry\n```\n") }));
+  check("a lean summary failing schema 3 is refused with its errors", r.err && JSON.stringify(r.v).includes("what is required"), JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: "---\nsession_id: ffff0000-0000-1111-2222-333344445555\n---\n# x\n" }));
+  check("a frontmatter naming another session is refused", r.err);
+  r = res(writeSessionLog(lw, { session_id: "x", kind: "summary", content: lean() }));
+  check("a bad session id is refused", r.err);
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "checkpoint", content: "# Checkpoint\n- decided x\n" }));
+  check("a checkpoint goes to local .dodd/sessions/<id>/, never content/", !r.err && r.v.path === `.dodd/sessions/${sid}/checkpoint.md` && existsSync(join(lw, ".dodd", "sessions", sid, "checkpoint.md")), JSON.stringify(r.v));
+  const other = "9999abcd-0000-1111-2222-333344445555";
+  r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), home: "missions/../../etc" }));
+  check("a home outside the session roots is refused", r.err, JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), dry_run: true }, new Date("2026-11-19T10:00:00Z")));
+  check("no task and no parent: the meta area, and a dry run writes nothing", !r.err && r.v.dry_run && r.v.path === "content/meta/sessions/2026-11-19-s-9999abcd/summary.md" && !existsSync(join(lw, r.v.path)), JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), slug: "My Fix!" }, new Date("2026-11-19T10:00:00Z")));
+  check("a slug names the new folder", !r.err && r.v.path === "content/meta/sessions/2026-11-19-my-fix/summary.md", JSON.stringify(r.v));
+  rmSync(lw, { recursive: true, force: true });
+}
+
+// --- continuity across independently initialized MCP clients ---
+{
+  const root = mkdtempSync(join(tmpdir(), "dodd-mcp-continuity-"));
+  const context = { contentDir: join(root, "content"), stateDir: join(root, ".dodd") };
+  const put = (path: string, text: string) => {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  const connect = async (harness: string) => {
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createDoddServer(context, { harness });
+    const client = new Client({ name: harness, version: "0" });
+    await server.connect(st);
+    await client.connect(ct);
+    return client;
+  };
+  const completed = "11110000-0000-4000-8000-000000000000";
+  const blocked = "22220000-0000-4000-8000-000000000000";
+  const legacy = "33330000-0000-4000-8000-000000000000";
+  const absent = "44440000-0000-4000-8000-000000000000";
+  const proof = "content/missions/example/evidence/check.md";
+  const date = "2026-11-19";
+  const action = "Check whether the approval arrived.";
+  const next = (date: string, action: string, refs: string[]) =>
+    `next:\n  date: ${date}\n  action: ${JSON.stringify(action)}\n  evidence: ${JSON.stringify(refs)}\n`;
+  const log = (meta: string) => `---\ntype: session\nschema: 3\ndate: ${date}\n${meta}---\n\n# Handoff\n\nPrivate session prose marker.\n`;
+  try {
+    put(proof, "Synthetic check evidence");
+    put("outside/aliased/summary.md", log(`session_id: ${absent}\nstatus: blocked\n`));
+    const alias = "content/alias/aliased/summary.md";
+    mkdirSync(join(root, "content", "meta"), { recursive: true });
+    symlinkSync(join(root, "outside"), join(root, "content", "meta", "sessions"), "junction");
+    symlinkSync(join(root, "outside"), join(root, "content", "alias"), "junction");
+    mkdirSync(join(root, "content", "meta", "initiatives", "active"), { recursive: true });
+    put("content/missions/example/sessions/legacy/summary.md", `---\nantigravity_session: ${legacy}\nstatus: partial\n---\n# Old summary\n`);
+    const producer = await connect("codex");
+    const write = (id: string, content: string) => producer.callTool({
+      name: "session_log_write",
+      arguments: { session_id: id, kind: "summary", date, content, home: "meta/initiatives/active" },
+    });
+    let doneFile: string;
+    let blockedFile: string;
+    try {
+      doneFile = body(await write(completed, log("harness: claude-code\nstatus: complete\n"))).path;
+      blockedFile = body(await write(blocked, log(
+        "harness: codex\nprovider_instance: work\nstatus: blocked\n" + next(date, action, [proof]),
+      ))).path;
+      const before = typeof blockedFile === "string" ? readFileSync(join(root, blockedFile), "utf8") : "";
+      const rejected = [];
+      for (const invalid of [
+        next("2026-02-30", action, [proof]),
+        next(date, action, ["content/../outside.md"]),
+        next(date, action, ["/outside.md"]),
+        next(date, action, ["content/missing.md"]),
+        next(date, action, [alias]),
+        next(date, action.repeat(20), [proof]),
+        next(date, "Inspect /outside/config first.", [proof]),
+        'provider_instance: "../home"\n',
+      ]) {
+        rejected.push((await write(blocked, log(invalid))).isError === true);
+      }
+      check("session_log_write rejects invalid continuation metadata without replacing the saved summary",
+        rejected.every(Boolean) && !!before && readFileSync(join(root, blockedFile), "utf8") === before,
+        JSON.stringify(rejected));
+    } finally {
+      await producer.close();
+    }
+    const longAction = '"\\'.repeat(50);
+    const longRefs = Array.from({ length: 4 }, (_, i) => `content/missions/example/evidence/${"a".repeat(185)}-${i}.md`);
+    for (const ref of longRefs) put(ref, "Synthetic check evidence");
+    for (let i = 0; i < 6; i++) {
+      put(`content/meta/initiatives/example/sessions/2026-11-20-import-${i}/summary.md`, log(
+        `session_id: ${blocked}\nharness: codex\nprovider_instance: import-${i}\nstatus: blocked\n` + next(date, longAction, longRefs),
+      ));
+    }
+    put("content/meta/reviews/manually-edited/summary.md", log(
+      `session_id: ${legacy}\nharness: antigravity\nprovider_instance: review\nstatus: blocked\n` +
+        next(date, action, [proof, alias, "../outside.md", "content/missing.md"]),
+    ));
+    put("content/meta/reviews/wrapper/handoff.md", log(`session_id: ${legacy}\nharness: t3-code\n`));
+    put("content/meta/reviews/wrapper/summary.md", log(`codex_session: ${absent}\nstatus: complete\n`));
+    const consumer = await connect("antigravity");
+    try {
+      const find = (session_id: string, filters: Record<string, string> = {}) => consumer.callTool({
+        name: "session_find", arguments: { session_id, ...filters },
+      });
+      const done = body(await find(completed));
+      check("a new MCP client resolves the completed session by exact id",
+        done.session_id === completed && done.matches?.length === 1 && done.matches[0].path === doneFile &&
+          done.matches[0].status === "complete" && done.matches[0].harness === "claude-code" && !done.matches[0].next,
+        JSON.stringify(done));
+      const waiting = body(await find(blocked, { harness: "codex", provider_instance: "work" }));
+      check("a new MCP client resumes the blocked session from durable dated metadata and verified evidence",
+        waiting.native_transcript === "unsupported" && waiting.matches?.length === 1 &&
+          waiting.matches[0].path === blockedFile && waiting.matches[0].status === "blocked" &&
+          waiting.matches[0].provider_instance === "work" &&
+          JSON.stringify(waiting.matches[0].next) === JSON.stringify({ date, action, evidence: [proof] }),
+        JSON.stringify(waiting));
+      const old = body(await find(legacy, { harness: "antigravity" }));
+      check("legacy and edited summaries remain readable with per-record metadata and valid evidence only",
+        old.matches?.some((row: any) => row.path.endsWith("legacy/summary.md") && row.harness === "antigravity" && row.status === "partial") &&
+          old.matches?.some((row: any) => row.provider_instance === "review" && JSON.stringify(row.next?.evidence) === JSON.stringify([proof])),
+        JSON.stringify(old));
+      const wrapper = body(await find(legacy));
+      check("an uncorrelated wrapper points to its own handoff",
+        wrapper.matches?.some((row: any) => row.path.endsWith("wrapper/handoff.md") && !row.harness && !row.status),
+        JSON.stringify(wrapper));
+      const missing = body(await find("55550000-0000-4000-8000-000000000000"));
+      const localOnly = body(await find(absent));
+      check("missing workspace logs are explicit and filesystem aliases cannot supply a match",
+        missing.matches?.length === 0 && missing.native_transcript === "unsupported" &&
+          localOnly.matches?.length === 1 && localOnly.matches[0].path.endsWith("wrapper/summary.md"),
+        JSON.stringify({ missing, localOnly }));
+      const many = await find(blocked);
+      const manyRows = body(many);
+      const serialized = JSON.stringify(many);
+      check("registered session_find caps the serialized result including JSON escapes and reports additional matches",
+        serialized.length <= 4000 && manyRows.matches?.length === 2 && manyRows.more === true &&
+          manyRows.matches.every((row: any) => row.next?.action === longAction && row.next.evidence.length === 4) &&
+          !serialized.includes("Private session prose marker") && !serialized.includes(root) &&
+          JSON.stringify(body(await find(blocked))) === JSON.stringify(manyRows),
+        String(serialized.length));
+    } finally {
+      await consumer.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// --- part three: shared Stateless Streamable HTTP daemon ---
+{
+  const httpWs = realpathSync.native(mkdtempSync(join(tmpdir(), "dodd-mcp-http-")));
+  const httpContent = join(httpWs, "content");
+  const httpState = join(httpWs, ".dodd");
+  const httpWtRoot = join(httpWs, "wt-root");
+  const httpElsewhere = realpathSync.native(mkdtempSync(join(tmpdir(), "dodd-mcp-http-cwd-")));
+  mkdirSync(join(httpContent, "tasks"), { recursive: true });
+  mkdirSync(join(httpWs, "profiles"), { recursive: true });
+  writeFileSync(join(httpWs, "profiles", "_defaults.yaml"), `wtRoot: ${httpWtRoot.replace(/\\/g, "/")}\n`);
+
+  const clients: Client[] = [];
+  let srv: Awaited<ReturnType<typeof startHttpMcpServer>> | null = null;
+  let srv2: Awaited<ReturnType<typeof startHttpMcpServer>> | null = null;
+  let dummyProc: ChildProcess | null = null;
+  let daemonProc: ChildProcess | null = null;
+  const savedSid = process.env.CLAUDE_CODE_SESSION_ID;
+
+  try {
+    srv = await startHttpMcpServer({ contentDir: httpContent, stateDir: httpState }, { host: "127.0.0.1", port: 0 });
+
+    // 1. /health metadata
+    const hRes = await fetch(srv.healthUrl);
+    const hBody = (await hRes.json()) as any;
+    check(
+      "HTTP /health reports ok, streamable-http, stateless, and workspace",
+      hRes.status === 200 &&
+        hBody?.ok === true &&
+        hBody?.service === "dodd-mcp" &&
+        hBody?.transport === "streamable-http" &&
+        hBody?.stateless === true &&
+        realpathSync.native(hBody?.workspace) === httpWs,
+      JSON.stringify(hBody),
+    );
+
+    // 2. HTTP security guards: DNS rebinding (Host), Origin, OPTIONS preflight, GET 405, unknown 404
+    const badHostStatus = await new Promise<number | undefined>((resolveStatus, rejectErr) => {
+      const req = http.request(
+        { host: "127.0.0.1", port: srv!.port, path: "/health", method: "GET", headers: { Host: "evil.example" } },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolveStatus(res.statusCode));
+        },
+      );
+      req.on("error", rejectErr);
+      req.end();
+    });
+    const badOriginRes = await fetch(srv.url, {
+      method: "POST",
+      headers: { Origin: "http://evil.example", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    await badOriginRes.arrayBuffer();
+    const optRes = await fetch(srv.url, { method: "OPTIONS" });
+    await optRes.arrayBuffer();
+    const getMcpRes = await fetch(srv.url, { method: "GET" });
+    await getMcpRes.arrayBuffer();
+    const notFoundRes = await fetch(`http://127.0.0.1:${srv.port}/nope`);
+    await notFoundRes.arrayBuffer();
+    check(
+      "HTTP security refuses bad Host (403), Origin (403), OPTIONS (403), GET /mcp (405 Allow: POST), unknown (404)",
+      badHostStatus === 403 &&
+        badOriginRes.status === 403 &&
+        optRes.status === 403 &&
+        getMcpRes.status === 405 &&
+        getMcpRes.headers.get("allow") === "POST" &&
+        notFoundRes.status === 404,
+      JSON.stringify({
+        badHostStatus,
+        badOrigin: badOriginRes.status,
+        opt: optRes.status,
+        getMcp: getMcpRes.status,
+        allow: getMcpRes.headers.get("allow"),
+        notFound: notFoundRes.status,
+      }),
+    );
+
+    // 3. Connect multiple Streamable HTTP clients on /mcp/<harness>
+    const connectHttp = async (name: string, endpointUrl: string) => {
+      const transport = new StreamableHTTPClientTransport(new URL(endpointUrl));
+      const c = new Client({ name, version: "0" });
+      await c.connect(transport);
+      clients.push(c);
+      return c;
+    };
+    const codexClient = await connectHttp("selftest-codex", `${srv.url}/codex`);
+    const agyClient = await connectHttp("selftest-agy", `${srv.url}/antigravity?actor=agy-test`);
+    const defaultClient = await connectHttp("selftest-default", srv.url);
+    for (const [index, c] of [codexClient, agyClient, defaultClient].entries()) {
+      const question = body(await c.callTool({ name: "decision_ask", arguments: { question: "Numbered HTTP read?", options: ["yes", "no"], asked_by: { kind: "session", ref: "http-fixture" } } }));
+      claimAnswer(httpState, question.id, { expected: "unanswered", requestId: `http-r1-request-${index}`, choice: "yes" });
+      const got = body(await c.callTool({ name: "decision_get", arguments: { id: question.id } }));
+      check(`HTTP harness route ${index} acknowledges its numbered snapshot`, got.answer.rev === 1 && !!getDecision(httpState, question.id)?.delivered_at);
+    }
+
+    const httpTools = (await codexClient.listTools()).tools.map((t) => t.name);
+    check(
+      "Streamable HTTP clients connect to /mcp and /mcp/<harness> and list tools",
+      httpTools.includes("task_create") && httpTools.includes("dodd_brief") && !httpTools.some((name) => name.startsWith("wt_")),
+      String(httpTools.length),
+    );
+
+    // 4. Concurrent per-request actor isolation (task_comment + activity_list)
+    const hCreated = body(await codexClient.callTool({ name: "task_create", arguments: { title: "HTTP task one" } }));
+    await Promise.all([
+      codexClient.callTool({ name: "task_comment", arguments: { id: hCreated.id, text: "From codex" } }),
+      agyClient.callTool({ name: "task_comment", arguments: { id: hCreated.id, text: "From agy" } }),
+    ]);
+    const hGot = body(await defaultClient.callTool({ name: "task_get", arguments: { id: hCreated.id } }));
+    const hStale = await agyClient.callTool({ name: "task_get", arguments: { id: hCreated.id, if_updated: "stale" } });
+    check("the loopback MCP transport refuses a stale task read", hStale.isError === true && body(hStale).code === "stale");
+    const hAct = body(await defaultClient.callTool({ name: "activity_list", arguments: { area: "task" } }));
+    check(
+      "HTTP isolates concurrent request actors in task_comment and activity_list",
+      Array.isArray(hGot.comments) &&
+        hGot.comments.some((c: any) => c.text === "From codex" && c.author?.name === "codex") &&
+        hGot.comments.some((c: any) => c.text === "From agy" && c.author?.name === "agy-test") &&
+        hAct.events.some((e: any) => e.actor === "codex") &&
+        hAct.events.some((e: any) => e.actor === "agy-test"),
+      JSON.stringify({ comments: hGot.comments, actors: hAct.events?.map((e: any) => e.actor) }),
+    );
+
+    // 5. presence_set: allowEnvSessionId: false, harness default from URL, and in-process leak scan
+    let noEnvSid: unknown;
+    try {
+      process.env.CLAUDE_CODE_SESSION_ID = "eeeeeeee-1111-4111-8111-111111111111";
+      noEnvSid = await defaultClient.callTool({ name: "presence_set", arguments: { doing: "should ignore env" } });
+    } finally {
+      if (savedSid === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+      else process.env.CLAUDE_CODE_SESSION_ID = savedSid;
+    }
+    check(
+      "HTTP presence_set refuses omitted session_id even when server env has CLAUDE_CODE_SESSION_ID",
+      (noEnvSid as Result).isError === true && /session id/.test(String(body(noEnvSid).error)),
+      JSON.stringify(noEnvSid),
+    );
+
+    await codexClient.callTool({
+      name: "presence_set",
+      arguments: { session_id: "aaaaaaaa-1111-4111-8111-111111111111", doing: "codex http work" },
+    });
+    await agyClient.callTool({
+      name: "presence_set",
+      arguments: { session_id: "bbbbbbbb-2222-4222-8222-222222222222", doing: "agy http work" },
+    });
+    const leakDoing = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+    const leakHttp = await codexClient.callTool({
+      name: "presence_set",
+      arguments: { session_id: "aaaaaaaa-1111-4111-8111-111111111111", doing: leakDoing },
+    });
+    const plHttp = body(await defaultClient.callTool({ name: "presence_list", arguments: {} }));
+    const rowCodex = plHttp.sessions?.find((s: any) => s.session === "aaaaaaaa");
+    const rowAgy = plHttp.sessions?.find((s: any) => s.session === "bbbbbbbb");
+    check(
+      "HTTP presence_set records URL harness and refuses leak findings in-process",
+      rowCodex?.harness === "codex" &&
+        rowCodex?.note?.doing === "codex http work" &&
+        rowAgy?.harness === "antigravity" &&
+        (leakHttp as Result).isError === true &&
+        /leak scan/.test(String(body(leakHttp).error)),
+      JSON.stringify({ plHttp, leakHttp }),
+    );
+
+    // 6. Concurrent tool calls on two routes alongside /health
+    const [aConcRes, hConcRes, tConcRes] = await Promise.all([
+      codexClient.callTool({ name: "task_list", arguments: {} }),
+      fetch(srv.healthUrl),
+      agyClient.callTool({ name: "task_list", arguments: {} }),
+    ]);
+    await hConcRes.arrayBuffer();
+    const aConcBody = body(aConcRes);
+    const tConcBody = body(tConcRes);
+    check(
+      "HTTP tool calls on two routes run alongside /health",
+      !(aConcRes as Result).isError && aConcBody?.total >= 1 && hConcRes.status === 200 && tConcBody?.total >= 1,
+      JSON.stringify({ a: aConcBody?.total, hStatus: hConcRes.status, tTotal: tConcBody?.total }),
+    );
+
+    // 7. Stateless restart survival: existing connected client succeeds without re-initializing
+    const savedPort = srv.port;
+    await srv.close();
+    srv = null;
+    srv2 = await startHttpMcpServer({ contentDir: httpContent, stateDir: httpState }, { host: "127.0.0.1", port: savedPort });
+    const afterRestart = body(await codexClient.callTool({ name: "task_list", arguments: {} }));
+    check(
+      "connected HTTP client survives full server restart on the same port without re-init",
+      afterRestart?.total >= 1 && afterRestart.tasks?.some((t: any) => t.id === hCreated.id),
+      JSON.stringify(afterRestart),
+    );
+    await Promise.all(clients.map((c) => c.close().catch(() => {})));
+    clients.length = 0;
+    await srv2.close();
+    srv2 = null;
+
+    // 8. Spawn real launcher with --http --port 0 --ws ... --parent-pid <dummy>
+    dummyProc = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true });
+    if (!dummyProc.pid) throw new Error("failed to start dummy parent process");
+
+    const daemonEnv: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (v !== undefined && k !== "DODD_HOME" && k !== "JARVIS_HOME") daemonEnv[k] = v;
+    }
+    daemonProc = spawn(
+      process.execPath,
+      [LAUNCHER, "--http", "--port", "0", "--ws", httpWs, "--parent-pid", String(dummyProc.pid)],
+      { cwd: httpElsewhere, env: daemonEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+    );
+
+    let daemonStdout = "";
+    let daemonStderr = "";
+    daemonProc.stdout?.setEncoding("utf8");
+    daemonProc.stderr?.setEncoding("utf8");
+    daemonProc.stdout?.on("data", (d) => {
+      daemonStdout += d;
+    });
+
+    const daemonUrl = await new Promise<string>((resolveUrl, rejectUrl) => {
+      const timer = setTimeout(() => rejectUrl(new Error(`dodd-mcp --http did not listen in 15s: ${daemonStderr}`)), 15_000);
+      daemonProc!.stderr?.on("data", (d) => {
+        daemonStderr += d;
+        const m = /at (http:\/\/127\.0\.0\.1:\d+\/mcp)\b/.exec(daemonStderr);
+        if (m) {
+          clearTimeout(timer);
+          resolveUrl(m[1]);
+        }
+      });
+      daemonProc!.once("exit", (code) => {
+        clearTimeout(timer);
+        rejectUrl(new Error(`dodd-mcp --http exited early (${code}): ${daemonStderr}`));
+      });
+    });
+
+    const dHealth = await fetch(daemonUrl.replace(/\/mcp$/, "/health"));
+    await dHealth.arrayBuffer();
+    const spawnClient = await connectHttp("selftest-spawned-http", daemonUrl);
+    const spawnList = body(await spawnClient.callTool({ name: "task_list", arguments: {} }));
+    await spawnClient.close();
+    clients.length = 0;
+
+    const exitPromise = new Promise<number | null>((resolveExit) => {
+      if (daemonProc!.exitCode !== null) return resolveExit(daemonProc!.exitCode);
+      const t = setTimeout(() => resolveExit(null), 10_000);
+      daemonProc!.once("exit", (code) => {
+        clearTimeout(t);
+        resolveExit(code);
+      });
+    });
+    dummyProc.kill();
+    const daemonExitCode = await exitPromise;
+    check(
+      "spawned dodd-mcp --http serves --ws without DODD_HOME, keeps stdout empty, and exits when parent pid dies",
+      daemonStdout === "" &&
+        dHealth.status === 200 &&
+        spawnList?.total >= 1 &&
+        spawnList.tasks?.some((t: any) => t.id === hCreated.id) &&
+        daemonExitCode === 0,
+      JSON.stringify({ daemonStdout, dHealthStatus: dHealth.status, spawnList, daemonExitCode }),
+    );
+  } finally {
+    if (savedSid === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+    else process.env.CLAUDE_CODE_SESSION_ID = savedSid;
+    await Promise.all(clients.map((c) => c.close().catch(() => {})));
+    if (srv) await srv.close().catch(() => {});
+    if (srv2) await srv2.close().catch(() => {});
+    if (dummyProc && dummyProc.exitCode === null && dummyProc.signalCode === null) {
+      try { dummyProc.kill(); } catch { /* ignore */ }
+    }
+    if (daemonProc && daemonProc.exitCode === null && daemonProc.signalCode === null) {
+      try { daemonProc.kill(); } catch { /* ignore */ }
+    }
+    rmSync(httpWs, { recursive: true, force: true });
+    rmSync(httpElsewhere, { recursive: true, force: true });
+  }
+}
+
+console.log(`\n${pass}/${total} mcp checks passed`);
+process.exit(pass === total ? 0 : 1);

@@ -1,0 +1,26 @@
+{
+  "name": "@dodd/roadmaps",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Dynamic multi-initiative roadmaps for a Dodd workspace: reads content/roadmaps/<slug>/, joins live tasks, presence, and decisions, and detects drift. Consumed as TS source via tsx (no build step).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts"
+  },
+  "dependencies": {
+    "@dodd/core-lib": "workspace:*",
+    "@dodd/tasks": "workspace:*",
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

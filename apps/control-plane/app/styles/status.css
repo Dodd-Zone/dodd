@@ -1,0 +1,85 @@
+/* =============================================================
+   Status components of the Atlas / Coral design: the severity chip and
+   the run strip (components/ui/Chips.tsx). Color is never the only signal:
+   a chip has an icon and a word, a failed run is taller as well as red.
+   ============================================================= */
+
+/* ---- Severity chip: the Carbon status tag (components.css .c-tag) ----
+   An icon, a mono word, a tint fill, no border, 3px corners. */
+.sev-chip {
+  --c: var(--fg);
+  --t: var(--surface-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--t);
+  color: var(--c);
+  font: 500 12px/16px var(--font-mono);
+  white-space: nowrap;
+  /* Never wraps: the label truncates before the icon does. */
+  max-width: 100%;
+}
+.sev-chip .i { flex: none; }
+.sev-chip-word { overflow: hidden; text-overflow: ellipsis; }
+.sev-chip[data-severity="critical"] { --c: var(--danger); --t: var(--danger-weak); }
+.sev-chip[data-severity="attention"] { --c: var(--warn); --t: var(--warn-weak); }
+.sev-chip[data-severity="success"] { --c: var(--ok); --t: var(--ok-weak); }
+/* Notice is neutral: the surface tint. */
+
+/* ---- Run strip: up to 20 bars, oldest on the left ---- */
+.runs { display: inline-flex; align-items: center; gap: 3px; min-width: 12px; min-height: 16px; vertical-align: middle; }
+.run { display: block; flex: none; width: 10px; height: 8px; border-radius: 1px; background: var(--ok); }
+.run[data-run="degraded"] { background: var(--warn); height: 12px; }
+.run[data-run="failed"] { background: var(--danger); height: 16px; }
+.run[data-run="running"] { background: var(--accent); }
+.run[data-run="skipped"] { background: var(--line-strong); height: 4px; }
+.runs[data-size="small"] .run { width: 6px; height: 6px; }
+.runs[data-size="small"] .run[data-run="degraded"] { height: 9px; }
+.runs[data-size="small"] .run[data-run="failed"] { height: 12px; }
+.runs[data-size="small"] .run[data-run="skipped"] { height: 3px; }
+/* A job that has never run: a dotted line. */
+.runs[data-empty="true"]::before { content: ""; width: 36px; border-top: 2px dotted var(--line); }
+
+/* ---- Badges (components/ui/Badges.tsx): due date, priority, state ----
+   Status tags in the Carbon shape: a tint fill, no border, an icon and a mono
+   word. Shared by Today, Tasks, the task views and Missions. Fixed minimum
+   widths so a column of rows lines its badges up. A quiet due date (later, no
+   date) is the muted "off" outline. */
+.badge {
+  --c: var(--fg-2);
+  --t: var(--surface-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: var(--t);
+  color: var(--c);
+  font: 500 12px/16px var(--font-mono);
+  white-space: nowrap;
+  flex: none;
+  vertical-align: middle;
+}
+.badge .i { flex: none; }
+.badge-due { min-width: 92px; }
+.badge-due[data-tone="late"] { --c: var(--danger); --t: var(--danger-weak); }
+.badge-due[data-tone="today"] { --c: var(--warn); --t: var(--warn-weak); }
+.badge-due[data-tone="soon"] { --c: var(--fg); }
+.badge-due[data-tone="planned"] { --c: var(--fg-2); }
+.badge-due[data-tone="later"], .badge-due[data-tone="none"] { --c: var(--fg-3); --t: transparent; border-color: var(--line-strong); }
+.badge-prio { min-width: 48px; --c: var(--fg); }
+.badge-prio[data-rank="2"], .badge-prio[data-rank="3"], .badge-prio[data-rank="4"] { --c: var(--fg-3); --t: transparent; border-color: var(--line-strong); }
+.badge-prio[data-tone="danger"] { --c: var(--danger); --t: var(--danger-weak); border-color: transparent; }
+.badge-prio[data-tone="warn"] { --c: var(--warn); --t: var(--warn-weak); border-color: transparent; }
+.badge-prio[data-tone="accent"] { --c: var(--accent); --t: var(--accent-weak); border-color: transparent; }
+.badge-state { --c: var(--fg); }
+.badge-state[data-tone="ok"] { --c: var(--ok); --t: var(--ok-weak); }
+.badge-state[data-tone="info"] { --c: var(--info); --t: var(--info-weak); }
+.badge-state[data-tone="warn"] { --c: var(--warn); --t: var(--warn-weak); }
+.badge-state[data-tone="danger"] { --c: var(--danger); --t: var(--danger-weak); }

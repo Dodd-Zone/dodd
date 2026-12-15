@@ -1,0 +1,163 @@
+// Intake regression checks: disposable local workspaces and fake gh only.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { expireCandidates, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
+import { openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
+import { runGh } from "../../../ops/scripts/lib/gh.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (process.argv[2] === "--writer") {
+  for (let i = 0; i < 12; i++) mutateQueue(process.argv[3], (q) => {
+    const n = q.testCounter ?? 0;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3);
+    q.testCounter = n + 1;
+  });
+} else {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-intake-integrity-"));
+  let checks = 0;
+  const ok = (condition, message) => { assert.ok(condition, message); checks++; };
+  const workspace = (name) => {
+    const ws = path.join(root, name);
+    fs.mkdirSync(path.join(ws, "content/meta/sessions/2026-01-01-review"), { recursive: true });
+    return ws;
+  };
+  const rel = "meta/sessions/2026-01-01-review/interaction-log.md";
+  const file = (ws) => path.join(ws, "content", rel);
+  let stamp = Date.now();
+  const write = (ws, lessons = [], ideas = [], extra = "") => {
+    fs.writeFileSync(file(ws), `---\ndate: 2026-01-01\n---\n\`\`\`yaml\nlesson-candidates: ${JSON.stringify(lessons)}\nimprovement-candidates: ${JSON.stringify(ideas)}\n\`\`\`\n${extra}`);
+    fs.utimesSync(file(ws), new Date(stamp += 1000), new Date(stamp));
+  };
+  const a = { title: "First candidate", summary: "Original draft" };
+  const b = { title: "Second candidate", summary: "Another draft" };
+  try {
+    const ws = workspace("inputs");
+    write(ws, [a, { title: "Missing summary" }], [{ title: "Idea", summary: "Valid idea", layer: "core" }, { title: "Invalid idea" }], "\n```yaml\nbroken: [\n```\n");
+    const lessons = runIntake(ws);
+    const proposals = runProposalsIntake(ws);
+    ok(lessons.candidates === 1 && lessons.errors.length === 2, "valid lesson retained alongside candidate and parse errors");
+    ok(proposals.added === 1 && proposals.errors.length === 2, "valid proposal retained alongside candidate and parse errors");
+    ok(!readQueue(ws).seen[rel] && !readProposals(ws).seen[rel], "invalid sources are not consumed");
+    ok(runIntake(ws).errors.length === 2 && runIntake(ws).candidates === 0, "invalid sources retry without duplicate valid candidates");
+
+    const lean = workspace("lean-summary");
+    const leanFile = path.join(lean, "content/meta/sessions/2026-01-01-review/summary.md");
+    fs.writeFileSync(leanFile, `---\ntype: session\nschema: 3\ndate: 2026-01-01\nsession_id: aaaa1111-2222-3333-4444-555566667777\n---\n\`\`\`yaml\nlesson-candidates: ${JSON.stringify([a, { title: "Missing lean summary" }])}\nimprovement-candidates: ${JSON.stringify([{ title: "Lean idea", summary: "Review a lean source", layer: "core" }, { title: "Bad lean idea" }])}\n\`\`\`\n`);
+    const leanLessons = runIntake(lean);
+    const leanProposals = runProposalsIntake(lean);
+    ok(leanLessons.candidates === 1 && leanLessons.errors.length === 1 && leanProposals.added === 1 && leanProposals.errors.length === 1, "schema 3 summaries collect valid entries and expose invalid entries in both queues");
+    ok(readQueue(lean).items[0].source.path.endsWith("summary.md") && !readQueue(lean).sourceDigests?.["meta/sessions/2026-01-01-review/summary.md"], "invalid lean summaries retain source provenance and remain retryable");
+
+    write(ws, [a, b], [{ title: "Idea", summary: "Valid idea", layer: "core" }]);
+    ok(runIntake(ws).candidates === 1 && runProposalsIntake(ws).errors.length === 0, "repair adds missing valid entry");
+    const firstId = readQueue(ws).items.find((i) => i.draft.title === a.title).cid;
+    rejectCandidate(ws, firstId);
+    write(ws, [b, a]);
+    runIntake(ws);
+    ok(readQueue(ws).items.length === 2 && readQueue(ws).items.find((i) => i.cid === firstId).status === "rejected", "reorder preserves candidate identity and decision");
+    write(ws, [b, { ...a, summary: "Revised draft" }]);
+    runIntake(ws);
+    const revision = readQueue(ws).items.find((i) => i.draft.summary === "Revised draft");
+    ok(revision?.status === "pending" && revision.revises === firstId && readQueue(ws).items.find((i) => i.cid === firstId).status === "rejected", "changed draft gets a visible revision without inherited rejection");
+    const expired = readQueue(ws).items.find((i) => i.draft.title === b.title);
+    ok(expired?.expiresAt && expireCandidates(ws, { now: Date.parse(expired.expiresAt) + 1 }) === 1 && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
+
+    const legacy = workspace("legacy");
+    write(legacy, [b, a]);
+    const lq = path.join(legacy, ".dodd/lessons/queue.json");
+    fs.mkdirSync(path.dirname(lq), { recursive: true });
+    fs.writeFileSync(lq, JSON.stringify({ version: 1, items: [{ cid: `log:${rel}#candidate-0`, status: "accepted", source: { kind: "log", path: rel }, draft: a, created: "2026-01-01" }], seen: { [rel]: 1 } }));
+    runIntake(legacy);
+    ok(readQueue(legacy).items.length === 2 && readQueue(legacy).items.find((i) => i.draft.title === a.title).status === "accepted", "legacy exact draft is adopted after reorder without reoffering");
+    fs.writeFileSync(lq, "{bad json");
+    assert.throws(() => runIntake(legacy), /Invalid queue JSON/); checks++;
+    ok(fs.readFileSync(lq, "utf8") === "{bad json", "corrupt lessons queue is never overwritten");
+    for (const key of ["recurrences", "escalations"]) {
+      const invalid = JSON.stringify({ version: 1, items: [], [key]: [] });
+      fs.writeFileSync(lq, invalid);
+      assert.throws(() => runIntake(legacy), /Unsupported or invalid/);
+      ok(fs.readFileSync(lq, "utf8") === invalid, `array-shaped ${key} map is refused without overwriting the queue`);
+    }
+    const pq = path.join(legacy, ".dodd/proposals/queue.json");
+    fs.mkdirSync(path.dirname(pq), { recursive: true });
+    fs.writeFileSync(pq, JSON.stringify({ version: 99, items: [] }));
+    assert.throws(() => runProposalsIntake(legacy), /Unsupported or invalid/); checks++;
+    ok(JSON.parse(fs.readFileSync(pq, "utf8")).version === 99, "unsupported proposals version preserved");
+
+    const dup = workspace("duplicates");
+    const ideas = [{ title: "Improve shared queue handling with stable source data integrity", summary: "First idea", layer: "core" }, { title: "Improve shared queue handling with stable source data integrity for deployment", summary: "A distinct idea", layer: "core" }];
+    write(dup, [], ideas);
+    runProposalsIntake(dup, { openIssues: [{ title: ideas[0].title, url: "https://github.com/example/repo/issues/1" }] });
+    const dq = readProposals(dup);
+    ok(dq.items.length === 2 && dq.items[1].possibleDuplicates?.includes(dq.items[0].cid), "similar title is a hint, never automatic merge");
+    rejectProposal(dup, dq.items[0].cid);
+    write(dup, [], ideas.toReversed());
+    runProposalsIntake(dup);
+    ok(readProposals(dup).items.length === 2, "proposal reorder preserves source identities");
+    const failure = openProposalIssues("example/repo", () => ({ status: 1, stdout: "", stderr: "offline" }));
+    runProposalsIntake(dup, { openIssues: failure });
+    ok(readProposals(dup).items[1].openIssue && readProposals(dup).items[1].issueLookup.status === "error", "issue failure preserves last-known matching hint with stale metadata");
+    ok(readProposals(dup).intake.errors.some((e) => e.path === "GitHub proposal issues"), "issue lookup failure visible in intake status");
+    runProposalsIntake(dup, { openIssues: openProposalIssues("example/repo", () => ({ status: 0, stdout: "[]", stderr: "" })) });
+    ok(!readProposals(dup).items[1].openIssue, "successful empty lookup clears old hint");
+
+    const memoryWs = workspace("memory");
+    const memoryDir = path.join(memoryWs, "memories");
+    fs.mkdirSync(memoryDir);
+    runIntake(memoryWs, { memDir: memoryDir, now: Date.now() - 20000 });
+    const mf = path.join(memoryDir, "feedback.md");
+    fs.writeFileSync(mf, "---\nname: feedback\ndescription: first\ntype: feedback\n---\nOriginal memory");
+    runIntake(memoryWs, { memDir: memoryDir });
+    const mi = readQueue(memoryWs).items[0];
+    rejectCandidate(memoryWs, mi.cid);
+    fs.writeFileSync(mf, "---\nname: feedback\ndescription: revised\ntype: feedback\n---\nChanged memory");
+    runIntake(memoryWs, { memDir: memoryDir });
+    ok(readQueue(memoryWs).items.length === 2 && readQueue(memoryWs).items[1].revises === mi.cid, "edited decided memory is a separate reviewable revision");
+
+    const race = workspace("concurrency");
+    await Promise.all(Array.from({ length: 3 }, () => new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--writer", race], { windowsHide: true, stdio: "ignore" });
+      child.on("error", reject);
+      child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`queue writer failed ${code}`)));
+    })));
+    ok(readQueue(race).testCounter === 36, "concurrent cooperating transactions lose no writes");
+
+    const fake = path.join(root, "fake-gh.mjs");
+    fs.writeFileSync(fake, "setTimeout(() => console.log('[]'), 5000);\n");
+    const timeout = runGh(["issue", "list"], { env: { ...process.env, DODD_GH_BIN: fake }, timeoutMs: 50 });
+    ok(timeout.status === null && /ETIMEDOUT/.test(timeout.stderr), "GitHub lookup timeout is bounded and explicit");
+    const cli = workspace("cli");
+    write(cli, [{ title: "bad" }], [{ title: "bad" }]);
+    const fakeOk = path.join(root, "fake-ok-gh.mjs");
+    fs.writeFileSync(fakeOk, "console.log('[]');\n");
+    const job = (name, ws) => spawnSync(process.execPath, [path.resolve(here, `../../../modules/dodd-improve/jobs/${name}/intake.mjs`)], { encoding: "utf8", windowsHide: true, env: { ...process.env, DODD_WORKSPACE_ROOT: ws, DODD_GH_BIN: fakeOk } });
+    // Bad input in some sources is a warning (exit 0), so one bad log does not mark the job broken.
+    const li = job("lessons-intake", cli);
+    ok(li.status === 0 && /summary.*required/.test(li.stderr) && /warning: partial intake/.test(li.stdout), "lessons-intake public entry point warns on bad input and exits 0");
+    const pi = job("proposals-intake", cli);
+    ok(pi.status === 1 && /summary.*required/.test(pi.stderr) && /partial intake/.test(pi.stderr), "proposals-intake public entry point fails visibly on bad input");
+
+    // The 0.52 case: one log with free-text recurrence-of beside a valid log.
+    const mixed = path.join(root, "mixed");
+    fs.cpSync(path.join(here, "fixtures/partial-intake"), mixed, { recursive: true });
+    const badRel = "meta/sessions/2026-01-02-bad-log/summary.md";
+    const goodRel = "meta/sessions/2026-01-03-good-log/summary.md";
+    const mr = job("lessons-intake", mixed);
+    const mq = readQueue(mixed);
+    ok(mr.status === 0 && /1 input error\(s\) in 1 source\(s\)/.test(mr.stdout) && /recurrence-of must be a lesson id/.test(mr.stderr), "a free-text recurrence-of is a warning, not a failed run");
+    ok(mq.items.some((i) => i.source.path === goodRel) && mq.sourceDigests?.[goodRel] && !mq.sourceDigests?.[badRel], "the valid log is read and the bad one stays retryable");
+    ok(mq.intake.errors.length === 1 && mq.intake.errors[0].path === badRel, "the bad log is recorded for the Lessons page and Today");
+    // A run that cannot record its queue (here `.dodd` is a file) is a failed run.
+    const blocked = workspace("blocked");
+    fs.writeFileSync(path.join(blocked, ".dodd"), "");
+    ok(job("lessons-intake", blocked).status !== 0, "a run that cannot write its queue still exits non-zero");
+    console.log(`${checks} intake integrity regression checks passed`);
+  } finally {
+    assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}

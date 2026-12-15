@@ -1,0 +1,300 @@
+// node ops/scripts/dodd.selftest.mjs
+// The shared action entry point's public planning and adapter contract.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { launchStrategy } from './lib/launch-strategy.mjs';
+import { adapterAction } from './adapter-action.mjs';
+import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
+import { flipLink } from './lib/versions.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const entry = path.join(root, 'ops', 'scripts', 'dodd.mjs');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-action-'));
+const ws = path.join(tmp, 'workspace with spaces');
+const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+
+function cli(...args) {
+  return spawnSync(process.execPath, [entry, ...args], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '', DODD_NO_BROWSER: '1' } });
+}
+function jsonPlan(...args) {
+  const result = cli(...args, '--plan', '--json', '--core', root, '--ws', ws);
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+const plan = jsonPlan('versions', 'status');
+assert.equal(plan.action, 'versions');
+assert.equal(plan.status, 'ready');
+assert.match(plan.platform, /^(win32|linux|darwin)$/);
+assert.match(plan.arch, /^(x64|arm64)$/);
+assert.ok(plan.prerequisites.some(p => p.name === 'backend' && p.available));
+const literal = cli('versions', 'status', '--plan', '--json', '--core', root, '--ws', ws, '--', '--literal', '$(echo should-not-run)');
+assert.equal(literal.status, 0, literal.stderr);
+assert.equal(cli('definitely-unknown', '--plan', '--json', '--core', root, '--ws', ws).status, 2);
+
+write(path.join(ws, 'start.sh'), '#!/bin/sh\ncustom launcher\n');
+const custom = cli('start', '--plan', '--json', '--core', root, '--ws', ws);
+assert.equal(custom.status, 2);
+assert.match(custom.stdout + custom.stderr, /custom-launcher-use-workspace-shim/);
+fs.rmSync(path.join(ws, 'start.sh'));
+
+// An updater is an unrelated helper, not the credential-owning dashboard child.
+const updateWs = path.join(tmp, 'update workspace');
+const fakeCore = path.join(tmp, 'updater core');
+write(path.join(updateWs, 'dodd.config.yaml'), 'instance:\n  kind: personal\n');
+for (const name of ['start.sh', 'start.bat']) {
+  write(path.join(updateWs, name), fs.readFileSync(path.join(root, 'templates/workspace', name), 'utf8'));
+  fs.chmodSync(path.join(updateWs, name), 0o755);
+}
+write(path.join(fakeCore, 'package.json'), '{"name":"fixture","version":"0.0.0","packageManager":"pnpm@9.15.0"}');
+const credentialKeys = ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS', 'JARVIS_MCP_BRIDGE_TOKEN', 'JARVIS_MCP_BRIDGE_HEADERS'];
+const probeBin = path.join(tmp, 'probe-bin');
+for (const name of hostTools(process.platform, process.arch).stop) {
+  write(path.join(probeBin, name), '#!/bin/sh\nexit 0\n');
+  fs.chmodSync(path.join(probeBin, name), 0o755);
+}
+write(path.join(fakeCore, 'ops/scripts/update.mjs'), `console.log(JSON.stringify({ bridge: ${JSON.stringify(credentialKeys)}.some(k => Object.hasOwn(process.env, k)), ordinary: process.env.DODD_FIXTURE_MARKER === 'kept' }));`);
+const updated = spawnSync(process.execPath, [entry, 'update', '--core', fakeCore, '--ws', updateWs], {
+  cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_FIXTURE_MARKER: 'kept',
+    PATH: probeBin + path.delimiter + (process.env.PATH ?? process.env.Path ?? ''),
+    ...Object.fromEntries(credentialKeys.map(key => [key, 'fixture-value'])) },
+});
+assert.equal(updated.status, 0, updated.stderr);
+assert.deepEqual(JSON.parse(updated.stdout), { bridge: false, ordinary: true });
+
+// Verify the persistent desktop-console route and exercise its exact encoded
+// transport without opening a real window or launching the production app.
+const consoleResult = path.join(tmp, 'console-argv.json');
+const consoleBackend = path.join(tmp, 'console backend.mjs');
+write(consoleBackend, "import fs from 'node:fs'; fs.writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3))); ");
+const consoleArgv = ['with spaces', '&|<>^%!literal%', '"quoted"', '$(must remain data)'];
+const desktop = windowsConsoleLaunch([consoleBackend, consoleResult, ...consoleArgv]);
+assert.equal(desktop.command, 'cmd.exe');
+assert.deepEqual(desktop.args.slice(0, 8), ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k', 'powershell.exe']);
+if (process.platform === 'win32') {
+  const launched = spawnSync('powershell.exe', ['-NoProfile', '-EncodedCommand', desktop.args.at(-1)], {
+    encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(launched.status, 0, launched.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(consoleResult, 'utf8')), consoleArgv);
+}
+
+const moduleRoot = path.join(ws, 'modules');
+const module = path.join(moduleRoot, 'fixture-launch');
+write(path.join(module, 'dodd.module.yaml'), [
+  'name: fixture-launch',
+  'launchAdapter:',
+  '  version: 1',
+  '  entry: adapter.mjs',
+].join('\n') + '\n');
+write(path.join(module, 'adapter.mjs'), [
+  "const [verb] = process.argv.slice(2);",
+  "if (verb === 'check') { console.log('ready'); } else process.exit(7);",
+].join('\n') + '\n');
+write(path.join(ws, 'dodd.config.yaml'), [
+  'instance:', '  name: fixture', '  kind: personal',
+  'launch:', '  strategy: fixture-launch', 'moduleRoots:', '  - modules',
+].join('\n') + '\n');
+const strategy = await launchStrategy(ws, root);
+assert.equal(strategy.name, 'adapter/fixture-launch');
+assert.equal(adapterAction({ ...strategy, verb: 'start', ws, core: root, port: 38472, env: process.env }), 7);
+
+const pack = path.join(ws, 'dodd.pack.yaml');
+const machine = path.join(ws, '.dodd', 'machine.yaml');
+const contract = 'schema: dodd.pack/1\nid: fixture-pack\nversion: 1.0.0\npackApi: 1\nhost:\n  core: ">=0.0.0"\n';
+const adapterRan = path.join(tmp, 'adapter-ran');
+write(path.join(module, 'adapter.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(adapterRan)}, 'ran'); console.log('ready');`);
+write(pack, contract);
+const select = () => cli('start', '--core', root, '--ws', ws);
+const allowed = select();
+assert.equal(allowed.status, 0, allowed.stderr);
+assert.equal(fs.existsSync(adapterRan), true);
+fs.rmSync(adapterRan);
+write(machine, 'version: 1\npackOverrides:\n  fixture-pack: { enabled: false }\n');
+const off = select();
+assert.equal(off.status, 2, off.stderr);
+assert.match(off.stderr.trim(), /^Launch strategy 'fixture-launch' cannot run: pack 'fixture-pack' is held .*off.*change launch\.strategy\.$/i);
+assert.equal(fs.existsSync(adapterRan), false);
+const callback = spawnSync(process.execPath, [path.join(root, 'ops/scripts/adapter-action.mjs'), 'check', strategy.name, ws, root, '1'], { encoding: 'utf8' });
+assert.equal(callback.status, 2, callback.stderr);
+assert.equal(callback.stderr, off.stderr);
+assert.equal(fs.existsSync(adapterRan), false);
+const coreModule = path.join(fakeCore, 'modules', 'fixture-launch');
+write(path.join(coreModule, 'dodd.module.yaml'), fs.readFileSync(path.join(module, 'dodd.module.yaml'), 'utf8'));
+write(path.join(coreModule, 'adapter.mjs'), 'console.log("ready");');
+assert.equal((await launchStrategy(ws, fakeCore)).entry, fs.realpathSync(path.join(coreModule, 'adapter.mjs')));
+fs.rmSync(machine);
+write(pack, contract.replace('>=0.0.0', '>=99.0.0'));
+const incompatible = select();
+assert.equal(incompatible.status, 2, incompatible.stderr);
+assert.match(incompatible.stderr, /fixture-launch.*fixture-pack.*99\.0\.0/);
+write(pack, 'schema: dodd.pack/1\nid: [');
+const broken = select();
+assert.equal(broken.status, 2, broken.stderr);
+assert.match(broken.stderr, /fixture-launch.*held.*dodd\.pack\.yaml/);
+assert.equal(fs.existsSync(adapterRan), false);
+fs.rmSync(pack);
+
+// Use the Status page's invocation of a copied updater. The dashboard points
+// at the old release directory while the updater must follow the install link.
+const versions = path.join(tmp, 'versions');
+const oldCore = path.join(versions, 'fixture@1.0.0');
+const newCore = path.join(versions, 'fixture@2.0.0');
+const coreLink = path.join(tmp, 'fixture install');
+const updater = path.join(tmp, 'copied update.mjs');
+const trace = path.join(ws, 'trace');
+const receipt = path.join(ws, 'receipt');
+const failBuild = path.join(ws, 'fail-build');
+const blockUpgrade = path.join(ws, 'block-upgrade');
+const reviewedPlan = 'fixture-plan';
+const layoutBlocker = 'pack fixture-pack is not in the versions layout';
+const asJS = JSON.stringify;
+write(path.join(versions, 'state.json'), JSON.stringify({ repos: { fixture: { link: coreLink } } }));
+write(updater, fs.readFileSync(path.join(root, 'ops/scripts/update.mjs'), 'utf8'));
+for (const [dir, version] of [[oldCore, '1.0.0'], [newCore, '2.0.0']]) {
+  write(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture', version }));
+  const scripts = path.join(dir, 'ops/scripts');
+  write(path.join(scripts, 'adapter-action.mjs'), fs.readFileSync(path.join(root, 'ops/scripts/adapter-action.mjs'), 'utf8'));
+  flipLink(path.join(scripts, 'lib'), path.join(root, 'ops/scripts/lib'));
+  flipLink(path.join(dir, 'packages'), path.join(root, 'packages'));
+}
+write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
+  import fs from 'node:fs';
+  import { flipLink } from './lib/versions.mjs';
+  if (process.argv.includes('--check')) {
+    const blockers = fs.existsSync(${asJS(blockUpgrade)}) ? [${asJS(layoutBlocker)}] : [];
+    console.log(JSON.stringify({ core: { current: '1.0.0', target: '2.0.0' }, packs: [], layout: 'versions', blockers, planId: ${asJS(reviewedPlan)} }));
+  } else if (process.argv.includes('prepare')) {
+    // The update transaction's phases (update.mjs): prepare names the transaction, commit switches.
+    if (process.argv[process.argv.indexOf('--expected-plan') + 1] !== ${asJS(reviewedPlan)}) throw new Error('reviewed plan not forwarded');
+    console.log(JSON.stringify({ txn: 'fixture-txn' }));
+  } else if (process.argv.includes('commit')) {
+    if (process.env.NODE_ENV === 'production') throw new Error('maintenance install inherited production-only mode');
+    fs.appendFileSync(${asJS(trace)}, 'upgrade\\n');
+    flipLink(${asJS(coreLink)}, ${asJS(newCore)});
+  } else if (process.argv.includes('rollback')) {
+    flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
+  }
+`);
+fs.mkdirSync(path.join(ws, 'content'));
+write(path.join(module, 'dodd.module.yaml'), [
+  'name: fixture-launch', 'launchAdapter:', '  version: 1', '  entry: adapter.mjs', '  buildEntry: build.mjs',
+].join('\n') + '\n');
+const fixtureContext = `
+  import fs from 'node:fs';
+  import path from 'node:path';
+  const args = process.argv.slice(2);
+  const opt = key => args[args.indexOf(key) + 1];
+  const version = JSON.parse(fs.readFileSync(path.join(opt('--core'), 'package.json'), 'utf8')).version;
+`;
+write(path.join(module, 'adapter.mjs'), fixtureContext + `
+  import net from 'node:net';
+  fs.appendFileSync(${asJS(trace)}, args[0] + ':' + version + '\\n');
+  if (args[0] === 'check') {
+    const built = fs.readFileSync(${asJS(receipt)}, 'utf8');
+    console.log(built === version ? 'ready' : 'receipt-stale');
+    process.exitCode = built === version ? 0 : 1;
+  } else if (args[0] === 'start') {
+    const server = net.createServer(socket => socket.end());
+    server.listen(Number(opt('--port')), '127.0.0.1', () => {
+      setTimeout(() => server.close(), 2000);
+    });
+  }
+`);
+write(path.join(module, 'build.mjs'), fixtureContext + `
+  fs.appendFileSync(${asJS(trace)}, 'build:' + version + '\\n');
+  if (fs.existsSync(${asJS(failBuild)})) {
+    console.error('fixture compiler failed');
+    process.exit(1);
+  }
+  await new Promise(resolve => setTimeout(resolve, 250));
+  fs.writeFileSync(${asJS(receipt)}, version);
+`);
+const probe = net.createServer();
+await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+const { port } = probe.address();
+await new Promise(resolve => probe.close(resolve));
+const runUpdater = (...flags) => spawnSync(process.execPath, [
+  updater, '--ws', ws, '--core', oldCore, '--port', String(port), ...flags,
+], { cwd: tmp, encoding: 'utf8', timeout: 45000, env: { ...process.env, NODE_ENV: 'production' } });
+const readTrace = () => fs.readFileSync(trace, 'utf8').trim().split('\n');
+const statusFile = path.join(ws, '.dodd/updates/status.json');
+const readStatus = () => JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+flipLink(coreLink, oldCore);
+write(receipt, '0.9.0');
+const preview = runUpdater('--check');
+assert.equal(preview.status, 0, preview.stderr);
+assert.equal(JSON.parse(preview.stdout).plan.core.target, '2.0.0');
+assert.equal(JSON.parse(preview.stdout).plan.planId, reviewedPlan);
+assert.equal(fs.existsSync(statusFile), false);
+assert.equal(fs.existsSync(trace), false);
+
+write(pack, contract);
+write(machine, 'version: 1\npackOverrides:\n  fixture-pack: { enabled: false }\n');
+const heldPreview = runUpdater('--check');
+assert.equal(heldPreview.status, 0, heldPreview.stderr);
+assert.equal(JSON.parse(heldPreview.stdout).plan.error, off.stderr.trim());
+assert.equal(fs.existsSync(trace), false);
+fs.rmSync(pack);
+fs.rmSync(machine);
+
+const workspaceConfig = path.join(ws, 'dodd.config.yaml');
+const originalConfig = fs.readFileSync(workspaceConfig, 'utf8');
+write(workspaceConfig, originalConfig.replace('strategy: fixture-launch', 'strategy: missing-adapter'));
+const invalidPreview = runUpdater('--check');
+assert.equal(invalidPreview.status, 0, invalidPreview.stderr);
+assert.equal(JSON.parse(invalidPreview.stdout).plan.error,
+  'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
+write(workspaceConfig, originalConfig);
+
+write(blockUpgrade, '');
+const blockedPreview = runUpdater('--check');
+assert.equal(blockedPreview.status, 0, blockedPreview.stderr);
+assert.deepEqual(JSON.parse(blockedPreview.stdout).plan.blockers, [layoutBlocker]);
+const blockedUpdate = runUpdater('--stop-mcp');
+assert.notEqual(blockedUpdate.status, 0, blockedUpdate.stderr);
+assert.equal(fs.existsSync(trace), false);
+assert.match(readStatus().error, /pack fixture-pack is not in the versions layout/);
+fs.rmSync(blockUpgrade);
+
+const driftedUpdate = runUpdater('--expected-plan', 'old-preview', '--stop-mcp');
+assert.equal(driftedUpdate.status, 1, driftedUpdate.stderr);
+assert.match(readStatus().error, /plan changed after preflight/);
+assert.equal(fs.existsSync(trace), false);
+
+const restart = runUpdater('--restart-only');
+assert.equal(restart.status, 1, restart.stderr);
+assert.deepEqual(readTrace(), ['stop:1.0.0', 'check:1.0.0']);
+assert.equal(readStatus().state, 'failed');
+
+write(receipt, '1.0.0');
+write(trace, '');
+write(failBuild, '');
+const buildFailure = runUpdater();
+assert.equal(buildFailure.status, 1, buildFailure.stderr);
+// V4: the new release's build fails, so the transaction rolls back and the previous release starts again.
+assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']);
+assert.equal(readStatus().state, 'rolled-back');
+assert.match(readStatus().error, /the new release did not start: Launch adapter could not prepare/);
+assert.match(fs.readFileSync(readStatus().log, 'utf8'), /fixture compiler failed/);
+
+flipLink(coreLink, oldCore);
+fs.unlinkSync(failBuild);
+write(trace, '');
+const buildSuccess = runUpdater('--expected-plan', reviewedPlan);
+assert.equal(buildSuccess.status, 0, buildSuccess.stderr + JSON.stringify(readStatus()));
+assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0', 'check:2.0.0', 'start:2.0.0']);
+assert.equal(readStatus().state, 'updated');
+
+write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n  staging: true\n');
+assert.equal((await launchStrategy(ws, root)).name, 'staging');
+assert.deepEqual(hostTools('linux', 'x64').stop, ['lsof', 'ps']);
+assert.throws(() => hostTools('freebsd', 'x64'), /unsupported-platform/);
+
+console.log('dodd action selftest: plans, launchers, adapters, staging, updater build and credential isolation, and Windows console transport passed');

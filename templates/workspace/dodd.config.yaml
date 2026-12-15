@@ -1,0 +1,44 @@
+# Dodd workspace config. Copy this folder somewhere of your own; this file
+# decides which jobs run, who you are and each module's values.
+# Schema: <dodd core>/packages/job-config/src/workspace-config.ts. Unknown
+# top-level keys are an error, and while this file is broken every Claude job
+# stays off.
+
+# Extra module roots (folders of module folders), relative to this file. The
+# core's own modules/ is always scanned. Add an org pack's modules/ here.
+moduleRoots: []
+#  - ../packages/my-pack/modules
+
+identity:
+  name: Your Name
+  # initials: yn
+  # email: you@example.com
+
+display:
+  # Workspace pages shown in the rail and the phone More list, in order inside
+  # their destination; unset = all. Today, Work, Knowledge, Activity and System
+  # (and Missions under Work) are always there.
+  # pages: [tasks, inbound, roadmaps, status]
+  acronyms: []
+
+# Logical capability -> the tool ID your Claude Code exposes (see each job's
+# capabilities: and its module's requires.capabilities). A Claude job whose
+# capability is not mapped fails before it starts.
+capabilities: {}
+#  slack.read_channel: mcp__claude_ai_Slack__slack_read_channel
+
+# Values for modules (their dodd.module.yaml lists the fields).
+modules: {}
+#  github:
+#    config:
+#      owner: your-github-org
+
+# Which install this is, when you run more than one (docs/shipping.md).
+# instance:
+#   name: personal
+#   kind: personal          # work | personal | shared
+
+# Which jobs run. Claude jobs default to off.
+jobs: {}
+#  inbox-digest:
+#    enabled: true

@@ -1,0 +1,12 @@
+{
+  "name": "dodd",
+  "owner": { "name": "Dodd" },
+  "description": "The Dodd core plugin. A workspace enables it in .claude/settings.json (extraKnownMarketplaces + enabledPlugins).",
+  "plugins": [
+    {
+      "name": "dodd",
+      "source": "./plugins/dodd",
+      "description": "Core Dodd skills and the dodd:admin agent."
+    }
+  ]
+}

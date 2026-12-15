@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+// Self-test for the session readers (claude-sessions.cjs, codex-sessions.cjs):
+// synthetic transcripts in a temporary CLAUDE_CONFIG_DIR and CODEX_HOME, read
+// through the same command line the dashboard spawns. Run:
+//   node apps/control-plane/scripts/session-readers.selftest.mjs
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-readers-"));
+let failed = 0;
+let passed = 0;
+
+function check(name, ok, detail) {
+  if (ok) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail === undefined ? "" : `: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`);
+  }
+}
+
+function run(script, args, env) {
+  const r = spawnSync(process.execPath, [path.join(here, script), ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch { /* checked by the caller */ }
+  return { status: r.status, json, stderr: r.stderr };
+}
+
+const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+// ---- Codex ----
+const codexHome = path.join(tmp, "codex");
+const day = path.join(codexHome, "sessions", "2026", "10", "30");
+fs.mkdirSync(day, { recursive: true });
+const workDir = path.join(tmp, "work");
+fs.mkdirSync(workDir);
+
+const ID_A = "01a0aaaa-0000-7000-8000-00000000000a";
+const ID_B = "01a0bbbb-0000-7000-8000-00000000000b";
+const ID_C = "01a0cccc-0000-7000-8000-00000000000c";
+const ID_D = "01a0dddd-0000-7000-8000-00000000000d";
+const ID_E = "01a0eeee-0000-7000-8000-00000000000e";
+const ts = (m) => `2026-10-30T10:${String(m).padStart(2, "0")}:00.000Z`;
+const meta = (id, extra) => ({ timestamp: ts(0), type: "session_meta", payload: { id, session_id: id, timestamp: ts(0), cwd: workDir, originator: "codex-tui", cli_version: "0.159.0", source: "cli", base_instructions: { text: "You are Codex. ".repeat(50) }, ...extra } });
+const msg = (m, role, text) => ({ timestamp: ts(m), type: "response_item", payload: { type: "message", role, content: [{ type: role === "assistant" ? "output_text" : "input_text", text }] } });
+const turnCtx = (model) => ({ timestamp: ts(0), type: "turn_context", payload: { turn_id: "t1", cwd: workDir, model } });
+
+// A: a CLI session with a thread name, injected context, tools (one failing), a compaction and an interrupt.
+fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-00-00-${ID_A}.jsonl`), jsonl([
+  meta(ID_A),
+  turnCtx("gpt-5.6-sol"),
+  msg(1, "developer", "<permissions instructions>sandbox</permissions instructions>"),
+  msg(1, "user", "<environment_context>\n  <cwd>C:\\work</cwd>\n</environment_context>"),
+  msg(1, "user", "# AGENTS.md instructions for C:\\work\n\n<INSTRUCTIONS>be nice</INSTRUCTIONS>"),
+  msg(2, "user", "Find out why the nightly flamingo build fails on the integration step"),
+  { timestamp: ts(3), type: "response_item", payload: { type: "function_call", name: "shell_command", arguments: JSON.stringify({ command: "curl -H 'Authorization: Bearer abcdefghijklmnop1234' https://ci", workdir: workDir }), call_id: "c1" } },
+  { timestamp: ts(3), type: "response_item", payload: { type: "function_call_output", call_id: "c1", output: "Exit code: 1\nWall time: 1 seconds\nOutput:\nflamingo step crashed" } },
+  { timestamp: ts(4), type: "response_item", payload: { type: "custom_tool_call", name: "apply_patch", input: "*** Begin Patch\n*** Update File: build.yml", call_id: "c2", status: "completed" } },
+  { timestamp: ts(4), type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c2", output: "Exit code: 0\nOutput:\nSuccess" } },
+  { timestamp: ts(4), type: "response_item", payload: { type: "function_call", namespace: "mcp__grafana", name: "query_prometheus", arguments: JSON.stringify({ expr: "up" }), call_id: "c3" } },
+  { timestamp: ts(4), type: "response_item", payload: { type: "function_call_output", call_id: "c3", output: [{ type: "input_text", text: "ok" }] } },
+  { timestamp: ts(5), type: "response_item", payload: { type: "reasoning", summary: [], encrypted_content: "zzz" } },
+  msg(5, "assistant", "The integration step fails because the flamingo cache is stale."),
+  { timestamp: ts(6), type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 50, total_tokens: 1200 } } } },
+  { timestamp: ts(7), type: "compacted", payload: { message: "summary" } },
+  { timestamp: ts(8), type: "event_msg", payload: { type: "turn_aborted", reason: "interrupted" } },
+  msg(9, "user", "<turn_aborted>The user interrupted.</turn_aborted>"),
+  msg(9, "user", "# Context from my IDE setup:\n\n## Active file: build.yml\n\n## My request for Codex:\nNow fix the cache key please"),
+  msg(10, "assistant", "Fixed."),
+]));
+// B: a task Claude Code handed over (the codex plugin): no thread name, the task is the label.
+fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-05-00-${ID_B}.jsonl`), jsonl([
+  meta(ID_B, { originator: "Claude Code" }),
+  turnCtx("gpt-5.6-terra"),
+  msg(1, "user", "<task>Review pull request 42 in the current repository for correctness bugs</task>\n<structured_output_contract>json</structured_output_contract>"),
+  msg(2, "assistant", "No bugs found."),
+]));
+// C: a subagent thread: hidden from the list unless --all.
+fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-06-00-${ID_C}.jsonl`), jsonl([
+  meta(ID_C, { source: { subagent: { thread_spawn: { parent_thread_id: ID_A, depth: 1, agent_nickname: "Ohm" } } }, agent_nickname: "Ohm" }),
+  msg(1, "user", "Explore the repository layout and report the build files"),
+]));
+// D: only context Codex added, nothing typed: junk.
+fs.writeFileSync(path.join(day, `rollout-2026-10-30T10-07-00-${ID_D}.jsonl`), jsonl([
+  meta(ID_D),
+  msg(1, "user", "<environment_context><cwd>x</cwd></environment_context>"),
+]));
+// E: an old session in another folder, for --since and --project. Its file was
+// just written (as a workspace move rewrites it), but its records are old: the
+// age comes from the last record, not the file's mtime.
+const oldDay = path.join(codexHome, "sessions", "2026", "01", "02");
+fs.mkdirSync(oldDay, { recursive: true });
+const fileE = path.join(oldDay, `rollout-2026-01-02T10-00-00-${ID_E}.jsonl`);
+const oldTs = "2026-01-02T10:00:00.000Z";
+fs.writeFileSync(fileE, jsonl([
+  { ...meta(ID_E, { cwd: path.join(tmp, "gone-folder"), timestamp: oldTs }), timestamp: oldTs },
+  { ...msg(1, "user", "An old question about the release train schedule"), timestamp: oldTs },
+]));
+fs.writeFileSync(path.join(codexHome, "session_index.jsonl"), jsonl([
+  { id: ID_A, thread_name: "First name", updated_at: ts(0) },
+  { id: ID_A, thread_name: "Flamingo build failure", updated_at: ts(9) },
+]));
+
+const CX = { CODEX_HOME: codexHome };
+{
+  const r = run("codex-sessions.cjs", [], CX);
+  check("codex list exits 0", r.status === 0, r.stderr);
+  const rows = r.json || [];
+  const ids = rows.map((x) => x.sessionId);
+  check("codex list hides the subagent and the empty session", ids.length === 3 && !ids.includes(ID_C) && !ids.includes(ID_D), ids);
+  const a = rows.find((x) => x.sessionId === ID_A) || {};
+  check("codex: the latest thread name is the label", a.label === "Flamingo build failure", a.label);
+  check("codex: the model comes from turn_context", a.model === "gpt-5.6-sol", a.model);
+  check("codex: cwd and cwdExists", a.cwd === workDir && a.cwdExists === true, a);
+  check("codex: originator", a.originator === "codex-tui", a.originator);
+  check("codex list rows carry no deep fields", !("toolCalls" in a) && !("userMessages" in a) && !("messages" in a), Object.keys(a));
+  const b = rows.find((x) => x.sessionId === ID_B) || {};
+  check("codex: a handed-over task is labelled by the task", b.label === "Review pull request 42 in the current repository for correctness bugs", b.label);
+  check("codex: handed-over originator", b.originator === "Claude Code", b.originator);
+  const e = rows.find((x) => x.sessionId === ID_E) || {};
+  check("codex: a gone folder cannot be resumed", e.cwdExists === false, e);
+  check("codex list is newest first", ids.indexOf(ID_E) === ids.length - 1, ids);
+}
+{
+  const r = run("codex-sessions.cjs", ["--all"], CX);
+  const ids = (r.json || []).map((x) => x.sessionId);
+  check("codex --all shows the subagent and the empty session", ids.length === 5, ids);
+  const c = (r.json || []).find((x) => x.sessionId === ID_C) || {};
+  check("codex: the subagent is marked", c.subagent === true && c.agentNickname === "Ohm", c);
+}
+{
+  // The fixtures carry fixed dates (2026-10-30 recent, 2026-01-02 old), so the
+  // window is counted from today back to 2026-06-01: it always covers the
+  // recent ones and never the old one. A fixed "7d" broke once 2026-10-30 was
+  // more than a week ago.
+  const sinceDays = Math.ceil((Date.now() - Date.parse("2026-06-01T00:00:00Z")) / 86400000);
+  const r = run("codex-sessions.cjs", ["--since", `${sinceDays}d`], CX);
+  const ids = (r.json || []).map((x) => x.sessionId);
+  check("codex --since leaves the old session out", !ids.includes(ID_E) && ids.length === 2, ids);
+  const p = run("codex-sessions.cjs", ["--project", "gone"], CX);
+  check("codex --project filters by folder name", (p.json || []).length === 1 && p.json[0].sessionId === ID_E, p.json);
+}
+{
+  const r = run("codex-sessions.cjs", ["--detail", ID_A], CX);
+  check("codex detail exits 0", r.status === 0, r.stderr);
+  const d = r.json || {};
+  check("codex detail: typed messages only", d.userMessageCount === 2 && d.userMessages?.map((m) => m.content).join(" | ") === "Find out why the nightly flamingo build fails on the integration step | Now fix the cache key please", d.userMessages);
+  check("codex detail: tool calls counted", d.toolUseCount === 3, d.toolUseCount);
+  check("codex detail: a non-zero exit code is an error", d.errorCount === 1 && d.toolCalls?.find((c) => c.name === "shell_command")?.error === true, d.toolCalls);
+  check("codex detail: an MCP tool keeps its namespace", d.toolSummary?.some((t) => t.name === "mcp__grafana__query_prometheus"), d.toolSummary);
+  const sh = d.toolCalls?.find((c) => c.name === "shell_command") || {};
+  check("codex detail: a credential in a tool input is masked", sh.input?.includes("•••") && !sh.input.includes("abcdefghijklmnop1234"), sh.input);
+  check("codex detail: no blocked count (Codex does not record it)", !("blockedCount" in d), d.blockedCount);
+  check("codex detail: tokens split cached input out", d.tokens?.input === 400 && d.tokens?.cacheRead === 600 && d.tokens?.output === 200 && d.tokens?.total === 1200, d.tokens);
+  check("codex detail: compaction counted", d.compactionCount === 1, d.compactionCount);
+  const roles = (d.messages || []).map((m) => (m.role === "event" ? `event:${m.kind}` : m.role)).join(",");
+  check("codex detail: the timeline", roles === "user,assistant,compact,event:interrupted,user,assistant", roles);
+  const reply = (d.messages || []).find((m) => m.role === "assistant");
+  const tools = reply?.parts?.find((p) => p.type === "tools");
+  check("codex detail: a reply folds its tool calls into one run", tools && tools.calls.shell_command === 1 && tools.calls.apply_patch === 1, reply);
+  check("codex detail: topics from typed messages", d.topics?.some((t) => t.word === "flamingo"), d.topics);
+}
+{
+  const r = run("codex-sessions.cjs", ["--filter", "flamingo cache"], CX);
+  const rows = r.json || [];
+  check("codex search finds the session with every term", rows.length === 1 && rows[0].sessionId === ID_A, rows.map((x) => x.sessionId));
+  check("codex search reports a snippet and where", rows[0]?.matchCount > 0 && /\*\*flamingo\*\*/i.test(rows[0]?.matchSnippet || "") && !!rows[0]?.matchIn, rows[0]);
+  const none = run("codex-sessions.cjs", ["--filter", "flamingo zebra"], CX);
+  check("codex search needs every term", (none.json || []).length === 0, none.json);
+  const sub = run("codex-sessions.cjs", ["--filter", "build files"], CX);
+  check("codex search leaves subagent threads out", (sub.json || []).length === 0, sub.json);
+}
+{
+  const r = run("codex-sessions.cjs", ["--detail", "01a0ffff-0000-7000-8000-00000000000f"], CX);
+  check("codex detail of an unknown id exits 2", r.status === 2, r.status);
+  const m = run("codex-sessions.cjs", [], { CODEX_HOME: path.join(tmp, "no-codex") });
+  check("codex without a sessions folder exits 1", m.status === 1, m.status);
+}
+
+// ---- Claude Code (guards the shared helpers the reader now uses) ----
+const claudeHome = path.join(tmp, "claude");
+const proj = path.join(claudeHome, "projects", "C--work");
+fs.mkdirSync(proj, { recursive: true });
+const CID = "c1aude00-0000-4000-8000-000000000001";
+const cts = (m) => `2026-10-30T11:${String(m).padStart(2, "0")}:00.000Z`;
+fs.writeFileSync(path.join(proj, `${CID}.jsonl`), jsonl([
+  { type: "user", sessionId: CID, cwd: workDir, timestamp: cts(1), message: { role: "user", content: "Why does the pelican deploy keep timing out on staging today" } },
+  { type: "assistant", sessionId: CID, cwd: workDir, timestamp: cts(2), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Checking the pelican logs." }, { type: "tool_use", id: "t1", name: "Bash", input: { command: "echo TOKEN=abcdef123456789" } }], usage: { input_tokens: 10, output_tokens: 5 } } },
+  { type: "user", sessionId: CID, cwd: workDir, timestamp: cts(3), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "pelican timeout after 30s", is_error: true }] } },
+  { type: "assistant", sessionId: CID, cwd: workDir, timestamp: cts(4), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "The pelican health check is too strict." }] } },
+  { type: "user", sessionId: CID, cwd: workDir, timestamp: cts(5), message: { role: "user", content: "Thanks, raise it to sixty seconds then" } },
+]));
+const CL = { CLAUDE_CONFIG_DIR: claudeHome };
+{
+  const r = run("claude-sessions.cjs", [], CL);
+  check("claude list exits 0", r.status === 0, r.stderr);
+  const row = (r.json || [])[0] || {};
+  check("claude list reads the session", (r.json || []).length === 1 && row.sessionId === CID && row.model === "opus" && row.cwdExists === true, r.json);
+  const d = run("claude-sessions.cjs", ["--detail", CID], CL).json || {};
+  check("claude detail counts the call and its error", d.toolUseCount === 1 && d.toolSummary?.[0]?.errors === 1, d.toolSummary);
+  check("claude detail masks a secret in a tool input", d.toolCalls?.[0]?.input?.includes("TOKEN=•••"), d.toolCalls);
+  check("claude detail keeps its blocked count", d.blockedCount === 0, d.blockedCount);
+  const f = run("claude-sessions.cjs", ["--filter", "pelican sixty"], CL).json || [];
+  check("claude search finds the session", f.length === 1 && f[0].matchCount > 0, f);
+}
+
+// ---- Antigravity ----
+const agyHome = path.join(tmp, "gemini");
+const AID = "a6170000-0000-4000-8000-000000000001";
+const agyLogs = path.join(agyHome, "antigravity", "brain", AID, ".system_generated", "logs");
+fs.mkdirSync(agyLogs, { recursive: true });
+fs.writeFileSync(path.join(agyLogs, "transcript.jsonl"), jsonl([
+  { step_index: 1, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", created_at: cts(1), content: `<USER_REQUEST>\nWhy is the albatross worker crashing in @[${workDir}]\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>` },
+  { step_index: 2, type: "PLANNER_RESPONSE", source: "MODEL", status: "DONE", created_at: cts(2), content: "Let me inspect the albatross logs.", input_tokens: 500, cache_read_tokens: 200, output_tokens: 80, tool_calls: [{ name: "default_api:run_command", args: { CommandLine: JSON.stringify("curl -H 'Authorization: Bearer secretToken123456' https://api") } }] },
+  { step_index: 3, type: "GENERIC", status: "ERROR", created_at: cts(3), content: "Command exited with code 1\nOutput:\nalbatross worker OOM" },
+  { step_index: 4, type: "PLANNER_RESPONSE", source: "MODEL", status: "DONE", created_at: cts(4), content: "The albatross worker ran out of memory.", input_tokens: 100, cache_read_tokens: 600, output_tokens: 40 },
+]));
+const AG = { AGY_HOME: agyHome };
+{
+  const r = run("agy-sessions.cjs", [], AG);
+  check("antigravity list exits 0", r.status === 0, r.stderr);
+  const row = (r.json || [])[0] || {};
+  check("antigravity list reads the session, strips <USER_REQUEST> and resolves cwd", (r.json || []).length === 1 && row.sessionId === AID && row.cwd === workDir && row.cwdExists === true && !row.label.includes("USER_REQUEST"), r.json);
+  const d = run("agy-sessions.cjs", ["--detail", AID], AG).json || {};
+  check("antigravity detail counts the tool call and its error", d.toolUseCount === 1 && d.errorCount === 1 && d.toolSummary?.[0]?.errors === 1, d.toolSummary);
+  check("antigravity detail masks a secret in tool input", d.toolCalls?.[0]?.input?.includes("•••") && !d.toolCalls?.[0]?.input?.includes("secretToken123456"), d.toolCalls);
+  check("antigravity detail sums tokens", d.tokens?.input === 600 && d.tokens?.cacheRead === 800 && d.tokens?.output === 120 && d.tokens?.total === 1520, d.tokens);
+  const f = run("agy-sessions.cjs", ["--filter", "albatross memory"], AG).json || [];
+  check("antigravity search finds the session across user and assistant turns", f.length === 1 && f[0].matchCount > 0, f);
+  const u = run("agy-sessions.cjs", ["--detail", "00000000-0000-4000-8000-000000000099"], AG);
+  check("antigravity detail of an unknown id exits 2", u.status === 2, u.status);
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`session readers: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

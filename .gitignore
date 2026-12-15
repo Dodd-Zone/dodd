@@ -1,0 +1,37 @@
+# Dependencies and build output
+node_modules
+.next/
+.next-*/
+.turbo/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Workspace data never belongs in the core. These appear only if someone runs
+# the core with itself as the workspace (no DODD_HOME).
+.dodd/
+.jarvis/
+/content/
+# Root only: templates/workspace/ ships a generic dodd.config.yaml.
+/dodd.config.yaml
+/jarvis.config.yaml
+/content.yaml
+
+# Control-plane local artifacts
+apps/control-plane/export/
+apps/control-plane/screenshots/
+
+# Machine-local Claude Code files
+.claude/settings.local.json
+.claude/launch.json
+.claude/projects/
+.claude/worktrees/
+
+# IDE / OS
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+__pycache__/

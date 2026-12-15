@@ -1,0 +1,329 @@
+#!/usr/bin/env node
+// The versions layout: each core and pack release in its own folder, behind a junction at
+// today's path, so an update never rewrites files a running process uses (lib/versions.mjs
+// says how; docs/shipping.md, "Updating without closing sessions").
+//
+//   node ops/scripts/versions.mjs status   [--ws <workspace>] [--json]
+//   node ops/scripts/versions.mjs adopt    --ws <workspace> [--yes]   move today's single checkouts into the layout
+//   node ops/scripts/versions.mjs undo     [--ws <workspace>] [--yes] put the single checkouts back (the -legacy folders)
+//   node ops/scripts/versions.mjs rollback [--ws <workspace>] [--revert-migrations] [--yes]
+//                                                                     back to the previous committed selection
+//                                                                     (or, before any, each repo's previous release)
+//   node ops/scripts/versions.mjs gc       [--include-legacy] [--yes] remove release folders nothing uses
+//   every command takes --org <org folder> (default: the folder the core's link is in),
+//   --core <checkout> (default: the core this script is in) and --port <dashboard port> (38472)
+//
+// Without --yes, adopt, undo, rollback and gc show what they would do and change nothing.
+// adopt, undo and rollback refuse while the dashboard runs (port 38472): it runs from the
+// folders being switched. Open Claude sessions may stay open: a session's Dodd MCP server
+// keeps the release folder it started from; new sessions get the new one.
+// upgrade.mjs installs releases into this layout once it is adopted.
+//
+// With a workspace whose updates committed a selection (.dodd/updates/selections, v0.52), rollback is an
+// update transaction of kind `rollback` (contract 4.6, B8): it moves exactly the repos whose release
+// differs from the previous committed selection, puts that selection's dodd.packs.lock.json bytes back,
+// and refuses (prev-missing) when a folder of it is gone. Migrations stay applied unless
+// --revert-migrations reverts the run the rolled-back transaction made. It refuses right after a
+// rollback (a second one would roll forward) and when the previous selection is from before a pack moved
+// into the layout (dodd packs add or install). An unfinished transaction blocks every command but status
+// until upgrade.mjs --recover.
+
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
+import { advance, begin, ensureSelection, loadSelection, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
+import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
+import { packRepos, repoState } from './lib/releases.mjs';
+import { runPnpm } from './lib/pnpm.mjs';
+import {
+  flipLink, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir, prepareVersion, readState, removeVersionDir,
+  smokeMcp, versionDirName, versionInfo, versionsRoot, writeState,
+} from './lib/versions.mjs';
+
+const argv = process.argv.slice(2);
+const cmd = argv[0];
+const flag = (n) => argv.includes(n);
+const opt = (n) => {
+  const i = argv.indexOf(n);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+// --core: another core checkout than the one this script is in (the selftest's fake org).
+const SCRIPT_CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SELF_CORE = opt('--core') ? fs.realpathSync.native(path.resolve(opt('--core'))) : SCRIPT_CORE;
+const YES = flag('--yes');
+const say = (s = '') => console.log(s);
+const fail = (msg, code = 1) => {
+  console.error(`versions: ${msg}`);
+  process.exit(code);
+};
+const wsArg = opt('--ws') || process.env.DODD_HOME;
+const WS = wsArg && fs.existsSync(path.join(wsArg, 'content')) ? path.resolve(wsArg) : null;
+
+// The core's link: for a version folder the junction state.json names; for a single checkout the folder itself.
+const selfInfo = versionInfo(SELF_CORE);
+const CORE_LINK = selfInfo?.link ?? SELF_CORE;
+const ORG = path.resolve(opt('--org') || path.dirname(CORE_LINK));
+const ROOT = versionsRoot(ORG);
+
+const portBusy = (port) =>
+  new Promise((resolve) => {
+    const s = net.createConnection({ host: '127.0.0.1', port });
+    s.once('connect', () => { s.destroy(); resolve(true); });
+    s.once('error', () => resolve(false));
+  });
+async function refuseWhileDashboardRuns() {
+  if (await portBusy(Number(opt('--port') || 38472))) fail('the dashboard is running (port 38472): it runs from the folders being switched. Stop it (close its window, or apps/control-plane/stop-running.ps1), then run this again; start.bat starts it afterwards.');
+}
+const tag = (dir) => {
+  try {
+    return execFileSync('git', ['-C', dir, 'describe', '--tags', '--exact-match', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().replace(/^v/, '');
+  } catch {
+    return null;
+  }
+};
+const originUrl = (dir) => {
+  try {
+    return execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+};
+
+/** Install a release folder: pnpm install from its lockfile; in the core, the native SQLite binary too. */
+function install(dir) {
+  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
+  if (fs.existsSync(native)) execFileSync(process.execPath, [native], { cwd: dir, stdio: 'inherit' });
+}
+
+function status() {
+  const state = readState(ROOT);
+  if (!state) {
+    const out = { layout: 'single', org: ORG, core: SELF_CORE };
+    if (flag('--json')) return say(JSON.stringify(out, null, 2));
+    say(`Single checkouts (no ${ROOT}\\state.json). The core runs from ${SELF_CORE}.`);
+    say('node ops/scripts/versions.mjs adopt --ws <workspace> shows how it would move into the versions layout.');
+    return;
+  }
+  const leases = liveLeases(ROOT);
+  const plan = gcPlan(ROOT);
+  const repos = Object.entries(state.repos).map(([name, r]) => ({ name, link: r.link, target: linkTarget(r.link), junction: isJunction(r.link), current: r.current, previous: r.previous ?? null, legacy: r.legacy ?? null }));
+  if (flag('--json')) return say(JSON.stringify({ layout: 'versions', org: ORG, root: ROOT, repos, leases, keep: plan.keep, removable: plan.remove.map((r) => r.dir) }, null, 2));
+  say(`Versions layout in ${ROOT}`);
+  for (const r of repos) say(`  ${r.name}: ${r.link} -> ${r.target ?? 'MISSING'}${r.junction ? '' : ' (NOT a junction)'}; current ${r.current}, previous ${r.previous ?? '-'}`);
+  say('Release folders:');
+  for (const k of plan.keep) say(`  keep   ${path.basename(k.dir)}: ${k.why}`);
+  for (const r of plan.remove) say(`  unused ${path.basename(r.dir)} (gc --yes removes it)`);
+  say(`Running Dodd MCP servers by folder: ${leases.length ? [...new Set(leases.map((l) => path.basename(l.dir)))].map((d) => `${d} x${leases.filter((l) => path.basename(l.dir) === d).length}`).join(', ') : 'none recorded'}`);
+}
+
+/** What adopt would move: the core and each pack checkout behind the workspace's moduleRoots. */
+function adoptPlan() {
+  const problems = [];
+  const repos = [{ name: path.basename(SELF_CORE), dir: SELF_CORE }];
+  if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  for (const r of repos) {
+    const st = repoState(r.dir, { name: r.name });
+    r.version = tag(r.dir);
+    r.origin = originUrl(r.dir);
+    if (isJunction(r.dir)) problems.push(`${r.dir} is already a junction`);
+    if (!r.version) problems.push(`${r.dir} is not exactly at a release tag (prod takes only releases)`);
+    if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
+    if (!r.origin) problems.push(`${r.dir} has no origin remote`);
+    if (r.dir.toLowerCase().includes(`${path.sep}dev${path.sep}`)) problems.push(`${r.dir} is a dev clone: only prod checkouts move into the versions layout`);
+    // A pack's link:../../../../dodd-core dependency needs the same depth under the org folder.
+    const depth = path.relative(ORG, r.dir).split(path.sep).length;
+    const want = r.dir === SELF_CORE ? 1 : 2;
+    if (path.relative(ORG, r.dir).startsWith('..') || depth !== want) problems.push(`${r.dir} is not at <org>/${r.dir === SELF_CORE ? '<core>' : 'packages/<pack>'} (org ${ORG}): its release folders would sit at another depth`);
+  }
+  return { repos, problems };
+}
+
+async function adopt() {
+  if (selfInfo) fail(`already adopted: this core runs from ${SELF_CORE} (versions.mjs status)`);
+  if (readState(ROOT)) fail(`${ROOT}\\state.json exists: the layout is already set up (versions.mjs status), or a previous adopt stopped part-way (versions.mjs undo --yes)`);
+  if (!WS) fail('--ws <workspace> is required (its moduleRoots name the packs that move too)');
+  const { repos, problems } = adoptPlan();
+  say(`Adopt the versions layout in ${ROOT}:`);
+  for (const r of repos) say(`  ${r.name} v${r.version ?? '?'}: ${r.dir} -> junction to ${path.join(ROOT, versionDirName(r.name, r.version ?? '?'))}; the folder itself is kept as ${versionDirName(r.name, r.version ?? "?")}-legacy (for undo)`);
+  if (problems.length) fail(`not adopting:\n- ${problems.join('\n- ')}`);
+  say('Each release folder is a new install (git worktree of a bare clone, pnpm install); nothing in the checkouts changes until the switch at the end.');
+  say('Claude sessions may stay open: their Dodd MCP servers keep running; new sessions start from the new folders.');
+  if (!YES) return say('\nNothing changed. Run again with --yes to adopt.');
+  await refuseWhileDashboardRuns();
+  process.chdir(ORG); // this process must not hold a cwd inside a folder it renames
+  fs.mkdirSync(ROOT, { recursive: true });
+  const state = { repos: {}, phase: 'preparing' };
+  // 1. prepare every repo before touching any checkout
+  for (const r of repos) {
+    const store = path.join(ROOT, `${r.name}.git`);
+    if (!fs.existsSync(store)) {
+      say(`\n${r.name}: bare store ${store}`);
+      execFileSync('git', ['clone', '--bare', '--quiet', r.dir, store], { stdio: 'inherit' });
+      execFileSync('git', ['--git-dir', store, 'remote', 'set-url', 'origin', r.origin]);
+    }
+    const dir = prepareVersion(ROOT, { name: r.name, store }, r.version, { install, log: (s) => say(`  ${s}`) });
+    state.repos[r.name] = { link: r.dir, store, current: r.version, previous: null, legacy: path.join(ROOT, `${versionDirName(r.name, r.version)}-legacy`), history: [] };
+    r.newDir = dir;
+  }
+  const smoke = smokeMcp(repos[0].newDir, WS);
+  if (!smoke.ok) fail(`the Dodd MCP server of ${repos[0].newDir} did not start: ${smoke.error}. Nothing was switched. Run adopt --yes again after a fix (prepared folders are reused), or delete ${ROOT} to drop them.`);
+  say(`\nSmoke test: the new folder's Dodd MCP server answers (${smoke.tools} tools).`);
+  writeState(ROOT, state);
+  // 2. switch: each checkout aside as -legacy, a junction in its place; on a failure, put back what moved
+  const moved = [];
+  for (const r of repos) {
+    const legacy = state.repos[r.name].legacy;
+    try {
+      fs.renameSync(r.dir, legacy);
+    } catch (e) {
+      for (const m of moved.reverse()) { fs.unlinkSync(m.dir); fs.renameSync(state.repos[m.name].legacy, m.dir); }
+      fail(`could not move ${r.dir} aside (${e.code}): ${e.code === 'EBUSY' ? 'a process has its working folder inside it (a terminal, an editor, the dashboard). cd out of it or close it, then run adopt --yes again (the prepared folders are reused).' : e.message}. Every checkout is back as it was.`);
+    }
+    flipLink(r.dir, r.newDir);
+    moved.push(r);
+    state.repos[r.name].history.push({ at: new Date().toISOString(), from: 'single checkout', to: r.version });
+    say(`${r.name}: ${r.dir} -> ${r.newDir}`);
+  }
+  state.phase = 'adopted';
+  writeState(ROOT, state);
+  say('\nAdopted. Start the dashboard (start.bat). Updates now install side by side; versions.mjs undo --yes goes back.');
+}
+
+async function undo() {
+  const state = readState(ROOT);
+  if (!state) fail(`no ${ROOT}\\state.json: nothing to undo`);
+  const list = Object.entries(state.repos).filter(([, r]) => r.legacy);
+  say('Undo the versions layout:');
+  for (const [name, r] of list) {
+    const has = fs.existsSync(r.legacy);
+    say(`  ${name}: ${r.link} becomes the folder ${has ? path.basename(r.legacy) : '(MISSING: removed by gc --include-legacy)'} again${r.current !== parseVersionDir(r.legacy).version ? ` (release ${parseVersionDir(r.legacy).version}; the junction is at ${r.current} now, and the workspace migrations since stay applied)` : ''}`);
+    if (!has) fail(`${r.legacy} is gone: undo needs it. Reinstall the single checkout by hand (docs/setup.md).`);
+  }
+  say(`  ${ROOT} stays (release folders and stores): delete it once nothing runs from it.`);
+  if (!YES) return say('\nNothing changed. Run again with --yes to undo.');
+  await refuseWhileDashboardRuns();
+  process.chdir(ORG);
+  for (const [name, r] of list) {
+    if (isJunction(r.link)) fs.unlinkSync(r.link);
+    if (fs.existsSync(r.link)) fail(`${r.link} exists and is not a junction: left as it is`);
+    fs.renameSync(r.legacy, r.link);
+    say(`${name}: ${r.link} is the single checkout again`);
+  }
+  fs.renameSync(path.join(ROOT, 'state.json'), path.join(ROOT, `state.undone-${Date.now()}.json`));
+  say('\nUndone. Start the dashboard (start.bat).');
+}
+
+/** The saved selections of the workspace's update transactions, or null before the first commit. */
+function savedSelections() {
+  if (!WS) return null;
+  const dir = path.join(WS, '.dodd', 'updates', 'selections');
+  const read = (f) => { try { return fs.readFileSync(path.join(dir, f)); } catch { return null; } };
+  const previous = read('previous.json');
+  return previous ? { previous: JSON.parse(previous), current: JSON.parse(read('current.json') ?? 'null'), previousLock: read('previous.lock.json') } : null;
+}
+
+/** 4.6: back to the previous committed selection, as one transaction of kind rollback. */
+async function selectionRollback(state, sel) {
+  // Rolling back twice would roll forward: the rollback's own commit saved the selection it left as "previous".
+  let lastKind = null;
+  try { lastKind = JSON.parse(fs.readFileSync(path.join(txnRoot(WS), sel.current?.txn ?? '-', 'journal.json'), 'utf8')).kind; } catch { /* no journal */ }
+  if (lastKind === 'rollback') fail('already at the previous selection: the last transaction was a rollback. Update (upgrade.mjs) moves forward again; nothing was changed');
+  const to = sel.previous.repos.map((r) => ({ ...r }));
+  // A repo with no link in that selection was not in the layout yet (dodd packs add or install moved it in since).
+  const unlinked = to.filter((t) => !t.link);
+  if (unlinked.length) fail(`the previous selection is from before ${unlinked.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${unlinked.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
+  const rev = (dir) => { try { return execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
+  const from = to.map((t) => {
+    const reg = state.repos[t.name];
+    if (!reg) fail(`${t.name} is in the previous selection but not in state.json`);
+    const dir = path.join(ROOT, versionDirName(t.name, reg.current));
+    return { ...t, link: reg.link, version: reg.current, dir, revision: rev(dir) ?? t.revision };
+  });
+  if (sel.previous.lock.present && !sel.previousLock) fail('the previous selection had a pack lock, but its saved bytes are missing');
+  const moving = to.filter((t) => { const f = from.find((x) => x.name === t.name); return f.version !== t.version || f.revision !== t.revision; });
+  say(`Roll back to the selection before transaction ${sel.current?.txn ?? '?'}:`);
+  for (const t of moving) say(`  ${t.name}: ${from.find((x) => x.name === t.name).version} -> ${t.version} (${fs.existsSync(t.dir) ? t.dir : 'MISSING'})`);
+  if (!moving.length) say('  (every repo is at its release in that selection)');
+  say(`  dodd.packs.lock.json: ${sel.previous.lock.present ? 'the bytes of that selection' : 'none, as in that selection'}`);
+  const gone = moving.filter((t) => !fs.existsSync(t.dir));
+  if (gone.length) fail(`prev-missing: ${gone.map((t) => t.dir).join(', ')} ${gone.length > 1 ? 'are' : 'is'} gone; nothing was changed`);
+  say(flag('--revert-migrations') ? 'The migration run of that transaction is reverted too.' : 'Workspace migrations stay applied (--revert-migrations reverts the run of the transaction you leave).');
+  if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
+  await refuseWhileDashboardRuns();
+  const b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } });
+  if (!b.ok) fail(`${b.code}: ${b.message}`);
+  const { txn } = b;
+  advance(txn, 'prepared', { to: { repos: to }, toLock: sel.previous.lock.present ? sel.previousLock : null });
+  advance(txn, 'switching');
+  try {
+    const target = loadSelection(txn, 'to');
+    target.state = stateAfter(ROOT, from, to, { rollback: true });
+    ensureSelection(target, { workspace: WS, root: ROOT, order: 'switch' });
+    for (const s of ['switched', 'migrated', 'verified']) advance(txn, s);
+    advance(txn, 'committed', { result: { code: 'committed' } });
+  } catch (e) {
+    const back = rollbackTxn(txn);
+    fail(`${e.message}; ${back.state === 'rolled-back' ? 'nothing changed' : `the rollback ended ${back.state}: run upgrade.mjs --recover`}`);
+  }
+  for (const t of moving) say(`${t.name}: ${t.link} -> ${t.dir}`);
+  if (flag('--revert-migrations') && sel.current?.txn) {
+    let run = null;
+    try { run = JSON.parse(fs.readFileSync(path.join(txnRoot(WS), sel.current.txn, 'journal.json'), 'utf8')).migrationRun; } catch { /* no journal */ }
+    if (run) {
+      const r = revertMigrationRun(WS, run);
+      say(r.state === 'reverted' ? `Migration run ${run} reverted.` : `Migration run ${run} is partial; changed since, left alone: ${r.conflicts.join(', ')}`);
+      if (r.state !== 'reverted') process.exitCode = 1;
+    } else say('That transaction ran no migrations.');
+  }
+  say('\nRolled back. Start the dashboard (start.bat).');
+}
+
+async function rollback() {
+  const state = readState(ROOT);
+  if (!state) fail('not in the versions layout: rollback needs it');
+  const sel = savedSelections();
+  if (sel) return selectionRollback(state, sel);
+  // Before the first committed transaction there is no selection: each repo goes back to its own previous release.
+  const moves = Object.entries(state.repos).filter(([, r]) => r.previous);
+  if (!moves.length) fail('no previous release recorded for any repo');
+  say('Roll back:');
+  for (const [name, r] of moves) {
+    const dir = path.join(ROOT, versionDirName(name, r.previous));
+    say(`  ${name}: ${r.current} -> ${r.previous} (${fs.existsSync(dir) ? dir : 'MISSING'})`);
+    if (!fs.existsSync(dir)) fail(`${dir} is gone`);
+  }
+  say('Workspace migrations are not undone; check the upgrade notes of the release you leave.');
+  if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
+  await refuseWhileDashboardRuns();
+  for (const [name, r] of moves) {
+    flipLink(r.link, path.join(ROOT, versionDirName(name, r.previous)));
+    r.history.push({ at: new Date().toISOString(), from: r.current, to: r.previous, rollback: true });
+    [r.current, r.previous] = [r.previous, r.current];
+  }
+  writeState(ROOT, state);
+  say('\nRolled back. Start the dashboard (start.bat).');
+}
+
+function gc() {
+  if (!readState(ROOT)) fail('not in the versions layout');
+  const plan = gcPlan(ROOT, { includeLegacy: flag('--include-legacy'), named: WS ? selectionDirs(WS) : [] });
+  for (const k of plan.keep) say(`keep   ${path.basename(k.dir)}: ${k.why}`);
+  if (!plan.remove.length) return say('Nothing to remove.');
+  for (const r of plan.remove) say(`remove ${path.basename(r.dir)}`);
+  if (!YES) return say('\nNothing changed. Run again with --yes to remove them.');
+  for (const r of plan.remove) {
+    const res = removeVersionDir(r.store, r.dir);
+    say(`${path.basename(r.dir)}: ${res.why}`);
+  }
+}
+
+const commands = { status, adopt, undo, rollback, gc };
+if (!commands[cmd]) fail('usage: versions.mjs <status|adopt|undo|rollback|gc> [--ws <workspace>] [--yes] (see the header)', 2);
+// 4.6: an unfinished update transaction blocks everything but its recovery.
+const pendingTxn = WS ? pendingTransaction(WS) : null;
+if (pendingTxn && cmd !== 'status') fail(`txn-pending: transaction ${pendingTxn.id} is ${pendingTxn.state}; run node ops/scripts/upgrade.mjs --recover --ws "${WS}" first`);
+await commands[cmd]();

@@ -1,0 +1,23 @@
+name: hourly-sync
+type: cache-writer
+description: Self-test fixture. Hourly at :15, derived from frequency + time.
+frequency: hourly
+time: ":15"
+timezone: Asia/Yerevan
+display:
+  name: "Hourly Sync"
+  label: "HS"
+  color: "#22d3ee"
+runner: node
+exec:
+  command: node
+  args: ["sync.mjs"]
+  base: job
+allowedTools: []
+model: none
+timeoutMin: 10
+enabled: true
+ingestsExternalContent: false
+managedBy: jobs
+outputs:
+  - .dodd/cache/hourly/state.json

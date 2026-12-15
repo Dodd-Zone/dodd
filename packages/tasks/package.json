@@ -1,0 +1,34 @@
+{
+  "name": "@dodd/tasks",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Personal tasks and brain dump for a Dodd workspace: one markdown file per task under content/tasks/, notes under content/inbox/. Shared by the dashboard and the MCP server. Consumed as TS source via tsx (no build step).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./actions": "./src/actions.ts",
+    "./installed-actions": "./src/installed-actions.ts",
+    "./installed-grants": "./src/installed-grants.ts",
+    "./private-store": "./src/private-store.ts",
+    "./derive": "./src/derive.ts",
+    "./selectors": "./src/selectors.ts",
+    "./decisions": "./src/decisions.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts && node --import tsx src/actions.selftest.ts && node --import tsx src/decision-write.selftest.ts && node --import tsx src/task-handoff.selftest.ts && node --import tsx src/installed-grants.selftest.ts && node --import tsx src/installed-tool-grants.selftest.ts && node --import tsx src/pack-grant-cli.selftest.ts && node --import tsx src/numbered-answers.selftest.ts && node --import tsx src/task-claims.selftest.ts && node --import tsx src/task-delivery.selftest.ts && node --import tsx src/decision-outcomes.selftest.ts",
+    "brief:busy": "node --import tsx src/brief-busy.ts"
+  },
+  "dependencies": {
+    "@dodd/core-lib": "workspace:*",
+    "@dodd/lessons": "workspace:*",
+    "yaml": "^2.6.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

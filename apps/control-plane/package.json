@@ -1,0 +1,44 @@
+{
+  "name": "@dodd/control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Dodd control plane — local Next.js (App Router) dashboard for browsing content and triaging scheduled-job run reports + job health.",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 38472",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 38472",
+    "typecheck": "node scripts/typecheck.mjs",
+    "acceptance": "node ../../ops/scripts/acceptance-runner.mjs",
+    "e2e": "node e2e/run.mjs",
+    "selftest": "node --import tsx scripts/render-safety.selftest.ts && node --import tsx scripts/middleware.selftest.ts && node --conditions=react-server --import tsx scripts/provider-loading.selftest.ts && node --conditions=react-server --import tsx scripts/pack-snapshot.selftest.ts && node --conditions=react-server --import tsx scripts/fs-browse.selftest.ts && node --conditions=react-server --import tsx scripts/render-routes.selftest.ts && node --import tsx scripts/task-links.selftest.ts && node scripts/session-readers.selftest.mjs && node --import tsx scripts/frontmatter-patch.selftest.ts && node --import tsx scripts/frontmatter-safety.selftest.ts && node --import tsx scripts/dashboard-startup.selftest.ts && node --import tsx scripts/mcp-launch.selftest.ts && node --import tsx scripts/proposals-gh.selftest.ts && node --import tsx scripts/status-jobs.selftest.ts && node --import tsx scripts/today.selftest.ts && node --import tsx scripts/mcp-bridge-launch.selftest.ts && node --conditions=react-server --import tsx scripts/task-action.selftest.ts && node --import tsx scripts/related-review.selftest.ts && node --conditions=react-server --import tsx scripts/slug-safety.selftest.ts && node --conditions=react-server --import tsx scripts/pack-state.selftest.ts && node --import tsx scripts/instrumentation-runs.selftest.ts && node --conditions=react-server --import tsx scripts/producer-state.selftest.ts && node --import tsx scripts/registry-removed.selftest.ts && node scripts/pack-routes.selftest.mjs && node scripts/typecheck.selftest.mjs && node --conditions=react-server --import tsx scripts/decision-routes.selftest.ts && node --conditions=react-server --import tsx scripts/decision-claim-routes.selftest.ts && node --import tsx scripts/activation-page.selftest.ts && node ../../ops/scripts/acceptance-runner.selftest.mjs && node --conditions=react-server --import tsx scripts/state-outcomes.acceptance.selftest.ts && node --import tsx scripts/project-register.selftest.ts && node --conditions=react-server --import tsx scripts/project-hub.selftest.ts && node --import tsx scripts/project-routes.selftest.ts && node --import tsx scripts/project-branding.selftest.ts && node --conditions=react-server --import tsx scripts/project-access.selftest.ts"
+  },
+  "dependencies": {
+    "@dodd/core-lib": "workspace:*",
+    "@dodd/jobs": "workspace:*",
+    "@dodd/activation": "workspace:*",
+    "@dodd/lessons": "workspace:*",
+    "@dodd/project-context": "workspace:*",
+    "@dodd/roadmaps": "workspace:*",
+    "@dodd/tasks": "workspace:*",
+    "@dodd/view-kit": "workspace:*",
+    "better-sqlite3": "^12.10.1",
+    "js-yaml": "^4.1.1",
+    "marked": "^18.0.3",
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "server-only": "^0.0.1",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

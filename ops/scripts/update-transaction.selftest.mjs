@@ -1,0 +1,450 @@
+#!/usr/bin/env node
+// Selftest of the update transaction (lib/update-transaction.mjs), contract tests T4-T9:
+// a fake org in a temp folder (two core and two pack version folders, their links, a
+// versions/state.json and a workspace with a dodd.packs.lock.json). Crashes are thrown from
+// the fault hook at every step; owner pids are fake and free, so the lock is provably stale.
+//   node ops/scripts/update-transaction.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {
+  advance, begin, ensureSelection, loadSelection, lockHolderGone, recover, saveSelections, txnRoot, updateLockFile, LOCK_FILE_NAME,
+} from './lib/update-transaction.mjs';
+import { linkTarget, readState, writeState } from './lib/versions.mjs';
+import { processSnapshot } from './lib/dashboard-ownership.mjs';
+import { classifyPackFolder, gatePacks, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
+
+const win = process.platform === 'win32';
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  cond ? passed++ : failed++;
+  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
+};
+const DEAD_A = 0x7ffffff0; // fake owner pids: valid, and free on any test machine
+const DEAD_B = 0x7ffffff1;
+const snapOf = (rows) => () => new Map(Object.entries(rows).map(([pid, birth]) => [Number(pid), { pid: Number(pid), birth }]));
+const NOBODY = snapOf({});
+const CRASH = new Error('simulated crash');
+const crashAt = (point) => (p) => { if (p === point) throw CRASH; };
+const crashed = (fn) => { try { fn(); return false; } catch (e) { if (e !== CRASH) throw e; return true; } };
+const codeOf = (fn) => { try { fn(); return null; } catch (e) { return e.code; } };
+
+// ------------------------------------------------------------------ fixture
+
+const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-update-txn-'));
+const links = [];
+let n = 0;
+const write = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+const link = (target, at) => {
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  fs.symlinkSync(target, at, win ? 'junction' : 'dir');
+  links.push(at);
+};
+const identity = (dir) => installedIdentity(dir, classifyPackFolder(dir).manifest);
+const hash = (file) => (fs.existsSync(file) ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : 'absent');
+
+function fixture(name = `org${++n}`) {
+  const org = path.join(base, name);
+  const root = path.join(org, 'versions');
+  const ws = path.join(org, 'ws');
+  const coreDir = (v) => path.join(root, `dodd-core@${v}`);
+  const packDir = (v) => path.join(root, `dodd-pack-acme@${v}`);
+  for (const v of ['0.52.0', '0.53.0']) write(path.join(coreDir(v), 'package.json'), JSON.stringify({ name: 'dodd', version: v }));
+  // 1.1.0 needs the new core: between the pack move and the core move the gate must hold it.
+  for (const [v, range] of [['1.0.0', '>=0.52.0 <0.54.0'], ['1.1.0', '>=0.53.0 <0.54.0']]) {
+    write(path.join(packDir(v), 'dodd.pack.yaml'), ['schema: dodd.pack/1', 'id: acme', `version: ${v}`, 'packApi: 1', `host: { core: "${range}" }`, 'contributions: []', ''].join('\n'));
+    write(path.join(packDir(v), 'package.json'), JSON.stringify({ name: 'dodd-pack-acme', version: v }));
+    write(path.join(packDir(v), 'modules', 'acme', 'dodd.module.yaml'), JSON.stringify({ name: 'acme' }));
+  }
+  const coreLink = path.join(org, 'dodd-core');
+  const packLink = path.join(org, 'packages', 'dodd-pack-acme');
+  link(coreDir('0.52.0'), coreLink);
+  link(packDir('1.0.0'), packLink);
+  const repos = (core, pack) => [
+    { name: 'dodd-pack-acme', role: 'pack', packId: 'acme', link: packLink, dir: packDir(pack), version: pack, revision: null },
+    { name: 'dodd-core', role: 'core', packId: null, link: coreLink, dir: coreDir(core), version: core, revision: null },
+  ];
+  const state = (core, pack, prevCore, prevPack) => ({
+    'dodd-core': { link: coreLink, store: path.join(root, 'dodd-core.git'), current: core, previous: prevCore },
+    'dodd-pack-acme': { link: packLink, store: path.join(root, 'dodd-pack-acme.git'), current: pack, previous: prevPack },
+  });
+  writeState(root, { repos: state('0.52.0', '1.0.0', null, null) });
+  const lockText = (v) => `${JSON.stringify({ schema: 'dodd.packs.lock/1', packs: { acme: { version: v, source: 'dodd-zone', modules: ['acme'], artifact: identity(packDir(v)) } } }, null, 2)}\n`;
+  write(path.join(ws, LOCK_FILE_NAME), lockText('1.0.0'));
+  return {
+    org, root, ws, coreLink, packLink,
+    from: { repos: repos('0.52.0', '1.0.0') },
+    to: { repos: repos('0.53.0', '1.1.0') },
+    toLock: Buffer.from(lockText('1.1.0')),
+    toState: state('0.53.0', '1.1.0', '0.52.0', '1.0.0'),
+  };
+}
+
+/** What a selection is made of on disk: lock bytes, link targets, state.json repos. */
+const fingerprint = (f) => JSON.stringify({ lock: hash(path.join(f.ws, LOCK_FILE_NAME)), core: linkTarget(f.coreLink), pack: linkTarget(f.packLink), state: readState(f.root)?.repos });
+
+function startTxn(f, { ownerPid = DEAD_A, snapshot = NOBODY } = {}) {
+  const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid, snapshot, planId: 'plan-1' });
+  if (!b.ok) throw new Error(`begin: ${b.message}`);
+  advance(b.txn, 'prepared', { to: f.to, toLock: f.toLock });
+  return b.txn;
+}
+const switchTo = (txn, f, fault) => ensureSelection({ ...loadSelection(txn, 'to'), state: f.toState }, { workspace: f.ws, root: f.root, fault });
+const rec = (f, extra = {}) => recover({ workspace: f.ws, root: f.root, ownerPid: DEAD_B, snapshot: NOBODY, ...extra });
+const journalState = (f) => fs.readdirSync(txnRoot(f.ws)).map((id) => JSON.parse(fs.readFileSync(path.join(txnRoot(f.ws), id, 'journal.json'), 'utf8')).state).join(',');
+
+/** Run fully forward to `upTo` (switched, migrated or verified). */
+function forward(f, upTo) {
+  const txn = startTxn(f);
+  advance(txn, 'switching');
+  switchTo(txn, f);
+  for (const s of ['switched', 'migrated', 'verified']) {
+    advance(txn, s);
+    if (s === upTo) break;
+  }
+  return txn;
+}
+
+try {
+  // ---------------------------------------------------------------- T4: a crash at every switch point
+  const points = [];
+  {
+    const f = fixture();
+    const txn = startTxn(f);
+    advance(txn, 'switching');
+    switchTo(txn, f, (p) => points.push(p));
+    check('the switch order is lock, pack link, core link, state.json',
+      points.filter((p) => p.startsWith('before:')).join(' ') === 'before:lock before:link:dodd-pack-acme before:link:dodd-core before:state', points.join(' '));
+    check('every link move has a gap point', points.includes('gap:dodd-pack-acme') && points.includes('gap:dodd-core'));
+  }
+  for (const point of ['before-switching', ...points, 'switched', 'migrated', 'verified']) {
+    const f = fixture();
+    const before = fingerprint(f);
+    let missingLink = false;
+    if (points.includes(point)) {
+      const txn = startTxn(f);
+      advance(txn, 'switching');
+      if (!crashed(() => switchTo(txn, f, crashAt(point)))) throw new Error(`no crash at ${point}`);
+      missingLink = !fs.existsSync(f.coreLink);
+    } else if (point === 'before-switching') startTxn(f);
+    else forward(f, point);
+    if (win && point === 'gap:dodd-core') check('T4 Windows: a crash in the gap leaves no core link', missingLink);
+    const r = rec(f);
+    const expected = point === 'before-switching' ? 'abandoned' : 'rolled-back';
+    check(`T4 crash at ${point}: recovery ${expected}, disk back at the from selection`, r.ok && r.action === expected && fingerprint(f) === before, `${r.action} ${r.message ?? ''}`);
+    const again = rec(f);
+    check(`T4 crash at ${point}: a second recovery changes nothing`, again.action === 'none' && fingerprint(f) === before);
+  }
+
+  // ---------------------------------------------------------------- T4b: verified, then the final record lost
+  {
+    const f = fixture();
+    forward(f, 'verified');
+    const onTo = fingerprint(f);
+    const r = rec(f, { observedRunning: (j) => j.state === 'verified' });
+    const sel = path.join(f.ws, '.dodd', 'updates', 'selections');
+    const json = (name) => (fs.existsSync(path.join(sel, name)) ? JSON.parse(fs.readFileSync(path.join(sel, name), 'utf8')) : null);
+    check('T4b verified, dashboard observed on the to-core: committed, nothing moved', r.action === 'committed' && fingerprint(f) === onTo, r.action);
+    check('T4b commit saves the to selection as current and the from one as previous, with lock bytes',
+      json('current.json')?.repos[1].version === '0.53.0' && json('previous.json')?.repos[1].version === '0.52.0' &&
+      hash(path.join(sel, 'current.lock.json')) === crypto.createHash('sha256').update(f.toLock).digest('hex') &&
+      hash(path.join(sel, 'previous.lock.json')) === JSON.parse(fs.readFileSync(path.join(txnRoot(f.ws), fs.readdirSync(txnRoot(f.ws))[0], 'journal.json'), 'utf8')).from.lock.sha256);
+  }
+  {
+    const f = fixture();
+    const before = fingerprint(f);
+    forward(f, 'verified');
+    const r = rec(f);
+    check('T4b verified, dashboard not observed: rolled back', r.action === 'rolled-back' && fingerprint(f) === before);
+  }
+  {
+    const f = fixture();
+    const before = fingerprint(f);
+    forward(f, 'verified');
+    fs.appendFileSync(path.join(f.ws, LOCK_FILE_NAME), ' ');
+    const r = rec(f, { observedRunning: () => true });
+    check('T4b verified and observed, but the disk is not the to selection: rolled back', r.action === 'rolled-back' && fingerprint(f) === before);
+  }
+
+  // ---------------------------------------------------------------- T5: a crash during rollback
+  const back = [];
+  {
+    const f = fixture();
+    forward(f, 'switched');
+    rec(f, { fault: (p) => back.push(p) });
+    check('the rollback order is migrations, core link, pack link, lock, state.json',
+      back.filter((p) => !p.startsWith('after:') && !p.startsWith('gap:')).join(' ') === 'rollback:migrations before:link:dodd-core before:link:dodd-pack-acme before:lock before:state', back.join(' '));
+  }
+  for (const point of back) {
+    const f = fixture();
+    const before = fingerprint(f);
+    forward(f, 'switched');
+    if (!crashed(() => rec(f, { fault: crashAt(point) }))) throw new Error(`no crash at ${point}`);
+    const r = rec(f);
+    check(`T5 crash during rollback at ${point}: recovery converges`, r.action === 'rolled-back' && fingerprint(f) === before, `${r.action} ${r.message ?? ''}`);
+    check(`T5 crash during rollback at ${point}: then nothing is pending`, rec(f).action === 'none' && fingerprint(f) === before);
+  }
+
+  // ---------------------------------------------------------------- T6: two updaters at once
+  {
+    const f = fixture();
+    const live = snapOf({ [process.pid]: 'born-1' });
+    const a = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live });
+    const lockBytes = fs.readFileSync(updateLockFile(f));
+    const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: live, now: new Date(Date.now() + 1000) });
+    check('T6 a second begin in the same workspace: txn-pending, nothing changed',
+      a.ok && !b.ok && b.code === 'txn-pending' && fs.readdirSync(txnRoot(f.ws)).length === 1 && fs.readFileSync(updateLockFile(f)).equals(lockBytes));
+    const ws2 = path.join(f.org, 'ws2');
+    const c = begin({ workspace: ws2, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: live });
+    check('T6 another workspace on the same versions root: txn-pending from the update lock', !c.ok && c.code === 'txn-pending' && !fs.existsSync(txnRoot(ws2)));
+    const r = rec(f, { snapshot: live });
+    check('T6 recovery while the updater is alive: txn-live, journal untouched', !r.ok && r.code === 'txn-live' && journalState(f) === 'preparing');
+    advance(a.txn, 'abandoned');
+    const d = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: live, now: new Date(Date.now() + 2000) });
+    check('T6 after the first finishes, the next begins', d.ok && !fs.existsSync(`${updateLockFile(f)}.takeover`));
+  }
+  {
+    const f = fixture();
+    const txn = startTxn(f);
+    advance(txn, 'switching');
+    crashed(() => switchTo(txn, f, crashAt('after:lock')));
+    const onDisk = fingerprint(f);
+    const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY, now: new Date(Date.now() + 1000) });
+    check('T6 after a crash (stale lock, half-switched journal) a new begin refuses and names recovery',
+      !b.ok && b.code === 'txn-pending' && /--recover/.test(b.message) && fs.readdirSync(txnRoot(f.ws)).length === 1 && fingerprint(f) === onDisk);
+  }
+
+  // ---------------------------------------------------------------- T7: a stale lock and a reused pid
+  {
+    const P = process.pid;
+    check('T7 pid reused by a process born later: stale', lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: snapOf({ [P]: 'b2' }) }));
+    check('T7 same pid and birth: live', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: snapOf({ [P]: 'b1' }) }));
+    const broken = () => { throw new Error('no process listing'); };
+    check('T7 no OS identity and the pid exists: live (not stolen)', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: broken }));
+    check('T7 a lock record with no valid pid: stale', lockHolderGone({ pid: 'x' }, { snapshot: broken }));
+    check('T7 no OS identity and the pid is free: stale', lockHolderGone({ pid: DEAD_A, birth: 'b1' }, { snapshot: broken }));
+    check('T7 no birth recorded and the pid exists: live', !lockHolderGone({ pid: P, birth: null }, { snapshot: snapOf({ [P]: 'b1' }) }));
+    const rows = processSnapshot();
+    const me = rows.get(P)?.birth;
+    check('T7 the real process listing proves this process live', !!me && !lockHolderGone({ pid: P, birth: me }, { snapshot: () => rows }));
+    check('T7 the real process listing proves a reused pid stale', lockHolderGone({ pid: P, birth: `${me}-earlier` }, { snapshot: () => rows }));
+    const f = fixture();
+    startTxn(f, { ownerPid: P, snapshot: snapOf({ [P]: 'b1' }) });
+    const r = rec(f, { snapshot: snapOf({ [P]: 'b2' }) });
+    check('T7 recovery takes over a lock whose pid was reused', r.ok && r.action === 'abandoned');
+  }
+
+  // ---------------------------------------------------------------- T6: two workspaces on one versions root
+  {
+    const f = fixture();
+    const txn = startTxn(f);
+    advance(txn, 'switching');
+    crashed(() => switchTo(txn, f, crashAt('after:link:dodd-pack-acme')));
+    const onDisk = fingerprint(f);
+    const ws2 = path.join(f.org, 'ws2');
+    const b = begin({ workspace: ws2, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY });
+    check('T6 a crashed, half-switched transaction of another workspace on the root: txn-pending naming it, nothing changed',
+      !b.ok && b.code === 'txn-pending' && b.message.includes(f.ws) && !fs.existsSync(txnRoot(ws2)) && fingerprint(f) === onDisk && fs.existsSync(updateLockFile(f)), b.message);
+    rec(f);
+    check('T6 once that workspace recovered, the other may begin', begin({ workspace: ws2, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY }).ok && fs.existsSync(path.join(f.root, 'update.pending')));
+  }
+
+  // ---------------------------------------------------------------- recovery races and a deleted lock
+  {
+    const f = fixture();
+    const txn = startTxn(f);
+    let moved = false;
+    const racing = () => { if (!moved) { moved = true; advance(txn, 'abandoned'); } return new Map(); };
+    const r = rec(f, { snapshot: racing });
+    check('a recovery whose journal finished while it took the lock does nothing and leaves no lock', r.ok && r.action === 'none' && !fs.existsSync(updateLockFile(f)), JSON.stringify(r));
+  }
+  {
+    const f = fixture();
+    const live = snapOf({ [process.pid]: 'born-1' });
+    begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live });
+    fs.rmSync(updateLockFile(f));
+    const r = rec(f, { snapshot: live });
+    check('a deleted lock file does not let recovery take a live updater\'s transaction', !r.ok && r.code === 'txn-live' && journalState(f) === 'preparing', JSON.stringify(r));
+  }
+
+  // ---------------------------------------------------------------- migration revert outcomes (4.5)
+  for (const [name, hook, expected] of [
+    ['succeeds', () => ({ ok: true, conflicts: [] }), 'rolled-back'],
+    ['conflicts', () => ({ ok: false, conflicts: ['dodd.config.yaml'] }), 'rollback-incomplete'],
+    ['throws', () => { throw new Error('revert broke'); }, 'rollback-incomplete'],
+    ['is not wired', undefined, 'rollback-incomplete'],
+  ]) {
+    const f = fixture();
+    const before = fingerprint(f);
+    const txn = forward(f, 'switched');
+    advance(txn, 'migrated', { migrationRun: 'run-1' });
+    let seen = null;
+    const r = rec(f, { revertMigrations: hook && ((run) => { seen = run; return hook(); }) });
+    check(`a migration revert that ${name}: ${expected}, the links, lock and state.json restored`, r.action === expected && fingerprint(f) === before && (!hook || seen === 'run-1'), `${r.action} ${JSON.stringify(r.journal?.result)}`);
+    if (expected === 'rollback-incomplete') {
+      const b = begin({ workspace: path.join(f.org, 'ws2'), root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY });
+      check(`after rollback-incomplete (${name}) the lock is free but the root still blocks other workspaces`, !fs.existsSync(updateLockFile(f)) && !b.ok && b.code === 'txn-pending');
+    }
+  }
+
+  // ---------------------------------------------------------------- the commit window, journal checks, layout, lock copy
+  {
+    const f = fixture();
+    const txn = forward(f, 'verified');
+    advance(txn, 'committed');
+    const sel = path.join(f.ws, '.dodd', 'updates', 'selections');
+    fs.rmSync(sel, { recursive: true }); // a crash after the journal said committed, before the selections
+    const r = rec(f);
+    const current = fs.existsSync(path.join(sel, 'current.json')) ? JSON.parse(fs.readFileSync(path.join(sel, 'current.json'), 'utf8')) : null;
+    check('a crash between commit and the selections: recovery rebuilds them from the journal', r.action === 'none' && r.selections === 'saved' && current?.txn === txn.id && current.repos[1].version === '0.53.0', JSON.stringify(r));
+    check('a second recovery finds them current', rec(f).selections === 'current');
+    saveSelections(txn);
+    check('saveSelections is idempotent', JSON.parse(fs.readFileSync(path.join(sel, 'current.json'), 'utf8')).txn === txn.id);
+  }
+  {
+    const f = fixture();
+    const txn = startTxn(f);
+    check('an illegal transition is refused (prepared -> committed)', codeOf(() => advance(txn, 'committed')) === 'txn-state' && journalState(f) === 'prepared');
+    advance(txn, 'switching');
+    fs.writeFileSync(path.join(txn.dir, 'to.lock.json'), 'tampered\n');
+    const before = fingerprint(f);
+    check('a tampered saved lock copy is refused before any step (lock-copy-mismatch)', codeOf(() => switchTo(txn, f)) === 'lock-copy-mismatch' && fingerprint(f) === before);
+  }
+  {
+    const f = fixture();
+    const txn = startTxn(f);
+    const j = JSON.parse(fs.readFileSync(path.join(txn.dir, 'journal.json'), 'utf8'));
+    fs.writeFileSync(path.join(txn.dir, 'journal.json'), JSON.stringify({ ...j, schema: 'dodd.update-txn/9' }));
+    const r = rec(f);
+    const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY });
+    check('a journal of an unknown schema: recovery refuses (journal-schema) and begin is blocked', !r.ok && r.code === 'journal-schema' && !b.ok && b.code === 'txn-pending', JSON.stringify(r));
+  }
+  {
+    const f = fixture();
+    const wrongDir = f.from.repos.map((r) => (r.role === 'pack' ? { ...r, dir: path.join(f.root, 'dodd-pack-acme@1.1.0') } : r));
+    const wrongLink = f.to.repos.map((r) => (r.role === 'pack' ? { ...r, link: path.join(f.org, 'elsewhere') } : r));
+    const b = codeOf(() => begin({ workspace: f.ws, root: f.root, from: { repos: wrongDir }, ownerPid: DEAD_A, snapshot: NOBODY }));
+    const txn = startTxn(f);
+    const a = codeOf(() => advance(txn, 'prepared', { to: { repos: wrongLink }, toLock: f.toLock }));
+    check('4.8: a folder that is not <root>/<name>@<version>, or a link away from its place, is refused', b === 'layout-mismatch' && a === 'layout-mismatch' && fs.readdirSync(txnRoot(f.ws)).length === 1, `${b} ${a}`);
+  }
+
+  // ---------------------------------------------------------------- round 2: root, saved copy, repo set, begin's re-check
+  {
+    const f = fixture();
+    const onFrom = fingerprint(f);
+    forward(f, 'switched');
+    const onTo = fingerprint(f);
+    const wrong = recover({ workspace: f.ws, root: null, ownerPid: DEAD_B, snapshot: NOBODY });
+    check('recovery with another versions root than the journal\'s is refused, nothing moved', !wrong.ok && wrong.code === 'root-mismatch' && fingerprint(f) === onTo && journalState(f) === 'switched', JSON.stringify(wrong));
+    const own = recover({ workspace: f.ws, ownerPid: DEAD_B, snapshot: NOBODY });
+    check('recovery without a root uses the journal\'s and restores the from selection', own.action === 'rolled-back' && fingerprint(f) === onFrom && JSON.parse(fs.readFileSync(path.join(txnRoot(f.ws), fs.readdirSync(txnRoot(f.ws))[0], 'journal.json'), 'utf8')).root === path.resolve(f.root));
+  }
+  {
+    const f = fixture();
+    const txn = forward(f, 'switched');
+    fs.writeFileSync(path.join(txn.dir, 'from.lock.json'), 'damaged\n');
+    const onTo = fingerprint(f);
+    const r = rec(f);
+    check('a damaged saved lock copy refuses the rollback before any step: disk and journal untouched, lock free',
+      !r.ok && r.code === 'lock-copy-mismatch' && fingerprint(f) === onTo && journalState(f) === 'switched' && !fs.existsSync(updateLockFile(f)), JSON.stringify(r));
+  }
+  {
+    const f = fixture();
+    const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_A, snapshot: NOBODY });
+    const code = codeOf(() => advance(b.txn, 'prepared', { to: { repos: f.to.repos.filter((r) => r.role === 'core') }, toLock: f.toLock }));
+    check('a *to* selection that names other repos than *from* is refused', code === 'selection-mismatch' && journalState(f) === 'preparing');
+  }
+  {
+    const f = fixture();
+    const g = fixture();
+    const other = startTxn(g); // a valid unfinished journal to plant
+    const planted = path.join(txnRoot(f.ws), path.basename(other.dir));
+    const racing = () => { if (!fs.existsSync(planted)) fs.cpSync(other.dir, planted, { recursive: true }); return new Map(); };
+    const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: racing });
+    check('begin looks again under the lock: a transaction that appeared meanwhile refuses it, and the lock is released',
+      !b.ok && b.code === 'txn-pending' && fs.readdirSync(txnRoot(f.ws)).length === 1 && !fs.existsSync(updateLockFile(f)) && !fs.existsSync(path.join(f.root, 'update.pending')), JSON.stringify(b));
+  }
+
+  // ---------------------------------------------------------------- the single-checkout layout (root: null)
+  {
+    const f = fixture();
+    const single = { repos: [{ name: 'dodd-core', role: 'core', packId: null, link: null, dir: path.join(f.org, 'dodd-core'), version: '0.52.0', revision: null }] };
+    const fromLock = fs.readFileSync(path.join(f.ws, LOCK_FILE_NAME));
+    const b = begin({ workspace: f.ws, root: null, from: single, ownerPid: DEAD_A, snapshot: NOBODY });
+    advance(b.txn, 'prepared', { to: single, toLock: f.toLock });
+    advance(b.txn, 'switching');
+    const lockAt = path.join(f.ws, '.dodd', 'updates', 'update.lock');
+    const held = fs.existsSync(lockAt) && !fs.existsSync(path.join(f.root, 'update.lock'));
+    crashed(() => ensureSelection(loadSelection(b.txn, 'to'), { workspace: f.ws, root: null, fault: crashAt('after:lock') }));
+    const switched = fs.readFileSync(path.join(f.ws, LOCK_FILE_NAME)).equals(f.toLock);
+    const r = recover({ workspace: f.ws, root: null, ownerPid: DEAD_B, snapshot: NOBODY });
+    check('single layout: the update lock is in the workspace; a crash after the lock switch is rolled back to the old lock bytes',
+      held && switched && r.action === 'rolled-back' && fs.readFileSync(path.join(f.ws, LOCK_FILE_NAME)).equals(fromLock) && !fs.existsSync(lockAt), JSON.stringify(r));
+  }
+
+  // ---------------------------------------------------------------- recover.cmd with a % in a path
+  {
+    const f = fixture('org%PATH%');
+    const txn = startTxn(f);
+    const cmd = fs.readFileSync(path.join(txn.dir, 'recover.cmd'), 'utf8');
+    check('recover.cmd doubles % so cmd does not expand it', cmd.includes('org%%PATH%%') && !/org%PATH%[^%]/.test(cmd) && cmd.includes('--recover'), cmd);
+  }
+
+  // ---------------------------------------------------------------- T8: a link that is a real folder
+  {
+    const f = fixture();
+    const before = fingerprint(f);
+    fs.rmSync(f.packLink); // the link only, not its target
+    write(path.join(f.packLink, 'keep.txt'), 'owner data');
+    const after = fingerprint(f);
+    const txn = startTxn(f);
+    advance(txn, 'switching');
+    const code = codeOf(() => switchTo(txn, f));
+    check('T8 a real folder at a link: refused before any step, nothing replaced',
+      code === 'link-not-link' && fingerprint(f) === after && after !== before && fs.readFileSync(path.join(f.packLink, 'keep.txt'), 'utf8') === 'owner data');
+    fs.rmSync(f.packLink, { recursive: true });
+  }
+
+  // ---------------------------------------------------------------- T9: the gate at every step
+  {
+    const f = fixture();
+    const seen = [];
+    const bad = [];
+    const observe = (point) => {
+      const coreVersion = fs.existsSync(path.join(f.coreLink, 'package.json')) ? JSON.parse(fs.readFileSync(path.join(f.coreLink, 'package.json'), 'utf8')).version : null;
+      if (!coreVersion) return; // no core link: nothing can start in this gap
+      const lock = JSON.parse(fs.readFileSync(path.join(f.ws, LOCK_FILE_NAME), 'utf8'));
+      const { folders } = gatePacks({ workspaceRoot: f.ws, coreVersion, modules: [{ name: 'acme', root: path.join(f.packLink, 'modules') }] });
+      const active = folders.filter((x) => x.state === 'active');
+      for (const x of active) {
+        const pin = lock.packs[x.id];
+        if (!pin || pin.version !== x.version || pin.artifact.digest !== identity(x.dir)?.digest) bad.push(`${point}: ${x.id}@${x.version} active against a lock pinning ${pin?.version}`);
+      }
+      seen.push(`${point}=${active.map((x) => `${x.id}@${x.version}`).join('+') || 'held'}`);
+    };
+    const txn = startTxn(f);
+    observe('start');
+    advance(txn, 'switching');
+    switchTo(txn, f, observe);
+    observe('switched');
+    advance(txn, 'switched');
+    rec(f, { fault: observe });
+    observe('rolled-back');
+    check('T9 at every point of the switch and the rollback, no pack is active against bytes its lock does not pin', bad.length === 0, bad.join('; '));
+    check('T9 not vacuous: acme is active before, after the switch and after the rollback',
+      seen[0] === 'start=acme@1.0.0' && seen.includes('switched=acme@1.1.0') && seen.at(-1) === 'rolled-back=acme@1.0.0', seen.join(' '));
+  }
+} finally {
+  for (const l of links) fs.rmSync(l, { force: true }); // links first, never followed
+  for (const l of links) fs.rmSync(`${l}.txn-flip`, { force: true });
+  fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+}
+
+console.log(`update-transaction selftest: ${passed}/${passed + failed} passed (${process.platform}/${process.arch})`);
+process.exit(failed ? 1 : 0);

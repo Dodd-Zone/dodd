@@ -1,0 +1,12 @@
+name: fx-notes
+description: Module of the contract pack fixture.
+dashboardProvider: { version: 1, entry: dist/provider.cjs }
+dashboardStartup: { version: 1, entry: dist/startup.cjs }
+contributes:
+  pages:
+    - { id: notes, label: Notes, snapshot: true }
+    - { id: charts, label: Charts, snapshot: true }
+    - { id: notes-extra, label: Extra, snapshot: true }
+  services:
+    - { id: notes-sync, label: Notes sync, start: "node {{module}}/dist/service.mjs" }
+    - { id: notes-stray, label: Stray service, start: "node {{module}}/dist/service.mjs" }

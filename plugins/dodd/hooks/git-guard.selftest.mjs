@@ -1,0 +1,371 @@
+// Selftest for the git guard: node plugins/dodd/hooks/git-guard.selftest.mjs
+// Part 1 runs the hook as Claude Code does (JSON on stdin) against a throwaway layout
+// on the real file system. Part 2 runs Windows-style commands through decide() with an
+// injected file system, so they also run on a Linux CI runner.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { decide, findGitInvocations, isMutating, outwardDecision, outwardTexts, pathFlavor, protectedBranches, protectedCheckouts, pushReleaseTags, pushTargets, repoOfUrl, tokenize } from "./git-guard-lib.mjs";
+
+const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "git-guard.mjs");
+
+let pass = 0;
+let total = 0;
+function check(name, cond, detail = "") {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${detail})` : ""}`);
+}
+
+// ---------------------------------------------------------------------------
+// Part 1: the hook process on a real layout
+// ---------------------------------------------------------------------------
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-git-guard-")));
+const mk = (...p) => {
+  const d = path.join(tmp, ...p);
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+const ws = mk("org", "dodd");
+mk("org", "dodd", "content");
+fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
+mk("org", "dodd", ".git");
+const core = mk("org", "dodd-core");
+mk("org", "dodd-core", ".git");
+mk("org", "dodd-core", "apps");
+const pack = mk("org", "packages", "dodd-acme");
+mk("org", "packages", "dodd-acme", ".git");
+const depsight = mk("repos", "DepSight");
+mk("repos", "DepSight", ".git");
+mk("repos", "DepSight", "src");
+const nested = mk("repos", "DepSight", ".claude", "worktrees", "x");
+fs.writeFileSync(path.join(nested, ".git"), "gitdir: ../../../.git/worktrees/x\n");
+const wt = mk("wt", "DepSight", "fix-a");
+fs.writeFileSync(path.join(wt, ".git"), "gitdir: x\n");
+const spaced = mk("repos", "My Repo");
+mk("repos", "My Repo", ".git");
+const missing = path.join(tmp, "repos", "does-not-exist");
+const newBase = mk("repos", "unified-project");
+mk("repos", "unified-project", ".git");
+const projectDir = mk("org", "dodd", "content", "projects", "unified-project");
+fs.writeFileSync(path.join(projectDir, "project.yaml"), `project: TEST\nrepos:\n  - name: unified\n    base: ${JSON.stringify(newBase)}\n    protected: []\n`);
+
+const profilesDir = mk("org", "dodd", "profiles");
+fs.writeFileSync(
+  path.join(profilesDir, "DEPSIGHT.yaml"),
+  `repos:\n  - name: depsight\n    base: ${JSON.stringify(depsight)}\n    protected: []\n`,
+);
+fs.writeFileSync(
+  path.join(profilesDir, "DODD.yaml"),
+  `repos:\n  - name: workspace\n    base: ${JSON.stringify(ws)}\n    landing: ff-main\n  - name: workspace-again\n    base: ${JSON.stringify(ws)}\n`,
+);
+fs.writeFileSync(path.join(profilesDir, "BROKEN.yaml"), "repos: [ {\n");
+
+function run(command, { cwd = ws, tool = "Bash", env = {}, raw } = {}) {
+  const input = raw ?? JSON.stringify({ session_id: "s", hook_event_name: "PreToolUse", cwd, tool_name: tool, tool_input: { command } });
+  const r = spawnSync(process.execPath, [HOOK], {
+    input,
+    encoding: "utf8",
+    env: { ...process.env, DODD_HOME: ws, JARVIS_HOME: "", DODD_PROTECTED_PATHS: "", DODD_GIT_GUARD: "", ...env },
+    timeout: 15000,
+  });
+  let out = null;
+  try {
+    out = r.stdout ? JSON.parse(r.stdout) : null;
+  } catch {
+    out = { unparsed: r.stdout };
+  }
+  return { status: r.status, out, stdout: r.stdout, stderr: r.stderr };
+}
+const denied = (r) => r.out?.hookSpecificOutput?.permissionDecision === "deny";
+check("new project configuration protects its base checkout", denied(run("git commit -m x", { cwd: newBase })));
+const allowed = (r) => r.status === 0 && r.stdout === "";
+
+// The real incident: a failed cd left the shell in DepSight's main checkout.
+let r = run(`cd ${JSON.stringify(missing)}; git switch feat/audit`, { cwd: depsight });
+check("incident: failed cd; git switch in a base clone is denied", denied(r), r.stdout);
+check("deny envelope is the PreToolUse shape", r.out?.hookSpecificOutput?.hookEventName === "PreToolUse" && /worktree add/.test(r.out?.hookSpecificOutput?.permissionDecisionReason ?? "") && /wt create/.test(r.out?.hookSpecificOutput?.permissionDecisionReason ?? ""), r.stdout);
+check("incident: persisted cwd in the base clone, bare git merge is denied", denied(run("git merge origin/feat/x", { cwd: depsight })));
+check("incident: failed cd, newline, git merge is denied", denied(run(`cd ${JSON.stringify(missing)}\ngit merge feat/x`, { cwd: depsight })));
+check("failed cd && git switch is allowed (the chain stops)", allowed(run(`cd ${JSON.stringify(missing)} && git switch feat/audit`, { cwd: depsight })));
+check("failed cd || git commit runs in the old dir and is denied", denied(run(`cd ${JSON.stringify(missing)} || git commit -m x`, { cwd: depsight })));
+check("subfolder of a base clone is denied", denied(run("git commit -m x", { cwd: path.join(depsight, "src") })));
+
+// Base vs protected: a base clone may go back to main, detach to try a ref, and fast-forward.
+for (const c of ["switch main", "switch master", "switch -q main", "checkout main", "checkout master", "switch --detach origin/feat/x", "switch -d abc123", "pull --ff-only", "pull --ff-only origin main"]) {
+  check(`base clone allows: git ${c}`, allowed(run(`git ${c}`, { cwd: depsight })));
+}
+for (const c of ["switch feat/x", "switch -c feat/x", "checkout feat/x", "checkout main -- a.txt", "checkout -b feat/x", "pull", "pull --rebase", "pull --ff-only --rebase", "commit -m x", "push origin main", "tag v1"]) {
+  check(`base clone denies: git ${c}`, denied(run(`git ${c}`, { cwd: depsight })));
+}
+const baseMsg = run("git commit -m 'Release 1.0.0'", { cwd: depsight }).out?.hookSpecificOutput?.permissionDecisionReason ?? "";
+check("base clone deny message names the release script", /release\.mjs/.test(baseMsg) && /pull --ff-only/.test(baseMsg), baseMsg);
+const protMsg = run(`git -C ${JSON.stringify(core)} commit -m x`).out?.hookSpecificOutput?.permissionDecisionReason ?? "";
+check("protected deny message does not offer the base allowances", protMsg !== "" && !/pull --ff-only/.test(protMsg), protMsg);
+check("protected path that is also a base: protected wins", denied(run("git switch main", { cwd: depsight, env: { DODD_PROTECTED_PATHS: depsight } })));
+
+// The workspace commits to main by rule, even when a profile lists it as a base.
+check("workspace: git commit allowed", allowed(run("git commit -m x", { cwd: ws })));
+check("workspace: git push allowed", allowed(run("git add content && git commit -m x && git push", { cwd: ws })));
+
+// Prod core and pack, built in.
+check("prod core via git -C relative is denied", denied(run("git -C ../dodd-core commit -m x", { cwd: ws })));
+check("prod core via cd && git pull is denied", denied(run(`cd ${JSON.stringify(core)} && git pull`, { cwd: ws })));
+check("prod core subfolder via cd is denied", denied(run(`cd ${JSON.stringify(path.join(core, "apps"))} && git checkout -- file.ts`)));
+check("prod pack via git -C is denied", denied(run(`git -C ${JSON.stringify(pack)} push origin main`)));
+check("dodd is not a prefix of dodd-core: workspace still allowed after", allowed(run(`git -C ${JSON.stringify(ws)} commit -m x`, { cwd: core })));
+
+// Read-only git is allowed everywhere.
+for (const c of ["status", "tag", "tag --list", "log --oneline -5", "diff HEAD~1", "show HEAD", "fetch origin", "worktree add ../x -b feat/x origin/main", "worktree list", "worktree prune", "branch", "branch -a", "branch --show-current", "branch --list feat/*", "rev-parse HEAD", "remote -v", "config --get user.name", "blame README.md", "grep foo"]) {
+  check(`read-only: git ${c} in prod core is allowed`, allowed(run(`git -C ${JSON.stringify(core)} ${c}`)));
+}
+// The deny list.
+for (const c of ["switch main", "checkout main", "checkout -- a.txt", "merge x", "rebase origin/main", "reset --hard", "reset HEAD~1", "commit -m x", "push", "pull --ff-only", "cherry-pick abc", "revert abc", "stash", "stash list", "clean -fd", "branch -D x", "branch -d x", "branch -m a b", "branch newname", "tag v1.0.0", "tag -d v1.0.0", "am x.patch", "apply x.patch", "restore a.txt"]) {
+  check(`deny: git ${c} in prod core`, denied(run(`git -C ${JSON.stringify(core)} ${c}`)));
+}
+
+// Nested and external worktrees are their own checkouts.
+check("linked worktree nested under a base clone is allowed", allowed(run("git commit -m x && git push -u origin HEAD", { cwd: nested })));
+check("external worktree via absolute git -C is allowed", allowed(run(`git -C ${JSON.stringify(wt)} commit -m x`, { cwd: depsight })));
+
+// Shell shapes.
+check("bash -c with cd && git commit is denied", denied(run(`bash -c "cd ${core.replace(/\\/g, "/")} && git commit -m x"`)));
+check("pushd; git rebase; popd is denied", denied(run(`pushd ${JSON.stringify(core)}; git rebase main; popd`)));
+check("popd returns to the workspace", allowed(run(`pushd ${JSON.stringify(core)}; git status; popd; git commit -m x`)));
+check("subshell (cd core && git commit) is denied", denied(run(`(cd ${JSON.stringify(core)} && git commit -m x); git status`)));
+check("subshell does not leak its cd", allowed(run(`(cd ${JSON.stringify(core)} && git status); git commit -m x`)));
+check("PowerShell Set-Location -Path; git reset is denied", denied(run(`Set-Location -Path ${JSON.stringify(core)}; git reset --hard`, { tool: "PowerShell" })));
+check("PowerShell & git.exe -C push is denied", denied(run(`& "git.exe" -C ${JSON.stringify(core)} push`, { tool: "PowerShell" })));
+check("env prefix and -c option are skipped", denied(run(`GIT_TRACE=1 git -c core.pager=cat -C ${JSON.stringify(core)} commit -m x`)));
+check("--work-tree points at prod core: denied", denied(run(`git --work-tree=${JSON.stringify(core)} --git-dir=${JSON.stringify(path.join(core, ".git"))} commit -m x`)));
+check("quoted git message mentioning commit is not a second git", allowed(run(`echo "git commit -m x"`, { cwd: core })));
+
+// Other protected sources.
+check("DODD_PROTECTED_PATHS protects a quoted path with spaces", denied(run(`cd "${spaced}" && git commit -m x`, { env: { DODD_PROTECTED_PATHS: `${tmp}/nothing;${spaced}` } })));
+check("without DODD_PROTECTED_PATHS that path is allowed", allowed(run(`cd "${spaced}" && git commit -m x`)));
+check("DODD_GIT_GUARD=0 turns the guard off", allowed(run("git merge x", { cwd: depsight, env: { DODD_GIT_GUARD: "0" } })));
+
+// Fail open and stay quiet.
+check("non-git command: no output", allowed(run("ls -la", { cwd: core })));
+check("Grep tool: no output", allowed(run("git commit", { cwd: core, tool: "Grep" })));
+check("garbage stdin: exit 0, no output", allowed(run("", { raw: "{not json git" })));
+// Commit messages with their own quotes must not make the guard give up.
+const C = JSON.stringify(core);
+check("unclosed quote in a message: still denied", denied(run(`git -C ${C} commit -m "unbalanced`)));
+check("escaped inner quotes in -m: denied", denied(run(`git -C ${C} commit -m "fix \\"x\\" now"`)));
+check("heredoc message with a double quote in the body: denied", denied(run(`git -C ${C} commit -m "$(cat <<'EOF'\nSay "hi" here\nEOF\n)"`)));
+check("-F - heredoc with an apostrophe in the body: denied", denied(run(`git -C ${C} commit -F - <<EOF\nDon't stop\nEOF`)));
+check("heredoc body lines are not commands", allowed(run(`cat > notes.txt <<'EOF'\ngit -C ${core} push\nEOF\ngit status`)));
+check("PowerShell here-string then git commit: denied", denied(run(`$m = @'\nIt's "quoted"\n'@\ngit -C ${C} commit -m $m`, { tool: "PowerShell" })));
+check("heredoc then a second git in the same command is still read", denied(run(`cat <<EOF > a.txt\nx\nEOF\ngit -C ${C} push`)));
+
+// Profiles folder missing: built-ins still apply, DepSight no longer does.
+fs.renameSync(profilesDir, `${profilesDir}.off`);
+check("no profiles folder: base clone allowed", allowed(run("git merge x", { cwd: depsight })));
+check("no profiles folder: prod core still denied", denied(run("git commit -m x", { cwd: core })));
+fs.renameSync(`${profilesDir}.off`, profilesDir);
+
+// No workspace at all: only DODD_PROTECTED_PATHS.
+const noWs = run("git commit -m x", { cwd: core, env: { DODD_HOME: path.join(tmp, "nowhere") } });
+check("no workspace: prod core not known, allowed", allowed(noWs), noWs.stdout + noWs.stderr);
+
+// ---------------------------------------------------------------------------
+// Part 2: Windows paths, through decide() with an injected file system
+// ---------------------------------------------------------------------------
+
+const W = { home: "C:\\work\\dodd" };
+const dirs = new Set(["c:\\work\\dodd", "c:\\work\\dodd-core", "c:\\work\\dodd-core\\apps", "c:\\work\\packages\\dodd-acme", "c:\\work\\depsight", "c:\\work\\tools"]);
+const exists = (p) => dirs.has(pathFlavor(true).key(p));
+const wdecide = (command, cwd = W.home, env = {}, tool = "Bash") =>
+  decide({ tool_name: tool, cwd, tool_input: { command } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "", ...env }, win: true, exists, realpath: () => { throw new Error("no"); }, readDir: (d) => (/[\\/]packages$/i.test(d) ? ["dodd-acme"] : []), homeDir: "C:\\home\\u" });
+
+check("win: git-bash /c/ path cd && commit is denied", wdecide("cd /c/work/dodd-core && git commit -m x")?.decision === "deny");
+check("win: backslash git -C push is denied", wdecide('git -C "C:\\work\\packages\\dodd-acme" push')?.decision === "deny");
+check("win: case-insensitive match", wdecide("git -C c:/WORK/Dodd-Core merge x")?.decision === "deny");
+check("win: Set-Location; git switch is denied", wdecide("Set-Location C:\\work\\dodd-core; git switch x", W.home, {}, "PowerShell")?.decision === "deny");
+check("win: Set-Location -LiteralPath forward slashes", wdecide("Set-Location -LiteralPath 'C:/work/dodd-core/apps'; git stash", W.home, {}, "PowerShell")?.decision === "deny");
+check("win: workspace commit allowed", wdecide("git -C C:/work/dodd commit -m x") === null);
+check("win: relative ..\\dodd-core from the workspace is denied", wdecide("cd ..\\dodd-core; git push")?.decision === "deny");
+check("win: incident with DODD_PROTECTED_PATHS", wdecide("cd C:/work/nope/x; git merge main", "C:\\work\\depsight", { DODD_PROTECTED_PATHS: "C:/work/depsight" })?.decision === "deny");
+check("win: $env: variable expands in Set-Location", wdecide("Set-Location $env:CORE; git commit -m x", W.home, { CORE: "C:\\work\\dodd-core" }, "PowerShell")?.decision === "deny");
+check("win: unknown variable makes the dir unknown, allowed", wdecide("cd $NOPE && git commit -m x") === null);
+check("win: /mnt/c path", wdecide("git -C /mnt/c/work/dodd-core reset --hard")?.decision === "deny");
+check("win: other folder allowed", wdecide("cd C:/work/tools && git commit -m x") === null);
+
+// Unit checks on the pieces.
+check("tokenize keeps Windows backslashes", tokenize("cd C:\\a\\b && git status").map((t) => t.w ?? t.op).join("|") === "cd|C:\\a\\b|&&|git|status");
+check("tokenize keeps 2>&1 as a word", tokenize("git status 2>&1").length === 3);
+check("findGitInvocations: -C stacks", findGitInvocations("git -C /a -C b status", { cwd: "/x", win: false, exists: () => true })[0].dir === "/a/b");
+check("isMutating: branch listing vs create", !isMutating("branch", ["-vv"]) && isMutating("branch", ["new"]) && isMutating("branch", ["--set-upstream-to=origin/x"]));
+check("win: a protected checkout can list tags", wdecide("git -C C:/work/dodd-core tag --list v*") === null);
+check("win: a protected checkout still refuses tag creation", wdecide("git -C C:/work/dodd-core tag candidate")?.decision === "deny");
+check("isMutating: bare tag command lists", !isMutating("tag", []));
+check("isMutating: explicit tag list modes and display options", [
+  ["-l"], ["--list", "-n5", "--sort=-version:refname"], ["--contains", "HEAD"],
+  ["--points-at=HEAD"], ["--list", "--", "-f"],
+].every((args) => !isMutating("tag", args)));
+check("isMutating: reject tag writes and ambiguous options", [
+  ["candidate"], ["-d", "candidate"], ["-f", "candidate"], ["-a", "candidate"], ["-s", "candidate"],
+  ["--list", "--delete", "candidate"], ["--", "--list"], ["--format", "--list", "candidate"],
+].every((args) => isMutating("tag", args)));
+const prot = protectedCheckouts({ home: "/org/dodd", env: { DODD_PROTECTED_PATHS: "/a; /b ;" }, win: false, readDir: (d) => (d === "/org/packages" ? ["dodd-acme", "second-pack"] : ["X.yaml", "notes.txt"]), readFile: () => "", parseYaml: () => ({ repos: [{ base: "/org/dodd" }, { base: "/r/one", protected: "/r/prod" }, { base: "/r/ws", landing: "ff-main" }] }) });
+const protPaths = prot.map((e) => e.path);
+check("protectedCheckouts: built-ins (each pack in packages/), profiles, env; workspace and ff-main dropped", ["/org/dodd-core", "/org/packages/dodd-acme", "/org/packages/second-pack", "/org/versions", "/r/prod", "/r/one", "/a", "/b"].every((p) => protPaths.includes(p)) && !protPaths.includes("/org/dodd") && !protPaths.includes("/r/ws"), protPaths.join(","));
+const protMissing = protectedCheckouts({ home: "/org/dodd", env: { DODD_PROTECTED_PATHS: "" }, win: false, readDir: (d) => { if (d === "/org/packages") throw new Error("ENOENT"); return []; }, readFile: () => "", parseYaml: () => ({ repos: [] }) }).map((e) => e.path);
+check("protectedCheckouts: no packages folder: the core and versions are still built in, nothing throws", protMissing.includes("/org/dodd-core") && protMissing.includes("/org/versions") && !protMissing.some((x) => x.startsWith("/org/packages")), protMissing.join(","));
+
+// ---------------------------------------------------------------------------
+// Part 3: pushes to a protected branch (main of dodd-zone/dodd), from any checkout
+// ---------------------------------------------------------------------------
+
+const CORE_URL = "git@github-personal:dodd-zone/dodd.git";
+/** A fake git: answers by argument string; `branch` is the current branch, `push` the @{push} answer. */
+const fakeGit = ({ branch = "feat/x", push = `origin/${branch}`, urls = { origin: CORE_URL } } = {}) => (_dir, args) => {
+  const k = args.join(" ");
+  if (k === "symbolic-ref --quiet --short HEAD") return branch;
+  if (k === "rev-parse --abbrev-ref --symbolic-full-name @{push}") return push;
+  const m = /^remote get-url --push (\S+)$/.exec(k);
+  if (m) return urls[m[1]] ?? null;
+  return null;
+};
+const pdecide = (command, gq = fakeGit(), extra = {}) =>
+  decide({ tool_name: "Bash", cwd: "/wt/dodd-core/feat-x", tool_input: { command } }, { home: null, env: { DODD_PROTECTED_PATHS: "" }, win: false, exists: () => true, gitQuery: gq, ...extra });
+const pDenied = (c, gq, extra) => pdecide(c, gq, extra)?.decision === "deny";
+
+check("push: `git push origin main` from a worktree is denied", pDenied("git push origin main"));
+check("push: the reason names release.mjs --prepare / --finish", /--prepare/.test(pdecide("git push origin main")?.reason ?? "") && /--finish/.test(pdecide("git push origin main")?.reason ?? ""));
+check("push: HEAD:main is denied", pDenied("git push origin HEAD:main"));
+check("push: x:refs/heads/main is denied", pDenied("git push origin feat/x:refs/heads/main"));
+check("push: +src:main (force) is denied", pDenied("git push --force origin +feat/x:main"));
+check("push: deleting main (:main, --delete main) is denied", pDenied("git push origin :main") && pDenied("git push --delete origin main"));
+check("push: --all and --mirror are denied", pDenied("git push --all origin") && pDenied("git push --mirror origin"));
+check("push: a non-release tag is allowed", pdecide("git push origin test-tag") === null && pdecide("git push origin refs/tags/v0.22.0-rc1") === null && pdecide("git push origin v1.2") === null);
+check("push (S-15): a v<X.Y.Z> tag to dodd-zone/dodd is denied in every spelling",
+  ["git push origin v0.22.0", "git push origin refs/tags/v0.22.0", "git push origin HEAD:refs/tags/v0.22.0", "git push origin +feat/x:refs/tags/v0.22.0", "git push origin tag v0.22.0", "git push --tags origin", "git push origin --follow-tags", "git push --mirror origin", "git push origin main v0.22.0"].every((c) => pDenied(c)));
+check("push (S-15): the reason names release.mjs --finish", /--finish/.test(pdecide("git push origin v0.22.0")?.reason ?? "") && /v0\.22\.0/.test(pdecide("git push origin v0.22.0")?.reason ?? ""));
+// The release repo (docs/shipping.md, "Publishing to a release repo") is another repository: its tags and main are the publish script's to push, and the script runs git itself.
+const RELEASE_REPO_GQ = fakeGit({ branch: "main", urls: { origin: "git@github-personal:acme/dodd-release.git" } });
+check("push (release repo): a release tag and main of acme/dodd-release are not guarded", pdecide("git push origin v0.31.0", RELEASE_REPO_GQ) === null && pdecide("git push --atomic origin main v0.31.0", RELEASE_REPO_GQ) === null && pdecide("git push --tags origin", RELEASE_REPO_GQ) === null);
+check("push (release repo): the guard still protects dodd-zone/dodd itself", pDenied("git push origin v0.31.0") && pDenied("git push origin main"));
+check("publish: running publish-release.mjs is not a git push and is not blocked", pdecide("node ops/scripts/publish-release.mjs 0.31.0 --dry-run") === null && pdecide("node ops/scripts/publish-release.mjs 0.31.0") === null);
+check("push (S-15): a bare `git push` with no tag is not a tag push", pdecide("git push", fakeGit({ branch: "feat/x" })) === null);
+check("push (S-15): deleting a tag is not a tag push", pdecide("git push origin --delete v0.22.0") === null);
+check("push (S-15): another repo's tags are allowed (workspace, packs)", pdecide("git push origin v0.22.0", fakeGit({ urls: { origin: "https://github.com/someone/pack.git" } })) === null && pdecide("git push --tags origin", fakeGit({ urls: { origin: "https://github.com/someone/pack.git" } })) === null);
+check("push (S-15): a URL remote and an alias that point at dodd-zone/dodd are denied", pDenied("git push https://github.com/dodd-zone/dodd.git v0.22.0", fakeGit({ urls: {} })) && pDenied("git push upstream v0.22.0", fakeGit({ urls: { upstream: "https://github.com/dodd-zone/dodd.git" } })));
+check("push (S-15): an unknown remote is allowed (fail open)", pdecide("git push nowhere v0.22.0", fakeGit({ urls: {} })) === null);
+check("pushReleaseTags: forms", JSON.stringify(pushReleaseTags(["-o", "x", "origin", "v1.0.0", "refs/tags/v1.0.1", "a:refs/tags/v1.0.2", "feat/x", "tag", "v1.0.3"])) === JSON.stringify({ remote: "origin", tags: ["v1.0.0", "v1.0.1", "v1.0.2", "v1.0.3"], all: false }) && pushReleaseTags(["origin", "--tags"]).all === true);
+check("push: a feature branch is allowed (with -u too)", pdecide("git push -u origin feat/x") === null && pdecide("git push origin HEAD") === null);
+check("push: stage is allowed (release.mjs pushes it; feature PRs merge there)", pdecide("git push origin HEAD:stage") === null);
+check("push: bare `git push` on main is denied", pDenied("git push", fakeGit({ branch: "main" })));
+check("push: bare `git push` on a feature branch is allowed", pdecide("git push", fakeGit({ branch: "feat/x" })) === null);
+check("push: `git push origin HEAD` on main is denied", pDenied("git push origin HEAD", fakeGit({ branch: "main" })));
+check("push: another remote name that points at dodd-zone/dodd is denied", pDenied("git push github-personal main", fakeGit({ urls: { "github-personal": "https://github.com/dodd-zone/dodd.git" } })));
+check("push: a URL remote is resolved without git", pDenied("git push https://github.com/Dodd-Zone/dodd.git main", fakeGit({ urls: {} })));
+check("push: the workspace (another repo) pushes main freely", pdecide("git push origin main", fakeGit({ branch: "main", urls: { origin: "https://github.com/someone/dodd.git" } })) === null);
+check("push: an unknown remote is allowed (fail open)", pdecide("git push nowhere main", fakeGit({ urls: {} })) === null);
+check("push: cd then push is followed", pDenied("cd /wt/dodd-core/other && git push origin main"));
+check("push: DODD_PROTECTED_BRANCHES adds a repo's branch",
+  pdecide("git push origin main", fakeGit({ urls: { origin: "git@github.com:o/pack.git" } }), { env: { DODD_PROTECTED_BRANCHES: "o/pack:main" } })?.decision === "deny");
+check("push: a profile's protectedBranches adds one (with its remote)",
+  pdecide("git push origin release", fakeGit({ urls: { origin: "git@github.com:o/pack.git" } }), { home: "/org/dodd", readDir: () => ["P.yaml"], readFile: () => "", parseYaml: () => ({ repos: [{ name: "pack", remote: "O/Pack", protectedBranches: ["release"] }] }) })?.decision === "deny");
+check("pushTargets: refspec forms", JSON.stringify(pushTargets(["-o", "ci.skip", "origin", "a:b", "+c", ":d", "refs/tags/v1", "refs/heads/e"], { current: "cur" })) === JSON.stringify({ remote: "origin", branches: ["b", "c", "d", "e"], all: false }));
+// A canonical (version 1) manifest keeps its clone in the private machine registry; both still protect.
+{
+  const gone = () => { throw Object.assign(new Error("none"), { code: "ENOENT" }); };
+  const files = {
+    "/org/dodd/content/projects/app/project.yaml": JSON.stringify({ version: 1, key: "APP", name: "A", repos: [{ id: "main", remote: "o/app", packs: { worktrees: { protectedBranches: ["release"], landing: "pr" } } }] }),
+    "/org/dodd/.dodd/machine.yaml": JSON.stringify({ version: 1, projects: { APP: { repos: { main: { base: "/r/canon", packs: { worktrees: { protected: ["/r/prod-canon"] } } } } } } }),
+  };
+  const canon = { home: "/org/dodd", env: {}, win: false, readDir: (d) => (d.endsWith("projects") ? ["app"] : gone()), readFile: (f) => files[f] ?? gone(), parseYaml: JSON.parse };
+  const paths = protectedCheckouts(canon).map((e) => e.path);
+  check("protectedCheckouts: a canonical project's bound clone and private protected list", paths.includes("/r/canon") && paths.includes("/r/prod-canon"), paths.join(","));
+  check("protectedBranches: a canonical repository's portable protectedBranches with its remote", protectedBranches(canon).some((b) => b.repo === "o/app" && b.branch === "release"));
+  check("protectedCheckouts: a canonical project without a machine binding adds no clone", !protectedCheckouts({ ...canon, readFile: (f) => (f.endsWith("machine.yaml") ? gone() : files[f]) }).some((e) => e.path === "/r/canon"));
+  {
+    const write = process.stderr.write;
+    let err = "";
+    process.stderr.write = (s) => ((err += s), true);
+    try {
+      protectedCheckouts({ ...canon, parseYaml: (t) => { if (t === files["/org/dodd/.dodd/machine.yaml"]) throw new SyntaxError("bad indent at base: /r/private-clone"); return JSON.parse(t); } });
+    } finally {
+      process.stderr.write = write;
+    }
+    check("protectedCheckouts: an unparsable machine.yaml is skipped without quoting its contents", err.includes("skipped .dodd/machine.yaml") && !err.includes("/r/private-clone"), err.trim());
+  }
+}
+check("protectedBranches: built-in main of dodd-zone/dodd", protectedBranches({ home: null, env: {} }).some((b) => b.repo === "dodd-zone/dodd" && b.branch === "main"));
+check("repoOfUrl: ssh alias, https, scp", repoOfUrl("git@github-personal:dodd-zone/dodd.git") === "dodd-zone/dodd" && repoOfUrl("https://github.com/A/B") === "a/b" && repoOfUrl("C:/tmp/origin.git") === null);
+
+// The hook process on a real repo: the remote URL and branch come from git itself.
+const realRepo = mk("wt", "dodd-core", "push-test");
+const gitR = (...a) => spawnSync("git", ["-C", realRepo, ...a], { encoding: "utf8" });
+gitR("init", "-q", "-b", "main");
+gitR("remote", "add", "origin", "https://github.com/dodd-zone/dodd.git");
+check("hook: a real worktree pushing main of dodd-zone/dodd is denied", denied(run("git push origin main", { cwd: realRepo })));
+check("hook: a real checkout on main, bare `git push`, is denied", denied(run("git push", { cwd: realRepo })));
+check("hook (S-15): the same repo pushing a release tag is denied, a non-release tag is allowed", denied(run("git push origin v9.9.9", { cwd: realRepo })) && denied(run("git push --tags origin", { cwd: realRepo })) && allowed(run("git push origin scratch-tag", { cwd: realRepo })));
+gitR("remote", "set-url", "origin", "https://github.com/someone/else.git");
+check("hook: another repo's main is allowed", allowed(run("git push origin main", { cwd: realRepo })));
+
+// ---------------------------------------------------------------------------
+// Part 3: outward text (gh and git commit) to dodd-zone/dodd
+// ---------------------------------------------------------------------------
+{
+  // A fake scan: any C:\Users\<name> is a finding (the real rules are tested in
+  // ops/scripts/outward-text.selftest.mjs).
+  const scan = (t) => (/[A-Za-z]:[\\/]+Users[\\/]+(?!<)\w+/.test(t) ? [{ line: 1, rule: "user-path", shown: "C:\\Users\\…(5 chars)" }] : []);
+  const files = { "C:\\w\\body.md": "evidence C:\\Users\\alice\\x", "C:\\w\\clean.md": "all <org> here", "C:\\w\\repo\\msg.txt": "fix: C:\\Users\\alice path" };
+  const opts = (extra = {}) => ({ scan, win: true, exists: () => true, homeDir: "C:\\Users\\alice", env: {}, readFile: (f) => { if (f in files) return files[f]; throw new Error("ENOENT"); }, repoOf: (d) => (/repo/i.test(d) ? "dodd-zone/dodd" : "someone/else"), ...extra });
+  const ask = (command, cwd = "C:\\w", extra) => outwardDecision({ tool_name: "Bash", cwd, tool_input: { command } }, opts(extra));
+  const P = "C:\\Users\\alice\\x";
+
+  const texts = outwardTexts(`GH_TOKEN=$(gh auth token --user u) gh pr create --repo dodd-zone/dodd --title T --body-file "C:\\w\\body.md"`, { cwd: "C:\\w", win: true, exists: () => true });
+  check("outward: gh pr create with GH_TOKEN prefix, --repo and --body-file is read", texts.length === 1 && texts[0].repo === "dodd-zone/dodd" && texts[0].texts.some((t) => t.file === "C:\\w\\body.md"), JSON.stringify(texts));
+  check("outward: a leaky --body-file to dodd-zone/dodd is asked about", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\body.md`)?.decision === "ask");
+  check("outward: the reason names the finding, masked", /user-path/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? "") && !/alice/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? ""));
+  check("outward: a clean --body-file is allowed", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\clean.md`) === null);
+  check("outward: inline --body with a path is asked about", ask(`gh pr edit 5 --repo dodd-zone/dodd --body "see ${P}"`)?.decision === "ask");
+  check("outward: --body=<text> form", ask(`gh issue comment 3 --repo=dodd-zone/dodd --body="${P}"`)?.decision === "ask");
+  check("outward: gh release create --notes-file", ask(`gh release create v1.0.0 --repo dodd-zone/dodd --notes-file C:\\w\\body.md`)?.decision === "ask");
+  check("outward: gh pr merge --body", ask(`gh pr merge 9 --repo dodd-zone/dodd --merge --body "${P}"`)?.decision === "ask");
+  check("outward: gh api PATCH with -F body=@file (how bodies are edited by hand)", ask(`gh api -X PATCH repos/dodd-zone/dodd/pulls/119 -F body=@C:\\w\\body.md`)?.decision === "ask");
+  check("outward: gh api --input file", ask(`gh api -X PATCH repos/dodd-zone/dodd/pulls/119 --input C:\\w\\body.md`)?.decision === "ask");
+  check("outward: gh api -f body=<text>", ask(`gh api repos/dodd-zone/dodd/issues/3/comments -f body="${P}"`)?.decision === "ask");
+  check("outward: another repo (--repo) is never scanned", ask(`gh pr create --repo acme/app --body "${P}"`) === null);
+  check("outward: no --repo: the repo of the directory (another repo) is not scanned", ask(`gh pr create --body "${P}"`, "C:\\w\\other") === null);
+  check("outward: no --repo, run inside a dodd-zone/dodd checkout: scanned", ask(`gh pr create --body "${P}"`, "C:\\w\\repo")?.decision === "ask");
+  check("outward: DODD_OUTWARD_REPOS adds a repo", ask(`gh pr create --repo me/pub --body "${P}"`, "C:\\w", { env: { DODD_OUTWARD_REPOS: "me/pub" } })?.decision === "ask");
+  check("outward: a body file that does not exist yet fails open", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\missing.md`) === null);
+  check("outward: read-only gh calls are ignored", ask(`gh pr view 5 --repo dodd-zone/dodd --json body`) === null && ask(`gh api repos/dodd-zone/dodd/pulls/5`) === null);
+  check("outward: git commit -m in a dodd-zone/dodd checkout", ask(`git -C C:\\w\\repo commit -m "fix ${P}"`)?.decision === "ask");
+  check("outward: git commit -F <file> relative to git -C", ask(`git -C C:\\w\\repo commit -F msg.txt`)?.decision === "ask");
+  check("outward: git commit -m in another repo is not scanned", ask(`git -C C:\\w\\other commit -m "fix ${P}"`) === null);
+  check("outward: a clean commit message is allowed", ask(`git -C C:\\w\\repo commit -m "fix: placeholders"`) === null);
+  check("outward: PowerShell form", outwardDecision({ tool_name: "PowerShell", cwd: "C:\\w", tool_input: { command: `& gh pr create --repo dodd-zone/dodd --body-file 'C:\\w\\body.md'` } }, opts())?.decision === "ask");
+
+  // The hook process: a real body file with a user path, to dodd-zone/dodd, is asked about.
+  const bodyFile = path.join(tmp, "leaky-body.md");
+  fs.writeFileSync(bodyFile, "| doctor | info | it serves C:\\Users\\zqalice\\org\\dodd |\n");
+  const hr = run(`gh pr create --repo dodd-zone/dodd --title x --body-file ${JSON.stringify(bodyFile)}`, { env: { LEAK_SCAN_IDENTITY: "0" } });
+  check("hook: a leaky --body-file for dodd-zone/dodd is asked about (not denied)", hr.out?.hookSpecificOutput?.permissionDecision === "ask" && /outward-text guard/.test(hr.out?.hookSpecificOutput?.permissionDecisionReason ?? ""), hr.stdout + hr.stderr);
+  check("hook: the reason does not repeat the name", !/zqalice/.test(hr.stdout), hr.stdout);
+  check("hook: DODD_OUTWARD_GUARD=0 turns it off", allowed(run(`gh pr create --repo dodd-zone/dodd --title x --body-file ${JSON.stringify(bodyFile)}`, { env: { DODD_OUTWARD_GUARD: "0" } })));
+  check("hook: the same body for another repo is allowed", allowed(run(`gh pr create --repo someone/else --title x --body-file ${JSON.stringify(bodyFile)}`)));
+
+  // git commit -m: the repo comes from the checkout's origin, here an ssh host alias.
+  const commitRepo = mk("wt", "dodd-core", "commit-test");
+  spawnSync("git", ["-C", commitRepo, "init", "-q", "-b", "feat/x"], { encoding: "utf8" });
+  spawnSync("git", ["-C", commitRepo, "remote", "add", "origin", "git@github-someone:dodd-zone/dodd.git"], { encoding: "utf8" });
+  const cr = run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo, env: { LEAK_SCAN_IDENTITY: "0" } });
+  check("hook: a leaky commit message in a dodd-zone/dodd checkout (ssh-alias origin) is asked about", cr.out?.hookSpecificOutput?.permissionDecision === "ask", cr.stdout + cr.stderr);
+  spawnSync("git", ["-C", commitRepo, "remote", "set-url", "origin", "git@github.com:someone/else.git"], { encoding: "utf8" });
+  check("hook: the same commit message in another repo is allowed", allowed(run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo })));
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`\n${pass}/${total} passed`);
+if (pass !== total) process.exitCode = 1;

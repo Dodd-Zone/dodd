@@ -1,0 +1,195 @@
+// The install move (v0.52 E+F contract 3.2): every pack becomes a Git-backed install in the versions
+// layout, <org>/packages/<repo> a link to versions/<repo>@<version>, a worktree of the bare store
+// versions/<repo>.git whose origin is the trusted repository. `dodd packs add <path>` and
+// `dodd packs install <id>` (packs.mjs) plan with planAdd / planInstall and act with applyMove.
+//
+//   add      case B: a clean Git checkout exactly at a release tag, not yet in the layout. It is
+//            registered at the same version: its bytes must equal the release folder's (no local changes).
+//   install  case C: a pack the catalog names (pack-catalog.json). Its highest release whose host.core
+//            holds the running core replaces the folder at <org>/packages/<repo> (a non-Git copy), or is
+//            installed fresh. The new release must keep every module the old folder had.
+// The move is one update transaction of kind `install`: the old folder is renamed to
+// versions/<repo>@<version>-legacy, the link and the state.json entry are made, and the lock gains or
+// moves the pin when there is one. A failure after the rename puts the folder back (restoreMoved).
+// The -legacy folder stays until versions.mjs gc --include-legacy. Needs the versions layout.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { classifyPackFolder, installedIdentity } from '../../../packages/core-lib/src/pack-gate.mjs';
+import { HOST_PACK_APIS, TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
+import { satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
+import { parseOriginUrl, verifyRelease } from './pack-provenance.mjs';
+import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs';
+import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
+import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
+import { prepareVersion, readState, samePath, versionDirName, versionInfo } from './versions.mjs';
+import { yamlLib } from './migrations.mjs';
+import { configFileOf } from './legacy-names.mjs';
+
+const CATALOG = new URL('../../../packages/core-lib/src/pack-catalog.json', import.meta.url);
+export const readCatalog = () => JSON.parse(fs.readFileSync(CATALOG, 'utf8'));
+
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+const tryGit = (...a) => { try { return git(...a); } catch { return null; } };
+const refuse = (code, message) => ({ ok: false, code, message });
+const moduleNames = (dir) => { try { return fs.readdirSync(path.join(dir, 'modules'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return []; } };
+const versionOf = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version ?? null; } catch { return null; } };
+const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+
+/** The versions layout around this core: { root, org, state }, or a refusal. */
+function layout(coreRoot) {
+  const info = versionInfo(coreRoot);
+  if (!info) return refuse('no-layout', 'the core is not in the versions layout: run versions.mjs adopt first (a single checkout installs a pack as a plain clone at its tag)');
+  return { ok: true, root: info.root, org: path.dirname(info.root), state: readState(info.root) ?? { repos: {} } };
+}
+
+/** Every store the installer makes or touches gives the tag's exact bytes on every machine (1.3). */
+function lineEndingKeys(store) {
+  git('--git-dir', store, 'config', 'core.autocrlf', 'false');
+  git('--git-dir', store, 'config', 'core.eol', 'lf');
+}
+
+/** Case B: plan registering the checkout at `dir` in the layout at its own version. */
+export function planAdd({ coreRoot, dir, sources = TRUSTED_SOURCES }) {
+  const l = layout(coreRoot);
+  if (!l.ok) return l;
+  const at = path.resolve(dir);
+  const repo = path.basename(at);
+  if (path.resolve(path.dirname(at)) !== path.join(l.org, 'packages')) return refuse('wrong-place', `${at} must sit at ${path.join(l.org, 'packages', repo)} (the link depth the layout needs)`);
+  if (l.state.repos[repo]) return refuse('already-in-layout', `${repo} is already in the versions layout`);
+  if (isLink(at)) return refuse('wrong-place', `${at} is a link, not a checkout`);
+  const st = repoState(at, { name: repo });
+  if (!st.hasOrigin) return refuse('no-origin', `${at} has no origin remote`);
+  if (st.dirty.length) return refuse('tree-dirty', `${at} has uncommitted changes:\n${st.dirty.join('\n')}`);
+  if (!st.atTag || st.atTag !== st.current) return refuse('not-at-tag', `${at} is not exactly at its release tag v${st.current}`);
+  const c = classifyPackFolder(at);
+  if (!c.manifest) return refuse('not-contract', `${at} has no valid dodd.pack/1 manifest${c.invalid ? ` (${c.invalid})` : ''}: install its converted release instead`);
+  const v = verifyRelease({ dir: at, id: c.manifest.id, version: st.current, sources });
+  if (!v.ok) return refuse(v.code, `${at} is not a verified release: ${v.message}`);
+  return { ok: true, kind: 'add', root: l.root, org: l.org, repo, id: c.manifest.id, version: st.current, revision: v.commit, oldDir: at, oldVersion: st.current, manifest: c.manifest, url: git('-C', at, 'config', '--get', 'remote.origin.url') };
+}
+
+/** The clone URL for `repo`: the core store's origin with the repository name replaced (D23). */
+function cloneUrl(coreRoot, repo, sources) {
+  const url = tryGit('-C', coreRoot, 'config', '--get', 'remote.origin.url');
+  const parsed = url && parseOriginUrl(url);
+  if (!parsed || !Object.values(sources).some((s) => s.owner.toLowerCase() === parsed.owner.toLowerCase())) return null;
+  return url.replace(/([/:])[^/:]+?(\.git)?\/?$/, `$1${repo}$2`);
+}
+
+/**
+ * Case C: plan installing pack `id` from the catalog. Fetches the store (making it when missing) and
+ * picks the highest release on main whose manifest is this id, a pack API this core runs and a
+ * host.core range holding `coreVersion`.
+ */
+export function planInstall({ coreRoot, coreVersion, id, url = null, sources = TRUSTED_SOURCES, catalog = readCatalog() }) {
+  const l = layout(coreRoot);
+  if (!l.ok) return l;
+  const entry = catalog.packs[id];
+  if (!entry) return refuse('not-in-catalog', `no pack '${id}' in the catalog (known: ${Object.keys(catalog.packs).join(', ')})`);
+  const { repo } = entry;
+  const link = path.join(l.org, 'packages', repo);
+  if (l.state.repos[repo]) return refuse('already-in-layout', `${repo} is already in the versions layout; update it with the updater`);
+  const oldDir = fs.existsSync(link) ? link : null;
+  if (oldDir && (isLink(oldDir) || fs.existsSync(path.join(oldDir, '.git')))) return refuse('use-add', `${oldDir} is ${isLink(oldDir) ? 'a link' : 'a Git checkout'}: register it with dodd packs add ${oldDir}`);
+  const store = path.join(l.root, `${repo}.git`);
+  const origin = url ?? cloneUrl(coreRoot, repo, sources);
+  if (!origin && !fs.existsSync(store)) return refuse('needs-url', `the core's origin is not a trusted source, so the clone URL for ${repo} is unknown: pass --url`);
+  if (!fs.existsSync(store)) {
+    try { git('clone', '--quiet', '--bare', origin, store); } catch (e) { return refuse('clone-failed', `could not clone ${repo}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); }
+  }
+  lineEndingKeys(store);
+  const f = fetchTags(store);
+  if (!f.ok && !tryGit('--git-dir', store, 'rev-parse', '--verify', '--quiet', MAIN_REF)) return refuse('fetch-failed', `could not fetch ${repo}'s releases: ${f.error}`);
+  const yaml = yamlLib(coreRoot);
+  const skipped = [];
+  let pick = null;
+  for (const v of [...releaseTagState(store).tags].reverse()) {
+    let m = null;
+    try { m = yaml.parse(git('--git-dir', store, 'show', `refs/tags/v${v}:dodd.pack.yaml`)); } catch { /* no manifest */ }
+    const range = typeof m?.host?.core === 'string' ? m.host.core : null;
+    let fits = false;
+    try { fits = m?.schema === 'dodd.pack/1' && m.id === id && HOST_PACK_APIS.includes(m.packApi) && range !== null && satisfiesRange(coreVersion, range); } catch { /* bad range */ }
+    if (fits) { pick = v; break; }
+    skipped.push(`v${v}${m?.schema === 'dodd.pack/1' ? ` supports core ${range}` : ' has no contract manifest'}`);
+  }
+  if (!pick) return refuse('no-compatible-release', `no release of ${repo} supports core ${coreVersion}${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
+  return { ok: true, kind: 'install', root: l.root, org: l.org, repo, id, version: pick, revision: git('--git-dir', store, 'rev-parse', `refs/tags/v${pick}^{commit}`), oldDir, oldVersion: oldDir ? versionOf(oldDir) ?? '0.0.0' : null, url: origin, store, link };
+}
+
+/**
+ * Do a planned move: make the store (add) and the release folder, check it (add: same bytes as the
+ * checkout; install: a verified release that keeps every module), build the lock, then the
+ * transaction. `fault(point)` is for tests. Returns { ok, code?, message, dir, moduleRoot? }.
+ */
+export async function applyMove(plan, { ws, coreRoot, coreVersion, install = () => {}, sources = TRUSTED_SOURCES, fault = () => {}, log = () => {} }) {
+  const { root, repo, id, version } = plan;
+  const store = plan.store ?? path.join(root, `${repo}.git`);
+  const link = plan.link ?? plan.oldDir;
+  if (plan.kind === 'add' && !fs.existsSync(store)) {
+    git('clone', '--quiet', '--bare', plan.oldDir, store);
+    lineEndingKeys(store);
+    git('--git-dir', store, 'remote', 'set-url', 'origin', plan.url);
+    // origin's main, as the checkout last saw it: the reference a release tag is checked against.
+    const main = tryGit('-C', plan.oldDir, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main') ?? tryGit('-C', plan.oldDir, 'rev-parse', '--verify', '--quiet', MAIN_REF);
+    if (main) git('--git-dir', store, 'fetch', '--quiet', '--no-tags', plan.oldDir, `+${main}:${MAIN_REF}`);
+  }
+  lineEndingKeys(store);
+  const dir = prepareVersion(root, { name: repo, store }, version, { revision: plan.revision, install, log });
+  if (plan.kind === 'add') {
+    const a = installedIdentity(plan.oldDir, plan.manifest);
+    const b = installedIdentity(dir, plan.manifest);
+    if (!a || !b || a.digest !== b.digest) return refuse('local-changes', `${plan.oldDir} differs from release v${version} (its covered files are not the tag's bytes): commit or drop the changes first; nothing was moved`);
+  } else {
+    const v = verifyRelease({ dir, id, version, sources });
+    if (!v.ok) return refuse(v.code, `the prepared release ${dir} does not verify: ${v.message}`);
+    const lost = plan.oldDir ? moduleNames(plan.oldDir).filter((m) => !moduleNames(dir).includes(m)) : [];
+    if (lost.length) return refuse('modules-missing', `release v${version} of ${repo} lacks module(s) the installed folder has: ${lost.join(', ')}; nothing was replaced`);
+  }
+  let toLock = null;
+  try { toLock = fs.readFileSync(path.join(ws, 'dodd.packs.lock.json')); } catch { /* no lock */ }
+  if (toLock) {
+    const cfg = yamlLib(coreRoot).parse(fs.readFileSync(configFileOf(ws), 'utf8')) ?? {};
+    const roots = (cfg.moduleRoots ?? []).filter((r) => typeof r === 'string').map((r) => {
+      const at = path.resolve(ws, r);
+      const rel = path.relative(link, at);
+      return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) ? path.join(dir, rel) : at;
+    });
+    toLock = await candidateLock({ ws, toCore: { dir: coreRoot, version: coreVersion }, moduleRoots: [path.join(coreRoot, 'modules'), ...roots, ...(plan.oldDir ? [] : [path.join(dir, 'modules')])], add: [id] });
+  }
+  // The transaction (kind install): from the folder (or nothing) at the link path, to the release behind a
+  // link. It names the whole selection, every registered repo unchanged, so the selections it saves on
+  // commit stay a complete "what runs together" for versions.mjs rollback.
+  const state = readState(root) ?? { repos: {} };
+  const org = path.dirname(root);
+  const unchanged = Object.entries(state.repos).flatMap(([name, r]) => {
+    const at = path.join(root, versionDirName(name, r.current));
+    if (name === repo || !isLink(r.link) || !samePath(r.link, at)) return [];
+    return [{ name, role: samePath(path.dirname(r.link), path.join(org, 'packages')) ? 'pack' : 'core', packId: null, link: r.link, dir: at, version: r.current, revision: tryGit('-C', at, 'rev-parse', 'HEAD') }];
+  });
+  const from = { name: repo, role: 'pack', packId: id, link: null, dir: link, version: plan.oldVersion ?? version, revision: plan.kind === 'add' ? plan.revision : null };
+  const to = { name: repo, role: 'pack', packId: id, link, dir, version, revision: plan.revision };
+  const b = begin({ workspace: ws, root, kind: 'install', from: { repos: [...unchanged, from] } });
+  if (!b.ok) return refuse(b.code, b.message);
+  const { txn } = b;
+  advance(txn, 'prepared', { to: { repos: [...unchanged, to] }, toLock });
+  advance(txn, 'switching');
+  const legacy = path.join(root, `${versionDirName(repo, from.version)}-legacy`);
+  try {
+    fault('before:rename');
+    if (plan.oldDir && fs.existsSync(plan.oldDir) && !isLink(plan.oldDir)) fs.renameSync(plan.oldDir, legacy);
+    fault('after:rename');
+    const target = loadSelection(txn, 'to');
+    target.state = { ...state.repos, [repo]: { link, store, current: version, previous: null, ...(plan.oldDir ? { legacy } : {}), history: [{ at: new Date().toISOString(), from: plan.oldVersion, to: version, install: plan.kind }] } };
+    ensureSelection(target, { workspace: ws, root, order: 'switch', fault });
+    for (const s of ['switched', 'migrated', 'verified']) advance(txn, s);
+    advance(txn, 'committed', { result: { code: 'committed' } });
+  } catch (e) {
+    let back;
+    try { back = rollback(txn, { restore: restoreMoved }).state; } catch (r) { back = `not finished (${r.message}): run upgrade.mjs --recover`; }
+    return refuse(e.code ?? 'move-failed', `${e.message}; the move was rolled back (${back})`);
+  }
+  return { ok: true, code: plan.kind === 'add' ? 'added' : 'installed', dir, moduleRoot: plan.oldDir ? null : path.relative(ws, path.join(link, 'modules')).split(path.sep).join('/'),
+    message: `${repo} ${version}: ${link} -> ${dir}${plan.oldDir ? `; the old folder is ${legacy}` : ''}` };
+}

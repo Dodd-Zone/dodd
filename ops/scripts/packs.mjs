@@ -1,0 +1,356 @@
+#!/usr/bin/env node
+// `dodd packs`: the installed packs and the tracked pack lock (contract 1.6).
+//
+//   node ops/scripts/packs.mjs status [--ws <workspace>] [--core <checkout>] [--json]
+//   node ops/scripts/packs.mjs lock --preview [--json] [--adopt <id>@<hash>]... [--remove <id>]...
+//   node ops/scripts/packs.mjs lock --write --expected-plan <planId> [--json] [--adopt <id>@<hash>]... [--remove <id>]...
+//   node ops/scripts/packs.mjs check [--what-if <file>] [--json]
+//   node ops/scripts/packs.mjs add <path> [--yes]                   register a release checkout in the versions layout
+//   node ops/scripts/packs.mjs install <id> [--url <clone url>] [--yes]   install a catalog pack's release (lib/pack-install.mjs)
+//
+// `add` and `install` (contract 3.2) show what they would do and change nothing without --yes; they
+// refuse while the dashboard listens on --port (default 38472).
+//
+// `check` (contract 4.3) is what this core's gate decides, read only (lib/pack-check.mjs): the updater runs
+// the to-core's copy with --what-if (the candidate lock and the planned release folders) before anything
+// stops, and again without it after the switch.
+//
+// `status` lists each pack folder the gate sees: its identity, state, pin and release provenance.
+// `lock --preview` shows the lock `lock --write` would write (lib/pack-lock-plan.mjs) and its plan id;
+// it only reads. `lock --write` writes exactly the previewed plan, and puts the old lock back when a pack
+// the plan called active is not active afterwards. The workspace is --ws, else DODD_HOME; the core is --core, else DODD_CORE, else this checkout.
+//
+// Selftest: node ops/scripts/packs.selftest.mjs
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gatePacks, identityFiles, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
+import { moduleCandidates, moduleRootsOf, readCoreVersion } from '../../packages/core-lib/src/pack-commands.mjs';
+import { LOCK_FILE_NAME, TRUSTED_SOURCES, parsePacksLock } from '../../packages/core-lib/src/pack-host.mjs';
+import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { defaultExec, verifyRelease } from './lib/pack-provenance.mjs';
+import { planLock } from './lib/pack-lock-plan.mjs';
+import { stateDirOf } from './lib/legacy-names.mjs';
+import { writeReceiptAtomic } from './lib/update-receipts.mjs';
+import { lockHolderGone, pendingTransaction } from './lib/update-transaction.mjs';
+import { processSnapshot } from './lib/dashboard-ownership.mjs';
+import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
+import { checkPacks } from './lib/pack-check.mjs';
+import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
+import { runPnpm } from './lib/pnpm.mjs';
+import net from 'node:net';
+
+const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
+
+/** The lock file as { present, text, parsed }; `parsed` is null when absent, `{ ok: false, errors }` when invalid. */
+export function readLock(file, { sources = TRUSTED_SOURCES } = {}) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return { present: false, text: null, parsed: null };
+    return { present: true, text: null, parsed: { ok: false, errors: [{ path: '$', code: 'unreadable', message: `cannot read the lock (${e.code})` }] } };
+  }
+  return { present: true, text, parsed: parsePacksLock(text, { sources }) };
+}
+
+/**
+ * Everything planLock needs about what is installed, read through the real gate:
+ * { packs, lock, lockPath, errors, notes }. `packs` has one entry per pack folder (the core excluded) in
+ * planLock's shape plus `state` and `fileCount`. `lockFile` replaces the workspace's lock (trusted callers
+ * only, as in gatePacks); `moduleRoots` replaces the configured roots; `sources` and `exec` are for tests.
+ * `planned(dir)` names a pack folder that is a planned copy of a release, not a checkout (verifyRelease's `planned`).
+ */
+export function gatherPacks({ workspaceRoot, coreRoot = SELF_CORE, coreVersion = null, lockFile = null, moduleRoots = null, sources = TRUSTED_SOURCES, exec = defaultExec, planned = () => null }) {
+  const ws = path.resolve(workspaceRoot);
+  const lockPath = lockFile ? path.resolve(ws, lockFile) : path.join(ws, LOCK_FILE_NAME);
+  const lock = readLock(lockPath, { sources });
+  const roots = moduleRoots ?? moduleRootsOf(ws, coreRoot);
+  const modules = moduleCandidates(roots);
+  const version = coreVersion ?? readCoreVersion(coreRoot);
+  const gate = modules.length
+    ? gatePacks({ workspaceRoot: ws, coreRoot, coreVersion: version, lockFile, modules })
+    : { decisions: [], folders: [], errors: [], notes: [] };
+  const namesOf = new Map();
+  gate.decisions.forEach((d, i) => {
+    if (!namesOf.has(d.folder)) namesOf.set(d.folder, new Set());
+    namesOf.get(d.folder).add(modules[i].name);
+  });
+  const packs = [];
+  for (const f of gate.folders) {
+    if (f.kind === 'core') continue;
+    const p = {
+      id: f.id, kind: f.kind, idSource: f.idSource, dir: f.dir, version: f.version ?? null,
+      modules: [...(namesOf.get(f) ?? [])].sort(), held: !!f.held, state: f.state, reasons: f.reasons ?? [],
+      identity: null, identityProblem: null, provenance: null, fileCount: null,
+    };
+    if (f.manifest) {
+      const covered = identityFiles(f.dir, f.manifest);
+      p.fileCount = covered.files.length;
+      p.identityProblem = f.manifest.artifact
+        ? { code: 'manifest-artifact', message: 'dodd.pack.yaml has an artifact key, which an installed identity can never match: remove it' }
+        : covered.problem;
+      if (!covered.problem) p.identity = f.artifact ?? installedIdentity(f.dir, f.manifest) ?? null;
+      p.provenance = verifyRelease({ dir: f.dir, id: f.id, version: f.version, sources, exec, planned: planned(f.dir) });
+    }
+    packs.push(p);
+  }
+  packs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.dir < b.dir ? -1 : 1));
+  return { packs, lock, lockPath, errors: gate.errors, notes: gate.notes ?? [] };
+}
+
+/** The plan for the current workspace, or { error } when the current lock cannot be read. */
+export function previewLock({ adopt = [], remove = [], ...gatherOptions }) {
+  const g = gatherPacks(gatherOptions);
+  if (g.lock.parsed && !g.lock.parsed.ok) {
+    return { error: { code: 'lock-invalid', message: `${LOCK_FILE_NAME} is invalid (${g.lock.parsed.errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`).join('; ')}): fix it, or move it aside and plan a new one` }, gathered: g };
+  }
+  const current = g.lock.parsed ? { ...g.lock.parsed.lock, text: g.lock.text } : null;
+  return { plan: planLock({ current, packs: g.packs, adopt, remove, sources: gatherOptions.sources }), gathered: g };
+}
+
+// ------------------------------------------------------------------ write
+
+/** Where the lock bytes from before the last write are kept: { schema, planId, before (exact text, or null when there was no lock) }. */
+export const savedLockFile = (ws) => path.join(stateDirOf(ws), 'updates', 'selections', 'packs-write-before.json');
+
+/** The gate's state for each contract pack id, with the first reason: what the workspace runs right now. */
+function gateStates({ workspaceRoot, coreRoot, coreVersion = null, moduleRoots = null }) {
+  const roots = moduleRoots ?? moduleRootsOf(workspaceRoot, coreRoot);
+  const modules = moduleCandidates(roots);
+  const states = new Map();
+  if (!modules.length) return states;
+  const { folders } = gatePacks({ workspaceRoot, coreRoot, coreVersion: coreVersion ?? readCoreVersion(coreRoot), modules });
+  for (const f of folders) if (f.kind === 'contract' && f.idSource === 'manifest') states.set(f.id, { state: f.state, reason: f.reasons?.[0] ?? null });
+  return states;
+}
+
+/**
+ * `lock --write` (contract 1.6): recompute the plan and refuse unless its id is `expectedPlan` and it has no
+ * blocker; save the current lock bytes; write the new lock atomically; then check through the gate that
+ * every pack the plan called active is active, and put the old bytes back when one is not.
+ * `afterWrite` is a test hook called between the write and the check. Returns { ok, code?, message, ... }.
+ */
+export function writeLock({ adopt = [], remove = [], expectedPlan, afterWrite = null, snapshot = processSnapshot, ...gatherOptions }) {
+  const ws = path.resolve(gatherOptions.workspaceRoot);
+  const refuse = (code, message, extra = {}) => ({ ok: false, code, message, ...extra });
+  // One writer at a time, from the plan to the check: a second `lock --write` waits for nothing and is refused.
+  // The holder is stale only when its process is proven gone (the update lock's rule).
+  const lockFile = writeLockFile(ws);
+  let birth = null;
+  try { birth = snapshot().get(process.pid)?.birth ?? null; } catch { /* stale only once the pid is free */ }
+  const taken = takeLock(lockFile, { pid: process.pid, birth, startedAt: new Date().toISOString() }, { isStale: (h) => lockHolderGone(h, { snapshot }) });
+  if (!taken.ok) return refuse('write-running', `another lock write is running (pid ${taken.holder?.pid ?? 'unknown'}); run the preview again when it has finished`);
+  try {
+    return writeUnderLock({ ws, refuse, adopt, remove, expectedPlan, afterWrite, gatherOptions });
+  } finally {
+    releaseLock(lockFile);
+  }
+}
+
+/** The lock a write holds, `.dodd/updates/packs-write.lock`. */
+export const writeLockFile = (ws) => path.join(stateDirOf(ws), 'updates', 'packs-write.lock');
+
+function writeUnderLock({ ws, refuse, adopt, remove, expectedPlan, afterWrite, gatherOptions }) {
+  const txn = pendingTransaction(ws);
+  if (txn) return refuse('txn-pending', `an update transaction (${txn.id}, ${txn.state}) is not finished: run upgrade.mjs --recover first`);
+  const { plan, error, gathered } = previewLock({ ...gatherOptions, adopt, remove });
+  if (error) return refuse(error.code, error.message);
+  if (plan.planId !== expectedPlan) return refuse('plan-changed', 'the plan changed since the preview (a pack, the lock or the flags differ): run dodd packs lock --preview again and confirm the new plan', { planId: plan.planId });
+  if (plan.blockers.length) return refuse('blocked', `the plan has blockers; nothing was written:\n${plan.blockers.map((b) => `  ${b.id ?? '-'}: ${b.code}: ${b.message}`).join('\n')}`, { blockers: plan.blockers });
+  if (!plan.changed) return { ok: true, code: 'unchanged', message: `${LOCK_FILE_NAME} is already this plan; nothing was written`, planId: plan.planId };
+
+  const lockPath = gathered.lockPath;
+  const before = gathered.lock.text; // null when there was no lock
+  const saved = savedLockFile(ws);
+  writeReceiptAtomic(saved, { schema: 'dodd.lock-write/1', planId: plan.planId, before });
+  // Put the old bytes back. When that fails too, say so and where the old bytes are: the lock on disk is the new one.
+  const putBack = (code, why, extra) => {
+    try {
+      if (before === null) fs.rmSync(lockPath, { force: true });
+      else writeReceiptAtomic(lockPath, before);
+    } catch (e) {
+      return refuse('put-back-failed', `${why}, and the previous lock could not be put back (${e.code ?? e.message}). Restore it by hand from "before" in ${saved} (null: delete ${LOCK_FILE_NAME}); see "Writing the lock" in docs/modules-and-packs.md`, { ...extra, saved });
+    }
+    return refuse(code, `${why}; the previous lock was put back`, extra);
+  };
+  try {
+    writeReceiptAtomic(lockPath, plan.lockText);
+    if (afterWrite) afterWrite();
+    const states = gateStates(gatherOptions);
+    const lost = plan.rows.filter((r) => r.active && states.get(r.id)?.state !== 'active')
+      .map((r) => ({ id: r.id, state: states.get(r.id)?.state ?? 'missing', reason: states.get(r.id)?.reason ?? null }));
+    if (lost.length) return putBack('not-active', `after the write, ${lost.map((l) => `'${l.id}' is ${l.state}${l.reason ? ` (${l.reason.code})` : ''}`).join(', ')}`, { lost, planId: plan.planId });
+  } catch (e) {
+    return putBack('write-failed', `the lock could not be written or checked (${e.code ?? e.message})`, { planId: plan.planId });
+  }
+  const counts = plan.rows.reduce((m, r) => ({ ...m, [r.action]: (m[r.action] ?? 0) + 1 }), {});
+  return { ok: true, code: 'written', message: `wrote ${LOCK_FILE_NAME} (${Object.entries(counts).map(([a, n]) => `${n} ${a}`).join(', ') || 'no packs'}); the previous bytes are saved for this one write`, planId: plan.planId };
+}
+
+// ------------------------------------------------------------------ output
+
+const ACTION_TEXT = {
+  'add-release': 'add (release)', 'add-adopted': 'add (adopted)', update: 'update', keep: 'keep', 'needs-adoption': 'needs adoption',
+  'unpinned-legacy': 'not pinnable', carry: 'carry', remove: 'remove', blocked: 'blocked',
+};
+
+export function statusReport(g) {
+  const pins = g.lock.parsed?.ok ? g.lock.parsed.lock.packs : new Map();
+  return {
+    lock: { present: g.lock.present, valid: g.lock.parsed ? g.lock.parsed.ok : null, schema: g.lock.parsed?.lock?.schema ?? null, pins: pins.size },
+    packs: g.packs.map((p) => {
+      const pin = pins.get(p.id);
+      return {
+        id: p.id, kind: p.kind, version: p.version, state: p.state, held: p.held, reasons: p.reasons.map((r) => r.code),
+        modules: p.modules, pinned: pin ? { version: pin.version, origin: pin.origin } : null,
+        release: p.provenance ? (p.provenance.ok ? { ok: true, source: p.provenance.source, repo: p.provenance.repo } : { ok: false, code: p.provenance.code }) : null,
+      };
+    }),
+    notPinnedHere: [...pins.keys()].filter((id) => !g.packs.some((p) => p.id === id)).sort(),
+  };
+}
+
+function printStatus(r, out) {
+  out(r.lock.present ? `Lock: ${LOCK_FILE_NAME} (${r.lock.valid ? `${r.lock.schema}, ${r.lock.pins} pin(s)` : 'invalid'})` : `Lock: none (dodd packs lock --preview plans the first one)`);
+  if (!r.packs.length) out('No pack folders in moduleRoots.');
+  for (const p of r.packs) {
+    const release = !p.release ? 'no contract manifest' : p.release.ok ? `release of ${p.release.source}/${p.release.repo}` : `not a verified release (${p.release.code})`;
+    const pin = p.pinned ? `pinned ${p.pinned.version} (${p.pinned.origin})` : 'not pinned';
+    out(`  ${p.id} ${p.version ?? ''}  ${p.held ? `held: ${p.state}${p.reasons.length ? ` (${p.reasons.join(', ')})` : ''}` : p.state}; ${pin}; ${release}`);
+  }
+  for (const id of r.notPinnedHere) out(`  ${id}: pinned, not installed here (carried)`);
+}
+
+function printPlan(plan, flags, out) {
+  for (const r of plan.rows) {
+    const detail = r.message ? `: ${r.message}` : r.warning ? ` (warning: ${r.warning.message})` : r.changes?.length ? `: ${r.changes.join('; ')}` : '';
+    out(`  ${(ACTION_TEXT[r.action] ?? r.action).padEnd(15)} ${r.id} ${r.version ?? ''}${r.pinned && r.pinned !== r.version ? ` (pinned ${r.pinned})` : ''}${detail}`);
+    if (r.artifact) out(`  ${''.padEnd(15)} folder ${r.folder}, modules ${r.modules.join(', ') || 'none'}, ${r.files ?? '?'} covered file(s), sha256 ${r.artifact.digest}, ${r.artifact.bytes} bytes`);
+  }
+  if (!plan.rows.length) out('  (no packs and no pins)');
+  if (plan.blockers.length) {
+    out('Blockers (the write refuses until each is fixed):');
+    for (const b of plan.blockers) out(`  ${b.id ?? '-'}: ${b.code}: ${b.message}`);
+  }
+  out(plan.changed ? `Plan ${plan.planId}` : `Plan ${plan.planId} (the lock is already this)`);
+  if (!plan.blockers.length && plan.changed) out(`Write it: dodd packs lock --write --expected-plan ${plan.planId}${flags}`);
+}
+
+// ------------------------------------------------------------------ command line
+
+function parseArgs(argv) {
+  const o = { cmd: argv[0], ws: null, core: null, json: false, preview: false, write: false, expectedPlan: null, whatIf: null, yes: false, url: null, port: null, adopt: [], remove: [], rest: [] };
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) throw new Error(`${a} needs a value`);
+      return v;
+    };
+    if (a === '--ws') o.ws = value();
+    else if (a === '--core') o.core = value();
+    else if (a === '--json') o.json = true;
+    else if (a === '--preview') o.preview = true;
+    else if (a === '--write') o.write = true;
+    else if (a === '--expected-plan') o.expectedPlan = value();
+    else if (a === '--what-if') o.whatIf = value();
+    else if (a === '--yes') o.yes = true;
+    else if (a === '--url') o.url = value();
+    else if (a === '--port') o.port = Number(value());
+    else if (a === '--adopt') o.adopt.push(value());
+    else if (a === '--remove') o.remove.push(value());
+    else o.rest.push(a);
+  }
+  return o;
+}
+
+const USAGE = 'usage: dodd packs status [--json]\n       dodd packs lock --preview [--json] [--adopt <id>@<hash>]... [--remove <id>]...\n' +
+  '       dodd packs lock --write --expected-plan <planId> [--json] [--adopt <id>@<hash>]... [--remove <id>]...\n' +
+  '       dodd packs check [--what-if <file>] [--json]\n       dodd packs add <path> [--yes]\n       dodd packs install <id> [--url <clone url>] [--yes]';
+
+export async function main(argv, { out = console.log, err = console.error, env = process.env, ...testOptions } = {}) {
+  let o;
+  try {
+    o = parseArgs(argv);
+  } catch (e) {
+    err(`${e.message}\n${USAGE}`);
+    return 2;
+  }
+  const moving = ['add', 'install'].includes(o.cmd);
+  if (!['status', 'lock', 'check', 'add', 'install'].includes(o.cmd) || o.rest.length !== (moving ? 1 : 0) || ((o.yes || o.url) && !moving) || (o.cmd === 'lock' && o.preview === o.write) || (o.cmd !== 'lock' && (o.preview || o.write)) || (o.whatIf && o.cmd !== 'check')) {
+    err(USAGE);
+    return 2;
+  }
+  const ws = o.ws ?? env.DODD_HOME;
+  if (!ws || !fs.existsSync(ws)) {
+    err('A workspace is required: --ws <workspace> (or DODD_HOME).');
+    return 2;
+  }
+  const options = { workspaceRoot: path.resolve(ws), coreRoot: path.resolve(o.core ?? env.DODD_CORE ?? SELF_CORE), ...testOptions };
+  if (moving) return moveCommand(o, options, { out, err, env });
+  if (o.cmd === 'check') {
+    let whatIf = {};
+    if (o.whatIf) {
+      try { whatIf = JSON.parse(fs.readFileSync(o.whatIf, 'utf8')); } catch (e) { err(`--what-if: ${e.message}`); return 2; }
+    }
+    const r = await checkPacks({ ws: options.workspaceRoot, coreVersion: whatIf.coreVersion ?? null, lockFile: whatIf.lockFile ?? null, roots: whatIf.roots ?? {} });
+    if (o.json) out(JSON.stringify(r, null, 2));
+    else for (const p of r.packs) out(`  ${p.id} ${p.version ?? ''}  ${p.state}${p.reasons.length ? ` (${p.reasons.join(', ')})` : ''}`);
+    return 0;
+  }
+  if (o.cmd === 'status') {
+    const r = statusReport(gatherPacks(options));
+    if (o.json) out(JSON.stringify(r, null, 2));
+    else printStatus(r, out);
+    return 0;
+  }
+  if (o.write) {
+    if (!o.expectedPlan) {
+      err('lock --write needs --expected-plan <planId>: run dodd packs lock --preview first and confirm its plan.');
+      return 2;
+    }
+    const r = writeLock({ ...options, adopt: o.adopt, remove: o.remove, expectedPlan: o.expectedPlan });
+    if (o.json) out(JSON.stringify(r, null, 2));
+    else (r.ok ? out : err)(r.message);
+    return r.ok ? 0 : 1;
+  }
+  const { plan, error } = previewLock({ ...options, adopt: o.adopt, remove: o.remove });
+  if (error) {
+    if (o.json) out(JSON.stringify({ error }, null, 2));
+    else err(error.message);
+    return 1;
+  }
+  const flags = [...o.adopt.map((x) => ` --adopt ${x}`), ...o.remove.map((x) => ` --remove ${x}`)].join('');
+  if (o.json) out(JSON.stringify({ planId: plan.planId, changed: plan.changed, rows: plan.rows, blockers: plan.blockers, lockText: plan.lockText }, null, 2));
+  else printPlan(plan, flags, out);
+  return 0;
+}
+
+/** `add` and `install`: preview, then with --yes the move (one update transaction of kind install). */
+async function moveCommand(o, options, { out, err, env = process.env }) {
+  const coreRoot = options.coreRoot;
+  const coreVersion = readCoreVersion(coreRoot);
+  const plan = o.cmd === 'add' ? planAdd({ coreRoot, dir: path.resolve(o.rest[0]), ...(options.sources ? { sources: options.sources } : {}) })
+    : planInstall({ coreRoot, coreVersion, id: o.rest[0], url: o.url, ...(options.sources ? { sources: options.sources } : {}) });
+  if (!plan.ok) { err(`${plan.code}: ${plan.message}`); return 1; }
+  out(`${o.cmd === 'add' ? 'Register' : 'Install'} ${plan.repo} ${plan.version} (pack '${plan.id}') at ${path.join(plan.root, `${plan.repo}@${plan.version}`)}`);
+  out(plan.oldDir ? `  ${plan.oldDir} becomes a link; the folder there is kept as ${plan.repo}@${plan.oldVersion}-legacy` : '  a fresh install: nothing is replaced');
+  if (!o.yes) { out('Nothing changed. Run again with --yes.'); return 0; }
+  const port = o.port ?? (Number(env.DODD_DASHBOARD_PORT) || 38472);
+  const busy = await new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
+  if (busy) { err(`the dashboard listens on port ${port}: stop it first (it runs from the pack folders); nothing changed`); return 1; }
+  const install = (dir) => {
+    if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  };
+  const r = await applyMove(plan, { ws: options.workspaceRoot, coreRoot, coreVersion, install, ...(options.sources ? { sources: options.sources } : {}), ...(options.fault ? { fault: options.fault } : {}) });
+  if (!r.ok) { err(`${r.code}: ${r.message}`); return 1; }
+  out(r.message);
+  if (r.moduleRoot) out(`Add it to moduleRoots in the workspace's dodd.config.yaml:\n  - ${r.moduleRoot}`);
+  return 0;
+}
+
+if (isMainModule(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(`packs: ${e.message}`); process.exitCode = 1; });
+}

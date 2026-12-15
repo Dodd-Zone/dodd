@@ -1,0 +1,572 @@
+// Reading and writing tasks. Every write goes to disk before the call returns,
+// atomically (writeFileAtomic): a task is never only in memory, and a crash
+// leaves the old file or the new one, never half of one.
+//
+// Ids are reserved by exclusively creating <stateDir>/tasks/ids/<id>, so the
+// dashboard and an MCP server creating tasks at the same moment cannot both
+// take the same number.
+
+//
+// Keys (CSA-12) are reserved the same way under <stateDir>/tasks/keys/.
+//
+// Deleting a task moves its file and its comments to content/.trash/tasks/,
+// where restore() finds them; its id stays taken.
+
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
+import { join } from "node:path";
+// The subpath, not the index: the index also loads better-sqlite3, which the
+// MCP server has no use for.
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { projectMatches } from "@dodd/core-lib/project-identity";
+import {
+  OWNERS,
+  TaskFieldsSchema,
+  TaskPatchSchema,
+  TaskValidationError,
+  issuesOf,
+  type Task,
+  type TaskOwner,
+  type TaskPatch,
+  type TaskWorker,
+} from "./schema.ts";
+import { joinFrontmatter, slugify, splitFrontmatter } from "./format.ts";
+import { recordActivity } from "./activity.ts";
+import { withStoreWrite } from "./write-lock.ts";
+import {
+  DEFAULT_SETTINGS,
+  TaskSettingsInvalidError,
+  categoryOf,
+  defaultStatus,
+  findProject,
+  loadTaskSettings,
+  projectManifestError,
+  saveTaskSettings,
+  type LoadedSettings,
+  type TaskProject,
+  type TaskSettings,
+} from "./settings.ts";
+
+/** Where the tasks of a removed status, priority or project go: old -> new. */
+export interface SettingsRemap {
+  statuses?: Record<string, string>;
+  priorities?: Record<string, string>;
+  projects?: Record<string, string>;
+}
+
+export interface TaskStoreOptions {
+  /** <workspace>/content */
+  contentDir: string;
+  /** <workspace>/.dodd */
+  stateDir: string;
+  /** Only read regular task files in this workspace when serving a scoped grant. */
+  scopedReads?: boolean;
+}
+
+const ID_RE = /^T-(\d{4,})$/;
+const FILE_RE = /^(T-\d{4,})(?:-.*)?\.md$/;
+const KEY_RE = /^([A-Z][A-Z0-9]{1,9})-(\d+)$/;
+const KNOWN = new Set([
+  "id", "key", "title", "status", "owner", "project", "labels", "priority", "due", "scheduled", "estimate",
+  "jira", "waiting_on", "sessions", "links", "refs", "source", "created", "updated", "done_at",
+  "repo", "branch", "worktree", "pr",
+]);
+
+/** A `worker:` from disk, or undefined when it is not a {session?, harness?}
+ *  object (a hand edit that does not fit is then kept in `extra` as written). */
+function asWorker(v: unknown): TaskWorker | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const session = asString(o.session);
+  const harness = asString(o.harness);
+  if (!session && !harness) return undefined;
+  return { ...(session ? { session } : {}), ...(harness ? { harness } : {}) };
+}
+
+export class TaskNotFoundError extends Error {
+  constructor(public readonly id: string) {
+    super(`no task ${id}`);
+  }
+}
+
+/** Someone else changed the task after the caller read it. */
+export class TaskConflictError extends Error {
+  constructor(public readonly id: string, public readonly current: string) {
+    super(`task ${id} changed since it was read (now updated ${current})`);
+  }
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function asStringArray(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.map((x) => String(x).trim()).filter(Boolean);
+  return out.length ? out : undefined;
+}
+
+function asString(v: unknown): string | undefined {
+  if (v === null || v === undefined) return undefined;
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  const s = String(v).trim();
+  return s.length ? s : undefined;
+}
+
+/** Fill in what the settings say about a task: its status category and its
+ *  priority's rank. */
+function decorate(t: Task, s: TaskSettings): Task {
+  t.category = categoryOf(s, t.status);
+  const rank = t.priority ? s.priorities.findIndex((p) => p.id === t.priority) : -1;
+  t.priority_rank = rank >= 0 ? rank : undefined;
+  return t;
+}
+
+/** A file on disk -> a Task. Tolerant: hand-edited values that do not fit the
+ *  schema are shown as they are rather than hiding the task. */
+export function taskFromText(text: string, relPath: string, fallbackId: string, settings: TaskSettings = DEFAULT_SETTINGS): Task {
+  const { data, body } = splitFrontmatter(text);
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data)) if (!KNOWN.has(k)) extra[k] = v;
+  const worker = asWorker(data.worker);
+  if (worker) delete extra.worker;
+  // A status or priority the settings do not have (a broken settings file, a
+  // hand edit) is kept as written, so saving any other field never rewrites
+  // it; an unknown status counts as open (categoryOf).
+  const rawStatus = asString(data.status);
+  const status = rawStatus ?? defaultStatus(settings);
+  const owner = OWNERS.includes(data.owner as TaskOwner) ? (data.owner as TaskOwner) : "me";
+  const key = asString(data.key);
+  return decorate({
+    id: asString(data.id) ?? fallbackId,
+    key: key && KEY_RE.test(key) ? key : undefined,
+    title: asString(data.title) ?? fallbackId,
+    status,
+    owner,
+    project: asString(data.project),
+    labels: asStringArray(data.labels),
+    priority: asString(data.priority),
+    due: asString(data.due),
+    scheduled: asString(data.scheduled),
+    estimate: asString(data.estimate),
+    jira: asString(data.jira),
+    waiting_on: asString(data.waiting_on),
+    sessions: asStringArray(data.sessions),
+    links: asStringArray(data.links),
+    refs: asStringArray(data.refs),
+    source: asString(data.source),
+    repo: asString(data.repo),
+    branch: asString(data.branch),
+    worktree: asString(data.worktree),
+    pr: asString(data.pr),
+    worker,
+    created: asString(data.created) ?? "",
+    updated: asString(data.updated) ?? "",
+    done_at: asString(data.done_at),
+    body,
+    path: relPath,
+    extra,
+  }, settings);
+}
+
+function frontmatterOf(t: Task): Record<string, unknown> {
+  return {
+    id: t.id,
+    key: t.key,
+    title: t.title,
+    status: t.status,
+    owner: t.owner,
+    priority: t.priority,
+    due: t.due,
+    scheduled: t.scheduled,
+    estimate: t.estimate,
+    project: t.project,
+    labels: t.labels?.length ? t.labels : undefined,
+    jira: t.jira,
+    waiting_on: t.waiting_on,
+    links: t.links?.length ? t.links : undefined,
+    refs: t.refs?.length ? t.refs : undefined,
+    sessions: t.sessions?.length ? t.sessions : undefined,
+    source: t.source,
+    repo: t.repo,
+    branch: t.branch,
+    worktree: t.worktree,
+    pr: t.pr,
+    worker: t.worker,
+    created: t.created,
+    updated: t.updated,
+    done_at: t.done_at,
+    ...t.extra,
+  };
+}
+
+export function openTaskStore(opts: TaskStoreOptions) {
+  const dir = join(opts.contentDir, "tasks");
+  const trashDir = join(opts.contentDir, ".trash", "tasks");
+  const idDir = join(opts.stateDir, "tasks", "ids");
+  const keyDir = join(opts.stateDir, "tasks", "keys");
+
+  /** Read on every call, like the tasks: an edit on the settings page or in
+   *  VS Code applies at once. */
+  function settings(): LoadedSettings {
+    return loadTaskSettings(opts.contentDir);
+  }
+
+  function filesIn(d: string): { id: string; file: string }[] {
+    if (!existsSync(d)) return [];
+    return readdirSync(d)
+      .map((file) => ({ file, m: file.match(FILE_RE) }))
+      .filter((x): x is { file: string; m: RegExpMatchArray } => Boolean(x.m))
+      .map(({ file, m }) => ({ id: m[1], file }));
+  }
+
+  function files(): { id: string; file: string }[] {
+    if (opts.scopedReads) {
+      if (!existsSync(dir) || realpathSync(dir) !== join(realpathSync(opts.contentDir), "tasks")) return [];
+      return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const match = entry.isFile() && FILE_RE.exec(entry.name);
+        return match ? [{ id: match[1], file: entry.name }] : [];
+      });
+    }
+    return filesIn(dir);
+  }
+
+  function read(id: string, file: string, s: TaskSettings = settings()): Task {
+    return taskFromText(readFileSync(join(dir, file), "utf8"), `tasks/${file}`, id, s);
+  }
+
+  function list(): Task[] {
+    const s = settings();
+    if (opts.scopedReads) {
+      return files().flatMap(({ id, file }) => {
+        try {
+          return [read(id, file, s)];
+        } catch {
+          // A broken sibling must not expose its diagnostics or mask a
+          // readable task when a granted action resolves a project key.
+          return [];
+        }
+      });
+    }
+    return files().map(({ id, file }) => read(id, file, s));
+  }
+
+  /** A task named by its id (T-0042) or its key (CSA-12) -> its id. */
+  function idOf(ref: string): string {
+    const r = ref.trim().toUpperCase();
+    if (!KEY_RE.test(r) || ID_RE.test(r)) return r;
+    return list().find((t) => t.key === r)?.id ?? r;
+  }
+
+  function fileOf(ref: string): string | null {
+    const id = idOf(ref);
+    return files().find((f) => f.id === id)?.file ?? null;
+  }
+
+  function get(ref: string): Task | null {
+    const id = idOf(ref);
+    const file = fileOf(id);
+    return file ? read(id, file) : null;
+  }
+
+  /** Take a free name in `reserveDir` (`name(n)` for n = the highest used + 1
+   *  upwards), creating the file exclusively so no other writer gets it. */
+  function reserve(reserveDir: string, used: Set<number>, match: RegExp, name: (n: number) => string): string {
+    mkdirSync(reserveDir, { recursive: true });
+    for (const f of readdirSync(reserveDir)) {
+      const m = f.match(match);
+      if (m) used.add(Number(m[1]));
+    }
+    let n = used.size ? Math.max(...used) + 1 : 1;
+    for (;;) {
+      const candidate = name(n);
+      try {
+        closeSync(openSync(join(reserveDir, candidate), "wx"));
+        return candidate;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        n += 1; // taken by a concurrent writer: try the next one
+      }
+    }
+  }
+
+  /** Take the next free id. A task in the trash keeps its id. */
+  function reserveId(): string {
+    const used = new Set<number>();
+    for (const f of [...files(), ...filesIn(trashDir)]) used.add(Number(f.id.slice(2)));
+    return reserve(idDir, used, ID_RE, (n) => `T-${String(n).padStart(4, "0")}`);
+  }
+
+  /** Take the next free key in a project ("CSA" -> "CSA-13"). */
+  function reserveKey(projectKey: string): string {
+    const used = new Set<number>();
+    const s = settings();
+    for (const t of [...list(), ...trashed(s)]) {
+      const m = t.key?.match(KEY_RE);
+      if (m && m[1] === projectKey) used.add(Number(m[2]));
+    }
+    const re = new RegExp(`^${projectKey}-(\\d+)$`);
+    return reserve(keyDir, used, re, (n) => `${projectKey}-${n}`);
+  }
+
+  /** A project value as given (key, name or free text) -> what is stored:
+   *  the key of a project in the settings, or the text as it was. */
+  function projectValue(s: TaskSettings, value: string | undefined): string | undefined {
+    if (!value) return undefined;
+    const matches = projectMatches(s.projects, value);
+    if (matches.length > 1) throw new TaskValidationError([{ field: "project", message: `Ambiguous project. Choose a key: ${matches.map(({ key }) => key).join(", ")}.` }]);
+    return matches[0]?.key ?? value.trim().replace(/^@/, "");
+  }
+
+  function checkProjectManifest(s: LoadedSettings, project: string | null | undefined) {
+    const error = projectManifestError(s, project)
+      ?? (s.manifestIssues && project ? projectManifestError(s, findProject(s, project)?.key) : undefined);
+    if (error) throw new TaskValidationError([{ field: "project", message: error }]);
+  }
+
+  function checkAgainstSettings(s: LoadedSettings, f: { status?: string | null; priority?: string | null }) {
+    const issues: { field: string; message: string }[] = [];
+    if (f.status && !s.statuses.some((x) => x.id === f.status)) {
+      issues.push({ field: "status", message: `one of ${s.statuses.map((x) => x.id).join(", ")}` });
+    }
+    if (f.priority && !s.priorities.some((x) => x.id === f.priority)) {
+      issues.push({ field: "priority", message: s.priorities.length ? `one of ${s.priorities.map((x) => x.id).join(", ")}` : "no priorities are set up" });
+    }
+    if (issues.length) throw new TaskValidationError(issues);
+  }
+
+  /** Check fields for create without writing: the schema, then the settings'
+   *  statuses and priorities. Throws TaskValidationError. */
+  function validate(input: unknown): void {
+    const parsed = TaskFieldsSchema.safeParse(input);
+    if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+    const s = settings();
+    createProjectValue(s, parsed.data.project);
+    checkAgainstSettings(s, parsed.data);
+  }
+
+  function createProjectValue(s: LoadedSettings, project: string | undefined) {
+    // A task that names no project goes to the settings' defaultProject, if any.
+    checkProjectManifest(s, project ?? s.defaultProject);
+    return projectValue(s, project) ?? s.defaultProject;
+  }
+
+  function create(input: unknown, body = ""): Task {
+    const parsed = TaskFieldsSchema.safeParse(input);
+    if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+    const s = settings();
+    const project = createProjectValue(s, parsed.data.project);
+    checkAgainstSettings(s, parsed.data);
+    const f = { ...parsed.data, status: parsed.data.status ?? defaultStatus(s), project };
+    const id = reserveId();
+    const registered = findProject(s, f.project);
+    const key = registered ? reserveKey(registered.key) : undefined;
+    const now = nowIso();
+    const file = `${id}-${slugify(f.title)}.md`;
+    const task: Task = decorate({
+      ...f,
+      labels: f.labels?.length ? f.labels : undefined,
+      id,
+      key,
+      created: now,
+      updated: now,
+      done_at: categoryOf(s, f.status) === "closed" ? now : undefined,
+      body,
+      path: `tasks/${file}`,
+      extra: {},
+    }, s);
+    writeFileAtomic(join(dir, file), joinFrontmatter(frontmatterOf(task), body));
+    recordActivity(opts.stateDir, {
+      kind: "task.created",
+      ref: id,
+      title: `${key ?? id} ${task.title}`,
+      detail: [task.owner === "ai" ? "for an agent" : null, task.project, task.due ? `due ${task.due}` : null].filter(Boolean).join(", ") || undefined,
+      href: `/tasks?task=${id}`,
+    });
+    return task;
+  }
+
+  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
+   *  concurrent edit into a TaskConflictError instead of a silent overwrite. */
+  function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
+    return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
+  }
+
+  function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
+    const id = idOf(ref);
+    const parsed = TaskPatchSchema.safeParse(patchInput);
+    if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+    const s = settings();
+    if (parsed.data.project !== undefined) checkProjectManifest(s, parsed.data.project);
+    checkAgainstSettings(s, parsed.data);
+    const file = fileOf(id);
+    if (!file) throw new TaskNotFoundError(id);
+    const cur = read(id, file, s);
+    if (ifUpdated !== undefined && ifUpdated !== cur.updated) throw new TaskConflictError(id, cur.updated);
+    const p: TaskPatch = parsed.data;
+    if (p.project === undefined) checkProjectManifest(s, cur.project);
+    if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
+    const next: Task = { ...cur };
+    for (const [k, v] of Object.entries(p) as [keyof TaskPatch, unknown][]) {
+      if (k === "body") continue;
+      (next as unknown as Record<string, unknown>)[k] = v === null ? undefined : v;
+    }
+    if (p.body !== undefined) next.body = p.body;
+    // A worker set or cleared through the API replaces a hand-written one kept in extra.
+    if (p.worker !== undefined && "worker" in next.extra) {
+      next.extra = { ...next.extra };
+      delete next.extra.worker;
+    }
+    if (next.labels && !next.labels.length) next.labels = undefined;
+    if (p.status && p.status !== cur.status) {
+      const closed = (st: string) => categoryOf(s, st) === "closed";
+      next.done_at = closed(p.status) ? nowIso() : undefined;
+      if (categoryOf(s, p.status) !== "waiting" && p.waiting_on === undefined) next.waiting_on = undefined;
+    }
+    // A move to another project takes a key there; out of the settings' projects, no key.
+    if (p.project !== undefined && next.project !== cur.project) {
+      const registered = findProject(s, next.project);
+      next.key = registered ? reserveKey(registered.key) : undefined;
+    } else if (!next.key && findProject(s, next.project)) {
+      // A free-text project that a settings project now matches (added after
+      // the task): store its key, and give the task a key there.
+      const registered = findProject(s, next.project)!;
+      next.project = registered.key;
+      next.key = reserveKey(registered.key);
+    }
+    // The legacy revision must advance even within a clock tick or after a
+    // backwards clock adjustment, otherwise a stale notes patch can pass.
+    next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
+    decorate(next, s);
+    writeFileAtomic(join(dir, file), joinFrontmatter(frontmatterOf(next), next.body));
+    if (log === "auto") {
+      const href = `/tasks?task=${id}`;
+      const title = `${next.key ?? id} ${next.title}`;
+      if (next.status !== cur.status) {
+        recordActivity(opts.stateDir, { kind: "task.status", ref: id, title, detail: `${cur.status} -> ${next.status}`, href });
+      } else {
+        const changed = Object.keys(p).filter((k) => JSON.stringify((cur as unknown as Record<string, unknown>)[k]) !== JSON.stringify((next as unknown as Record<string, unknown>)[k]));
+        if (changed.length) {
+          recordActivity(opts.stateDir, { kind: "task.edited", ref: id, title, detail: changed.map((k) => (k === "body" ? "notes" : k)).join(", "), href });
+        }
+      }
+    }
+    return next;
+  }
+
+  /** Add a session id to a task (no duplicates). With a harness ("claude-code",
+   *  "codex", ...) the session also becomes the task's `worker`. */
+  function linkSession(ref: string, sessionId: string, link: { harness?: string } = {}): Task {
+    const id = idOf(ref);
+    const cur = get(id);
+    if (!cur) throw new TaskNotFoundError(id);
+    const known = cur.sessions?.includes(sessionId) ?? false;
+    const worker: TaskWorker | undefined = link.harness ? { session: sessionId, harness: link.harness } : undefined;
+    const sameWorker = !worker || (cur.worker?.session === worker.session && cur.worker?.harness === worker.harness);
+    if (known && sameWorker) return cur;
+    const patch: TaskPatch = {};
+    if (!known) patch.sessions = [...(cur.sessions ?? []), sessionId];
+    if (!sameWorker) patch.worker = worker;
+    const next = update(id, patch, undefined, "none");
+    const detail = `session ${sessionId.slice(0, 8)} ${known ? "is the worker" : "linked"}${worker ? ` (${worker.harness})` : ""}`;
+    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${id} ${next.title}`, detail, href: `/tasks?task=${id}` });
+    return next;
+  }
+
+  const commentsOf = (base: string, id: string) => join(base, "comments", `${id}.jsonl`);
+
+  /** Move a task (and its comments) to content/.trash/tasks/. Its id and key
+   *  stay taken; restore() brings it back. */
+  function trash(ref: string): Task {
+    return withStoreWrite(opts.stateDir, "task", () => trashLocked(ref));
+  }
+
+  function trashLocked(ref: string): Task {
+    const id = idOf(ref);
+    const file = fileOf(id);
+    if (!file) throw new TaskNotFoundError(id);
+    const cur = read(id, file);
+    mkdirSync(join(trashDir, "comments"), { recursive: true });
+    if (existsSync(commentsOf(dir, id))) renameSync(commentsOf(dir, id), commentsOf(trashDir, id));
+    renameSync(join(dir, file), join(trashDir, file));
+    recordActivity(opts.stateDir, { kind: "task.deleted", ref: id, title: `${cur.key ?? id} ${cur.title}`, detail: "moved to the trash", href: `/tasks/settings#trash` });
+    return cur;
+  }
+
+  /** Tasks in the trash, most recently updated first. */
+  function trashed(s: TaskSettings = settings()): Task[] {
+    return filesIn(trashDir)
+      .map(({ id, file }) => taskFromText(readFileSync(join(trashDir, file), "utf8"), `.trash/tasks/${file}`, id, s))
+      .sort((a, b) => b.updated.localeCompare(a.updated));
+  }
+
+  function restore(id: string): Task {
+    return withStoreWrite(opts.stateDir, "task", () => restoreLocked(id));
+  }
+
+  function restoreLocked(id: string): Task {
+    const file = filesIn(trashDir).find((f) => f.id === id)?.file;
+    if (!file) throw new TaskNotFoundError(id);
+    if (fileOf(id)) throw new Error(`a task ${id} already exists; remove or rename it first`);
+    mkdirSync(join(dir, "comments"), { recursive: true });
+    renameSync(join(trashDir, file), join(dir, file));
+    if (existsSync(commentsOf(trashDir, id))) renameSync(commentsOf(trashDir, id), commentsOf(dir, id));
+    const t = read(id, file);
+    recordActivity(opts.stateDir, { kind: "task.restored", ref: id, title: `${t.key ?? id} ${t.title}`, detail: "restored from the trash", href: `/tasks?task=${id}` });
+    return t;
+  }
+
+  /** Save the settings, then move the tasks that used a status, priority or
+   *  project the new settings drop: to `remap[kind][old]`, else to the default
+   *  status, no priority, or no project. Returns the saved settings and how
+   *  many tasks moved. */
+  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string): { settings: LoadedSettings; moved: number } {
+    // The old settings say which projects were real ones (a free-text project
+    // is left alone).
+    const old = settings();
+    const before = list();
+    const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
+    let moved = 0;
+    for (const t of before) {
+      const patch: TaskPatch = {};
+      if (!saved.statuses.some((x) => x.id === t.status)) {
+        const to = remap.statuses?.[t.status];
+        patch.status = to && saved.statuses.some((x) => x.id === to) ? to : defaultStatus(saved);
+      }
+      if (t.priority && !saved.priorities.some((x) => x.id === t.priority)) {
+        const to = remap.priorities?.[t.priority];
+        patch.priority = to && saved.priorities.some((x) => x.id === to) ? to : null;
+      }
+      // Only a project that was in the settings and is gone; free-text projects stay.
+      if (t.project && findProject(old, t.project) && !findProject(saved, t.project)) {
+        const to = remap.projects?.[t.project];
+        patch.project = to && findProject(saved, to) ? to : null;
+      }
+      if (Object.keys(patch).length) {
+        update(t.id, patch, undefined, "none");
+        moved += 1;
+      }
+    }
+    recordActivity(opts.stateDir, { kind: "tasks.settings", ref: "settings", title: "Task settings saved", detail: moved ? `${moved} task${moved === 1 ? "" : "s"} moved` : undefined, href: "/tasks/settings" });
+    return { settings: saved, moved };
+  }
+
+  /** Add one project to the settings (the project picker's "Add project"). */
+  function addProject(input: unknown): TaskProject {
+    const cur = loadTaskSettings(opts.contentDir);
+    const error = cur.identityError ?? cur.error;
+    if (error) throw new TaskSettingsInvalidError([{ field: "settings.yaml", message: error }]);
+    const key = (input as { key?: unknown } | null)?.key;
+    if (cur.projects.some((project) => project.key === key)) throw new TaskSettingsInvalidError([{ field: "projects", message: "That project key already exists." }]);
+    const { mtime, error: _e, identityError: _i, identityRevision, ...s } = cur;
+    const saved = saveTaskSettings(opts.contentDir, { ...s, projects: [...s.projects, input] }, mtime, identityRevision);
+    return saved.projects.find((project) => project.key === key)!;
+  }
+
+  return { dir, settings, idOf, list, get, validate, create, update, linkSession, trash, trashed, restore, saveSettings, addProject };
+}
+
+export type TaskStore = ReturnType<typeof openTaskStore>;
+
+// Derived facts (overdue, ready for an agent, sort order) live in derive.ts,
+// which the browser can import too.
+export { isOpen, isOverdue, isDueToday, isScheduledNow, isReadyForAgent, compareTasks, categoryOfTask, slugsNamedBy } from "./derive.ts";

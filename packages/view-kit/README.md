@@ -1,0 +1,42 @@
+# @dodd/view-kit
+
+The script and stylesheet the dashboard inlines into a sandboxed project document (a report or a
+trusted app). Plain files, no build step. The contract is `gh-contract` section 4.3 (isolation and
+the bridge); this package is the kit half.
+
+- **Channel (D28).** `ready` is the only window message and carries the nonce from the document's
+  `#n=` fragment. The host answers with a `port` message transferring a `MessagePort`; the kit sends
+  `hello` with the nonce on it, then everything else (and every reply) uses the port. Messages
+  posted before the port arrives wait in a queue.
+- `kit.js` builds the elements below once the document has parsed, turns `[[target|label]]` and
+  `data-dodd-link` into `navigate` messages, and posts `ready` and `resize` to its parent. In an
+  app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
+  host answers with `{ dodd: "view/1", type: "reply", id, ok, result | error, code }`, accepted
+  only when `event.source` is the parent window. It never evaluates a string and builds no markup
+  from data.
+- Links: a click on any `a[href]`, `area[href]` or `data-dodd-link` is cancelled in the capture phase, so
+  the frame never navigates itself; a target that is a dashboard path or an `https:` URL with no
+  whitespace, control character or backslash becomes a `navigate` message, anything else is dropped.
+  `dodd.action` rejects at once with `too-large` (the 64 KiB limit is in UTF-8 bytes), `unsendable` (the
+  input has no JSON form) or `no-host`; a refusal from the host carries its own `code`.
+- `kit.css` reads the dashboard's semantic tokens (`--surface-*`, `--fg*`, `--accent`,
+  `--project-accent`, status colours). Its `:where(:root)` block only fills in tokens a document
+  does not define. Dark only.
+- `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in
+  `script-src`.
+
+| Element | Attributes |
+| --- | --- |
+| `dodd-header` | `title`, `eyebrow`, `status`, `status-label`; text is the lede |
+| `dodd-stats` | children with `data-label`, `data-value`, `data-tone`, `data-note` |
+| `dodd-progress` | `value`, `max`, `label`, `tone` |
+| `dodd-table` | wraps a `<table>`; `sortable`, `filter="<label>"` |
+| `dodd-tabs` | children with `data-tab="<label>"`; `selected` |
+| `dodd-steps` | children with `data-state="done\|current\|todo"` |
+| `dodd-callout` | `tone`, `title` |
+| `dodd-cols` | `count="1\|2\|3"` |
+| `dodd-widget` | `label`, `value`, `unit`, `status`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
+
+Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a glyph and a word. The host
+page supplies `<main>` (axe's only finding on a kit-only document is the missing landmark).
+Test: `pnpm --filter @dodd/view-kit selftest`.

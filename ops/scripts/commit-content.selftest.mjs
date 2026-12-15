@@ -1,0 +1,550 @@
+#!/usr/bin/env node
+// Self-test for commit-content.mjs. Temp git repos (a workspace clone plus a bare
+// remote) only; nothing touches a real workspace.
+//
+//   node ops/scripts/commit-content.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SCRIPT = path.join(CORE, 'ops', 'scripts', 'commit-content.mjs');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-commit-content-'));
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail ? `\n     ${String(detail).slice(0, 1200)}` : ''}`);
+  }
+};
+const put = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+const g = (cwd, ...args) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${cwd}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const baseEnv = (ws, extra = {}) => {
+  const env = { ...process.env, DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: '', COMMIT_CONTENT_LOCK_WAIT_MS: '60000', ...extra };
+  delete env.JARVIS_HOME;
+  return env;
+};
+const run = (ws, args, extra) => {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: baseEnv(ws, extra) });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+};
+const runAsync = (ws, args, extra) =>
+  new Promise((resolve) => {
+    const c = spawn(process.execPath, [SCRIPT, ...args], { env: baseEnv(ws, extra) });
+    let o = '';
+    c.stdout.on('data', (d) => (o += d));
+    c.stderr.on('data', (d) => (o += d));
+    c.on('close', (status) => resolve({ status, out: o }));
+  });
+
+let n = 0;
+/** A bare remote plus a workspace clone with one commit on main. */
+function setup() {
+  const dir = path.join(TMP, `case-${++n}`);
+  const remote = path.join(dir, 'remote.git');
+  const ws = path.join(dir, 'ws');
+  fs.mkdirSync(dir, { recursive: true });
+  g(dir, 'init', '--bare', '-b', 'main', remote);
+  g(dir, 'init', '-b', 'main', ws);
+  g(ws, 'config', 'user.name', 'Selftest');
+  g(ws, 'config', 'user.email', 'selftest@example.com');
+  g(ws, 'config', 'core.autocrlf', 'false');
+  put(path.join(ws, '.gitignore'), '.dodd/\n');
+  put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), '---\nid: T-0001\n---\n');
+  put(path.join(ws, 'content', 'missions', 'm1', 'README.md'), '# m1\n');
+  g(ws, 'add', '-A');
+  g(ws, 'commit', '-m', 'init');
+  g(ws, 'remote', 'add', 'origin', remote);
+  g(ws, 'push', '-u', 'origin', 'main');
+  return { dir, remote, ws };
+}
+const ledger = (ws) => {
+  const f = path.join(ws, '.dodd', 'commit-content.jsonl');
+  const events = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  const rows = new Map();
+  for (const r of events) {
+    if (r.rebasedFrom) rows.delete(r.rebasedFrom);
+    rows.set(r.sha, r);
+  }
+  return [...rows.values()];
+};
+const filesIn = (ws, ref = 'HEAD') => g(ws, 'show', '--name-only', '--format=', ref).split('\n').filter(Boolean).sort();
+
+// 1. Refusals: no DODD_HOME, not a git repo, not on main, nothing selected, path outside.
+{
+  const { ws, dir } = setup();
+  let r = run('', ['--paths', 'content']);
+  check('refuses without DODD_HOME', r.status === 2 && /DODD_HOME is not set/.test(r.out), r.out);
+  const plain = path.join(dir, 'plain');
+  fs.mkdirSync(plain);
+  r = run(plain, ['--paths', 'x']);
+  check('refuses a folder that is not a git checkout', r.status === 2 && /not a git checkout/.test(r.out), r.out);
+  r = run(ws, []);
+  check('refuses without --paths or --machine', r.status === 2, r.out);
+  r = run(ws, ['--paths', '../elsewhere']);
+  check('refuses a path outside the workspace', r.status === 2 && /outside the workspace/.test(r.out), r.out);
+  r = run(ws, ['--paths', 'content', '--task', 'nope']);
+  check('refuses a malformed --task', r.status === 2, r.out);
+  r = run(ws, ['--machine', '--push', '--no-push']);
+  check('refuses conflicting publication flags', r.status === 2 && /mutually exclusive/.test(r.out), r.out);
+  g(ws, 'switch', '-c', 'side');
+  r = run(ws, ['--paths', 'content']);
+  check('refuses a branch other than main', r.status === 2 && /not main/.test(r.out), r.out);
+  g(ws, 'switch', 'main');
+  r = run(ws, ['--paths', 'content']);
+  check('nothing to commit exits 0', r.status === 0 && /nothing to commit/.test(r.out), r.out);
+}
+
+// 2. Only the listed paths are staged and committed; trailers; push; ledger.
+{
+  const { ws, remote } = setup();
+  put(path.join(ws, 'content', 'missions', 'm1', 'sessions', 's1', 'summary.md'), '# s1\n');
+  put(path.join(ws, 'content', 'missions', 'm1', 'sessions', 's1', 'learnings.md'), '# l\n');
+  put(path.join(ws, 'content', 'missions', 'm1', 'README.md'), '# m1 changed\n');
+  put(path.join(ws, 'content', 'inbox', 'other-session-note.md'), 'not mine\n');
+  put(path.join(ws, 'content', 'missions', 'm2', 'staged-by-someone-else.md'), 'theirs\n');
+  g(ws, 'add', 'content/missions/m2/staged-by-someone-else.md');
+  const r = run(ws, ['--paths', 'content/missions/m1/sessions/s1', 'content/missions/m1/README.md', '--task', 'T-0042', '--session', 'sess-abc', '--message', 'Session: s1', '--push']);
+  check('explicit paths: exit 0', r.status === 0, r.out);
+  check('explicit paths: exactly those files committed', JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/README.md', 'content/missions/m1/sessions/s1/learnings.md', 'content/missions/m1/sessions/s1/summary.md']), filesIn(ws));
+  const msg = g(ws, 'log', '-1', '--format=%B');
+  check('trailers: Task', /^Task: T-0042$/m.test(msg), msg);
+  check('trailers: Session', /^Session: sess-abc$/m.test(msg), msg);
+  check('trailers: Committed-by', /^Committed-by: commit-content$/m.test(msg), msg);
+  check('subject is --message', msg.startsWith('Session: s1\n'), msg);
+  const status = g(ws, 'status', '--porcelain', '-uall');
+  check('unlisted file left untracked', /^\?\? content\/inbox\/other-session-note\.md$/m.test(status), status);
+  check('file another session staged stays staged and uncommitted', /^A  content\/missions\/m2\/staged-by-someone-else\.md$/m.test(status), status);
+  check('pushed to the remote', g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'));
+  const l = ledger(ws);
+  check('ledger: one line with sha, paths, task, session', l.length === 1 && l[0].sha === g(ws, 'rev-parse', 'HEAD') && l[0].paths.length === 3 && l[0].task === 'T-0042' && l[0].session === 'sess-abc' && l[0].pushed === true, JSON.stringify(l));
+  check('lock removed after the run', !fs.existsSync(path.join(ws, '.dodd', 'locks', 'commit-content.lock')));
+}
+
+// The default creates a local snapshot without touching the publication ref.
+{
+  const { ws, remote } = setup();
+  const remoteHead = g(remote, 'rev-parse', 'main');
+  const refs = g(ws, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/dodd', 'refs/remotes');
+  const file = 'content/tasks/T-0001-first.md';
+  put(path.join(ws, file), 'local snapshot\n');
+  const r = run(ws, ['--machine']);
+  const sha = g(ws, 'rev-parse', 'HEAD');
+  check('default: snapshot is visible locally and recorded pending', r.status === 0 && /committed .*Content/.test(r.out) &&
+    sha !== remoteHead && g(ws, 'show', `HEAD:${file}`) === 'local snapshot' &&
+    ledger(ws).some((row) => row.sha === sha && !row.pushed), r.out);
+  check('default: remote and publication refs stay unchanged', g(remote, 'rev-parse', 'main') === remoteHead &&
+    refs === g(ws, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/dodd', 'refs/remotes'));
+  g(ws, 'remote', 'remove', 'origin');
+  const retry = run(ws, ['--machine']);
+  check('default: clean-tree run needs no remote', retry.status === 0 &&
+    g(ws, 'rev-parse', 'HEAD') === sha && ledger(ws).length === 1 && !ledger(ws)[0].pushed, retry.out);
+}
+
+// 3. --machine selects both workspace trees and respects Git ignore rules.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), '---\nid: T-0001\nstatus: done\n---\n');
+  put(path.join(ws, 'content', 'tasks', 'T-0002-new.md'), '---\nid: T-0002\n---\n');
+  put(path.join(ws, 'content', 'tasks', 'comments', 'T-0002.jsonl'), '{"a":1}\n');
+  put(path.join(ws, 'content', 'tasks', 'settings.yaml'), 'projects: []\n');
+  put(path.join(ws, 'content', 'ops-runs', 'job-a', '2026-11', '2026-11-06-job-a.md'), '# report\n');
+  put(path.join(ws, 'content', 'missions', 'm1', 'notes.md'), 'session work\n');
+  put(path.join(ws, 'profiles', '_defaults.yaml'), 'repos: []\n');
+  put(path.join(ws, 'dodd.config.yaml'), 'jobs: {}\n');
+  fs.appendFileSync(path.join(ws, '.gitignore'), '.env\n');
+  put(path.join(ws, 'profiles', '.env'), 'ignored fixture\n');
+  const r = run(ws, ['--machine', '--no-push'], { CLAUDE_CODE_SESSION_ID: 'env-session' });
+  check('machine: exit 0', r.status === 0, r.out);
+  check('machine: selects content and profiles', JSON.stringify(filesIn(ws)) === JSON.stringify([
+    'content/missions/m1/notes.md',
+    'content/ops-runs/job-a/2026-11/2026-11-06-job-a.md',
+    'content/tasks/T-0001-first.md',
+    'content/tasks/T-0002-new.md',
+    'content/tasks/comments/T-0002.jsonl',
+    'content/tasks/settings.yaml',
+    'profiles/_defaults.yaml',
+  ]), filesIn(ws));
+  check('machine: session trailer from CLAUDE_CODE_SESSION_ID', /^Session: env-session$/m.test(g(ws, 'log', '-1', '--format=%B')));
+  check('--no-push leaves the remote behind', /ahead 1/.test(g(ws, 'status', '-sb')), g(ws, 'status', '-sb'));
+
+  // A trashed task is a deletion under content/tasks/: committed as one. A job run carries no session.
+  fs.rmSync(path.join(ws, 'content', 'tasks', 'T-0002-new.md'));
+  const d = run(ws, ['--machine', '--no-push'], { CLAUDE_CODE_SESSION_ID: 'env-session', DODD_JOB_NAME: 'content-commit' });
+  check('machine: deletion exit 0', d.status === 0, d.out);
+  check('machine: the deletion is committed', g(ws, 'show', '--name-status', '--format=', 'HEAD') === 'D\tcontent/tasks/T-0002-new.md', g(ws, 'show', '--name-status', '--format=', 'HEAD'));
+  check('machine: a job run has no Session trailer', !/^Session:/m.test(g(ws, 'log', '-1', '--format=%B')), g(ws, 'log', '-1', '--format=%B'));
+}
+
+// 4. --dry-run stages nothing and commits nothing.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content', 'missions', 'm1', 'new.md'), 'x\n');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const r = run(ws, ['--paths', 'content/missions/m1', '--dry-run']);
+  check('dry-run: exit 0 and lists the file', r.status === 0 && /content\/missions\/m1\/new\.md/.test(r.out), r.out);
+  check('dry-run: HEAD unchanged', g(ws, 'rev-parse', 'HEAD') === head);
+  check('dry-run: nothing staged', g(ws, 'diff', '--cached', '--name-only') === '');
+  check('dry-run: no ledger line', ledger(ws).length === 0);
+}
+
+// Preview the complete outgoing range, including commits later than a blocker.
+{
+  const { ws, remote } = setup();
+  const base = g(remote, 'rev-parse', 'main');
+  const selected = 'content/missions/m1/queued.md';
+  put(path.join(ws, selected), '# queued\n');
+  const queued = run(ws, ['--machine', '--no-push']);
+  check('preview: creates a recorded pending commit in the fixture', queued.status === 0, queued.out);
+  const recorded = g(ws, 'rev-parse', 'HEAD');
+  put(path.join(ws, 'project-context.yaml'), 'projects: []\n');
+  g(ws, 'add', 'project-context.yaml');
+  g(ws, 'commit', '-m', 'outside scope');
+  const blocked = g(ws, 'rev-parse', 'HEAD');
+  const adopt = 'profiles/sample.yaml';
+  put(path.join(ws, adopt), 'label: Sample\n');
+  g(ws, 'add', adopt);
+  g(ws, 'commit', '-m', 'adoptable');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const pendingFile = 'content/missions/m1/uncommitted.md';
+  put(path.join(ws, pendingFile), '# working tree\n');
+  const refs = g(ws, 'show-ref');
+  const index = fs.readFileSync(path.join(ws, '.git/index'));
+  const ledgerFile = path.join(ws, '.dodd/commit-content.jsonl');
+  const journal = fs.readFileSync(ledgerFile);
+  const preview = run(ws, ['--machine', '--push', '--dry-run']);
+  check('preview: shows separate prospective changes and full outgoing range',
+    preview.status === 3 && preview.out.includes(pendingFile) && preview.out.includes('3 outgoing commit(s)') &&
+    preview.out.includes(base) && preview.out.includes(head), preview.out);
+  check('preview: classifies recorded, blocked and adoptable commits in order',
+    preview.out.includes(`${recorded} (1 path(s)) eligible: matches ledger`) &&
+    preview.out.includes(`${blocked} (1 path(s)) blocked: 1 file(s) outside the selected paths`) &&
+    preview.out.includes(`${head} (1 path(s)) eligible: eligible for adoption`) &&
+    preview.out.indexOf(recorded + ' (') < preview.out.indexOf(blocked + ' (') &&
+    preview.out.indexOf(blocked + ' (') < preview.out.indexOf(head + ' ('), preview.out);
+  check('preview: leaves refs, index, ledger, working tree and remote intact',
+    refs === g(ws, 'show-ref') && index.equals(fs.readFileSync(path.join(ws, '.git/index'))) &&
+    journal.equals(fs.readFileSync(ledgerFile)) && fs.readFileSync(path.join(ws, pendingFile), 'utf8') === '# working tree\n' &&
+    g(remote, 'rev-parse', 'main') === base);
+}
+
+// A remote update should be visible even when neither its ref nor its objects
+// have been fetched by the workspace.
+{
+  const { ws, dir, remote } = setup();
+  const peer = path.join(dir, 'peer');
+  g(dir, 'clone', remote, peer);
+  g(peer, 'config', 'user.name', 'Selftest');
+  g(peer, 'config', 'user.email', 'selftest@example.com');
+  put(path.join(peer, 'content/peer.md'), '# peer\n');
+  g(peer, 'add', 'content/peer.md');
+  g(peer, 'commit', '-m', 'peer change');
+  g(peer, 'push', 'origin', 'main');
+  const tip = g(remote, 'rev-parse', 'main');
+  const refs = g(ws, 'show-ref');
+  const fetchHead = path.join(ws, '.git/FETCH_HEAD');
+  const preview = run(ws, ['--machine', '--push', '--dry-run']);
+  check('preview: observes the remote tip even when it is newer than origin/main',
+    preview.status === 0 && preview.out.includes(`0 outgoing commit(s), origin/main ${tip}`), preview.out);
+  check('preview: importing missing objects leaves refs and FETCH_HEAD alone',
+    refs === g(ws, 'show-ref') && !fs.existsSync(fetchHead));
+  g(ws, 'remote', 'remove', 'origin');
+  const offline = run(ws, ['--machine', '--dry-run']);
+  check('preview: default works without an origin', offline.status === 0 && !offline.out.includes('pending publication'), offline.out);
+  const missing = run(ws, ['--machine', '--push', '--dry-run']);
+  check('preview: unreachable origin gives a clear failure', missing.status === 3 && missing.out.includes('could not read origin/main'), missing.out);
+}
+
+// 5. Secret scan: a token-shaped string aborts, unstages, prints file and rule only.
+{
+  const { ws } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5); // built at runtime so the core's own leak scan stays clean
+  put(path.join(ws, 'content', 'missions', 'm1', 'leaky.md'), `token: ${fake}\n`);
+  put(path.join(ws, 'content', 'missions', 'm1', 'clean.md'), `an email ${'a' + '@' + 'b.co'} and ${'C0' + 'AAAA1111'} are fine here\n`); // built at runtime, like the token
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const r = run(ws, ['--paths', 'content/missions/m1']);
+  check('leak: exit 1', r.status === 1, r.out);
+  check('leak: names the file and the rule', /content\/missions\/m1\/leaky\.md\s+token-github/.test(r.out), r.out);
+  check('leak: the secret value is not printed', !r.out.includes(fake) && !r.out.includes(fake.slice(4, 20)), r.out);
+  check('leak: nothing committed', g(ws, 'rev-parse', 'HEAD') === head);
+  check('leak: staging undone', g(ws, 'diff', '--cached', '--name-only') === '', g(ws, 'diff', '--cached', '--name-only'));
+  check('leak: lock removed', !fs.existsSync(path.join(ws, '.dodd', 'locks', 'commit-content.lock')));
+  fs.rmSync(path.join(ws, 'content', 'missions', 'm1', 'leaky.md'));
+  const r2 = run(ws, ['--paths', 'content/missions/m1', '--no-push']);
+  check('leak: emails and Slack ids alone do not block', r2.status === 0 && filesIn(ws).includes('content/missions/m1/clean.md'), r2.out);
+}
+
+// 6. Lock: two concurrent runs serialize; a live lock times out; a stale lock is taken over.
+{
+  const { ws, remote } = setup();
+  put(path.join(ws, 'content', 'missions', 'm1', 'a.md'), 'a\n');
+  put(path.join(ws, 'content', 'missions', 'm2', 'b.md'), 'b\n');
+  const [a, b] = await Promise.all([
+    runAsync(ws, ['--paths', 'content/missions/m1/a.md', '--message', 'run a', '--push'], { COMMIT_CONTENT_TEST_HOLD_MS: '1500' }),
+    runAsync(ws, ['--paths', 'content/missions/m2/b.md', '--message', 'run b', '--push'], { COMMIT_CONTENT_TEST_HOLD_MS: '1500' }),
+  ]);
+  check('lock: both concurrent runs succeed', a.status === 0 && b.status === 0, `${a.out}\n---\n${b.out}`);
+  check('lock: the second run waited', /waiting for another commit-content run/.test(a.out + b.out), `${a.out}\n---\n${b.out}`);
+  const subjects = g(ws, 'log', '-2', '--format=%s').split('\n').sort();
+  check('lock: two separate commits', JSON.stringify(subjects) === JSON.stringify(['run a', 'run b']), subjects);
+  check('lock: two final ledger records', ledger(ws).length === 2, JSON.stringify(ledger(ws)));
+  check('lock: remote has both', g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'));
+
+  const lock = path.join(ws, '.dodd', 'locks', 'commit-content.lock');
+  put(path.join(ws, 'content', 'missions', 'm1', 'c.md'), 'c\n');
+  put(lock, JSON.stringify({ pid: process.pid, time: new Date().toISOString(), host: os.hostname() }));
+  const t = run(ws, ['--paths', 'content/missions/m1/c.md'], { COMMIT_CONTENT_LOCK_WAIT_MS: '800' });
+  check('lock: a live holder makes the run give up with exit 4', t.status === 4, t.out);
+  check('lock: a foreign lock is not removed', fs.existsSync(lock));
+  put(lock, JSON.stringify({ pid: process.pid, time: new Date(Date.now() - 11 * 60 * 1000).toISOString(), host: os.hostname() }));
+  const liveOld = run(ws, ['--paths', 'content/missions/m1/c.md', '--no-push'], { COMMIT_CONTENT_LOCK_WAIT_MS: '100' });
+  check('lock: an old live holder is not displaced', liveOld.status === 4 && fs.existsSync(lock), liveOld.out);
+  put(lock, JSON.stringify({ pid: 2147483647, time: new Date(Date.now() - 11 * 60 * 1000).toISOString(), host: os.hostname() }));
+  const s = run(ws, ['--paths', 'content/missions/m1/c.md', '--no-push']);
+  check('lock: a stale lock (over 10 minutes) is taken over', s.status === 0 && /stale lock/.test(s.out), s.out);
+  check('lock: removed after the run', !fs.existsSync(lock));
+}
+
+// 7. Divergent origin: preserve dirty work/index, then rebase once when clean.
+{
+  const { dir, ws, remote } = setup();
+  const other = path.join(dir, 'other');
+  g(dir, 'clone', remote, other);
+  g(other, 'config', 'user.name', 'Other');
+  g(other, 'config', 'user.email', 'other@example.com');
+  put(path.join(other, 'content', 'missions', 'm9', 'README.md'), '# from the other PC\n');
+  g(other, 'add', '-A');
+  g(other, 'commit', '-m', 'other pc');
+  g(other, 'push', 'origin', 'main');
+  put(path.join(ws, 'content', 'missions', 'm1', 'mine.md'), 'mine\n');
+  put(path.join(ws, 'content', 'missions', 'm1', 'README.md'), '# dirty, not mine\n');
+  const blocked = run(ws, ['--paths', 'content/missions/m1/mine.md', '--push']);
+  check('rebase: dirty work defers publication', blocked.status === 0 && /publication pending:.*dirty/.test(blocked.out), blocked.out);
+  check('rebase: the other dirty file is still dirty', /^ ?M content\/missions\/m1\/README\.md$/m.test(g(ws, 'status', '--porcelain')), g(ws, 'status', '--porcelain'));
+  g(ws, 'restore', 'content/missions/m1/README.md');
+  const r = run(ws, ['--paths', 'content/missions/m1/mine.md', '--push']);
+  check('rebase: clean-tree retry exit 0', r.status === 0, r.out);
+  check('rebase: said it rebased', /rebasing pending commits on origin\/main/.test(r.out), r.out);
+  check('rebase: remote has the commit on top of the other one', g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && g(ws, 'log', '-2', '--format=%s').split('\n')[1] === 'other pc');
+  check('rebase: ledger has the post-rebase sha', ledger(ws)[0]?.sha === g(ws, 'rev-parse', 'HEAD'));
+}
+
+// 8. Failed network publication survives a restart without further file changes.
+{
+  const { ws, remote, dir } = setup();
+  const oldRemote = g(remote, 'rev-parse', 'main');
+  g(ws, 'remote', 'set-url', 'origin', path.join(dir, 'unavailable.git'));
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'pending push\n');
+  const failedPush = run(ws, ['--machine', '--push']);
+  const sha = g(ws, 'rev-parse', 'HEAD');
+  check('retry: unavailable remote is a publication notice after local success', failedPush.status === 0 &&
+    /committed .*Content/.test(failedPush.out) && /publication pending: could not read origin\/main/.test(failedPush.out), failedPush.out);
+  check('retry: local commit remains visible and pending', sha !== oldRemote &&
+    g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md') === 'pending push' && ledger(ws).some((r) => r.sha === sha && !r.pushed), failedPush.out);
+  check('retry: failed publication changes no remote', g(remote, 'rev-parse', 'main') === oldRemote);
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  const dry = run(ws, ['--machine', '--push', '--dry-run']);
+  check('retry: dry run exposes pending push without publishing', dry.status === 0 && /pending publication/.test(dry.out) && g(remote, 'rev-parse', 'main') === oldRemote, dry.out);
+  const retry = run(ws, ['--machine', '--push']);
+  check('retry: clean-tree run publishes the recorded commit', retry.status === 0 && /nothing to commit/.test(retry.out) && g(remote, 'rev-parse', 'main') === sha, retry.out);
+  check('retry: no additional content commit', g(ws, 'rev-parse', 'HEAD') === sha);
+  check('retry: final receipt marks the same commit pushed', ledger(ws).length === 1 && ledger(ws)[0].pushed, JSON.stringify(ledger(ws)));
+}
+
+// The actual push can be refused after the remote boundary was fetched.
+{
+  const { ws, dir, remote } = setup();
+  const base = g(remote, 'rev-parse', 'main');
+  const hooks = path.join(dir, 'hooks');
+  const commitHook = path.join(hooks, 'pre-commit');
+  const pushHook = path.join(hooks, 'pre-push');
+  g(ws, 'config', 'core.hooksPath', hooks);
+  put(commitHook, '#!/bin/sh\necho "fixture refused the commit" >&2\nexit 1\n');
+  fs.chmodSync(commitHook, 0o755);
+  put(pushHook, '#!/bin/sh\ntouch .dodd/pre-push-ran\nexit 1\n');
+  fs.chmodSync(pushHook, 0o755);
+  const file = 'content/tasks/T-0001-first.md';
+  put(path.join(ws, file), 'pending after hook refusal\n');
+  const blocked = run(ws, ['--machine', '--push']);
+  check('pre-commit hook: refusal is a local failure and skips publication', blocked.status === 3 &&
+    /fixture refused the commit/.test(blocked.out) && !fs.existsSync(path.join(ws, '.dodd/pre-push-ran')) &&
+    g(ws, 'rev-parse', 'HEAD') === base && g(ws, 'diff', '--cached', '--name-only') === '' && ledger(ws).length === 0, blocked.out);
+  fs.unlinkSync(commitHook);
+  const refused = run(ws, ['--machine', '--push']);
+  const sha = g(ws, 'rev-parse', 'HEAD');
+  check('pre-push hook: refusal is a separate publication notice', refused.status === 0 &&
+    /publication pending: push failed/.test(refused.out), refused.out);
+  check('pre-push hook: executed and remote stayed at its base', fs.existsSync(path.join(ws, '.dodd/pre-push-ran')) &&
+    g(remote, 'rev-parse', 'main') === base);
+  check('pre-push hook: snapshot remains visible in HEAD and the pending ledger', sha !== base &&
+    g(ws, 'show', `HEAD:${file}`) === 'pending after hook refusal' && ledger(ws).some((r) => r.sha === sha && !r.pushed));
+  fs.unlinkSync(pushHook);
+  const retry = run(ws, ['--machine', '--push']);
+  check('pre-push hook: next explicit push publishes the same snapshot once', retry.status === 0 &&
+    g(ws, 'rev-parse', 'HEAD') === sha && g(remote, 'rev-parse', 'main') === sha && ledger(ws).length === 1 && ledger(ws)[0].pushed, retry.out);
+}
+
+// 9. A machine job can publish existing scoped commits. Out-of-scope commits still block it.
+for (const recorded of [false, true]) {
+  const { ws, remote } = setup();
+  const base = g(remote, 'rev-parse', 'main');
+  const outside = 'dodd.config.yaml';
+  put(path.join(ws, outside), 'jobs: {}\n');
+  if (recorded) run(ws, ['--paths', outside, '--no-push']);
+  else {
+    g(ws, 'add', outside);
+    g(ws, 'commit', '-m', 'unrelated local work');
+  }
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'machine work\n');
+  const r = run(ws, ['--machine', '--push']);
+  check(`scope: ${recorded ? 'recorded' : 'unrecorded'} out-of-scope commit is refused`,
+    r.status === 0 && /publication pending:.*outside the selected paths/.test(r.out), r.out);
+  check('scope: remote unchanged', g(remote, 'rev-parse', 'main') === base);
+  check('scope: machine content is retained and recorded locally', ledger(ws).some((l) => l.paths.includes('content/tasks/T-0001-first.md') && !l.pushed));
+}
+
+{
+  const { ws, remote } = setup();
+  const summary = 'content/missions/m1/sessions/s1/summary.md';
+  const profile = 'profiles/_defaults.yaml';
+  put(path.join(ws, summary), '# summary\n');
+  const local = run(ws, ['--paths', summary, '--no-push']);
+  check('scope: recorded summary stays local for that invocation', local.status === 0 && g(remote, 'rev-parse', 'main') !== g(ws, 'rev-parse', 'HEAD'), local.out);
+  put(path.join(ws, profile), 'repos: []\n');
+  g(ws, 'add', profile);
+  g(ws, 'commit', '-m', 'manually update profile');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const explicit = run(ws, ['--paths', 'content', 'profiles', '--push']);
+  check('scope: explicit publication still requires a ledger record', explicit.status === 0 && /publication pending:.*no ledger record/.test(explicit.out) &&
+    g(remote, 'rev-parse', 'main') !== head, explicit.out);
+  const r = run(ws, ['--machine', '--push']);
+  check('scope: scheduled push publishes both commits', r.status === 0 && g(remote, 'rev-parse', 'main') === head && g(remote, 'show', `main:${summary}`) === '# summary', r.out);
+  check('scope: records the adopted commit and its receipt', ledger(ws).some((row) => row.sha === head && row.adopted && row.pushed && row.paths[0] === profile));
+}
+
+{
+  const { dir, ws, remote } = setup();
+  const other = path.join(dir, 'other');
+  g(dir, 'clone', remote, other);
+  g(other, 'config', 'user.name', 'Other');
+  g(other, 'config', 'user.email', 'other@example.com');
+  put(path.join(other, 'content/inbox/remote.md'), '# remote\n');
+  g(other, 'add', 'content/inbox/remote.md');
+  g(other, 'commit', '-m', 'remote note');
+  g(other, 'push', 'origin', 'main');
+  const remoteHead = g(remote, 'rev-parse', 'main');
+  put(path.join(ws, 'profiles/_defaults.yaml'), 'repos: []\n');
+  g(ws, 'add', 'profiles/_defaults.yaml');
+  g(ws, 'commit', '-m', 'manual profile');
+  const localHead = g(ws, 'rev-parse', 'HEAD');
+  const r = run(ws, ['--machine', '--push']);
+  check('scope: divergent manual history is preserved', r.status === 0 && /publication pending:.*commits made outside/.test(r.out) &&
+    g(ws, 'rev-parse', 'HEAD') === localHead && g(remote, 'rev-parse', 'main') === remoteHead, r.out);
+}
+
+// 10. An overlapping staged selection must survive refusal byte-for-byte.
+{
+  const { ws } = setup();
+  const file = 'content/tasks/T-0001-first.md';
+  put(path.join(ws, file), 'staged version\n');
+  g(ws, 'add', file);
+  put(path.join(ws, file), 'working version\n');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const staged = g(ws, 'show', `:${file}`);
+  const r = run(ws, ['--machine']);
+  check('staging: overlapping selection refuses without committing', r.status === 2 && g(ws, 'rev-parse', 'HEAD') === head, r.out);
+  check('staging: index and worktree versions are preserved', g(ws, 'show', `:${file}`) === staged && fs.readFileSync(path.join(ws, file), 'utf8') === 'working version\n');
+}
+
+// 11. Corrupt history is refused rather than forgetting pending publication.
+{
+  const { ws, remote } = setup();
+  const base = g(remote, 'rev-parse', 'main');
+  put(path.join(ws, '.dodd/commit-content.jsonl'), '{broken\n');
+  const r = run(ws, ['--machine']);
+  check('ledger: malformed records fail closed', r.status === 3 && /ledger.*invalid/.test(r.out), r.out);
+  check('ledger: corrupt ledger is preserved and nothing published', fs.readFileSync(path.join(ws, '.dodd/commit-content.jsonl'), 'utf8') === '{broken\n' && g(remote, 'rev-parse', 'main') === base);
+}
+
+for (const [label, paths, reason] of [
+  ['invalid path', [null], /ledger.*invalid/],
+  ['mismatched path', ['content/tasks/different.md'], /changed paths differ from the ledger/],
+]) {
+  const { ws, remote } = setup();
+  const base = g(remote, 'rev-parse', 'main');
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'pending content\n');
+  run(ws, ['--machine', '--no-push']);
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const journal = path.join(ws, '.dodd/commit-content.jsonl');
+  const damaged = JSON.stringify({ ...ledger(ws)[0], paths }) + '\n';
+  put(journal, damaged);
+  const r = run(ws, ['--machine', '--push']);
+  check(`ledger: ${label} fails publication`, r.status === 3 && reason.test(r.out), r.out);
+  check(`ledger: ${label} preserves local and remote refs and the journal`,
+    g(ws, 'rev-parse', 'HEAD') === head && g(remote, 'rev-parse', 'main') === base &&
+    fs.readFileSync(journal, 'utf8') === damaged);
+}
+
+// 12. A server-accepted push whose completion event was lost is recovered once.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'accepted remotely\n');
+  run(ws, ['--machine', '--no-push']);
+  g(ws, 'push', 'origin', 'main');
+  const r = run(ws, ['--machine', '--push']);
+  check('receipt: previously accepted push is completed', r.status === 0 && ledger(ws).length === 1 && ledger(ws)[0].pushed, r.out);
+  const before = fs.readFileSync(path.join(ws, '.dodd/commit-content.jsonl'), 'utf8');
+  const again = run(ws, ['--machine', '--push']);
+  check('receipt: completed retries append no duplicate events', again.status === 0 && fs.readFileSync(path.join(ws, '.dodd/commit-content.jsonl'), 'utf8') === before, again.out);
+}
+
+// 13. A rebase conflict aborts without losing the pending commit or content.
+{
+  const { dir, ws, remote } = setup();
+  const other = path.join(dir, 'other');
+  g(dir, 'clone', remote, other);
+  g(other, 'config', 'user.name', 'Other');
+  g(other, 'config', 'user.email', 'other@example.com');
+  const file = 'content/tasks/T-0001-first.md';
+  put(path.join(other, file), 'remote conflicting content\n');
+  g(other, 'add', file);
+  g(other, 'commit', '-m', 'remote conflicting change');
+  g(other, 'push', 'origin', 'main');
+  const remoteHead = g(remote, 'rev-parse', 'main');
+  put(path.join(ws, file), 'local conflicting content\n');
+  const r = run(ws, ['--machine', '--push']);
+  check('conflict: rebase fails visibly and aborts', r.status === 3 && /rebase failed; aborted/.test(r.out), r.out);
+  check('conflict: local branch and pending content survive', g(ws, 'branch', '--show-current') === 'main' && fs.readFileSync(path.join(ws, file), 'utf8') === 'local conflicting content\n' && ledger(ws).some((l) => l.sha === g(ws, 'rev-parse', 'HEAD') && !l.pushed));
+  check('conflict: remote unchanged', g(remote, 'rev-parse', 'main') === remoteHead);
+}
+
+// 14. Scan unpublished blobs whether or not the commit already has a ledger record.
+for (const recorded of [true, false]) {
+  const { ws, remote } = setup();
+  const base = g(remote, 'rev-parse', 'main');
+  const file = 'content/tasks/T-0001-first.md';
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  put(path.join(ws, file), `token: ${fake}\n`);
+  g(ws, 'add', file);
+  g(ws, 'commit', '-m', 'fixture legacy pending commit');
+  const sha = g(ws, 'rev-parse', 'HEAD');
+  if (recorded) put(path.join(ws, '.dodd/commit-content.jsonl'), JSON.stringify({ time: new Date().toISOString(), sha, paths: [file], task: null, session: null, pushed: false }) + '\n');
+  const r = run(ws, ['--machine', '--push']);
+  check(`pending secret: refuses a ${recorded ? 'recorded' : 'unrecorded'} commit`, r.status === 1 && /token-github/.test(r.out) && /secret scan of unpublished history/.test(r.out), r.out);
+  check('pending secret: remote unchanged and secret not echoed', g(remote, 'rev-parse', 'main') === base && !r.out.includes(fake));
+}
+
+fs.rmSync(TMP, { recursive: true, force: true });
+console.log(`commit-content selftest: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

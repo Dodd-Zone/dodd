@@ -1,0 +1,140 @@
+// POST /api/proposals through the route (audit K1): opening a GitHub issue from a
+// proposal is an owner click. A request that is not the dashboard page's own (curl, an
+// agent's fetch) gets 403 browser-only and gh is never run, forced or not; the page's
+// same-origin click posts, and only that click can force past a leak-scan finding.
+// The other actions keep answering any local caller. Temp workspace and a stub gh
+// (DODD_GH_BIN) only; nothing reaches GitHub.
+//
+//   node --conditions=react-server --import tsx scripts/proposals-route.selftest.ts
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const workspace = fs.mkdtempSync(path.join(tmpdir(), "dodd-proposals-route-"));
+const ghDir = fs.mkdtempSync(path.join(tmpdir(), "dodd-proposals-route-gh-"));
+const callLog = path.join(ghDir, "calls.jsonl");
+const stub = path.join(ghDir, "fake-gh.mjs");
+const saved: Record<string, string | undefined> = {};
+for (const key of ["DODD_HOME", "DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES", "DODD_GH_BIN", "DODD_GH_ACCOUNTS", "GH_TOKEN", "LEAK_SCAN_DENYLIST", "DODD_STAGING"]) saved[key] = process.env[key];
+process.env.DODD_HOME = workspace;
+for (const key of ["DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES", "DODD_GH_ACCOUNTS", "DODD_STAGING"]) delete process.env[key];
+process.env.DODD_GH_BIN = stub;
+// An explicit token: gh runs as it, with no account lookup.
+process.env.GH_TOKEN = "tok-selftest";
+// A fixture term the leak scan's --text rules refuse.
+process.env.LEAK_SCAN_DENYLIST = "quokkaleak";
+
+const HOST = "127.0.0.1:38472";
+const BROWSER = { host: HOST, origin: `http://${HOST}`, "sec-fetch-site": "same-origin", "content-type": "application/json" };
+const CURL = { host: HOST, "content-type": "application/json" };
+
+fs.writeFileSync(stub, [
+  'import fs from "node:fs";',
+  "const a = process.argv.slice(2);",
+  `fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify(a) + "\\n");`,
+  'if (a[0] === "issue" && a[1] === "create") { console.log("https://github.com/o/r/issues/" + (fs.readFileSync(' + JSON.stringify(callLog) + ', "utf8").trim().split("\\n").length)); process.exit(0); }',
+  "process.exit(0);",
+  "",
+].join("\n"));
+const ghCalls = (): string[][] => (fs.existsSync(callLog) ? fs.readFileSync(callLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as string[]) : []);
+
+const item = (cid: string, title: string, summary: string) => ({
+  cid,
+  status: "pending",
+  draft: { title, summary, layer: "core" },
+  source: { path: "meta/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" },
+  mentions: [],
+});
+
+async function main() {
+  fs.mkdirSync(path.join(workspace, "content"), { recursive: true });
+  fs.mkdirSync(path.join(workspace, ".dodd", "proposals"), { recursive: true });
+  fs.writeFileSync(path.join(workspace, "dodd.config.yaml"), "modules:\n  dodd-improve:\n    config:\n      proposalsRepo: o/r\n");
+  fs.writeFileSync(path.join(workspace, ".dodd", "proposals", "queue.json"), JSON.stringify({
+    version: 1,
+    seen: {},
+    backfilled: null,
+    items: [
+      item("p-clean", "Cache the brief", "The brief is rebuilt on every call."),
+      item("p-leak", "Name the quokkaleak host", "It mentions quokkaleak, which the leak scan refuses."),
+      item("p-task", "Make it a task", "Any local caller may turn this into a task."),
+    ],
+  }, null, 1));
+
+  const { POST } = await import("../app/api/proposals/route");
+  const post = (body: unknown, hdrs: Record<string, string> = BROWSER) => POST(new Request(`http://${HOST}/api/proposals`, { method: "POST", headers: hdrs, body: JSON.stringify(body) }));
+  const json = async (r: Response) => (await r.json()) as Record<string, unknown> & { code?: string; error?: string; status?: string; needsConfirm?: boolean; outcome?: { ref?: string } };
+  const statusOf = (cid: string) => (JSON.parse(fs.readFileSync(path.join(workspace, ".dodd", "proposals", "queue.json"), "utf8")) as { items: { cid: string; status: string }[] }).items.find((i) => i.cid === cid)?.status;
+
+  // An agent's request: refused before anything is read or posted, with or without force.
+  for (const [label, hdrs] of [
+    ["no Origin (curl)", CURL],
+    ["Origin only", { ...CURL, origin: `http://${HOST}` }],
+    ["Sec-Fetch-Site only", { ...CURL, "sec-fetch-site": "same-origin" }],
+    ["Origin: null (a sandboxed frame)", { ...BROWSER, origin: "null" }],
+    ["a cross-site page", { ...BROWSER, origin: "http://evil.example", "sec-fetch-site": "cross-site" }],
+  ] as const) {
+    for (const force of [false, true]) {
+      const r = await post({ cid: "p-clean", action: "issue", force }, hdrs);
+      const body = await json(r);
+      assert.deepEqual([r.status, body.code], [403, "browser-only"], `${label}, force ${force}`);
+      assert.match(String(body.error), /Proposals page/);
+    }
+  }
+  const forced = await post({ cid: "p-leak", action: "issue", force: true }, CURL);
+  assert.deepEqual([forced.status, (await json(forced)).code], [403, "browser-only"], "an agent cannot force past the leak scan");
+  process.env.DODD_ALLOW_REMOTE_WRITES = "1";
+  try {
+    const rebound = { host: "attacker.example:38472", origin: "http://attacker.example:38472", "sec-fetch-site": "same-origin", "content-type": "application/json" };
+    assert.equal((await post({ cid: "p-clean", action: "issue" }, rebound)).status, 403, "a rebound Host");
+  } finally {
+    delete process.env.DODD_ALLOW_REMOTE_WRITES;
+  }
+  assert.deepEqual(ghCalls(), [], "gh never ran for a refused request");
+  assert.equal(statusOf("p-clean"), "pending");
+  assert.equal(statusOf("p-leak"), "pending");
+
+  // Other actions still answer any local caller: preview and task.
+  const preview = await post({ cid: "p-leak", action: "preview" }, CURL);
+  assert.equal(preview.status, 200);
+  assert.ok(Number((await json(preview)).findings) > 0, "the preview shows the leak-scan finding");
+  const task = await post({ cid: "p-task", action: "task" }, CURL);
+  assert.equal(task.status, 200, "an agent can still make a task");
+  assert.equal(statusOf("p-task"), "task");
+
+  // The owner's click: a clean proposal is posted once.
+  const opened = await post({ cid: "p-clean", action: "issue" });
+  const openedBody = await json(opened);
+  assert.equal(opened.status, 200, JSON.stringify(openedBody));
+  assert.equal(openedBody.status, "issue");
+  assert.match(String(openedBody.outcome?.ref), /^https:\/\/github\.com\/o\/r\/issues\/\d+$/);
+  assert.equal(ghCalls().filter((c) => c[0] === "issue" && c[1] === "create").length, 1);
+  assert.ok(ghCalls()[0].includes("o/r"), "posted to the configured repo");
+
+  // The owner's click on a finding: confirm first (409), then the forced click posts.
+  const before = ghCalls().length;
+  const confirm = await post({ cid: "p-leak", action: "issue" });
+  const confirmBody = await json(confirm);
+  assert.deepEqual([confirm.status, confirmBody.needsConfirm], [409, true], JSON.stringify(confirmBody));
+  assert.equal(ghCalls().length, before, "nothing posted before the confirmation");
+  const ownerForced = await post({ cid: "p-leak", action: "issue", force: true });
+  assert.equal(ownerForced.status, 200, JSON.stringify(await json(ownerForced.clone())));
+  assert.equal(statusOf("p-leak"), "issue");
+  assert.equal(ghCalls().length, before + 1);
+
+  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force (passed)");
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    for (const dir of [workspace, ghDir]) fs.rmSync(dir, { recursive: true, force: true });
+  });

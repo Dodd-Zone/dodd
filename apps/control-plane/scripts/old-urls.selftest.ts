@@ -1,0 +1,92 @@
+// Self-test: the old addresses and the count-to-filter links keep working (package J, J14).
+// Bookmarks, Slack messages and notes hold these, so each is pinned with its query:
+//   - /pulse redirects to System > Jobs and keeps ?job= (a stray ?tab= cannot win);
+//   - /system?tab=activity (v0.50-v0.52) redirects to Activity > Feed (/activity, Q90) with ?days= and ?area=;
+//     /system itself and /system?tab=jobs stay on Jobs;
+//   - the Library Health tabs that became pages redirect to them, and an unknown tab stays on Health;
+//   - the links that turn a count into a filter build the same address as before (Tasks scope, Inbound tab and filter).
+// The investigations redirects have their own test (investigation-missions.selftest.ts).
+// Run: node --import tsx scripts/old-urls.selftest.ts
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-old-urls-"));
+process.env.DODD_HOME = root;
+delete process.env.DODD_WORKSPACE;
+
+type Params = Record<string, string | string[] | undefined>;
+type Page = (a: { searchParams: Promise<Params> }) => unknown;
+
+// Next's redirect() throws; the digest names the target.
+async function redirectTarget(page: Page, params: Params): Promise<string | null> {
+  try {
+    await page({ searchParams: Promise.resolve(params) });
+  } catch (err) {
+    const digest = String((err as { digest?: string }).digest ?? "");
+    if (digest.startsWith("NEXT_REDIRECT")) return digest.split(";")[2];
+    throw err;
+  }
+  return null;
+}
+
+let passed = 0;
+const failed: string[] = [];
+async function check(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failed.push(name);
+    console.log(`  FAIL ${name}: ${(err as Error).message}`);
+  }
+}
+
+void (async () => {
+  try {
+    const pulse = (await import("../app/pulse/page")).default as unknown as Page;
+    const { legacyHealthTarget } = await import("../lib/legacy-health-tabs");
+    const { systemTabRedirect } = await import("../lib/legacy-system-tabs");
+    const { scopeHref } = await import("@dodd/tasks/selectors");
+    const { inboundLink } = await import("@dodd/core-lib/inbound-contract");
+
+    await check("/pulse opens System, Jobs, and keeps ?job=", async () => {
+      assert.equal(await redirectTarget(pulse, {}), "/system?tab=jobs");
+      assert.equal(await redirectTarget(pulse, { job: "release-check" }), "/system?tab=jobs&job=release-check");
+      assert.equal(await redirectTarget(pulse, { job: "a b&c", tab: "activity" }), "/system?tab=jobs&job=a+b%26c", "the old URL's own tab wins over a stray ?tab=");
+    });
+    await check("/system?tab=activity opens Activity > Feed and keeps ?days= and ?area=", async () => {
+      assert.equal(systemTabRedirect({ tab: "activity" }), "/activity");
+      assert.equal(systemTabRedirect({ tab: "activity", days: "30", area: "task" }), "/activity?days=30&area=task");
+      assert.equal(systemTabRedirect({ tab: "activity", job: "x" }), "/activity", "only the feed's own parameters carry over");
+      assert.equal(systemTabRedirect({}), null, "/system stays on Jobs");
+      assert.equal(systemTabRedirect({ tab: "jobs", job: "x" }), null, "/pulse's target stays on Jobs");
+    });
+    await check("the Library Health tabs that became pages still redirect", () => {
+      assert.equal(legacyHealthTarget("next"), "/library/next");
+      assert.equal(legacyHealthTarget("knowledge"), "/library/health#health-knowledge");
+      assert.equal(legacyHealthTarget("install"), "/status");
+      assert.equal(legacyHealthTarget(["next", "knowledge"]), "/library/next", "a repeated ?tab= uses the first");
+      assert.equal(legacyHealthTarget("constructor"), null, "an inherited property name is not a tab");
+      assert.equal(legacyHealthTarget("unknown"), null, "an unknown tab stays on Health");
+      assert.equal(legacyHealthTarget(undefined), null);
+    });
+    await check("a count's link opens the filter it counted", () => {
+      assert.equal(scopeHref("open"), "/tasks?view=list&scope=open");
+      assert.equal(scopeHref("overdue", { project: "CSA" }), "/tasks?view=list&scope=overdue&project=CSA");
+      assert.equal(scopeHref("open", { unfiled: true }), "/tasks?view=list&scope=open&unfiled=1");
+      assert.equal(inboundLink({ tab: "github" }), "/inbound?tab=github");
+      assert.equal(inboundLink({ tab: "github", filter: "review" }), "/inbound?tab=github&filter=review");
+      assert.equal(inboundLink(), "/inbound");
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  console.log(`\nold urls: ${passed} passed, ${failed.length} failed`);
+  if (failed.length) process.exit(1);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

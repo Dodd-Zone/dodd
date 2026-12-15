@@ -1,0 +1,8 @@
+# pnpm workspace membership for the Dodd monorepo.
+# Membership lives here (NOT in package.json "workspaces") so that an npm
+# install run inside a single package (e.g. apps/control-plane/start.bat) stays
+# local and is not hijacked into a workspace install.
+packages:
+  - "apps/*"
+  - "services/*"
+  - "packages/*"

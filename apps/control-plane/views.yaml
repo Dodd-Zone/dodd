@@ -1,0 +1,129 @@
+# Views surfaced in the dashboard's left-nav.
+#
+# Each entry: id, name, optional description, group, rail, preset, filter spec.
+# Filter keys (combined with AND): kind, kindIn, status, statusIn, reviewed, job, tag.
+# Presets handled in code: `today` (modified today), `activity` (recent changes),
+# `stale` (over-age items, thresholds from content.yaml). See docs/configuration.md.
+#
+# `group` places the view under a heading in the Library rail. The rail used to
+# be one flat list of 13 entries mixing three different questions — WHEN was it
+# touched, WHAT STATE is it in, and WHAT KIND is it — with nothing marking which
+# was which. The groups name the question each view answers.
+#
+# `rail: false` keeps a view resolvable by id (so `/library?view=labs` and every
+# existing link still works) while leaving it out of the rail. Every view marked
+# that way is exactly "all items, filtered to one kind", which the kind facet
+# above the list now expresses — and expresses better, because a facet composes
+# with the time views and a rail entry does not. There was no way to ask for
+# "missions touched this week" when missions were only reachable as their own
+# view.
+#
+# Order matters — the rail renders in this order, within groups.
+
+views:
+  - id: today
+    name: Today
+    group: When
+    description: Modified today.
+    preset: today
+
+  - id: activity
+    name: Activity
+    group: When
+    description: Touched in the last 14 days.
+    preset: activity
+
+  - id: stale
+    name: Stale watch
+    group: When
+    description: Active missions untouched 14d+, drafts 30d+, inbox 7d+.
+    preset: stale
+
+  - id: reading
+    name: Reading queue
+    group: Needs action
+    description: Unread scheduled-job reports.
+    filter:
+      kind: report
+      reviewed: false
+
+  - id: inbox
+    name: Inbox
+    group: Needs action
+    description: Captured notes not yet filed.
+    filter:
+      kind: inbox-item
+
+  # Kind AND status, so the kind facet alone cannot express it. Stays in
+  # the rail for that reason.
+  - id: missions-active
+    name: Active missions
+    group: Needs action
+    description: Missions with status active.
+    filter:
+      kind: mission
+      status: active
+
+  - id: all
+    name: All items
+    group: Everything
+    description: Every item the dashboard can see. Narrow it with the kind filter.
+    filter: {}
+
+  # Dodd's own work (content/meta/): the meta index, initiatives (missions'
+  # statuses, kept out of the missions views), meta sessions and reviews. The
+  # kind facet splits them. Not railed while the workspace has no content/meta/.
+  - id: meta
+    name: Meta
+    group: Everything
+    description: Dodd's own work - the meta index, initiatives, sessions and reviews.
+    hideEmpty: true
+    filter:
+      under: meta
+
+  # ---- Not in the rail. Each is "all items + one kind"; use the kind facet.
+  #      Kept here so existing links and bookmarks keep resolving.
+
+  - id: missions-all
+    name: All missions
+    rail: false
+    description: Missions across all statuses.
+    filter:
+      kind: mission
+
+  - id: labs
+    name: Labs
+    rail: false
+    description: Experiments and prototypes.
+    filter:
+      kind: lab
+
+  - id: vault
+    name: Vault
+    rail: false
+    description: Decisions and learnings.
+    filter:
+      kindIn:
+        - decision
+        - learning
+
+  - id: intel
+    name: Intel
+    rail: false
+    description: Research outputs (tech + internal).
+    filter:
+      kind: intel
+
+  - id: investigations
+    name: Investigations
+    rail: false
+    description: Root-cause workbench entries.
+    filter:
+      kind: investigation
+
+  - id: projects
+    name: Projects
+    rail: false
+    description: Cross-project dashboards (work + personal).
+    filter:
+      kind: project

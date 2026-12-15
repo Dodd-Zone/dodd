@@ -1,0 +1,101 @@
+/* =============================================================
+   Layout primitives.
+
+   Every one of these is a flex or grid container whose ONLY job
+   is to space its children. They exist because the previous UI
+   spaced things by hand at each call site, and forgot: the nav
+   rendered `Invest4` and `Inbound148`, Overview rendered
+   `...500-errorLast touch 22h ago` and `Daily Briefingnext in
+   10h`. That is the same missing rule a dozen times.
+
+   The fix is structural, not cosmetic. `gap` is a REQUIRED prop
+   on <Stack>, <Row>, and <Cluster> (see components/primitives),
+   so a developer cannot place two elements next to each other
+   without stating the space between them. There is no default to
+   forget.
+
+   Consequence, and it is deliberate: components below this layer
+   do not set their own margins. If something needs space around
+   it, it is because of its position in a layout, and the layout
+   owns that.
+   ============================================================= */
+
+.p-stack { display: flex; flex-direction: column; min-width: 0; }
+.p-row { display: flex; flex-direction: row; align-items: center; min-width: 0; }
+.p-cluster { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; min-width: 0; }
+
+.p-stack, .p-row, .p-cluster { gap: var(--p-gap, 0); }
+
+/* Alignment is an enum, not free-form CSS, so cross-axis choices
+   stay consistent across the app. */
+.p-align-start { align-items: flex-start; }
+.p-align-center { align-items: center; }
+.p-align-end { align-items: flex-end; }
+.p-align-baseline { align-items: baseline; }
+.p-align-stretch { align-items: stretch; }
+
+.p-justify-start { justify-content: flex-start; }
+.p-justify-center { justify-content: center; }
+.p-justify-end { justify-content: flex-end; }
+.p-justify-between { justify-content: space-between; }
+.p-grow { flex: 1 1 auto; min-width: 0; }
+
+/* Truncation is opt-in and explicit. `min-width: 0` is already on
+   every primitive above, which is the half of this that people
+   forget and which is why long titles used to push timestamps off
+   the row instead of ellipsing. */
+.p-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Fluid grid. `auto-fit` + `minmax` rather than a fixed column
+   count: the old Overview hard-coded three columns, so when one
+   widget had nothing to show the grid kept an empty column
+   reserved for it and left a dead region on the page. With
+   auto-fit the remaining widgets simply take the space. */
+.p-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--p-min, 280px), 1fr));
+  gap: var(--p-gap, var(--space-6));
+  align-items: start;
+}
+
+/* A grid child may span, but only up to the number of columns
+   that actually exist — otherwise a span on a narrow viewport
+   reintroduces the reserved-empty-column problem. */
+
+/* Hairline separators — the primary grouping device in this
+   design, in place of a border around every region. */
+.p-rule { height: 1px; background: var(--line); border: 0; flex: 0 0 auto; }
+.p-rule-v { width: 1px; align-self: stretch; background: var(--line); flex: 0 0 auto; }
+
+/* Pushes whatever follows it to the far edge of a row. Named for
+   what it does so a reader does not have to decode `margin-left:
+   auto` at the call site. */
+.p-spacer { flex: 1 1 auto; min-width: var(--space-4); }
+
+/* Packing columns.
+   `grid` with auto-fit still leaves holes: a partial last row shows as
+   empty slots, which is the same dead-space problem the fixed 3-column
+   Overview had, just smaller. CSS multi-column flows sections into
+   whichever column has room, so the page packs by height and the
+   bottom edge stays roughly even.
+
+   `break-inside: avoid` keeps a section whole. Column count is driven
+   by width so this stays responsive without media queries. */
+.p-columns {
+  column-gap: var(--p-gap, var(--space-8));
+  column-width: var(--p-col, 380px);
+}
+.p-columns > * {
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  page-break-inside: avoid;
+  margin-bottom: var(--p-gap, var(--space-8));
+  /* Multi-column children need to establish their own block context or
+     Chrome will split their internal flex layout across a column break. */
+  display: flow-root;
+}

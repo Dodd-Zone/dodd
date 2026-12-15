@@ -1,0 +1,4 @@
+[
+  { "path": "ops/scripts/outward-text.selftest.mjs", "rule": "user-path", "reason": "fixtures for the user-path rule and the redactor: made-up names that must be detected, so they cannot be placeholders" },
+  { "path": "plugins/dodd/hooks/git-guard.selftest.mjs", "rule": "user-path", "reason": "fixtures for the outward-text guard: made-up user paths that the guard must ask about" }
+]

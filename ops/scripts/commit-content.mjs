@@ -1,0 +1,507 @@
+#!/usr/bin/env node
+// commit-content.mjs: the one serialized committer for workspace content.
+//
+// Sessions, the dashboard, the MCP server and jobs all write into the workspace, and
+// nothing committed what they wrote. This script commits named paths only, one run
+// at a time, with optional publication:
+//
+//   node ops/scripts/commit-content.mjs --paths <p> [<p> ...] [options]
+//   node ops/scripts/commit-content.mjs --machine [options]
+//
+//   --paths <p...>    files or folders, relative to the workspace (DODD_HOME)
+//   --machine         workspace content and profiles; the content-commit job runs this
+//   --message <text>  the commit subject (default: "Content: <n> file(s) ...")
+//   --task T-NNNN     adds a "Task:" trailer
+//   --session <id>    adds a "Session:" trailer (default: CLAUDE_CODE_SESSION_ID)
+//   --dry-run         previews local changes and, with --push, outgoing history
+//   --push            requests publication after the local commit
+//   --no-push         explicitly selects local-only mode (the default)
+//
+// Rules:
+// - The workspace is DODD_HOME. It must be the top of a git checkout on `main`.
+// - Never `git add -A`: only the given paths that git reports as modified, deleted
+//   or untracked are staged, and the commit is limited to them (`git commit --
+//   <paths>`), so files another session staged stay out of it.
+// - Serialized: an exclusive lock file at <state>/locks/commit-content.lock (pid and
+//   time inside; stale after 10 minutes or when its pid is gone). A second run waits
+//   for it. A git `index.lock` held by someone else is waited out too (up to 30 s).
+// - Secret scan of exactly what is staged, with the secret rules of the core's leak
+//   scanner (lib/leak-rules.mjs: tokens and private keys). The workspace is private,
+//   so emails, Slack ids, user paths and the org denylist are expected there and not
+//   checked. On a finding nothing is committed, this run's staging is undone, and
+//   only file names and rule names are printed.
+// - Record pending commits durably before pushing. Scheduled runs may adopt
+//   existing commits after checking their paths and scanning their blobs.
+// - A divergent remote is rebased once only with a clean index and worktree,
+//   and only when all pending commits were originally recorded by this script.
+// - The ledger contains pending and completion events (time, sha, paths, task,
+//   session, pushed). The latest event for a sha is its publication status.
+//
+// Exit: 0 local success (including nothing to commit or a deferred push),
+// 1 secret findings, 2 local refusal or usage, 3 Git/ledger failure or a blocked
+// publication preview, 4 lock not acquired in time.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { stateDirOf } from './lib/legacy-names.mjs';
+import { GENERIC, scanText } from './lib/leak-rules.mjs';
+
+/** Workspace trees maintained by the content-commit job. Git ignore rules apply to untracked files. */
+export const MACHINE_PATHS = ['content/**', 'profiles/**'];
+
+const LOCK_STALE_MS = 10 * 60 * 1000;
+const LOCK_WAIT_MS = Number(process.env.COMMIT_CONTENT_LOCK_WAIT_MS) || 5 * 60 * 1000;
+const INDEX_LOCK_WAIT_MS = Number(process.env.COMMIT_CONTENT_INDEX_WAIT_MS) || 30 * 1000;
+const GIT_TIMEOUT_MS = 60 * 1000;
+// Test hook: hold the lock this long before working, so a selftest can make two runs overlap.
+const HOLD_MS = Number(process.env.COMMIT_CONTENT_TEST_HOLD_MS) || 0;
+const SECRET_RULES = GENERIC.filter((r) => r.secret);
+const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|wasm)$/i;
+
+// ---------- arguments ----------
+const argv = process.argv.slice(2);
+const KNOWN = new Set(['--paths', '--machine', '--message', '--task', '--session', '--dry-run', '--push', '--no-push', '--help', '-h']);
+const opt = (n) => {
+  const i = argv.indexOf(n);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const flag = (n) => argv.includes(n);
+const out = (s) => console.log(`[commit-content] ${s}`);
+const refuse = (s, code = 2) => {
+  console.error(`[commit-content] ${s}`);
+  process.exit(code);
+};
+
+if (flag('--help') || flag('-h')) {
+  console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 18).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  process.exit(0);
+}
+for (const a of argv) if (a.startsWith('--') && !KNOWN.has(a)) refuse(`unknown option ${a}`);
+
+const explicit = [];
+{
+  const i = argv.indexOf('--paths');
+  if (i >= 0) for (let j = i + 1; j < argv.length && !argv[j].startsWith('--'); j++) explicit.push(argv[j]);
+  if (i >= 0 && !explicit.length) refuse('--paths needs at least one path');
+}
+const MACHINE = flag('--machine');
+if (!explicit.length && !MACHINE) refuse('give --paths <p...> or --machine');
+const TASK = opt('--task');
+if (flag('--task') && !/^T-\d{4,}$/.test(TASK ?? '')) refuse(`--task must look like T-0001, got ${TASK ?? '(nothing)'}`);
+// A job run (DODD_JOB_NAME is set by the scheduler) is no session's work, even when
+// the dashboard was started from a Claude session and inherited its id.
+const SESSION = (opt('--session') ?? (process.env.DODD_JOB_NAME ? '' : process.env.CLAUDE_CODE_SESSION_ID) ?? '').trim();
+const MESSAGE = opt('--message');
+if (flag('--message') && !MESSAGE?.trim()) refuse('--message needs text');
+const DRY = flag('--dry-run');
+const PUSH = flag('--push');
+if (PUSH && flag('--no-push')) refuse('--push and --no-push are mutually exclusive');
+
+// ---------- workspace ----------
+const WS_RAW = (process.env.DODD_HOME ?? process.env.JARVIS_HOME ?? '').trim();
+if (!WS_RAW) refuse('DODD_HOME is not set: run from a Dodd session, or set DODD_HOME=<workspace>');
+const WS = path.resolve(WS_RAW);
+if (!fs.existsSync(WS)) refuse(`DODD_HOME does not exist: ${WS}`);
+
+// Unattended: a credential prompt must fail the push, not hang while holding the lock.
+const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+if (DRY) GIT_ENV.GIT_OPTIONAL_LOCKS = '0'; // status must not refresh the index on disk
+const git = (args, { input, allowFail = false } = {}) => {
+  const r = spawnSync('git', args, { cwd: WS, encoding: 'utf8', input, maxBuffer: 1 << 28, env: GIT_ENV, timeout: GIT_TIMEOUT_MS, windowsHide: true });
+  if (r.error) {
+    if (allowFail) return { ...r, status: r.status ?? 1, stderr: r.stderr || r.error.message };
+    refuse(`git did not run: ${r.error.message}`, 3);
+  }
+  if (r.status !== 0 && !allowFail) {
+    console.error(`[commit-content] git ${args[0]} failed:\n${(r.stderr || r.stdout).trim()}`);
+    process.exit(3);
+  }
+  return r;
+};
+
+const top = git(['rev-parse', '--show-toplevel'], { allowFail: true });
+if (top.status !== 0) refuse(`DODD_HOME is not a git checkout: ${WS}`);
+const same = (a, b) => {
+  const n = (p) => {
+    let r = path.resolve(p);
+    try { r = fs.realpathSync.native(r); } catch { /* keep resolved */ }
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return n(a) === n(b);
+};
+if (!same(top.stdout.trim(), WS)) refuse(`DODD_HOME is inside a checkout, not its top (${top.stdout.trim()}); paths are workspace-relative`);
+const branch = git(['branch', '--show-current']).stdout.trim();
+if (branch !== 'main') refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main`);
+
+// Explicit paths stay inside the workspace; they become literal pathspecs.
+const pathspecs = [];
+for (const p of explicit) {
+  const abs = path.resolve(WS, p);
+  const rel = path.relative(WS, abs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) refuse(`path is outside the workspace (or is the workspace itself): ${p}`);
+  const posix = rel.split(path.sep).join('/');
+  if (posix === '.git' || posix.startsWith('.git/')) refuse(`path is inside .git: ${p}`);
+  pathspecs.push(`:(literal)${posix}`);
+}
+if (MACHINE) pathspecs.push(...MACHINE_PATHS.map((g) => `:(glob)${g}`));
+
+// ---------- what changed under those paths ----------
+/** [{ x, y, file }] from `git status --porcelain -z` (untracked files listed one by one). */
+function changed() {
+  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs]).stdout;
+  const parts = raw.split('\0');
+  const list = [];
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i];
+    if (e.length < 4) continue;
+    const x = e[0];
+    const y = e[1];
+    list.push({ x, y, file: e.slice(3) });
+  }
+  return list;
+}
+
+// ---------- sleeping without a busy loop ----------
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+const sleep = (ms) => Atomics.wait(sleeper, 0, 0, ms);
+
+// ---------- the lock ----------
+const LOCK_DIR = path.join(stateDirOf(WS), 'locks');
+const LOCK = path.join(LOCK_DIR, 'commit-content.lock');
+let haveLock = false;
+
+const alive = (pid) => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
+
+function acquireLock() {
+  fs.mkdirSync(LOCK_DIR, { recursive: true });
+  const until = Date.now() + LOCK_WAIT_MS;
+  let said = false;
+  for (;;) {
+    try {
+      fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, time: new Date().toISOString(), host: os.hostname() }) + '\n', { flag: 'wx' });
+      haveLock = true;
+      return;
+    } catch (e) {
+      if (e.code !== 'EEXIST') refuse(`cannot create the lock ${LOCK}: ${e.message}`, 4);
+    }
+    let holder = null;
+    try { holder = JSON.parse(fs.readFileSync(LOCK, 'utf8')); } catch { /* being written, or garbage */ }
+    let mtime = Date.now();
+    try { mtime = fs.statSync(LOCK).mtimeMs; } catch { continue; /* just removed: try again */ }
+    const age = Date.now() - (Date.parse(holder?.time) || mtime);
+    const sameHost = !holder?.host || holder.host === os.hostname();
+    if ((holder && sameHost && !alive(holder.pid)) || ((!holder || !sameHost) && age > LOCK_STALE_MS)) {
+      out(`removing a stale lock (pid ${holder?.pid ?? '?'}, ${Math.round(age / 1000)} s old)`);
+      try { fs.unlinkSync(LOCK); } catch { /* someone else removed it */ }
+      continue;
+    }
+    if (Date.now() > until) refuse(`another commit-content run holds ${LOCK} (pid ${holder?.pid ?? '?'}); gave up after ${Math.round(LOCK_WAIT_MS / 1000)} s`, 4);
+    if (!said) out(`waiting for another commit-content run (pid ${holder?.pid ?? '?'})`);
+    said = true;
+    sleep(250 + Math.floor(Math.random() * 250));
+  }
+}
+
+function releaseLock() {
+  if (!haveLock) return;
+  haveLock = false;
+  try {
+    const holder = JSON.parse(fs.readFileSync(LOCK, 'utf8'));
+    if (holder.pid === process.pid) fs.unlinkSync(LOCK);
+  } catch { /* already gone */ }
+}
+process.on('exit', releaseLock);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => {
+    releaseLock();
+    process.exit(130);
+  });
+}
+
+function waitForIndexLock() {
+  const idx = path.resolve(WS, git(['rev-parse', '--git-path', 'index.lock']).stdout.trim());
+  const until = Date.now() + INDEX_LOCK_WAIT_MS;
+  let said = false;
+  while (fs.existsSync(idx)) {
+    if (Date.now() > until) refuse(`${idx} has existed for ${Math.round(INDEX_LOCK_WAIT_MS / 1000)} s: another git process is running (or crashed and left it)`, 3);
+    if (!said) out('waiting for another git process (index.lock)');
+    said = true;
+    sleep(500);
+  }
+}
+
+// ---------- secret scan of the staged blobs ----------
+function scanStaged(files, ref = '') {
+  if (!files.length) return [];
+  const r = spawnSync('git', ['cat-file', '--batch'], { cwd: WS, input: files.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 1 << 30, timeout: GIT_TIMEOUT_MS, windowsHide: true });
+  if (r.status !== 0) refuse(`git cat-file failed: ${r.stderr}`, 3);
+  const buf = r.stdout;
+  const findings = [];
+  let pos = 0;
+  for (const file of files) {
+    const nl = buf.indexOf(10, pos);
+    const header = buf.subarray(pos, nl).toString('utf8');
+    pos = nl + 1;
+    const m = header.match(/^\S+ (\S+) (\d+)$/);
+    if (!m) continue; // "<name> missing": nothing staged under that name
+    const size = Number(m[2]);
+    const body = buf.subarray(pos, pos + size);
+    pos += size + 1;
+    if (m[1] !== 'blob' || BINARY.test(file) || body.includes(0)) continue;
+    const rules = new Set(scanText(body.toString('utf8'), SECRET_RULES).map((h) => h.rule));
+    for (const rule of rules) findings.push({ file, rule });
+  }
+  return findings;
+}
+
+// Publication is separate from committing: the process may exit after a local
+// commit, after a rejected push, or even after the server accepted the push.
+const ledger = path.join(stateDirOf(WS), 'commit-content.jsonl');
+function records() {
+  try {
+    return fs.readFileSync(ledger, 'utf8').split('\n').filter((l) => l.trim()).map((l) => {
+      const r = JSON.parse(l);
+      if (!/^[a-f0-9]{40,64}$/.test(r.sha) || !Array.isArray(r.paths) ||
+          r.paths.some((p) => typeof p !== 'string' || !p.length) || typeof r.pushed !== 'boolean') {
+        throw new Error('invalid record');
+      }
+      return r;
+    });
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    refuse('commit ledger is unreadable or invalid; inspect it before retrying (nothing published)', 3);
+  }
+}
+function record(r, pushed = false) {
+  fs.mkdirSync(path.dirname(ledger), { recursive: true });
+  const fd = fs.openSync(ledger, 'a');
+  try {
+    fs.writeFileSync(fd, JSON.stringify({ ...r, time: new Date().toISOString(), pushed }) + '\n');
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+}
+const latestRecords = () => {
+  const latest = new Map();
+  for (const r of records()) {
+    if (r.rebasedFrom) latest.delete(r.rebasedFrom);
+    latest.set(r.sha, r);
+  }
+  return [...latest.values()];
+};
+const lines = (s) => s.trim().split('\n').filter(Boolean);
+const names = (s) => s.split('\0').filter(Boolean).sort();
+function unpublished(base, head) {
+  return lines(git(['rev-list', '--reverse', `${base}..${head}`]).stdout);
+}
+function publicationCheck(sha, record) {
+  const parents = lines(git(['rev-list', '--parents', '-n', '1', sha]).stdout)[0].split(' ');
+  const args = ['diff-tree', '--root', '--no-commit-id', '--name-only', '--no-renames', '-r', '-z', sha];
+  const all = names(git(args).stdout);
+  const pathCount = all.length;
+  if (record && JSON.stringify(all) !== JSON.stringify([...record.paths].sort())) {
+    return { pathCount, reason: 'changed paths differ from the ledger', ledgerMismatch: true };
+  }
+  if (parents.length !== 2 || !pathCount) return { pathCount, reason: 'expected a non-empty single-parent commit' };
+  const selected = names(git([...args, '--', ...pathspecs]).stdout);
+  if (selected.length !== pathCount) return { pathCount, reason: `${pathCount - selected.length} file(s) outside the selected paths` };
+  if (!record && (!MACHINE || explicit.length)) return { pathCount, reason: 'no ledger record' };
+  // Scan immutable commit blobs again. Hooks and other editors can change a
+  // file after the original staged scan.
+  const findings = scanStaged(all, sha);
+  if (findings.length) return { pathCount, reason: 'secret scan of unpublished history failed', findings };
+  return { pathCount, row: record ?? { sha, paths: all, task: null, session: null, adopted: true } };
+}
+
+function checkPublication(commits) {
+  const known = new Map(records().map((r) => [r.sha, r]));
+  const rows = [];
+  for (const sha of commits) {
+    const check = publicationCheck(sha, known.get(sha));
+    if (check.findings) {
+      for (const f of check.findings) console.error(`  ${f.file}  ${f.rule}`);
+      refuse(`${check.reason}; nothing published`, 1);
+    }
+    if (check.ledgerMismatch) refuse(`refusing to publish local commit ${sha.slice(0, 8)}: ${check.reason}`, 3);
+    if (check.reason) return { blocked: `local commit ${sha.slice(0, 8)}: ${check.reason}` };
+    rows.push(check.row);
+  }
+  return { rows };
+}
+
+function divergenceBlocker(rows) {
+  if (rows.some((r) => r.adopted)) return 'origin/main diverged; reconcile commits made outside commit-content before retrying';
+  if (git(['status', '--porcelain', '--untracked-files=all']).stdout.trim()) {
+    return 'origin/main diverged; pending commits kept locally because the index/worktree is dirty; reconcile or clean it before retrying';
+  }
+  return null;
+}
+
+function previewPublication() {
+  const remote = git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main'], { allowFail: true });
+  const base = remote.stdout?.trim().split('\t')[0];
+  if (remote.status !== 0 || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)) {
+    refuse('preview unavailable: could not read origin/main', 3);
+  }
+  if (git(['cat-file', '-e', `${base}^{commit}`], { allowFail: true }).status !== 0) {
+    // Import objects for the observed tip without updating refs or FETCH_HEAD.
+    const fetched = git(['fetch', '--no-tags', '--no-prune', '--no-recurse-submodules',
+      '--no-write-fetch-head', '--no-auto-maintenance', '--refmap=', 'origin', base], { allowFail: true });
+    if (fetched.status !== 0) refuse('preview unavailable: could not fetch the observed origin/main commit', 3);
+  }
+  const head = git(['rev-parse', 'HEAD']).stdout.trim();
+  const pending = unpublished(base, head);
+  out(`pending publication: ${pending.length} outgoing commit(s), origin/main ${base}, local HEAD ${head}`);
+  const known = new Map(records().map((r) => [r.sha, r]));
+  const rows = [];
+  let status = 0;
+  for (const sha of pending) {
+    const check = publicationCheck(sha, known.get(sha));
+    const label = `${sha} (${check.pathCount} path(s))`;
+    if (check.reason) {
+      out(`  ${label} blocked: ${check.reason}`);
+      status ||= check.findings ? 1 : 3;
+    } else {
+      rows.push(check.row);
+      const disposition = known.has(sha) ? 'matches ledger' : 'eligible for adoption';
+      out(`  ${label} eligible: ${disposition}`);
+    }
+  }
+  if (pending.length && !status && git(['merge-base', '--is-ancestor', base, head], { allowFail: true }).status !== 0) {
+    const blocker = divergenceBlocker(rows);
+    if (blocker) {
+      out(`publication blocked for current history: ${blocker}`);
+      status = 3;
+    } else {
+      out('origin/main diverged; publication would attempt one rebase and recheck the resulting commits');
+    }
+  }
+  return status;
+}
+function publish() {
+  // A private fetched ref supplies a current remote boundary without rewriting
+  // another session's origin/main tracking ref. Never force or infer an empty
+  // remote: an existing main is required before unattended publication.
+  const remoteRef = 'refs/dodd/content-commit/origin-main';
+  const fetch = git(['fetch', '--no-tags', 'origin', `+refs/heads/main:${remoteRef}`], { allowFail: true });
+  const pendingNotice = (reason) => console.warn(`[commit-content] publication pending: ${reason}`);
+  if (fetch.status !== 0) return pendingNotice('could not read origin/main; nothing published');
+  let head = git(['rev-parse', 'HEAD']).stdout.trim();
+  let pending = unpublished(remoteRef, head);
+  const checked = checkPublication(pending);
+  if (checked.blocked) return pendingNotice(checked.blocked);
+  let rows = checked.rows;
+  if (!pending.length) {
+    // Recover completion when a previous push succeeded but its receipt did not.
+    for (const r of latestRecords().filter((r) => !r.pushed)) {
+      if (git(['merge-base', '--is-ancestor', r.sha, remoteRef], { allowFail: true }).status === 0) record(r, true);
+    }
+    out('nothing pending to push');
+    return;
+  }
+  if (git(['merge-base', '--is-ancestor', remoteRef, head], { allowFail: true }).status !== 0) {
+    const blocker = divergenceBlocker(rows);
+    if (blocker) return pendingNotice(blocker);
+    out('rebasing pending commits on origin/main once (clean index/worktree)');
+    const beforeBase = git(['merge-base', remoteRef, head]).stdout.trim();
+    if (git(['-c', 'rebase.autoStash=false', '-c', 'rebase.updateRefs=false', 'rebase', '--onto', remoteRef, beforeBase], { allowFail: true }).status !== 0) {
+      if (git(['rebase', '--abort'], { allowFail: true }).status !== 0) refuse('rebase failed and could not be aborted; inspect repository state manually', 3);
+      refuse('rebase failed; aborted and kept pending commits locally', 3);
+    }
+    head = git(['rev-parse', 'HEAD']).stdout.trim();
+    const rewritten = unpublished(remoteRef, head);
+    if (rewritten.length !== rows.length) refuse('rebase changed the pending commit set; inspect local history before retrying', 3);
+    rows = rows.map((r, i) => ({ ...r, sha: rewritten[i], rebasedFrom: r.sha }));
+    for (const r of rows) record(r);
+    pending = rewritten;
+    const rechecked = checkPublication(pending);
+    if (rechecked.blocked) refuse(`publication stopped after rebase: ${rechecked.blocked}`, 3);
+  }
+  // Record newly adopted commits before any push so a retry can recover a lost receipt.
+  const recorded = new Set(records().map((r) => r.sha));
+  for (const r of rows) {
+    if (!recorded.has(r.sha)) record(r);
+  }
+  // Push the exact checked object, not the moving branch name: an independent
+  // writer cannot sneak an additional commit into this publication.
+  const pushed = git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${head}:refs/heads/main`], { allowFail: true });
+  if (pushed.status !== 0) return pendingNotice('push failed; retry with --push to confirm publication');
+  for (const r of rows) record(r, true);
+  out(`pushed ${head.slice(0, 8)} to origin main (${pending.length} pending commit(s))`);
+}
+
+// ---------- run ----------
+if (DRY) {
+  const list = changed();
+  if (!list.length) {
+    out('nothing to commit under the given paths');
+  } else {
+    out(`dry run: would commit ${list.length} file(s) to main:`);
+    for (const c of list) console.log(`  ${c.x === '?' ? 'new' : c.y === 'D' || c.x === 'D' ? 'deleted' : 'changed'}  ${c.file}`);
+  }
+  process.exit(PUSH ? previewPublication() : 0);
+}
+
+acquireLock();
+if (HOLD_MS) sleep(HOLD_MS);
+waitForIndexLock();
+records(); // Fail closed before changing files/index if existing history is damaged.
+
+const list = changed();
+if (!list.length) {
+  out('nothing to commit under the given paths');
+  if (PUSH) publish();
+  process.exit(0);
+}
+const files = list.map((c) => c.file);
+// Do not turn another writer's partial staging into a full-file commit (or
+// destroy its staged version when a scan/commit fails). Unrelated staged paths
+// remain supported because the path-limited commit leaves them untouched.
+if (list.some((c) => c.x !== ' ' && c.x !== '?')) refuse('selected paths already have staged changes; preserve/reconcile that staging before retrying');
+const nulList = files.join('\0') + '\0';
+
+git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulList });
+
+const unstage = () => {
+  git(['restore', '--staged', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulList, allowFail: true });
+};
+
+const deleted = new Set(list.filter((c) => c.x === 'D' || c.y === 'D').map((c) => c.file));
+const findings = scanStaged(files.filter((f) => !deleted.has(f)));
+if (findings.length) {
+  unstage();
+  console.error(`[commit-content] secret scan: ${findings.length} finding(s); nothing committed, this run's staging undone:`);
+  for (const f of findings) console.error(`  ${f.file}  ${f.rule}`);
+  console.error('[commit-content] remove the secret from the file (or move the file out of the paths) and run again.');
+  process.exit(1);
+}
+
+// The commit message: subject, the file list (short), trailers.
+const dirs = [...new Set(files.map((f) => f.split('/').slice(0, 3).join('/')))];
+const subject = MESSAGE?.trim() || `Content: ${files.length} file(s) under ${dirs.length <= 2 ? dirs.join(', ') : `${dirs.length} folders`}`;
+const shown = files.slice(0, 30).map((f) => `- ${f}`);
+if (files.length > 30) shown.push(`- ... and ${files.length - 30} more`);
+const trailers = [TASK && `Task: ${TASK}`, SESSION && `Session: ${SESSION}`, 'Committed-by: commit-content'].filter(Boolean);
+const msgFile = path.join(os.tmpdir(), `commit-content-${process.pid}-${Date.now()}.txt`);
+fs.writeFileSync(msgFile, `${subject}\n\n${shown.join('\n')}\n\n${trailers.join('\n')}\n`);
+// `--` limits the commit to these paths (git commit --only): other staged files stay staged.
+const committed = git(['commit', '-F', msgFile, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulList, allowFail: true });
+fs.rmSync(msgFile, { force: true });
+if (committed.status !== 0) {
+  unstage();
+  refuse(`git commit failed:\n${(committed.stderr || committed.stdout).trim()}`, 3);
+}
+const sha = git(['rev-parse', 'HEAD']).stdout.trim();
+out(`committed ${sha.slice(0, 8)}: ${subject} (${files.length} file(s))`);
+record({ sha, paths: files, task: TASK ?? null, session: SESSION || null });
+if (!PUSH) out(`publication skipped; ${sha.slice(0, 8)} is on local main`);
+else publish();

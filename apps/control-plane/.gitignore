@@ -1,0 +1,13 @@
+node_modules/
+package-lock.json
+.dashboard-state.json
+.env
+
+# Next.js
+.next/
+next-env.d.ts
+out/
+*.tsbuildinfo
+.next-ui/
+.next-build/
+.typecheck-*/

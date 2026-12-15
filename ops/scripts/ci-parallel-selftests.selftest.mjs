@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// Self-test for the per-suite time limit in ci-parallel-selftests.mjs: a suite that prints
+// "passed" and then never exits (with a child of its own that never exits either) is killed,
+// process tree and all, and fails by name; a passing and a failing suite keep their results.
+// Throwaway scripts under the OS temp folder; nothing else is started.
+//
+//   node ops/scripts/ci-parallel-selftests.selftest.mjs
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DEFAULT_SUITE_TIMEOUT_MS, runSuites, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
+import { isPidAlive } from './pack-services.mjs';
+
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed += 1;
+  else failed += 1;
+  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${String(detail).slice(0, 1500)})` : ''}`);
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-ci-parallel-'));
+const put = (name, text) => { const f = path.join(TMP, name); fs.writeFileSync(f, text); return f; };
+const grandPidFile = path.join(TMP, 'grandchild.pid');
+try {
+  check('the default limit is 15 minutes', DEFAULT_SUITE_TIMEOUT_MS === 15 * 60_000 && suiteTimeoutMs({}) === DEFAULT_SUITE_TIMEOUT_MS);
+  check('DODD_SELFTEST_TIMEOUT_MS sets the limit; a non-number or zero keeps the default',
+    suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: '5000' }) === 5000 && suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: 'soon' }) === DEFAULT_SUITE_TIMEOUT_MS &&
+    suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: '0' }) === DEFAULT_SUITE_TIMEOUT_MS);
+
+  const ok = put('ok.mjs', "console.log('ok suite passed');\n");
+  const bad = put('bad.mjs', "console.log('bad suite failed');\nprocess.exit(3);\n");
+  // Prints "passed", starts a child that never exits, then never exits itself.
+  const hang = put('hang.mjs', [
+    "import { spawn } from 'node:child_process';",
+    "import fs from 'node:fs';",
+    // detached on Windows: out of node's job object, so only a tree kill (taskkill /T) can reach it.
+    "const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: process.platform === 'win32' });",
+    `fs.writeFileSync(${JSON.stringify(grandPidFile)}, String(kid.pid));`,
+    "console.log('hang suite passed');",
+    'setInterval(() => {}, 1000);',
+  ].join('\n') + '\n');
+
+  const logs = [];
+  const errors = [];
+  const started = Date.now();
+  const results = await runSuites([
+    { name: 'ok suite', cwd: TMP, args: [ok] },
+    { name: 'bad suite', cwd: TMP, args: [bad] },
+    { name: 'hang suite', cwd: TMP, args: [hang] },
+  ], { timeoutMs: 3000, stdio: 'ignore', log: (m) => logs.push(m), error: (m) => errors.push(m) });
+  const elapsed = Date.now() - started;
+  const by = Object.fromEntries(results.map((r) => [r.name, r]));
+  check('a passing suite passes, not timed out', by['ok suite']?.ok === true && by['ok suite'].timedOut === false, JSON.stringify(by['ok suite']));
+  check('a failing suite fails with its exit code, not timed out', by['bad suite']?.ok === false && by['bad suite'].code === 3 && by['bad suite'].timedOut === false, JSON.stringify(by['bad suite']));
+  check('a suite that never exits is stopped at the limit and fails as timed out', by['hang suite']?.ok === false && by['hang suite'].timedOut === true, JSON.stringify(by['hang suite']));
+  check('the run ends soon after the limit, not when the hung suite would', elapsed < 30_000, `${elapsed} ms`);
+  check('the timeout message names the suite and the limit', errors.some((m) => /^hang suite: TIMED OUT after 3 s: killing its process tree/.test(m)), errors.join('\n'));
+  check('the summary line says timed out for it, an exit code for the others',
+    logs.some((m) => /^hang suite: [\d.]+s \(timed out\)$/.test(m)) && logs.some((m) => /^bad suite: [\d.]+s \(exit 3\)$/.test(m)), logs.join('\n'));
+  const grand = Number(fs.readFileSync(grandPidFile, 'utf8'));
+  let gone = false;
+  for (let i = 0; i < 40 && !gone; i++) {
+    gone = !isPidAlive(grand);
+    if (!gone) await sleep(250);
+  }
+  check('the hung suite\'s own child is killed with it (the whole tree)', grand > 0 && gone, `pid ${grand}`);
+  if (!gone) try { process.kill(grand, 'SIGKILL'); } catch { /* gone */ }
+} finally {
+  try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`warning: could not remove ${TMP}: ${e.code}`); }
+}
+
+console.log(`\nci-parallel-selftests selftest: ${passed}/${passed + failed} passed`);
+process.exit(failed ? 1 : 0);

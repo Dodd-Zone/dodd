@@ -1,0 +1,13 @@
+name: inbox-digest
+type: cache-writer
+description: A lightweight node job fixture.
+frequency: daily
+time: "22:45"
+timezone: UTC
+display: { name: "Fixture Digest", label: "FD", color: "#84cc16" }
+runner: node
+exec: { command: node, args: ["--version"] }
+model: none
+managedBy: jobs
+enabled: true
+outputs: [.dodd/cache/fixture-digest.json]

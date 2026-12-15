@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+// Self-test for the install move (v0.52 E+F contract 3.2; F7): `dodd packs add` and `dodd packs install`
+// through lib/pack-install.mjs on a disposable versions layout. I1 the store's line-ending keys give the
+// tag's bytes under a global core.autocrlf=true; I2 `add` refuses a checkout whose covered bytes differ
+// from its tag; I3 `install` refuses a release that drops a module; I4 a failure after the rename puts
+// the folder back. Local bare repositories stand in for GitHub through insteadOf: no network.
+//
+//   node ops/scripts/pack-install.selftest.mjs
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
+import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
+import { flipLink, readState, samePath, writeState } from './lib/versions.mjs';
+import { pendingTransaction } from './lib/update-transaction.mjs';
+import { yamlLib } from './lib/migrations.mjs';
+import { spawnSync } from 'node:child_process';
+import net from 'node:net';
+import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CORE = path.resolve(HERE, '..', '..');
+const FIXTURE = path.join(HERE, 'fixtures', 'two-module-pack');
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed += 1;
+  else failed += 1;
+  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${String(detail).slice(0, 800)})` : ''}`);
+};
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-pack-install-')));
+const put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+const outward = [];
+
+try {
+  // GitHub URLs of the trusted owner resolve to local bare repositories; every checkout would get CRLF.
+  const gitconfig = path.join(TMP, 'gitconfig');
+  const url = (repo) => `https://github.com/dodd-zone/${repo}.git`;
+  const fwd = (p) => p.split(path.sep).join('/');
+  const origins = {};
+  for (const [repo, id] of [['dodd-pack-fx', 'fx-two'], ['dodd-pack-fy', 'fy-two']]) {
+    origins[repo] = makeOrigin(TMP, repo, FIXTURE, { edit: (src) => {
+      put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('id: fx-two', `id: ${id}`));
+      put(src, '.gitignore', 'node_modules/\n*.local\n');
+      put(src, 'notes.txt', 'line one\nline two\n');
+    } });
+  }
+  fs.writeFileSync(gitconfig, [
+    '[user]', '\tname = fixture', '\temail = fixture@example.com',
+    '[core]', '\tautocrlf = true',
+    ...Object.entries(origins).flatMap(([repo, o]) => [`[url "${fwd(o.bare)}"]`, `\tinsteadOf = ${url(repo)}`]),
+  ].join('\n') + '\n');
+  process.env.GIT_CONFIG_GLOBAL = gitconfig;
+
+  // A versions layout around a stand-in core 0.52.0.
+  const org = path.join(TMP, 'org');
+  const V = path.join(org, 'versions');
+  const core = path.join(V, 'dodd-core@0.52.0');
+  put(core, 'package.json', JSON.stringify({ name: 'dodd-core', version: '0.52.0' }));
+  fs.mkdirSync(path.join(core, 'modules'));
+  put(core, 'packages/job-config/package.json', '{}');
+  const deps = path.join(core, 'packages', 'job-config', 'node_modules');
+  flipLink(deps, path.join(CORE, 'packages', 'job-config', 'node_modules'));
+  outward.push(deps);
+  writeState(V, { repos: { 'dodd-core': { link: path.join(org, 'dodd-core'), store: path.join(V, 'dodd-core.git'), current: '0.52.0', previous: null } } });
+  flipLink(path.join(org, 'dodd-core'), core);
+  const ws = path.join(org, 'dodd');
+  put(ws, 'content/.keep', '');
+  put(ws, 'dodd.config.yaml', 'moduleRoots:\n  - ../packages/dodd-pack-fx/modules\n  - ../packages/dodd-pack-fy/modules\n');
+  const catalog = { packs: { 'fx-two': { source: 'dodd-zone', repo: 'dodd-pack-fx', modules: ['fx-alpha', 'fx-beta'] } } };
+  const opts = { ws, coreRoot: core, coreVersion: '0.52.0' };
+  const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+
+  // ---------- add (case B) ----------
+  const fy = installRelease(origins['dodd-pack-fy'].bare, path.join(org, 'packages', 'dodd-pack-fy'), { url: url('dodd-pack-fy') });
+  const ignored = path.join(fy, 'modules', 'fx-alpha', 'jobs', 'alpha-digest', 'extra.local');
+  fs.writeFileSync(ignored, 'a local edit Git ignores\n');
+  // I2: a local edit Git ignores. The release check (1.3 step 6) refuses it before anything is made; the
+  // identity comparison in applyMove is the second guard for covered bytes the check cannot see.
+  const i2 = planAdd({ coreRoot: core, dir: fy });
+  check('I2: add refuses a checkout with local changes (an ignored extra file); nothing moved',
+    !i2.ok && i2.code === 'tree-dirty' && /extra\.local/.test(i2.message) && !isLink(fy) && fs.existsSync(path.join(fy, '.git')) && !readState(V).repos['dodd-pack-fy'], JSON.stringify(i2));
+  fs.rmSync(ignored);
+  const addPlan = planAdd({ coreRoot: core, dir: fy });
+  check('add plans a clean checkout at its release tag', addPlan.ok && addPlan.version === '1.0.0' && addPlan.id === 'fy-two', JSON.stringify(addPlan));
+  // The second guard: a covered file edited after the plan (Git sees it, but the plan was made before).
+  const covered = path.join(fy, 'modules', 'fx-alpha', 'jobs', 'alpha-digest', 'run.mjs');
+  const original = fs.readFileSync(covered);
+  fs.appendFileSync(covered, '// a local edit\n');
+  const edited = await applyMove(addPlan, opts);
+  check('I2: add refuses when the checkout\'s covered bytes differ from the release folder (identity check); nothing moved',
+    !edited.ok && edited.code === 'local-changes' && !isLink(fy) && !readState(V).repos['dodd-pack-fy'], JSON.stringify(edited));
+  fs.writeFileSync(covered, original);
+  const added = await applyMove(addPlan, opts);
+  check('add registers the checkout at the same version: a link to its release folder, the old checkout kept as -legacy',
+    added.ok && isLink(fy) && samePath(fy, path.join(V, 'dodd-pack-fy@1.0.0')) && fs.existsSync(path.join(V, 'dodd-pack-fy@1.0.0-legacy', '.git')) &&
+    readState(V).repos['dodd-pack-fy']?.current === '1.0.0' && readState(V).repos['dodd-core']?.current === '0.52.0', JSON.stringify(added));
+  check('add refuses a pack already in the layout', planAdd({ coreRoot: core, dir: fy }).code === 'already-in-layout');
+
+  // ---------- install (case C) ----------
+  // An old non-Git copy with both modules, version 0.9.0.
+  const fx = path.join(org, 'packages', 'dodd-pack-fx');
+  fs.cpSync(FIXTURE, fx, { recursive: true });
+  put(fx, 'package.json', JSON.stringify({ name: 'fx-two', version: '0.9.0' }));
+  fs.rmSync(path.join(fx, 'dodd.pack.yaml'));
+  // I3: the first release lacks fx-beta.
+  const fxSrc = origins['dodd-pack-fx'].src;
+  release(fxSrc, '1.1.0', (src) => {
+    fs.rmSync(path.join(src, 'modules', 'fx-beta'), { recursive: true });
+    put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(src, 'dodd.pack.yaml'), 'utf8').replace('version: 1.0.0', 'version: 1.1.0').replace(/\n {2}- \{ id: beta.*\}/g, ''));
+    put(src, 'package.json', JSON.stringify({ name: 'fx-two', version: '1.1.0', private: true }));
+  });
+  const p3 = planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog });
+  check('install picks the highest release whose range holds the running core', p3.ok && p3.version === '1.1.0' && p3.oldVersion === '0.9.0', JSON.stringify(p3));
+  const i3 = await applyMove(p3, opts);
+  check('I3: a release that drops a module the installed folder has is refused (modules-missing); nothing replaced',
+    !i3.ok && i3.code === 'modules-missing' && /fx-beta/.test(i3.message) && !isLink(fx) && fs.existsSync(path.join(fx, 'modules', 'fx-beta')) && !readState(V).repos['dodd-pack-fx'], JSON.stringify(i3));
+  release(fxSrc, '1.2.0', (src) => {
+    fs.cpSync(path.join(FIXTURE, 'modules', 'fx-beta'), path.join(src, 'modules', 'fx-beta'), { recursive: true });
+    put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('version: 1.0.0', 'version: 1.2.0'));
+    put(src, 'package.json', JSON.stringify({ name: 'fx-two', version: '1.2.0', private: true }));
+  });
+  const p4 = planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog });
+  const i4 = await applyMove(p4, { ...opts, fault: (point) => { if (point === 'after:rename') throw Object.assign(new Error('fixture crash after the rename'), { code: 'fixture-fault' }); } });
+  check('I4: a failure after the rename puts the folder back at its path; no link, no state entry, journal rolled-back',
+    p4.ok && p4.version === '1.2.0' && !i4.ok && /rolled back \(rolled-back\)/.test(i4.message) && !isLink(fx) && fs.existsSync(path.join(fx, 'modules', 'fx-beta')) &&
+    !fs.existsSync(path.join(V, 'dodd-pack-fx@0.9.0-legacy')) && !readState(V).repos['dodd-pack-fx'] && !pendingTransaction(ws), JSON.stringify(i4));
+  const ok = await applyMove(planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog }), opts);
+  const release12 = path.join(V, 'dodd-pack-fx@1.2.0');
+  check('install replaces the non-Git copy with the release behind a link; the copy is kept as -legacy',
+    ok.ok && isLink(fx) && samePath(fx, release12) && fs.existsSync(path.join(V, 'dodd-pack-fx@0.9.0-legacy', 'modules', 'fx-beta')) && readState(V).repos['dodd-pack-fx']?.current === '1.2.0', JSON.stringify(ok));
+  const store = path.join(V, 'dodd-pack-fx.git');
+  check('I1: the store has core.autocrlf=false and core.eol=lf, so the release folder has the tag\'s LF bytes under a global autocrlf=true',
+    git(TMP, '--git-dir', store, 'config', 'core.autocrlf') === 'false' && git(TMP, '--git-dir', store, 'config', 'core.eol') === 'lf' &&
+    !fs.readFileSync(path.join(release12, 'notes.txt'), 'utf8').includes('\r'));
+
+
+  // An install move names the whole selection, so the selections it saves stay complete; a rollback to
+  // the selection from before the pack moved in is refused instead of half-done (council #373).
+  const saved = JSON.parse(fs.readFileSync(path.join(ws, '.dodd', 'updates', 'selections', 'current.json'), 'utf8'));
+  check('the install move\'s selection names every registered repo, not only the moved pack',
+    ['dodd-core', 'dodd-pack-fx', 'dodd-pack-fy'].every((n) => saved.repos.some((r) => r.name === n)), JSON.stringify(saved.repos.map((r) => r.name)));
+  const stateBefore = fs.readFileSync(path.join(V, 'state.json'));
+  const vPort = await new Promise((resolve) => { const s0 = net.createServer().listen(0, '127.0.0.1', () => { const p = s0.address().port; s0.close(() => resolve(String(p))); }); });
+  const rb = spawnSync(process.execPath, [path.join(HERE, 'versions.mjs'), 'rollback', '--ws', ws, '--core', core, '--port', vPort, '--yes'], { encoding: 'utf8', env: process.env });
+  check('versions.mjs rollback after an install refuses (the previous selection has the pack with no link); state.json and the link are unchanged',
+    rb.status !== 0 && /from before dodd-pack-fx moved into the versions layout/.test(rb.stderr) && fs.readFileSync(path.join(V, 'state.json')).equals(stateBefore) && samePath(fx, release12), rb.stdout + rb.stderr);
+
+  // ---------- migration 0020 pack-installs (3.3): detect, apply through packs.mjs, a second apply has nothing to do ----------
+  const org2 = path.join(TMP, 'org2');
+  const V2 = path.join(org2, 'versions');
+  const core2 = path.join(V2, 'dodd-core@0.52.0');
+  put(core2, 'package.json', JSON.stringify({ name: 'dodd-core', version: '0.52.0' }));
+  fs.mkdirSync(path.join(core2, 'modules'));
+  put(core2, 'packages/job-config/package.json', '{}');
+  flipLink(path.join(core2, 'packages', 'job-config', 'node_modules'), path.join(CORE, 'packages', 'job-config', 'node_modules'));
+  outward.push(path.join(core2, 'packages', 'job-config', 'node_modules'));
+  git(core2, 'init', '--quiet');
+  git(core2, 'remote', 'add', 'origin', url('dodd-core')); // the clone URL of a catalog pack is derived from it
+  writeState(V2, { repos: { 'dodd-core': { link: path.join(org2, 'dodd-core'), store: path.join(V2, 'dodd-core.git'), current: '0.52.0', previous: null } } });
+  flipLink(path.join(org2, 'dodd-core'), core2);
+  // Case C: a real catalog id (its module names identify the old copy). Case B: a release checkout.
+  const autoFixture = path.join(TMP, 'auto-fixture');
+  put(autoFixture, 'dodd.pack.yaml', 'schema: dodd.pack/1\nid: workspace-automation\nversion: 1.0.0\npackApi: 1\nhost:\n  core: ">=0.50.0 <1.0.0"\ncontributions: []\n');
+  put(autoFixture, 'package.json', JSON.stringify({ name: 'dodd-pack-workspace-automation', version: '1.0.0', private: true }));
+  put(autoFixture, 'modules/workspace-automation/dodd.module.yaml', 'name: workspace-automation\n');
+  origins['dodd-pack-workspace-automation'] = makeOrigin(TMP, 'dodd-pack-workspace-automation', autoFixture);
+  origins['dodd-pack-fz'] = makeOrigin(TMP, 'dodd-pack-fz', FIXTURE, { edit: (src) => put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('id: fx-two', 'id: fz-two')) });
+  fs.appendFileSync(gitconfig, ['dodd-pack-workspace-automation', 'dodd-pack-fz'].map((r) => `[url "${fwd(origins[r].bare)}"]\n\tinsteadOf = ${url(r)}\n`).join(''));
+  const oldAuto = path.join(org2, 'packages', 'dodd-pack-workspace-automation');
+  put(oldAuto, 'package.json', JSON.stringify({ name: 'dodd-pack-workspace-automation', version: '0.1.0' }));
+  put(oldAuto, 'modules/workspace-automation/dodd.module.yaml', 'name: workspace-automation\n');
+  const fz = installRelease(origins['dodd-pack-fz'].bare, path.join(org2, 'packages', 'dodd-pack-fz'), { url: url('dodd-pack-fz') });
+  const ws2 = path.join(org2, 'dodd');
+  put(ws2, 'content/.keep', '');
+  put(ws2, 'dodd.config.yaml', 'moduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules\n  - ../packages/dodd-pack-fz/modules\n');
+  const port = await new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(String(p))); }); });
+  // What doctor lists (lib/pack-moves.mjs), then the packs.mjs commands it names, adds first.
+  const ctx = { core: core2, ws: ws2, yaml: yamlLib(CORE) };
+  const m1 = packMoves(ctx);
+  check('pack moves list the checkout to add and the copy to install',
+    m1?.add.length === 1 && samePath(m1.add[0], fz) && m1.install.length === 1 && m1.install[0].id === 'workspace-automation' && samePath(m1.install[0].dir, oldAuto) && m1.unknown.length === 0, JSON.stringify(m1));
+  const steps = packMoveSteps(m1);
+  check('the steps add checkouts first, then install catalog packs', steps.map(([v]) => v).join() === 'add,install', JSON.stringify(steps));
+  for (const [verb, arg] of steps) {
+    const code = spawnSync(process.execPath, [path.join(HERE, 'packs.mjs'), verb, arg, '--ws', ws2, '--core', core2, '--yes', '--port', port], { stdio: 'inherit' }).status;
+    check(`dodd packs ${verb} ${path.basename(arg)} exits 0`, code === 0, String(code));
+  }
+  check('the moves put both behind links to their release folders, the old copy kept as -legacy',
+    isLink(fz) && isLink(oldAuto) && samePath(oldAuto, path.join(V2, 'dodd-pack-workspace-automation@1.0.0')) &&
+    fs.existsSync(path.join(V2, 'dodd-pack-workspace-automation@0.1.0-legacy')) && readState(V2).repos['dodd-pack-fz']?.current === '1.0.0');
+  const m2 = packMoves(ctx);
+  check('after the moves nothing is listed (doctor is quiet)', m2 && !m2.add.length && !m2.install.length && !m2.unknown.length, JSON.stringify(m2));
+} finally {
+  for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }
+  try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.log(`(cleanup: ${e.message})`); }
+}
+
+console.log(`pack-install selftest: ${passed}/${passed + failed} passed (${process.platform}/${process.arch})`);
+process.exit(failed ? 1 : 0);

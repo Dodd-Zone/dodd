@@ -1,0 +1,219 @@
+// session_log_write: a session writes its own log into the workspace from any working
+// folder (a .wt worktree of another repo, a Desktop worktree of the workspace, Codex,
+// Antigravity), through the MCP server's DODD_HOME (T-0118, docs/tasks-and-mcp.md,
+// "Session logs"). The folder comes from @dodd/lessons session-home.mjs, the same
+// resolver the checkpoint hook uses. Only the four log files of a session folder can be
+// written (the checkpoint goes to the session's local .dodd/sessions/<id>/ instead), and
+// a text holding a credential is refused.
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { z } from "zod";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { checkpointFile, findSecrets, isWritableSessionFolder, newSessionFolderName, parseLog, resolveSessionHome, sessionIdsInHead, validateLog } from "@dodd/lessons";
+import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
+
+/** The file each kind writes, and its size cap in bytes. */
+export const LOG_KINDS = {
+  summary: { file: "summary.md", max: 64 * 1024 },
+  handoff: { file: "handoff.md", max: 64 * 1024 },
+  checkpoint: { file: "checkpoint.md", max: 12 * 1024 },
+  "interaction-log": { file: "interaction-log.md", max: 64 * 1024 },
+  learnings: { file: "learnings.md", max: 64 * 1024 },
+} as const;
+export type LogKind = keyof typeof LOG_KINDS;
+
+const SESSION_FIND_MAX_CHARS = 4000;
+const SESSION_FIND_MAX_MATCHES = 3;
+
+function ok(value: unknown): CallToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+function fail(message: string, extra: Record<string, unknown> = {}): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: message, ...extra }, null, 2) }] };
+}
+
+/** Put `session_id: <id>` into the frontmatter when no id key is there; a text without
+ *  frontmatter gets one. Returns the new text. */
+export function withSessionId(text: string, sessionId: string): string {
+  if (sessionIdsInHead(text.slice(0, 2000)).length) return text;
+  if (/^---\r?\n/.test(text)) return text.replace(/^---\r?\n/, (m) => `${m}session_id: ${sessionId}\n`);
+  return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
+}
+
+export interface SessionLogArgs {
+  session_id: string;
+  kind: LogKind;
+  content: string;
+  home?: string;
+  slug?: string;
+  task?: string;
+  date?: string;
+  dry_run?: boolean;
+}
+
+/** The tool's work, without the MCP wrapper (the selftest calls it directly). */
+export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = new Date()): CallToolResult {
+  if (!isSessionId(a.session_id)) return fail("session_id is not a session id (CLAUDE_CODE_SESSION_ID, the Codex thread id or the Antigravity conversation id)");
+  const kind = LOG_KINDS[a.kind];
+  if (!kind) return fail(`kind must be one of ${Object.keys(LOG_KINDS).join(", ")}`);
+  const bytes = Buffer.byteLength(a.content ?? "", "utf8");
+  if (!bytes) return fail("content is empty");
+  if (bytes > kind.max) return fail(`content is ${bytes} bytes; ${a.kind} takes at most ${kind.max}`);
+
+  // Credentials: a token shape refuses the write. A credential-named key with a real-looking
+  // value is only a warning (design notes and examples trip it); placeholders are not findings.
+  const findings = findSecrets(a.content);
+  const tokens = findings.filter((f) => f.kind === "secret");
+  if (tokens.length) {
+    return fail("the text holds what looks like a credential: rewrite it without the value and write again", {
+      findings: tokens.slice(0, 10).map((f) => `line ${f.line}: ${f.rule}`),
+    });
+  }
+  const keyValues = findings.filter((f) => f.kind === "key-value").map((f) => `line ${f.line}: a credential-named key with a value; check it is not a real one`);
+
+  // The session id in the frontmatter must be this session's.
+  const ids = sessionIdsInHead(a.content.slice(0, 2000));
+  if (ids.length && !ids.includes(a.session_id)) return fail(`the frontmatter names another session (${ids[0].slice(0, 8)}…), not ${a.session_id.slice(0, 8)}…`);
+  const text = withSessionId(a.content, a.session_id);
+
+  // Schema: a lean summary (schema: 3) and a full interaction log (schema: 2) are validated.
+  const warnings: string[] = [...keyValues];
+  const parsed = parseLog(text);
+  if (a.kind === "summary" || a.kind === "handoff") {
+    const data = parsed.frontmatter as Record<string, unknown>;
+    if (data.next !== undefined || data.provider_instance !== undefined) {
+      const trackedIds = sessionIdsInHead(Buffer.from(text).subarray(0, 2000).toString("utf8"));
+      if (trackedIds.length !== 1 || trackedIds[0] !== a.session_id) {
+        return fail("continuity metadata requires one session id and frontmatter within the first 2000 bytes");
+      }
+      const invalid = sessionContinuityError(join(workspaceRoot, "content"), data);
+      if (invalid) return fail(invalid);
+    }
+  }
+  const declared = Number((parsed.frontmatter as Record<string, unknown>).schema);
+  if ((a.kind === "summary" && declared === 3) || (a.kind === "interaction-log" && declared === 2)) {
+    const v = validateLog(parsed);
+    if (v.errors.length) return fail("the log does not pass its schema", { errors: v.errors });
+    warnings.push(...v.warnings);
+  } else if (a.kind === "summary" && !declared) warnings.push("no schema: 3 in the frontmatter: the summary is read as prose only (no friction list reaches the intake)");
+
+  // The checkpoint is local machine state, never in content/ (owner decision Q9).
+  if (a.kind === "checkpoint") {
+    const file = checkpointFile(workspaceRoot, a.session_id);
+    const result = {
+      path: relative(workspaceRoot, file).replace(/\\/g, "/"),
+      replaced: existsSync(file),
+      note: "the checkpoint is local and never committed: fold what matters into summary.md when you log the session",
+    };
+    if (a.dry_run) return ok({ dry_run: true, ...result });
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileAtomic(file, text);
+    return ok(result);
+  }
+
+  const home = resolveSessionHome(workspaceRoot, { sessionId: a.session_id, home: a.home ?? null, task: a.task ?? null });
+  if (a.home && !home.folder && home.home !== a.home.replace(/\\/g, "/").replace(/^content\//, "").replace(/\/+$/, "")) {
+    return fail("home must be missions/<mission>, meta/initiatives/<initiative> or meta, and exist", { home: a.home });
+  }
+  const contentDir = join(workspaceRoot, "content");
+  if (home.kind !== "meta" && !existsSync(join(contentDir, ...home.home.split("/")))) return fail(`the home ${home.home} does not exist`);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(a.date ?? "") ? (a.date as string) : now.toISOString().slice(0, 10);
+  const folderRel = home.folder ? home.folder.rel : `${home.sessions}/${newSessionFolderName(contentDir, home.sessions, { date, slug: a.slug ?? null, sessionId: a.session_id })}`;
+  if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
+  const folderAbs = join(contentDir, ...folderRel.split("/"));
+  const fileAbs = join(folderAbs, kind.file);
+
+  let replaced = false;
+  if (existsSync(fileAbs)) {
+    replaced = true;
+    if (a.kind === "interaction-log") {
+      const old = sessionIdsInHead(readFileSync(fileAbs, "utf8").slice(0, 2000));
+      if (old.length && !old.includes(a.session_id)) return fail(`${kind.file} there belongs to another session`);
+    }
+  }
+  const result = {
+    path: `content/${folderRel}/${kind.file}`,
+    folder: `content/${folderRel}`,
+    created: !home.folder,
+    replaced,
+    why: home.why,
+    ...(warnings.length ? { warnings } : {}),
+    next: `commit it: node <core>/ops/scripts/commit-content.mjs --paths content/${folderRel}${a.task ? ` --task ${a.task}` : ""}`,
+  };
+  if (a.dry_run) return ok({ dry_run: true, ...result });
+  mkdirSync(folderAbs, { recursive: true });
+  writeFileAtomic(fileAbs, text);
+  return ok(result);
+}
+
+export function registerSessionLogTools(server: McpServer, workspaceRoot: string, contentDir: string): void {
+  server.registerTool(
+    "session_find",
+    {
+      title: "Find a workspace session log",
+      description: "Look up an exact session id in this workspace. Returns summary or handoff pointers, status and dated next action when recorded. Native transcripts are unavailable through this tool.",
+      inputSchema: {
+        session_id: z.string().refine(isSessionId).describe("Full id from a saved session log."),
+        harness: NativeHarness.optional(),
+        provider_instance: ProviderInstance.optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (query) => {
+      const result = {
+        session_id: query.session_id,
+        native_transcript: "unsupported",
+        matches: [] as SessionLogMatch[],
+        more: false,
+      };
+      for (const match of findSessionLogs(contentDir, query)) {
+        if (result.matches.length === SESSION_FIND_MAX_MATCHES) {
+          result.more = true;
+          break;
+        }
+        result.matches.push(match);
+        if (JSON.stringify(ok(result)).length > SESSION_FIND_MAX_CHARS) {
+          result.matches.pop();
+          result.more = true;
+          break;
+        }
+      }
+      return ok(result);
+    },
+  );
+
+  server.registerTool(
+    "session_log_write",
+    {
+      description:
+        "Write this session's log into the Dodd workspace from any working folder (a worktree, Codex, Antigravity): " +
+        "kind summary (the lean log: summary.md with schema: 3), handoff, checkpoint, interaction-log or learnings (the full log, on request). " +
+        "The folder is found for you: the one that already records this session, else the home you name (missions/<m>, meta/initiatives/<i>, meta), " +
+        "else the session's task (its links), else its parent session's home, else content/meta/sessions/. " +
+        "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
+        "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
+        "Summary and handoff frontmatter can include harness, provider_instance and next (date, action, optional evidence paths) for session_find. " +
+        "Nothing is committed: run commit-content.mjs on the returned folder.",
+      inputSchema: {
+        session_id: z.string().describe("This session's id: CLAUDE_CODE_SESSION_ID, the Codex thread id, or the Antigravity conversation id."),
+        kind: z.enum(["summary", "handoff", "checkpoint", "interaction-log", "learnings"]),
+        content: z.string().describe("The whole file, frontmatter included."),
+        home: z.string().optional().describe("missions/<mission>, meta/initiatives/<initiative> or meta, when the session has no folder yet."),
+        slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
+        task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),
+        dry_run: z.boolean().optional().describe("Say where it would write and what the checks found, and write nothing."),
+      },
+    },
+    async (a) => {
+      try {
+        return writeSessionLog(workspaceRoot, a as SessionLogArgs);
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
+}

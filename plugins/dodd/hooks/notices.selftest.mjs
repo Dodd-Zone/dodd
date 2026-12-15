@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// Self-test for change notices: packages/core-lib/src/notices.mjs (append, unread,
+// batching, the release hold, the stage watcher and its once-per-move dedupe under
+// a race), delivery by the lessons hook (prompt, and before push with the
+// on-demand stage check), and the git guard's ask before
+// `gh pr merge` during a release hold. Temp workspaces and a local bare origin
+// behind a GitHub-style URL (insteadOf); never the real workspace or GitHub.
+//
+//   node plugins/dodd/hooks/notices.selftest.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { NOTICE_HEADER, activeHold, appendNotice, formatNotices, readHeads, readNotices, recordRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
+import { touchPresence } from "../../../packages/core-lib/src/presence.mjs";
+import { holdDecision, prMerges } from "./git-guard-lib.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CORE = path.resolve(HERE, "..", "..", "..");
+const HOOK = path.join(HERE, "lessons-hook.mjs");
+const GUARD = path.join(HERE, "git-guard.mjs");
+let pass = 0;
+let total = 0;
+const check = (name, cond, detail = "") => {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 700)})` : ""}`);
+};
+
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "notices-selftest-")));
+const mkWs = (name) => {
+  const ws = path.join(tmp, name);
+  fs.mkdirSync(path.join(ws, "content"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "dodd.config.yaml"), `instance:\n  name: ${name}\n`);
+  return ws;
+};
+const SHA = (c) => c.repeat(40);
+const A = "aaaaaaaa-1111-4111-8111-111111111111";
+const B = "bbbbbbbb-2222-4222-8222-222222222222";
+
+try {
+  // ---------------------------------------------------------------- library
+  {
+    const st = path.join(mkWs("lib"), ".dodd");
+    appendNotice(st, { kind: "stage.moved", repo: "O/X", text: "stage of O/X moved", session: null });
+    appendNotice(st, { kind: "note", repo: "o/y", text: "about y" });
+    appendNotice(st, { kind: "release.hold", repo: "o/x", text: "hold x", session: A, data: { version: "1.2.0" } });
+    const forB = unreadFor(st, { repo: "o/x", session: B });
+    check("unreadFor: the session's repo (any case), not other repos", forB.length === 2 && forB.every((n) => n.repo.toLowerCase() === "o/x"));
+    check("unreadFor: never the session's own notices", unreadFor(st, { repo: "o/x", session: A }).length === 1);
+    check("unreadFor: only newer than the cursor", unreadFor(st, { repo: "o/x", session: B, cursor: forB[1].at }).length === 0 || forB[0].at === forB[1].at);
+    const block = formatNotices(forB);
+    check("the block starts with the data-not-instructions line", block.split("\n")[0] === NOTICE_HEADER && block.includes("stage of O/X moved"));
+    const many = Array.from({ length: 8 }, (_, i) => ({ id: `n${i}`, at: `2026-11-08T10:0${i}:00.000Z`, kind: "stage.moved", text: `move ${i}` }));
+    const b8 = formatNotices(many);
+    check("batching: at most 5 lines plus a count of the rest", b8.split("\n").length === 7 && b8.includes("move 7") && !b8.includes("move 2") && /3 older/.test(b8), b8);
+    check("activeHold: a hold is in force", activeHold(st, "O/X")?.data.version === "1.2.0");
+    appendNotice(st, { kind: "release.done", repo: "o/x", text: "done", data: { version: "1.2.0" } });
+    check("activeHold: release.done ends it", activeHold(st, "o/x") === null);
+    appendNotice(st, { kind: "x", repo: "o/x", text: "expired", ttlMs: -1000 });
+    check("expired notices are not read", !readNotices(st).some((n) => n.text === "expired"));
+  }
+
+  // first sighting records only; a move announces once
+  {
+    const st = path.join(mkWs("heads"), ".dodd");
+    check("first sighting of a head: recorded, no notice", recordRemoteHead(st, { repo: "o/x", sha: SHA("1") }) === null && readHeads(st).heads["o/x#stage"].sha === SHA("1"));
+    const n = recordRemoteHead(st, { repo: "o/x", sha: SHA("2") });
+    check("a new head: one stage.moved notice with from and to", n?.kind === "stage.moved" && n.data.from === SHA("1") && n.data.to === SHA("2") && /1111111 -> 2222222/.test(n.text));
+    check("the same head again: nothing", recordRemoteHead(st, { repo: "o/x", sha: SHA("2") }) === null);
+  }
+
+  // two (here 12) watchers race on the same move -> exactly one notice
+  {
+    const st = path.join(mkWs("race"), ".dodd");
+    recordRemoteHead(st, { repo: "o/x", sha: SHA("a") });
+    const child = path.join(tmp, "watcher.mjs");
+    fs.writeFileSync(child, [
+      `import { recordRemoteHead } from ${JSON.stringify(pathToFileURL(path.join(CORE, "packages", "core-lib", "src", "notices.mjs")).href)};`,
+      "const [st, at] = process.argv.slice(2);",
+      "while (Date.now() < Number(at)) { /* barrier */ }",
+      `const n = recordRemoteHead(st, { repo: "o/x", sha: "${SHA("b")}", by: "w" + process.pid });`,
+      "process.stdout.write(n ? 'notice' : 'none');",
+    ].join("\n"));
+    const at = Date.now() + 1500;
+    const outs = await Promise.all(Array.from({ length: 12 }, () => new Promise((resolve) => {
+      const p = spawn(process.execPath, [child, st, String(at)], { stdio: ["ignore", "pipe", "pipe"] });
+      let o = "";
+      p.stdout.on("data", (d) => (o += d));
+      p.on("close", () => resolve(o));
+    })));
+    const moved = readNotices(st).filter((n) => n.kind === "stage.moved");
+    check("12 watchers racing on one head change -> exactly one notice", moved.length === 1 && outs.filter((o) => o === "notice").length === 1, { outs, moved: moved.length });
+  }
+
+  // ---------------------------------------------------------------- a repo behind a GitHub-style URL
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  const git = (cwd, ...a) => execFileSync("git", a, { cwd, env: gitEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const bare = path.join(tmp, "origin.git");
+  spawnSync("git", ["init", "-q", "--bare", "-b", "stage", bare], { env: gitEnv });
+  const URL = "git@github-selftest:o/x.git";
+  const clone = (dir) => {
+    fs.mkdirSync(dir);
+    git(dir, "init", "-q", "-b", "stage");
+    git(dir, "config", `url.${bare.replace(/\\/g, "/")}.insteadOf`, URL);
+    git(dir, "remote", "add", "origin", URL);
+    return dir;
+  };
+  const seed = clone(path.join(tmp, "seed"));
+  const commit = (msg) => {
+    fs.writeFileSync(path.join(seed, `${msg}.txt`), `${msg}\n`);
+    git(seed, "add", "-A");
+    git(seed, "commit", "-q", "-m", msg);
+    git(seed, "push", "-q", "origin", "HEAD:stage");
+    return git(seed, "rev-parse", "HEAD");
+  };
+  const first = commit("one");
+  const work = clone(path.join(tmp, "work"));
+  git(work, "fetch", "-q", "origin");
+  git(work, "checkout", "-q", "-b", "feat/x", "origin/stage");
+  const other = clone(path.join(tmp, "other"));
+  git(other, "remote", "set-url", "origin", "git@github-selftest:o/y.git");
+
+  // ---------------------------------------------------------------- hook delivery
+  const ws = mkWs("alpha");
+  const st = path.join(ws, ".dodd");
+  const baseEnv = () => {
+    // gitEnv carries process.env (DODD_HOME of the real workspace in a Dodd session): it goes first.
+    const env = { ...gitEnv, DODD_HOME: ws, DODD_LESSONS_STOP: "0", DODD_CLAUDE_JSON: path.join(tmp, "none.json") };
+    for (const k of ["JARVIS_HOME", "CLAUDE_CODE_SESSION_ID", "DODD_PRESENCE", "DODD_NOTICES", "DODD_LESSONS", "DODD_LESSONS_TOOL", "DODD_GIT_GUARD"]) delete env[k];
+    return env;
+  };
+  const run = (script, args, payload) => {
+    const r = spawnSync(process.execPath, [script, ...args], { input: JSON.stringify(payload), encoding: "utf8", env: baseEnv(), timeout: 30_000 });
+    let out = null;
+    try {
+      out = r.stdout ? JSON.parse(r.stdout) : null;
+    } catch {
+      out = { raw: r.stdout };
+    }
+    return out;
+  };
+  const ctxOf = (out) => out?.hookSpecificOutput?.additionalContext ?? "";
+  run(HOOK, ["session-start"], { session_id: A, cwd: work, source: "startup" });
+  run(HOOK, ["session-start"], { session_id: B, cwd: other, source: "startup" });
+  appendNotice(st, { kind: "stage.moved", repo: "o/x", text: "stage of o/x moved 1111111 -> 2222222.", by: "test" });
+  let ctx = ctxOf(run(HOOK, ["prompt"], { session_id: A, cwd: work, prompt: "hello" }));
+  check("a session on the repo gets the notice at its next prompt, in a block that starts with the data line", ctx.startsWith(NOTICE_HEADER) && ctx.includes("stage of o/x moved"), ctx);
+  ctx = ctxOf(run(HOOK, ["prompt"], { session_id: A, cwd: work, prompt: "again" }));
+  check("each notice is shown once", !ctx.includes("stage of o/x moved"), ctx);
+  ctx = ctxOf(run(HOOK, ["prompt"], { session_id: B, cwd: other, prompt: "hello" }));
+  check("a session on another repo never gets it", !ctx.includes("stage of o/x moved"), ctx);
+
+  // before git push: the on-demand ls-remote check, then the notice in the same call
+  ctx = ctxOf(run(HOOK, ["tool"], { session_id: A, cwd: work, tool_name: "Bash", tool_input: { command: "git push -u origin feat/x" } }));
+  check("before git push: the first check only records the head", readHeads(st).heads["o/x#stage"]?.sha === first && !ctx.includes("moved"), JSON.stringify(readHeads(st)));
+  const second = commit("two");
+  ctx = ctxOf(run(HOOK, ["tool"], { session_id: A, cwd: work, tool_name: "Bash", tool_input: { command: "git push -u origin feat/x" } }));
+  check("within 5 minutes the check is not repeated", !ctx.includes("moved") && readHeads(st).heads["o/x#stage"].sha === first);
+  const heads = JSON.parse(fs.readFileSync(path.join(st, "cache", "remote-heads.json"), "utf8"));
+  heads.heads["o/x#stage"].checkedAt = "2026-01-01T00:00:00.000Z";
+  fs.writeFileSync(path.join(st, "cache", "remote-heads.json"), JSON.stringify(heads));
+  ctx = ctxOf(run(HOOK, ["tool"], { session_id: A, cwd: work, tool_name: "Bash", tool_input: { command: "node ops/scripts/wt.mjs land ." } }));
+  check("before wt land after 5 minutes: stage moved is detected and shown at once", ctx.startsWith(NOTICE_HEADER) && ctx.includes(`${first.slice(0, 7)} -> ${second.slice(0, 7)}`), ctx);
+  ctx = ctxOf(run(HOOK, ["tool"], { session_id: A, cwd: work, tool_name: "Bash", tool_input: { command: "ls -la" } }));
+  check("other commands get no notices", !ctx.includes(NOTICE_HEADER));
+
+  // ---------------------------------------------------------------- a session that stays elsewhere and uses git -C
+  {
+    const D = "dddddddd-4444-4444-8444-444444444444";
+    run(HOOK, ["session-start"], { session_id: D, cwd: other, source: "startup" });
+    const h = JSON.parse(fs.readFileSync(path.join(st, "cache", "remote-heads.json"), "utf8"));
+    h.heads["o/x#stage"].checkedAt = "2026-01-01T00:00:00.000Z";
+    fs.writeFileSync(path.join(st, "cache", "remote-heads.json"), JSON.stringify(h));
+    const before = readHeads(st).heads["o/x#stage"].sha;
+    const fourth = commit("four");
+    ctx = ctxOf(run(HOOK, ["tool"], { session_id: D, cwd: other, tool_name: "Bash", tool_input: { command: `git -C "${work}" push -u origin feat/x` } }));
+    check("git -C <worktree> push from another folder: the check runs on the targeted repo and the notice is shown", ctx.startsWith(NOTICE_HEADER) && ctx.includes(`${before.slice(0, 7)} -> ${fourth.slice(0, 7)}`) && readHeads(st).heads["o/x#stage"].sha === fourth, ctx);
+    const rec = JSON.parse(fs.readFileSync(path.join(st, "presence", `${D}.json`), "utf8"));
+    check("the targeted checkout is recorded in presence (targets), the cwd's repo is kept", rec.targets?.[0]?.repo === "o/x" && rec.targets[0].branch === "feat/x" && rec.repo === "o/y", rec);
+    appendNotice(st, { kind: "stage.moved", repo: "o/x", text: "stage of o/x moved again (manual).", by: "test" });
+    ctx = ctxOf(run(HOOK, ["prompt"], { session_id: D, cwd: other, prompt: "next" }));
+    check("later prompts from the other folder still get notices about the targeted repo", ctx.includes("moved again (manual)"), ctx);
+    const pl = (await import("../../../packages/core-lib/src/presence.mjs")).listPresence(st, { repo: "o/x" });
+    check("presence_list --repo o/x includes the session that targets it", pl.some((r) => r.session === D));
+    ctx = ctxOf(run(HOOK, ["tool"], { session_id: D, cwd: other, tool_name: "Bash", tool_input: { command: `node ops/scripts/wt.mjs land "${work}"` } }));
+    check("wt land <path> counts as a target too (no error, no repeat)", !ctx.includes("moved again"), ctx);
+  }
+
+  // ---------------------------------------------------------------- release hold: session start, guard ask
+  check("prMerges: finds gh pr merge and its --repo / -R", JSON.stringify(prMerges("GH_TOKEN=$(gh auth token --user u) gh pr merge 71 --repo Dodd-Zone/dodd --merge && echo ok")) === '[{"repo":"dodd-zone/dodd"}]' && prMerges("gh pr merge 5 -R o/x")[0].repo === "o/x" && prMerges("gh pr view 5").length === 0 && prMerges("gh pr merge 3")[0].repo === null);
+  const holdFor = (repo) => (repo === "o/x" ? { id: "N-1", at: "2026-11-08T10:00:00Z", data: { version: "1.2.0" }, session: A } : null);
+  const ask = holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/x --merge" } }, { holdFor });
+  check("guard: with a hold, gh pr merge on that repo -> ask with the reason", ask?.decision === "ask" && /release 1\.2\.0 of o\/x/.test(ask.reason));
+  check("guard: another repo -> allowed", holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/y" } }, { holdFor }) === null);
+  check("guard: no --repo uses the directory's repo", holdDecision({ tool_name: "PowerShell", tool_input: { command: "gh pr merge 71" } }, { holdFor, cwdRepo: () => "o/x" })?.decision === "ask");
+
+  let g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x --merge" } });
+  check("guard hook: without a hold, gh pr merge is allowed (no output)", g === null, JSON.stringify(g));
+  appendNotice(st, { kind: "release.hold", repo: "o/x", text: "Core release 1.2.0 of o/x is being prepared by session aaaaaaaa. Do not merge PRs into stage until it is merged and finished.", session: A, data: { version: "1.2.0" } });
+  g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x --merge" } });
+  check("guard hook: with a hold, gh pr merge into the held repo -> ask (not deny)", g?.hookSpecificOutput?.permissionDecision === "ask" && /Dodd release hold/.test(g.hookSpecificOutput.permissionDecisionReason), JSON.stringify(g));
+  g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71" } });
+  check("guard hook: gh pr merge with no --repo in a checkout of the held repo -> ask", g?.hookSpecificOutput?.permissionDecision === "ask", JSON.stringify(g));
+  g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/y" } });
+  check("guard hook: another repo -> allowed", g === null, JSON.stringify(g));
+  const C = "cccccccc-3333-4333-8333-333333333333";
+  ctx = ctxOf(run(HOOK, ["session-start"], { session_id: C, cwd: work, source: "startup" }));
+  check("a session starting during a hold is told about it", ctx.startsWith(NOTICE_HEADER) && /being prepared/.test(ctx), ctx);
+  ctx = ctxOf(run(HOOK, ["prompt"], { session_id: B, cwd: other, prompt: "x" }));
+  check("the hold is not shown to a session on another repo", !/being prepared/.test(ctx), ctx);
+  appendNotice(st, { kind: "release.done", repo: "o/x", text: "Core 1.2.0 of o/x is released; merges into stage are open again.", data: { version: "1.2.0" } });
+  g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x" } });
+  check("guard hook: after release.done, merges are allowed again", g === null, JSON.stringify(g));
+  touchPresence(st, { session: A, event: "stop" }); // keep the fixture tidy
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log(`${pass}/${total} notices checks passed`);
+process.exit(pass === total ? 0 : 1);

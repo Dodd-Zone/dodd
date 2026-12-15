@@ -1,0 +1,56 @@
+// Frontmatter edits that keep a file's layout: the YAML is edited as a document
+// (comments, key order and quoting stay), the body is left byte for byte, and the
+// write is atomic. Used for lessons, vault items and memory files.
+
+import fs from "node:fs";
+import { writeFileAtomic, yamlLib } from "./store.mjs";
+
+import { joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
+
+export function splitFrontmatter(text) {
+  const parts = split(text);
+  if (!parts) return null;
+  const ending = parts.yaml.match(/\r?\n$/)?.[0] ?? "";
+  return { open: parts.open, yaml: parts.yaml.slice(0, parts.yaml.length - ending.length), close: ending + parts.close, body: parts.body };
+}
+
+/**
+ * Apply `mutate(doc)` to the YAML Document of a file's frontmatter and write it back.
+ * `doc` is a `yaml` Document: use doc.set / doc.setIn / doc.get / doc.getIn / doc.toJS.
+ * Throws when the file has no frontmatter or it does not parse: never guesses.
+ */
+export function editFrontmatter(file, mutate) {
+  const yaml = yamlLib();
+  if (!yaml) throw new Error("the yaml parser is not available");
+  const text = fs.readFileSync(file, "utf8");
+  const parts = split(text);
+  if (!parts) throw new Error(`${file} has no frontmatter`);
+  if (parts.language === "json") {
+    const before = readData(parts);
+    const doc = new yaml.Document(before);
+    mutate(doc);
+    const after = doc.toJS();
+    const updates = Object.create(null);
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) updates[key] = after[key];
+    }
+    writeFileAtomic(file, patchFrontmatter(text, updates));
+    return after;
+  }
+  const doc = yaml.parseDocument(parts.yaml);
+  if (doc.errors.length) throw new Error(`${file}: frontmatter does not parse (${doc.errors[0].message})`);
+  mutate(doc);
+  const eol = parts.open.endsWith("\r\n") ? "\r\n" : "\n";
+  const out = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  writeFileAtomic(file, parts.open + out.replace(/\n/g, eol) + parts.close + parts.body);
+  return doc.toJS();
+}
+
+/** A new Markdown file from a frontmatter object and a body. */
+export function renderDoc(frontmatter, body = "") {
+  const yaml = yamlLib();
+  if (!yaml) throw new Error("the yaml parser is not available");
+  const fm = yaml.stringify(frontmatter, { lineWidth: 0, flowCollectionPadding: false }).replace(/\n$/, "");
+  const b = body.startsWith("\n") ? body : `\n${body}`;
+  return joinFrontmatter(fm, b.endsWith("\n") ? b : b + "\n");
+}

@@ -1,0 +1,23 @@
+name: ext-pulse
+type: cache-writer
+description: Self-test fixture. A node job owned by an external scheduler.
+frequency: daily
+time: "09:00"
+timezone: Asia/Yerevan
+model: none
+outputs:
+  - .dodd/cache/ext/state.json
+display:
+  name: "Ext Pulse"
+  label: "EP"
+  color: "#fb923c"
+runner: node
+exec:
+  command: node
+  args: ["--import", "tsx", "src/cli.ts", "--pulse"]   # any existing script; never run
+  cwd: services/jobs
+allowedTools: []
+timeoutMin: 15
+enabled: true
+ingestsExternalContent: false
+managedBy: external

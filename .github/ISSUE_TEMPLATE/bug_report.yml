@@ -1,0 +1,59 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For security problems, don't use this form: see the security policy.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release or commit of the repository, and of Dodd core if this is a pack.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - Linux (WSL)
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Agent harness (if relevant)
+      options:
+        - Not relevant
+        - Claude Code
+        - Codex
+        - Antigravity
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      description: Redact secrets, tokens and personal paths.
+      render: shell

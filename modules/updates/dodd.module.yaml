@@ -1,0 +1,2 @@
+name: updates
+description: Checks the core and installed pack repositories for available releases and changes awaiting release. The dashboard and upgrade command can install an available update.

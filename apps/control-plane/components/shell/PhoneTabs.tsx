@@ -1,0 +1,268 @@
+"use client";
+
+// The phone shell (760px and below; shell.css shows it and hides the rail): a
+// tab bar fixed along the bottom, over the safe area, and the More sheet
+// (frames 0150, 0135): Today, Review, Capture, Work, More (Today, Work,
+// Capture, More without Review). The tab and More model is lib/nav.ts
+// (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
+//
+// More (frame 0186) starts with the two actions a phone would otherwise lose,
+// Search (the palette) and Refresh, then the pages of Knowledge, Activity and
+// System, then each installed pack's pages (rule N2), then Work's Task
+// settings; at the foot, the workspace counts and the owner with the date. It is a modal: focus
+// stays inside, Escape or the backdrop closes it, and focus returns to the More
+// button (lib/use-modal-focus.ts). MoreSheet is exported so
+// scripts/components.selftest.ts can render it open.
+
+import Link from "next/link";
+import { useState } from "react";
+import { Icon } from "@/components/ui/Icon";
+import { moreSections, phoneTabs, type MoreSection, type NavDestination } from "@/lib/nav";
+import { useModalFocus } from "@/lib/use-modal-focus";
+import { DestinationBadge } from "@/components/shell/RailNav";
+
+export interface PhonePackGroup {
+  id: string;
+  label: string;
+  pages: { id: string; label: string; href: string }[];
+}
+
+interface Common {
+  /** The destination the page belongs to. */
+  current: string;
+  /** The page inside it, when there is one. */
+  currentPage: string;
+  /** Live counts per page id (Inbound, Dodd status); hidden when null or 0. */
+  badges: Record<string, number | null>;
+  packs: PhonePackGroup[];
+  /** The workspace owner's name (identity card). */
+  owner: string;
+  /** Today's date ("" until the browser's clock is read). */
+  date: string;
+  /** The workspace counts at the foot of More (null: the source could not be read). */
+  counts: { unreadReports: number | null; activeMissions: number | null; openIncidents: number | null };
+}
+
+const count = (n: number | null, one: string, many: string) => (n == null ? `? ${many}` : `${n} ${n === 1 ? one : many}`);
+
+export function MoreSheet({
+  sections,
+  current,
+  currentPage,
+  badges,
+  packs,
+  owner,
+  date,
+  counts,
+  tasks,
+  onClose,
+  onSearch,
+  onRefresh,
+  sheetRef,
+}: Common & {
+  /** Whether the workspace shows Tasks (Work's Task settings row). */
+  tasks: boolean;
+  sections: MoreSection[];
+  onClose: () => void;
+  onSearch: () => void;
+  onRefresh: () => void;
+  sheetRef?: React.Ref<HTMLDivElement>;
+}) {
+  return (
+    <div
+      ref={sheetRef}
+      className="modal-backdrop phone-more-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="phone-more-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="phone-more">
+        <div className="phone-more-grip" aria-hidden="true" />
+        <div className="phone-more-head">
+          <h2 id="phone-more-title">More</h2>
+          <button type="button" className="phone-more-close" aria-label="Close" onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="phone-more-actions">
+          <button
+            type="button"
+            className="phone-more-row"
+            onClick={() => {
+              onClose();
+              onSearch();
+            }}
+          >
+            <Icon name="search" />
+            <span>Search, jump or run a command</span>
+          </button>
+          <button
+            type="button"
+            className="phone-more-row"
+            onClick={() => {
+              onClose();
+              onRefresh();
+            }}
+          >
+            <Icon name="refresh" />
+            <span>Refresh this page</span>
+          </button>
+        </div>
+        {sections.map((s) => (
+          <section key={s.id} aria-label={s.label}>
+            <h3>{s.label}</h3>
+            <ul>
+              {s.entries.map((e) => {
+                const here = e.num ? current === e.id && !currentPage : currentPage === e.id;
+                const n = badges[e.id];
+                return (
+                  <li key={e.id}>
+                    <Link href={e.href} className="phone-more-row" aria-current={here ? "page" : undefined} onClick={onClose}>
+                      <Icon name={e.icon} />
+                      <span>{e.label}</span>
+                      {n != null && n > 0 ? <span className="nav-badge" title={`${n}`}>{n > 99 ? "99+" : n}</span> : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+        {packs.length ? (
+          <section aria-labelledby="phone-more-packs">
+            <h3 id="phone-more-packs">Installed packs</h3>
+            <ul>
+              {packs.flatMap((pk) => {
+                // A pack's own pages, or its About page when it has none; the pack's id under each.
+                const own = pk.pages.filter((p) => p.id !== "about");
+                const rows = own.length ? own : [{ id: "about", label: pk.label, href: `/packs/${pk.id}` }];
+                return rows.map((p) => (
+                  <li key={`${pk.id}/${p.id}`}>
+                    <Link href={p.href} className="phone-more-row phone-more-pack" onClick={onClose}>
+                      <Icon name="layers" />
+                      <span className="phone-more-two">
+                        <span className="phone-more-page-label">{p.label}</span>
+                        <span className="phone-more-pack-id" title={pk.label}>{pk.id}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ));
+              })}
+            </ul>
+          </section>
+        ) : null}
+        {tasks ? (
+          <section aria-label="Work">
+            <h3>Work</h3>
+            <ul>
+              <li>
+                <Link href="/tasks/settings" className="phone-more-row" onClick={onClose}>
+                  <Icon name="tool" />
+                  <span>Task settings</span>
+                </Link>
+              </li>
+            </ul>
+          </section>
+        ) : null}
+        <div className="phone-more-foot">
+          <span>
+            {count(counts.unreadReports, "unread report", "unread reports")} · {count(counts.activeMissions, "active mission", "active missions")} · {count(counts.openIncidents, "incident", "incidents")}
+          </span>
+          <span className="rail-owner">
+            <span className="rail-dot" aria-hidden="true" />
+            <span suppressHydrationWarning>
+              {owner} · Owner{date ? ` · ${date}` : ""}
+            </span>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PhoneTabs({
+  nav,
+  current,
+  currentPage,
+  badges,
+  partial,
+  packs,
+  owner,
+  date,
+  counts,
+  onCapture,
+  onSearch,
+  onRefresh,
+}: Common & {
+  nav: NavDestination[];
+  /** Destinations whose count is "at least": part of what it counts could not be read. */
+  partial?: Record<string, boolean>;
+  onCapture: () => void;
+  onSearch: () => void;
+  onRefresh: () => void;
+}) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const sheetRef = useModalFocus<HTMLDivElement>(moreOpen, () => setMoreOpen(false));
+  const tabs = phoneTabs(nav);
+  const tabbedIds = new Set(tabs.filter((t) => t.kind === "page").map((t) => t.id));
+  // More reads as current when the page is reached from it: a destination that
+  // is not a tab, or a pack page (current "").
+  const moreCurrent = !tabbedIds.has(current);
+
+  return (
+    <>
+      <nav className="phone-tabs" aria-label="Pages">
+        {tabs.map((t) =>
+          t.kind === "page" ? (
+            <Link
+              key={t.id}
+              href={t.href}
+              className="phone-tab"
+              data-current={current === t.id || undefined}
+              aria-current={current === t.id ? "page" : undefined}
+            >
+              <Icon name={t.icon} />
+              <span>{t.label}</span>
+              <DestinationBadge n={badges[t.id] ?? null} partial={partial?.[t.id]} />
+            </Link>
+          ) : (
+            <button
+              key={t.id}
+              type="button"
+              className="phone-tab"
+              data-action={t.id}
+              data-current={(t.id === "more" && moreCurrent) || undefined}
+              aria-haspopup={t.id === "more" ? "dialog" : undefined}
+              aria-expanded={t.id === "more" ? moreOpen : undefined}
+              onClick={() => (t.id === "capture" ? onCapture() : setMoreOpen(true))}
+            >
+              <Icon name={t.icon} />
+              <span>{t.label}</span>
+            </button>
+          ),
+        )}
+      </nav>
+
+      {moreOpen ? (
+        <MoreSheet
+          sheetRef={sheetRef}
+          sections={moreSections(nav)}
+          current={current}
+          currentPage={currentPage}
+          badges={badges}
+          packs={packs}
+          owner={owner}
+          date={date}
+          counts={counts}
+          tasks={nav.some((d) => d.children.some((c) => c.id === "tasks"))}
+          onClose={() => setMoreOpen(false)}
+          onSearch={onSearch}
+          onRefresh={onRefresh}
+        />
+      ) : null}
+    </>
+  );
+}

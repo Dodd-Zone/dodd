@@ -1,0 +1,4 @@
+# Dodd keeps text files LF on every machine; Windows scripts stay CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

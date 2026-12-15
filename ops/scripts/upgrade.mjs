@@ -1,0 +1,578 @@
+#!/usr/bin/env node
+// Upgrade this core checkout, and the workspace's packs, to their newest
+// releases. Run from the core checkout. docs/shipping.md has the process.
+//
+//   node ops/scripts/upgrade.mjs --check [--json]   # what is new, changes nothing but the fetch
+//   node ops/scripts/upgrade.mjs [--to <version>] [--ws <workspace>] [--yes]
+//   node ops/scripts/upgrade.mjs --from <bundle> [...]   # no remote: a bundle from release.mjs --bundle
+//   --stop-mcp   when the only processes holding the checkouts are Dodd MCP servers
+//                (open Claude sessions, idle or not), stop them instead of refusing;
+//                those sessions lose the Dodd tools until restarted
+//   --port <n>   the dashboard's port (default 38472): it must not be running
+//
+// It fetches the release tags of the core and of each pack (the git checkouts
+// behind the workspace's moduleRoots: lib/releases.mjs), shows the changelogs
+// between each one's version and its newest release (with each release's upgrade
+// steps, from changelog/<version>.md at the target tag, else the CHANGELOG's
+// "### Upgrade notes"; the core's and every pack's), and, after your yes:
+// 1. refuses over uncommitted changes, local commits a release does not contain
+//    (push them as a branch first), a checkout not on main, and processes running
+//    from these checkouts (the dashboard, the Dodd MCP server of open Claude
+//    sessions): installing over files they hold open fails on Windows;
+// 2. fast-forwards each to its release tag, then runs pnpm install (and, in the
+//    core, ensure-native);
+// 3. runs the new release's workspace migrations (migrate.mjs: it shows them and
+//    asks, unless --yes, which still only applies the automatic ones) and its
+//    doctor.mjs, then prints the upgrade steps that need a person; a log goes to
+//    <workspace>/.dodd/upgrades/.
+// --to picks the core's version. Each pack goes to its newest release whose dodd.pack.yaml
+// host.core range holds the target core (lib/upgrade-launch.mjs selectPackReleases), or stays.
+// A pack that no release fits blocks the upgrade before anything stops, unless the owner passes
+// --allow-stopped <pack id> (repeatable): the pack then stays installed at its version and the
+// gate holds it on the new core, with its settings, state and history kept.
+// --check --json lists `blockers` (text) and `problems` ({ code, pack?, message }) beside them.
+//
+// In the versions layout (versions.mjs adopt; lib/versions.mjs), steps 1 and 2 differ:
+// nothing is installed over a running checkout. Each moving repo's new release goes into
+// its own folder (versions/<name>@<version>: a worktree of the repo's bare store, pnpm
+// install, ensure-native) while everything runs; the core's Dodd MCP server is smoke-
+// tested from it; only then do the junctions move. Open Claude sessions are no blocker:
+// each keeps the release folder its Dodd MCP server started from, and new sessions get
+// the new one. Only the dashboard must be stopped (update.mjs does that). Afterwards the
+// release folders nothing uses are removed (current, previous and leased ones are kept);
+// versions.mjs rollback --yes points the junctions back.
+//
+// The update transaction (v0.52 E+F contract 4.3; lib/upgrade-txn.mjs): an apply is one journaled
+// transaction under <workspace>/.dodd/updates/txn/<id>/, so a failure or a crash always leaves one
+// consistent selection (core and pack links, dodd.packs.lock.json, state.json, migrated files).
+//   --phase prepare --expected-plan <id> --ws <ws>   install and check everything while the dashboard
+//                                                   runs; prints {"txn":"<id>"} as its last line
+//   --phase commit   --txn <id> --ws <ws>            dashboard stopped: switch, migrate, verify (V1-V3)
+//   --phase finalize --txn <id> --ws <ws>            record the commit, remove unused release folders
+//   --phase rollback --txn <id> --ws <ws>            back to the *from* selection
+//   --recover --ws <ws> [--yes] [--keep-changes]     finish a crashed transaction (never a forward step);
+//                                                   --keep-changes ends a rollback-incomplete one, keeping
+//                                                   the files changed since its migration run
+//   --owner-pid <pid>                                the driver holding the update lock (update.mjs's pid)
+// Without --phase an apply runs every phase in one go, with the dashboard stopped, as before. An
+// apply needs a workspace (the journal lives there). A failed switch, migration run (V3) or check of
+// the to-core's gate (V2) rolls back before this command exits.
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
+import { runTee } from './lib/tee.mjs';
+import { stateDirOf } from './lib/legacy-names.mjs';
+import { runPnpm } from './lib/pnpm.mjs';
+import { yamlLib } from './lib/migrations.mjs';
+import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
+import { MAIN_REF, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
+import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
+import { gcPlan, liveLeases, prepareVersion, readState, removeVersionDir, samePath, smokeMcp, versionDirName, versionInfo } from './lib/versions.mjs';
+import { nodeFloor } from './lib/node-floor.mjs';
+import { checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
+import { pendingTransaction } from './lib/update-transaction.mjs';
+import { commit, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
+
+const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The versions layout: this core runs from versions/<name>@<version> behind a junction.
+const VINFO = versionInfo(CORE);
+const LAYOUT = VINFO ? 'versions' : 'single';
+const argv = process.argv.slice(2);
+const flag = (n) => argv.includes(n);
+const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
+const opts = (n) => argv.flatMap((a, i) => (a === n && argv[i + 1] !== undefined ? [argv[i + 1]] : []));
+const ALLOW_STOPPED = [...new Set(opts('--allow-stopped'))].sort();
+const PHASE = opt('--phase');
+// Tests only: DODD_UPGRADE_FAULT=<point> ends this process at one of update-transaction.mjs's fault
+// points (before:<step>, after:<step>, gap:<repo>, rollback:migrations), as a crash would.
+const fault = (point) => {
+  if (point !== process.env.DODD_UPGRADE_FAULT) return;
+  console.error(`upgrade: fault injected at ${point}`);
+  process.exit(70);
+};
+if (PHASE && !['prepare', 'commit', 'finalize', 'rollback'].includes(PHASE)) {
+  console.error(`upgrade: unknown --phase ${PHASE} (prepare, commit, finalize or rollback)`);
+  process.exit(2);
+}
+const JSON_OUT = flag('--json');
+// The dashboard's port: it runs from the core, so it must be stopped (update.mjs passes its --port).
+const DASH_PORT = Number(opt('--port') || 38472);
+let receiptError = null;
+const fail = (msg) => {
+  receiptError = msg;
+  if (JSON_OUT) console.log(JSON.stringify({ error: msg }));
+  else console.error(`upgrade: ${msg}`);
+  process.exit(2);
+};
+const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8' }).trim();
+const out = [];
+const say = (line = '') => { if (!JSON_OUT) console.log(line); out.push(line); };
+// A Node below the floor is a warning on stderr (stdout stays clean for --json), never a stop.
+const nodeNote = nodeFloor();
+if (nodeNote.level !== 'ok') console.error(`upgrade: warning: Node ${nodeNote.text}`);
+
+const current = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 'utf8')).version;
+const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const WS = wsArg && fs.existsSync(path.join(wsArg, 'content')) ? path.resolve(wsArg) : null;
+const receiptStarted = new Date().toISOString();
+const receiptRepos = [installedRevision(CORE)];
+// The versions layout installs a moving repo in a new release folder and moves its junction
+// there: from the moment the junction moves, the receipt's "after" is read in that folder.
+// Keyed by the folder in "before" (the core's receipt name is "core", not its repo name).
+const movedTo = new Map();
+let receiptState = 'failed';
+// Exit also covers preflight/install failures. --check never writes a receipt.
+// A phase or recovery run is one step of a driver (update.mjs), which keeps its own record.
+if (WS && !flag('--check') && !PHASE && !flag('--recover')) {
+  process.on('uncaughtExceptionMonitor', (e) => { receiptError = e.message; });
+  process.on('exit', (code) => {
+    try {
+      recordCliUpgrade(stateDirOf(WS), {
+        state: code ? 'failed' : receiptState, startedAt: receiptStarted, at: new Date().toISOString(),
+        parentAttempt: opt('--update-attempt') || null, before: receiptRepos,
+        after: receiptRepos.map((repo) => installedRevision(movedTo.get(repo.dir) ?? repo.dir, repo.name)),
+        error: receiptError || (code ? `upgrade exited ${code}` : null),
+      }, [...out, ...(receiptError ? [receiptError] : [])].join('\n'));
+    } catch (e) { console.error(`upgrade: could not save completion receipt: ${e.message}`); }
+  });
+}
+const instance = (() => {
+  if (!WS) return null;
+  for (const f of ['dodd.config.yaml', 'jarvis.config.yaml']) {
+    const p = path.join(WS, f);
+    if (!fs.existsSync(p)) continue;
+    const m = /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(fs.readFileSync(p, 'utf8'));
+    return m ? m[1] : null;
+  }
+  return null;
+})();
+
+// ------------------------------------------------------------------ transaction steps
+
+/** pnpm install (where there is a lockfile) and, in a core, ensure-native. */
+function installDeps(dir, { frozen = true } = {}) {
+  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', ...(frozen ? ['--frozen-lockfile'] : []), '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
+  if (fs.existsSync(native) && spawnSync(process.execPath, [native], { stdio: 'inherit' }).status !== 0) throw new Error(`ensure-native failed in ${dir}`);
+}
+const moved = (j) => j.to.repos.filter((t) => j.from.repos.find((f) => f.name === t.name)?.revision !== t.revision);
+const coreMovedIn = (j) => moved(j).some((r) => r.role === 'core');
+
+/** D24: a single checkout moves by fast-forward, then installs. */
+function switchSingle(j) {
+  for (const t of moved(j)) {
+    const was = j.from.repos.find((f) => f.name === t.name).revision;
+    fastForward(t.dir, t.version, t.revision);
+    say(`\n${t.role === 'core' ? 'Core' : `Pack ${t.name}`} at v${t.version} (${t.revision.slice(0, 7)}, was ${was.slice(0, 7)}).`);
+    installDeps(t.dir, { frozen: false });
+  }
+}
+/** Its rollback: each checkout back at its *from* revision and installed again. Idempotent. */
+function restoreSingle(j) {
+  for (const f of j.from.repos) {
+    if (execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() === f.revision) continue;
+    execFileSync('git', ['-C', f.dir, 'reset', '--quiet', '--hard', f.revision]);
+    say(`${f.name}: back at ${f.revision.slice(0, 7)}`);
+    installDeps(f.dir, { frozen: false });
+  }
+}
+/** The to-core's migrations (V3), journaled under this transaction; only when the core moves. */
+async function migrateWith(toCore, txnId, coreMoved) {
+  if (!coreMoved) return { ok: true, run: null };
+  say(`\nMigrating the workspace ${WS}:`);
+  // stdin stays the terminal's (a migration may ask); what it prints is shown as it comes and kept for the log.
+  const mig = await runTee(process.execPath, [path.join(toCore, 'ops', 'scripts', 'migrate.mjs'), '--ws', WS, '--apply', '--txn', txnId, ...(flag('--yes') ? ['--yes'] : [])]);
+  for (const line of mig.output.replace(/\r/g, '').trimEnd().split('\n')) if (line.trim()) out.push(`  ${line}`);
+  say(mig.status === 0 ? '  migrations: done (any that need your yes are listed above)' : `  migrations: FAILED (exit ${mig.status}, see above)`);
+  return { ok: mig.status === 0, run: runOfTxn(WS, txnId), error: `workspace migrations exited ${mig.status}` };
+}
+/** doctor.mjs of the to-core: a report, never a rollback (D17). */
+function doctorWith(toCore) {
+  say('\nChecking the install (doctor.mjs):');
+  const doc = spawnSync(process.execPath, [path.join(toCore, 'ops', 'scripts', 'doctor.mjs'), '--ws', WS, ...(opt('--port') ? ['--port', String(DASH_PORT)] : [])], { encoding: 'utf8' });
+  for (const line of `${doc.stdout || ''}${doc.stderr || ''}`.trimEnd().split('\n')) say(line);
+  if (doc.status !== 0) {
+    // Name the failed rows, so the Updates card says what to fix, not just the exit code.
+    const fails = [...(doc.stdout || '').matchAll(/^\s*FAIL\s+([^:\n]+):/gm)].map((m) => m[1].trim());
+    receiptError = [receiptError, `doctor exited ${doc.status ?? 1}${fails.length ? ` (failed: ${fails.join(', ')})` : ''}; versions.mjs rollback --yes goes back`].filter(Boolean).join('; ');
+    process.exitCode = 1;
+  }
+}
+/** Release folders nothing uses any more: current, previous, legacy and leased ones stay. Only after a commit. */
+function gcNow(root) {
+  if (!root) return;
+  for (const r of gcPlan(root, { named: selectionDirs(WS) }).remove) say(`Old release folder ${path.basename(r.dir)}: ${removeVersionDir(r.store, r.dir).why}`);
+}
+/** Commit with the dashboard stopped; a failure has rolled back when this fails. */
+async function commitTxn(txn) {
+  if (await listening(DASH_PORT)) {
+    rollbackTxn(txn); // nothing switched yet: abandoned
+    fail(`the dashboard still listens on port ${DASH_PORT}: stop it first. Nothing was switched.`);
+  }
+  // Stop detached desktop extensions before replacing their installed code.
+  stopDashboardExtensions(WS, yamlLib(CORE), say);
+  try {
+    const j = await commit(txn, { migrate: (toCore, j) => migrateWith(toCore, txn.id, coreMovedIn(j)), switchSingle, restoreSingle, fault, log: (s) => say(`  ${s}`) });
+    for (const t of moved(j)) if (t.link) { movedTo.set(path.resolve(j.from.repos.find((f) => f.name === t.name).dir), t.dir); say(`${t.name}: ${t.link} -> ${t.dir}`); }
+    return j;
+  } catch (e) {
+    const back = e.rolledBack;
+    fail(`${e.message}. ${back?.state === 'rolled-back' ? 'Rolled back: the previous release set is back in place.'
+      : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
+        : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes.`}`);
+  }
+}
+
+// ------------------------------------------------------------------ phase commands and recovery
+
+if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
+  if (!WS) fail('pass --ws <workspace>');
+  if (flag('--recover')) {
+    const pending = pendingTransaction(WS);
+    if (pending && !flag('--yes')) {
+      say(`Transaction ${pending.id} is ${pending.state}. Recovery ${['preparing', 'prepared'].includes(pending.state) ? 'abandons it (nothing was switched)'
+        : pending.state === 'rollback-incomplete' ? `tries the rollback again; files changed since the migration ran stay as they are unless restored first. ${pending.result?.message ?? ''} With --keep-changes it records them and finishes as rolled-back`
+          : 'rolls it back to the selection it started from, or commits it if it had finished and its dashboard runs'}. Run again with --yes.`);
+      process.exit(0);
+    }
+    const r = recoverWs(WS, { port: DASH_PORT, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
+    if (!r.ok) fail(`${r.code}: ${r.message}`);
+    say(pending ? `Transaction ${pending.id}: ${r.action}.` : `Nothing to recover${r.selections === 'saved' ? ' (saved the selections of the last commit)' : ''}.`);
+    if (r.journal?.result?.conflicts?.length) say(r.journal.result.message ?? `Left alone, changed since the migration ran: ${r.journal.result.conflicts.join(', ')}`);
+    if (r.journal?.result?.keptChanges?.length) say(`Finished as rolled-back; kept as they are: ${r.journal.result.keptChanges.join(', ')}`);
+    process.exit(r.action === 'rollback-incomplete' ? 1 : 0);
+  }
+  if (!opt('--txn')) fail(`--phase ${PHASE} needs --txn <id>`);
+  let t;
+  try { t = phaseTxn(WS, opt('--txn')); } catch (e) { fail(e.message); }
+  const want = { commit: 'prepared', finalize: 'verified' }[PHASE];
+  if (want && t.journal.state !== want) fail(`transaction ${t.txn.id} is ${t.journal.state}, not ${want}`);
+  if (PHASE === 'commit') {
+    const j = await commitTxn(t.txn);
+    doctorWith(j.to.repos.find((r) => r.role === 'core').dir);
+    // D17: a failing doctor row is a report, not a failed commit. The driver must still start and finalize.
+    if (receiptError) say(`Doctor found problems (the update is not affected): ${receiptError}`);
+    process.exitCode = 0;
+    say(`Transaction ${t.txn.id} verified: start the dashboard, then --phase finalize.`);
+  } else if (PHASE === 'finalize') {
+    finalize(t.txn, { gc: () => gcNow(t.txn.root) });
+    say(`Transaction ${t.txn.id} committed.`);
+  } else {
+    const j = rollbackTxn(t.txn, { restoreSingle, fault });
+    say(`Transaction ${t.txn.id}: ${j.state}.`);
+    if (j.result?.message) say(j.result.message);
+    if (j.state !== 'rolled-back' && j.state !== 'abandoned') process.exit(1);
+  }
+  process.exit(process.exitCode ?? 0);
+}
+
+// ------------------------------------------------------------------ fetch and choose
+
+const bundle = opt('--from');
+if (bundle) {
+  if (!fs.existsSync(bundle)) fail(`no bundle at ${bundle}`);
+  git('bundle', 'verify', '--quiet', path.resolve(bundle));
+  // A tag counts as a release only on main (S-15): a bundle made since then carries main too.
+  const mainHead = git('bundle', 'list-heads', path.resolve(bundle)).split('\n').map((l) => l.trim().split(/\s+/)[1]).find((r) => r === 'refs/heads/main' || r === 'refs/remotes/origin/main');
+  if (!mainHead) fail('bundle has no main ref; create a release bundle that includes main before upgrading');
+  git('fetch', '--quiet', path.resolve(bundle), '+refs/tags/*:refs/tags/*');
+  git('fetch', '--quiet', '--no-tags', path.resolve(bundle), `+${mainHead}:${MAIN_REF}`);
+} else {
+  if (!git('remote').split('\n').includes('origin')) fail('no "origin" remote: add it (docs/shipping.md), or pass --from <bundle>');
+  const f = fetchTags(CORE);
+  if (!f.ok) fail(`could not fetch the releases from origin: ${f.error}`);
+}
+const coreState = repoState(CORE);
+const tags = coreState.tags;
+const target = opt('--to') ? opt('--to').replace(/^v/, '') : tags[tags.length - 1];
+if (!target) fail(coreState.rejected.length ? `no release tags on main found (${coreState.rejected[0].reason})` : 'no release tags found');
+if (!tags.includes(target)) {
+  const bad = coreState.rejected.find((r) => r.version === target);
+  fail(bad ? `v${target} is not a release: ${bad.reason}` : `no release v${target} (known: ${tags.join(', ') || 'none'})${coreState.rejected.length ? `; not on main, so not releases: ${coreState.rejected.map((r) => `v${r.version}`).join(', ')}` : ''}`);
+}
+const coreMoves = compareVersions(target, current) > 0;
+
+// Every problem has a stable code (4.2); `blockers` stays their text for the dashboard.
+const problems = [];
+const problem = (code, message, pack) => problems.push({ code, ...(pack && { pack }), message });
+const messages = () => problems.map((p) => p.message);
+
+// Packs: each goes to the newest release that fits the target core (4.2 check 5). One that cannot
+// be fetched is planned from the tags it already has.
+const packs = [];
+for (const p of WS ? packRepos(WS, yamlLib(CORE)) : []) {
+  const f = bundle ? { ok: false, error: 'not fetched (bundle mode)' } : fetchTags(p.dir);
+  packs.push({ ...repoState(p.dir, { name: p.name }), fetchError: f.ok ? null : f.error, target: null });
+  receiptRepos.push(installedRevision(p.dir, p.name));
+}
+let packRows = [];
+let lockPins = new Map();
+if (packs.length) {
+  try {
+    const chosen = await selectPackReleases(WS, packs, { target: coreMoves ? target : current, coreMoves, allowStopped: ALLOW_STOPPED });
+    packRows = chosen.rows;
+    lockPins = chosen.pins;
+    problems.push(...chosen.problems);
+    for (const r of packRows) packs.find((p) => p.dir === r.dir).target = r.target;
+  } catch (error) {
+    problem('preflight', `Pack version selection: ${error.message}`);
+  }
+}
+const packMoves = packs.filter((p) => p.target);
+const VSTATE = VINFO ? readState(VINFO.root) : null;
+// 4.2 check 1: an unfinished transaction blocks everything but its recovery.
+const pendingTxn = WS ? pendingTransaction(WS) : null;
+if (pendingTxn) problem('txn-pending', `transaction ${pendingTxn.id} is ${pendingTxn.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" first`);
+if (VINFO) {
+  // Nothing is installed over a checkout: only each moving repo must be part of the layout.
+  for (const p of packMoves) {
+    const registered = VSTATE?.repos?.[p.name];
+    if (!registered) problem('not-in-layout', `pack ${p.name} (${p.dir}) is not in the versions layout (${path.join(VINFO.root, 'state.json')}): register it with dodd packs add ${p.dir}, with the dashboard stopped`, p.name);
+    else if (!(() => { try { return fs.lstatSync(registered.link).isSymbolicLink(); } catch { return false; } })()) problem('link-not-link', `pack ${p.name}: ${registered.link} is not a link; the versions layout needs a junction or symlink there`, p.name);
+    else if (!fs.existsSync(registered.store)) problem('store-missing', `pack ${p.name}: its store ${registered.store} is missing`, p.name);
+    else if (!samePath(registered.link, p.dir)) problem('not-at-link', `pack ${p.name} (${p.dir}) is not the release at its registered install link (${registered.link})`, p.name);
+  }
+} else {
+  // The candidate lock is built from the prepared release folders, which a single checkout does not have.
+  for (const r of packRows.filter((x) => x.target && lockPins.has(x.id))) {
+    problem('lock-needs-layout', `pack '${r.id}' is pinned in dodd.packs.lock.json and would move to ${r.target}: in a single checkout the updater cannot re-pin it; adopt the versions layout (versions.mjs adopt), or update the pack by hand and run dodd packs lock`, r.id);
+  }
+  if (coreMoves) for (const m of upgradeProblems(coreState, target)) problem('checkout', m);
+  for (const p of packMoves) for (const m of upgradeProblems(p, p.target)) problem('checkout', m, p.name);
+}
+
+let selection;
+// Packs with no tested core range: nothing checks them against the target core.
+let unprotected = [];
+if (!problems.length && (coreMoves || packMoves.length)) {
+  try {
+    selection = upgradeRevisions(
+      { name: VINFO?.name ?? 'core', dir: CORE, current, target: coreMoves ? target : null },
+      packs, VINFO && { root: VINFO.root, repos: VSTATE.repos },
+    );
+    if (WS) {
+      // Before anything stops or moves: a pack the target core is outside of would be held at the next start.
+      // The planned files, judged by the gate itself. A pack the selection already refused is not repeated.
+      const ranges = await checkTargetPackRanges(WS, selection, { allowStopped: ALLOW_STOPPED });
+      const refused = new Set(problems.filter((p) => p.pack).map((p) => p.pack));
+      problems.push(...ranges.problems.filter((p) => !refused.has(p.pack)));
+      if (coreMoves) unprotected = ranges.unprotected;
+      // A pack outside any git checkout has no row yet: the gate found it, the owner let it stop.
+      for (const id of ranges.stopped) if (!packRows.some((r) => r.id === id)) packRows.push({ id, name: id, dir: null, current: null, target: null, choice: 'stopped', reason: `held on core v${target} (--allow-stopped)` });
+    }
+    // The to-core validates the transaction (packs.mjs check): a core before v0.52 cannot.
+    if (coreMoves) {
+      const where = selection.core.install ? ['--git-dir', selection.core.install.store] : [];
+      try { execFileSync('git', ['-C', CORE, ...where, 'cat-file', '-e', `${selection.core.revision}:ops/scripts/packs.mjs`], { stdio: 'ignore' }); } catch {
+        problem('to-core-unsupported', `core v${target} has no packs.mjs check, so it cannot validate an update transaction; update to v0.52 or later`);
+      }
+    }
+    // A pinned pack that moves is re-pinned by the update: the launch preflight reads that candidate lock.
+    const inputs = WS && await checkTargetLaunch(WS, selection, { followLock: packRows.some((r) => r.target && lockPins.has(r.id)) });
+    if (inputs) selection.id = createHash('sha256').update(selection.id + inputs).digest('hex');
+  } catch (error) {
+    problem('preflight', error.message);
+  }
+}
+const stoppedIds = packRows.filter((r) => r.choice === 'stopped').map((r) => r.id).sort();
+// The plan id covers each pack's choice and the owner's consents, not only the revisions.
+if (selection) selection.id = createHash('sha256').update(JSON.stringify([selection.id, packRows.map((r) => [r.id, r.choice, r.target]), stoppedIds, [...lockPins]])).digest('hex');
+if (flag('--expected-plan') && (!selection || opt('--expected-plan') !== selection.id)) {
+  problem('plan-changed', 'The upgrade plan changed after preflight. Run the update again to review the new plan.');
+}
+
+const warnings = [
+  ...(coreMoves && !WS ? ['no workspace: pack ranges not checked (pass --ws <workspace>)'] : []),
+  ...unprotected.map((name) => `${name} is unprotected: it has no dodd.pack.yaml host.core range, so nothing checks it against core v${target}`),
+  ...ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id)).map((id) => `--allow-stopped ${id}: not needed, the plan does not stop that pack`),
+];
+
+if (JSON_OUT && flag('--check')) {
+  console.log(JSON.stringify({
+    core: { dir: CORE, current, latest: tags[tags.length - 1], target: coreMoves ? target : null },
+    packs: packs.map((p) => {
+      const row = packRows.find((r) => r.dir === p.dir);
+      return { name: p.name, dir: p.dir, current: p.current, latest: p.latest, target: p.target, fetchError: p.fetchError, ...(row && { id: row.id, choice: row.choice, reason: row.reason }) };
+    }).concat(packRows.filter((r) => !r.dir).map(({ id, name, current, target: t, choice, reason }) => ({ id, name, current, target: t, choice, reason }))),
+    upToDate: !coreMoves && !packMoves.length,
+    layout: LAYOUT,
+    blockers: messages(),
+    problems,
+    consents: { stopped: stoppedIds },
+    // The pins that follow their pack (the prepare phase builds the new lock from the prepared folders).
+    lock: { present: Boolean(WS) && fs.existsSync(path.join(WS, 'dodd.packs.lock.json')), changes: packRows.filter((r) => r.target && lockPins.has(r.id)).map((r) => ({ id: r.id, from: lockPins.get(r.id), to: r.target })) },
+    warnings,
+    ...(selection && { planId: selection.id }),
+    ...(process.platform === 'win32' && { processCheck: 'run-only' }),
+  }, null, 2));
+  process.exit(0);
+}
+
+say(`Dodd core: ${current} here${instance ? ` (instance ${instance})` : ''}, latest release ${tags[tags.length - 1]}${target !== tags[tags.length - 1] ? `, upgrading to ${target}` : ''}.`);
+for (const p of packs) {
+  const row = packRows.find((r) => r.dir === p.dir);
+  const plan = !row ? '' : row.choice === 'update' ? `; installing ${row.target}` : row.choice === 'unprotected' && row.target ? `; installing ${row.target} (unprotected)` : row.choice === 'stopped' ? `; stays installed and held (--allow-stopped): ${row.reason}` : row.reason !== 'no newer release' ? `; keeping it: ${row.reason}` : '';
+  say(`Pack ${p.name}: ${p.current ?? '?'} here, latest release ${p.latest ?? 'none'}${p.fetchError ? ` (${p.fetchError})` : ''}${plan}.`);
+}
+for (const r of packRows.filter((x) => !x.dir)) say(`Pack ${r.id}: stays installed and held (--allow-stopped).`);
+for (const w of warnings) say(`Warning: ${w}.`);
+if (!coreMoves && !packMoves.length) {
+  say('Up to date.');
+  receiptState = 'up-to-date';
+  process.exit(0);
+}
+const between = coreMoves ? sectionsBetween(git('show', `v${target}:CHANGELOG.md`), current, target) : [];
+// What needs a person, per release of the core and of each pack: changelog/<v>.md's
+// "## Upgrade steps" at the target tag, else the CHANGELOG's "### Upgrade notes".
+const notes = coreMoves ? upgradeNotesBetween(CORE, current, target, { name: 'core', sections: between }) : [];
+say('');
+for (const s of between) say(`## ${s.heading}\n\n${s.body}\n`);
+for (const p of packMoves) {
+  const packSections = changelogBetween(p.dir, p.current, p.target);
+  for (const s of packSections) say(`## ${p.name} ${s.heading}\n\n${s.body}\n`);
+  notes.push(...upgradeNotesBetween(p.dir, p.current, p.target, { name: p.name, sections: packSections }));
+}
+if (flag('--check')) {
+  say(notes.length ? `Upgrade notes in: ${notes.map((n) => n.label).join(', ')}.` : 'No upgrade notes.');
+  if (problems.length) say(`Upgrade blockers:\n- ${messages().join('\n- ')}`);
+  if (process.platform === 'win32') say('Windows process holders are checked during the upgrade.');
+  if (!problems.length) say('Run without --check to upgrade.');
+  process.exit(0);
+}
+
+// ------------------------------------------------------------------ process preflight
+
+if (problems.length) fail(`not upgrading:\n- ${messages().join('\n- ')}`);
+// --phase prepare touches nothing that runs (and runs beside the dashboard): its driver checks holders before the stop.
+if (process.platform === 'win32' && PHASE !== 'prepare') {
+  // Anything running from these checkouts holds files that pnpm install replaces.
+  // This process and the shells that started it are skipped (their command lines name the core).
+  const dirs = [...(coreMoves ? [CORE] : []), ...packMoves.map((p) => p.dir)];
+  const leasedStdio = VINFO && coreMoves ? liveLeases(VINFO.root, { pruneDead: false }).filter((l) =>
+    l.kind === 'dodd-mcp' && Number.isInteger(l.pid) && l.pid > 0 && typeof l.dir === 'string'
+      && samePath(l.dir, CORE) && Number.isFinite(Date.parse(l.startedAt))) : [];
+  const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
+  const ps = [
+    `$dirs = @(${dirs.map(psQuote).join(', ')})`,
+    '$all = @{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
+    `$skip = @{}; $cur = $all[${process.pid}]; while ($cur -and -not $skip.ContainsKey([int]$cur.ProcessId)) { $skip[[int]$cur.ProcessId] = 1; $cur = $all[[int]$cur.ParentProcessId] }`,
+    // tsx starts an esbuild service under legacy stdio. Only exempt that helper
+    // when its live ancestry reaches a leased launcher in the retained release.
+    `$core = ${psQuote(CORE)}`,
+    `$coreLink = ${psQuote(VINFO?.link || CORE)}`,
+    `$leases = @{${leasedStdio.map((l) => `${l.pid} = [datetime]${psQuote(new Date(l.startedAt).toISOString())}`).join('; ')}}`,
+    'function Test-LeasedStdioHelper($proc) {',
+    "  if ($leases.Count -eq 0 -or $proc.Name -ne 'esbuild.exe' -or $proc.CommandLine -notmatch '\\s--service=' -or $proc.CommandLine.IndexOf($core, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }",
+    '  while ($proc.CreationDate) {',
+    '    $parent = $all[[int]$proc.ParentProcessId]',
+    '    if (-not $parent.CreationDate -or $parent.CreationDate -ge $proc.CreationDate) { return $false }',
+    '    $leasedAt = $leases[[int]$parent.ProcessId]',
+    "    if ($leasedAt -and $parent.CreationDate.ToUniversalTime() -le $leasedAt.ToUniversalTime() -and $parent.CommandLine -match '[\\\\/]services[\\\\/]mcp[\\\\/]bin[\\\\/]dodd-mcp\\.mjs') {",
+    '      $cmd = $parent.CommandLine',
+    '      if ($cmd.IndexOf($core, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $cmd.IndexOf($coreLink, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }',
+    '    }',
+    '    $proc = $parent',
+    '  }',
+    '  return $false',
+    '}',
+    // The health widget pack is not a blocker: it is stopped below, and the dashboard starts it again.
+    "$p = @($all.Values | Where-Object { $c = $_.CommandLine; -not $skip.ContainsKey([int]$_.ProcessId) -and $c -and $c -notlike '*dodd-health.ps1*' -and @($dirs | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 -and -not (Test-LeasedStdioHelper $_) } | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" })",
+    "if (Get-NetTCPConnection -LocalPort " + DASH_PORT + " -State Listen -ErrorAction SilentlyContinue) { $p += \"0`tthe dashboard (port " + DASH_PORT + ")`t\" }",
+    "$p -join \"`n\"",
+  ].join('\n');
+  const file = path.join(os.tmpdir(), `dodd-upgrade-${process.pid}.ps1`);
+  fs.writeFileSync(file, ps);
+  const scan = () => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)
+    .map((l) => { const [pid, name, ...rest] = l.split('\t'); const cmd = rest.join('\t'); return { pid: Number(pid), name, mcp: /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i.test(cmd) }; });
+  try {
+    // In the versions layout a running Dodd MCP server keeps its own release folder: not a blocker.
+    let busy = scan().filter((b) => !(VINFO && b.mcp));
+    // Dodd MCP servers are the Claude sessions' own; stop them only when asked, and only when nothing else blocks.
+    if (busy.length && flag('--stop-mcp') && busy.every((b) => b.mcp)) {
+      for (const b of busy) { try { process.kill(b.pid); say(`Stopped the Dodd MCP server pid ${b.pid} (its Claude session loses the Dodd tools until restarted).`); } catch { /* gone already */ } }
+      await new Promise((r) => setTimeout(r, 500));
+      busy = scan();
+    }
+    const mcpOnly = busy.length > 0 && busy.every((b) => b.mcp);
+    if (busy.length) problem('holders', `these run from the checkouts being upgraded; stop them (the dashboard window; Claude sessions, which start the Dodd MCP server)${mcpOnly ? ', or pass --stop-mcp to stop these Dodd MCP servers' : ''}:\n${busy.map((b) => `  ${b.mcp ? 'Dodd MCP server, ' : ''}${b.name}${b.pid ? ` (pid ${b.pid})` : ''}`).join('\n')}`);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+if (problems.length) fail(`not upgrading:\n- ${messages().join('\n- ')}`);
+
+if (!flag('--yes') && PHASE !== 'prepare') {
+  const what = [...(coreMoves ? [`core ${current} -> ${target}`] : []), ...packMoves.map((p) => `${p.name} ${p.current} -> ${p.target}`)].join(', ');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const a = (await rl.question(`Upgrade ${what}? [y/N] `)).trim().toLowerCase();
+  rl.close();
+  if (a !== 'y') { receiptState = 'cancelled'; console.log('Nothing changed.'); process.exit(0); }
+}
+
+// ------------------------------------------------------------------ upgrade: the transaction
+
+if (!WS) fail('pass --ws <workspace> (or set DODD_HOME): the update transaction keeps its journal in the workspace');
+// The overrides or the pack lock may change while releases install: check the ranges again just before the switch.
+const recheckRanges = async () => {
+  const ranges = await checkTargetPackRanges(WS, selection, { allowStopped: ALLOW_STOPPED });
+  if (ranges.blockers.length) throw new Error(`not upgrading:\n- ${ranges.blockers.join('\n- ')}`);
+};
+const moves = [selection.core, ...selection.packs].filter((repo) => repo.target);
+let txn;
+try {
+  const from = fromRepos({ core: selection.core, packs: selection.packs, root: VINFO?.root ?? null, state: VSTATE, packIds: new Map(packRows.filter((r) => r.dir).map((r) => [r.dir, r.id])) });
+  let lockBytes = null;
+  try { lockBytes = fs.readFileSync(path.join(WS, 'dodd.packs.lock.json')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  txn = await prepare({
+    ws: WS, root: VINFO?.root ?? null, planId: selection.id, from, moves, consents: { stopped: stoppedIds },
+    ownerPid: Number(opt('--owner-pid')) || process.pid, lockBytes, yaml: yamlLib(CORE),
+    // 1. install each moving repo's release in its own folder, while everything keeps running
+    install: (m) => {
+      say(`\nInstalling ${m.name} ${m.target} in ${path.join(VINFO.root, versionDirName(m.name, m.target))} (nothing running is touched):`);
+      return prepareVersion(VINFO.root, { name: m.name, store: m.install.store }, m.target, { revision: m.revision, install: installDeps, log: (line) => say(`  ${line}`) });
+    },
+    smoke: (dir) => {
+      const smoke = smokeMcp(dir, WS);
+      if (!smoke.ok) throw new Error(`the new release's Dodd MCP server did not start (${smoke.error})`);
+      say(`  smoke test: its Dodd MCP server answers (${smoke.tools} tools)`);
+    },
+    recheck: recheckRanges, log: (line) => say(`  ${line}`),
+  });
+} catch (e) {
+  fail(`${e.message}. Nothing was switched; the running release is unchanged. Run upgrade again after a fix (finished folders are reused).`);
+}
+say(`Prepared update transaction ${txn.id}.`);
+if (PHASE === 'prepare') {
+  console.log(JSON.stringify({ txn: txn.id }));
+  process.exit(0);
+}
+// 2. switch, migrate and verify (about 2 ms per link), then the report and the commit
+const committed = await commitTxn(txn);
+if (VINFO) say('Open Claude sessions keep the release they started with; new sessions (and the dashboard after its restart) use the new one.');
+doctorWith(committed.to.repos.find((r) => r.role === 'core').dir);
+finalize(txn, { gc: () => {} });
+
+say('');
+if (notes.length) {
+  say('Do these by hand (upgrade notes):');
+  for (const n of notes) say(`\n### ${n.label}${n.source === 'CHANGELOG.md' ? '' : ` (${n.source})`}\n\n${n.notes}`);
+} else say('No upgrade notes: nothing to do by hand.');
+gcNow(VINFO?.root);
+say('\nThen restart the dashboard (start.bat).');
+receiptState = receiptError ? 'failed' : 'updated';
+
+if (WS) {
+  const dir = path.join(stateDirOf(WS), 'upgrades');
+  fs.mkdirSync(dir, { recursive: true });
+  const name = coreMoves ? `${current}-to-${target}` : packMoves.map((p) => `${p.name}-${p.current}-to-${p.target}`).join('_');
+  const log = path.join(dir, `${localDate()}-${name}.log`);
+  writeReceiptAtomic(log, out.join('\n') + '\n');
+  console.log(`Log: ${log}`);
+}
+// The last line on purpose: update.mjs reports it as the error.
+if (receiptError) console.log(`Upgrade problem: ${receiptError}`);

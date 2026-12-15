@@ -1,0 +1,486 @@
+#!/usr/bin/env node
+// One-click update: stop the dashboard, upgrade the core and packs to their newest
+// releases (upgrade.mjs --yes), start the dashboard again. Update now on Dodd status (/status)
+// runs it; so can a person.
+//
+//   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
+//   node ops/scripts/update.mjs --check --ws <workspace> [...]   # the plan and what blocks it, as JSON; changes nothing
+//   node ops/scripts/update.mjs --restart-only --ws <workspace> [...]   # stop and start the dashboard, nothing else
+//   --stop-mcp: when the only blockers are Dodd MCP servers (each open Claude session
+//   runs one from the core, idle or not), stop them and go on. Those sessions lose the
+//   Dodd tools until they are restarted. Anything else still blocks.
+//   In the versions layout (the plan says layout "versions"; versions.mjs adopt), Dodd MCP
+//   servers never block and are never stopped: each keeps the release folder it started
+//   from, and the new release goes into its own folder. Only the dashboard restarts.
+//
+// Self-contained on purpose (Node's built-ins only): the dashboard copies this file
+// to the temp folder and starts it outside its own process tree, because stopping
+// the dashboard ends that tree, and the upgrade rewrites the core and its
+// node_modules while this runs.
+//
+// Order, and what it promises:
+// 1. preflight, before anything stops: the plan (upgrade.mjs --check --json) and
+//    the processes that hold the checkouts other than the dashboard itself (open
+//    Claude sessions run the Dodd MCP server from the core). Anything blocking:
+//    status "blocked" with the list, and nothing is stopped; with --stop-mcp, Dodd
+//    MCP servers are stopped first when they are all that blocks.
+// 2. prepare the update transaction (upgrade.mjs --phase prepare) while the dashboard runs:
+//    installs, the smoke test and the new core's check of the planned packs. A failure
+//    stops here, with nothing stopped (status "failed").
+// 3. stop the dashboard (stop-running.ps1 on Windows, stop-running.mjs on macOS and Linux,
+//    -Port <port>), then --phase commit: the switch, automatic migrations only (one that
+//    needs a yes waits on Dodd status), the new core's check. A failure there has rolled
+//    back (status "rolled-back", or "rollback-incomplete" when a migrated file changed since).
+// 4. let the selected adapter prepare the build, then start the dashboard via that adapter
+//    or the workspace restart script. When the new release does not build or listen in
+//    time (V4): status "rolling-back", --phase rollback, and the previous release is built
+//    and started again. Then --phase finalize records the commit.
+//    Every phase runs from the from-core's real folder (--owner-pid holds the update lock).
+// Each step is written to <workspace>/.dodd/updates/status.json, which the Install
+// tab reads when the dashboard is back, and to a log beside it.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const argv = process.argv.slice(2);
+const flag = (n) => argv.includes(n);
+const opt = (n) => {
+  const i = argv.indexOf(n);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+// --allow-stopped <pack id> (repeatable) passes through to upgrade.mjs: the owner's consent to keep a pack no release fits installed and held.
+const allowStopped = argv.flatMap((a, i) => (a === '--allow-stopped' && argv[i + 1] !== undefined ? ['--allow-stopped', argv[i + 1]] : []));
+const WS = opt('--ws') ? path.resolve(opt('--ws')) : null;
+let CORE = path.resolve(opt('--core') || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
+// Self-contained twin of launch-port.mjs: this coordinator is copied outside core.
+const portArgs = argv.filter(a => a === '--port' || a.startsWith('--port='));
+const rawPort = portArgs.length ? (portArgs[0].startsWith('--port=') ? portArgs[0].slice(7) : opt('--port')) : process.env.DODD_DASHBOARD_PORT ?? '38472';
+const PORT = Number(rawPort);
+if (portArgs.length > 1 || !/^\d+$/.test(rawPort) || !Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+  console.error('invalid-port'); process.exit(2);
+}
+let launchAdapter = opt('--launch-adapter');
+let workspaceStrategy;
+const adapterArgs = verb => [path.join(CORE, 'ops/scripts/adapter-action.mjs'), verb, launchAdapter ?? '', WS, CORE, String(PORT)];
+if (!WS || !fs.existsSync(path.join(WS, 'content'))) {
+  console.error('update: --ws <workspace> is required');
+  process.exit(2);
+}
+const win = process.platform === 'win32';
+const dir = path.join(WS, '.dodd', 'updates');
+if (!flag('--check')) fs.mkdirSync(dir, { recursive: true });
+const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+const attempt = opt('--attempt-id') || `${stamp}-${process.pid}`;
+const startedAt = new Date().toISOString();
+let statusSequence = 0;
+const logFile = path.join(dir, `${stamp}.log`);
+const lines = [];
+const log = (s = '') => {
+  lines.push(s);
+  if (!flag('--check')) fs.appendFileSync(logFile, s + '\n');
+};
+
+function status(state, extra = {}) {
+  if (flag('--check')) return;
+  const body = { schema: 1, source: 'updater', attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
+  // Self-contained twin of core-lib's atomic write: this script is copied out of
+  // the checkout before it rewrites that checkout and its dependencies.
+  const write = (file) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    const fd = fs.openSync(tmp, 'wx');
+    try { fs.writeFileSync(fd, JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
+    finally { fs.closeSync(fd); }
+    try {
+      for (let retry = 0; ; retry++) {
+        try { fs.renameSync(tmp, file); break; }
+        catch (e) {
+          if (!['EPERM', 'EBUSY', 'EACCES'].includes(e.code) || retry >= 8) throw e;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (retry + 1));
+        }
+      }
+    } finally { fs.rmSync(tmp, { force: true }); }
+  };
+  write(path.join(dir, 'history', `${stamp}-${process.pid}-${++statusSequence}.json`));
+  write(path.join(dir, 'status.json'));
+}
+
+function run(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, ...opts });
+  const output = `${r.stdout || ''}${r.stderr || ''}`;
+  return { status: r.status ?? 1, output, stdout: r.stdout, stderr: r.stderr, error: r.error?.message };
+}
+
+function selectLaunchAdapter() {
+  const args = adapterArgs('select');
+  // Older checkouts can still use their workspace restart script.
+  if (!launchAdapter && !fs.existsSync(args[0])) return;
+  const selection = run(process.execPath, args);
+  if (selection.status !== 0) {
+    const held = selection.status === 3 ? selection.stderr?.trim().split(/\r?\n/).at(-1) : null;
+    throw new Error(held || 'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
+  }
+  const { core, adapter, strategy, conflictingPort } = JSON.parse(selection.stdout);
+  if (conflictingPort) throw new Error(`Workspace has a live launcher on port ${conflictingPort}; requested port ${PORT}. Nothing was stopped. Retry with the workspace's active port.`);
+  CORE = core;
+  launchAdapter = adapter;
+  workspaceStrategy = strategy;
+}
+
+
+function plan() {
+  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped], { cwd: CORE });
+  try {
+    return JSON.parse(r.stdout ?? '');
+  } catch {
+    return { error: r.output.trim().split('\n').slice(-3).join(' ') || `upgrade.mjs --check exited ${r.status}` };
+  }
+}
+
+// A Dodd MCP server: <checkout>/services/mcp/bin/dodd-mcp.mjs, started by a Claude session.
+const MCP_SERVER = /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i;
+
+/** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, name, cmd, mcp }]. */
+function holders(dirs) {
+  if (!win) return [];
+  const ps = [
+    `$dirs = @(${dirs.map((d) => `'${d.replace(/'/g, "''")}'`).join(', ')})`,
+    '$all = @{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
+    // This updater and the shells that started it.
+    `$skip = @{}; $cur = $all[${process.pid}]; while ($cur -and -not $skip.ContainsKey([int]$cur.ProcessId)) { $skip[[int]$cur.ProcessId] = 1; $cur = $all[[int]$cur.ParentProcessId] }`,
+    // The dashboard: the listener on the port, up through node/pnpm/cmd to its window, and everything under that.
+    `$l = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1`,
+    'if ($l) {',
+    '  $top = $all[[int]$l.OwningProcess]',
+    "  while ($top) { $p = $all[[int]$top.ParentProcessId]; if ($p -and $p.CreationDate -le $top.CreationDate -and @('node.exe','pnpm.exe','cmd.exe') -contains $p.Name) { $top = $p } else { break } }",
+    '  $queue = New-Object System.Collections.Queue; $queue.Enqueue([int]$top.ProcessId)',
+    '  while ($queue.Count) { $id = $queue.Dequeue(); if ($skip.ContainsKey($id)) { continue }; $skip[$id] = 1; $all.Values | Where-Object { [int]$_.ParentProcessId -eq $id } | ForEach-Object { $queue.Enqueue([int]$_.ProcessId) } }',
+    '}',
+    // The health widget pack is not a blocker: upgrade.mjs stops it before installing, and the dashboard starts it again.
+    "$p = @($all.Values | Where-Object { $c = $_.CommandLine; -not $skip.ContainsKey([int]$_.ProcessId) -and $c -and $c -notlike '*dodd-health.ps1*' -and @($dirs | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 } | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" })",
+    "$p -join \"`n\"",
+  ].join('\n');
+  const file = path.join(os.tmpdir(), `dodd-update-check-${process.pid}.ps1`);
+  fs.writeFileSync(file, ps);
+  try {
+    const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]);
+    return r.output.trim().split(/\r?\n/).filter(Boolean).map((l) => {
+      const [pid, name, ...rest] = l.split('\t');
+      const cmd = rest.join('\t');
+      return { pid: Number(pid), name, cmd, mcp: MCP_SERVER.test(cmd) };
+    });
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+const describe = (h) => `${h.mcp ? 'Dodd MCP server of a Claude session, ' : ''}${h.name} (pid ${h.pid}): ${h.cmd.slice(0, 140)}`;
+
+/** Stop the given Dodd MCP servers; returns the pids still running. */
+function stopMcp(list) {
+  for (const h of list) {
+    try {
+      process.kill(h.pid);
+      log(`stopped the Dodd MCP server pid ${h.pid}`);
+    } catch (e) {
+      log(`could not stop pid ${h.pid}: ${e.message}`);
+    }
+  }
+  return list.filter((h) => {
+    try {
+      process.kill(h.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }).map((h) => h.pid);
+}
+
+const listening = (port) =>
+  new Promise((resolve) => {
+    const s = net.createConnection({ host: '127.0.0.1', port });
+    s.once('connect', () => {
+      s.destroy();
+      resolve(true);
+    });
+    s.once('error', () => resolve(false));
+  });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A production dashboard passes NODE_ENV=production to the updater. The
+// maintenance install needs the full toolchain, including tsx for adapters.
+const installEnv = { ...process.env };
+if (installEnv.NODE_ENV === 'production') delete installEnv.NODE_ENV;
+
+function runPackServices(subcmd) {
+  const script = path.join(CORE, 'ops', 'scripts', 'pack-services.mjs');
+  if (!fs.existsSync(script)) return { ok: true };
+  const args = [script, subcmd, '--ws', WS, ...(subcmd === 'stop' ? [] : ['--core', CORE, '--port', String(PORT)])];
+  const r = run(process.execPath, args, { cwd: CORE });
+  if (r.output.trim()) log(`pack-services ${subcmd}: ${r.output.trim()}`);
+  return r.status === 0 ? { ok: true } : { ok: false, why: `pack-services ${subcmd} exited ${r.status}` };
+}
+
+function stopDashboard() {
+  if (launchAdapter) {
+    const r = run(process.execPath, adapterArgs('stop'));
+    return r.status === 0 ? { ok: true } : { ok: false, why: 'launch adapter refused stop' };
+  }
+  if (!win) {
+    // The standalone coordinator need not inherit a workspace environment.
+    const r = run(process.execPath, [path.join(CORE, 'apps', 'control-plane', 'stop-running.mjs'), '--port', String(PORT), '--ws', WS]);
+    log(r.output.trim());
+    runPackServices('stop');
+    return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.mjs exited ${r.status}` };
+  }
+  const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(CORE, 'apps', 'control-plane', 'stop-running.ps1'), '-Port', String(PORT), '-Ws', WS]);
+  log(r.output.trim());
+  runPackServices('stop');
+  return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.ps1 exited ${r.status}` };
+}
+
+async function startDashboard() {
+  const restartEnv = { ...installEnv, DODD_HOME: WS, DODD_CORE: CORE, DODD_DASHBOARD_PORT: String(PORT), PORT: String(PORT) };
+  const attempts = launchAdapter ? 1 : 3;
+  const prep = launchAdapter ? { ok: true } : runPackServices('prepare');
+  if (!prep.ok) throw new Error(prep.why);
+  const bat = path.join(WS, win ? 'start.bat' : 'start.sh');
+  // Staging dispatches through its marker, and deliberately rejects stock argv.
+  const restartArgs = workspaceStrategy === 'staging' ? [] : ['--port', String(PORT)];
+  if (!launchAdapter && !fs.existsSync(bat)) throw new Error(`no ${bat}: start the dashboard by hand${win ? '' : ' (copy start.sh from templates/workspace)'}`);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (attempt > 1) {
+      log(`dashboard did not listen on port ${PORT} within 30 seconds; retrying (${attempt}/${attempts})...`);
+      const stopped = stopDashboard();
+      if (!stopped.ok) throw new Error(stopped.why);
+      for (let i = 0; i < 20 && (await listening(PORT)); i++) await sleep(250);
+    }
+    // Its own window, detached from this process: start.bat installs and runs next dev.
+    const child = launchAdapter
+      ? spawn(process.execPath, adapterArgs('start'), { cwd: WS, detached: true, stdio: 'ignore', windowsHide: true })
+      : win
+      ? spawn('cmd.exe', ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/c', '.\\start.bat', ...restartArgs], { cwd: WS, env: restartEnv, detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: false })
+      : spawn(bat, restartArgs, { cwd: WS, env: restartEnv, detached: true, stdio: 'ignore' });
+    await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+    child.unref();
+    log(launchAdapter ? `started ${launchAdapter}` : `started ${bat} (attempt ${attempt}/${attempts})`);
+    for (let i = 0; i < 60; i++) {
+      if (await listening(PORT)) {
+        const svc = launchAdapter ? { ok: true } : runPackServices('start');
+        if (!svc.ok) throw new Error(svc.why);
+        return;
+      }
+      if (launchAdapter && (child.exitCode !== null || child.signalCode !== null)) {
+        throw new Error(`launch adapter exited before the dashboard started (${child.exitCode ?? child.signalCode})`);
+      }
+      await sleep(500);
+    }
+  }
+  throw new Error(`dashboard did not listen on port ${PORT} within 30 seconds (after ${attempts} attempts); inspect its startup output`);
+}
+
+
+/** The error to show for a failed upgrade.mjs: its "Upgrade problem:" line, else its
+ *  last two lines without Node's own warnings (a DeprecationWarning is not the cause). */
+function upgradeError(output) {
+  const lines = String(output).replace(/\r/g, '').trim().split('\n');
+  const problem = lines.findLast((l) => l.startsWith('Upgrade problem: '));
+  if (problem) return problem.slice('Upgrade problem: '.length);
+  const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l));
+  return own.slice(-2).join(' ');
+}
+
+// ------------------------------------------------------------------ main
+
+let p;
+try {
+  // Let the dashboard's request answer before checking the plan we will apply.
+  if (!flag('--check')) await sleep(1500);
+  // The Status page starts a standalone copy. Resolve through the installed core,
+  // and keep its stable path so post-upgrade callbacks load the new release.
+  selectLaunchAdapter();
+  p = flag('--restart-only') ? { upToDate: true, core: {}, packs: [] } : plan();
+  if (flag('--expected-plan') && p.planId !== opt('--expected-plan') && !p.error && !p.blockers?.length) {
+    throw new Error('The upgrade plan changed after preflight. Run the update again to review the new plan.');
+  }
+} catch (error) {
+  p = { error: error.message };
+}
+const dirs = [CORE, ...(p.packs ?? []).map((x) => x.dir)];
+// The versions layout installs beside running code: Dodd MCP servers are not holders there.
+const sideBySide = p.layout === 'versions';
+const holdersNow = () => holders(dirs).filter((h) => !(sideBySide && h.mcp));
+let held = p.blockers?.length ? [] : holdersNow();
+const block = held.map(describe);
+
+if (flag('--check')) {
+  // mcpOnly: everything that blocks is a Dodd MCP server, so --stop-mcp would get past it.
+  console.log(JSON.stringify({ plan: p, blockers: block, mcpServers: held.filter((h) => h.mcp).map((h) => h.pid), mcpOnly: held.length > 0 && held.every((h) => h.mcp) }, null, 2));
+  process.exit(0);
+}
+
+log(`Dodd update ${stamp}: workspace ${WS}, core ${CORE}, port ${PORT}`);
+for (const w of p.warnings ?? []) log(`warning: ${w}`);
+if (p.error) {
+  status('failed', { error: p.error });
+  log(`no plan: ${p.error}`);
+  process.exit(1);
+}
+if (p.blockers?.length) {
+  const error = `Upgrade preflight found blockers:\n- ${p.blockers.join('\n- ')}`;
+  status('failed', { error });
+  log(error);
+  process.exit(1);
+}
+const what = [p.core?.target ? `core ${p.core.current} -> ${p.core.target}` : null, ...(p.packs ?? []).filter((x) => x.target).map((x) => `${x.name} ${x.current} -> ${x.target}`)].filter(Boolean);
+if (!flag('--restart-only') && !what.length) {
+  status('up-to-date');
+  log('Up to date: nothing to do, the dashboard is left running.');
+  process.exit(0);
+}
+if (held.length && flag('--stop-mcp') && held.every((h) => h.mcp)) {
+  try { selectLaunchAdapter(); }
+  catch (error) { status('failed', { error: error.message }); log(error.message); process.exit(1); }
+  log(`Stopping ${held.length} Dodd MCP server(s); their Claude sessions lose the Dodd tools until restarted.`);
+  const left = stopMcp(held);
+  await sleep(500);
+  held = holdersNow();
+  if (left.length) log(`still running: ${left.join(', ')}`);
+}
+if (held.length) {
+  const still = held.map(describe);
+  status('blocked', { blockers: still, what });
+  log(`Not updating, nothing else was stopped. These hold the checkouts; close them first:\n${still.join('\n')}`);
+  process.exit(3);
+}
+
+// The update transaction (contract 4.3): prepare while the dashboard runs, then stop, commit, start and
+// finalize. Every phase runs from the from-core's real folder (D16): after the switch the core link names
+// the new release, and a rollback must be run by the code that wrote the journal.
+const FROM = (() => { try { return fs.realpathSync.native(CORE); } catch { return CORE; } })();
+const phase = (args) => run(process.execPath, [path.join(FROM, 'ops', 'scripts', 'upgrade.mjs'), ...args, '--ws', WS, '--port', String(PORT), '--owner-pid', String(process.pid), '--update-attempt', attempt], { cwd: FROM, env: installEnv });
+/** The result of a commit or rollback that failed, from what upgrade.mjs printed. */
+const failedState = (output) => (/Rolled back:|: rolled-back\./.test(output) ? 'rolled-back' : /Rolled back, except|rollback-incomplete/.test(output) ? 'rollback-incomplete' : 'failed');
+let result = { state: flag('--restart-only') ? 'restarted' : 'updated', what };
+let txn = null;
+if (!flag('--restart-only')) {
+  // B3: everything that can fail without touching what runs (the installs, the smoke test, the new
+  // core's check of the planned packs and lock) fails here, while the dashboard is still up.
+  status('preparing', { what });
+  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped]);
+  log(prep.output.trim());
+  try { txn = JSON.parse(String(prep.stdout).trim().split('\n').at(-1)).txn ?? null; } catch { /* no transaction */ }
+  if (prep.status !== 0 || !txn) {
+    const error = upgradeError(prep.output) || `upgrade.mjs --phase prepare exited ${prep.status}`;
+    status('failed', { what, error, phase: 'prepare' });
+    log(`\nNot updated; the dashboard was not stopped: ${error}`);
+    process.exit(1);
+  }
+}
+let stopped = false;
+let committed = false;
+status('stopping', { what, txn });
+try {
+  // Repeat the workspace/port check at the shutdown boundary, before even pack
+  // services are touched. The standalone copy asks the installed core for proof.
+  selectLaunchAdapter();
+  const stop = stopDashboard();
+  if (!stop.ok) throw new Error(stop.why);
+  for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);
+  if (await listening(PORT)) throw new Error(`dashboard still listens on port ${PORT} after stopping; refusing to install over it`);
+  stopped = true;
+  if (txn) {
+    status('upgrading', { what, txn });
+    // The switch, the migrations (V3) and the new core's check (V2); a failure has rolled back when it exits.
+    const up = phase(['--phase', 'commit', '--txn', txn, '--yes', ...(flag('--stop-mcp') ? ['--stop-mcp'] : [])]);
+    log(up.output.trim());
+    if (up.status === 0) committed = true;
+    else result = { state: failedState(up.output), what, error: upgradeError(up.output) };
+  }
+} catch (e) {
+  result = { state: 'failed', what, error: e.message };
+  log(`failed: ${e.message}`);
+}
+// A transaction that never reached its switch is abandoned, not left prepared.
+if (txn && !stopped) log(phase(['--phase', 'rollback', '--txn', txn]).output.trim());
+
+/** The transaction's journal state when it is not finished (committed, rolled-back, abandoned), else null. */
+function unfinished(id) {
+  try {
+    const state = JSON.parse(fs.readFileSync(path.join(dir, 'txn', id, 'journal.json'), 'utf8')).state;
+    return ['committed', 'rolled-back', 'abandoned'].includes(state) ? null : state;
+  } catch { return 'unreadable'; }
+}
+const recoverCommand = () => `node "${path.join(FROM, 'ops', 'scripts', 'upgrade.mjs')}" --recover --ws "${WS}" --yes`;
+// A commit that died (killed, or its own rollback threw) leaves a half-switched selection: recover it
+// while the dashboard is still stopped (4.6), and start nothing unless the previous selection is back.
+let noStart = false;
+if (txn && stopped && !committed && unfinished(txn)) {
+  log(`Transaction ${txn} is ${unfinished(txn)} after the failed commit; recovering it with the dashboard stopped.`);
+  status('rolling-back', { what, txn, error: result.error });
+  log(phase(['--recover', '--yes']).output.trim());
+  const left = unfinished(txn);
+  if (left === 'rollback-incomplete') result = { ...result, state: 'rollback-incomplete' }; // links, lock and state.json are the previous selection
+  else if (left) {
+    noStart = true;
+    result = { state: 'failed', what, error: `${result.error ?? 'the commit failed'}; recovery did not finish (transaction ${txn} is ${left}), so the dashboard was not started. Run: ${recoverCommand()}` };
+  } else result = { ...result, state: 'rolled-back' };
+}
+
+/** Build (the adapter's prepare) and start the dashboard of whatever selection is on disk now. */
+async function buildAndStart() {
+  if (launchAdapter && txn) {
+    log(`Preparing dashboard build through ${launchAdapter}.`);
+    const prep = run(process.execPath, adapterArgs('prepare'));
+    if (prep.output.trim()) log(prep.output.trim());
+    if (prep.status !== 0) throw new Error('Launch adapter could not prepare the dashboard build. See the update log.');
+  }
+  // Refused/unverified stop is not permission to launch another dashboard.
+  if (stopped) await startDashboard();
+}
+let startError = null;
+if (!noStart) {
+  status('starting', { what, txn });
+  try { await buildAndStart(); } catch (e) { startError = e; }
+}
+if (committed && startError) {
+  // V4: the new release does not build or start. It never becomes the working selection.
+  log(`The new release did not start (${startError.message}); rolling back.`);
+  status('rolling-back', { what, txn, error: startError.message });
+  let blocked = null;
+  if (await listening(PORT)) {
+    const s2 = stopDashboard(); // only with the launcher's ownership proof
+    if (!s2.ok) blocked = s2.why;
+    else for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);
+    if (!blocked && await listening(PORT)) blocked = `something still listens on port ${PORT}`;
+  }
+  if (blocked) {
+    // Moving links under a live process would mix two releases, and the old dashboard could not take the port.
+    committed = false;
+    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and what holds port ${PORT} could not be stopped (${blocked}): nothing was rolled back. Stop it, then run ${recoverCommand()}` };
+    status(result.state, result);
+    log(`\n${result.state}: ${result.error}`);
+    process.exit(1);
+  }
+  const back = phase(['--phase', 'rollback', '--txn', txn]);
+  log(back.output.trim());
+  committed = false;
+  const upgradeState = back.status === 0 ? 'rolled-back' : failedState(back.output);
+  let oldError = null;
+  try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; }
+  result = oldError
+    ? { state: 'failed', what, upgradeState, error: `the new release did not start (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release.` }
+    : { state: upgradeState, what, error: `the new release did not start: ${startError.message}` };
+} else if (startError) {
+  result = { ...result, upgradeState: result.state, state: 'failed', error: [result.error, `restart failed: ${startError.message}`].filter(Boolean).join('; ') };
+}
+if (committed) {
+  const fin = phase(['--phase', 'finalize', '--txn', txn]);
+  log(fin.output.trim());
+  if (fin.status !== 0) log(`finalize did not finish (${upgradeError(fin.output)}); upgrade.mjs --recover --ws "${WS}" --yes completes it`);
+}
+status(result.state, result);
+log(`\n${result.state}${result.error ? `: ${result.error}` : ''}`);
+process.exit(result.state === 'updated' || result.state === 'restarted' ? 0 : 1);

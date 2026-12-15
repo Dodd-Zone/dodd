@@ -1,0 +1,29 @@
+// What waits on the owner, across roadmaps, for the Roadmaps list ("Waiting on you", Q94).
+// Pure (no server-only imports) so the list component and its self-test can use it.
+
+import type { ResolvedRoadmap, RoadmapSummary } from "@dodd/roadmaps/types";
+
+export interface RoadmapWaitingRow {
+  slug: string;
+  roadmapTitle: string;
+  kind: "action" | "decision";
+  title: string;
+  streamId?: string;
+  streamTitle?: string;
+  /** The linked Dodd task's key, shown as the row's lead. */
+  taskKey?: string;
+}
+
+/** Waiting items of every roadmap that has some, most recently touched roadmap first; the loader
+ *  passes each roadmap's resolved copy (or null when it could not be read). */
+export function waitingRows(summaries: RoadmapSummary[], load: (slug: string) => ResolvedRoadmap | null): RoadmapWaitingRow[] {
+  const rows: RoadmapWaitingRow[] = [];
+  for (const s of [...summaries].sort((a, b) => b.mtime - a.mtime)) {
+    if (!s.waitingCount || s.status === "complete") continue;
+    const full = load(s.slug);
+    for (const w of full?.waitingOnOwner ?? []) {
+      rows.push({ slug: s.slug, roadmapTitle: s.title, kind: w.kind, title: w.title, streamId: w.streamId, streamTitle: w.streamTitle, taskKey: w.taskKey });
+    }
+  }
+  return rows;
+}

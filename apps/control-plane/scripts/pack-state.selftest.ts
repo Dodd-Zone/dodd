@@ -1,0 +1,209 @@
+// Pack state and the on/off switch (lib/pack-state.ts, POST /api/packs/<id>/enabled), over the contract pack
+// fixture in a temporary workspace:
+//   node --conditions=react-server --import tsx scripts/pack-state.selftest.ts   (from apps/control-plane)
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+// @ts-expect-error plain ESM fixture without type declarations
+import { CONTRACT_PACK_ID, installContractPack, writeMachineFile } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+
+async function main() {
+  const fx = installContractPack("dodd-pack-state-");
+  const ws: string = fx.ws;
+  const prior = process.env.DODD_HOME;
+  const closers: (() => void)[] = []; // open handles (the stand-in control port, the jobs database) closed at the end
+  try {
+    process.env.DODD_HOME = ws;
+    fs.writeFileSync(path.join(ws, "dodd.config.yaml"), `moduleRoots:\n  - ${fx.moduleRoot.replace(/\\/g, "/")}\njobs:\n  notes-digest:\n    enabled: true\n`);
+    const machine = path.join(ws, ".dodd", "machine.yaml");
+    const data = {
+      "dodd.config.yaml": null,
+      ".dodd/cache/fx-notes/feed.json": '{"rows":[1]}\n',
+      [`.dodd/packs/${CONTRACT_PACK_ID}/state.json`]: '{"cursor":"c-7"}\n',
+      ".dodd/run-state/notes-digest.json": '{"lastRun":"2026-12-01T09:00:00Z"}\n',
+      "content/ops-runs/notes-digest/2026-12/2026-12-01-notes-digest.md": "# Digest\n",
+    } as Record<string, string | null>;
+    for (const [rel, text] of Object.entries(data)) {
+      if (text === null) continue;
+      fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+      fs.writeFileSync(path.join(ws, rel), text);
+    }
+    const snapshot = () => Object.keys(data).map((rel) => fs.readFileSync(path.join(ws, rel), "utf8")).join("\0");
+    const before = snapshot();
+
+    const { packStates, turnedOffPack } = await import("../lib/pack-state");
+    const { packMeta, shownState } = await import("../lib/pack-row");
+    const { POST } = await import("../app/api/packs/[id]/enabled/route");
+    const { packNav } = await import("../lib/data/packs");
+    const { ROOT } = await import("../lib/config");
+    const state = () => packStates(ROOT, ws).find((p) => p.id === CONTRACT_PACK_ID);
+    const notesPage = () => packNav().some((p) => p.pages.some((page) => page.href.endsWith("/notes")));
+    const host = "127.0.0.1:38611";
+    const post = (id: string, body: unknown, browser = true) => POST(new Request(`http://${host}/api/packs/${id}/enabled`, {
+      method: "POST",
+      headers: browser ? { host, origin: `http://${host}`, "sec-fetch-site": "same-origin", "content-type": "application/json" } : { host, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }), { params: Promise.resolve({ id }) });
+
+    // Active, switchable, its page in the rail; no machine registry yet.
+    assert.equal(state()?.state, "active", JSON.stringify(state()));
+    assert.equal(state()?.switchable, true);
+    assert.equal(state()?.override, null);
+    assert.ok(notesPage(), "the active pack's page is in the rail");
+
+    // Not from the dashboard page: refused, nothing written.
+    let res = await post(CONTRACT_PACK_ID, { enabled: false }, false);
+    assert.equal(res.status, 403);
+    assert.equal((await res.json()).code, "browser-only");
+    assert.equal(fs.existsSync(machine), false, "a refused request writes nothing");
+
+    // Turning it on while it is on writes nothing, and never creates the registry.
+    res = await post(CONTRACT_PACK_ID, { enabled: true });
+    assert.equal(res.status, 200);
+    assert.equal(fs.existsSync(machine), false, "a no-op switch creates no machine registry");
+
+    // A stand-in for the supervisor's control port (status.json + control-token, as service-supervisor.mjs writes).
+    const calls: { path: string; token: string }[] = [];
+    const control = http.createServer((q, a) => {
+      calls.push({ path: q.url ?? "", token: String(q.headers["x-dodd-supervisor-token"] ?? "") });
+      a.writeHead(q.url === "/restart/pack-notes-sync" ? 200 : 404, { "Content-Type": "application/json" }).end("{}");
+    });
+    await new Promise<void>((resolve) => control.listen(0, "127.0.0.1", resolve));
+    closers.push(() => control.close());
+    const runDir = path.join(ws, ".dodd", "run");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "status.json"), JSON.stringify({ supervisor: { controlPort: (control.address() as { port: number }).port } }));
+    fs.writeFileSync(path.join(runDir, "control-token"), "fixture-control-token");
+    // A run long ago, so the fire that passes while the pack is off would be caught up at the next start.
+    const { getJobsService } = await import("../lib/jobs");
+    closers.push(() => getJobsService().close());
+    getJobsService().store.recordSkip({ jobName: "notes-digest", trigger: "manual", at: "2000-01-01T00:00:00.000Z", reason: "selftest baseline" });
+
+    // Off: only packOverrides.<id> is written; the rest of the registry is kept.
+    fs.mkdirSync(path.dirname(machine), { recursive: true });
+    // A key a newer core wrote at the top level (this core does not know it) must neither fail the switch nor be dropped.
+    fs.writeFileSync(machine, "version: 1\npackOverrides:\n  other-pack: { enabled: false }\nfutureSection:\n  mode: strict\n");
+    res = await post(CONTRACT_PACK_ID, { enabled: false });
+    assert.equal(res.status, 200, await res.clone().text());
+    const offAnswer = await res.json();
+    assert.deepEqual({ id: offAnswer.id, enabled: offAnswer.enabled, override: offAnswer.override }, { id: CONTRACT_PACK_ID, enabled: false, override: false });
+    assert.deepEqual(offAnswer.services, [{ id: "notes-sync", outcome: "restarted" }], "off restarts the pack's supervised service, which then refuses");
+    assert.deepEqual(calls, [{ path: "/restart/pack-notes-sync", token: "fixture-control-token" }], "the control port is asked with its token");
+    assert.match(offAnswer.restartNote, /next Dodd start/, "the answer says what waits for a restart");
+    assert.deepEqual(offAnswer.skippedFires, [], "switching off settles nothing");
+    const off = fs.readFileSync(machine, "utf8");
+    assert.match(off, new RegExp(`${CONTRACT_PACK_ID}:\\s*\\n\\s*enabled: false`));
+    assert.match(off, /other-pack:\s*\n\s*enabled: false/, "another pack's override is kept");
+    assert.match(off, /futureSection:\s*\n\s*mode: strict/, "an unknown top-level key is kept, and did not make the switch fail");
+    assert.equal(state()?.state, "disabled");
+    assert.equal(state()?.override, false);
+    assert.equal(notesPage(), false, "a pack that is off has no page in the rail or under More");
+    // Its pack page says it is turned off (not "not found"); an unknown id, or an active pack, is not that.
+    assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID)?.id, CONTRACT_PACK_ID, "an off pack is known as turned off");
+    assert.equal(turnedOffPack(ROOT, ws, "no-such-pack"), null);
+    // The row shows the switch's answer at once: off while the server still says active, and the server's word again once it moves.
+    const offNow = { from: "active", to: "disabled" } as const;
+    assert.equal(shownState("active", offNow), "disabled", "the row shows Off before the refreshed page arrives");
+    assert.equal(shownState("disabled", offNow), "disabled", "and the server's state after");
+    assert.equal(shownState("active", null), "active");
+    assert.match(packMeta({ state: "active", reasons: [], modules: ["fx-notes"] }, "disabled"), /^Off · its settings, caches and history are kept · modules: fx-notes$/);
+    assert.match(packMeta({ state: "disabled", reasons: [], modules: [] }, "active"), /^Running$/);
+    assert.equal(snapshot(), before, "turning a pack off keeps its config, caches, state, run state and history");
+
+    // On: the override goes (no lock says otherwise) and everything comes back.
+    res = await post(CONTRACT_PACK_ID, { enabled: true });
+    const onAnswer = await res.json();
+    assert.deepEqual({ id: onAnswer.id, enabled: onAnswer.enabled, override: onAnswer.override }, { id: CONTRACT_PACK_ID, enabled: true, override: null });
+    assert.deepEqual(onAnswer.skippedFires, ["notes-digest"], "switching on records the fire that passed as skipped");
+    assert.equal(calls.length, 2, "on restarts the service role too");
+    fs.rmSync(runDir, { recursive: true, force: true });
+    assert.doesNotMatch(fs.readFileSync(machine, "utf8"), new RegExp(CONTRACT_PACK_ID));
+    assert.equal(state()?.state, "active");
+    assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID), null, "an active pack is not turned off");
+    assert.ok(notesPage(), "the page is back");
+    assert.equal(snapshot(), before, "turning it on again finds the same data");
+
+    // A lock whose portable default is off: on writes an explicit override.
+    const { installedIdentity } = await import("@dodd/core-lib/pack-gate");
+    const { parsePackManifest, stringifyPacksLock } = await import("@dodd/core-lib/pack-host");
+    const manifest = parsePackManifest(fs.readFileSync(path.join(fx.packDir, "dodd.pack.yaml"), "utf8")).manifest!;
+    fs.writeFileSync(path.join(ws, "dodd.packs.lock.json"), stringifyPacksLock({ schema: "dodd.packs.lock/1", packs: new Map([[CONTRACT_PACK_ID, { version: "1.0.0", source: "fixture", artifact: installedIdentity(fx.packDir, manifest)!, enabled: false }]]) }));
+    assert.equal(state()?.state, "disabled", "the lock turns it off by default");
+    res = await post(CONTRACT_PACK_ID, { enabled: true });
+    const lockAnswer = await res.json();
+    assert.equal(lockAnswer.override, true);
+    assert.deepEqual(lockAnswer.services, [{ id: "notes-sync", outcome: "no-supervisor" }], "no supervisor: nothing to restart, said so");
+    assert.equal(state()?.state, "active");
+    fs.rmSync(path.join(ws, "dodd.packs.lock.json"));
+
+    // Rows the switch must not touch. A folder whose manifest is damaged has no trustworthy id: switching it would
+    // write an override the gate takes as identity evidence and hold every manifest-less folder. And a pack that
+    // cannot run for another reason: the switch is shown disabled, and the route refuses.
+    const extra = (rel: string, files: Record<string, string>) => {
+      for (const [f, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(ws, rel, f)), { recursive: true });
+        fs.writeFileSync(path.join(ws, rel, f), text);
+      }
+      return path.join(ws, rel, "modules").replace(/\\/g, "/");
+    };
+    const roots = [
+      fx.moduleRoot.replace(/\\/g, "/"),
+      extra("packs/damaged-pack", { "dodd.pack.yaml": "schema: dodd.pack/9\nid: damaged-pack\n", "modules/damaged-mod/dodd.module.yaml": "name: damaged-mod\n" }),
+      extra("packs/legacy-pack", { "package.json": "{}", "modules/legacy-mod/dodd.module.yaml": "name: legacy-mod\n" }),
+      extra("packs/fx-incompat", { "dodd.pack.yaml": 'schema: dodd.pack/1\nid: fx-incompat\nversion: 1.0.0\npackApi: 1\nhost: { core: ">=9.0.0" }\n', "modules/incompat-mod/dodd.module.yaml": "name: incompat-mod\n" }),
+    ];
+    fs.writeFileSync(path.join(ws, "dodd.config.yaml"), `moduleRoots:\n${roots.map((r) => `  - ${r}`).join("\n")}\n`);
+    fs.rmSync(machine, { force: true }); // start clean: an override for an unclaimed id holds every manifest-less folder (the gate rule)
+    const { listModules, jobSources } = await import("@dodd/jobs");
+    const legacyLoaded = () => listModules(jobSources(ROOT, ws).moduleRoots, { workspaceRoot: ws, coreRoot: ROOT }).modules.some((m) => m.name === "legacy-mod");
+    const row = (id: string) => packStates(ROOT, ws).find((p) => p.id === id);
+    assert.ok(legacyLoaded(), "the manifest-less pack loads");
+    assert.equal(row("damaged-pack")?.switchable, false, "a damaged manifest gets no switch");
+    const machineExisted = fs.existsSync(machine);
+    assert.equal((await post("damaged-pack", { enabled: false })).status, 404, "and the route refuses it");
+    assert.equal(fs.existsSync(machine), machineExisted, "nothing written");
+    assert.ok(legacyLoaded(), "so other manifest-less packs keep loading");
+    assert.equal(row("fx-incompat")?.switchable, true);
+    assert.match(row("fx-incompat")?.switchBlocked ?? "", /would not change this/, "a pack that cannot run shows a disabled switch with the reason");
+    res = await post("fx-incompat", { enabled: true });
+    assert.equal(res.status, 409, "and the route refuses a switch that cannot help");
+    assert.equal((await res.json()).code, "no-effect");
+
+    // A restart still starting when the control call gives up is reported as starting, not as no supervisor.
+    const { applySwitchEffects } = await import("../lib/pack-state");
+    writeMachineFile(ws, `version: 1\npackOverrides:\n  ${CONTRACT_PACK_ID}: { enabled: false }\n`);
+    const slow = await applySwitchEffects(ROOT, ws, CONTRACT_PACK_ID, true, { settle: () => [], request: async () => ({ status: 0, timedOut: true }) });
+    assert.deepEqual(slow.services, [{ id: "notes-sync", outcome: "starting" }]);
+    fs.rmSync(machine);
+
+    // Bad requests.
+    assert.equal((await post("no-such-pack", { enabled: false })).status, 404);
+    assert.equal((await post("Bad_Id", { enabled: false })).status, 422);
+    assert.equal((await post(CONTRACT_PACK_ID, { enabled: "no" })).status, 400);
+    console.log("Pack state, the browser-only switch, data kept across off and on, and the rail passed");
+  } finally {
+    if (prior === undefined) delete process.env.DODD_HOME;
+    else process.env.DODD_HOME = prior;
+    for (const close of closers) {
+      try {
+        close();
+      } catch {
+        /* already closed */
+      }
+    }
+    try {
+      fx.cleanup();
+    } catch (e) {
+      console.error(`cleanup: ${(e as Error).message}`);
+    }
+  }
+}
+
+main().then(
+  () => process.exit(process.exitCode ?? 0),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  },
+);

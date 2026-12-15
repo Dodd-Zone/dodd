@@ -1,0 +1,177 @@
+import "server-only";
+
+// The path picker's view of this machine's file system: the starting places,
+// one folder's entries, and whether saved paths still exist. Names and kinds
+// only: no file is read. The routes using it are POST, so the API's write guard
+// (middleware.ts: loopback host, same origin) applies to them too.
+
+import { spawn } from "node:child_process";
+import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import fs from "node:fs";
+import path from "node:path";
+import { memoryDirFor } from "@dodd/lessons";
+import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  kind: "dir" | "file";
+}
+
+export interface FsPlace {
+  label: string;
+  path: string;
+}
+
+const MAX_ENTRIES = 2000;
+
+const isWin = process.platform === "win32";
+const norm = (p: string) => (isWin ? p.toLowerCase() : p);
+
+/** The canonical form of a path: links and junctions followed. For a path that does not
+ *  exist, its nearest existing ancestor is resolved and the rest appended. */
+function canonical(p: string): string {
+  const abs = path.resolve(p);
+  try {
+    return fs.realpathSync.native(abs);
+  } catch {
+    const parent = path.dirname(abs);
+    return parent === abs ? abs : path.join(canonical(parent), path.basename(abs));
+  }
+}
+
+function within(real: string, root: string): boolean {
+  const a = norm(real);
+  const r = norm(root);
+  return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+}
+
+/** The folder the repos beside the org folder live in (the workspace's grandparent). */
+function reposFolder(): string {
+  return path.dirname(path.dirname(WORKSPACE_ROOT));
+}
+
+/** Whole trees the picker may browse: the workspace, the org folder around it, the core,
+ *  the workspace's Claude memory folder, and DODD_FS_ROOTS (extra folders, separated by
+ *  the platform's path delimiter). S-24: this used to be every folder on the machine. */
+export function browseRoots(): string[] {
+  const extra = (process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean);
+  const roots = [WORKSPACE_ROOT, path.dirname(WORKSPACE_ROOT), ROOT, memoryDirFor(WORKSPACE_ROOT), ...extra];
+  const seen = new Set<string>();
+  return roots.map(canonical).filter((r) => !seen.has(norm(r)) && seen.add(norm(r)));
+}
+
+/**
+ * Whether the picker may show `p`: inside a browse root, or the folder holding the repos
+ * beside the org folder (that folder itself, and any git repository directly in it).
+ * Judged on the real path, so a link or junction cannot lead out, and ".." is resolved first.
+ */
+export function isBrowsable(p: string): boolean {
+  const real = canonical(p);
+  if (browseRoots().some((r) => within(real, r))) return true;
+  const repos = canonical(reposFolder());
+  if (norm(real) === norm(repos)) return true;
+  if (!within(real, repos)) return false;
+  const top = path.join(repos, path.relative(repos, real).split(path.sep)[0]);
+  return fs.existsSync(path.join(top, ".git")) && within(real, canonical(top));
+}
+
+/** Where browsing can start: the workspace, the org folder, the repos beside it, the core. */
+export function places(): FsPlace[] {
+  const out: FsPlace[] = [
+    { label: "Workspace", path: WORKSPACE_ROOT },
+    { label: "Org folder", path: path.dirname(WORKSPACE_ROOT) },
+    { label: "Repos beside the org folder", path: reposFolder() },
+    { label: "Dodd core", path: ROOT },
+    ...(process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean).map((x) => ({ label: path.basename(x) || x, path: x })),
+  ];
+  const seen = new Set<string>();
+  return out.filter((p) => !seen.has(norm(p.path)) && seen.add(norm(p.path)) && fs.existsSync(p.path) && isBrowsable(p.path));
+}
+
+export class FsBrowseError extends Error {}
+
+/** A path the picker may not show (route answer: 403). */
+export class FsForbiddenError extends FsBrowseError {}
+
+/** One folder: its sub-folders first, then its files, each by name. */
+export function listDir(dir: string): { path: string; parent: string | null; entries: FsEntry[]; truncated: boolean } {
+  const abs = path.resolve(dir);
+  if (!isBrowsable(abs)) throw new FsForbiddenError("that folder is outside the workspace and the repos beside it");
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(abs);
+  } catch {
+    throw new FsBrowseError(`${abs} does not exist`);
+  }
+  if (!st.isDirectory()) throw new FsBrowseError(`${abs} is not a folder`);
+  let dirents: fs.Dirent[];
+  try {
+    dirents = fs.readdirSync(abs, { withFileTypes: true });
+  } catch (e) {
+    throw new FsBrowseError(`${abs} cannot be read: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+  }
+  const entries: FsEntry[] = [];
+  for (const d of dirents) {
+    let kind: FsEntry["kind"] | null = d.isDirectory() ? "dir" : d.isFile() ? "file" : null;
+    if (d.isSymbolicLink()) {
+      try {
+        kind = fs.statSync(path.join(abs, d.name)).isDirectory() ? "dir" : "file";
+      } catch {
+        kind = null; // a broken link
+      }
+    }
+    if (kind) entries.push({ name: d.name, path: path.join(abs, d.name), kind });
+  }
+  entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) : a.kind === "dir" ? -1 : 1));
+  const up = path.dirname(abs);
+  const parent = up === abs || !isBrowsable(up) ? null : up;
+  return { path: abs, parent, entries: entries.slice(0, MAX_ENTRIES), truncated: entries.length > MAX_ENTRIES };
+}
+
+/**
+ * Show a file in the system file manager (Explorer selects it; macOS Finder reveals it;
+ * elsewhere its folder opens). Only paths inside the workspace or its Claude memory
+ * folder, and only ones that exist: the Lessons and Proposals pages use it for a
+ * lesson's or an idea's source. Nothing is opened or run, only shown.
+ */
+export function revealPath(p: string): void {
+  const abs = path.resolve(p);
+  const inside = (root: string) => {
+    const rel = path.relative(path.resolve(root), abs);
+    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  };
+  if (![WORKSPACE_ROOT, memoryDirFor(WORKSPACE_ROOT)].some(inside) || !isBrowsable(abs)) throw new FsBrowseError("only files in the workspace or its memory folder can be shown");
+  let isDir: boolean;
+  try {
+    isDir = fs.statSync(abs).isDirectory();
+  } catch {
+    throw new FsBrowseError(`not found: ${abs}`);
+  }
+  const [cmd, args] =
+    process.platform === "win32"
+      ? ["explorer.exe", isDir ? [abs] : [`/select,${abs}`]]
+      : process.platform === "darwin"
+        ? ["open", isDir ? [abs] : ["-R", abs]]
+        : ["xdg-open", [isDir ? abs : path.dirname(abs)]];
+  // Explorer exits 1 even when it worked, so the exit code is not checked.
+  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: false, env: withoutMcpBridgeCredentials(process.env) }).on("error", () => undefined).unref();
+}
+
+/** What each path is now: a folder, a file, or missing. A path outside the browsable places
+ *  is "outside": it is not looked at, so the answer says nothing about it. */
+export function statPaths(paths: string[]): Record<string, "dir" | "file" | "missing" | "outside"> {
+  const out: Record<string, "dir" | "file" | "missing" | "outside"> = {};
+  for (const p of paths.slice(0, 200)) {
+    if (!isBrowsable(p)) {
+      out[p] = "outside";
+      continue;
+    }
+    try {
+      out[p] = fs.statSync(p).isDirectory() ? "dir" : "file";
+    } catch {
+      out[p] = "missing";
+    }
+  }
+  return out;
+}

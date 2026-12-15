@@ -1,0 +1,11 @@
+schema: dodd.pack/1
+id: fx-two
+version: 1.0.0
+label: Two-module fixture pack
+packApi: 1
+host:
+  core: ">=0.50.0 <1.0.0"
+contributions:
+  - { id: alpha-digest, type: job, entry: modules/fx-alpha/jobs/alpha-digest/config.yaml }
+  - { id: beta, type: page, entry: modules/fx-beta/dodd.module.yaml }
+  - { id: beta-worker, type: job, entry: modules/fx-beta/jobs/beta-worker/config.yaml }

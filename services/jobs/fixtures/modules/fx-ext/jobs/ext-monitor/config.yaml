@@ -1,0 +1,25 @@
+name: ext-monitor
+description: Self-test fixture. A trusted fixed-prompt Claude job owned by an external scheduler.
+frequency: weekly
+time: "09:30"
+day_of_week: monday
+timezone: Asia/Yerevan
+model: default
+output: content/ops-runs/ext-monitor/YYYY-MM/YYYY-MM-DD-ext-monitor.md
+display:
+  name: "Ext Monitor"
+  label: "EM"
+  color: "#dc2626"
+runner: claude
+allowedTools:
+  - Bash
+  - Read
+  - Write
+  - Edit
+capabilities:
+  - chat.read_channel
+timeoutMin: 20
+enabled: true
+ingestsExternalContent: true
+trustedFixedPrompt: true
+managedBy: external

@@ -1,0 +1,11 @@
+name: dodd-improve
+description: The learning loop reviews session signals, queues lesson and improvement candidates, and reports on knowledge health and maintenance.
+config:
+  backlogFile: {description: "Optional workspace-relative path to an improvement backlog", default: ""}
+  proposalsRepo: {description: "owner/name of the repo that core proposals are opened in (the Proposals page, proposals.mjs). Default: the core checkout's origin remote"}
+  ghUser: {description: "gh account that opens proposal issues (the Proposals page, proposals.mjs issue). Default: the DODD_GH_ACCOUNTS account for the repo owner. Strict: when gh has no token for it, nothing is posted (never as gh's active account)"}
+  memoryDir: {description: "Claude Code's auto-memory folder for this workspace, relative to the workspace or absolute. Default: ~/.claude/projects/<workspace path with every non-alphanumeric character as ->/memory"}
+  staleMarkers: {description: "Phrases that are out of date in this workspace (an old product name, a retired cookie, an old path); the maintenance review lists where lessons and knowledge files still use them. The core adds the old missions/active|complete|on-hold/ layout. A list of strings", default: []}
+  maxNewPerWeek: {description: "How many new lesson candidates the lessons queue offers for a decision in any 7 days. The rest are held back (Lessons page, Held back) and offered as places free up", default: 5}
+  expiryDays: {description: "Days an offered lesson candidate waits for a decision (counted from when it was offered) before it expires; a held-back one expires this many days after it was collected", default: 30}
+  reviewDays: {description: "The maintenance review's window in days: what counts as old in the queues, never fired, or recent for untagged content", default: 60}

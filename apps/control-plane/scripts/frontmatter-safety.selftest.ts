@@ -1,0 +1,220 @@
+// Frontmatter grammar, compatibility fixtures and inert body serialization.
+//
+//   pnpm --filter @dodd/control-plane selftest
+//
+// The side effects the payloads try (a file written, a global set) are checked
+// directly; "it threw" alone would not show that nothing ran.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { parseFrontmatter, stringifyFrontmatter, UnsafeFrontmatterError } from "../lib/frontmatter.mjs";
+
+let pass = 0;
+let total = 0;
+function check(name: string, cond: boolean, detail = "") {
+  total += 1;
+  if (cond) pass += 1;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const controlPlane = path.resolve(here, "..");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-fm-"));
+const marker = path.join(tmp, "marker.txt");
+const g = globalThis as Record<string, unknown>;
+
+// A payload that proves execution two ways: a file on disk and a global.
+const js = (open: string, eol = "\n") =>
+  [
+    open,
+    `(require("fs").writeFileSync(${JSON.stringify(marker)}, "ran"), globalThis.__frontmatterPwn = true, { title: "x" })`,
+    "---",
+    "body",
+    "",
+  ].join(eol);
+
+const executed = () => fs.existsSync(marker) || g.__frontmatterPwn === true;
+const reset = () => {
+  fs.rmSync(marker, { force: true });
+  delete g.__frontmatterPwn;
+};
+
+// ---- refused: a file cannot select a code engine ----
+const refused: Array<[string, string]> = [
+  ["---js", js("---js")],
+  ["---javascript", js("---javascript")],
+  ["---JS (upper case)", js("---JS")],
+  ["---JavaScript (mixed case)", js("---JavaScript")],
+  ["--- js (space before the name)", js("--- js")],
+  ["---js with trailing spaces", js("---js   ")],
+  ["---js with CRLF", js("---js", "\r\n")],
+  ["---javascript with CRLF", js("---javascript", "\r\n")],
+  ["---js after a byte order mark", "﻿" + js("---js")],
+  ["---coffee", js("---coffee")],
+  ["---coffeescript", js("---coffeescript")],
+  ["---cson", js("---cson")],
+  ["---toml (unregistered)", js("---toml")],
+  ["---constructor (inherited name)", js("---constructor")],
+  ["---__proto__", js("---__proto__")],
+  ["---toString", js("---toString")],
+];
+for (const [name, raw] of refused) {
+  reset();
+  let err: unknown = null;
+  try {
+    parseFrontmatter(raw);
+  } catch (e) {
+    err = e;
+  }
+  check(`${name}: throws`, err instanceof Error, String(err));
+  check(`${name}: nothing ran`, !executed());
+}
+reset();
+{
+  let err: unknown = null;
+  try {
+    parseFrontmatter(js("---js"));
+  } catch (e) {
+    err = e;
+  }
+  check("---js throws UnsafeFrontmatterError naming the language", err instanceof UnsafeFrontmatterError && (err as UnsafeFrontmatterError).language === "js");
+}
+
+// Not a string: gray-matter would accept an object carrying its own language.
+{
+  let threw = false;
+  try {
+    parseFrontmatter({ content: js("---js"), language: "js" } as unknown as string);
+  } catch {
+    threw = true;
+  }
+  check("a non-string input is refused", threw && !executed());
+}
+reset();
+
+const fixtures: Array<[string, object, string]> = [
+  ["---\ntitle: Hello\ntags: [a, b]\nnested:\n  k: 1\n---\n\nBody\n", { title: "Hello", tags: ["a", "b"], nested: { k: 1 } }, "\nBody\n"],
+  ["\uFEFF---YAML\r\ntitle: T\r\n---\r\nBody\r\n", { title: "T" }, "Body\r\n"],
+  ['---json\n{"n":2}\n---\nBody', { n: 2 }, "Body"],
+  ['---json\n\n---\nB', {}, "B"],
+  ["---\nmode: 0777\n---\n", { mode: 511 }, ""],
+  ["---yml\ntitle: T\n---", { title: "T" }, ""],
+  ["---\n---\nBody", {}, "Body"],
+  ["# Plain", {}, "# Plain"],
+  ["---\na: b\n----\ntext", {}, "---\na: b\n----\ntext"],
+  ["---\na: b\n--- x\ntext", {}, "---\na: b\n--- x\ntext"],
+];
+const attempt = <T>(fn: () => T): { ok: true; value: T } | { ok: false } => {
+  try {
+    return { ok: true, value: fn() };
+  } catch {
+    return { ok: false };
+  }
+};
+for (const [raw, data, body] of fixtures) {
+  const parsed = parseFrontmatter(raw);
+  check("parsed fields and body for " + JSON.stringify(raw), JSON.stringify(parsed.data) === JSON.stringify(data) && parsed.content === body);
+}
+
+for (const separator of ["\u2028", "\u2029"]) {
+  const data = { summary: `a${separator}---${separator}b` };
+  for (const eol of ["\n", "\r\n"]) {
+    const raw = `---json${eol}${JSON.stringify(data)}${eol}---${eol}Body`;
+    const parsed = parseFrontmatter(raw);
+    check("Unicode separator inside JSON does not close the header", parsed.data.summary === data.summary && parsed.content === "Body");
+  }
+  const raw = `---\na: b\n---${separator}`;
+  const parsed = parseFrontmatter(raw);
+  check("Unicode separator after dashes is not a closing fence", parsed.content === raw);
+}
+
+{
+  const got = parseFrontmatter("---\ndate: 2026-11-16\n---\n").data.date;
+  check("YAML dates still become Date objects", got instanceof Date);
+}
+
+// Malformed YAML is still an ordinary parse error, not a silent success.
+{
+  let threw = false;
+  try {
+    parseFrontmatter("---\ntitle: [unclosed\n---\nBody\n");
+  } catch {
+    threw = true;
+  }
+  check("malformed YAML still throws", threw);
+}
+
+// Writing is unchanged: same bytes as gray-matter, and it round-trips.
+{
+  const data = { title: "T", tags: ["a", "b"], status: "open" };
+  const out = stringifyFrontmatter("\n# Body\n", data);
+  check("writer preserves the existing YAML layout", out === "---\ntitle: T\ntags:\n  - a\n  - b\nstatus: open\n---\n\n# Body\n");
+  const back = parseFrontmatter(out);
+  check("stringified frontmatter parses back", JSON.stringify(back.data) === JSON.stringify(data) && back.content === "\n# Body\n");
+}
+
+// ---- S-11: the write path must not evaluate the body either ----
+// matter.stringify(string, data) re-parses the string with gray-matter's default
+// engines, so a body that opens with a `---js` fence ran at write time. The body
+// is data on the way out; it must never be parsed. Same counter payload as above.
+{
+  const bodies: Array<[string, string]> = [
+    ["---js", js("---js")],
+    ["---javascript", js("---javascript")],
+    ["---js with CRLF", js("---js", "\r\n")],
+    ["---javascript with CRLF", js("---javascript", "\r\n")],
+    ["---js with no closing fence", js("---js").split("\n").slice(0, 2).join("\n")],
+    ["---js after a byte order mark", "﻿" + js("---js")],
+  ];
+  for (const [name, body] of bodies) {
+    reset();
+    const w = attempt(() => stringifyFrontmatter(body, { title: "T" }));
+    check(`stringifyFrontmatter: body ${name} runs nothing`, !executed());
+    const header = "---\ntitle: T\n---\n";
+    const want = header + body + (body.endsWith("\n") ? "" : "\n");
+    check(`stringifyFrontmatter: body ${name} is written unchanged`, w.ok && w.value === want, w.ok ? JSON.stringify(w.value.slice(0, 60)) : "threw");
+    reset();
+    // Reading the written file back may refuse it, but must run nothing.
+    if (w.ok) attempt(() => parseFrontmatter(w.value));
+    check(`parseFrontmatter: written file with body ${name} runs nothing`, !executed());
+    reset();
+    // The raw text as a file of its own: refused, never run.
+    const r = attempt(() => parseFrontmatter(body));
+    check(`parseFrontmatter: ${name} as a file runs nothing`, !executed() && (!r.ok || !body.startsWith("---")));
+    reset();
+  }
+  const out = stringifyFrontmatter(js("---js"), { title: "T" });
+  check("a body starting ---js sits under the file's own YAML block", out.startsWith("---\ntitle: T\n---\n"), JSON.stringify(out.slice(0, 40)));
+  reset();
+}
+
+// Guard against reintroducing the removed engine-selecting parser.
+{
+  const repo = path.resolve(controlPlane, "..", "..");
+  const skipDirs = new Set(["node_modules", ".next", ".next-build", ".git", "dist", "build", ".turbo", "coverage"]);
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) {
+        if (!skipDirs.has(e.name)) walk(path.join(dir, e.name));
+        continue;
+      }
+      if (!/\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(e.name)) continue;
+      const file = path.join(dir, e.name);
+      if (file === fileURLToPath(import.meta.url)) continue;
+      if (/gray-matter/.test(fs.readFileSync(file, "utf8").replace(/\/\/.*$/gm, ""))) offenders.push(path.relative(repo, file));
+    }
+  };
+  for (const top of ["apps", "packages", "services", "modules", "ops", "plugins", "migrations"]) {
+    const dir = path.join(repo, top);
+    if (fs.existsSync(dir)) walk(dir);
+  }
+  check("no production file loads gray-matter", offenders.length === 0, offenders.join(", "));
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`\n${pass}/${total} passed`);
+process.exit(pass === total ? 0 : 1);

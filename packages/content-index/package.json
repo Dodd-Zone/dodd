@@ -1,0 +1,24 @@
+{
+  "name": "@dodd/content-index",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts"
+  },
+  "dependencies": {
+    "@dodd/job-config": "workspace:*",
+    "@dodd/core-lib": "workspace:*",
+    "better-sqlite3": "^12.10.1",
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

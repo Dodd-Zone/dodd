@@ -1,0 +1,69 @@
+import type { Metadata, Viewport } from "next";
+import "./globals.css";
+import { Shell } from "@/components/shell/Shell";
+import { getShellSignals } from "@/lib/data/server";
+import { getWorkspaceSettings } from "@/lib/workspace-settings";
+import { loadContentModel } from "@/lib/content-model";
+import { contentViewOf } from "@/lib/content-model-client";
+import { resolveNav } from "@/lib/nav";
+import { packNav } from "@/lib/data/packs";
+import { stagingInfo } from "@/lib/staging";
+
+// Workspace settings, packs and staging state belong to the running workspace,
+// including routes with a client-rendered page body. A build may be reused.
+export const dynamic = "force-dynamic";
+
+// Root layout = the persistent Dodd shell (top nav + bottom command bar),
+// ported from apps/control-plane/export/port/{index.html,style.css}. The shell
+// chrome (brand, page-container scaffold) is server-rendered; the interactive
+// bits (active-page highlighting, command bar, Ctrl-K palette) live inside the
+// client <Shell> wrapper. Page content renders into {children}.
+export const metadata: Metadata = {
+  title: "Dodd",
+  description: "Dodd control plane — local operations dashboard",
+};
+
+// viewport-fit=cover: without it env(safe-area-inset-*) is always 0, so the
+// phone tab bar and sheets cannot clear a notch or the home indicator.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
+// The layout resolves the shell's status-strip counts on the server and
+// hands them to <Shell> as props. Previously the shell fetched them itself
+// from four API routes on every page, duplicating what the page body was
+// already fetching and producing counts that disagreed with the body's.
+// Reading them here, through the same memoised sources the pages use,
+// makes agreement structural rather than coincidental.
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const signals = await getShellSignals();
+  const settings = getWorkspaceSettings();
+  const content = loadContentModel();
+  const nav = resolveNav(settings.navPages);
+  const staging = stagingInfo();
+  return (
+    <html lang="en">
+      <body data-staging={staging ? "true" : undefined}>
+        {staging ? (
+          <div className="staging-badge" role="status" title={`A copy of ${staging.from || "the workspace"}${staging.refreshedAt ? `, made ${staging.refreshedAt.slice(0, 16).replace("T", " ")} UTC` : ""}. Changes here are thrown away at the next staging.mjs refresh; issues and memory moves are refused.`}>
+            STAGING
+          </div>
+        ) : null}
+        <Shell
+          signals={signals}
+          acronyms={settings.acronyms}
+          contentView={contentViewOf(content.model)}
+          contentError={content.error}
+          nav={nav.destinations}
+          navError={nav.problem}
+          packs={packNav()}
+          owner={settings.identity.name}
+        >
+          {children}
+        </Shell>
+      </body>
+    </html>
+  );
+}

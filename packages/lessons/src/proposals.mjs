@@ -1,0 +1,424 @@
+// The proposal queue: improvement ideas from sessions, waiting for a person to decide
+// where they go. Machine state in <workspace>/.dodd/proposals/queue.json.
+// Core docs/shipping.md, "Ideas from sessions".
+//
+// Sources (proposals-intake job, or proposals.mjs intake):
+//   - improvement-candidates blocks in interaction logs and improvement reports;
+//   - with --backfill, once: the "Jarvis/Dodd Improvements" bullets of older summaries.
+// The same idea from another session becomes a mention on the first item, so how
+// often an idea comes up is visible instead of filling the queue with duplicates.
+//
+// Decisions (the Proposals page, proposals.mjs): a core proposal opens an issue on the
+// core repo (after the leak scan of its text: refused on a work install, a warning to
+// confirm elsewhere), a local one becomes a task, a knowledge one goes to the lesson
+// queue; or merge into another item, or reject. "done" records an idea that is already
+// built (from pending, or after its issue or task). Nothing here posts on its own: the
+// caller passes the GitHub runner and the text scanner.
+//
+// A suggestion (dodd:improve, proposals.mjs suggest) is advice next to an item: the
+// action it recommends, a target, and why. It changes nothing until a person decides.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { stateDirOf } from "./names.mjs";
+import { extractImprovements, intakeProblems, listLogs, parseLog } from "./logs.mjs";
+import { beginIdentityIntake, draftDigest, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
+import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
+import { listSessionFolders } from "./session-roots.mjs";
+import { writeFileAtomic } from "./store.mjs";
+
+const VERSION = 1;
+export const PROPOSAL_STATUSES = ["pending", "issue", "task", "lesson", "merged", "rejected", "done"];
+/** What a suggestion can recommend for a proposal ("keep": leave it waiting, with a note on what decides it). */
+export const PROPOSAL_SUGGESTIONS = ["done", "merge", "issue", "task", "lesson", "reject", "keep"];
+// Items still open: waiting, or sent to an issue or a task that may not be built yet.
+const OPEN = new Set(["pending", "issue", "task"]);
+const queueFile = (ws) => path.join(stateDirOf(ws), "proposals", "queue.json");
+
+export function readProposals(ws) {
+  return readQueueState(queueFile(ws), VERSION, () => ({ version: VERSION, seen: {}, items: [], backfilled: null }));
+}
+
+function mutate(ws, fn) {
+  return withQueueLock(queueFile(ws), () => {
+    const q = readProposals(ws);
+    const r = fn(q);
+    q.version = VERSION;
+    q.updated = new Date().toISOString();
+    writeFileAtomic(queueFile(ws), JSON.stringify(q, null, 1));
+    return r;
+  });
+}
+
+/** The words of a title, for spotting the same idea twice. */
+export function ideaKey(title) {
+  return String(title)
+    .toLowerCase()
+    .replace(/[`*_"'()[\]]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !STOP.has(w))
+    .slice(0, 8)
+    .join(" ");
+}
+const STOP = new Set(["the", "and", "for", "with", "into", "from", "that", "this", "should", "could", "would", "add", "make", "use", "new"]);
+
+/** Add one idea, or a mention to the item that already has it. Returns "added" | "mention" | "seen". */
+function push(q, { cid, source, draft }) {
+  const incoming = sourceCandidate(q, { source, draft });
+  if (incoming.existing) return "seen";
+  const key = ideaKey(draft.title);
+  const possibleDuplicates = key ? q.items.filter((i) => i.key === key).map((i) => i.cid) : [];
+  q.items.push({ ...incoming.item, key, mentions: [], ...(possibleDuplicates.length ? { possibleDuplicates } : {}) });
+  return "added";
+}
+
+/** Top-level bullets under "## Jarvis Improvements" / "## Dodd Improvements" in a summary. */
+export function summaryImprovements(text) {
+  const m = /^##\s+(?:Jarvis|Dodd)\s+Improvements\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(text);
+  if (!m) return [];
+  const out = [];
+  for (const line of m[1].split(/\r?\n/)) {
+    const b = /^[-*]\s+(.+)$/.exec(line);
+    if (!b) continue;
+    const t = b[1].trim();
+    let bold = /^\*\*(.+?)\*\*\s*(?:[-:—–]\s*)?(.*)$/.exec(t);
+    // "**Candidate skill:** the idea": a label, not a title; the idea is what follows.
+    if (bold && /:\s*$/.test(bold[1]) && bold[2]) bold = null;
+    const plain = t.replace(/^\*\*[^*]+:\s*\*\*\s*/, "");
+    const title = (bold ? bold[1] : plain.split(/[.;—–]\s|:\s/)[0]).replace(/[`*]/g, "").trim().slice(0, 160);
+    const summary = (bold && bold[2] ? bold[2] : plain).replace(/\*\*/g, "").trim().slice(0, 600);
+    if (title && summary) out.push({ title, summary });
+  }
+  return out;
+}
+
+function listSummaries(ws) {
+  const seen = new Set();
+  return listLogs(ws)
+    .map((l) => ({ ...l, file: path.join(path.dirname(l.file), "summary.md"), rel: l.rel.replace(/interaction-log\.md$/, "summary.md") }))
+    .concat(listSessionDirsWithoutLog(ws))
+    .filter((s) => fs.existsSync(s.file))
+    // A lean (schema 3) summary is both a log and a folder without interaction-log.md: read it once.
+    .filter((s) => !seen.has(s.rel) && seen.add(s.rel));
+}
+
+// listLogs sees sessions with an interaction log or a lean summary; older sessions may have a plain summary only.
+function listSessionDirsWithoutLog(ws) {
+  return listSessionFolders(path.join(ws, "content"))
+    .filter((s) => !fs.existsSync(path.join(s.abs, "interaction-log.md")))
+    .map((s) => ({ file: path.join(s.abs, "summary.md"), rel: `${s.rel}/summary.md`, mission: s.parent.slug, session: s.name }));
+}
+
+/**
+ * Read new improvement-candidates from logs and reports into the queue. `backfill` also
+ * reads the prose bullets of every summary, once (it records that it ran). `openIssues`
+ * (titles of open proposal issues, best effort) marks ideas already proposed.
+ */
+export function runProposalsIntake(ws, { backfill = false, openIssues = null } = {}) {
+  const counts = { read: 0, added: 0, mentions: 0, fromSummaries: 0, errors: [] };
+  const issueKeys = new Map((openIssues ?? []).map((i) => [ideaKey(i.title), i]));
+  mutate(ws, (q) => {
+    beginIdentityIntake(q);
+    // Oldest first, so an idea keeps the wording of the session that first raised it.
+    const sources = [
+      ...listLogs(ws).reverse().map((l) => ({ ...l, kind: "log" })),
+      ...listReports(ws).map((r) => ({ ...r, kind: "report" })),
+      ...listSessionReports(ws).map((r) => ({ ...r, kind: "report" })),
+    ];
+    for (const src of sources) {
+      let parsed;
+      let digest;
+      try {
+        const text = fs.readFileSync(src.file, "utf8");
+        digest = draftDigest(text);
+        if (q.sourceDigests?.[src.rel] === digest) continue;
+        counts.read++;
+        parsed = parseLog(text);
+      } catch {
+        counts.errors.push({ path: src.rel, error: "Could not read source" });
+        continue;
+      }
+      const errors = intakeProblems(parsed, "proposal");
+      for (const error of errors) counts.errors.push({ path: src.rel, error });
+      const date = String(parsed.frontmatter.date ?? "").slice(0, 10) || null;
+      for (const c of extractImprovements(parsed)) {
+        const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source: { kind: src.kind, path: src.rel, session: src.session ?? null, date }, draft: c.draft });
+        if (r === "added") counts.added++;
+        if (r === "mention") counts.mentions++;
+      }
+      if (!errors.length) {
+        q.seen[src.rel] = src.mtimeMs;
+        (q.sourceDigests ??= {})[src.rel] = digest;
+      }
+    }
+    if (backfill && !q.backfilled) {
+      let failed = false;
+      for (const s of listSummaries(ws)) {
+        let text;
+        try {
+          text = fs.readFileSync(s.file, "utf8");
+        } catch {
+          counts.errors.push({ path: s.rel, error: "Could not read summary for backfill" });
+          failed = true;
+          continue;
+        }
+        const date = /^date:\s*['"]?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1] ?? s.session?.slice(0, 10) ?? null;
+        summaryImprovements(text).forEach((b, i) => {
+          const r = push(q, { cid: `summary:${s.rel}#${i}`, source: { kind: "summary", path: s.rel, session: s.session ?? null, date }, draft: { ...b, layer: "unsure", evidence: [] } });
+          if (r === "added") counts.added++, counts.fromSummaries++;
+          if (r === "mention") counts.mentions++;
+        });
+      }
+      if (!failed) q.backfilled = new Date().toISOString();
+    }
+    const lookup = { ...(openIssues?.lookup ?? { status: openIssues ? "ok" : "skipped", at: new Date().toISOString() }) };
+    lookup.lastSuccessAt = lookup.status === "ok" ? lookup.at : q.issueLookup?.lastSuccessAt;
+    q.issueLookup = lookup;
+    if (lookup.status === "error") counts.errors.push({ path: "GitHub proposal issues", error: lookup.error });
+    for (const item of q.items) {
+      if (item.status !== "pending") continue;
+      item.issueLookup = lookup;
+      if (lookup.status !== "ok") continue; // Preserve last-known hints on outage.
+      const hit = issueKeys.get(item.key);
+      if (hit) item.openIssue = hit.url ?? `#${hit.number}`;
+      else delete item.openIssue;
+    }
+    q.intake = { at: new Date().toISOString(), errors: counts.errors };
+  });
+  return counts;
+}
+
+function find(q, cid) {
+  const item = q.items.find((i) => i.cid === cid);
+  if (!item) throw new Error(`no proposal ${cid}`);
+  return item;
+}
+
+function decide(ws, cid, status, outcome = {}) {
+  return mutate(ws, (q) => {
+    const item = find(q, cid);
+    if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
+    item.status = status;
+    item.decided = new Date().toISOString();
+    item.outcome = outcome;
+    delete item.suggestion;
+    return item;
+  });
+}
+
+export function rejectProposal(ws, cid, note = "") {
+  return decide(ws, cid, "rejected", note ? { note } : {});
+}
+
+/** Fold one item into another: its mentions (and itself) count for the target. */
+export function mergeProposal(ws, cid, into) {
+  if (cid === into) throw new Error("cannot merge a proposal into itself");
+  return mutate(ws, (q) => {
+    const item = find(q, cid);
+    const target = find(q, into);
+    if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
+    (target.mentions ??= []).push({ cid: item.cid, path: item.source.path, date: item.source.date ?? null }, ...(item.mentions ?? []));
+    item.status = "merged";
+    item.decided = new Date().toISOString();
+    item.outcome = { ref: into };
+    delete item.suggestion;
+    return target;
+  });
+}
+
+/** Send a knowledge idea to the lesson queue (as a lesson candidate). */
+export function proposalToLesson(ws, cid, edits = {}) {
+  const item = find(readProposals(ws), cid);
+  if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
+  const title = (edits.title ?? item.draft.title).trim();
+  let summary = (edits.summary ?? item.draft.summary).trim();
+  if (summary.length > 240) summary = `${summary.slice(0, 237).trimEnd()}...`;
+  const c = addCandidate(ws, { source: { kind: "proposal", path: item.source.path, session: item.source.session ?? null, date: item.source.date ?? null }, draft: { title, summary, category: "topic" }, why: "From the Proposals page" });
+  return decide(ws, cid, "lesson", { ref: c.cid });
+}
+
+/** Record that a task was made for it (the dashboard or the task tools make the task). */
+export function proposalToTask(ws, cid, taskId) {
+  return decide(ws, cid, "task", { ref: taskId });
+}
+
+const NOTE_MAX = 800;
+const clip = (s, n) => {
+  const t = String(s ?? "").trim();
+  return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;
+};
+
+/**
+ * Record that an idea is built: from pending, or after its issue or task. `ref` is where
+ * it landed (a PR, a commit, a release, a file); `note` says how. An earlier ref (the
+ * issue URL, the task id) is kept as `prev`.
+ */
+export function markProposalDone(ws, cid, { note = "", ref = "" } = {}) {
+  return mutate(ws, (q) => {
+    const item = find(q, cid);
+    if (!OPEN.has(item.status)) throw new Error(`proposal ${cid} is already ${item.status}`);
+    const prev = item.outcome?.ref;
+    const outcome = { ref: clip(ref, 300) || prev, note: clip(note, NOTE_MAX), was: item.status !== "pending" ? item.status : undefined, prev: ref && prev && ref !== prev ? prev : undefined };
+    item.outcome = Object.fromEntries(Object.entries(outcome).filter(([, v]) => v));
+    item.status = "done";
+    item.decided = new Date().toISOString();
+    delete item.suggestion;
+    return item;
+  });
+}
+
+/** Problems with a suggestion for item `cid` in queue `q` (empty when it is fine). */
+function suggestionErrors(q, cid, s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return ["a suggestion must be a mapping"];
+  const errors = [];
+  if (!PROPOSAL_SUGGESTIONS.includes(s.action)) errors.push(`action must be one of ${PROPOSAL_SUGGESTIONS.join(", ")}`);
+  if (s.action === "merge") {
+    if (!s.target) errors.push("a merge suggestion needs target (the proposal to merge into)");
+    else if (s.target === cid) errors.push("cannot suggest merging a proposal into itself");
+    else if (!q.items.some((i) => i.cid === s.target)) errors.push(`no proposal ${s.target} to merge into`);
+  }
+  if (!String(s.note ?? "").trim()) errors.push("note is required: why this action");
+  return errors;
+}
+
+function setSuggestion(q, cid, s, at) {
+  const item = find(q, cid);
+  if (!OPEN.has(item.status)) throw new Error(`proposal ${cid} is already ${item.status}`);
+  if (s === null) {
+    delete item.suggestion;
+    return item;
+  }
+  const errors = suggestionErrors(q, cid, s);
+  if (errors.length) throw new Error(errors.join("; "));
+  item.suggestion = Object.fromEntries(
+    Object.entries({ action: s.action, target: s.target ? String(s.target) : undefined, note: clip(s.note, NOTE_MAX), by: s.by ? clip(s.by, 80) : undefined, at }).filter(([, v]) => v),
+  );
+  return item;
+}
+
+/** Put a suggestion next to one open item (null clears it). It decides nothing. */
+export function suggestProposal(ws, cid, suggestion) {
+  return mutate(ws, (q) => setSuggestion(q, cid, suggestion, new Date().toISOString()));
+}
+
+/**
+ * Several suggestions in one write: [{ cid, action, target?, note, by? }] (action null
+ * clears). Returns { applied, errors: [{ cid, error }] }; a bad entry does not stop the rest.
+ */
+export function suggestProposals(ws, entries, { by } = {}) {
+  return mutate(ws, (q) => {
+    const at = new Date().toISOString();
+    const out = { applied: 0, errors: [] };
+    for (const e of Array.isArray(entries) ? entries : []) {
+      try {
+        setSuggestion(q, e?.cid, e?.action === null ? null : { ...e, by: e?.by ?? by }, at);
+        out.applied++;
+      } catch (err) {
+        out.errors.push({ cid: e?.cid ?? null, error: err.message });
+      }
+    }
+    return out;
+  });
+}
+
+/**
+ * The issue text for a core proposal, in the shape of .github/ISSUE_TEMPLATE/proposal.md.
+ * On a work install (`instanceKind: "work"`) it names no workspace paths: mission and
+ * session names are that org's content, and the issue goes to the shared core repo.
+ */
+export function proposalIssue(item, { title, summary, instance, instanceKind = null } = {}) {
+  const d = item.draft;
+  const all = [item.source, ...(item.mentions ?? [])];
+  const work = instanceKind === "work";
+  const sources = work
+    ? [`- ${all.length} session(s) between ${all.map((m) => m.date).filter(Boolean).sort()[0] ?? "?"} and ${all.map((m) => m.date).filter(Boolean).sort().pop() ?? "?"}; the session paths stay on that install.`]
+    : all.map((m) => `- \`${m.path}\`${m.date ? ` (${m.date})` : ""}`);
+  const ref = work ? `proposal ${crypto.createHash("sha256").update(item.cid).digest("hex").slice(0, 10)}` : `Proposals queue \`${item.cid}\``;
+  return {
+    title: (title ?? d.title).trim(),
+    body: [
+      "## Problem",
+      "",
+      (summary ?? d.summary).trim(),
+      ...(d.detail ? ["", d.detail.trim()] : []),
+      "",
+      "## Evidence",
+      "",
+      ...(d.evidence?.length && !work ? d.evidence.map((e) => `- ${e}`) : []),
+      `Raised in ${all.length} session(s)${work ? "" : " (paths are in the origin workspace)"}:`,
+      ...sources,
+      "",
+      "## Layer",
+      "",
+      `Proposed as core (the session said: ${d.layer ?? "unsure"}). Check it against the "Where a change goes" table before building.`,
+      "",
+      "## Design",
+      "",
+      "To be written before building: what goes in the core, what stays local.",
+      "",
+      "## Workspace migration",
+      "",
+      "Unknown yet.",
+      "",
+      "## Origin",
+      "",
+      `${instance ? `Install \`${instance}\`, ` : ""}${ref}.`,
+      "",
+    ].join("\n"),
+  };
+}
+
+/**
+ * Open a GitHub issue for a core proposal and record it. `scan(text)` returns
+ * { findings: number, lines: string[] } (the leak scan's --text rules); on a `work`
+ * install any finding refuses, elsewhere it refuses unless `force`. `runGh(args)`
+ * returns { status, stdout, stderr }.
+ */
+export function proposalToIssue(ws, cid, { repo, runGh, scan, instanceKind = null, force = false, title, summary, instance } = {}) {
+  if (!repo) throw new Error("no core repo to open the issue in (set modules.dodd-improve.config.proposalsRepo, or give the core an origin remote)");
+  const item = find(readProposals(ws), cid);
+  if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
+  const issue = proposalIssue(item, { title, summary, instance, instanceKind });
+  const s = scan(`${issue.title}\n\n${issue.body}`);
+  if (s.findings) {
+    const why = `the leak scan found ${s.findings} thing(s) in the issue text: ${s.lines.join("; ")}`;
+    if (instanceKind === "work") throw new Error(`not posted: ${why}. This is a work install: rewrite the text without them.`);
+    if (!force) throw new Error(`not posted: ${why}. Check them, then confirm to post anyway.`);
+  }
+  const r = runGh(["issue", "create", "--repo", repo, "--title", issue.title, "--label", "proposal", "--body", issue.body]);
+  if (r.status !== 0) {
+    // The label may not exist in the repo yet: try once without it.
+    const again = /label/i.test(`${r.stderr}`) ? runGh(["issue", "create", "--repo", repo, "--title", issue.title, "--body", issue.body]) : r;
+    if (again.status !== 0) throw new Error(`gh issue create failed: ${String(again.stderr || again.stdout).trim().split("\n")[0]}`);
+    r.stdout = again.stdout;
+  }
+  const url = String(r.stdout).trim().split(/\s+/).find((w) => /^https?:\/\//.test(w)) ?? String(r.stdout).trim();
+  return decide(ws, cid, "issue", { ref: url });
+}
+
+/** Titles of open proposal issues, for marking ideas already proposed. Best effort: [] when gh fails. */
+export function openProposalIssues(repo, runGh) {
+  const at = new Date().toISOString();
+  if (!repo) return Object.assign([], { lookup: { status: "skipped", at, error: "No proposal repository configured" } });
+  try {
+    const r = runGh(["issue", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,title,url"]);
+    if (r.status !== 0) throw new Error("GitHub issue lookup failed; check authentication and connectivity");
+    const list = JSON.parse(r.stdout);
+    if (!Array.isArray(list) || list.some((i) => !i || typeof i.title !== "string" || typeof i.url !== "string")) throw new Error("GitHub issue lookup returned invalid data");
+    return Object.assign(list, { lookup: { status: "ok", at } });
+  } catch {
+    return Object.assign([], { lookup: { status: "error", at, error: "GitHub issue lookup failed or returned invalid data; last-known hints retained" } });
+  }
+}
+
+/** owner/name from a git remote URL (https or ssh), or null. */
+export function repoFromRemote(url) {
+  // https, ssh, or an ssh host alias (git@github-work:owner/name.git) that a
+  // url.<x>.insteadOf rewrite makes `git remote get-url` return.
+  const s = String(url ?? "").trim();
+  const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s) ?? /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s);
+  return m ? m[1] : null;
+}

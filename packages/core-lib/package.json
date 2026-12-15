@@ -1,0 +1,60 @@
+{
+  "name": "@dodd/core-lib",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Shared generic helpers for Dodd services: repo-root resolution, .env loading, parameterized SQLite open. Consumed as TS source via tsx (no build step).",
+  "exports": {
+    "./actions": "./src/actions.ts",
+    "./content-model": "./src/content-model.mjs",
+    "./content-model-defaults": "./src/content-model-defaults.mjs",
+    "./dashboard-table": "./src/dashboard-table.ts",
+    ".": "./src/index.ts",
+    "./fs-atomic": "./src/fs-atomic.ts",
+    "./project-identity": "./src/project-identity.ts",
+    "./legacy-names": "./src/legacy-names.ts",
+    "./workspace": "./src/workspace.ts",
+    "./gh-accounts": "./src/gh-accounts.mjs",
+    "./inbound-contract": "./src/inbound-contract.mjs",
+    "./outward-action": "./src/outward-action.mjs",
+    "./inbound-state": "./src/inbound-state.mjs",
+    "./frontmatter": "./src/frontmatter.mjs",
+    "./content-links": "./src/content-links.mjs",
+    "./locks": "./src/locks.mjs",
+    "./presence": "./src/presence.mjs",
+    "./notices": "./src/notices.mjs",
+    "./redact-local": "./src/redact-local.mjs",
+    "./quotas": "./src/quotas.mjs",
+    "./pack-host": "./src/pack-host.mjs",
+    "./pack-gate": "./src/pack-gate.mjs",
+    "./pack-contributions": "./src/pack-contributions.mjs",
+    "./pack-commands": "./src/pack-commands.mjs",
+    "./pack-tools": "./src/pack-tools.mjs",
+    "./models": "./src/models.mjs",
+    "./mcp-bridge-env": "./src/mcp-bridge-env.mjs",
+    "./mcp-ports": "./src/mcp-ports.mjs",
+    "./state-layout": "./src/state-layout.mjs",
+    "./outcomes": "./src/outcomes.mjs",
+    "./state-backup": "./src/state-backup.mjs",
+    "./scheduler-lease": "./src/scheduler-lease.mjs",
+    "./embedded-scheduler": "./src/embedded-scheduler.mjs",
+    "./service-health": "./src/service-health.mjs",
+    "./windows-process-tree": "./src/windows-process-tree.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.10.1",
+    "js-yaml": "3.14.2",
+    "js-yaml-v4": "npm:js-yaml@^4.1.1",
+    "yaml": "^2.6.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

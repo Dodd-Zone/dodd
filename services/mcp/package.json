@@ -1,0 +1,30 @@
+{
+  "name": "@dodd/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Local Streamable HTTP & stdio MCP server: Dodd tasks, the brain dump, project knowledge, presence and worktrees, readable and writable from any agent session. Writes the workspace files directly, so it works standalone or managed by the dashboard. Consumed as TS source via tsx (no build step).",
+  "bin": {
+    "dodd-mcp": "./bin/dodd-mcp.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts && node --import tsx src/project-context.selftest.ts && node --import tsx src/project-boundary.selftest.ts && node --import tsx src/loopback.selftest.ts && node --import tsx src/pack-tools.selftest.ts"
+  },
+  "dependencies": {
+    "@dodd/core-lib": "workspace:*",
+    "@dodd/content-index": "workspace:*",
+    "@dodd/lessons": "workspace:*",
+    "@dodd/project-context": "workspace:*",
+    "@dodd/roadmaps": "workspace:*",
+    "@dodd/tasks": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "tsx": "^4.19.2",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

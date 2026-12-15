@@ -1,0 +1,224 @@
+{
+  "schema": "dodd.state-inventory/1",
+  "root": ".dodd",
+  "legacyRoot": false,
+  "present": true,
+  "truncated": false,
+  "state": "present",
+  "entries": [
+    {
+      "path": "cache",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "rebuildable",
+      "sensitivity": "local",
+      "backup": "never",
+      "restore": false,
+      "layout": "cache/",
+      "files": 3,
+      "bytes": 6,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "decisions",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "private",
+      "backup": "required",
+      "restore": true,
+      "layout": "decisions/",
+      "files": 1,
+      "bytes": 2,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "inbound",
+      "type": "dir",
+      "status": "legacy",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "private",
+      "backup": "required",
+      "restore": true,
+      "layout": "inbound/",
+      "target": "packs/inbound/",
+      "files": 1,
+      "bytes": 2,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "jobs",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "private",
+      "backup": "required",
+      "restore": true,
+      "layout": "jobs/",
+      "files": 4,
+      "bytes": 10,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "lessons",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "private",
+      "backup": "required",
+      "restore": true,
+      "layout": "lessons/",
+      "files": 2,
+      "bytes": 4,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "machine.yaml",
+      "type": "file",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "local",
+      "backup": "required",
+      "restore": true,
+      "layout": "machine.yaml",
+      "bytes": 11,
+      "state": "present"
+    },
+    {
+      "path": "mystery-dir",
+      "type": "dir",
+      "status": "unknown"
+    },
+    {
+      "path": "packs/Bad_ID",
+      "type": "dir",
+      "status": "invalid-pack"
+    },
+    {
+      "path": "packs/slack",
+      "type": "dir",
+      "status": "pack",
+      "owner": "pack:slack",
+      "sensitivity": "private",
+      "backup": "required",
+      "restore": true,
+      "layout": "packs/<id>/",
+      "files": 2,
+      "bytes": 4,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "packs/stray",
+      "type": "file",
+      "status": "invalid-pack",
+      "bytes": 1,
+      "state": "present"
+    },
+    {
+      "path": "packs/stray.txt",
+      "type": "file",
+      "status": "invalid-pack",
+      "bytes": 1,
+      "state": "present"
+    },
+    {
+      "path": "presence",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "transient",
+      "sensitivity": "local",
+      "backup": "never",
+      "restore": false,
+      "layout": "presence/",
+      "files": 1,
+      "bytes": 2,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "remote",
+      "type": "dir",
+      "status": "known",
+      "owner": "pack:remote-access",
+      "lifetime": "durable",
+      "sensitivity": "local",
+      "backup": "required",
+      "restore": true,
+      "layout": "remote/",
+      "files": 2,
+      "bytes": 3,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "sessions",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "private",
+      "backup": "optional",
+      "restore": false,
+      "layout": "sessions/",
+      "files": 1,
+      "bytes": 1,
+      "truncated": false,
+      "state": "present"
+    },
+    {
+      "path": "stray-note.txt",
+      "type": "file",
+      "status": "unknown",
+      "bytes": 1,
+      "state": "present"
+    },
+    {
+      "path": "tasks",
+      "type": "dir",
+      "status": "known",
+      "owner": "core",
+      "lifetime": "durable",
+      "sensitivity": "private",
+      "backup": "required",
+      "restore": true,
+      "layout": "tasks/",
+      "files": 1,
+      "bytes": 1,
+      "truncated": false,
+      "state": "present"
+    }
+  ],
+  "absent": [
+    "migrations.json"
+  ],
+  "unknown": [
+    "mystery-dir",
+    "packs/Bad_ID",
+    "packs/stray",
+    "packs/stray.txt",
+    "stray-note.txt"
+  ],
+  "summary": {
+    "known": 9,
+    "legacy": 1,
+    "pack": 1,
+    "invalidPack": 3,
+    "unknown": 2,
+    "packs": [
+      "slack"
+    ]
+  }
+}

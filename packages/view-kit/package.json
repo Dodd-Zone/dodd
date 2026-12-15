@@ -1,0 +1,23 @@
+{
+  "name": "@dodd/view-kit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "The View Kit: the plain script and stylesheet the dashboard inlines into a sandboxed project document (reports and apps). No build step.",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.mts",
+      "default": "./src/index.mjs"
+    },
+    "./kit.js": "./kit.js",
+    "./kit.css": "./kit.css"
+  },
+  "scripts": {
+    "selftest": "node src/kit.selftest.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "jsdom": "^31.3.0"
+  }
+}

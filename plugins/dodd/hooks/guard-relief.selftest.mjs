@@ -1,0 +1,320 @@
+// The lessons hook's state guard asks only about the live workspace (owner decision Q53), and asks before an
+// agent grants or revokes a pack permission there (Q58). Relief is one literal shape: a fixed list of file
+// programs whose every path lies in a temp or `.wt` copy. Every council bypass of the earlier shell-parsing
+// design (#337, #340) must ask: an escaped `.\.` that the shell turns into `..`, a path computed inside an
+// interpreter, and a `--yes` built from brace or array expansion. Temp folders only; nothing opens a browser.
+//
+//   node plugins/dodd/hooks/guard-relief.selftest.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HOOK = process.env.GUARD_RELIEF_HOOK || path.join(HERE, "lessons-hook.mjs");
+const CORE = path.resolve(HERE, "..", "..", "..").replace(/\\/g, "/");
+const WIN = process.platform === "win32";
+const BASE_ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_HARNESS: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
+// The real (long) path: a short 8.3 temp path would hold a `~`, which never gets relief.
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-relief-")));
+let pass = 0;
+let total = 0;
+function check(name, cond, detail = "") {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(detail).slice(0, 300)})` : ""}`);
+}
+
+function workspace(dir) {
+  fs.mkdirSync(path.join(dir, ".dodd", "lessons"), { recursive: true });
+  fs.mkdirSync(path.join(dir, ".dodd", "locks"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "content"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "dodd.config.yaml"), "{}\n");
+  return dir;
+}
+const live = workspace(path.join(root, "live"));
+const tmpWs = workspace(path.join(root, "tmpws"));
+// Another temp folder stands in for the OS temp folder, so the `.wt` root is tested on its own.
+const altTemp = path.join(root, "alt-temp");
+fs.mkdirSync(altTemp);
+const wtWs = workspace(path.join(root, "x", ".wt", "dodd-core", "slug", "ws"));
+const link = path.join(root, "link-to-live");
+fs.symlinkSync(live, link, WIN ? "junction" : "dir");
+
+const fwd = (p) => p.replace(/\\/g, "/");
+const L = fwd(live);
+const T = fwd(tmpWs);
+const W = fwd(wtWs);
+const J = fwd(link);
+const Tb = tmpWs; // native separators, for PowerShell
+const Lb = live;
+
+function decide(tool, input, { cwd = live, env = {}, edit = false } = {}) {
+  const r = spawnSync(process.execPath, [HOOK, "tool", ...(edit ? ["--guards-only"] : [])], {
+    input: JSON.stringify({ session_id: "gr", cwd, tool_name: tool, tool_input: input }),
+    encoding: "utf8",
+    env: { ...BASE_ENV, ...env },
+    timeout: 15000,
+  });
+  let out = null;
+  try {
+    out = r.stdout ? JSON.parse(r.stdout) : null;
+  } catch {
+    out = null;
+  }
+  return out?.hookSpecificOutput?.permissionDecision ?? "none";
+}
+const fakeTemp = { TEMP: altTemp, TMP: altTemp, TMPDIR: altTemp };
+const asks = (name, tool, input, opts) => {
+  const d = decide(tool, input, opts);
+  check(`asks: ${name}`, d === "ask", d);
+};
+const silent = (name, tool, input, opts) => {
+  const d = decide(tool, input, opts);
+  check(`silent: ${name}`, d === "none", d);
+};
+const bash = (command) => ({ command });
+
+try {
+  // ---- Council round 3 bypasses (#337, #340) -------------------------------------------------------
+  // 1. An escaped `.\.` that the shell turns into `..`.
+  asks("escaped .\\. turned into ..", "Bash", bash(`rm -rf ${T}/.\\./live/.dodd/lessons`));
+  asks("escaped \\.\\. pair", "Bash", bash(`rm -rf ${T}/\\.\\./live/.dodd/lessons`));
+  asks("escaped dot in a cd target", "Bash", bash(`cd ${T}/.\\. && rm -rf live/.dodd/lessons`));
+  asks("escaped dot in a redirect", "Bash", bash(`echo x > ${T}/.\\./live/.dodd/machine.yaml`));
+  asks("PowerShell .. in a backslash path", "PowerShell", bash(`Remove-Item -Recurse ${Tb}\\..\\live\\.dodd\\lessons`));
+  asks("PowerShell backtick escape", "PowerShell", bash(`Remove-Item ${Tb}\\.`+"`"+`.\\live\\.dodd\\lessons`));
+  // 2. Paths computed inside interpreters, including ones that name only a temp path.
+  asks("node -e joining .. onto a temp path", "Bash", bash(`node -e "require('fs').rmSync(require('path').join('${T}','..','live/.dodd/lessons'),{recursive:true})"`));
+  asks("node -e on a temp path", "Bash", bash(`node -e "require('fs').rmSync('${T}/.dodd/lessons',{recursive:true})"`));
+  asks("python -c", "Bash", bash(`python -c "import shutil; shutil.rmtree('${T}/../live/.dodd/lessons')"`));
+  asks("bash -c", "Bash", bash(`bash -c 'rm -rf ${T}/.dodd/lessons'`));
+  asks("sh -c without quotes", "Bash", bash(`sh -c rm ${T}/.dodd/lessons`));
+  asks("pwsh -Command", "Bash", bash(`pwsh -Command Remove-Item ${T}/.dodd/lessons`));
+  asks("PowerShell -EncodedCommand next to a state path", "PowerShell", bash(`powershell -EncodedCommand AAAA ${Tb}\\.dodd\\lessons`));
+  asks("a script file run by node", "Bash", bash(`node ${T}/wipe.mjs ${T}/.dodd/lessons`));
+  asks("perl -e", "Bash", bash(`perl -e 'unlink "${T}/.dodd/machine.yaml"'`));
+  asks("find -delete", "Bash", bash(`find ${T}/.dodd/lessons -delete`));
+  asks("sed -i (its script can write any file)", "Bash", bash(`sed -i s/a/b/ ${T}/.dodd/machine.yaml`));
+  // 3. A --yes built at run time.
+  const G = `dodd --ws ${T} pack-grant tool acme read`;
+  asks("--yes from brace expansion", "Bash", bash(`${G} --{yes,} --confirm abc123`));
+  asks("--yes from an array", "Bash", bash(`a=(--yes); ${G} "\${a[@]}" --confirm abc123`));
+  asks("--yes from an array without quotes", "Bash", bash(`a=(--yes) && ${G} \${a[0]} --confirm abc123`));
+  asks("--yes with an escape", "Bash", bash(`${G} --y\\es --confirm abc123`));
+  asks("--yes from ANSI-C quoting", "Bash", bash(`${G} $'--yes' --confirm abc123`));
+  asks("--yes split by quotes", "Bash", bash(`${G} --ye''s --confirm abc123`));
+  asks("--yes in double quotes", "Bash", bash(`${G} "--yes" --confirm abc123`));
+  asks("--yes from a variable", "Bash", bash(`Y=--yes; ${G} $Y --confirm abc123`));
+  asks("--yes from a substitution", "Bash", bash(`${G} $(echo --yes) --confirm abc123`));
+  asks("--yes from backticks", "Bash", bash(`${G} \`echo --yes\` --confirm abc123`));
+  asks("--yes through xargs", "Bash", bash(`echo --yes --confirm abc123 | xargs ${G}`));
+  asks("--yes from a PowerShell array", "PowerShell", bash(`${G} @('--yes') --confirm abc123`));
+  asks("--yes from a PowerShell comma list", "PowerShell", bash(`${G} x,--yes --confirm abc123`));
+  asks("--yes from a PowerShell variable", "PowerShell", bash(`${G} $y --confirm abc123`));
+
+  // ---- Own adversarial variants: state paths that must ask ----------------------------------------
+  asks("the live state by absolute path", "Bash", bash(`rm -rf ${L}/.dodd/lessons`));
+  asks("the live state by relative path from the live cwd", "Bash", bash("rm -rf .dodd/lessons"));
+  asks("the whole state after an unchecked cd", "Bash", bash("cd " + T + "; rm -r .dodd"));
+  asks("the state folder after changing to the live root", "Bash", bash("cd " + L + " && rm -rf ./.dodd/"));
+  asks("unchecked change in PowerShell", "PowerShell", bash("Set-Location " + Tb + "; Remove-Item -Recurse .dodd"));
+  silent("git index cleanup after cd", "Bash", bash("cd " + T + "; git rm -r --cached .dodd"));
+  silent("whole temp state under a checked cd", "Bash", bash("cd " + T + " && rm -r .dodd"));
+  silent("read the state directory", "Bash", bash("ls -a .dodd"));
+  asks("a junction in temp pointing at the live workspace", "Bash", bash(`rm -rf ${J}/.dodd/lessons`));
+  if (WIN) asks("an upper-case variant of the live path", "Bash", bash(`rm -rf ${L.toUpperCase()}/.dodd/lessons`));
+  if (WIN) asks("an MSYS /c/ path", "Bash", bash(`rm -rf /c/${L.slice(3)}/.dodd/lessons`));
+  if (WIN) asks("a UNC path", "Bash", bash(`rm -rf //localhost/share/.dodd/lessons`));
+  asks("a trailing-dot name over a junction", "Bash", bash(`rm -rf ${J}./.dodd/lessons`));
+  asks("PowerShell trailing-dot name over a junction", "PowerShell", bash(`Remove-Item -Recurse ${link}.\\.dodd\\lessons`));
+  asks("a dots-only name", "PowerShell", bash(`Remove-Item -Recurse ${Tb}\\...\\.dodd\\lessons`));
+  if (!WIN) asks("a /proc/self/cwd path", "Bash", bash("rm -rf /proc/self/cwd/.dodd/lessons"), { cwd: tmpWs, env: { DODD_HOME: live } });
+  asks("a literal ..", "Bash", bash(`rm -rf ${T}/../live/.dodd/lessons`));
+  asks("a temp path and a live one", "Bash", bash(`rm -rf ${T}/.dodd/lessons ${L}/.dodd/lessons`));
+  asks("a folder above the live workspace", "Bash", bash(`rm -rf ${T}/.dodd/lessons ${fwd(root)}`));
+  asks("cd temp; relative (cd may fail)", "Bash", bash(`cd ${T}; rm -rf .dodd/lessons`));
+  asks("cd temp || relative", "Bash", bash(`cd ${T} || rm -rf .dodd/lessons`));
+  asks("cd into the live workspace", "Bash", bash(`cd ${L} && rm -rf .dodd/lessons`));
+  asks("a relative cd into state (CDPATH)", "Bash", bash("cd .dodd/lessons && rm -rf x"));
+  asks("cd without a target", "Bash", bash("cd && rm -rf .dodd/lessons"));
+  asks("cd - (the previous folder)", "Bash", bash("cd - && rm -rf .dodd/lessons"));
+  asks("mv then a write through the moved folder", "Bash", bash(`mv ${T}/a ${T}/b && rm -rf ${T}/b/j/.dodd/lessons`));
+  asks("a link made in the same command", "Bash", bash(`ln -s ${L} ${T}/j && rm -rf ${T}/j/.dodd/lessons`));
+  asks("a glued option value", "Bash", bash(`cp -t.dodd/lessons ${T}/x`));
+  asks("an --option=value", "Bash", bash(`cp --target-directory=${L}/.dodd/lessons ${T}/x`));
+  asks("a background &", "Bash", bash(`rm ${T}/x & rm .dodd/lessons/x`));
+  asks("a pipe", "Bash", bash(`ls ${T} | rm -rf .dodd/lessons`));
+  asks("a comment", "Bash", bash(`rm -rf ${T}/.dodd/lessons # temp`));
+  asks("a home path", "Bash", bash("rm -rf ~/.dodd/lessons"));
+  asks("a variable path", "Bash", bash("rm -rf $TMP/ws/.dodd/lessons"));
+  asks("a braced variable path", "Bash", bash("rm -rf ${TMPDIR}/ws/.dodd/lessons"));
+  asks("a glob", "Bash", bash(`rm -rf ${T}/.dodd/l*`));
+  asks("an 8.3 short name", "Bash", bash("rm -rf C:/PROGRA~1/ws/.dodd/lessons"));
+  asks("a stray colon (alternate data stream)", "Bash", bash(`echo x > ${T}/a:${L}/.dodd/machine.yaml`));
+  asks("an input redirect", "Bash", bash(`cat < ${T}/x > ${L}/.dodd/machine.yaml`));
+  asks("an assignment before the program", "Bash", bash(`PATH=${T} rm -rf ${T}/.dodd/lessons`));
+  asks("a program given by path", "Bash", bash(`${T}/rm -rf ${T}/.dodd/lessons`));
+  asks("the approval code by name in temp", "Bash", bash(`rm ${T}/activation.mjs ${T}/.dodd/lessons/x`));
+  asks("the apply code by name in temp", "Bash", bash(`touch ${T}/applyUpdate ${T}/.dodd/knowledge-updates/x`));
+  asks("a redirect into the live registry", "Bash", bash(`echo x > ${L}/.dodd/machine.yaml`));
+  asks("a glued redirect into the live registry", "Bash", bash(`echo x >${L}/.dodd/machine.yaml`));
+  asks("a list redirected into live state", "Bash", bash(`ls ${T} > ${L}/.dodd/lessons/log`));
+  asks("copying live state out", "Bash", bash(`cat ${L}/.dodd/lessons/activations.json > ${T}/a`));
+  asks("PowerShell comma array with a live path", "PowerShell", bash(`Remove-Item ${Tb}\\x,${Lb}\\.dodd\\lessons`));
+  asks("PowerShell comma array with a relative path", "PowerShell", bash(`Remove-Item ${Tb}\\x,.dodd\\lessons`));
+  asks("PowerShell $env:TEMP", "PowerShell", bash("Remove-Item $env:TEMP\\ws\\.dodd\\lessons"));
+  asks("PowerShell splatting", "PowerShell", bash(`Remove-Item @p ${Tb}\\.dodd\\lessons`));
+  asks("PowerShell -Path:value", "PowerShell", bash(`Remove-Item -Path:${L}/.dodd/lessons`));
+  asks("PowerShell dot-sourcing", "PowerShell", bash(`. ${Tb}\\x.ps1 ${Tb}\\.dodd\\lessons`));
+  asks("a temp cwd that is itself the live workspace (no DODD_HOME)", "Bash", bash("rm -rf .dodd/lessons"), { cwd: tmpWs });
+  asks("a relative path in Codex (its workdir is unknown)", "Bash", bash("rm -rf .dodd/lessons"), { cwd: tmpWs, env: { DODD_HOME: live, DODD_HARNESS: "codex" } });
+  asks("a relative path in Antigravity", "Bash", bash("rm -rf .dodd/lessons"), { cwd: tmpWs, env: { DODD_HOME: live, DODD_HARNESS: "antigravity" } });
+  asks("a temp path when temp is not a disposable root", "Bash", bash(`rm -rf ${T}/.dodd/lessons`), { env: fakeTemp });
+
+  // ---- Q53: disposable copies get no prompt ------------------------------------------------------
+  silent("rm of temp lesson state from the live cwd", "Bash", bash(`rm -rf ${T}/.dodd/lessons`));
+  silent("rm -- of temp lesson state", "Bash", bash(`rm -rf -- ${T}/.dodd/lessons`));
+  silent("rm of temp knowledge updates", "Bash", bash(`rm -rf ${T}/.dodd/knowledge-updates`));
+  silent("mkdir and touch of temp state", "Bash", bash(`mkdir -p ${T}/.dodd/lessons && touch ${T}/.dodd/lessons/activations.json`));
+  silent("echo into the temp registry", "Bash", bash(`echo packOverrides >> ${T}/.dodd/machine.yaml`));
+  silent("cp into the temp registry", "Bash", bash(`cp ${T}/a.yaml ${T}/.dodd/machine.yaml`));
+  silent("mv of temp state", "Bash", bash(`mv ${T}/.dodd/lessons ${T}/old-lessons`));
+  silent("cd temp && relative writes", "Bash", bash(`cd ${T} && mkdir -p .dodd/lessons && rm -rf .dodd/lessons`));
+  silent("a relative path from a temp cwd with DODD_HOME on the live workspace", "Bash", bash("rm -rf .dodd/lessons"), { cwd: tmpWs, env: { DODD_HOME: live } });
+  // Native separators: a backslash is a path separator only in Windows PowerShell.
+  silent("PowerShell Remove-Item on temp state", "PowerShell", bash(`Remove-Item -Recurse -Force ${path.join(tmpWs, ".dodd", "lessons")}`));
+  silent("a .wt worktree copy", "Bash", bash(`rm -rf ${W}/.dodd/lessons`), { env: fakeTemp });
+  silent("Codex: cd temp && relative", "Bash", bash(`cd ${T} && rm -rf .dodd/lessons`), { cwd: live, env: { DODD_HARNESS: "codex" } });
+  silent("Codex: an absolute temp path", "Bash", bash(`rm -rf ${T}/.dodd/lessons`), { env: { DODD_HARNESS: "codex" } });
+  silent("reading live state", "Bash", bash("cat .dodd/lessons/activations.json"));
+
+  // ---- Q58: the grant store ----------------------------------------------------------------------
+  asks("a write to the live grant store", "Bash", bash("echo {} > .dodd/pack-grants.json"));
+  asks("a literal write to the live grant store", "Bash", bash(`cp ${T}/g.json ${L}/.dodd/pack-grants.json`));
+  asks("removing the live grant lock", "Bash", bash(`rm -rf ${L}/.dodd/locks/pack-grants.lock`));
+  asks("a ? glob on the grant store", "Bash", bash(`rm ${L}/.dodd/pack-grant?.json`));
+  asks("a glob in .dodd", "Bash", bash(`rm ${L}/.dodd/p*`));
+  asks("a glob in the locks folder", "Bash", bash(`rm -rf ${L}/.dodd/locks/*`));
+  asks("the 8.3 name", "PowerShell", bash(`del ${Lb}\\.dodd\\PACK-G~1.JSO`));
+  asks("node -e writing the store", "Bash", bash(`node -e "require('fs').writeFileSync('.dodd/pack-grants.json','{}')"`));
+  asks("a file edit of the live store", "Write", { file_path: path.join(live, ".dodd", "pack-grants.json"), content: "{}" }, { edit: true });
+  asks("a file edit of the live lock", "Write", { file_path: path.join(live, ".dodd", "locks", "pack-grants.lock"), content: "" }, { edit: true });
+  asks("a relative file edit of the store", "Edit", { file_path: ".dodd/pack-grants.json", old_string: "a", new_string: "b" }, { edit: true });
+  asks("an MCP argument through a junction", "mcp__fs__write_file", { path: `${J}/.dodd/pack-grants.json`, content: "{}" });
+  silent("removing a temp grant store", "Bash", bash(`rm ${T}/.dodd/pack-grants.json`));
+  silent("reading the live grant store", "Bash", bash("cat .dodd/pack-grants.json"));
+  silent("a file edit of a temp grant store", "Write", { file_path: path.join(tmpWs, ".dodd", "pack-grants.json"), content: "{}" }, { edit: true });
+
+  // ---- Q58: dodd pack-grant ----------------------------------------------------------------------
+  for (const sub of ["task acme --projects A", "tool acme read", "revoke-task acme", "revoke-tool acme read"]) {
+    asks(`pack-grant ${sub.split(" ")[0]} --yes on the inherited workspace`, "Bash", bash(`dodd pack-grant ${sub} --yes --confirm abc123`));
+  }
+  asks("--confirm without --yes", "Bash", bash("dodd pack-grant tool acme read --confirm abc123"));
+  asks("--ws on the live workspace", "Bash", bash(`dodd --ws ${L} pack-grant tool acme read --yes --confirm abc123`));
+  asks("--ws through a junction to live", "Bash", bash(`dodd --ws ${J} pack-grant tool acme read --yes --confirm abc123`));
+  asks("a relative --ws", "Bash", bash("dodd --ws . pack-grant tool acme read --yes --confirm abc123"));
+  asks("--ws given twice", "Bash", bash(`dodd --ws ${T} --ws ${L} pack-grant tool acme read --yes --confirm abc123`));
+  asks("--ws=", "Bash", bash(`dodd --ws=${T} pack-grant tool acme read --yes --confirm abc123`));
+  asks("--core next to a temp --ws", "Bash", bash(`dodd --ws ${T} --core ${T} pack-grant tool acme read --yes --confirm abc123`));
+  asks("a DODD_HOME assignment", "Bash", bash(`DODD_HOME=${T} node ${CORE}/ops/scripts/pack-grant.mjs tool acme read --yes --confirm abc123`));
+  asks("pack-grant.mjs directly", "Bash", bash("node ops/scripts/pack-grant.mjs tool acme read --yes --confirm abc123"));
+  asks("pack-grant-cli.ts directly", "Bash", bash("node --import tsx src/pack-grant-cli.ts tool acme read --yes --confirm abc123"));
+  asks("bash -c around it", "Bash", bash(`bash -c 'dodd --ws ${T} pack-grant tool acme read --yes --confirm abc123'`));
+  asks("a second command after a temp one", "Bash", bash(`${G} --yes --confirm abc123; dodd pack-grant tool acme read --yes --confirm abc123`));
+  asks("upper-case --YES", "Bash", bash("dodd pack-grant tool acme read --YES --confirm abc123"));
+  asks("PowerShell with a projects list", "PowerShell", bash(`dodd --ws ${T} pack-grant task acme --projects A,B --yes --confirm abc123`));
+  asks("an MCP shell tool", "mcp__shell__run_command", { command: "dodd pack-grant tool acme read --yes --confirm abc123" });
+  asks("a temp --ws when temp is not a disposable root", "Bash", bash(`${G} --yes --confirm abc123`), { env: fakeTemp });
+  silent("a preview", "Bash", bash("dodd pack-grant tool acme read"));
+  silent("list", "Bash", bash("dodd pack-grant list --json"));
+  silent("an echo of the command", "Bash", bash('echo "dodd pack-grant tool acme read --yes --confirm abc123"'));
+  silent("a git log search", "Bash", bash("git log --oneline --grep pack-grant"));
+  silent("--yes with a temp --ws", "Bash", bash(`${G} --yes --confirm abc123`));
+  silent("dodd.mjs with a temp --ws", "Bash", bash(`node ${CORE}/ops/scripts/dodd.mjs --ws ${T} pack-grant revoke-task acme --yes --confirm abc123`));
+  silent("--yes with a .wt --ws", "Bash", bash(`dodd --ws ${W} pack-grant tool acme read --yes --confirm abc123`), { env: fakeTemp });
+
+  // ---- A read that names a browser opener is not one (coordinator item, v0.52) ----------------------
+  silent("grep for dodd.mjs open, lessons.mjs approve and open.bat", "Bash", bash(`cd ${W} && grep -n "print\\|openPlan\\|dodd.mjs open\\|function approve" ops/scripts/lessons.mjs | head -20`));
+  silent("rg for lessons.mjs approve", "Bash", bash('rg -n "lessons.mjs approve|open.bat" docs plugins'));
+  silent("grep -E for open.bat and dodd open", "Bash", bash("grep -rnE 'open\\.bat|dodd open' docs"));
+  asks("a real dodd.mjs open", "Bash", bash("node ops/scripts/dodd.mjs open"));
+  asks("dodd.mjs open after a cd", "Bash", bash(`cd ${W} && node ops/scripts/dodd.mjs open`));
+  asks("dodd.mjs open after a grep", "Bash", bash('grep -n "x" a.md; node ops/scripts/dodd.mjs open'));
+  asks("lessons.mjs approve without --print", "Bash", bash("node ops/scripts/lessons.mjs approve demo"));
+  asks("open.bat", "Bash", bash("cmd /c open.bat"));
+  asks("sed running dodd.mjs open (its e command)", "Bash", bash("sed -n '1e node ops/scripts/dodd.mjs open' a.md"));
+  asks("rg --pre running dodd.mjs open", "Bash", bash("rg --pre 'node ops/scripts/dodd.mjs open' x a.md"));
+
+  // ---- Review round 1 on #356 ----------------------------------------------------------------------
+  // 1. A read that runs a command still counts for the browser check.
+  asks("ls $(dodd.mjs open)", "Bash", bash("ls $(node ops/scripts/dodd.mjs open)"));
+  asks('cat "$(dodd open)"', "Bash", bash('cat "$(dodd open)"'));
+  asks("echo with backticks", "Bash", bash("echo `dodd open`"));
+  asks("grep with process substitution", "Bash", bash("grep x <(dodd open)"));
+  asks("PowerShell echo $(dodd open)", "PowerShell", bash("echo $(dodd open)"));
+  asks("PowerShell echo (dodd open)", "PowerShell", bash("echo (dodd open)"));
+  asks("PowerShell echo @(dodd open)", "PowerShell", bash("echo @(dodd open)"));
+  asks("ls $(lessons.mjs approve)", "Bash", bash("ls $(node ops/scripts/lessons.mjs approve abc)"));
+  asks("git grep --open-files-in-pager", "Bash", bash("git grep --open-files-in-pager='dodd open' foo"));
+  asks("git grep -O with its pager", "Bash", bash("git grep -O 'dodd open' foo"));
+  asks("git grep -nO clustered", "Bash", bash("git grep -nO 'dodd open' foo"));
+  asks("a reader in the background with &", "Bash", bash("echo x & dodd open"));
+  asks("GIT_PAGER on a read", "Bash", bash("GIT_PAGER='dodd open' git log"));
+  asks("GIT_EXTERNAL_DIFF on a read", "Bash", bash("GIT_EXTERNAL_DIFF='dodd open' git diff"));
+  asks("sort --compress-program", "Bash", bash("sort --compress-program='dodd open' a.md"));
+  // 2. cp and mv glue a value onto -t, -T and -S.
+  const lessonsDir = path.join(live, ".dodd", "lessons");
+  asks("cp -tab from inside live state", "Bash", bash(`cp -tab ${T}/.dodd/lessons/f`), { cwd: lessonsDir });
+  asks("mv -Tab", "Bash", bash(`mv -Tab ${T}/.dodd/lessons/f`), { cwd: lessonsDir });
+  asks("cp -rt glued", "Bash", bash(`cp -rtx ${T}/.dodd/lessons/f`), { cwd: lessonsDir });
+  asks("cp -Sx", "Bash", bash(`cp -Sx ${T}/a ${T}/.dodd/machine.yaml`), { cwd: lessonsDir });
+  silent("cp -rf between temp paths", "Bash", bash(`cp -rf ${T}/a ${T}/.dodd/lessons`));
+  // 3. A path on a drive that does not resolve (a PowerShell-only drive, say).
+  if (WIN) {
+    const free = "QRSTUVWXYZJKLMNOP".split("").find((d) => !fs.existsSync(`${d}:\\`));
+    if (free) {
+      asks("a .wt path on a missing drive", "Bash", bash(`rm -rf ${free}:/.wt/x/.dodd/lessons`));
+      asks("PowerShell .wt path on a missing drive", "PowerShell", bash(`Remove-Item -Recurse ${free}:\\.wt\\x\\.dodd\\lessons`));
+    }
+  }
+  // 4. The grant name with ANSI-C quoting, and --ws after --.
+  asks("pack-gr$'a'nt", "Bash", bash("dodd pack-gr$'a'nt tool acme read --yes --confirm abc123"));
+  asks("--ws after --", "Bash", bash(`dodd pack-grant tool acme read --yes --confirm abc123 -- --ws ${T}`));
+  asks("-- before a temp --ws", "Bash", bash(`dodd pack-grant -- --ws ${T} tool acme read --yes --confirm abc123`));
+
+  // ---- Follow-up: a glob or 8.3 name for the .dodd folder, and a pager glued onto -O -------------------
+  asks("a ? glob on .dodd", "Bash", bash(`rm -rf ${L}/.dod?/lessons`));
+  asks("a * glob on .dodd", "Bash", bash("rm -rf .d*/lessons"));
+  asks("a .* glob", "Bash", bash("rm -rf .*/lessons/activations.json"));
+  asks("a bracket glob on .dodd", "Bash", bash("echo x > .d[o]dd/machine.yaml"));
+  asks("the 8.3 folder name", "Bash", bash(`rm -rf ${L}/DODD~1/lessons`));
+  asks("the 8.3 folder name in PowerShell", "PowerShell", bash(`Remove-Item ${Lb}\\DODD~1\\machine.yaml`));
+  asks("knowledge updates under a glob", "Bash", bash("rm -rf .dod?/knowledge-updates"));
+  asks("the grant lock under a glob", "Bash", bash("rm .dod*/locks/*"));
+  asks("git grep -O glued pager", "Bash", bash("git grep -O'dodd open' foo"));
+  asks("git grep -nO glued pager", "Bash", bash("git grep -nO'node ops/scripts/dodd.mjs open' foo"));
+  asks("git grep -O glued lessons.mjs approve", "Bash", bash("git grep -O'node ops/scripts/lessons.mjs approve x' foo"));
+  asks("git grep -O glued open.bat", "Bash", bash("git grep -Oopen.bat foo"));
+  silent("reading state under a glob", "Bash", bash("cat .dod?/lessons/activations.json"));
+  silent("deleting a dot-folder that is not .dodd", "Bash", bash("rm -rf node_modules/.cache"));
+  silent("a glob in another dot-folder", "Bash", bash("rm -rf .cache/*"));
+  silent("a glob on file names", "Bash", bash("rm -f dist/*.map"));
+  silent("git grep -O with a plain pager", "Bash", bash("git grep -Oless foo"));
+  silent("relief still holds for a literal temp path", "Bash", bash(`rm -rf ${T}/.dodd/lessons`));
+} finally {
+  try {
+    fs.unlinkSync(link); // remove the link itself, never its target
+  } catch {
+    try {
+      fs.rmdirSync(link);
+    } catch {
+      /* already gone */
+    }
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+console.log(`${pass}/${total} guard relief checks passed`);
+if (pass !== total) process.exitCode = 1;

@@ -1,0 +1,32 @@
+name: release-check
+type: cache-writer
+description: >
+  Checks the core checkout and installed pack repositories for newer release refs, caches available releases and merged work awaiting release, and records update information for the dashboard.
+platform: local
+frequency: daily
+time: "08:05"
+timezone: UTC
+created: 2026-10-27
+
+display:
+  name: "Release Check"
+  label: "RC"
+  color: "#a3a3ff"
+  summary: "Checks the core and installed packs for newer release refs and records available updates."
+  category: "Maintenance"
+  group: "Repos & releases"
+
+runner: node
+exec:
+  command: node
+  args: ["check.mjs"]
+  base: job
+allowedTools: []
+model: none
+timeoutMin: 3
+# On by default: git fetches of the tags and the release branch (refs only), free.
+enabled: true
+ingestsExternalContent: false
+managedBy: jobs
+outputs:
+  - .dodd/cache/updates/release-check.json

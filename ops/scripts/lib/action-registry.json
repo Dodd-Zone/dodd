@@ -1,0 +1,50 @@
+{
+  "actions": {
+    "start": null,
+    "open": null,
+    "update": "update",
+    "upgrade": "upgrade",
+    "versions": "versions",
+    "release": "release",
+    "publish": "publish-release",
+    "doctor": "doctor",
+    "staging": "staging",
+    "wt": "wt",
+    "task-get": "task-get",
+    "pack-grant": "pack-grant",
+    "packs": "packs",
+    "sync": null,
+    "hook": null
+  },
+  "hooks": {
+    "claude-code": {
+      "session-start": "lessons-hook",
+      "prompt": "lessons-hook",
+      "tool": "lessons-hook",
+      "stop": "lessons-hook",
+      "precompact": "checkpoint-hook",
+      "postcompact": "checkpoint-hook",
+      "facts": "checkpoint-hook",
+      "checkpoint": "checkpoint-hook",
+      "git-guard": "git-guard",
+      "model-advisor": "model-advisor",
+      "verify": "verify-hook"
+    },
+    "codex": {
+      "precompact": "codex-hook",
+      "postcompact": "codex-hook",
+      "stop": "codex-hook",
+      "session-start": "codex-hook",
+      "prompt": "codex-hook",
+      "tool": "codex-hook",
+      "verify": "codex-hook"
+    },
+    "antigravity": {
+      "session-start": "agy-hook",
+      "pre-invocation": "agy-hook",
+      "post-invocation": "agy-hook",
+      "pre-tool-use": "agy-hook",
+      "stop": "agy-hook"
+    }
+  }
+}

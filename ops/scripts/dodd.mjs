@@ -1,0 +1,223 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { installPath } from './lib/versions.mjs';
+import { isStagingWorkspace, MARKER, PROD_PORT, pidAlive, readServing } from './lib/staging.mjs';
+import { configFileOf } from './lib/legacy-names.mjs';
+import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
+import { available, hostTools, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
+import { adapterAction } from './adapter-action.mjs';
+import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
+import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
+import { inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
+
+const self = fileURLToPath(new URL('../../', import.meta.url));
+const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/action-registry.json', import.meta.url), 'utf8'));
+const sync = { 'claude-code': 'claude-sync', codex: 'codex-sync', antigravity: 'agy-sync' };
+const actions = Object.keys(scripts);
+const help = 'node <stable-core>/ops/scripts/dodd.mjs <action> [--ws <workspace>] [--core <checkout>] [--plan --json] [backend arguments]\n' +
+  actions.join(' | ') + '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.';
+
+function parse(action, argv) {
+  const end = argv.indexOf('--');
+  const flags = argv.slice(0, end < 0 ? argv.length : end);
+  const options = { plan: flags.includes('--plan'), help: flags.includes('--help'), json: flags.includes('--json'), args: [] };
+  for (let i = 0; i < flags.length; i++) {
+    const a = flags[i];
+    if (a === '--plan' || (a === '--json' && options.plan)) continue;
+    // staging --core selects the checkout to serve, not the CLI installation.
+    if (a === '--ws' || (a === '--core' && action !== 'staging')) {
+      const value = flags[++i];
+      if (!value || value.startsWith('--') || options[a.slice(2)]) throw new Error('invalid-path-option');
+      options[a.slice(2)] = path.resolve(value);
+    } else options.args.push(a);
+  }
+  if (end >= 0) options.args.push(...argv.slice(end));
+  return options;
+}
+function workspace(core, explicit) {
+  const selected = explicit || process.env.DODD_HOME || process.env.JARVIS_HOME;
+  if (selected) return path.resolve(selected);
+  return [process.cwd(), path.resolve(core, '../dodd')].find(p => fs.existsSync(configFileOf(p)));
+}
+const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'invalid-port', 'unreadable-workspace-config',
+  'invalid-launch-adapter', 'invalid-launch-strategy', 'invalid-adapter-path', 'staging-refuses-launch-adapter',
+  'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
+  'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
+  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path']);
+
+/** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
+ *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
+export const OPEN_PATH_RE = /^\/(?!\/)[A-Za-z0-9/_.=?#-]{0,200}$/;
+function openPath(args) {
+  const i = args.indexOf('--path');
+  if (i < 0) return '';
+  const value = args[i + 1];
+  if (!value || !OPEN_PATH_RE.test(value)) throw new Error('invalid-open-path');
+  args.splice(i, 2);
+  return value;
+}
+
+export async function main(input) {
+  // These global options can precede the command as well as follow it.
+  const prefix = [];
+  let offset = 0;
+  while (['--ws', '--core', '--port', '--plan', '--json'].includes(input[offset]) || input[offset]?.startsWith('--port=')) {
+    const key = input[offset++]; prefix.push(key);
+    if (['--ws', '--core', '--port'].includes(key)) prefix.push(input[offset++]);
+  }
+  const [action, ...tail] = input.slice(offset);
+  const argv = [...prefix, ...tail];
+  if (!action || action === '--help' || action === '-h') { console.log(help); return action ? 0 : 2; }
+  const report = { action: actions.includes(action) ? action : null, platform: process.platform, arch: process.arch,
+    strategy: null, prerequisites: [], status: 'ready' };
+  let options;
+  let execute;
+  const need = (name, ok, version) => { report.prerequisites.push({ name, available: !!ok, ...(version && { version }) }); };
+  try {
+    options = parse(action, argv);
+    if (!report.action) throw new Error('unsupported-action');
+    if (options.help) { console.log(help); return 0; }
+    const tools = hostTools(process.platform, process.arch);
+    const core = installPath(options.core || process.env.DODD_CORE || self);
+    const ws = workspace(core, options.ws);
+    const args = [...options.args];
+    const env = { ...process.env, DODD_CORE: core, ...(ws && { DODD_HOME: ws }) };
+    const childEnv = withoutMcpBridgeCredentials(env);
+    const script = name => path.join(core, 'ops/scripts', name + '.mjs');
+    const backend = (name, file, forwarded, child = childEnv) => {
+      report.strategy = name;
+      need('backend', fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+      execute = () => runNode(file, forwarded, child);
+    };
+    need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
+    if (['start', 'open', 'update', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws) {
+      if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
+    }
+    if (action === 'sync') {
+      const host = args.shift();
+      if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
+      backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
+    } else if (action === 'hook') {
+      const [host, mode] = args.splice(0, 2);
+      if (!Object.hasOwn(hooks, host) || !Object.hasOwn(hooks[host], mode)) throw new Error('unsupported-harness-mode');
+      const handler = hooks[host][mode];
+      const prefix = ['git-guard', 'model-advisor', 'verify', 'checkpoint'].includes(mode) ? [] : [mode];
+      backend(handler, path.join(core, 'plugins/dodd/hooks', handler + '.mjs'), [...prefix, ...args, ...(host !== 'claude-code' && ws ? ['--ws', ws] : [])]);
+    } else if (['start', 'open', 'update'].includes(action)) {
+      if (!fs.existsSync(configFileOf(ws)) && !fs.existsSync(path.join(ws, 'content'))) throw new Error('workspace-required');
+      const page = action === 'open' ? openPath(args) : '';
+      if (page) report.path = page;
+      const strategy = await launchStrategy(ws, core);
+      report.strategy = strategy.name;
+      const selected = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
+      let port = selected.port;
+      report.port = port;
+      if (!strategy.entry && strategy.name !== 'staging') {
+        args.splice(0, args.length, ...selected.args);
+        Object.assign(env, dashboardEnvironment(env, port));
+        Object.assign(childEnv, dashboardEnvironment(childEnv, port));
+      }
+      const app = path.join(core, 'apps/control-plane');
+      if (strategy.name === 'staging') {
+        if (action === 'update') throw new Error('staging-requires-staging-action');
+        const marker = JSON.parse(fs.readFileSync(path.join(ws, MARKER)));
+        if (!path.isAbsolute(marker.from ?? '') || !Number.isInteger(marker.port) || marker.port === PROD_PORT ||
+            marker.port < 1 || marker.port > 65535 || args.length) throw new Error('invalid-staging-marker');
+        port = marker.port;
+        report.port = port;
+        if (action === 'start') {
+          backend('staging', script('staging'), ['start', '--ws', marker.from, '--org', path.dirname(marker.from), '--port', String(port)]);
+        } else {
+          const serving = readServing(ws);
+          if (serving?.port !== port || !pidAlive(serving.pid)) throw new Error('staging-not-serving');
+        }
+      } else if (action === 'update') {
+        if (args.includes('--launch-adapter')) throw new Error('invalid-adapter-arguments');
+        if (strategy.entry) {
+          need('adapter-callback', fs.existsSync(script('adapter-action')));
+        } else {
+          const shim = path.join(ws, process.platform === 'win32' ? 'start.bat' : 'start.sh');
+          let runnable = false;
+          try { fs.accessSync(shim, fs.constants.X_OK); runnable = fs.statSync(shim).isFile(); } catch { /* unavailable */ }
+          need('workspace-restart-shim', runnable);
+        }
+        backend('update/' + strategy.name, script('update'), ['--ws', ws, '--core', core,
+          '--port', String(port),
+          ...(strategy.entry ? ['--launch-adapter', strategy.name] : []), ...selected.args]);
+      } else if (strategy.entry) {
+        if (args.some(a => ['--ws', '--core', '--build-if-idle'].includes(a))) throw new Error('invalid-adapter-arguments');
+        execute = () => adapterAction({ ...strategy, verb: action, ws, core, port, args, env });
+      } else {
+        if (args.length) throw new Error('invalid-start-arguments');
+        const windows = process.platform === 'win32';
+        const stop = path.join(app, 'stop-running.' + (windows ? 'ps1' : 'mjs'));
+        need('dashboard-stopper', fs.existsSync(stop));
+        need('dashboard-preparation', fs.existsSync(script('start-dashboard')));
+        execute = () => {
+          const status = windows ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
+            : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
+          return status || runNode(script('start-dashboard'), ['--port', String(port)], env);
+        };
+      }
+      if ((!strategy.entry && strategy.name !== 'staging') || action === 'update') {
+        if (!strategy.entry || process.platform === 'win32') {
+          for (const bin of tools.stop) need(bin, available(bin, env));
+        }
+        const version = pnpmVersion(core, env);
+        need('pnpm', version, version);
+        if (action === 'update') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
+      }
+      if (action === 'open' && !strategy.entry) {
+        report.opener = available(tools.opener, env) ? tools.opener : 'print-url';
+        execute = () => openLocal({ workspace: ws, port, env, path: page, opener: report.opener === 'print-url' ? null : report.opener,
+          verify: strategy.name === 'staging' ? null : () => { try { return !!inspectDashboardOwner(ws, port); } catch { return false; } },
+          start: strategy.name === 'staging' ? null : [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, '--port', String(port)] });
+      }
+      // DODD_NO_BROWSER=1 wins over every launcher, a pack adapter's included: print the URL only.
+      if (action === 'open' && noBrowser(env)) {
+        report.opener = 'print-url';
+        report.noBrowser = true;
+        execute = () => openLocal({ workspace: ws, port, env, path: page, opener: null, start: null });
+      }
+    } else {
+      if (action === 'doctor') {
+        if (args.includes('--fetch')) throw new Error('doctor-fetch-needs-direct-command');
+        args.unshift('--quick');
+      }
+      if (action === 'staging' && ws) args.push('--ws', ws);
+      if (action === 'upgrade') {
+        if (ws && isStagingWorkspace(ws)) throw new Error('staging-requires-staging-action');
+        if (!args.includes('--check')) {
+          const version = pnpmVersion(core, env);
+          need('pnpm', version, version);
+        }
+      }
+      backend(scripts[action], script(scripts[action]), args);
+    }
+    if (report.prerequisites.some(p => !p.available)) throw new Error('missing-prerequisite');
+  } catch (e) {
+    report.status = 'blocked';
+    if (e instanceof HeldLaunchAdapterError) {
+      if (!options?.plan) {
+        console.error(e.message);
+        return 2;
+      }
+      report.code = 'held-launch-adapter';
+      report.reason = e.message;
+    } else {
+      report.code = knownErrors.has(e.message) ? e.message : 'invalid-install-or-configuration';
+    }
+  }
+  if (options?.plan || report.status !== 'ready') {
+    if (options?.json && options.plan) console.log(JSON.stringify(report));
+    else (report.status === 'ready' ? console.log : console.error)(JSON.stringify(report, null, 2));
+    return report.status === 'ready' ? 0 : 2;
+  }
+  return execute();
+}
+
+if (isMainModule(import.meta.url)) main(process.argv.slice(2)).then(code => { process.exitCode = code; })
+  .catch(() => { console.error('action-failed'); process.exitCode = 1; });

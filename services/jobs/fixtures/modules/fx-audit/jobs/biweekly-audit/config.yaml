@@ -1,0 +1,21 @@
+name: biweekly-audit
+description: Self-test fixture. Runs Fridays 10:00 on even ISO weeks; odd weeks are recorded as skips.
+frequency: biweekly (every other Friday, even ISO weeks)
+cron: "0 10 * * 5"
+runIsoWeeks: even
+timezone: Asia/Yerevan
+model: default
+output: content/ops-runs/biweekly-audit/YYYY-MM/YYYY-MM-DD-biweekly-audit.md
+display:
+  name: "Biweekly Audit"
+  label: "BA"
+  color: "#ec4899"
+runner: claude
+allowedTools:
+  - Read
+  - Edit(content/ops-runs/biweekly-audit/**)
+timeoutMin: 20
+enabled: false
+ingestsExternalContent: true
+trustedFixedPrompt: false
+managedBy: jobs

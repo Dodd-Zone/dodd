@@ -1,0 +1,78 @@
+// Next writes next-env.d.ts at its project root even with a custom tsconfigPath.
+// Selected-port stock launches therefore need a private project root as well as
+// a private dist directory. Default launch and adapter build contracts stay put.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_DASHBOARD_PORT } from './launch-port.mjs';
+const projects = new Map();
+
+export function nextProject(dashboard, env, port) {
+  if (port === DEFAULT_DASHBOARD_PORT) return dashboard;
+  const project = path.join(dashboard, `.next-launch-${port}`);
+  if (projects.has(project)) return project;
+  fs.mkdirSync(project, { recursive: true });
+  for (const name of ['components', 'lib', 'public', 'node_modules', 'scripts']) {
+    const source = path.join(dashboard, name), target = path.join(project, name);
+    if (fs.existsSync(source) && !fs.existsSync(target)) fs.symlinkSync(source, target, 'junction');
+  }
+  // Next's route watcher does not traverse a junction used as its app root.
+  // Mirror source directories and watch additions, deletions and atomic editor
+  // saves. Each launcher owns one mirror; generated files never flow back.
+  const sources = ['app', 'instrumentation.ts', 'middleware.ts', 'package.json', 'views.yaml'];
+  const sync = (source, target) => {
+    // Every removable target is below the selected, generated project root.
+    if (!path.resolve(target).startsWith(path.resolve(project) + path.sep)) throw new Error('invalid Next mirror target');
+    if (!fs.existsSync(source)) { fs.rmSync(target, { recursive: true, force: true }); return; }
+    if (fs.statSync(source).isDirectory()) {
+      fs.mkdirSync(target, { recursive: true });
+      const names = fs.readdirSync(source);
+      for (const name of names) sync(path.join(source, name), path.join(target, name));
+      for (const name of fs.readdirSync(target)) if (!names.includes(name)) sync(path.join(source, name), path.join(target, name));
+    } else if (!fs.existsSync(target) || !fs.readFileSync(source).equals(fs.readFileSync(target))) fs.copyFileSync(source, target);
+  };
+  const refresh = () => { for (const name of sources) sync(path.join(dashboard, name), path.join(project, name)); };
+  refresh();
+  let pending;
+  const changed = (_event, name) => {
+    if (name && String(name).startsWith('.next')) return;
+    clearTimeout(pending);
+    pending = setTimeout(() => {
+      try { refresh(); }
+      catch (error) { console.error(`[dodd] Next source mirror: ${error.message}`); }
+    }, 50);
+    pending.unref();
+  };
+  const watchers = [];
+  // Watch only source trees, never node_modules or any server's build output.
+  watchers.push(fs.watch(dashboard, (_event, name) => {
+    if (!name || sources.includes(String(name))) changed(_event, name);
+  }));
+  for (const name of sources) {
+    const source = path.join(dashboard, name);
+    if (fs.existsSync(source) && fs.statSync(source).isDirectory()) {
+      try { watchers.push(fs.watch(source, { recursive: true }, changed)); }
+      catch (error) {
+        if (error.code !== 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM') throw error;
+        // Linux/WSL Node does not implement recursive fs.watch. The root watch
+        // still covers normal app pages; nested files are refreshed on launch.
+        watchers.push(fs.watch(source, changed));
+      }
+    }
+  }
+  for (const watcher of watchers) watcher.unref();
+  projects.set(project, () => { clearTimeout(pending); for (const watcher of watchers) watcher.close(); projects.delete(project); });
+  const distDir = path.relative(project, path.resolve(dashboard, env.DODD_DIST_DIR || `.next-port-${port}`)).split(path.sep).join('/');
+  fs.writeFileSync(path.join(project, 'next.config.mjs'), `import config from '../next.config.mjs';
+export default { ...config, distDir: ${JSON.stringify(distDir)}, typescript: { ...config.typescript, tsconfigPath: 'tsconfig.json' } };
+`);
+  // Do not inherit includes: those would pull in the shared next-env and other
+  // servers' generated validators. Next adds only this project's route inputs.
+  fs.writeFileSync(path.join(project, 'tsconfig.json'), JSON.stringify({
+    extends: '../tsconfig.json', compilerOptions: { tsBuildInfoFile: './tsconfig.tsbuildinfo' },
+    include: ['app/**/*.ts', 'app/**/*.tsx', 'components/**/*.tsx', 'lib/**/*.ts', 'next-env.d.ts', `${distDir}/types/**/*.ts`],
+    exclude: ['node_modules'],
+  }, null, 2) + '\n');
+  return project;
+}
+
+export function closeNextProject(project) { projects.get(project)?.(); }

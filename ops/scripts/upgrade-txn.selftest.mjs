@@ -1,0 +1,441 @@
+#!/usr/bin/env node
+// Self-test for the update transaction through upgrade.mjs (v0.52 E+F contract 4.3 to 4.6; F3, F4):
+// prepare fails before anything stops (T1, T2); a pack-only update and a phased core update commit;
+// a failed migration run rolls back (V3), and so does a pack the gate holds after the switch (V2); a crash in the switch and one in the rollback are repaired
+// by --recover, and a second recovery changes nothing (T4, T5 through the command); a pack the owner
+// turned off stays off; the single-checkout layout fast-forwards and resets (D24).
+// Disposable folders under the OS temp folder, local bare repos as origins, an ephemeral port.
+//
+//   node ops/scripts/upgrade-txn.selftest.mjs
+
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { flipLink, prepareVersion, readState, samePath, writeState } from './lib/versions.mjs';
+import { readRecord } from './lib/migrations.mjs';
+
+const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed += 1;
+  else failed += 1;
+  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${String(detail).slice(0, 1500)})` : ''}`);
+};
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-upgrade-txn-')));
+const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+const env = { ...process.env, DODD_NO_BROWSER: '1' };
+for (const k of ['DODD_HOME', 'JARVIS_HOME', 'DODD_UPGRADE_FAULT']) delete env[k];
+const LINK = process.platform === 'win32' ? 'junction' : 'dir';
+// Links into this checkout's node_modules: removed by themselves before the temp tree, never followed.
+const outward = [];
+
+const MCP_OK = [
+  "import readline from 'node:readline';",
+  "const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');",
+  "readline.createInterface({ input: process.stdin }).on('line', (l) => {",
+  '  let m; try { m = JSON.parse(l); } catch { return; }',
+  "  if (m.id === 1) send({ id: 1, result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'fixture', version: '1' } } });",
+  "  if (m.id === 2) send({ id: 2, result: { tools: [{ name: 'fixture_tool' }] } });",
+  '});',
+].join('\n') + '\n';
+const migrateStub = (code) => `console.log('fixture migrate');\nprocess.exit(${code});\n`;
+
+/** A core checkout carrying this branch's updater and stubs for what a new release runs. */
+function coreFixture(dir) {
+  const scripts = path.join(dir, 'ops', 'scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const f of ['upgrade.mjs', 'packs.mjs', 'adapter-action.mjs']) fs.copyFileSync(path.join(CORE, 'ops', 'scripts', f), path.join(scripts, f));
+  fs.cpSync(path.join(CORE, 'ops', 'scripts', 'lib'), path.join(scripts, 'lib'), { recursive: true });
+  fs.cpSync(path.join(CORE, 'packages', 'core-lib', 'src'), path.join(dir, 'packages', 'core-lib', 'src'), { recursive: true });
+  fs.copyFileSync(path.join(CORE, 'packages', 'core-lib', 'package.json'), path.join(dir, 'packages', 'core-lib', 'package.json'));
+  put(dir, 'ops/scripts/migrate.mjs', migrateStub(0));
+  put(dir, 'ops/scripts/doctor.mjs', "console.log('0 failed, 0 warning(s), 1 ok');\n");
+  put(dir, 'services/mcp/bin/dodd-mcp.mjs', MCP_OK);
+  put(dir, 'packages/job-config/package.json', '{}');
+  put(dir, '.gitignore', 'node_modules\n');
+  put(dir, 'CHANGELOG.md', '# Changelog\n\n## 1.0.0 (2026-01-01)\n');
+}
+const setVersion = (dir, version) => {
+  const pkg = path.join(dir, 'package.json');
+  const old = fs.existsSync(pkg) ? JSON.parse(fs.readFileSync(pkg, 'utf8')) : { name: path.basename(dir) };
+  fs.writeFileSync(pkg, JSON.stringify({ ...old, version }));
+};
+/** Commit every change plus `edits` as release v<version> on the current branch. */
+function release(dir, version, edits = {}) {
+  for (const [f, t] of Object.entries(edits)) put(dir, f, t);
+  setVersion(dir, version);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', `Release ${version}`);
+  git(dir, 'tag', `v${version}`);
+}
+function initRepo(dir) {
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.email', 't@example.com');
+  git(dir, 'config', 'user.name', 'test');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+}
+const manifest = (version, extra = {}) => JSON.stringify({ schema: 'dodd.pack/1', id: 'fixture-pack', version, packApi: 1, host: { core: '>=1.0.0 <2.0.0' }, contributions: [], ...extra });
+const freePort = async () => {
+  const s = net.createServer();
+  await new Promise((resolve) => s.listen(0, '127.0.0.1', resolve));
+  const port = s.address().port;
+  await new Promise((resolve) => s.close(resolve));
+  return String(port);
+};
+const isListening = (port) => new Promise((resolve) => { const c = net.connect(Number(port), '127.0.0.1'); c.once('connect', () => { c.destroy(); resolve(true); }); c.once('error', () => resolve(false)); });
+const journals = (ws) => {
+  const dir = path.join(ws, '.dodd', 'updates', 'txn');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort().map((id) => JSON.parse(fs.readFileSync(path.join(dir, id, 'journal.json'), 'utf8'))) : [];
+};
+const last = (ws) => journals(ws).at(-1) ?? {};
+const tail = (r) => `exit ${r.status}: ${r.stderr.slice(-700)} ${r.stdout.slice(-500)}`;
+
+try {
+  const port = await freePort();
+
+  // ---------- the versions layout ----------
+  const org = path.join(TMP, 'org');
+  const V = path.join(org, 'versions');
+  const coreSrc = path.join(TMP, 'src', 'dodd-core');
+  const packSrc = path.join(TMP, 'src', 'p');
+  coreFixture(coreSrc);
+  initRepo(coreSrc);
+  release(coreSrc, '1.0.0');
+  put(packSrc, 'modules/pm/dodd.module.yaml', 'name: pm\n');
+  initRepo(packSrc);
+  release(packSrc, '0.1.0', { 'dodd.pack.yaml': manifest('0.1.0') });
+  const repos = {};
+  for (const [name, link, version] of [['dodd-core', path.join(org, 'dodd-core'), '1.0.0'], ['p', path.join(org, 'packages', 'p'), '0.1.0']]) {
+    const store = path.join(V, `${name}.git`);
+    git(TMP, 'clone', '-q', '--bare', path.join(TMP, 'src', name), store);
+    repos[name] = { link, store, current: version, previous: null };
+  }
+  writeState(V, { repos });
+  fs.mkdirSync(path.join(org, 'packages'));
+  // The dependencies pnpm installs in prod: each core folder that runs its packs.mjs check needs them.
+  const ready = (dir) => {
+    for (const [pkg, f] of [['job-config', 'src'], ['job-config', 'node_modules'], ['core-lib', 'node_modules']]) { const link = path.join(dir, 'packages', pkg, f); flipLink(link, path.join(CORE, 'packages', pkg, f)); outward.push(link); }
+    return dir;
+  };
+  const prepareCore = (version) => ready(prepareVersion(V, { name: 'dodd-core', store: repos['dodd-core'].store }, version));
+  flipLink(repos['dodd-core'].link, prepareCore('1.0.0'));
+  flipLink(repos.p.link, prepareVersion(V, { name: 'p', store: repos.p.store }, '0.1.0'));
+  const ws = path.join(org, 'dodd');
+  put(ws, 'content/.keep', '');
+  put(ws, 'dodd.config.yaml', 'moduleRoots:\n  - ../packages/p/modules\n');
+  const upgrade = path.join(repos['dodd-core'].link, 'ops', 'scripts', 'upgrade.mjs');
+  const up = (args, extra = {}) => spawnSync(process.execPath, [upgrade, '--ws', ws, '--port', port, ...args], { encoding: 'utf8', env: { ...env, ...extra } });
+  const plan = () => { const r = up(['--check', '--json']); return r.status === 0 ? JSON.parse(r.stdout) : { error: tail(r) }; };
+  const at = (name, version) => samePath(repos[name].link, path.join(V, `${name}@${version}`));
+  const current = () => { try { return JSON.parse(fs.readFileSync(path.join(ws, '.dodd', 'updates', 'selections', 'current.json'), 'utf8')); } catch { return null; } };
+
+  // T2: the to-core's gate holds a planned pack (its platform): refused in prepare, nothing switched.
+  release(packSrc, '0.2.0', { 'dodd.pack.yaml': manifest('0.2.0', { platforms: [process.platform === 'win32' ? 'linux' : 'win32'] }) });
+  const p2 = plan();
+  const t2 = up(['--yes', '--expected-plan', p2.planId]);
+  check('T2: a candidate the to-core\'s gate holds is refused in prepare; the journal is abandoned and no link moved',
+    p2.packs?.[0]?.target === '0.2.0' && t2.status === 2 && /does not accept the planned selection: pack fixture-pack/.test(t2.stderr) && last(ws).state === 'abandoned' && at('p', '0.1.0'), tail(t2));
+
+  // A pack-only update: one committed transaction, the core unchanged.
+  release(packSrc, '0.3.0', { 'dodd.pack.yaml': manifest('0.3.0') });
+  const p3 = plan();
+  const b = up(['--yes', '--expected-plan', p3.planId]);
+  const bj = last(ws);
+  check('a pack-only update commits one transaction: the pack link moves, the core stays',
+    b.status === 0 && bj.state === 'committed' && bj.kind === 'update' && at('p', '0.3.0') && at('dodd-core', '1.0.0'), tail(b));
+  check('the commit saves the selections and state.json', current()?.txn === bj.id && current().repos.find((r) => r.name === 'p')?.version === '0.3.0' &&
+    readState(V).repos.p.current === '0.3.0' && readState(V).repos.p.previous === '0.1.0', JSON.stringify(current()));
+
+  // T1: the new core's MCP server does not start: prepare fails while the dashboard still runs.
+  release(coreSrc, '1.1.0', { 'services/mcp/bin/dodd-mcp.mjs': 'process.exit(3);\n' });
+  const dashboard = net.createServer((s) => s.end());
+  await new Promise((resolve) => dashboard.listen(Number(port), '127.0.0.1', resolve));
+  try {
+    const p11 = plan();
+    const t1 = up(['--phase', 'prepare', '--expected-plan', p11.planId]);
+    check('T1: a failed smoke test ends prepare before anything stops: the dashboard still listens, no link moved, journal abandoned',
+      t1.status === 2 && /did not start/.test(t1.stderr) && await isListening(port) && at('dodd-core', '1.0.0') && last(ws).state === 'abandoned', tail(t1));
+    const busy = up(['--yes', '--expected-plan', p11.planId]);
+    check('an apply refuses while the dashboard listens', busy.status === 2 && at('dodd-core', '1.0.0'), tail(busy));
+  } finally {
+    await new Promise((resolve) => dashboard.close(resolve));
+  }
+
+  // V3: the to-core's migrations fail after the switch: rolled back.
+  release(coreSrc, '1.2.0', { 'services/mcp/bin/dodd-mcp.mjs': MCP_OK, 'ops/scripts/migrate.mjs': migrateStub(1) });
+  const p12 = plan();
+  prepareCore('1.2.0');
+  const v3 = up(['--yes', '--expected-plan', p12.planId]);
+  check('V3: a failed migration run rolls back: the links and state.json are the from selection again, journal rolled-back',
+    v3.status === 2 && /workspace migrations exited 1/.test(v3.stderr) && /Rolled back/.test(v3.stderr) && last(ws).state === 'rolled-back' &&
+    at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(v3));
+
+  // V2: the to-core's gate holds a pack after the switch, though it accepted the candidate in prepare:
+  // commit() throws verify-failed and rolls back. The fixture's packs.mjs holds the pack only on the
+  // post-switch check (no --what-if) and only while FIXTURE_VERIFY_HOLD is set.
+  const realPacks = fs.readFileSync(path.join(CORE, 'ops', 'scripts', 'packs.mjs'), 'utf8');
+  const holdAfterSwitch = "if (process.env.FIXTURE_VERIFY_HOLD && process.argv[2] === 'check' && !process.argv.includes('--what-if')) { process.stdout.write(JSON.stringify({ packs: [{ id: 'fixture-pack', held: true, state: 'held', reasons: ['fixture: held after the switch'] }], launch: { ok: true } })); process.exit(0); }\n";
+  const shebang = realPacks.startsWith('#!') ? realPacks.indexOf('\n') + 1 : 0;
+  release(coreSrc, '1.2.1', { 'ops/scripts/migrate.mjs': migrateStub(0), 'ops/scripts/packs.mjs': realPacks.slice(0, shebang) + holdAfterSwitch + realPacks.slice(shebang) });
+  const p121 = plan();
+  prepareCore('1.2.1');
+  const vf = up(['--yes', '--expected-plan', p121.planId], { FIXTURE_VERIFY_HOLD: '1' });
+  check('V2 after the switch: a pack the to-core\'s gate holds after the switch fails verify and rolls back: the from selection again, journal rolled-back',
+    !!p121.planId && vf.status === 2 && /core 1\.2\.1's gate: pack fixture-pack \(held: fixture: held after the switch\) is not active/.test(vf.stderr) && /Rolled back/.test(vf.stderr) &&
+    last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(vf));
+
+  // T4 and T5 through the command: a crash after the core link moved, then one inside the rollback.
+  // Its doctor can have a failing row (FIXTURE_DOCTOR_FAIL): a report, never a failed commit (D17).
+  release(coreSrc, '1.3.0', { 'ops/scripts/packs.mjs': realPacks, 'ops/scripts/migrate.mjs': migrateStub(0), 'ops/scripts/doctor.mjs': "if (process.env.FIXTURE_DOCTOR_FAIL) { console.log('  FAIL  fixture row: reported only'); process.exit(1); }\nconsole.log('0 failed, 0 warning(s), 1 ok');\n" });
+  const p13 = plan();
+  prepareCore('1.3.0');
+  const crash = up(['--yes', '--expected-plan', p13.planId], { DODD_UPGRADE_FAULT: 'after:link:dodd-core' });
+  check('T4: a crash after the core link moved leaves the journal switching', crash.status === 70 && last(ws).state === 'switching' && at('dodd-core', '1.3.0'), tail(crash));
+  const pending = plan();
+  check('the plan refuses while a transaction is unfinished (txn-pending)', pending.problems?.some((p) => p.code === 'txn-pending'), JSON.stringify(pending.problems ?? pending));
+  const preview = up(['--recover']);
+  check('--recover without --yes only says what it would do', preview.status === 0 && /rolls it back/.test(preview.stdout) && last(ws).state === 'switching', tail(preview));
+  const crash2 = up(['--recover', '--yes'], { DODD_UPGRADE_FAULT: 'rollback:migrations' });
+  check('T5: a crash during the rollback leaves it rolling-back', crash2.status === 70 && last(ws).state === 'rolling-back', tail(crash2));
+  const rec = up(['--recover', '--yes']);
+  check('T4, T5: recovery converges on the from selection',
+    rec.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(rec));
+  const count = journals(ws).length;
+  const again = up(['--recover', '--yes']);
+  check('a second recovery changes nothing', again.status === 0 && /Nothing to recover/.test(again.stdout) && journals(ws).length === count && last(ws).state === 'rolled-back', tail(again));
+
+  // The phases, with a pack the owner turned off: it moves with its repo and stays off.
+  release(packSrc, '0.4.0', { 'dodd.pack.yaml': manifest('0.4.0') });
+  put(ws, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  fixture-pack: { enabled: false }\n');
+  const machine = fs.readFileSync(path.join(ws, '.dodd', 'machine.yaml'));
+  const pf = plan();
+  const prep = up(['--phase', 'prepare', '--expected-plan', pf.planId]);
+  const id = (() => { try { return JSON.parse(prep.stdout.trim().split('\n').at(-1)).txn; } catch { return null; } })();
+  const byId = () => journals(ws).find((j) => j.id === id) ?? {};
+  check('--phase prepare prints {"txn"} last and leaves the transaction prepared, nothing switched',
+    prep.status === 0 && byId().state === 'prepared' && at('dodd-core', '1.0.0') && at('p', '0.3.0'), tail(prep));
+  const other = up(['--phase', 'commit', '--txn', 'not-this-one']);
+  check('a phase refuses a transaction id that is not the unfinished one', other.status === 2 && /is not the unfinished transaction/.test(other.stderr), tail(other));
+  const com = up(['--phase', 'commit', '--txn', id, '--yes'], { FIXTURE_DOCTOR_FAIL: '1' });
+  check('--phase commit switches, migrates and verifies; a failing doctor row is reported and does not fail it (D17)', com.status === 0 && /FAIL\s+fixture row/.test(com.stdout) && byId().state === 'verified' && at('dodd-core', '1.3.0') && at('p', '0.4.0'), tail(com));
+  const fin = up(['--phase', 'finalize', '--txn', id]);
+  check('--phase finalize commits and saves the selections', fin.status === 0 && byId().state === 'committed' && current()?.txn === id, tail(fin));
+  const gate = spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'packs.mjs'), 'check', '--ws', ws, '--json'], { encoding: 'utf8', env });
+  const off = gate.status === 0 ? JSON.parse(gate.stdout).packs.find((p) => p.id === 'fixture-pack') : null;
+  check('a pack the owner turned off stays off: its override is untouched and the new core\'s gate keeps it disabled',
+    fs.readFileSync(path.join(ws, '.dodd', 'machine.yaml')).equals(machine) && off?.held && (off.state === 'disabled' || off.reasons.includes('disabled')), gate.stdout + gate.stderr);
+
+  // The lock follows its pins: the owner writes it (dodd packs lock), a pack-only update re-pins the pack in
+  // the same transaction, and a rollback puts the bytes back. The pack's store names a dodd-zone repository
+  // (what provenance trusts) and fetches from the local source through insteadOf: no network.
+  fs.rmSync(path.join(ws, '.dodd', 'machine.yaml'));
+  git(TMP, '--git-dir', repos.p.store, 'config', 'remote.origin.url', 'https://github.com/dodd-zone/p.git');
+  git(TMP, '--git-dir', repos.p.store, 'config', `url.${packSrc.replace(/\\/g, '/')}.insteadOf`, 'https://github.com/dodd-zone/p.git');
+  const lockFile = path.join(ws, 'dodd.packs.lock.json');
+  const packsCli = (args) => spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'packs.mjs'), ...args, '--ws', ws, '--json'], { encoding: 'utf8', env });
+  const pinOf = () => { try { return JSON.parse(fs.readFileSync(lockFile, 'utf8')).packs['fixture-pack']; } catch { return null; } };
+  const lockPlan = packsCli(['lock', '--preview']);
+  const wrote = lockPlan.status === 0 ? packsCli(['lock', '--write', '--expected-plan', JSON.parse(lockPlan.stdout).planId]) : lockPlan;
+  check('the owner writes the first lock: the pack is pinned as a release of dodd-zone/p',
+    wrote.status === 0 && pinOf()?.version === '0.4.0' && pinOf()?.origin === 'release' && pinOf()?.repo === 'p', tail(wrote));
+  // The moving pack also provides the workspace's launch adapter (from 0.5.0 on), as a remote-access pack does.
+  release(packSrc, '0.5.0', {
+    'dodd.pack.yaml': manifest('0.5.0'),
+    'modules/pl/dodd.module.yaml': 'name: pl\nlaunchAdapter:\n  version: 1\n  entry: adapter.mjs\n',
+    'modules/pl/adapter.mjs': "throw new Error('a static preflight ran the adapter');\n",
+  });
+  const pl = plan();
+  check('the plan lists the pin that follows its pack', pl.lock?.changes?.[0]?.id === 'fixture-pack' && pl.lock.changes[0].from === '0.4.0' && pl.lock.changes[0].to === '0.5.0', JSON.stringify(pl.lock ?? pl));
+  const cfgFile = path.join(ws, 'dodd.config.yaml');
+  const cfgBefore = fs.readFileSync(cfgFile, 'utf8');
+  fs.writeFileSync(cfgFile, `launch:\n  strategy: pl\n${cfgBefore}`);
+  const launchBlockers = (p) => (p.blockers ?? []).filter((b) => /^Target launch adapter preflight/.test(b));
+  const pla = plan();
+  check('the launch preflight judges a moving adapter pack against the lock the update writes, not the installed pin (0.52.1 case)',
+    pla.lock?.changes?.[0]?.to === '0.5.0' && Array.isArray(pla.blockers) && pla.blockers.length === 0 && pla.planId, JSON.stringify(pla.blockers ?? pla));
+  // Windows: a scanner can hold a scratch file past rmSync's retries. Cleanup then only warns; the plan stands.
+  const scratchTmp = path.join(TMP, 'scratch-tmp');
+  fs.mkdirSync(scratchTmp, { recursive: true });
+  const busyRm = path.join(TMP, 'busy-rm.mjs');
+  fs.writeFileSync(busyRm, [
+    "import fs from 'node:fs';",
+    'const rm = fs.rmSync;',
+    "fs.rmSync = (p, o) => { if (String(p).includes('dodd-upgrade-launch-')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); return rm(p, o); };",
+  ].join('\n') + '\n');
+  const busy = up(['--check', '--json'], { NODE_OPTIONS: `--import=${pathToFileURL(busyRm).href}`, TEMP: scratchTmp, TMP: scratchTmp, TMPDIR: scratchTmp });
+  const busyPlan = (() => { try { return JSON.parse(busy.stdout); } catch { return null; } })();
+  check('a scratch folder that cannot be removed only warns: the plan, its id and its blockers are unchanged',
+    busy.status === 0 && busyPlan?.blockers?.length === 0 && busyPlan.planId === pla.planId && /warning: could not remove the upgrade preflight's scratch folder .*EBUSY/.test(busy.stderr), tail(busy));
+  const lockPinned = fs.readFileSync(lockFile);
+  const withPin = (edit) => { const l = JSON.parse(lockPinned); edit(l.packs['fixture-pack']); fs.writeFileSync(lockFile, JSON.stringify(l, null, 2) + '\n'); };
+  // An adopted pin (the owner confirmed these bytes by hash) is never moved by the updater (docs: modules-and-packs, "Rows").
+  withPin((p) => { p.source = 'local'; p.origin = 'adopted'; delete p.repo; delete p.commit; });
+  const adoptedBytes = fs.readFileSync(lockFile);
+  const pAd = plan();
+  const adRow = pAd.packs?.find((r) => r.id === 'fixture-pack');
+  check('the updater keeps a pack whose pin is adopted: no target, no lock change, and the row says why',
+    pAd.upToDate === true && adRow && !adRow.target && adRow.choice === 'keep' && /adopted pin: the updater never moves it; to take v0\.5\.0/.test(adRow.reason) && pAd.lock?.changes?.length === 0, JSON.stringify(pAd.packs ?? pAd));
+  const aAd = up(['--yes']);
+  check('... and an apply leaves it, and its adopted pin, as they are',
+    aAd.status === 0 && at('p', '0.4.0') && fs.readFileSync(lockFile).equals(adoptedBytes), tail(aAd));
+  withPin((p) => { p.enabled = false; });
+  const plOff = plan();
+  check('a candidate lock that would hold the adapter (its pin is turned off) still blocks the launch preflight',
+    launchBlockers(plOff).some((b) => /fixture-pack' is held/.test(b) && /disabled|turned off/.test(b)), JSON.stringify(plOff.blockers ?? plOff));
+  fs.writeFileSync(lockFile, lockPinned);
+  git(TMP, '--git-dir', repos.p.store, 'config', 'remote.origin.url', packSrc);
+  const plUntrusted = plan();
+  check('a candidate lock that cannot be built blocks, and says why (the planned release does not verify)',
+    launchBlockers(plUntrusted).some((b) => /pack lock cannot follow the planned releases/.test(b) && /fixture-pack/.test(b)), JSON.stringify(plUntrusted.blockers ?? plUntrusted));
+  git(TMP, '--git-dir', repos.p.store, 'config', 'remote.origin.url', 'https://github.com/dodd-zone/p.git');
+  const plGo = plan();
+  const lu = up(['--yes', '--expected-plan', plGo.planId]);
+  check('a pack-only update re-pins the pack in the same transaction: the new release\'s version, commit and bytes',
+    plGo.planId === pla.planId && lu.status === 0 && last(ws).state === 'committed' && at('p', '0.5.0') && pinOf()?.version === '0.5.0' && pinOf()?.commit === git(packSrc, 'rev-parse', 'v0.5.0^{commit}'), tail(lu));
+  check('the saved selection carries those lock bytes', fs.existsSync(lockFile) && fs.readFileSync(path.join(ws, '.dodd', 'updates', 'selections', 'current.lock.json')).equals(fs.readFileSync(lockFile)));
+  const lockBefore = fs.readFileSync(lockFile);
+  release(coreSrc, '1.4.0', { 'ops/scripts/migrate.mjs': migrateStub(1) });
+  // The core moves, the adapter pack does not: nothing is re-pinned, so the installed lock judges it.
+  const pCore = plan();
+  check('an adapter pack that does not move passes against the installed lock while the core moves',
+    pCore.core?.target === '1.4.0' && !pCore.packs?.[0]?.target && pCore.lock?.changes?.length === 0 && pCore.blockers?.length === 0, JSON.stringify(pCore.blockers ?? pCore));
+  const lockNow = fs.readFileSync(lockFile);
+  fs.writeFileSync(lockFile, JSON.stringify((() => { const l = JSON.parse(lockNow); l.packs['fixture-pack'].version = '0.4.9'; return l; })(), null, 2) + '\n');
+  const pcStale = plan();
+  check('... and that installed lock still decides: a pin that no longer matches holds the unmoved adapter',
+    launchBlockers(pcStale).some((b) => /lock pins 0\.4\.9, installed is 0\.5\.0/.test(b)), JSON.stringify(pcStale.blockers ?? pcStale));
+  fs.writeFileSync(lockFile, lockNow);
+  fs.writeFileSync(cfgFile, cfgBefore);
+  release(packSrc, '0.6.0', { 'dodd.pack.yaml': manifest('0.6.0') });
+  const pr = plan();
+  prepareCore('1.4.0');
+  const lr = up(['--yes', '--expected-plan', pr.planId]);
+  check('a rollback puts the lock back byte for byte, with the links',
+    lr.status === 2 && last(ws).state === 'rolled-back' && fs.readFileSync(lockFile).equals(lockBefore) && at('p', '0.5.0') && at('dodd-core', '1.3.0'), tail(lr));
+
+  // A crash while the to-core's migrations run: the run is on disk with this transaction's id, but the
+  // journal never recorded it. Recovery must revert it all the same. The to-core carries the real
+  // migrate.mjs and a journaled probe migration that kills its updater when told to.
+  const probe = path.join(ws, 'probe.txt');
+  const probeMigration = [
+    "import fs from 'node:fs';", "import path from 'node:path';",
+    "export const id = '0099-probe';", "export const title = 'probe';",
+    "export function detect(ctx) { return fs.readFileSync(path.join(ctx.ws, 'probe.txt'), 'utf8') === 'migrated' ? { needed: false } : { needed: true, plan: 'rewrite probe.txt', writes: [{ op: 'write', path: 'probe.txt' }] }; }",
+    "export function apply(ctx) { ctx.writeFile(path.join(ctx.ws, 'probe.txt'), 'migrated'); if (fs.existsSync(path.join(ctx.ws, 'kill-updater'))) process.kill(process.ppid); }",
+  ].join('\n') + '\n';
+  put(ws, 'probe.txt', 'original');
+  put(ws, 'kill-updater', 'yes');
+  release(coreSrc, '1.5.0', { 'ops/scripts/migrate.mjs': fs.readFileSync(path.join(CORE, 'ops', 'scripts', 'migrate.mjs')), 'migrations/0099-probe.mjs': probeMigration });
+  const pk = plan();
+  prepareCore('1.5.0');
+  const killed = up(['--yes', '--expected-plan', pk.planId]);
+  const kj = last(ws);
+  check('a crash while the to-core migrates leaves the journal switched, with no run recorded and the file migrated',
+    killed.status !== 0 && kj.state === 'switched' && kj.migrationRun === null && fs.readFileSync(probe, 'utf8') === 'migrated', tail(killed) + JSON.stringify({ state: kj.state, run: kj.migrationRun }));
+  fs.rmSync(path.join(ws, 'kill-updater'));
+  const kr = up(['--recover', '--yes']);
+  check('recovery reverts the run the journal never recorded: the file and migrations.json are as before the update',
+    kr.status === 0 && last(ws).state === 'rolled-back' && fs.readFileSync(probe, 'utf8') === 'original' && !readRecord(ws).applied['0099-probe'] && at('dodd-core', '1.3.0'), tail(kr));
+
+  // rollback-incomplete has a way out: the message names the copy from before the update, and
+  // --keep-changes finishes the journal with the owner's edit kept.
+  const pp = plan();
+  const ph = up(['--phase', 'prepare', '--expected-plan', pp.planId]);
+  const tid = (() => { try { return JSON.parse(ph.stdout.trim().split('\n').at(-1)).txn; } catch { return null; } })();
+  const pc = up(['--phase', 'commit', '--txn', tid, '--yes']);
+  put(ws, 'probe.txt', 'edited by the owner');
+  const rb = up(['--phase', 'rollback', '--txn', tid]);
+  check('a rollback that meets an edited migrated file ends rollback-incomplete and names its version from before the update',
+    pc.status === 0 && rb.status === 1 && last(ws).state === 'rollback-incomplete' && /probe\.txt \(its version from before the update: .+\)/.test(rb.stdout) && /--keep-changes/.test(rb.stdout) && at('dodd-core', '1.3.0'), tail(pc) + tail(rb));
+  const retry = up(['--recover', '--yes']);
+  check('recovering again without a decision leaves it rollback-incomplete', retry.status === 1 && last(ws).state === 'rollback-incomplete', tail(retry));
+  const kept = up(['--recover', '--yes', '--keep-changes']);
+  check('--recover --yes --keep-changes finishes it rolled-back with the kept file recorded; updates are no longer blocked',
+    kept.status === 0 && last(ws).state === 'rolled-back' && last(ws).result?.keptChanges?.join() === 'probe.txt' && fs.readFileSync(probe, 'utf8') === 'edited by the owner' &&
+    !plan().problems?.some((p) => p.code === 'txn-pending'), tail(kept));
+  // versions.mjs rollback goes to the previous committed selection (4.6, B8). The core moved in one
+  // transaction (1.0.0 -> 1.3.0) and the pack in a later one (0.4.0 -> 0.5.0): only the pack goes back,
+  // with that selection's lock bytes; each repo's own `previous` would also have moved the core.
+  const versionsCli = (...args) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'versions.mjs'), ...args, '--ws', ws, '--core', path.join(V, 'dodd-core@1.3.0'), '--port', port], { encoding: 'utf8', env });
+  const previousLock = fs.readFileSync(path.join(ws, '.dodd', 'updates', 'selections', 'previous.lock.json'));
+  const vPreview = versionsCli('rollback');
+  check('versions.mjs rollback without --yes names only the repo that differs from the previous selection',
+    vPreview.status === 0 && /p: 0\.5\.0 -> 0\.4\.0/.test(vPreview.stdout) && !/dodd-core:/.test(vPreview.stdout) && at('p', '0.5.0'), tail(vPreview));
+  const aside = path.join(V, 'p-0.4.0-aside');
+  fs.renameSync(path.join(V, 'p@0.4.0'), aside);
+  const v2 = versionsCli('rollback', '--yes');
+  check('V2: a folder of the previous selection is gone: prev-missing, nothing moves', v2.status !== 0 && /prev-missing/.test(v2.stderr) && at('p', '0.5.0') && last(ws).kind !== 'rollback', tail(v2));
+  fs.renameSync(aside, path.join(V, 'p@0.4.0'));
+  const v1 = versionsCli('rollback', '--yes');
+  check('V1: rollback returns to the previous committed selection: the pack and its lock bytes, the core stays',
+    v1.status === 0 && at('p', '0.4.0') && at('dodd-core', '1.3.0') && fs.readFileSync(lockFile).equals(previousLock) &&
+    last(ws).kind === 'rollback' && last(ws).state === 'committed' && readState(V).repos['dodd-core'].current === '1.3.0', tail(v1));
+  const twice = versionsCli('rollback', '--yes');
+  check('a second rollback refuses instead of rolling forward; nothing moves', twice.status !== 0 && /already at the previous selection/.test(twice.stderr) && at('p', '0.4.0') && last(ws).kind === 'rollback', tail(twice));
+  const vgc = versionsCli('gc');
+  check('V3: GC keeps every folder the current and the previous selections name',
+    vgc.status === 0 && /keep\s+p@0\.5\.0: named by the previous committed selection/.test(vgc.stdout) && /keep\s+p@0\.4\.0: named by the current committed selection/.test(vgc.stdout), tail(vgc));
+
+  // Update now's recovery of a commit that died: the driver (update.mjs) still holds the update lock and
+  // runs --recover --owner-pid <its pid> for that same journal. A live stand-in plays the driver.
+  const driver = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)'], { stdio: 'ignore', windowsHide: true });
+  try {
+    const D = String(driver.pid);
+    const pd = plan();
+    const dp = up(['--phase', 'prepare', '--expected-plan', pd.planId, '--owner-pid', D]);
+    const did = (() => { try { return JSON.parse(dp.stdout.trim().split('\n').at(-1)).txn; } catch { return null; } })();
+    const dc = up(['--phase', 'commit', '--txn', did, '--yes', '--owner-pid', D], { DODD_UPGRADE_FAULT: 'before:state' });
+    check('a commit that dies mid-switch under a live driver leaves the journal switching', dp.status === 0 && dc.status === 70 && last(ws).state === 'switching' && !at('dodd-core', '1.3.0'), tail(dp) + tail(dc));
+    const other = up(['--recover', '--yes']);
+    check('recovery by another process is refused while the driver lives (txn-live)', other.status === 2 && /txn-live/.test(other.stderr) && last(ws).state === 'switching', tail(other));
+    const own = up(['--recover', '--yes', '--owner-pid', D]);
+    check('the driver\'s own recovery (--owner-pid) is not refused by its lock: rolled-back, the core back at 1.3.0',
+      own.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.3.0') && at('p', '0.4.0') && !plan().problems?.some((p) => p.code === 'txn-pending'), tail(own));
+  } finally {
+    driver.kill();
+  }
+
+  // ---------- a single checkout (D24) ----------
+  const sCore = path.join(TMP, 'single', 'dodd-core');
+  const sWs = path.join(TMP, 'single', 'ws');
+  coreFixture(sCore);
+  initRepo(sCore);
+  release(sCore, '1.0.0');
+  fs.symlinkSync(path.join(CORE, 'packages', 'job-config', 'node_modules'), path.join(sCore, 'packages', 'job-config', 'node_modules'), LINK);
+  outward.push(path.join(sCore, 'packages', 'job-config', 'node_modules'));
+  fs.symlinkSync(path.join(CORE, 'packages', 'core-lib', 'node_modules'), path.join(sCore, 'packages', 'core-lib', 'node_modules'), LINK);
+  outward.push(path.join(sCore, 'packages', 'core-lib', 'node_modules'));
+  const bare = path.join(TMP, 'single', 'origin.git');
+  git(TMP, 'init', '-q', '--bare', '-b', 'main', bare);
+  git(sCore, 'remote', 'add', 'origin', bare);
+  git(sCore, 'push', '-q', 'origin', 'main');
+  git(sCore, 'switch', '-q', '-c', 'next');
+  const publish = (version, edits) => { git(sCore, 'switch', '-q', 'next'); release(sCore, version, edits); git(sCore, 'push', '-q', 'origin', 'next:main', '--tags'); git(sCore, 'switch', '-q', 'main'); };
+  git(sCore, 'switch', '-q', 'main');
+  put(sWs, 'content/.keep', '');
+  put(sWs, 'dodd.config.yaml', 'moduleRoots: []\n');
+  const sUp = (args) => spawnSync(process.execPath, [path.join(sCore, 'ops', 'scripts', 'upgrade.mjs'), '--ws', sWs, '--port', port, ...args], { cwd: sCore, encoding: 'utf8', env });
+  const v100 = git(sCore, 'rev-parse', 'HEAD');
+  publish('1.1.0', { 'ops/scripts/migrate.mjs': migrateStub(1) });
+  const s1 = JSON.parse(sUp(['--check', '--json']).stdout);
+  const sFail = sUp(['--yes', '--expected-plan', s1.planId]);
+  check('D24: in a single checkout a failed migration resets the checkout to its from revision; journal rolled-back',
+    sFail.status === 2 && git(sCore, 'rev-parse', 'HEAD') === v100 && git(sCore, 'status', '--porcelain') === '' && last(sWs).state === 'rolled-back' && last(sWs).layout === 'single', tail(sFail));
+  publish('1.2.0', { 'ops/scripts/migrate.mjs': migrateStub(0) });
+  const s2 = JSON.parse(sUp(['--check', '--json']).stdout);
+  const sOk = sUp(['--yes', '--expected-plan', s2.planId]);
+  check('D24: a single checkout fast-forwards to the release and commits the transaction',
+    sOk.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.2.0^{commit}') && last(sWs).state === 'committed', tail(sOk));
+} finally {
+  // Links into this checkout first, without following them, then the rest.
+  for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }
+  try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.log(`(cleanup: ${e.message})`); }
+}
+
+console.log(`upgrade-txn selftest: ${passed}/${passed + failed} passed (${process.platform}/${process.arch})`);
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,1440 @@
+# Changelog
+
+Versions follow semver. Each release lists one line per change and, under
+"Upgrade notes", what an existing install must do: since 0.18.0 the details and
+the upgrade steps are in `changelog/<version>.md` (work in progress in
+`changelog/unreleased/`, one fragment file per change). PRs add a fragment and do
+not edit this file; `release.mjs --prepare` writes each fragment's line here. Each
+entry starts with `- **Added:**`, `- **Changed:**`, `- **Fixed:**`, `- **Security:**`
+or `- **Removed:**` and a short title before ` — `: the GitHub release page shows
+only that title (docs/shipping.md, "Release notes"). `## Unreleased` holds only
+lines written before fragments, which the release keeps.
+
+## Unreleased
+
+## 0.60.0 (2026-12-15)
+
+- **Changed:** First public release: the core moves to the Dodd-Zone GitHub org and starts its public history at 0.60.0
+- **Changed:** CI runs only on GitHub-hosted runners: the LINUX_RUNNER and LIGHT_RUNNER variables are gone
+- **Changed:** The core's own jobs now run in UTC instead of a fixed local timezone.
+- **Changed:** ci-parallel-selftests.mjs stops a suite after 15 minutes — a hung self-test fails by name instead of holding CI
+- **Fixed:** A Stop-hook check with no command no longer shows as New again after each approval.
+- **Security:** Opening a GitHub issue from a proposal is an owner click — agents get 403 browser-only
+- **Removed:** The workspace migrations 0001 to 0020 are gone: a 0.60.0 workspace needs none, and the runner stays for the next one (0021)
+
+### Upgrade notes
+
+See [`changelog/0.60.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.60.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.53.0 (2026-12-15)
+
+- **Added:** Register + inspector v2 components for list pages — a full-height split with the first row selected on a desktop, a sheet on a tablet and a detail page with Back on a phone.
+- **Changed:** New app shell: a six-item rail, one top bar with search and Quick capture on every page, destination tabs, and a fixed phone tab bar
+- **Changed:** Quick capture has a project picker and "Save to Inbox"; one emerald action per screen on Today; flatter Health; calmer empty states.
+- **Changed:** Knowledge pages rework: the Library is a document register (the feed is a view), Lessons has one switch, Health is one page, and Knowledge links are 44px targets on a phone
+- **Changed:** Inbound is drawn around source tabs and Projects follows its frames: directory with a persistent inspector, project heading with Project config, Configuration tab, custom workspace strip
+- **Changed:** Activity reworked: Sessions as one register with the session as its inspector, and the Feed as a table grouped by day
+- **Changed:** Dodd status says when the core is not on a release, Jobs keeps its tools on one row, pack pages are titled with the pack, and the Library selects a linked document
+- **Changed:** System reworked: a jobs register whose inspector lists each earlier run with its log, Dodd status as one Versions table, and Packs as a register with each pack's About
+- **Changed:** Dashboard text follows the Carbon type scale (30/18/16/14/13/12px), with JetBrains Mono for keys, times, counts, field names and column headers.
+- **Changed:** Dashboard component kit v2: square status tags, emerald commit and platinum open buttons, joined segmented controls, square filter chips with counts, register rows and segmented progress; no pills.
+- **Changed:** Tasks: the List view is the register of frame 0113 (column headers, first task inspected beside it), and a phone shows one control row before the first task.
+- **Changed:** Work › Tasks and Task settings follow the v0.53 frames: register rows, one board grid with project lanes, quick add with tokens, a save bar that names the changes.
+- **Changed:** Inbox rebuilt on the Stitch frames: capture field, register, and in-page processing with an idempotent result; the list now follows the dates it shows
+- **Changed:** Missions, Roadmaps and Investigations are rebuilt as registers: a mission's title opens its inspector, and the old investigation addresses redirect before anything streams.
+- **Changed:** Lesson approval and the knowledge-update review (with its technical workstation) move from the Library to Review; the old addresses redirect.
+- **Changed:** Review gets one set of tabs (Needs decision, Activation, History) with a kind filter and a register, and the Activation inspector keeps Approve in view.
+- **Changed:** Today follows frame 0111: Needs you, an Open agenda with Now and the week folded in, Session continuity and a Workspace block; one-tap answers now have a 5-second Undo.
+- **Changed:** Missions is a register with the inspector beside it; roadmap status tags, flat roadmap page and stacked answer options; project page fixes.
+- **Fixed:** The updater no longer moves a pack whose lock pin is adopted, and a scratch folder it cannot delete no longer blocks an update.
+- **Fixed:** An update can move the pack that provides the launch adapter when the workspace has a pack lock — the launch preflight reads the lock the update will write.
+- **Fixed:** Fewer unnecessary interruptions during review and testing — Literal approval route searches and pack switch labels in design prompts no longer ask. The guard checks relative state cleanup after a directory change, and the model advisor leaves delegated T3 assignments to the parent.
+- **Fixed:** Phone Jobs and Library show one control row before the list, phone Dodd status rows no longer overlap, and inspector sheets dim the page behind them
+- **Fixed:** Review pages follow the kit: the knowledge-update page's headings, buttons and file row, short status tags, on-scale headings and 44px review checkboxes on a phone.
+
+### Upgrade notes
+
+See [`changelog/0.53.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.53.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.52.1 (2026-12-14)
+
+- **Added:** A dashboard end-to-end suite: 15 flow cases on a phone and a desktop viewport, shared layout assertions and a CI job.
+- **Changed:** docs/widget.md points to the widget pack's README for what the widget shows, instead of describing the old pill and rows.
+- **Fixed:** Details open in the shared inspector everywhere, and Back closes them: System jobs, tasks opened from Today or a roadmap, and Sessions.
+- **Fixed:** Lessons intake no longer shows as Broken when one session log is invalid — it warns, reads the rest, and Today names the logs to fix.
+- **Fixed:** Release notes list the PRs a merge train landed — no more "Direct release commits" for a train-only release.
+- **Fixed:** Task settings no longer offer edits Save refuses, phone capture writes the same note as the desktop box, and missing links say so.
+- **Fixed:** staging.mjs setup finds a pack's dev clone when git spells the org folder by its real path (macOS /private/var).
+- **Fixed:** Stopping the dashboard also stops its health widget — no widget left watching a dead port after stop-running, Ctrl+C or the supervisor's stop.
+- **Fixed:** Long answer options and paths wrap instead of being cut off, and the phone page height follows Android Chrome's address bar.
+
+### Upgrade notes
+
+See [`changelog/0.52.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.52.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.52.0 (2026-12-14)
+
+- **Added:** Agent-integration loader — sync can run through the agent-integration pack, with the built-in code as the fallback and a shared fixture that proves it.
+- **Added:** Update transaction library — a journal, an update lock and crash recovery for moving core, packs and the pack lock together (no caller yet).
+- **Added:** /review/activation: review every file of a skill, check or app that waits for approval, then approve it with one click.
+- **Added:** The activation store (@dodd/activation): approved revisions of workspace skills, pinned checks and project app code, with owner approval, restore and delivery copies. Nothing calls it yet.
+- **Added:** Migration runs can be undone — every --apply is a journaled run that is reverted when a migration fails, and migrate.mjs --revert <run> undoes one by hand.
+- **Added:** dodd packs status and dodd packs lock --preview: see each installed pack's release provenance and the pack lock a write would produce
+- **Added:** dodd packs lock --write writes the previewed pack lock, with per-pack adoption and put-back on failure, plus a pack author guide
+- **Added:** A project's Access tab shows what its approved app asks for and what you granted, and lets you grant each capability or revoke it with your own click.
+- **Added:** Project apps are activation groups, and what an approved app may do is a separate owner grant bound to its approved revision.
+- **Added:** Work has a Projects page: a directory of every project and a native overview for each, plus a comment-preserving project metadata writer.
+- **Added:** Project widgets, machine-configured feeds and triggers, and the save, feed-read and trigger actions a project view can be granted.
+- **Added:** Project pages show the project's reports and its approved app in sandboxed frames, with Overview widgets, a bridge to granted actions and an owner confirm for outward calls.
+- **Added:** A project's Settings tab edits its identity, status, branding and landing tab in place, and a project's accent, fonts and logo style its own pages.
+- **Added:** ops/scripts/update-acceptance.mjs rehearses the v0.52 updater end to end on disposable installs; Update now no longer reports a verified update as failed because a doctor row failed.
+- **Added:** Update now prepares before it stops the dashboard and rolls back a release that does not start; versions.mjs rollback returns to the previous release set; dodd packs add and install move packs into the versions layout.
+- **Added:** The View Kit: the plain script and stylesheet that project reports and apps will use, with nine elements and the link and navigate bridge.
+- **Added:** Work > Inbox: the unprocessed brain-dump notes get their own page, with the open note beside the list; the old Library link redirects.
+- **Changed:** Library: the heading and tabs use the shared page frame; on a phone the views are a row of links, and the reader has a Back link.
+- **Changed:** Missions opens as a register (table on a desktop, cards on a phone); the territory map is a second view at /missions?view=map.
+- **Changed:** Attached homes get only the skill revisions you approved, and the Stop-hook verify runs only an approved command list: approve the current set once on /review/activation after upgrading.
+- **Changed:** Built-in agent sync deprecated — the agent-integration pack owns dodd sync; the core copy stays as the fallback, and doctor says which runs.
+- **Changed:** The brain-dump bar, Capture new item and File inbox item follow the Carbon frames: a Save button in the bar, calmer dialog layout, and a bottom sheet on phones.
+- **Changed:** Inbound: the page frame, a search box, an inspector with Archive and Open Review, returned records, and a phone card layout.
+- **Changed:** Lessons waiting for approval show what is live beside what is proposed, how it reaches sessions and where it applies; a knowledge update opens in a technical workstation.
+- **Changed:** The lessons queue offers at most 5 new candidates a week and keeps the rest held back; one claim from many sources is one candidate with evidence.
+- **Changed:** Missions get an inspector with checkpoints from roadmap steps, a roadmap folds into streams on a phone, and Project context reads as a source list beside a reader.
+- **Changed:** The git guard now protects every installed pack folder in packages/; the leak scan and the rename migration drop a legacy pack-folder name.
+- **Changed:** Sessions, System, Dodd status, pack pages, Task settings and the Library check pages use the shared page frame and state blocks, and read correctly at 390px.
+- **Changed:** Review's two lists (Needs decision and History) use the new page frame: a heading row, page tabs with counts, and register rows that open as a whole.
+- **Changed:** Roadmaps and a roadmap's page use the shared page frame: heading with Back on a phone, a summary card with progress counts, and streams as panels.
+- **Changed:** A task opens in an inspector beside the Tasks register, the weekly plan moves from Today to Tasks, and processing a brain-dump note into a task reports its counts and never repeats.
+- **Changed:** Tasks moves onto the shared page frame: heading row with the counts, view tabs, a register-style list and a phone layout for the filter bar and rows.
+- **Changed:** Today's header, This week strip and Now section follow the Carbon Today frame.
+- **Changed:** Today's side panel is restyled, gains session continuity with copy-only resume commands, and has a one-column phone layout.
+- **Changed:** Updates pick each pack's newest release that supports the new core and run as one journaled transaction: everything is installed and checked before the dashboard stops, and a failed switch, migration or check rolls back by itself.
+- **Fixed:** Dashboard polish from the final v0.52 UI review: Escape closes every Inspector, one bad inbox note no longer blanks Tasks and Inbox, one frame for every page, one palette trigger, Sessions detail as a sheet on a phone.
+- **Fixed:** Missions inspector, roadmap folds and Project context: five follow-ups from the review (open group, keyboard focus, phone alignment, phone reader, search clears folds).
+- **Fixed:** The leak scan no longer turns commas inside denylist comments into false terms.
+- **Fixed:** One invalid project.yaml no longer blocks other projects' reports and apps, and a document that cannot be shown is an error state in its frame instead of raw JSON.
+- **Fixed:** Doctor probes the dashboard on the install's own port, a repeated legacy answer adds no second note, and Sessions treats a missing transcript folder as empty.
+- **Fixed:** Doctor no longer calls workspace skills an old layout — `.claude/skills` is where activation reads the workspace skills it approves (docs/activation.md), so doctor stops warning about it; `.claude/agents` still warns.
+- **Security:** The state guard no longer asks about temp or worktree copies of a workspace, and now asks before an agent grants or revokes a pack permission
+- **Security:** The state guard also asks when a command names the .dodd folder by a glob or its 8.3 name, or hides a browser opener in git grep -O
+- **Security:** A link outside every project root now counts as the project it points into, and project views gain task.update and knowledge.propose actions.
+- **Security:** A project frame's bridge runs over a per-document channel, so a page the frame is sent to cannot act for the app or receive its replies.
+
+### Upgrade notes
+
+See [`changelog/0.52.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.52.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.51.0 (2026-12-14)
+
+- **Added:** Private storage for installed-pack task grants — The core can persist and revoke scoped task read grants without carrying them in current private backups.
+- **Added:** Scoped task reads for installed packs — The core can bind a read handle to an installed pack's identity, workspace and granted projects. The handle rechecks authority on every call.
+- **Added:** Numbered answer storage foundation — Add explicit job/session claim and acknowledgment APIs while keeping existing answering behavior unchanged.
+- **Added:** Stock launcher carries one selected port through start, open and update
+- **Added:** Numbered answers from the dashboard — The answer and withdraw routes accept the precondition a form saw and a request id, and deliver task answers at once.
+- **Added:** Task answer identity — Bind a task's question to the task its ref names when asked, and record that target in numbered task claims.
+- **Added:** Codex sessions get Dodd's lessons, guards, notices, model advice and verify on Stop — codex-sync's hooks piece now writes four more handlers into <codex home>/hooks.json (SessionStart, UserPromptSubmit, PreToolUse for Bash, apply_patch and MCP tools, and a 600 s Stop for verify), all through the Codex adapter codex-hook.mjs, and the Stop log reminder counts a Codex rollout's calls. Codex hooks cannot ask, so a guard that would ask denies there with its reason.
+- **Added:** Dashboard acceptance runner — an opt-in script that serves a synthetic workspace and checks routes for axe findings, overflow at three widths, dialog focus and screenshots.
+- **Added:** The dashboard has one set of loading, empty, error and partial blocks, and its own error page: a page that throws no longer falls back to Next's default screen.
+- **Added:** Decision outcomes — an answered or withdrawn job or session question leaves one short tracked record.
+- **Added:** Attach: Claude Code and Codex sessions in any folder get Dodd, while the full workspace rules stay in the workspace — claude-sync --attach and codex-sync --only attach write a short everywhere text (plus the workspace's optional CLAUDE.attach.md), the workspace's plugins, marketplaces and environment, and links to its skills into a user or profile home, checked by doctor and removed by --detach.
+- **Added:** Inbound has a written identity contract: stable row and decision IDs, cache ownership, saved links and the outward-action recheck
+- **Added:** Knowledge update outcomes — an applied or reconciled project knowledge update leaves one short tracked record.
+- **Added:** Lesson rejection outcomes — a rejected candidate leaves one short tracked record, on every file system.
+- **Added:** Merge train: ops/scripts/train.mjs lands several reviewed PRs into stage after one full CI run.
+- **Added:** License the core under MIT (LICENSE file and license fields).
+- **Added:** Shareable outcome contract — one short, redacted, tracked record per settled effect, written by the owning store.
+- **Added:** State outcomes acceptance — a git clone sees the shareable outcomes, a private restore brings back the receipts.
+- **Added:** Outward GitHub actions can be run through a recheck of the acting account and repository right before they send
+- **Added:** dodd pack-grant — The owner lists, previews, grants and revokes installed-pack grants: task.get projects and each MCP tool.
+- **Added:** Pack MCP tool descriptors — A pack's `tool` contribution can declare one MCP tool in a bounded, versioned `dodd.tool/1` descriptor, which the installed identity covers.
+- **Added:** Pack MCP tools — The Dodd MCP server serves each pack tool the owner has granted over stdio, HTTP and the loopback bridge. Every call rechecks the pack's state and the tool's grant.
+- **Added:** Per-tool grants for pack MCP tools — The private grant store records an explicit owner grant for each pack tool, bound to the pack's version, artifact and workspace.
+- **Added:** Dashboard page frame primitives: heading row, page tabs, register and inspector layout, phone title with Back.
+- **Added:** Review lists Inbound decision requests, such as a pull request awaiting your review, as the same item as its Inbound row
+- **Added:** Sessions page: read more than one Claude config dir or Codex home — list them under agentHomes in the private .dodd/machine.yaml (for tools such as T3 Code that keep one config dir per profile); sessions merge, a repeated id shows once, and each row names its folder.
+- **Added:** staging.mjs setup can copy a pack installed without git, or says exactly how to provide it
+- **Added:** Task answer delivery — A numbered task answer reaches its task once, as an immutable comment record, and only its current revision.
+- **Changed:** Retryable lesson rejections — New candidate rejections keep a private receipt so retries reuse the same decision.
+- **Changed:** Shared Library content model — Core and the dashboard can read the same workspace content model.
+- **Changed:** Needs you and Roadmap answers — Answer buttons send the state they showed, so a double click or a stale page never replaces an answer, and task answers arrive as comments.
+- **Changed:** A run the busy run lock refuses now leaves one distinct `refused: run lock busy` record per scheduled slot, instead of nothing. The slot is still retried, and the record does not count as a failure.
+- **Changed:** PR CI runs Node 24 only and only the self-tests its changed paths select; pushes to stage, main and train branches still run everything.
+- **Changed:** Inbound rows carry a host-set ID, and a provider can mark a row as a request for your decision
+- **Changed:** Pack lock schema 2: dodd.packs.lock.json can now record where a pinned pack came from (a trusted Dodd-Zone release with its repo and commit, or a pack the owner adopted by hash), and an entry with no modules no longer holds unrelated folders.
+- **Changed:** Docs are ready for a public reader — a fresh-clone path, a platform and harness support table (macOS unverified), no dead links to private packs, and a trimmed .env.example.
+- **Changed:** State inventory tells absent from empty — and counts the tracked outcomes a fresh clone has.
+- **Changed:** The supervised start (start.bat, dodd start) now owns the shared MCP server as its own role: reported ready in the supervisor status, kept running through a web restart, and stopped with Ctrl-C or a stop. A server already running, or a foreign listener, is left alone.
+- **Changed:** A merge-train landing on stage reuses the train's full CI run instead of running the self-tests again, and release.mjs --prepare reuses it too.
+- **Changed:** docs/widget.md describes the widget starting at any dashboard port, bound to its exact workspace and port, one widget per workspace and address.
+- **Fixed:** Complete release previews — Fresh release prepares include all folded changelog fragments and legacy entries in the release PR and GitHub release-notes preview, matching resumed prepares.
+- **Fixed:** Stock launcher fallback stop verifies workspace and current process ownership
+- **Fixed:** Keep replacement answers pending — A successful job run, decision read or task-note handoff acknowledges the answer it received.
+- **Fixed:** Missing staging pack roots are reported — Setup names unavailable package directories, and refresh and start refuse before replacing a staging copy or stopping its dashboard.
+- **Fixed:** Fresh dashboard types during typecheck — Standalone typechecking validates current routes even when an earlier Next.js build left stale generated types.
+- **Fixed:** Check the target launch adapter before stopping Dodd — updates refuse an incompatible, held or mismatched adapter while the running release is still available.
+- **Fixed:** Answer delivery follow-ups — Older questions answered the legacy way reach only a task that already existed, edited answer records are republished, and reading a task no longer waits on the decision lock.
+- **Fixed:** Check every pack's tested core range before an update stops Dodd — an update to a core that a pack's host.core excludes is refused instead of leaving that pack held after the restart.
+- **Removed:** The dead TeamCity Overview tile and `/api/ci` are gone — a module that still declares the `ci-health` tile gets one error line on Today instead of a card.
+- **Removed:** The dead TeamCity Inbound reader and table are gone — a module that still declares the `teamcity-builds` reader or `ci-tree` renderer gets one error line instead of a tab.
+
+### Upgrade notes
+
+See [`changelog/0.51.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.51.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.50.1 (2026-12-11)
+
+- **Fixed:** Pack pages and job freshness — Unknown packs return HTTP 404, installed packs retain their pages when held, and source freshness accounts for a stopped scheduler.
+- **Fixed:** Staging port ownership — Refresh can proceed while a dashboard serves a different workspace, and start identifies the listener before allowing replacement.
+- **Fixed:** Upgrade preflight and pack launch — Upgrade previews show checkout and layout blockers, Windows extension stop scripts receive the workspace path, and launch refuses adapters from held packs.
+
+### Upgrade notes
+
+See [`changelog/0.50.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.50.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.50.0 (2026-12-10)
+
+Summary: A Review destination for your decisions, protected changes that only your click applies, and packs that are checked, switchable and supervised; Worktrees becomes its own pack.
+
+Highlights:
+- **Review:** one page (key 3, and a phone tab) lists the knowledge updates and lesson changes waiting for you, with a count on the rail.
+- **You approve, agents propose:** a lesson or knowledge-update change applies only from a click on the dashboard; an agent's attempt is refused or asks you first.
+- **Packs:** a pack loads only the parts its manifest declares, a locked pack is fingerprinted with the scripts it runs, pack services run under the supervisor, and Dodd status turns each pack off and on.
+- **Worktrees pack 0.2.0:** `dodd wt`, the Worktrees page, Today rows and task chips now come from the pack. Install pack 0.2.0 before updating the core.
+- **Carbon look:** the dashboard has a new rail, a phone tab bar and bundled fonts; the dashboard and the scheduler run as separate supervised processes.
+- **Removed:** comm and the exchange. Node 24 is now the minimum.
+
+- **Changed:** Review decision panel in the Carbon look — the apply action says what it writes and, when disabled, shows why beside it; the confirmation, requests and engine are unchanged
+- **Changed:** The hook guard asks before an agent applies a knowledge update — in Claude Code and Antigravity, the lessons hook's built-in guard asks before a tool call that writes under `.dodd/knowledge-updates/`, calls the apply code, posts an `apply` to `/api/knowledge-updates`, uses the old `knowledge_apply_update` MCP tool, or drives a browser on the review page. It is a speed bump, as for lessons. Only a proposal's apply is protected: a direct edit of a knowledge source is an ordinary content change, reviewed like any other git change.
+- **Changed:** Only you apply a knowledge update — agents propose and you apply on the dashboard review page. The MCP tool `knowledge_apply_update` is gone, and `POST /api/knowledge-updates` with `action: apply` refuses with 403 `browser-only` anything but the page's own click (a same-origin browser request on a trusted host), single files and related sets alike. Proposing, reviewing, restoring and reconciling are unchanged.
+- **Changed:** A contract pack runs only the parts its manifest declares — in a `dodd.pack/1` pack, the scheduler, the dashboard (pages, provider, startup) and `pack-services.mjs` load a module's jobs, pages, services, provider and startup only when `dodd.pack.yaml` declares each as an active contribution; an undeclared part, or one whose optional dependency is missing, is left out and reported. Packs without a contract manifest are unchanged.
+- **Added:** Contract packs declare their jobs, pages, services, provider and startup as contributions — `@dodd/core-lib/pack-contributions` maps a `dodd.pack/1` manifest's `provider`, `startup` (new type), `job`, `page` and `service` contributions onto the parts of the pack's modules, so an undeclared part, or one whose optional dependency is missing, can be left out. A fixture pack exercises each type.
+- **Changed:** Knowledge-update review in the Carbon look — the review page (`/library/project-context/updates`) shows the proposal's state as a word with a glyph, each file's outcome, every diff with the file's own line numbers, and the digests in a details panel; no route, API or engine change
+- **Fixed:** Upgrades no longer wait 90 seconds after the MCP smoke test — `upgrade` and `versions adopt` continue as soon as the new release's MCP server answers, instead of when the smoke test's timeout runs out.
+- **Fixed:** The upgrade's MCP smoke test reads the whole tool list — an answer delivered over several pipe reads (Dodd's is about 54 KB) no longer fails the smoke test as "no tools/list answer", and a server that crashes fails it at once instead of after 90 seconds.
+
+- **Added:** Lessons need your approval on each machine — after this upgrade lessons are paused (none is injected) until you approve the current set once on the dashboard (Lessons > Pending, "Approve current lessons", as committed in git HEAD); after that a new lesson or a change to a lesson's title, summary, category, status, severity, always, guard or triggers waits on the Pending tab while sessions keep the last approved version. Losing the approval state (a deleted `.dodd`, `git clean -fdx`) pauses lessons again; nothing approves by itself. Accept and escalate on the page approve at once; from the CLI or an agent they wait. `lessons.mjs approve --print` gives the link; Needs you, session start and `doctor` say what waits; a hook guard asks before an agent touches the approval state or opens the browser. Body, source and date edits need no approval.
+
+- **Fixed:** Refuse `.` and `..` as mission and initiative slugs — `POST /api/missions/move` accepted them and rewrote the frontmatter of `content/README.md` or `content/meta/README.md`; it now requires the slug to resolve to a direct child folder of `missions/` or `meta/initiatives/` (HTTP 400 otherwise). New-item capture and lesson memory sources refuse the same names. The capability catalog is back in sorted ID order and its self-test now runs in CI.
+
+- **Changed:** Recover from interrupted state backups and restores — `state-backup.mjs abandon-restore` gives up a restore whose backup is lost, a rerun removes the restore's temp files, `status` reports a partial backup and the next `create` removes it (only folders a create recorded and marked itself), a database with no rows (a dashboard's first start) no longer counts as private state and restore replaces it unless it is open in another process, unknown paths are summarised by folder, and a nested workspace copy under `.dodd/` needs `--include-nested-copies` or `--exclude-nested-copies`.
+
+- **Added:** Back up and restore private workspace state — `ops/scripts/state-backup.mjs` copies `.dodd/` by the layout map's directory rules (unknown paths kept for review, caches and locks skipped, databases through SQLite's online backup), verifies the copy, and restores it into an empty state folder (or adds missing files with `--merge`) without overwriting or writing through links, so an interrupted restore can be rerun. `create` and `restore` need an explicit `--ws` and reject unknown options. `status` and a Doctor row report private state as absent on a fresh clone instead of empty.
+
+- **Changed:** Carbon look and navigation for the dashboard — the rail shows five destinations: Today, Work (Tasks, Missions, Roadmaps and Inbound), Knowledge (the Library), Activity (Sessions) and System (Jobs, the activity feed and Dodd status). Number keys 1-5 select them; `display.pages` still hides workspace pages. On a phone a bottom tab bar (Today, Work, Capture, More) replaces the top strip and the dock. Colours, corners and type follow the Carbon design system: emerald for interactive and selected, platinum for the one primary action, coral, amber, emerald and blue for status, and Space Grotesk, Inter and JetBrains Mono bundled with the dashboard (SIL OFL 1.1), so nothing is fetched and rendering no longer depends on installed fonts. New shared components (button, field, tabs, inspector, toast, line diff) for the pages that follow.
+
+- **Changed:** Investigations open under Missions — the workbench moved to `/missions/investigations`, and `/library/investigations` and `/investigations` redirect there with every query parameter. Missions shows each investigation with its triage state on the mission lifecycle (open is Draft, resolved is Complete) without rewriting files. A numbered "Candidate causes" list now counts.
+
+- **Added:** Protected knowledge updates for a related set of files — one proposal covers two to twenty project-context files, the review page shows every file's change, and approval applies the exact set once with per-file receipts, reconciliation after an interruption and a reviewed restore. New pending lesson candidates expire after 30 days.
+- **Added:** Module discovery resolves contract packs through the pack host — modules in a folder whose `dodd.pack.yaml` declares `schema: dodd.pack/1` load only while the pack resolves active. The gate covers the scheduler, the dashboard's contributions and providers, dashboard startup, install status (which lists held packs), the MCP exchange tools in every transport, the `validate` CLI, pack services (`list`, `prepare`, `start`) and the Antigravity plugin sync. Inputs are the core version and platform, an optional `dodd.packs.lock.json` (its entries may record a pack's `modules`, matched by folder or manifest name, ignoring case), and the private `.dodd/machine.yaml` `packOverrides.<id>.enabled`. A disabled pack keeps its configuration, caches, pack state and history. The gate runs before module-name de-duplication and holds any folder whose pack identity is uncertain: a damaged `dodd.pack.yaml` (directory, link, empty, unparseable, contract keys without a valid `schema`, or any `schema` value on a naming file), duplicate pack ids, a lost or conflicting manifest, a module root too far below its manifest and, while the lock or an override names a pack no folder declares, the folders that could be it. Packs with a valid naming-only `dodd.pack.yaml` or none load as before in a workspace with no lock and no `packOverrides`. Launch adapters, the `upstream-watch` command and migrations are not gated yet, and nothing writes the lock. Before rolling back to an earlier core, remove `packOverrides` from `.dodd/machine.yaml`.
+- **Changed:** The dashboard and the scheduler start as separate supervised processes — `start.bat` and `start.sh` run web (`next dev` on 38472) and the scheduler as sibling roles. A web crash, or `service-supervisor.mjs restart web`, restarts only the dashboard and leaves a running job alone; stopping or restarting Dodd (`start.bat`, `start.sh`, `stop-running`, Ctrl-C, `dodd update`) still stops the scheduler and cancels a running job. Role output stays in the window and in `.dodd/logs/`. `DODD_SUPERVISOR=0` keeps the single process, and the launcher falls back to it when web cannot start supervised. `stop-running` stops the supervisor first. The shared MCP server and bridge still run inside the dashboard.
+- **Changed:** A scheduled run cut short by stopping the scheduler is not run again — a graceful stop, Ctrl-C, `stop-running` or `dodd update` now records it as interrupted, like a crash, on every platform; the next start no longer runs it a second time. Re-run it from System > Jobs. If the process cleanup after that cancel cannot be verified, the run is still interrupted and not re-run, with a "cleanup not verified" warning in System > Jobs, `jobs list` and `/api/health`. A standalone `jobs start` and manual runs keep the old behaviour.
+- **Added:** Run outcomes — System > Jobs and `jobs list` tell completed, failed, interrupted, refused (nothing spawned), missed and skipped runs apart. A run whose preparation refuses is recorded with a `refused:` reason. A Run now left unfinished by a dashboard restart or crash is recorded as interrupted when the dashboard starts again, and a scheduler restart no longer marks a Run now that is still going as failed.
+- **Fixed:** A supervised scheduler is ready once it owns dispatch, so a long boot catch-up run is no longer stopped by the readiness timeout and then left interrupted.
+
+- **Changed:** CI self-tests run as three parallel jobs — `checks`, `checks-scripts` and `checks-dashboard` run at the same time on the self-hosted runners, each keeping pnpm and temp files in its own runner folder, and the short leak-scan, changelog, change-classification and PR-text jobs run on GitHub-hosted runners (`vars.LIGHT_RUNNER` overrides). `release.mjs --prepare` reuses a stage push whose jobs together ran every replayed command.
+
+- **Added:** Look up saved session handoffs from MCP — find a workspace session log by id, optionally scoped by harness and logical provider instance. Summaries can record a dated next action and workspace evidence pointers.
+- **Fixed:** Workspace-scoped session discovery can read disposable native Claude Code, Codex and Antigravity homes without inheriting the dashboard host's provider homes. Native local discovery remains the default; custom home routing is deferred.
+
+- **Fixed:** Cancel job descendants before scheduler handover — Windows Job Object timeouts and cancellation are bounded after acknowledgement. Direct launches verify process identities and warn when cleanup cannot be verified. A successor accounts for the exact interrupted slot and can still catch up the next one.
+- **Fixed:** Report scheduler standby failures and keep pause errors local — doctor warns when no live scheduler can dispatch, and the pause endpoint keeps workspace paths in the local log.
+
+- **Fixed:** Isolate invalid project manifests during task writes — tasks for healthy projects and without a project remain writable, and ambiguous project writes report the invalid manifest.
+- **Added:** Discover bounded knowledge from registered project roots — resolve aliases, linked tasks and local paths, report incomplete discovery, and check current grants and source revisions when resuming a read. Search retains Markdown backlinks through content moves.
+- **Added:** The brief names what a session left to do next — a session's `presence_set` `next` line (with its task and session) shows under "Next actions" in `dodd_brief`, from the dashboard and from the files-only fallback; no new schema. The MCP server uses the dashboard's brief only when its `x-dodd-workspace` header names the server's own workspace, so a server for a second workspace no longer shows the default dashboard's tasks and next actions; a presence note whose `next` is not text is skipped.
+- **Fixed:** Every displayed work count equals the records its link opens — one selector module (`@dodd/tasks/selectors`) now defines overdue, due today, due this week, in progress, waiting, blocked, planned, ready and open-per-project for Today, Tasks, Settings, the brief and the MCP (`task_list` takes `scope`); the brief counts in-progress tasks that are late or due today, and the project table links to the open count it shows; tasks filed under an alias a project absorbed count, filter and group under that project, and tasks with no project have their own `?unfiled=1` filter (MCP `unfiled`) instead of `project=none`; Today's Agents panel previews and links the `ready` scope, and Tasks counts against the workspace's date rather than the browser's.
+- **Added:** A blocked roadmap step reports ready when what it waited on closes — `blocked_by` and `depends_on` entries (tasks by id or key, steps by id or number) are resolved on every read, so the roadmap page, `roadmap_get`, `roadmap_list` and the brief (dashboard and files-only) show the step as ready without rewriting any stream file; an unquoted number (`1.2`, `1.10`) is read as written, a step's `task:` takes an id or key in any case, and an invalid, self-naming or ambiguous entry keeps the step blocked with a reason; a roadmap whose blocked steps are released stays active.
+- **Changed:** One scheduler per workspace, with a health endpoint — the dashboard's scheduler takes the same scheduler lease as the supervised one before it dispatches and otherwise waits on standby, so two dashboards or a dashboard and a supervised scheduler never both dispatch; the new read-only `GET /api/health` reports each role's pid, uptime, version and the scheduler lease state.
+- **Changed:** Run the pack host contract self-test in CI — it was only run by hand; pack manifests and `.dodd/packs/<id>/` state folders now share one pack id rule.
+- **Added:** Read-only workspace conversion preview — reconcile project identity and machine bindings across legacy and current files, with owner questions and a local state inventory.
+- **Fixed:** Repair the SQLite native binary without touching other checkouts — pnpm hard-links one binary into every checkout, so the repair now detaches this checkout's copy before downloading instead of overwriting the file that other checkouts and a running dashboard use.
+- **Fixed:** Portable project identity — preserve branding fields on partial edits, diagnose unmatched machine bindings and recheck the repository destination after Worktrees verification.
+- **Fixed:** Hooks read only the top-level worktree root and keep machine paths out of errors — the verify hook ignores a project's nested `packs.worktrees.wtRoot` in `.dodd/machine.yaml`, and the git guard no longer echoes that file's parser message, which could quote private paths.
+- **Fixed:** Allow read-only tag listings in protected checkouts — tag writes and release publication still require the existing workflows.
+- **Fixed:** Daily dashboard capture, task counts and keyboard controls — derive Capture slugs from titles, ask where to file inbox items, and open the records behind task counts.
+- **Added:** Run web, MCP and the scheduler under an isolated supervisor — a preview of separate service lifecycles (restarting web keeps the others running, one scheduler owner, bounded restarts and logs); it is not wired into startup yet.
+- **Fixed:** Keep the isolated supervisor lock exclusive through stalls and partial writes — lock publication is atomic, unreadable state fails closed, and takeover requires a confirmed dead owner.
+- **Fixed:** Stop pack services safely — verify process creation times before stopping services, start Windows services without a visible console, and roll back services launched by a failed startup.
+- **Changed:** Build the production dashboard in CI — code changes must compile and generate their Next.js artifacts.
+- **Added:** Share task reads across the CLI, dashboard and MCP — the task-get command and pack adapter use the same scope and revision checks.
+- **Added:** Reproduce SQLite driver qualification — compare packaged search, run history, concurrent access and online restore on disposable databases.
+- **Fixed:** Repair an outdated SQLite native binary on Windows — changing Node versions no longer leaves the probe holding the old binary open during repair.
+- **Added:** Pack host contract — a versioned portable pack manifest, the tracked `dodd.packs.lock.json`, artifact identity checks, host-range compatibility and dependency resolution, proven on a synthetic fixture; no loader or activation changes yet.
+- **Changed:** Start Linux CI checks directly on pushes and manual runs — only pull requests use the separate documentation classifier, and a failed diff fails the gate.
+- **Fixed:** Daily brief stays readable on a busy day — the brief is budgeted by section inside 3000 characters, so jobs, sessions and active missions are no longer cut off after a long task list, and unread sources are named unknown.
+- **Changed:** Run two independent release self-tests together in Linux CI and local replay — they share a checkout and install on one runner.
+- **Added:** Portable project identity and private machine bindings — Tasks, project context and Worktrees read versioned manifests, preserve pack settings and refuse conflicting write targets.
+- **Changed:** Save workspace content locally by default — use `--push` to request publication and `--push --dry-run` to preview outgoing history. An unavailable or refused push reports a separate notice while the snapshot stays in local Git.
+- **Added:** Layout map for the `.dodd/` state folder, with a read-only inventory (`node ops/scripts/state-inventory.mjs`) — each location records its owner, lifetime, sensitivity, backup rule and restore need, pack state gets one folder per pack under `.dodd/packs/<id>/`, and unknown and legacy paths are reported without moving anything.
+
+- **Added:** Cross-project proposal listing — listAllUpdates reads every project's knowledge-update proposals with one snapshot (about 1 s for 21 records over 14 projects, where listing each project took about 18 s)
+- **Added:** Packs can add a CLI command, a row inspector, several Today rows and task chips — a `command` contribution (`dodd wt` now runs the Worktrees pack's), a provider table `detail` drawn in the Inspector, `attention` lists capped at 20 with an "N more" row, and an optional `taskChips` callback on task detail and Work rows.
+- **Added:** Turn a contract pack on or off on Dodd status — the new Pack state section lists each contract pack with its state and reason, and its switch writes packOverrides in .dodd/machine.yaml; a pack that is off keeps its settings, caches and history.
+- **Added:** Review destination — a Review page and rail entry list what waits for your decision (knowledge updates, paused lessons, lesson approvals) with a count; number keys now run 1-6
+- **Added:** Propose a change from the source reader — a selected source lists its open proposals and offers a text editor that prepares a proposal; nothing is applied from there
+- **Changed:** Changelog fragments, the release — `release.mjs --prepare` assembles CHANGELOG.md and changelog/<version>.md from changelog/unreleased/ and the release page maps PRs from the commit that added each fragment.
+- **Changed:** Changelog fragments, the PR gate — a PR adds changelog/unreleased/<date>-<slug>.md instead of editing CHANGELOG.md, so parallel PRs stop conflicting.
+- **Changed:** A pack lock now covers each job's whole folder and the paths a contribution lists in files: — a changed job script, a file in its node_modules, or a listed service program holds a locked pack; code loaded from outside the job folder is covered only when files: lists it.
+- **Changed:** Pack services run under the supervisor — in a supervised start each service of an active pack runs as its own pack-<id> role: started once the dashboard is ready, restarted with back-off if it crashes and stopped with Dodd. pack-services.mjs start leaves them to a running supervisor.
+- **Changed:** The machine registry ignores top-level keys it does not know — .dodd/machine.yaml no longer fails to read or write because a newer or older core, or a pack, added a key; the key is kept on write and doctor warns about it.
+- **Changed:** Dodd now targets Node 24 or newer — CI runs 24 and 26, and doctor.mjs and upgrade.mjs warn on an older Node.
+- **Fixed:** The stop-running self-test no longer fails at random in CI — it now waits for each test listener to exit before the next step; the product script is unchanged.
+- **Fixed:** An update no longer runs a held pack's dashboard extension stop script — dashboardStartup.stopEntry runs only while the pack loads and declares its startup.
+- **Fixed:** After Turn off or Turn on, the pack's row on Dodd status shows the new state as soon as the switch answers, and a pack that is turned off says so on its own page instead of 'not found'.
+- **Fixed:** Release readiness: ci-local skips the leak scan where there is no org denylist, doctor shows each pack's state and an unbuilt pack's commands, a fresh workspace's start.bat no longer trips migration 0004, and docs/setup.md warns that the launchers stop the dashboard on 38472.
+- **Fixed:** Review follow-ups to the seed and stale-override fixes: the seed's record is no longer counted as a missed run or shown in the activity feed, it is written before the due time, and the stale-override note stays quiet when a held folder carries the id.
+- **Fixed:** A job seeded on a first start no longer runs as a catch-up on the next start; the seed records the fire that had already passed as skipped.
+- **Fixed:** `staging.mjs refresh` builds the new copy beside the old one and swaps it in when it is complete, so a failure no longer leaves a partial staging copy; it copes with database paths of 255+ characters, rewrites the prod workspace paths in task settings and project.yaml (and refuses to finish while any config file still names prod), and doctor probes the copy's own port.
+- **Fixed:** A leftover "off" override for a pack you removed is a warning that names the key, not an invalid job config; docs/modules-and-packs.md gains a Remove a pack procedure.
+- **Removed:** The exchange (messages between installs through a shared comm folder) is gone — the dodd:comm skill, the five exchange_* MCP tools, the dashboard message count, DODD_COMM_DIR and DODD_EXCHANGE_GH_USER.
+- **Removed:** `dodd wt` is now the Worktrees pack's — the core's own copy (`services/wt`), the five `wt_*` MCP tools, the brief's worktree line and the Today "worktrees merged and safe to remove" row are gone; install the Worktrees pack 0.2.0 before this update.
+
+### Upgrade notes
+
+See [`changelog/0.50.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.50.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.41.1 (2026-12-04)
+
+- **Fixed:** Redact comm-folder paths in release evidence — the release PR keeps the staging Doctor failure reason with the configured path replaced by a placeholder.
+
+- **Fixed:** Wait for the dashboard build during an adapter upgrade — the Status page uses the configured module and starts the dashboard after its build completes.
+
+- **Fixed:** Stop reminders respect logs from resumed sessions — a matching summary or handoff counts even when it predates the workspace's session state.
+
+### Upgrade notes
+
+See [`changelog/0.41.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.41.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.41.0 (2026-12-03)
+
+- **Fixed:** Run the snapshot publisher through junctions and symlinks — the CLI now resolves the physical path before checking whether it was run directly.
+- **Fixed:** Return the task version after linking a session — clients can protect the next edit with the returned timestamp.
+
+- **Fixed:** Keep release PR finish commands portable — the PR shows a command that uses local account settings.
+
+- **Added:** Preview all outgoing Content Commit history — dry runs list each commit's publication status alongside pending local changes.
+
+- **Fixed:** Release checks use the current main reference — a stale tracking ref can no longer authorize an excluded tag, and upgrade bundles must contain main.
+
+- **Added:** Filter proposals by source — distinguish structured ideas from older summary imports without changing the queue.
+
+- **Changed:** Clarify pull request handoffs — check repository binding and connector access before publication.
+
+- **Fixed:** Isolate release publication tests — the self-test no longer inherits a caller's denylist file.
+
+- **Added:** Status-only MCP bridge diagnostics — check initialization and an explicitly selected tool without printing responses or credentials.
+
+- **Changed:** Content Commit includes workspace content and profiles — scheduled runs select both trees and can publish checked in-scope commits already on local main.
+
+### Upgrade notes
+
+See [`changelog/0.41.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.41.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.40.1 (2026-12-03)
+
+- **Fixed:** Restore release history and upgrade guidance — preserve the 0.39.0 changelog section and point the 0.40.0 section to its own upgrade notes.
+
+- **Changed:** Project and reference profile layout — project information and repository configuration can share a folder, with workspace migrations for existing content.
+
+- **Changed:** Retire Intel capture — existing research can be moved into the knowledge vault with links preserved.
+
+- **Changed:** Dodd Improve agent settings — workspaces can choose the harness, model, reasoning effort and prompt.
+
+- **Changed:** Optional workspace workflows ship in packs — briefing, notifications, exchange Inbound, worktree monitoring, auto-commit and the Windows widget are independently installable. Upstream watch ships with the GitHub pack.
+
+- **Changed:** Jira, Slack, and Calendar are separately installable Inbound packs — existing cache paths, source IDs and workspace settings carry over.
+
+- **Changed:** Optional dashboard providers can publish validated JSON table models; GitHub now owns its Inbound filters, columns, groups and cells while core retains shared interactions and safe rendering.
+
+- **Changed:** GitHub installs as an independent pack — existing workspaces can register its built release while preserving settings, task links and archive state. Migration diagnostics explain how to install the pack if it is missing.
+
+- **Added:** Shared `ops/scripts/dodd.mjs` action entry point — compatibility shims dispatch lifecycle, sync, hook, staging and worktree actions with explicit workspace/core resolution, read-only plans and a validated pack launch-adapter seam.
+- **Changed:** Workspace launchers and update helpers use the shared action dispatcher while preserving existing lifecycle behavior and explicit pack adapter boundaries.
+
+### Upgrade notes
+
+See [`changelog/0.40.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.40.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.40.0 (2026-12-02)
+
+- **Changed:** Project and reference profile layout — project information and repository configuration can share a folder, with workspace migrations for existing content.
+
+- **Changed:** Retire Intel capture — existing research can be moved into the knowledge vault with links preserved.
+
+- **Changed:** Dodd Improve agent settings — workspaces can choose the harness, model, reasoning effort and prompt.
+
+- **Changed:** Optional workspace workflows ship in packs — briefing, notifications, exchange Inbound, worktree monitoring, auto-commit and the Windows widget are independently installable. Upstream watch ships with the GitHub pack.
+
+- **Changed:** Jira, Slack, and Calendar are separately installable Inbound packs — existing cache paths, source IDs and workspace settings carry over.
+
+- **Changed:** Optional dashboard providers can publish validated JSON table models; GitHub now owns its Inbound filters, columns, groups and cells while core retains shared interactions and safe rendering.
+
+- **Changed:** GitHub installs as an independent pack — existing workspaces can register its built release while preserving settings, task links and archive state. Migration diagnostics explain how to install the pack if it is missing.
+
+- **Added:** Shared `ops/scripts/dodd.mjs` action entry point — compatibility shims dispatch lifecycle, sync, hook, staging and worktree actions with explicit workspace/core resolution, read-only plans and a validated pack launch-adapter seam.
+- **Changed:** Workspace launchers and update helpers use the shared action dispatcher while preserving existing lifecycle behavior and explicit pack adapter boundaries.
+
+### Upgrade notes
+
+See [`changelog/0.40.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.40.0.md) for the steps (Before, Automatic, After, Optional, Verify). Version 0.40.0 was prepared but not released; its changes ship in 0.40.1.
+
+## 0.39.0 (2026-11-28)
+
+- **Fixed:** Recover Windows worktree folders left behind by Git — preview and remove one deregistered folder when cleanup saved its repository and filesystem identity before removal.
+- **Added:** Release phase timings — prepare and finish report elapsed time and outcomes for their gates, evidence and publication, including reuse, skips and failures.
+- **Fixed:** Doctor distinguishes Claude plugin installation, statusline configuration and observed quotas — checks the effective Claude home and gives terminal telemetry guidance only where it applies.
+- **Fixed:** Doctor and Antigravity sync use the provider home — honor explicit `--agy-home` and recognize `GEMINI_HOME` in isolated sessions.
+- **Fixed:** Versioned Windows upgrades allow the esbuild service belonging to a leased legacy stdio MCP server to keep running — unrelated processes still block preflight.
+- **Fixed:** Workspace acceptance guidance resolves the core project-context guide — generated instructions qualify its sibling-core location, native Codex workers verify their effective MCP home, and task/handoff templates retain optional observed and pending acceptance evidence.
+- **Fixed:** Fresh release installs keep the Git checkout clean — workspace package executables carry their executable bits in the snapshot. The setup guide documents pnpm 9.15.0 on Node without Corepack and lists the default scheduled jobs.
+- **Changed:** Dodd changes declare platform and harness support before implementation — core PRs cite the pre-work record and report configuration, observed evidence and pending checks at the final head.
+
+### Upgrade notes
+
+See [`changelog/0.39.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.39.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.38.0 (2026-11-28)
+
+- **Changed:** Knowledge health moves into the monthly maintenance review — the standalone weekly report and the obsolete Claude inbound job are removed. A workspace migration clears their job overrides.
+- **Added:** Ranked workspace Markdown search — the derived index powers bounded MCP search and read, accelerates scoped knowledge search, honors owner-private folders, and reports full rebuild time in doctor.
+- **Changed:** Stage release preparation reuses completed push checks for the exact checkout — prepare runs the local suite when the stage push evidence is unavailable and always runs the denylist leak scan.
+- **Changed:** Shared Markdown frontmatter handling — dashboard, tasks, lessons and scripts recognize a closing `---` on its own line and preserve unterminated blocks as body text.
+- **Fixed:** JSON metadata edits preserve unrelated values — reviewing a report or verifying a lesson retains large integer IDs, legal JSON whitespace and original formatting; empty JSON headers remain readable.
+- **Fixed:** Unicode separators inside JSON headers remain data — closing Markdown fences require LF/CRLF line boundaries.
+- **Added:** Dashboard-managed authenticated external MCP bridge — An opt-in loopback listener forwards native MCP requests to a configured HTTPS endpoint with separate upstream authentication, preserves session and stream headers, and follows the dashboard lifecycle with bounded crash recovery.
+- **Fixed:** Isolate MCP bridge credentials and reserve the built-in MCP port — Dashboard children and scheduled jobs receive no bridge credentials, and blank built-in port settings reserve the default port consistently.
+- **Fixed:** Keep startup helpers free of MCP bridge credentials — Dependency installation and native binding repair run with filtered environments before the dashboard restores current and legacy bridge aliases for instrumentation.
+
+### Upgrade notes
+
+See [`changelog/0.38.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.38.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.37.0 (2026-11-24)
+
+- **Added:** Top-level Roadmaps page, `@dodd/roadmaps` package, and `roadmap_*` MCP tools — `content/roadmaps/<slug>/` tracks multi-mission, multi-stream programs (`README.md`, `roadmap.yaml`, `streams/*.{yaml,json}`) joined live with Dodd tasks, agent presence, open decisions, and PR states, served at `/roadmaps` and `/roadmaps/[slug]` with SSE updates, an inline task drawer, `/library/health` checks, and `roadmap_list` / `roadmap_get` / `roadmap_step_update` / `roadmap_sync` MCP tools.
+
+### Upgrade notes
+
+See [`changelog/0.37.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.37.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.36.0 (2026-11-24)
+
+- **Changed:** Shared Streamable HTTP Dodd MCP server replaces per-session stdio by default — one stateless loopback daemon (`http://127.0.0.1:38474/mcp`) supervised by the prod dashboard serves Claude Code, Codex, and Antigravity sessions with per-request actor isolation, async `wt_*` worker execution, in-process leak scanning, and seamless survival across upgrades (`claude-sync`, `codex-sync`, `agy-sync`, and `doctor` updated; `--stdio` kept as opt-in).
+
+### Upgrade notes
+
+See [`changelog/0.36.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.36.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.35.0 (2026-11-21)
+
+- **Fixed:** Intake preserves reviews and reports skipped inputs — lesson and proposal collectors retain valid candidates while reporting invalid sources, preserve decisions across source reordering and revisions, serialize queue writes, refuse corrupt state, show similar-title hints instead of merging automatically, and retain stale issue hints during lookup failure.
+- **Fixed:** PR drift asks about remaining acceptance work — Groups linked PR states and waiting context per task, preserves manual task decisions, supports seven-day snooze, detects later terminal state changes, and bounds lookups with visible partial failures.
+- **Fixed:** Content commits recover failed pushes without publishing unrelated work — pending publication is recorded before pushing and retried on clean-tree runs; unpublished history must match the invocation's paths and ledger, and divergent remotes rebase only with a clean index/worktree.
+- **Fixed:** Schedule changes no longer leave false late alerts — the scheduler refreshes saved next due times for already-handled periods at startup, registration and the periodic sweep, while keeping missed and failed fires eligible for recovery.
+- **Added:** Modules and packs can register background services in `dodd.module.yaml` — `contributes.services` (`packages/job-config`, `ops/scripts/pack-services.mjs`) lets a pack declare `check`, `prepare`, and `start` commands; `ops/scripts/update.mjs` and `stop-running` prepare, start, track PIDs in `.dodd/services/<id>.json`, and cleanly stop/restart them alongside the dashboard (`docs/modules-and-packs.md`).
+- **Fixed:** Health widget stays visible and logs errors instead of silently disappearing — `ops/widget/dodd-health.ps1` wraps timer and paint callbacks in `try/catch` (logging to `.dodd/widget/widget.log`), re-clamps its bounds to `Screen::AllScreens` on display/resume changes, and re-asserts `HWND_TOPMOST` without stealing focus.
+- **Added:** Updater retries dashboard start 3 times and Dodd status adds Restart, Retry restart, and Clear message — `ops/scripts/update.mjs` retries `start.bat` / `start.sh` up to 3 times (stopping any half-started listener between attempts) before marking a restart failed, and `/status` adds a **Restart** button (restarts the dashboard via `start.bat` / `start.sh`) plus **Retry restart** and **Clear message** (`DELETE /api/install/update`) when a previous update failed or was blocked.
+- **Changed:** Session logs use one session-id key, and older logs stop showing as untracked — every harness's session-start line now says `session_id: <id> with harness: <harness>`; tracking, the Stop reminder and the lesson intake still read `claude_session`, `codex_session` and `antigravity_session`, and tracking also reads `interaction-log.md`.
+- **Fixed:** The session-log reminder is no longer silenced by another session's log — with parallel sessions, the Stop reminder now counts only a `summary.md` or `handoff.md` that records this session's id.
+- **Added:** A session's summary.md can be its whole log (schema 3) — a `summary.md` with `schema: 3` and one YAML friction block is read by the lesson and proposal intakes, `lessons.mjs logs` and content health like an `interaction-log.md`; content health no longer flags sessions without `learnings.md` or `interaction-log.md`.
+- **Added:** Session facts: what each session did, extracted without an LLM — `packages/lessons/src/facts.mjs` turns a transcript into tool, skill, agent, failure, denial, retry, compaction and lesson counts in `.dodd/sessions/<id>/facts.jsonl`; `lessons.mjs facts` adds them up for `dodd:improve`, and `lessons-intake` offers a failure seen in 3+ sessions as a lesson candidate (the hooks that write facts ship in later slices).
+- **Added:** Sessions in worktrees, Codex and Antigravity can write their own log — the `session_log_write` MCP tool writes a session's summary, handoff or full log into the right session folder of the workspace (found from the session's existing folder, its task's linked mission or initiative, or its parent session), refuses text holding a credential, and puts a pre-compaction checkpoint in the session's local `.dodd/sessions/<id>/`.
+- **Fixed:** Model advisor keeps working with a bad author alias, and the publish-release test no longer reads your workspace — a workspace alias that is not a valid regex is skipped instead of throwing (`doctor` names it under "model catalog"), `advisor.models` accepts `authorVendors` and a workspace override no longer drops the built-in ones, the exported `FAMILY_RANK` is removed and task sizing uses the workspace catalog, and `publish-release.selftest.mjs` runs with a clean env (it failed 41/42 with `DODD_HOME` set).
+- **Changed:** Session logs are one short file by default — `dodd:session-summary` writes a single `summary.md` (schema 3, about 2.5 KB, with at most five friction signals) through `session_log_write`, and writes `learnings.md` and `interaction-log.md` only when the user asks for a full log; the skill shrinks from 28 KB to 7 KB.
+- **Added:** Long Claude Code sessions keep their decisions through a compaction — before each compaction the Dodd hooks steer the summary to keep decisions, changes, open items and ids, save a local checkpoint (`.dodd/sessions/<id>/checkpoint.md`, redacted, never committed) and record the session facts; the session-summary skill reads the checkpoint when logging the session.
+- **Added:** Antigravity sessions record their facts and a periodic checkpoint — after model calls (at most every 10 minutes) and at Stop, the Dodd hooks save what the session did and the files and ids it touched to the session's local `.dodd/sessions/<id>/`, since Antigravity has no compaction event; run `agy-sync` to install the new hook.
+- **Added:** Codex sessions record their facts and a checkpoint at compaction — `codex-sync` now installs Dodd's PreCompact, PostCompact and Stop hooks into Codex's `hooks.json` (keeping your own), which save what the session did and a local checkpoint to `.dodd/sessions/<id>/`; trust them once in Codex with `/hooks`.
+
+### Upgrade notes
+
+See [`changelog/0.35.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.35.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.34.1 (2026-11-19)
+
+- **Changed:** Gate macOS CI behind `MACOS_CI` — `.github/workflows/ci.yml` skips the hosted `macos-latest` job unless repository variable `MACOS_CI` is set to `1`.
+
+### Upgrade notes
+
+None.
+
+## 0.34.0 (2026-11-19)
+
+- **Changed:** CI spends far fewer hosted minutes — the macOS job runs only for the release PR, pushes to main and manual runs; docs-only PRs skip the full checks; a newer push cancels a PR's older run (never a push to stage or main); the Linux jobs read their runner from the `LINUX_RUNNER` repository variable and fall back to ubuntu-latest, so a self-hosted runner is a variable change. See docs/maintenance.md, "CI cost and the runner".
+- **Fixed:** Doctor on a staging copy checks the staging dashboard, not prod's — `doctor.mjs` probes the staging port (`STAGING_PORT`, 38473) for a staging workspace and skips with a line naming that port when nothing answers there, instead of reporting a false `FAIL running` against the prod dashboard on 38472 (seen in the release PR evidence). Prod and dev behavior is unchanged.
+- **Fixed:** Dashboard hardening: Markdown-only render routes, a restricted path picker and a Content-Security-Policy — `/api/items/render` and `/api/reports/render` refuse non-`.md` files and links that leave the roots; `POST /api/fs` lists only the workspace, org folder, core and repos beside it (S-24; `DODD_FS_ROOTS` adds more); pages carry a nonce-based CSP in report-only mode by default (`DODD_CSP`, `DODD_CSP_EXTRA`); `doctor` warns about non-YAML/JSON frontmatter; `DODD_TRUSTED_HOSTS` is documented in detail.
+- **Added:** Model advice works in Claude Code and Antigravity and knows your quota — `model-advisor.mjs` now runs in both Claude Code (`UserPromptSubmit`) and Antigravity (`PreInvocation` via `agy-hook.mjs`), reads active models and 5-hour/7-day usage limits via `quotas.mjs` and a cross-platform `statusline.mjs` writer (`claude-sync.mjs`), loads model tiers and targets from a data file (`models.json`, overridable in `dodd.config.yaml` `advisor.models`), enriches classification with Dodd task (`T-xxxx`), path risk (`T0`/`T4`) and review-author context, fixes `S-23` and `T-0114`, and stays silent on unknown models with a `doctor` warning.
+
+### Upgrade notes
+
+See [`changelog/0.34.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.34.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.33.0 (2026-11-19)
+
+- **Added:** Dodd runs on macOS — the dashboard launchers `start.sh` and `open.sh` (core and workspace template) and `stop-running.mjs` (stops the running dashboard through `lsof`) are the macOS and Linux twins of `start.bat`, `open.bat` and `stop-running.ps1`; Update now stops and restarts the dashboard on a Mac too, `doctor.mjs` looks for `start.sh` there, and CI runs the install, typecheck and the main self-tests on a macOS runner (`docs/setup.md`, "Prerequisites" and step 5). `*.sh` files are kept with LF line endings.
+
+### Upgrade notes
+
+See [`changelog/0.33.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.33.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.32.0 (2026-11-18)
+
+- **Added:** Publish each core release to a history-free release repo — `ops/scripts/publish-release.mjs <version>` exports the tree of a release tag (without `.github/workflows`), leak-scans it with the denylist, and pushes it as one commit with a neutral author on top of the previous snapshot, plus an annotated tag, to the repos in the new `release.publishRepos` workspace config key (or `--repo`, or `DODD_RELEASE_PUBLISH_REPOS`). `release.mjs --finish` runs it after the tag when the key is set, and reports a failure at the end without undoing the tag (`--no-publish` skips it). Readers cloning the release repo get the release check, Update now and `upgrade.mjs` unchanged (`docs/shipping.md`, "Publishing to a release repo"; `docs/setup.md`, "Install from a release repo"). An older core rejects the new config key.
+
+### Upgrade notes
+
+See [`changelog/0.32.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.32.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.31.0 (2026-11-18)
+
+- **Fixed:** A wrong-typed job setting can no longer break the config and switch jobs back on — `POST /api/jobs/<name>/enabled` wrote any `enabled` value it was given (for example the string `"false"`) into `dodd.config.yaml`; the next strict read failed, which un-paused the scheduler, switched jobs the owner had disabled back on and turned Claude jobs off. The route now answers 400 unless `enabled` is `true`, `false` or `null`, and `editWorkspaceConfig` (every config writer: cron, note, pause, enabled) validates the edited document against `WorkspaceConfigSchema` before writing and leaves the file untouched on a failure. First self-test for `@dodd/job-config` (`pnpm --filter @dodd/job-config selftest`, in CI).
+- **Fixed:** A version tag pushed to the repository is no longer installed as a release unless it is on main — any `vX.Y.Z` tag counted as a release, so a tag on a side branch plus one click on Update now ran unreviewed code on the owner's machine (S-15). `lib/releases.mjs` now offers a tag only when its commit is reachable from origin's main, and `upgrade.mjs`, the release check, the status page and doctor all read it from there; a rejected tag is listed as ignored with the reason. The git guard also denies pushing a `v<X.Y.Z>` tag to Dodd-Zone/dodd by hand (only `release.mjs --finish` does), and the release bundle carries main for `upgrade.mjs --from`.
+- **Added:** Profiles available to every project, and primary sources per project — a `project-context.yaml` source can be marked `availability: global` (with an optional `kind` and `exceptProjects`), so a durable profile such as equipment or a person's preferences is reachable from every registered project without listing each one in `sharedWith`. Available is not loaded: `project_get` lists such profiles as `availableProfiles` (metadata only), search and read reach them, and the overview leaves them out unless the project names them in its new `primary` list, which the overview loads first. Proposals on a global source report every project they reach. Registries without the new keys answer exactly as before; an older core rejects them (`docs/project-context.md`, "Profiles").
+- **Fixed:** Moving a mission or editing an investigation can no longer run code from the item's body — the frontmatter write path (`stringifyFrontmatter`) re-parsed the body with gray-matter's default engines, so a body whose first line is `---js` or `---javascript` was evaluated when the file was saved, which left the earlier parse fix open on the write side. The body is now written without being parsed (same output bytes); `frontmatter-safety.selftest.ts` covers `---js`, `---javascript`, CRLF, no closing fence and a byte order mark for both read and write.
+- **Fixed:** Entity-encoded `javascript:` links no longer pass the markdown sanitiser — `[x](javascript&colon;alert(1))`, `&#58;`, `&#x3a;`, entity or literal tabs and newlines inside the scheme were accepted as relative paths and written into `href`/`src` with `&` unescaped, so one click ran script in the dashboard's origin. `lib/marked-safe.ts` now decodes entities (named, decimal, hex, with or without `;`) and strips whitespace, control and invisible characters before testing the scheme, and escapes `&` in every link and image address; `render-safety.selftest.ts` covers 18 hostile forms, reference-style links and images.
+- **Fixed:** The dashboard checks the Host header on every request, not only writes — `middleware.ts` skipped GET/HEAD/OPTIONS and covered only `/api`, so a DNS-rebinding page could read session transcripts, tasks, job logs and any file under `content/`. The check now runs for every method on every path except `/_next/static`, `/_next/image` and the favicon (loopback names, `DODD_TRUSTED_HOSTS`; a remote-access pack's gateway already forwards `127.0.0.1:<port>`). New `middleware.selftest.ts`.
+- **Fixed:** A markdown file can no longer run code in the dashboard — frontmatter was parsed with gray-matter's default engines, so a file whose first line is `---js` or `---javascript` was passed to `eval` by the dashboard (item scan, render routes, link index, investigations, mission moves) and by `migrate-investigation-triage.mjs`. All ten files that called gray-matter now go through `apps/control-plane/lib/frontmatter.mjs`, which accepts only YAML and JSON frontmatter (a file declaring any other language, `js`, `javascript`, `coffee`, `cson`, `toml`, is refused with `UnsafeFrontmatterError`, the same way malformed YAML already is) and replaces gray-matter's code engines with ones that throw. New `frontmatter-safety.selftest.ts` proves a `---js` payload runs nothing (it checks a file and a global the payload would set) and that YAML and JSON frontmatter parse like gray-matter's defaults; it also fails if another file loads gray-matter directly.
+- **Fixed:** Release PRs, release notes and PRs opened by wt land no longer carry local paths or the machine's name — the release PR's evidence quoted doctor and the prod upgrade plan verbatim, with absolute paths under the user's home folder, and every release PR since 0.22.0 had them; `wt land` wrote the worktree's absolute path into each body. Both now turn local paths into placeholders (`<org>`, `<checkout>`, `<worktree>`, `<home>`, `<host>`) through one shared redactor, `release.mjs` refuses to post a PR body, release notes or tag text the leak scan's text rules flag, a new `pr-text` CI workflow leak-scans every PR's title and body, the leak scan's text mode flags any absolute path (relative and placeholder-led ones such as `<workspace>/.dodd/x` pass) and this machine's home folder, account name in a path and host name, its user-path rule catches git-bash, 8.3 and leading `/home/` forms and no longer prints the name, and the git guard asks before a `gh` PR, issue, release or API call or a commit message to Dodd-Zone/dodd carries any of these.
+- **Added:** Token use per session, and a MEMORY.md budget — `ops/scripts/session-usage.mjs` reads Claude Code's transcripts and reports calls, cache reads and writes, output and a weighted total per session, plus what Stop-hook continuations cost; `doctor.mjs` warns when the workspace's `MEMORY.md` grows past 6,000 chars (`DODD_MEMORY_BUDGET`), since it loads into every session and subagent. The Stop self-check now logs whether its follow-up corrected a claim (`stop:self-check:corrected` or `:confirmed` in `lessons.mjs stats`). No upgrade steps.
+- **Fixed:** Plain tool lessons fired on prose — a tool lesson's `input` regex matched anywhere in the command, so `git commit -m "... push ..."` or an echoed string fired git lessons. Plain lessons now match the command without heredoc bodies and without the quoted text of `-m`, `--message`, `--body`, `--title`, `--notes`, `echo` and `printf`; guards still see the full command. No upgrade steps.
+- **Fixed:** More scripts run through the core junction exited silently — `upstream-watch.mjs`, the remote-heads watch, `verify-hook.mjs` and `model-advisor.mjs` compared `process.argv[1]` with the module's real path, so run through `<org>/dodd-core` (a junction into `versions/`) they did nothing and exited 0. They now compare real paths (`packages/core-lib/src/is-main.mjs`); 0.30.1 already fixed `codex-sync.mjs`, `agy-sync.mjs` and `agy-hook.mjs`. No upgrade steps.
+- **Changed:** Shorter skill descriptions — seven dodd skill descriptions (handoff, session-summary, maintain, triage, meeting-ingest, gha-quoting-audit, branch-protection-audit) lose their paths and explanations and keep their trigger phrases; the plugin's skill listing goes from about 10.1K to 7.0K chars in every session. No upgrade steps.
+
+### Upgrade notes
+
+See [`changelog/0.31.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.31.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.30.1 (2026-11-16)
+
+- **Fixed:** Windows junction path resolution in `agy-hook.mjs`, `codex-sync.mjs` and `agy-sync.mjs` — resolves `fs.realpathSync.native` in the CLI entry guards so scripts invoked through the `dodd-core` junction execute `main()`, and uses `installPath()` so both sync tools write the stable `dodd-core` junction path into `hooks.json`, `config.toml` and `AGENTS.md`.
+
+### Upgrade notes
+
+See [`changelog/0.30.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.30.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.30.0 (2026-11-15)
+
+- **Fixed:** Windows post-copy scanner race in `versions.selftest.mjs` — retries `removeVersionDir` while Windows Defender releases the directory handle on a newly copied executable before checking the loaded-exe refusal.
+- **Added:** First-class Google Antigravity support (`agy-sync`, hook adapter and Sessions tab) — `ops/scripts/agy-sync.mjs` installs the native `dodd` plugin under `~/.gemini/config/plugins/dodd/` (Dodd MCP server with `DODD_HARNESS=antigravity`, `hooks.json` wired to `plugins/dodd/hooks/agy-hook.mjs`, all core and pack skills, the `dodd-admin` subagent, and the path-scoped `content.md` rule) and syncs `<workspace>/AGENTS.md` within Antigravity's 24 KB rule cap; `agy-hook.mjs` adapts `SessionStart`, `PreInvocation`, `PreToolUse` and `Stop` to Dodd's lessons, presence, notices, git-guard, verify-on-stop and session-log reminder; `apps/control-plane/scripts/agy-sessions.cjs` adds an Antigravity tab (`/sessions/antigravity`) to the Sessions page; `doctor.mjs` checks the Antigravity setup. Optional: run `node <core>/ops/scripts/agy-sync.mjs --ws <workspace>` to enable.
+
+### Upgrade notes
+
+See [`changelog/0.30.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.30.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.29.0 (2026-11-12)
+
+- **Changed:** Inbound GitHub lists only reviews requested from you, and shows each pull request's state — "Awaiting my review" searched `review-requested:@me`, which also matches teams you belong to, so Today said "42 pull requests awaiting review" when 4 were addressed to you. It now searches `user-review-requested:@me` (the "Requested from me" filter and column are gone), and every PR row, yours or one you review, shows CI, draft, review decision, unresolved review threads and comment count, with a "Needs work" filter. No upgrade steps.
+- **Changed:** Today shows what to work on now, next and later — the page ranked only the Needs-you items and showed none of your tasks, so a 13-day-late p1 task was nowhere on it. It now opens with a week strip (overdue and today pinned, the following days scrolling), the task to start with and the Claude sessions running on tasks, then Overdue, In progress and Can work on, ordered deadline first and plan second (a deadline within 7 days outranks a plan). Rows start, reschedule, finish or answer the question waiting on a task in place, and open the task in a dialog. A side panel replaces the always-open inspector: Needs you (questions, reviews, investigations, broken jobs; no task reminders), Agents and Dodd (a release ready, worktree cleanup, the learning loop, FYI). Due-date and priority badges are shared with Tasks, the task view and Missions. No upgrade steps.
+- **Fixed:** On a narrow window the pack links sit in the top bar's row — under 760px the rail becomes a bar across the top, but a pack's group (its name, About, its pages) stayed a column, so the bar grew to 116px. The group now lays out in the bar's row. No upgrade steps.
+- **Fixed:** An upgrade on a versions-layout install records the release it installed — its receipt read the "after" state in the release folder the upgrade started from, so Dodd status showed "CLI upgrade: completed" with the old version, and a later successful upgrade could not hide an earlier failed update because the receipt never matched the installed code. It now reads each moved repo in its new release folder, from the moment its junction moves. The receipt is written by the core being replaced, so this shows from the first upgrade after the one that installs it.
+
+### Upgrade notes
+
+See [`changelog/0.29.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.29.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.28.0 (2026-11-12)
+
+- **Fixed:** A content move that fails part-way puts files back with their exact times on Windows — the rollback copied each file back from its backup (which keeps the exact mtime there) and then set the time again with `utimes`, which moved it by up to a microsecond; the lesson and proposal intakes compare mtimes exactly, so they would read a rolled-back log again. It now leaves the time the copy restored and calls `utimes` only where the copy did not keep it. This also ends a `move-content.selftest.mjs` check failing about one run in 400 on Windows, which could stop `release.mjs --prepare`.
+- **Fixed:** The versions-layout self-test no longer fails on a busy Windows machine — its folder-removal check waited a fixed 400 ms after stopping the process that held the folder, which the full CI sequence outlasted; it now waits for the process to exit and retries for up to 10 s, and a failure names what still holds the folder.
+- **Fixed:** The Today inspector's recent-runs strip no longer overflows the panel — a long failure streak's "N failed in a row" label now wraps under the run bars instead of overlapping them.
+- **Fixed:** Staging finds the dev pack clones on a versions-layout install — `staging.mjs` named a pack by the release folder git reports behind its junction, so `status` listed `versions\dodd-acme@0.8.0` as "not cloned" under `dev\versions\` and `setup` would have cloned the pack there; it now names each pack by its junction (`packages\<pack>`, dev clone `dev\packages\<pack>`), and runs from the prod core too, which stopped with "cannot find the org folder".
+- **Fixed:** The release PR's prod upgrade plan no longer fails on a versions-layout install — a prod core behind the versions junction is a release folder detached at its tag, which is its normal state, so `release.mjs --prepare` now accepts a detached HEAD there when it sits exactly on `v<its package.json version>`. Uncommitted changes and a HEAD the release does not contain still block it, and a single checkout must still be on `main`.
+- **Fixed:** The health widget and Dodd status no longer report problems that are not there — the widget showed "Last update failed" for 24 hours even after a later up-to-date CLI upgrade had verified the installed code (Dodd status already treated that failure as history), and on a versions-layout install Dodd status warned about a detached HEAD, a missing `origin/main` and a pack release check that "did not cover" the pack, all normal for a release folder. The widget now asks the new read-only `ops/scripts/update-status.mjs`, which applies the same rule as Dodd status, and the status page checks a release folder for what matters there: detached exactly at its tag and no local edits.
+- **Added:** Dodd status shows what is merged on stage and waiting for a release — a "Waiting for a release" tile lists, for the core and each pack, the PRs on the release branch (`stage`, else the default branch) since the newest release tag, a release prepared but not finished, or nothing waiting; each row opens to the PR titles, the branch tip and the GitHub compare page. The `release-check` job now also fetches that branch into a private ref (`refs/dodd/release-check/<branch>`) and records it in `release-check.json`; informational only, no badge or Needs you row.
+
+### Upgrade notes
+
+See [`changelog/0.28.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.28.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.27.0 (2026-11-11)
+
+- **Added:** Done status, sources and suggestions on the Lessons and Proposals pages — a proposal can be marked done (also after its issue or task), every candidate, idea and lesson shows where it came from with copy-path and show-in-Explorer buttons, ideas carry an optional `detail`, and `dodd:improve` leaves a suggested action with a reason on each queued item (`lessons.mjs suggest`, `proposals.mjs suggest`, Apply / Use the suggested draft on the pages); it also checks project knowledge and the shared sources and drafts corrections as knowledge updates.
+- **Added:** The monthly maintenance review — a free `maintenance-review` job (module `dodd-improve`, the 1st of each month, on) and `lessons.mjs review` report dead and broad lesson triggers, covered and duplicate candidates, proposals whose task or issue is finished, project knowledge gaps, stale phrases and dead paths, and cleanup candidates. The new `dodd:maintain` skill audits what it flags, leaves suggestions and applies changes only with your yes; `lessons.mjs validate` warns on triggers that can never fire; dodd plugin 0.15.0.
+
+### Upgrade notes
+
+See [`changelog/0.27.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.27.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.26.2 (2026-11-10)
+
+- **Fixed:** The leak scan finds the org denylist under the versions layout — it looked in `versions/packages/` and skipped the pack's junction in `packages/`, so a work install's doctor failed "comm folder leak scan" and the comm folder refused to send without `LEAK_SCAN_DENYLIST_FILE`.
+- **Fixed:** A failed update says why — the Updates card showed the last line of output (a Node DeprecationWarning) instead of the cause; `upgrade.mjs` now ends with an `Upgrade problem:` line that names the failed doctor rows, and the updater shows that.
+
+### Upgrade notes
+
+See [`changelog/0.26.2.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.26.2.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.26.1 (2026-11-10)
+
+- **Changed:** Messages between installs go only through the comm folder — `exchange_send` and `exchange_reply` refuse without a comm folder instead of opening a GitHub issue; old GitHub-issue messages can still be read and closed; `accept_findings` is gone; dodd plugin 0.13.3 (`dodd:comm` 1.1.0).
+- **Fixed:** The Dodd band no longer floods the dashboard — each open session asked for the whole day's session list every minute; it now asks for its own row (`/api/sessions?id=`, a filter on the shared cached list) every 5 minutes and never runs two intervals in one session. dodd plugin 0.13.3.
+
+### Upgrade notes
+
+See [`changelog/0.26.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.26.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.26.0 (2026-11-10)
+
+- **Added:** Upgrade steps per release — every release has `changelog/<version>.md` with what another install must do (Before, Automatic, After, Optional, Verify, or `None.`); `release.mjs --prepare` refuses without them, `upgrade.mjs` prints them for the core and every pack, and 0.23.0 to 0.25.0 are backfilled.
+- **Changed:** Shorter CHANGELOG — the sections 0.18.0 to 0.25.0 keep one tagged line per change with its PR; the full entries moved, unchanged, to `changelog/<version>.md`.
+- **Changed:** dodd plugin 0.13.1 — the `dodd:ship` skill has the release step "Write the upgrade notes for other installs", the new `dodd:comm` skill and model advice that asks first.
+- **Added:** Updates without closing sessions (the versions layout) — each core and pack release goes into its own folder behind a junction at today's path; an update installs beside the running release, smoke-tests it, then moves the junctions, so only the dashboard restarts and open Claude sessions keep their release until restarted. `versions.mjs` adopts it (with `undo`), rolls back and cleans up; doctor shows it (docs/shipping.md, "Updating without closing sessions").
+- **Added:** Messages between your installs through a shared comm folder — a synced Google Drive folder (`modules.exchange.config.dir`) replaces GitHub issues as the exchange; every write is leak-scanned and a finding refuses it on every install, and a work install also refuses without its org denylist.
+- **Added:** Dashboard line for messages waiting from other installs — the status strip shows `N unread messages (M open)` for this install's own `to-<instance.name>/` folder, with the senders on hover and `messages ?` when the folder is unreachable.
+- **Added:** `dodd:comm` skill — checks and posts messages through the comm folder under hard rules (Dodd core topics only) and walks a PC through setup.
+- **Changed:** The GitHub-issue exchange is the fallback — used only while no comm folder is set, and removed two minor versions after this release.
+- **Changed:** Model advice asks before it works — on a clear model or effort mismatch the agent first asks "Continue as is" or "Switch first", names the picker choice and the commands to paste, and on "Switch first" waits for a short "go" and resumes the same request (plugin 0.13.1).
+
+### Upgrade notes
+
+See [`changelog/0.26.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.26.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.25.0 (2026-11-09)
+
+- **Added:** Dodd status update details and System > Jobs grouping by source and group — version dots show health with the reason, Updates rows open in place, and System > Jobs groups jobs by source, then `display.group` or module.
+- **Added:** MCP notice_send — an agent sends a one-line note to a session, a repo or every session, shown once at the recipient's next prompt or push.
+- **Added:** wt create and wt land update the presence feed — the session's worktree, branch and landed PRs appear in its presence record.
+- **Added:** Doctor checks the presence hook — a `presence` row says whether any session wrote presence in the last day.
+
+### Upgrade notes
+
+See [`changelog/0.25.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.25.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.24.0 (2026-11-09)
+
+Summary: Agents coordinate and verify more: who is working now, notices between sessions, a release guard, deeper verify and shorter always-loaded instructions.
+
+Highlights:
+- **Presence and notices:** sessions see who else works on the same repo, and get told when `stage` moves or a release holds merges.
+- **Release guard:** `--prepare` refuses while another version's release PR is open, and a local lock gives one release at a time.
+- **Deeper verify:** `ci-local.mjs` runs exactly what CI runs, and `wt land` asks for full-verify evidence on T3/T4 changes.
+- **Shorter instructions:** the always-loaded core instructions are about half the size; content rules load only under `content/`.
+
+- **Changed:** Slimmer always-loaded instructions — `CLAUDE.core.md` keeps what every session needs and points to the docs for the rest.
+- **Added:** Content rules load only under content/ — the new workspace file `.claude/rules/content.md`, written by migration `0008-content-rules`.
+- **Changed:** worktree-health uses the stale-PR rule — an open PR needs attention only after 7 days without activity.
+- **Added:** Codex setup and check — `codex-sync` writes the Dodd MCP server into Codex's config and generates `AGENTS.md`.
+- **Changed:** Guard lessons gate file edits — guard lessons now ask or deny on Edit, Write and MultiEdit too.
+- **Added:** Run exactly what CI runs — `ops/scripts/ci-local.mjs` runs the CI commands and the leak scan in a checkout.
+- **Added:** Deep verify in dodd wt — `wt land` asks for full (or deep) verify evidence on T3 and T4 changes.
+- **Added:** Short GitHub release pages — `release.mjs --finish` builds the notes as a summary, one-liners with their PRs, upgrade notes and the PR list.
+- **Changed:** Shipping instructions say to merge PRs with a merge commit, not squash — `docs/shipping.md` and the `dodd:ship` skill match the repo settings.
+- **Fixed:** Release guard — `release.mjs --prepare` refuses while another version's release PR is open, and a local lock allows one release at a time.
+- **Added:** Notices between sessions — sessions are told when `stage` moves or a release holds merges (plugin 0.12.0).
+- **Added:** Presence feed — sessions see who else works on the same repo now, with MCP `presence_list` and `presence_set` (plugin 0.12.0).
+
+### Upgrade notes
+
+See [`changelog/0.24.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.24.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.23.0 (2026-11-08)
+
+- **Changed:** Brief: the worktree sections become one line — `dodd_brief` ends with one `Worktrees:` line before its footer.
+- **Changed:** Stale-PR attention — an open PR needs attention only after `STALE_PR_DAYS` (7) days without activity.
+- **Fixed:** Proposals page runs as the configured gh account — without its token it fails with an error naming the account instead of posting as another.
+- **Added:** Model and effort advisor — a hook suggests a better-fitting model or effort and never switches; off with `DODD_MODEL_ADVICE=0` (plugin 0.11.0).
+
+### Upgrade notes
+
+See [`changelog/0.23.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.60.0/changelog/0.23.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
+## 0.22.0 (2026-11-08)
+
+- **Fixed:** Update now no longer blocks on the health widget — the upgrade stops it and the dashboard starts the new copy.
+- **Changed:** Releases go through stage — every change is a PR into `stage`, and `release.mjs --prepare` / `--finish` release through a reviewed `stage` -> `main` PR.
+- **Changed:** CI gates release PRs — `release-pr.yml` fails every PR into `main` that is not `stage` titled `Release x.y.z`, and CI runs on pushes to `stage`.
+- **Changed:** Git guard denies pushes to main — a `git push` that would update the core repo's `main` is denied from any checkout.
+- **Changed:** wt lands into stage — a profile with `baseRef: origin/stage` creates from and lands into `stage`, now with a self-test.
+- **Changed:** Docs for the stage flow — `docs/shipping.md`, `docs/worktrees.md`, `CLAUDE.core.md` and the `dodd:ship` skill describe it (plugin 0.10.0).
+
+### Upgrade notes
+
+- Workspaces with a dodd-core profile set `baseRef: origin/stage` for that repo in `profiles/*.yaml`, so `wt create` branches from `stage` and `wt land` targets it. A profile `verify` command that runs `changelog-check.mjs --base origin/main` changes to `--base origin/stage`.
+
+## 0.21.0 (2026-11-08)
+
+- **Fixed:** The health widget starts on Windows — the dashboard's launch of the widget now actually runs it.
+- **Fixed:** Leak scan finds the denylist from a worktree — run in a `.wt` worktree it loads the org denylist beside the main checkout.
+- **Added:** wt create says how to add the worktree to the session — it prints the way to do it for each harness.
+- **Added:** release.mjs makes the GitHub release — after pushing the tag it creates or edits the release, marked Latest.
+- **Added:** release.mjs --gh-user — every gh call of the release runs as the named account, which must have a token.
+
+## 0.20.0 (2026-11-08)
+
+- **Added:** worktree-health job — a weekly report of the removable worktrees and those that need attention (off by default).
+- **Changed:** Staging serves a worktree of the dev clone — `staging.mjs` works from `.wt` worktrees, so parallel agents never switch the dev clone.
+- **Added:** The exchange can be pinned to one GitHub account — `modules.exchange.config.ghUser`, or `DODD_EXCHANGE_GH_USER`.
+- **Added:** MCP tools for dodd wt — `wt_list`, `wt_status`, `wt_create` and `wt_cleanup`.
+- **Added:** Per-repo gh account and PR assignee in wt profiles — `ghUser` and `prAssignee` in `profiles/*.yaml`.
+- **Added:** Review routing — `wt review-tier` picks a review tier T0-T4 for a worktree's change.
+- **Added:** wt verify — runs a worktree's profile verify commands and records the evidence.
+- **Added:** Verify on Stop — a plugin Stop hook runs `wt verify --quick` on a changed worktree and blocks the stop on a failure (plugin 0.8.0).
+
+## 0.19.0 (2026-11-07)
+
+- **Added:** Dash mode widget — an always-on-top Windows widget with Dodd's health (`ops/widget/`).
+- **Added:** The Dodd band — a row above the Claude prompt showing whether the session is documented, with summary, handoff and status buttons (plugin 0.7.0).
+- **Changed:** Doctor warns about the old dash-mode plugin — when `dodd-dash-mode@dodd-mods` is still enabled beside the core band.
+- **Changed:** Self-tests for the widget and its launch — `ops/widget/selftest.mjs` and `widget-launch.selftest.ts`.
+
+### Upgrade notes
+
+- On Windows the first dashboard start after upgrading starts the widget. To keep it off, set `DODD_WIDGET=0` where the dashboard is launched (shell or `start.bat`).
+- Set `DASHBOARD_PUBLIC_URL` once in the workspace `.env` if you open the dashboard on a local name or a public domain (for example `http://dash.dodd`): the widget's links use it. Without it they use `DODD_URL`, the workspace `open.bat`, then `http://127.0.0.1:38472`.
+- If you tried the standalone dash mode plugin, uninstall it or you get two bands: `claude plugin uninstall dodd-dash-mode@dodd-mods`, then `claude plugin marketplace remove dodd-mods`. `doctor.mjs` warns about it. Reload plugins (`/reload-plugins`) after the `dodd` plugin updates.
+- No workspace migration: nothing in a workspace has to change.
+
+## 0.18.0 (2026-11-07)
+
+- **Changed:** One rule for core and pack changes — a worktree of the dev clone on `feat/` or `fix/`, never the prod checkouts (`dodd:ship` 1.2.0).
+- **Fixed:** The session-readers self-test no longer expires — its `--since` window no longer depends on the fixture's age.
+- **Fixed:** Marking a report reviewed edits only two lines — the dashboard changes only `reviewed` and `reviewed_at` in the frontmatter.
+- **Added:** dodd wt — per-project repo profiles and one worktree tool for every harness (`node ops/scripts/wt.mjs`).
+- **Added:** Git guard — a plugin hook denies mutating git commands in protected checkouts and base clones.
+- **Added:** commit-content.mjs — commits named workspace paths only, with a secret scan and `Task:` / `Session:` trailers.
+- **Added:** Code-work fields on tasks — `repo`, `branch`, `worktree`, `pr` and `worker`.
+- **Added:** task-pr-drift job — asks whether to mark a task done when its PR is merged or closed (off by default).
+- **Changed:** The task panel opens in read mode — notes render and links open, with an Edit button.
+
+## 0.17.1 (2026-11-04)
+
+- `DODD_TRUSTED_HOSTS` (comma-separated hostnames) lets the dashboard accept API writes on a local name such as `dash.dodd`, which a hosts-file entry points at this machine. The Host and Origin checks stay on, unlike `DODD_ALLOW_REMOTE_WRITES=1`. Unset, nothing changes.
+
+## 0.17.0 (2026-10-31)
+
+- Align standalone pack shipping with versioned releases and add delivery contracts plus actual-workflow acceptance evidence to shipping/session templates.
+- Add optional friction-coverage declarations to session logs, with warnings for incomplete reconciliation or known omitted events while retaining legacy compatibility.
+- Reconcile independent CLI upgrade receipts with dashboard update history while preserving outer updater ownership and restart failures.
+- Check present Codex and Claude instruction entry points recursively, including missing bridges and cycles, without executing instruction content.
+
+## 0.16.0 (2026-10-31)
+
+- Sessions has a tab per agent harness that has sessions on the machine: Claude Code (`/sessions`, as before) and Codex (`/sessions/codex`, from `~/.codex/sessions`, or `CODEX_HOME`). Each tab has its own list, search, filters and detail; the Codex tab splits your sessions from the tasks Claude Code handed over, and copies `codex resume <id>`. Codex sessions are not linked to tasks yet, so they stay out of Untracked and Needs you. The readers only read; `apps/control-plane/scripts/session-readers.selftest.mjs` covers both.
+
+## 0.15.0 (2026-10-31)
+
+- `DODD_GH_ACCOUNTS` (`owner=account` pairs) routes Dodd's own `gh` calls per target owner on a machine signed in to `gh` with several accounts: a call whose `--repo`, `-R` or `repos/<owner>/` names a mapped owner runs with that account's token (`gh auth token --user`), every other call as the active account. Covers the exchange tools and job, proposal issues, the CI check in `release.mjs`, `doctor.mjs` and `upstream-watch`. Unset, nothing changes.
+- The core's GitHub repo is read from an ssh host-alias remote too (`git@<alias>:owner/name.git`, what a `url.<x>.insteadOf` rewrite makes `git remote get-url` return). Before, `release.mjs` stopped with "origin is not a GitHub repo" and the exchange and proposals found no repo.
+
+## 0.14.2 (2026-10-31)
+
+- Render the dashboard shell for each request so client-rendered pages use the running workspace's staging state, navigation, packs and counts instead of retaining values from the production build.
+
+## 0.14.1 (2026-10-31)
+
+- Migration `0007-content-line-endings` no longer touches `evidence/` folders (data kept as received) or a folder holding a checksum file (`SHA256SUMS`, `*.sha256`, ...; the shared rule in `ops/scripts/lib/managed.mjs`, which `move-content.mjs` uses too). 0.13.0 and 0.14.0 converted them, which broke an imported bundle's SHA256SUMS on one install.
+
+### Upgrade notes
+
+- If 0007 already ran on your workspace and a bundle under `evidence/` no longer verifies (`sha256sum -c SHA256SUMS.txt`), copy its files back from `.dodd/migrations/backups/<time>/0007-content-line-endings/` after upgrading. Before 0.14.1, a later `migrate` would convert them again.
+
+## 0.14.0 (2026-10-31)
+
+- `update.mjs` and `upgrade.mjs` take `--stop-mcp`: when the only processes holding the checkouts are Dodd MCP servers (open Claude sessions, idle or not), they stop them instead of refusing. Update now on Dodd status offers it as an explicit choice; the sessions keep running without the Dodd tools until restarted. The preflight names Dodd MCP servers as such (`mcpServers`, `mcpOnly`).
+- `staging.mjs refresh` no longer loses what exists only on staging: the files listed in the copy's `staging-keep.txt` come back, and other staging-only top-level files are saved to `.staging-dropped/`.
+- Folders another tool checksums (one holding `.operating-brain/`) are one shared rule, `ops/scripts/lib/managed.mjs`: migration 0007 and the link rewriting of `move-content.mjs` both leave them alone, wherever they are in `content/`.
+
+## 0.13.0 (2026-10-31)
+
+- Knowledge updates work on shared sources: any project a source is shared with can propose and apply a change. The proposal lists every project it reaches, the review page says so before apply, and a duplicate-path entry that does not grant the project still blocks it.
+- Discovery also finds session summaries tagged with their own `project:`, including `content/meta/sessions/` where no README is tagged; a summary's own tag wins over its folder's. Discovered sources, session summaries included, stay correctable through knowledge updates.
+- Project knowledge search takes `wholeWord` (MCP), `word=1` (HTTP) and a **W** switch on the Project context page: "dst" then finds "DST" but not "midst". Off by default.
+- Migration `0007-content-line-endings`: the workspace `.gitattributes` keeps text LF (`.bat`/`.cmd` CRLF), and CRLF or mixed text files under `content/` become LF, with backups. Dot folders and the Operating Brain's folder are left alone. A file that drifts back makes it pending again. The workspace template ships the same `.gitattributes`.
+- A source opened on the Project context page shows in full, formatted like the Library reader, with a Raw text view in 8,000-character parts (Previous, Next, Show all) instead of stopping at 8,000 characters. Overview excerpts that the shared budget cut say so ("The first 400 of 1,279 characters") and link to the full source.
+- The Project context page is easier to work from: each project lists its knowledge-update proposals (open ones first, linked to their review; also `knowledge_update_list` and `GET /api/knowledge-updates?project=`), sources are grouped by mission with their sessions, the overview shows a title and first line per source (listed sources first, then newest), a setup line says where sources come from, and badges appear only for shared sources, problems and review dates. CRLF source text no longer breaks the page's hydration.
+- Project knowledge works on a real workspace, not only the fixture. Opt-in `discover.frontmatter` makes every README tagged `project: <KEY>` (and its session summaries) a source of that project, so tagged content need not be listed again. `areas` names the readable content folders instead of a fixed list. The overview shares its budget across sources and lists what it omitted. Search ranks by matched words. A proposal keeps the source's line endings (LF text for a CRLF file, or the reverse), and a pending proposal is found by its path if a discovered source's ID changes. A session folder whose name mentions credentials is no longer refused.
+- Add deliberate project knowledge proposals, diff review, explicit apply, stale-revision conflicts and recoverable original text. MCP and HTTP share the update service; the Library provides review and separate restore proposals. Shared guidance is protected, and no task-agent launch or automated workflow is added.
+- Add a read-only Library project-context inspector with explicit project selection, search, owned/shared evidence and source revisions. Extend the fixture walkthrough to a real MCP stdio process and inspector states.
+- Add optional purpose-aware project knowledge configuration, scoped read/search/context tools for an existing agent, and a matching read-only HTTP API. Task capture does not launch agents; existing project keys and workspaces remain compatible without enabling the optional configuration.
+
+### Upgrade notes
+
+- Migration `0007-content-line-endings` runs on its own: it adds the LF rules to
+  the workspace `.gitattributes` and converts CRLF and mixed text under
+  `content/` to LF (backups under `.dodd/migrations/backups/`). Afterwards
+  `git status` shows `.gitattributes` and only files with real uncommitted
+  edits; commit `.gitattributes`.
+- Project knowledge stays off until the workspace has a `project-context.yaml`
+  (`docs/project-context.md`); `discover: { frontmatter: true }` makes content
+  tagged `project: <KEY>` its sources.
+- Restart open Claude sessions so the Dodd MCP server offers the knowledge tools.
+
+## 0.12.1 (2026-10-28)
+
+### Changes
+
+- **A pack's About page, redesigned** in the dashboard's tiles: a summary strip
+  (version with its release state, modules, jobs on, pages), then a tile for its
+  pages, one for the checkout, and one per module with its jobs as rows (status
+  dot from the last run, on or off), its config as key and value, and its
+  secrets as name chips. The pack pages share its spacing.
+
+## 0.12.0 (2026-10-28)
+
+### Changes
+
+- **Packs in the rail.** A pack (a checkout outside the core holding module
+  roots) gets a group in a new Packs section: an About page (`/packs/<id>`: its
+  version and release, modules, their jobs with the last run, config values, and
+  the secrets they name, by name only) and the pages its modules declare in the
+  new `contributes.pages` (`/packs/<id>/<page>`), each showing module sources it
+  lists, which then leave Inbound and System. An optional `dodd.pack.yaml` sets
+  the pack's `id`, `label` and `description`. A core without `pages` reports it
+  and keeps those sources where they were, so packs need no `requires.core` bump.
+
+## 0.11.0 (2026-10-28)
+
+### Changes
+
+- **The Library's tabs, one level.** Browse, Investigations, Next steps | Lessons,
+  Proposals, Knowledge | Health: the content, the learning loop and the checks.
+  The Health page's own tabs became Library tabs: Next steps (`/library/next`)
+  and Knowledge (`/library/knowledge`); Health (`/library/health`) is the content
+  checks only.
+- **Dodd status** (`/status`), in the rail after Sessions: what the Install tab
+  was (the core and pack versions and releases, Update now, migrations, the last
+  update), with a badge while a release is waiting. Needs you's release row links
+  here. `display.pages` takes `status`.
+- Old links keep working: `/library/health?tab=next`, `?tab=knowledge` and
+  `?tab=install` redirect to the new pages.
+
+## 0.10.0 (2026-10-28)
+
+### Changes
+
+- **A default project for tasks.** `defaultProject` in `content/tasks/settings.yaml`
+  (Tasks, Settings: "New tasks that name no project go to") files every task
+  created without a project there, from the MCP, the dashboard, session tracking
+  and inbox triage, so it gets a key. `project_list` returns it.
+- **Mission cards find tasks through their links.** A task filed under a task
+  project (`CSA-12`) shows on the card of each mission or initiative its `links`
+  name (`[[<slug>]]`), not only when its `project` is the mission's folder name;
+  one that names no mission shows on the mission or initiative its project's
+  `link` is about. Its Needs-you flags follow. Before this, moving a task from a mission slug to a
+  project sent it to "Open ground".
+- **Projects on content.** `project: <KEY>` in a mission's or initiative's README
+  frontmatter shows on its Missions card and tile, and the Missions filter
+  matches it.
+
+## 0.9.0 (2026-10-27)
+
+### Changes
+
+- **Dev, staging and prod on one machine** (`docs/shipping.md`). Prod (the
+  checkouts the dashboard runs from) takes only releases; changes are made in dev
+  clones under `<org>/dev/` and tried on a staging copy of the workspace.
+  `ops/scripts/staging.mjs`:
+  - `setup` clones the core and the packs into `dev/`, mirroring the org layout;
+  - `refresh` copies the workspace into `dev/dodd`: no `.git`, databases by online
+    backup, prod paths made dev paths, its own launchers, `instance.staging: true`,
+    jobs paused;
+  - `start` runs the dev core's dashboard on it on port 38473, without the
+    scheduler;
+  - `status` shows the branches, the copy's age and what is running.
+
+  The staging dashboard shows a STAGING badge. It refuses opening issues and
+  memory-sourced lesson accepts, and asks before Run now.
+- **upgrade.mjs upgrades the packs** with the core: each pack checkout behind
+  `moduleRoots` goes to its newest release tag. `--check --json` gives the plan as
+  data. `doctor` checks that prod's core and packs sit exactly on a release tag,
+  and reports a pack's newer release.
+- **Update now** on the Install tab:
+  - A preflight lists what blocks the update (open Claude sessions run the Dodd
+    MCP server from the core) and stops nothing.
+  - `ops/scripts/update.mjs`, started outside the dashboard's process tree, stops
+    the dashboard, runs `upgrade.mjs --yes` (automatic migrations only), puts the
+    code back if an install fails, and starts the dashboard again.
+  - The Install tab shows pack versions, the last release check and the last
+    update.
+- **release-check** (new `updates` module, node, on by default, daily 08:05)
+  fetches the release tags of the core and packs. Needs you then shows a waiting
+  release.
+- `workspace-config`: `instance.staging`. The `dodd:ship` skill and
+  `CLAUDE.core.md` send core and pack edits to the dev clones (plugin 0.5.0).
+
+### Upgrade notes
+
+- After upgrading, restart the dashboard: the new `release-check` job is read at
+  start.
+- To start working the new way: `node ops/scripts/staging.mjs setup` from the prod
+  core makes the dev clones; from then on, edit there, not in the prod checkouts.
+
+## 0.8.0 (2026-10-27)
+
+### Changes
+
+- **Task projects with keys, and task settings.** `content/tasks/settings.yaml`
+  holds the projects tasks are filed under (each with a key, so a task reads
+  `CSA-12`; `id` stays the file's stable name), the statuses (each with a category:
+  open, active, waiting, blocked, closed, which Today, the board, the counts and
+  the brief follow) and the priorities. The new Tasks, Settings page
+  (`/tasks/settings`) edits them, moves the tasks of a removed one, and lists the
+  trash. Without the file a workspace keeps the built-in statuses and priorities.
+  The MCP tools accept a key wherever they take a task id, and `project_list`
+  returns the projects with keys plus the statuses and priorities.
+- **Filter and group every task view.** One filter bar above Today, Board and List
+  (project, label, owner, text; in the URL) and grouping by project, status,
+  priority or owner: sections on Today and List, lanes on the board (dragging a
+  card to another lane moves it there).
+- **Pickers in the task panel.** Labels are chips with an x and suggest the labels
+  in use; the Project field finds a project by name or key and offers "Add
+  project", a dialog with the key suggested from the name.
+- **Delete tasks and brain-dump notes** (with a confirmation). They move to
+  `content/.trash/` and can be restored from Tasks, Settings, Trash.
+- **File and folder references on tasks** (`refs`: paths on this machine,
+  nothing copied), picked in a path picker that browses through the dashboard
+  (`POST /api/fs`, names only) and opens in the project's working directory.
+  **Projects have a working directory and other directories** (`dir`, `dirs` in
+  the task settings).
+- **Full-screen task view** (`?full=1`, the expand button): the task panel in a
+  dialog. Long project names and labels no longer widen the panel.
+- **Job categories.** `display.category` on a job definition (every core job has
+  one), overridable with `jobs.<name>.category` in `dodd.config.yaml`. System > Jobs
+  filters by category, state, runner and text and groups by state or category.
+- The task settings page scrolls, and the project field's list opens again after
+  the new-project dialog was closed.
+- `doctor` checks `content/tasks/settings.yaml` and no longer lists dot folders in
+  `content/` as "not in the Library".
+- A dialog that mounts open (the new-project dialog) no longer hands focus back to
+  its opener during React's development double effect run (`use-modal-focus`).
+- **Why a job is off**: `jobs.<name>.note` in `dodd.config.yaml`, edited in
+  the job's detail panel on System > Jobs and shown on its row.
+- **Job parity**: `jobs snapshot --out <file>` and `jobs parity <before>
+  [<after>]` list every change to a job's invocation, allowed tools, rendered
+  prompt or schedule, the refactor checks that used to be scratch scripts.
+- **Upgrade log**: `upgrade.mjs` keeps everything the migrations printed in
+  `.dodd/upgrades/`, while they still ask on the terminal.
+- **doctor checks the exchange**: `instance.name` set, and the exchange repo
+  readable with `gh` (read-only; skipped with `--quick`).
+- **Proposals merge picker**: a search field over the other ideas, and the
+  list sent to the page once instead of inside every card.
+- **One markdown renderer**: every HTML render goes through
+  `renderMarkdown` (`lib/markdown.ts`), which always registers the safe-HTML
+  extension; `api/reports/render` rendered without it when it loaded first. A new
+  dashboard self-test checks the sanitiser and that nothing else imports `marked`.
+- **Lessons coverage**: `lessons.mjs migrate coverage` lists the known-issues
+  rows and gotchas no lesson covers yet, the condition for generating those
+  READMEs from lessons.
+- `CLAUDE.core.md` says what needs a dashboard restart and what does not.
+- **Jira markdown helper**: `ops/scripts/jira-markdown.mjs` makes markdown
+  survive Jira's import (link labels, numbered cells, SHAs, optional code blocks)
+  and checks the ~31K description budget.
+
+## 0.7.0 (2026-10-27)
+
+### Changes
+
+- **The org layout.** The core, the workspace and the packs live in one org folder:
+  `<org>/dodd-core` (the core), `<org>/dodd` (the workspace) and
+  `<org>/packages/<pack>`. The workspace template's `start.bat`, `open.bat` and
+  `CLAUDE.md` default to `..\dodd-core`, and the pack example in `dodd.config.yaml`
+  to `../packages/my-pack/modules`. `docs/setup.md` and `docs/modules-and-packs.md`
+  describe it. `doctor` gains a "folder layout" row that says when an install is in
+  another layout and how to move it.
+- **`move-workspace.mjs` moves an install into it in one run** (`docs/maintenance.md`,
+  "Into the org layout"):
+  - moves may chain: a folder may move into the path another one leaves, and the
+    session folders under `~/.claude/projects` follow in the same order. A swap is
+    refused. Missing parents of a new path (`packages\`) are made, and a rollback
+    removes them;
+  - relative paths in the moved folders' files are worked out again from where each
+    file is now (`%~dp0..\dodd_org\dodd` becomes `%~dp0..\dodd-core`, and a folder
+    outside the move becomes `..\..\x`), instead of only renaming the folder part.
+    Only paths to something that exists change;
+  - `package.json` and `pnpm-lock.yaml` files in a moved checkout are rewritten too
+    (a pack's `link:` to the core's packages, relative to each lockfile importer);
+  - git's linked worktrees of a moved repository (the desktop app's
+    `.claude\worktrees\<name>`) are repaired with `git worktree repair`;
+  - `--install` runs `pnpm install` in every moved checkout afterwards, the core
+    first with `ensure-native`;
+  - each spot in a record is rewritten once, by the longest moved folder it names,
+    so a path one move has just written is never moved again by another.
+- **The leak scan** also reads `leak-denylist.txt` from every pack in the org
+  folder's `packages/`.
+- **`CLAUDE.core.md`** names the other repos as `../../<repo>/` (beside the org
+  folder) instead of `../<repo>/`.
+
+### Upgrade notes
+
+- Nothing to do: an install in the old layout keeps working. To move it into the
+  org layout, follow `docs/maintenance.md`, "Into the org layout", with every app
+  closed.
+
+## 0.6.0 (2026-10-27)
+
+### Changes
+
+- **The dashboard is redesigned (Atlas / Coral).** A visual and structural change;
+  the Needs-you ranking, the quick-add grammar, version-checked saves, the local-only
+  write guard, the HTTP API and every write path are unchanged.
+  - **Navigation is a rail.** Today, Missions and System come first and are always
+    there, then the workspace entries from `display.pages`. Keys `1`-`9` are the nth
+    rail entry. The top bar is gone; the brain-dump box and "Ask or jump" sit in each
+    page's heading row and the dock stays at the bottom.
+  - **Overview is now Today** (`/`): headline and counts, a banner for the most severe
+    item, the ranked route with an inspector (`j` / `k` move, Enter runs the primary
+    action), and a Sources band for module tiles, today's reports and activity.
+  - **New: Missions** (`/missions`), every mission as a territory with flags and open
+    tasks, quiet ones collapsed, a filter, a status switch and a list view.
+  - **New: System** (`/system`), with Jobs and Activity tabs. `/pulse` and `/activity`
+    redirect to it, keeping their query.
+  - **Library has tabs** (Browse, Lessons, Proposals, Investigations, Health) above
+    every page; Tasks, Library, Inbound and Sessions are restyled.
+  - **Dark only, coral as the one brand color, system fonts, no remote assets.** The
+    Google Fonts links are gone and the light theme is removed.
+  - **Custom date and time pickers** replace the browser's, beside the existing custom
+    dropdown, and a custom combobox replaces the `<datalist>` suggestions; no native
+    select, date or time input is left.
+  - **Status reads without color:** severity chips and run strips carry an icon and a
+    word, and a failed run is taller as well as red.
+- **`display.pages` lists the workspace entries only** (`tasks`, `library`, `inbound`,
+  `sessions`). The core entries are not listed; `overview`, `pulse`, `today`,
+  `missions`, `system` and `investigations` in an older config are accepted and ignored.
+  `identity.initials` is no longer shown.
+- **Missions shows Dodd's own work.** Initiatives (`meta/initiatives/`) and the meta
+  index get a "Dodd itself" region below the missions, with the same status switch
+  and list view; tasks filed under an initiative or `meta` belong there instead of
+  Open ground.
+- **The dashboard's own dialogs** replace every browser `confirm()` and `alert()`
+  (`askConfirm` / `showNotice` in `components/shell/AppDialog.tsx`). The palette,
+  Capture, Process and these dialogs keep Tab inside, close on Escape and give focus
+  back to the control that opened them.
+- **Pages and messages say System and Today**, not Pulse and Overview: the job hints
+  ("Run the ci-sync job (System, Jobs, Run now)"), the scheduler's paused-skip
+  reason, `doctor`, and the module and template comments. The `page: pulse` value
+  for module sources is unchanged.
+- **Dead code removed:** the unused `Board`, `Kpi`, `Ticks`, `Spark` and `Progress`
+  primitives and about 230 CSS rules no component uses (the old Overview, Inbound,
+  Sessions, Pulse and sidebar styles).
+
+### Fixes
+
+- **No page scrolls sideways.** Inbound's Jira and GitHub tables ran past the page at
+  1440px: titles now end in an ellipsis (the full text is the hover title). Under 760px
+  tables drop their secondary columns and wrap long titles, and Inbound's Done button
+  is icon-only. The TeamCity build tree's long status lines ("Snapshot dependency
+  failed: …") wrap to two lines, so build names keep their room; project rows span the
+  row, and the branch column drops out on a phone. Long project chips on the task board
+  end in an ellipsis inside their card. On Missions, a mission with many flags lists
+  them above its tasks instead of over them.
+- **The rail fits.** Inbound's badge shows "99+" above 99 and no longer covers the
+  label under 1000px; long labels end in an ellipsis. Under 760px the rail strip has no
+  scrollbar and the duplicate "Ask or jump" button is gone (the dock's search opens the
+  palette).
+- **The brain dump fits its row** on desktop: the placeholder no longer shows a
+  scrollbar, and it has the same 2px focus ring as every other control.
+- **Contrast:** the faintest text color (`--fg-faint`) now passes AA on every surface;
+  `--fg-4`, which failed even 3:1, is kept for lines and fills.
+- **Color means status only.** Stale-data notes are amber (attention), not red; the
+  "review" and "in progress" chips, a lesson's source chip, a proposal's layer chip,
+  the Doing group and active missions on Health are no longer coral.
+- **Today has one `<main>`** (the inner one is a section).
+- **A confirmation opens on Cancel**, so a stray Enter does not reject, post or write
+  anything.
+- **Long identifiers in rendered markdown** (inline code such as config keys and file
+  paths) break instead of pushing an investigation or document sideways on a phone.
+- **Inbound's "Updated" ages** ("3d ago") no longer fail hydration when the server
+  render and the browser fall on either side of a unit boundary.
+- **Schedules read in words:** `10,40 * * * *` is "twice an hour at :10, :40". The task
+  panel's due-date hint sits under the field instead of being cut off.
+- **Sessions:** errored and blocked tool calls past the first 400 are listed, so the
+  errors filter matches the error count; choosing a filter scrolls to its list, which
+  says how many of the calls it shows. Sessions whose first message was an app status
+  note are titled by the first real message.
+
+- **Hydration mismatch on dates.** The task board's due labels, the Library's day
+  headings and details panel, and the task facts printed locale-formatted dates, which
+  differ between the server and the browser, so React rebuilt the page. They use fixed
+  English names now.
+
+### Upgrade notes
+
+- Nothing to do. A `display.pages` that names the old ids still works. Bookmarks and
+  stored links to `/pulse` and `/activity` redirect to System.
+
+## 0.5.1 (2026-10-26)
+
+### Fixes
+
+- **The lesson intake reads `dodd:improve`'s reviews.** The `lesson-candidates:`
+  in a review's `report.md` (any session folder's, normally
+  `meta/reviews/<s>/report.md`) are queued like a log's, as `report:` items; before,
+  only `ops-runs/dodd-improve-weekly/` reports were read, so they never reached the
+  Lessons page. The proposals intake reads the same list (`listSessionReports`).
+- **Wiki-links resolve by frontmatter `aliases:`** (a list or one string), the
+  names `dodd:session-summary` tells sessions to link by; before they showed as
+  broken. An item's own slug, file name or title still wins over an alias, and an
+  alias wins over a session indexed under its mission's name.
+- **A Library link with `?item=` opens the item on a full page load.** The Reader
+  started out "not loading", so the server HTML said "Failed to load item." until
+  the browser had fetched it; it now says "Loading…". The list's "3m ago" labels
+  and day groups are measured from the server's render time for the first render,
+  so they no longer fail hydration and make React rebuild the page in the browser;
+  after that they follow the browser's clock. A link to an item outside the
+  current view still opens blank (not new; it needs the view that lists it).
+
+## 0.5.0 (2026-10-26)
+
+### Changes
+
+- **One rule for where sessions live** (`packages/lessons/src/session-roots.mjs`,
+  also `@dodd/lessons/session-roots`). A session folder is
+  `missions/<m>/sessions/<s>/`, `meta/initiatives/<i>/sessions/<s>/`,
+  `meta/sessions/<s>/` or `meta/reviews/<s>/`; `_template` folders never count.
+  Everything that walks sessions uses it: the lesson and proposal intakes
+  (`listLogs`, the summaries and the `report.md` reviews), the Stop hook's "a log
+  was written" check, session tracking (Sessions, Needs you, the brief),
+  `doctor.mjs`, and the dashboard (the Reader, content health, next steps, the
+  Library). Before, each walked `missions/*/sessions/*` its own way, so a session
+  anywhere else was silently skipped, and the Reader failed on one. On a workspace
+  without `content/meta/` nothing changes.
+- **Initiatives:** `content/meta/initiatives/<slug>/README.md` is a new Library
+  kind, `initiative`, with the mission statuses; `meta/reviews/<s>/report.md` is
+  kind `review`. Task pickers (`project_list`) offer active initiatives and
+  `meta`; the brief lists active initiatives with the missions. The Library has a
+  "Meta" view, shown once `content/meta/` has items: `views.yaml` gains a view
+  filter `under: <folder>` and a view option `hideEmpty: true`.
+- `sources:` citations may point into `meta/` (before, such a path was taken for
+  free text and never checked).
+- **`content/meta/`, a home for Dodd's own work.** Setup, ops, reviews and
+  changes to Dodd were the sessions of one mission chosen by `metaMission`, mixed
+  with whatever else landed there. They now have their own area:
+  - `meta/README.md`, the index;
+  - `meta/sessions/<s>/`, a Dodd session with no initiative;
+  - `meta/reviews/<s>/`, an improvement review (`report.md` and the session's log);
+  - `meta/initiatives/<i>/README.md` with `sessions/`, a piece of Dodd work with a
+    goal (status, `layer:`, `release:`).
+
+  Each has a `_template/` (shipped in `templates/workspace/content/meta/`). The
+  skills (`session-summary`, `handoff`, `improve`), the admin agent, the job
+  prompts and the docs file Dodd's own work there.
+- **`ops/scripts/move-content.mjs`** moves folders inside `content/` and keeps
+  every reference working:
+  - relative links, including the depth change;
+  - content paths written in other files (not in `brain/` or `ops-runs/`);
+  - the lesson and proposal queues (seen keys, cids, source paths, recurrences);
+  - task `source:`s and next-step keys;
+  - `type: initiative` for a mission moved under `meta/initiatives/`.
+
+  It runs as a dry run unless given `--apply`, refuses while the dashboard runs,
+  and keeps a backup and a manifest for `--rollback`. Folder names stay the same,
+  so wiki-links and session ids keep working. Moves that need a person's judgement
+  (which mission a session belongs to) use it; `docs/maintenance.md`, "Moving
+  content".
+- **`doctor.mjs`:** a "meta area" row replaces "meta mission". It also counts
+  initiatives, and lists missions about Dodd as initiative candidates.
+
+### Removed
+
+- **`metaMission`.** The config schema refuses it and says to run migration 0006.
+  Migration 0001, which added it, now does nothing.
+
+### Upgrade notes
+
+- **Migration `0006-meta-area` needs your yes** (it moves content):
+  - It moves the meta mission's sessions: reviews to `meta/reviews/`, the rest to
+    `meta/sessions/`.
+  - It puts the mission README's text into `meta/README.md` and removes the
+    mission folder and the `metaMission` key.
+  - It adds the meta rules and kinds to `content.yaml`, copies the templates, and
+    rewrites the references.
+
+  Close the dashboard first. Read its plan, then run
+  `node ops/scripts/migrate.mjs --ws <workspace> --apply 0006-meta-area`
+  (`upgrade.mjs` asks). It prints the `move-content.mjs --rollback` command that
+  undoes it.
+- **Until 0006 runs, the config is invalid** if it sets `metaMission`. The jobs
+  stay off, and the dashboard and `doctor` say why.
+- **Afterwards, sort what 0006 could not know:**
+  - move sessions that are not about Dodd to their mission;
+  - move missions that are about Dodd to `meta/initiatives/`.
+
+  Use `move-content.mjs --move "<from>=<to>"`, as a dry run first.
+
+## 0.4.2 (2026-10-26)
+
+### Fixes
+
+- **`move-workspace.mjs` no longer stops halfway:**
+  - **The default backup goes outside every moved folder.** Before, it went next
+    to the first folder in the list. When a moved parent held it (`Lab\Jarvis_org`
+    for `Lab\Jarvis_org\jarvis`), it left with that folder, and the next write
+    failed after the first renames. A `--backup` inside a moved folder is refused.
+  - **It checks every folder can be renamed before the first one moves.** A folder
+    a program holds open (EBUSY or EPERM) stops the move with nothing changed, and
+    names the folder.
+  - **If a rename still fails halfway, it puts back the folders already moved.**
+- **No `DEP0190` warning on Node 24+:** `doctor.mjs`'s `claude --version` check and
+  the `pnpm.cmd` fallback (`lib/pnpm.mjs`) pass one command string to the shell,
+  not an argument list.
+
+- **The lessons intake's memory baseline compares whole milliseconds.** File times
+  can be finer than `Date.now()`, so a memory written in the same millisecond as
+  the first intake was offered as new. This made the lessons self-test fail now
+  and then on Linux CI. The test now gives existing memories an older time, and
+  checks the same-millisecond case directly.
+
+## 0.4.1 (2026-10-26)
+
+### Fixes
+
+- **`move-workspace.mjs` finds the Claude desktop app wherever it keeps its data:**
+  `%APPDATA%\Claude` (the regular installer) as well as
+  `%LOCALAPPDATA%\Claude-Data\<package>` (the Store build). Before, a move on an
+  installer-based PC left every desktop Code session pointing at the old folder.
+  It also rewrites the app's shadow-git links (`git-shadow\`).
+- **`move-workspace.mjs` and Codex:**
+  - the working folder is now rewritten on every line of a session file
+    (`turn_context`), not only the first;
+  - each line keeps its byte length, padded with spaces, because Codex's
+    `thread_history_*.sqlite` indexes the files by byte offset. The old rewrite
+    shortened the first line and misaligned that index;
+  - the thread history's own `cwd` and changed-file `path` fields follow the move.
+- **`ops/scripts/move-workspace.selftest.mjs`** covers both desktop layouts, Codex,
+  `--already-moved` and `--rollback`. It runs on Windows (`release.mjs` runs it)
+  and reports a skip elsewhere.
+
+### Upgrade notes
+
+1. **An install whose folders were moved with an older core** (the work laptop,
+   2026-10-25): rerun the same `--move` list with `--already-moved`, from a plain
+   terminal with Claude Code, the desktop app, Codex and the dashboard closed.
+   - First the dry run, then `--apply` (`docs/maintenance.md`, "Moving folders").
+   - It finishes the desktop and Codex records, and gives back the bytes the old
+     rewrite took from Codex session files.
+   - Do this before removing a junction left at an old path.
+
+## 0.4.0 (2026-10-26)
+
+### Shipping becomes the default path
+
+- **The `dodd:ship` skill** walks a change from idea to every install:
+  - which layer it belongs to;
+  - starting current, the proposal, the branch;
+  - the definition of done, the PR, the release;
+  - telling the other installs.
+
+  The `dodd:admin` agent follows it. The plugin is now 0.4.0.
+- **A Proposal issue template** (`.github/ISSUE_TEMPLATE/proposal.md`) for core
+  changes.
+- **`leak-scan.mjs --text <file|->`** scans one piece of text before it leaves the
+  install (an issue body, a message). The rules moved to `ops/scripts/lib/leak-rules.mjs`,
+  shared by every caller.
+- **CI checks the changelog on pull requests** (`changelog-check.mjs`): a change to
+  shipped code must add a line under `## Unreleased`; the `skip-changelog` label
+  passes one that no install needs to hear about.
+
+### Ideas from sessions
+
+- **Session logs may carry `improvement-candidates`** (`title`, `summary`, `layer`,
+  `evidence`): changes to Dodd a session suggests. `dodd:session-summary`,
+  `dodd:improve` and the weekly `dodd-improve-weekly` job write them, and
+  `lessons.mjs logs` validates them. No schema bump: older logs are unaffected.
+- **The `proposals-intake` job** (node, daily, on by default, free) queues them in
+  `<state>/proposals/queue.json`.
+  - The same idea from another session counts as a mention.
+  - An idea that is already an open issue in the core repo is marked.
+- **The Proposals page** (`/library/proposals`) and `ops/scripts/proposals.mjs`
+  decide each idea: a core proposal issue (leak-scanned first, refused on a work
+  install when the scan finds anything), a task, a lesson candidate, merge or
+  reject.
+  - `proposals.mjs intake --backfill` imports the "Improvements" bullets of older
+    summaries, once.
+- **The `dodd-improve` module** gains an optional `proposalsRepo` setting. By
+  default proposals go to the core's `origin`.
+
+### The exchange between installs
+
+- **Five new tools in the Dodd MCP server,** for handoffs and investigation notes
+  between one person's installs: `exchange_send`, `exchange_list`, `exchange_get`,
+  `exchange_reply` and `exchange_close`.
+  - Messages are GitHub issues in a shared repo: `modules.exchange.config.repo`,
+    or by default the core's `origin`.
+  - Sending previews first and posts only with `send: true`, after the user has
+    approved the text.
+  - The text is leak-scanned. On a `work` install a finding refuses the send;
+    elsewhere it needs `accept_findings`.
+  - A message read from the exchange is marked as data from another install.
+- **The `exchange` module:** the `exchange-fetch` job (node, every 30 minutes,
+  free, read-only) fills a new Inbound tab, "From other installs".
+- **Needs `instance.name`** in `dodd.config.yaml`. Both the tools and the job do
+  nothing without it.
+
+### Fixes
+
+- `release.mjs` dates a release by this PC's calendar day, not UTC. 0.2.0 and
+  0.3.0 carry the UTC date; 0.3.0 was released on 2026-10-26 local time.
+  `upgrade.mjs` names its log and its suggested branch the same way.
+- `release.mjs` keeps the blank line between a new version heading and its first
+  subheading.
+
+### Old names
+
+The Jarvis names (`JARVIS_*`, `jarvis.config.yaml`, `.jarvis/`, `jarvis.module.yaml`,
+the `jarvis-mcp.mjs` launcher) now keep working until 0.5.0, not 0.4.0. An install
+that has not run its rename yet (migrations 0004 and 0005) is not broken by this
+release.
+
+### Upgrade notes
+
+1. From 0.3.0, `upgrade.mjs` does everything: it installs, runs the migrations (none
+   are new) and `doctor.mjs`. From 0.2.0, also do the 0.3.0 upgrade notes
+   (`upgrade.mjs` prints them; they are also in `CHANGELOG.md`): run
+   `node ops/scripts/migrate.mjs --ws <workspace>` once, then `doctor.mjs`.
+2. Start new Claude sessions afterwards. Running ones keep the old MCP server, so
+   they have no `exchange_*` tools and no `dodd:ship` skill (plugin 0.4.0).
+3. The exchange and the Proposals page's issue rules read `instance` in
+   `dodd.config.yaml`. Set `instance: { name, kind }` if it is missing
+   (`doctor.mjs` shows it). Messages go to the core repo unless
+   `modules.exchange.config.repo` names another.
+4. Once per install, import older session summaries into the Proposals page:
+   `node ops/scripts/proposals.mjs --ws <workspace> intake --backfill`.
+
+## 0.3.0 (2026-10-25)
+
+### Workspace migrations and doctor
+
+- **`ops/scripts/migrate.mjs`** brings a workspace up to date with the core:
+  - it shows each migration's state (`done`, pending, needs your yes, needs a
+    decision);
+  - `--apply` applies the automatic ones, and `--apply <id>` applies one that needs
+    your yes; `--skip <id>` declines one;
+  - each changed file is backed up first, and what ran is recorded in
+    `<state>/migrations.json`.
+- **`migrations/0001` to `0005`** are the workspace steps of the hand-copied
+  update packages:
+  - `metaMission` for a dated meta mission;
+  - the lesson kind and the `sources` field in a workspace `content.yaml`;
+  - the 0.2.0 rename, in the workspace (0004) and in the user settings (0005).
+
+  A workspace that already has them needs nothing, and nothing is written.
+- **`ops/scripts/doctor.mjs`** checks an install, read-only:
+  - the tools, the core checkout, the workspace config and files;
+  - the content layout, Claude Code's registration and the lessons;
+  - pending migrations, the packs' core versions and the dashboard.
+
+  It replaces the hand-run validation guide.
+- **`upgrade.mjs`** runs the new release's migrations and `doctor.mjs` after
+  installing, in place of its own job and lesson checks.
+- **The Install tab on `/library/health`** shows this core's version against the
+  remote and the latest release, the workspace migrations still to do, and packs
+  outside their `requires.core`. It reads local git refs only, never the network.
+- **Module manifests** may declare `requires.core` (for example `">=0.3.0"`). A
+  core outside the range skips that module and reports why.
+- `docs/shipping.md` has "Workspace migrations", "Checking an install" and "Packs
+  and core versions"; `docs/maintenance.md` has "Checking an install".
+
+### Upgrade notes
+
+1. The 0.2.0 `upgrade.mjs` that installs this release has no migration step, so
+   after it finishes, run once, in the core checkout:
+   `node ops/scripts/migrate.mjs --ws <workspace>`, then `--apply` if it lists
+   pending ones, then `node ops/scripts/doctor.mjs --ws <workspace>`. Later
+   upgrades do this themselves.
+2. Add `requires: { core: ... }` to a pack's module manifests only after every
+   install that loads the pack is on 0.3.0: older cores reject the key and drop the
+   module.
+
+### Fixes
+
+- `release.mjs --bundle`: `UPGRADE.md` names the bundle relative to its own
+  folder (`<this folder>\dodd-core-<version>.bundle`), not by the absolute path
+  it was written to, which is wrong on the PC the folder is copied to.
+
+## 0.2.0 (2026-10-25)
+
+### Jarvis is now Dodd
+
+Every name changes. Old names keep working until 0.4.0, so an install can update
+the code first and migrate its workspace and settings afterwards. Nothing ever
+creates a new name next to an existing old one: a workspace runs on `.jarvis/` and
+`jarvis.config.yaml` until the migration moves them.
+
+| What | Old | New | Until 0.4.0 |
+| --- | --- | --- | --- |
+| Environment variables | `JARVIS_*` (`JARVIS_HOME`, `JARVIS_SCHEDULER`, ...) | `DODD_*` | Old names are read when the new one is unset; scheduled node jobs get both |
+| Workspace config | `jarvis.config.yaml` | `dodd.config.yaml` | The old file is read and written while it is the only one |
+| Workspace state | `.jarvis/` | `.dodd/` | The old folder is used while it is the only one |
+| Module manifest | `jarvis.module.yaml` | `dodd.module.yaml` | Either is read; both in one folder is an error |
+| Packages | `@jarvis/*` | `@dodd/*` | No fallback (internal) |
+| Claude plugin and marketplace | `jarvis`, enabled as `jarvis@jarvis` | `dodd`, `dodd@dodd` | No fallback: the migration updates the enable keys |
+| Skills and agent | `jarvis:session-summary`, `jarvis:admin`, ... | `dodd:session-summary`, `dodd:admin`, ... | No fallback |
+| MCP server | registered as `jarvis`, tools `mcp__jarvis__*`, `jarvis_brief` | `dodd`, `mcp__dodd__*`, `dodd_brief` | `services/mcp/bin/jarvis-mcp.mjs` still launches the server |
+| Self-improvement module and job | `jarvis-improve`, `jarvis-improve-weekly` | `dodd-improve`, `dodd-improve-weekly` | The migration carries the job's enabled switch and run history |
+| Launcher | the workspace's `run-jarvis.bat` (work install only) | `<core>/apps/control-plane/open.bat`, called by the workspace's `open.bat` | |
+| Pack folder | `jarvis-acme` | `dodd-acme` | The leak scan reads the denylist from either |
+
+Unchanged on purpose: content history (session logs, missions, reports), and the
+default meta mission id `jarvis-workspace` (an id; `metaMission` overrides it).
+
+### start.bat restarts a running dashboard
+
+`start.bat` stops a running dashboard (its process tree and window) and starts a
+fresh one in a window that stays open. When pnpm's Windows shim is broken, it
+runs pnpm's Node entry point. `open.bat` opens the dashboard in the browser,
+starting it when it is not running.
+
+### Releases, upgrades, and where a change goes
+
+- **`docs/shipping.md`:**
+  - where a change goes (core, pack, workspace, lesson);
+  - the life of a core change (branch, PR with CI, release, upgrade);
+  - versions, the changelog and its upgrade notes.
+- **`ops/scripts/release.mjs <version>`:**
+  - refuses unless the checkout is clean and level with `origin/main`, the
+    changelog has unreleased entries, and CI passed;
+  - runs the CI commands and the leak scan;
+  - sets the version, dates the changelog, tags, and pushes;
+  - `--bundle <dir>` writes an offline bundle.
+- **`ops/scripts/upgrade.mjs`:**
+  - `--check` shows what is new;
+  - refuses over local changes, local commits, and processes running from the
+    core (the dashboard, Claude sessions' MCP server);
+  - fast-forwards to the release tag, installs, checks the workspace and prints
+    the upgrade notes;
+  - `--from <bundle>` for a PC without the remote.
+- **`instance:` in `dodd.config.yaml`** (`name`, `kind: work | personal | shared`)
+  names the install.
+- **`leak-scan.mjs`:**
+  - `--untracked` also reads new files;
+  - `--history` reads every version in every commit, before a first push.
+- **`move-workspace.mjs`:**
+  - also carries Claude Code's session overview records;
+  - `--already-moved` finishes the records of folders moved earlier.
+- **The `claude-runner` self-test** passes on machines without the Claude CLI
+  (CI).
+
+### Upgrade notes
+
+1. Update the code (`git pull`, or the bundle), then `pnpm install` and
+   `node ops/scripts/ensure-native.mjs`. The renamed code runs against the
+   unmigrated workspace, so nothing breaks at this step. From 0.2.0 on, later
+   updates are `node ops/scripts/upgrade.mjs` (`docs/shipping.md`).
+2. Optional: move the folders (core, pack, workspace) to their new names with
+   `node ops/scripts/move-workspace.mjs --move "<old>=<new>" ...`. It carries
+   Claude Code, desktop app and Codex sessions along (`docs/maintenance.md`,
+   "Moving folders").
+3. Run `node ops/scripts/migrate-dodd-rename.mjs --ws <workspace> --user`, read
+   its dry run, then add `--apply`. Close Claude Code, the Claude desktop app,
+   Codex and the dashboard first. With `--keep <text>`, a string is never renamed,
+   for example a GitHub repo called `jarvis`.
+
+   **In the workspace,** it renames:
+   - `jarvis.config.yaml` and `.jarvis/`, and adds `.dodd/` to `.gitignore`;
+   - the `jarvis-improve-weekly` job: its config key, run history, logs and
+     reports;
+   - the names in `CLAUDE.md`, launchers, `content.yaml` and `.claude/*.json`.
+
+   It also replaces `run-jarvis.bat` with `open.bat`.
+
+   **With `--user`,** it updates the user-level Claude settings: `DODD_HOME`, and
+   the `dodd` marketplace and plugin. It also re-registers the MCP server as
+   `dodd`.
+
+   Both tools back up what they change and print a `--rollback` command.
+4. Optional, after the core is at 0.2.0: add `instance:` (`name`, `kind`) to
+   `dodd.config.yaml`. An older core rejects the key, so never add it first.
+5. To get later releases from the remote instead of bundles, point the core
+   checkout at the core repo:
+   - `git remote add origin <url>`, then `git fetch origin`;
+   - check that `git log origin/main..HEAD` is empty: local commits would be left
+     out of every release, so push them as a branch first.

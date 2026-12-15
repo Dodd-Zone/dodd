@@ -1,0 +1,27 @@
+import { notFound } from "next/navigation";
+import { RoadmapDetailView } from "@/components/roadmaps/RoadmapDetailView";
+import { loadRoadmap, loadRoadmapTaskMeta } from "@/lib/data/roadmaps";
+import { renderMarkdown } from "@/lib/markdown";
+import { taskChipsFor } from "@/lib/data/task-chips";
+import { taskStore } from "@/lib/data/tasks";
+
+export const dynamic = "force-dynamic";
+
+export default async function RoadmapDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const roadmap = loadRoadmap(slug);
+  // An unknown slug answers 404, like every other missing page; the block is in not-found.tsx.
+  if (!roadmap) notFound();
+  // Chips are read on each render (not with the cached task meta): the scan behind them changes on its own.
+  const taskMeta = { ...loadRoadmapTaskMeta(), chips: taskChipsFor(taskStore().list()) };
+  const renderedSections: Record<string, string> = {};
+  for (const sec of roadmap.sections) {
+    if (sec.markdown) renderedSections[sec.id] = renderMarkdown(sec.markdown);
+  }
+  for (const s of roadmap.streams) {
+    for (const sec of s.sections) {
+      if (sec.markdown) renderedSections[sec.id] = renderMarkdown(sec.markdown);
+    }
+  }
+  return <RoadmapDetailView roadmap={roadmap} taskMeta={taskMeta} renderedSections={renderedSections} />;
+}

@@ -1,0 +1,5 @@
+name: fx-beta
+description: Second module of the two-module fixture pack.
+contributes:
+  pages:
+    - { id: beta, label: Beta }

@@ -1,0 +1,261 @@
+// What every session reader shares (claude-sessions.cjs, codex-sessions.cjs):
+// the command line, secret masking, the deep search, the timeline cap and the
+// topic words. Each reader keeps what is specific to its agent's transcripts.
+
+const fs = require('fs');
+const path = require('path');
+
+/** The readers' common flags (see claude-sessions.cjs for what each does). */
+function parseArgs(argv) {
+  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, includeJunk: false, concurrency: 16 };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--limit' && argv[i + 1]) {
+      o.limit = parseInt(argv[++i], 10) || 50;
+    } else if (argv[i] === '--filter' && argv[i + 1]) {
+      o.filter = argv[++i];
+    } else if (argv[i] === '--detail' && argv[i + 1]) {
+      o.detailId = argv[++i];
+    } else if (argv[i] === '--project' && argv[i + 1]) {
+      o.projectScope = argv[++i].toLowerCase();
+    } else if (argv[i] === '--since' && argv[i + 1]) {
+      o.sinceMs = parseDuration(argv[++i]);
+    } else if (argv[i] === '--all') {
+      o.includeJunk = true;
+    } else if (argv[i] === '--concurrency' && argv[i + 1]) {
+      o.concurrency = parseInt(argv[++i], 10) || 16;
+    }
+  }
+  o.filterTerms = o.filter ? o.filter.toLowerCase().split(/\s+/).filter(Boolean) : [];
+  return o;
+}
+
+function parseDuration(s) {
+  const m = String(s).match(/^(\d+)\s*([smhdw])$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  const unit = m[2].toLowerCase();
+  const mult = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[unit];
+  return n * mult;
+}
+
+/** --project (substring of the folder name) and --since (by mtime). */
+function passesScope(session, { projectScope, sinceMs }) {
+  if (projectScope) {
+    const base = path.basename(session.cwd || '').toLowerCase();
+    if (!base.includes(projectScope)) return false;
+  }
+  if (sinceMs) {
+    const cutoff = Date.now() - sinceMs;
+    const t = session.mtime ? Date.parse(session.mtime) : 0;
+    if (t < cutoff) return false;
+  }
+  return true;
+}
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Search snippets and tool calls come from tool output too (cat .env, curl
+// headers, env dumps), so values that look secret are masked before they
+// reach the page: the value after a token / secret / password / cookie / key
+// name, a Bearer or Basic credential, a JWT, and long base64 or hex runs.
+// Hyphenated slugs and UUIDs are left alone (the hyphens break the run).
+const SECRET_KV = /\b([\w.-]*(?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential)[\w.-]*)(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
+const SECRET_SCHEME = /\b(Bearer|Basic)\s+[\w.~+\/=-]{8,}/gi;
+const SECRET_JWT = /\beyJ[\w-]{8,}(?:\.[\w-]+){0,2}/g;
+const SECRET_RUN = /[A-Za-z0-9+\/=_]{32,}/g;
+
+function maskSecrets(text) {
+  // Scheme first: "Authorization: Bearer x" would otherwise mask only "Bearer".
+  return String(text)
+    .replace(SECRET_SCHEME, '$1 •••')
+    .replace(SECRET_KV, '$1$2$3•••')
+    .replace(SECRET_JWT, '•••')
+    .replace(SECRET_RUN, (run) => (/[0-9]/.test(run) && /[A-Za-z]/.test(run) ? '•••' : run));
+}
+
+function buildSnippet(content, terms, contextChars = 80) {
+  content = maskSecrets(content);
+  const lower = content.toLowerCase();
+  let firstIdx = -1;
+  for (const term of terms) {
+    const idx = lower.indexOf(term);
+    if (idx !== -1 && (firstIdx === -1 || idx < firstIdx)) firstIdx = idx;
+  }
+  if (firstIdx === -1) return null;
+  const start = Math.max(0, firstIdx - contextChars);
+  const end = Math.min(content.length, firstIdx + contextChars);
+  let slice = content.slice(start, end);
+  if (start > 0) slice = '…' + slice;
+  if (end < content.length) slice = slice + '…';
+  // Bold each term occurrence
+  for (const term of terms) {
+    const re = new RegExp(`(${escapeRegex(term)})`, 'gi');
+    slice = slice.replace(re, '**$1**');
+  }
+  return slice;
+}
+
+// Deep search over the whole conversation, scored while the file streams in
+// (no text is kept): what you typed counts most, then the agent's replies
+// ("claude", "codex"), then tool inputs and tool output. Every term must
+// appear somewhere in the session.
+const SOURCE_WEIGHT = { you: 3, claude: 2, codex: 2, antigravity: 2, 'tool input': 1, 'tool output': 1 };
+
+function newSearch(terms) {
+  return { terms, matched: new Set(), hits: 0, score: 0, best: null, bestScore: 0 };
+}
+
+function searchChunk(search, source, text) {
+  if (!text) return;
+  const lower = text.toLowerCase();
+  let hits = 0;
+  for (const term of search.terms) {
+    let i = lower.indexOf(term);
+    if (i === -1) continue;
+    search.matched.add(term);
+    for (; i !== -1; i = lower.indexOf(term, i + term.length)) hits++;
+  }
+  if (!hits) return;
+  search.hits += hits;
+  const score = hits * (SOURCE_WEIGHT[source] || 1);
+  search.score += score;
+  if (score > search.bestScore) {
+    search.bestScore = score;
+    search.best = { source, snippet: buildSnippet(text.replace(/\s+/g, ' '), search.terms) };
+  }
+}
+
+function searchResult(search) {
+  if (!search || search.matched.size < search.terms.length) return null;
+  return { matchCount: search.hits, matchScore: search.score, matchSnippet: search.best ? search.best.snippet : null, matchIn: search.best ? search.best.source : null };
+}
+
+// The conversation timeline (--detail only) keeps long parts and long
+// sessions bounded.
+const MAX_PART_CHARS = 6000;
+const TIMELINE_HEAD = 60;
+const TIMELINE_TAIL = 540;
+
+function clip(text) {
+  const t = text.trim();
+  return t.length > MAX_PART_CHARS ? { text: t.slice(0, MAX_PART_CHARS), truncated: true } : { text: t };
+}
+
+/** First TIMELINE_HEAD and last TIMELINE_TAIL entries, with a gap marker. */
+function capTimeline(entries) {
+  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return entries;
+  const omitted = entries.length - TIMELINE_HEAD - TIMELINE_TAIL;
+  return [...entries.slice(0, TIMELINE_HEAD), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL)];
+}
+
+const STOPWORDS = new Set([
+  'the','a','an','is','are','was','were','be','been','being','of','in','on','at','to','for','with',
+  'by','from','this','that','these','those','it','its','as','and','or','but','not','no','if','do',
+  'does','did','have','has','had','i','you','we','they','he','she','my','your','our','their','about',
+  'what','when','where','how','why','which','who','can','should','would','could','will','just','also',
+  'some','any','all','more','most','very','really','need','want','let','lets','like','okay','ok','yes',
+  'please','help','check','run','make','get','see','show','tell','look','know','think','find','use',
+  'using','set','etc','give','gave','put','take','here','there','then','than','only','even','still',
+  'one','two','three','first','last','next','new','old','same','other','out','up','down','off','over',
+  'into','onto','through','during','after','before','around','because','through',
+  'claude','code','session','file','files','folder','project','script','user','message','messages',
+  'tool','prompt','agent','data','time','case','way','thing','thanks','please',
+]);
+
+/** The n most frequent words of the given texts, without stopwords. */
+function topWords(texts, n = 8) {
+  const freq = new Map();
+  for (const text of texts) {
+    const words = (text.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) || []);
+    for (const w of words) {
+      if (STOPWORDS.has(w)) continue;
+      if (w.length < 4) continue;
+      freq.set(w, (freq.get(w) || 0) + 1);
+    }
+  }
+  return [...freq.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([word, count]) => ({ word, count }));
+}
+
+async function processInChunks(items, n, fn) {
+  const results = [];
+  let i = 0;
+  async function worker() {
+    while (i < items.length) {
+      const idx = i++;
+      try { results[idx] = await fn(items[idx]); }
+      catch { results[idx] = null; }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(n, items.length || 1) }, worker));
+  return results.filter(Boolean);
+}
+
+/** The first `bytes` of a file as lines, without the last one (cut, or the empty one after the final newline). */
+function readHead(filePath, bytes) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(bytes);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const lines = buf.slice(0, n).toString('utf8').split('\n');
+    if (lines.length > 1) lines.pop();
+    return lines;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
+}
+
+/**
+ * List mode for a reader: sort, scope, hide junk, cap, and drop the deep-only
+ * fields. Deep-search rows are ranked by relevance, the plain list by mtime.
+ */
+function finishList(sessions, opts, deep) {
+  if (deep) {
+    const scored = [];
+    for (const s of sessions) {
+      if (!s || !s.sessionId) continue;
+      const { search, ...rest } = s;
+      if (!search) continue;
+      scored.push({ ...rest, ...search });
+    }
+    sessions = scored;
+    sessions.sort((a, b) => {
+      // Weighted: a term you typed or the agent discussed outranks one buried in tool output.
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return (b.mtime || '').localeCompare(a.mtime || '');
+    });
+  } else {
+    sessions = sessions.filter(s => s && s.sessionId);
+    sessions.sort((a, b) => (b.mtime || '').localeCompare(a.mtime || ''));
+  }
+  sessions = sessions.filter((s) => passesScope(s, opts));
+  if (!opts.includeJunk) sessions = sessions.filter(s => !s.isJunk);
+  sessions = sessions.slice(0, opts.limit);
+  // Deep-scan fields stay out of a list: the detail call returns them.
+  return sessions.map(({ userMessages, toolCalls, toolSummary, messages, ...rest }) => rest);
+}
+
+module.exports = {
+  parseArgs,
+  parseDuration,
+  passesScope,
+  maskSecrets,
+  buildSnippet,
+  newSearch,
+  searchChunk,
+  searchResult,
+  MAX_PART_CHARS,
+  clip,
+  capTimeline,
+  topWords,
+  processInChunks,
+  readHead,
+  finishList,
+};

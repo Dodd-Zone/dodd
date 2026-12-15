@@ -1,0 +1,68 @@
+{
+  "authorVendors": {
+    "gpt": ["codex", "gpt[\\w.-]*"],
+    "claude": ["claude(?: code)?", "opus", "sonnet", "haiku", "fable"],
+    "gemini": ["gemini[\\w.-]*", "antigravity", "argon", "hydrogen", "flash", "orchestrator"]
+  },
+  "harnesses": {
+    "claude-code": {
+      "models": [
+        { "match": "\\bhaiku\\b", "family": "haiku", "vendor": "claude", "tier": 1, "pool": "5h+7d" },
+        { "match": "\\bsonnet\\b", "family": "sonnet", "vendor": "claude", "tier": 2, "effortTiers": { "low": 1 }, "pool": "5h+7d" },
+        { "match": "\\bopus\\b", "family": "opus", "vendor": "claude", "tier": 3, "effortTiers": { "max": 4 }, "pool": "5h+7d" },
+        { "match": "\\bfable\\b", "family": "fable", "vendor": "claude", "tier": 4, "pool": "credits", "scarce": "usage credits" }
+      ],
+      "targets": {
+        "lookup": { "family": "sonnet", "label": "Sonnet", "effort": "low" },
+        "small-edit": { "family": "sonnet", "label": "Sonnet", "effort": "medium" },
+        "browser-ui": { "family": "sonnet", "label": "Sonnet", "effort": "medium" },
+        "independent-review": { "family": "opus", "label": "Opus", "effort": "high" },
+        "feature-code": { "family": "opus", "label": "Opus", "effort": "high" },
+        "deep-rca-security": { "family": "opus", "label": "Opus", "effort": "high" },
+        "multi-agent-orchestration": { "family": "opus", "label": "Opus", "effort": "high" }
+      }
+    },
+    "antigravity": {
+      "models": [
+        { "match": "\\borchestrator\\b", "family": "orchestrator", "vendor": "gemini", "tier": 4, "pool": "7d", "scarce": "the 7-day quota" },
+        { "match": "\\bargon\\b", "family": "argon", "vendor": "gemini", "tier": 3, "effortTiers": { "high": 4, "xhigh": 4, "max": 4 }, "pool": "7d", "scarce": "the 7-day quota" },
+        { "match": "\\bopus\\b", "family": "opus", "vendor": "claude", "tier": 3, "pool": "5h" },
+        { "match": "\\bhydrogen\\b", "family": "hydrogen", "vendor": "gemini", "tier": 2, "effortTiers": { "low": 1, "high": 3, "xhigh": 3, "max": 3 }, "pool": "5h" },
+        { "match": "\\bsonnet\\b", "family": "sonnet", "vendor": "claude", "tier": 2, "effortTiers": { "low": 1 }, "pool": "5h" },
+        { "match": "\\bflash\\b", "family": "flash", "vendor": "gemini", "tier": 1, "pool": "5h" },
+        { "match": "\\bgpt[-_ ]?oss\\b", "family": "gpt-oss", "vendor": "gpt", "tier": 2, "pool": "5h" }
+      ],
+      "targets": {
+        "lookup": { "label": "Gemini 3.8 Flash", "effort": "low" },
+        "small-edit": { "label": "Claude Sonnet 5.5", "effort": "medium" },
+        "browser-ui": { "label": "Claude Sonnet 5.5", "effort": "medium" },
+        "independent-review": { "label": "Gemini 4 Hydrogen", "effort": "high" },
+        "feature-code": { "label": "Claude Opus 5.5", "effort": "medium" },
+        "deep-rca-security": { "label": "Claude Opus 5.5", "effort": "high" },
+        "multi-agent-orchestration": { "label": "Orchestrator (Argon)", "effort": null }
+      },
+      "authorOverrides": {
+        "independent-review": {
+          "gemini": { "label": "Claude Opus 5.5", "effort": "high" }
+        }
+      }
+    },
+    "codex": {
+      "models": [
+        { "match": "\\bluna\\b", "family": "luna", "vendor": "gpt", "tier": 1, "pool": "5h+7d" },
+        { "match": "\\bterra\\b", "family": "terra", "vendor": "gpt", "tier": 2, "effortTiers": { "low": 1 }, "pool": "5h+7d" },
+        { "match": "\\bastra\\b", "family": "astra", "vendor": "gpt", "tier": 2, "effortTiers": { "high": 3, "xhigh": 3, "max": 3 }, "pool": "5h+7d" },
+        { "match": "\\bsol\\b", "family": "sol", "vendor": "gpt", "tier": 3, "effortTiers": { "low": 2, "xhigh": 4, "max": 4 }, "pool": "5h+7d" }
+      ],
+      "targets": {
+        "lookup": { "label": "GPT-6.1 Terra", "model": "gpt-6.1-terra", "effort": "low" },
+        "small-edit": { "label": "GPT-6.1 Terra", "model": "gpt-6.1-terra", "effort": "medium" },
+        "browser-ui": { "label": "GPT-6.1 Terra", "model": "gpt-6.1-terra", "effort": "medium" },
+        "independent-review": { "label": "GPT-6.2 Sol", "model": "gpt-6.2-sol", "effort": "high" },
+        "feature-code": { "label": "GPT-6.2 Astra", "model": "gpt-6.2-astra", "effort": "high" },
+        "deep-rca-security": { "label": "GPT-6.2 Sol", "model": "gpt-6.2-sol", "effort": "high" },
+        "multi-agent-orchestration": { "label": "GPT-6.2 Astra", "model": "gpt-6.2-astra", "effort": "high" }
+      }
+    }
+  }
+}

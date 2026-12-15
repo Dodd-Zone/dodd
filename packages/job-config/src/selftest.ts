@@ -1,0 +1,132 @@
+// Self-test for the workspace config editor against a throwaway workspace (never a real
+// dodd.config.yaml). B-04: an edit must be validated before it is written, because a
+// wrong-typed value makes the next strict read fail, which un-pauses the scheduler and
+// switches owner-disabled jobs back on.
+//
+//   pnpm --filter @dodd/job-config selftest
+
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { JobConfig } from "./schema.ts";
+import {
+  effectiveEnabled,
+  loadWorkspaceConfig,
+  writeJobCron,
+  writeJobEnabled,
+  writeJobNote,
+  writeSchedulerPaused,
+} from "./workspace-config.ts";
+
+let pass = 0;
+let total = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
+}
+function throws(fn: () => void): string | null {
+  try {
+    fn();
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+const dir = mkdtempSync(join(tmpdir(), "jobconfig-"));
+const file = join(dir, "dodd.config.yaml");
+const read = () => readFileSync(file, "utf8");
+
+const GOOD = `# owner's notes
+scheduler:
+  paused: true # keep paused
+
+jobs:
+  digest:
+    enabled: true # Claude job
+  nodejob:
+    enabled: false
+`;
+
+try {
+  // --- wrong-typed values are refused, the file stays byte-identical ---
+  writeFileSync(file, GOOD);
+  const bad = "false" as unknown as boolean;
+  const msg = throws(() => writeJobEnabled(dir, "digest", bad, file));
+  check("string enabled is refused", msg !== null && /Refusing to write/.test(msg) && /jobs\.digest\.enabled/.test(msg), String(msg));
+  check("refusal leaves the file untouched", read() === GOOD);
+  check("the file still loads cleanly after the refusal", !loadWorkspaceConfig(dir, file).error);
+  check("number enabled is refused", throws(() => writeJobEnabled(dir, "digest", 1 as unknown as boolean, file)) !== null && read() === GOOD);
+  check("number cron is refused", throws(() => writeJobCron(dir, "digest", 5 as unknown as string, file)) !== null && read() === GOOD);
+
+  // --- valid writes still work and keep comments and layout ---
+  writeJobEnabled(dir, "digest", false, file);
+  check("valid enabled write lands", loadWorkspaceConfig(dir, file).config.jobs?.digest?.enabled === false);
+  check("comments survive an edit", read().includes("# owner's notes") && read().includes("# keep paused") && read().includes("# Claude job"));
+  writeJobCron(dir, "digest", "0 9 * * 1", file);
+  check("cron write lands", loadWorkspaceConfig(dir, file).config.jobs?.digest?.cron === "0 9 * * 1");
+  writeJobNote(dir, "digest", "costs a run", file);
+  check("note write lands", loadWorkspaceConfig(dir, file).config.jobs?.digest?.note === "costs a run");
+  writeJobEnabled(dir, "digest", null, file);
+  check("clearing enabled removes the key", loadWorkspaceConfig(dir, file).config.jobs?.digest?.enabled === undefined);
+  writeSchedulerPaused(dir, false, file);
+  check("resume removes scheduler.paused", loadWorkspaceConfig(dir, file).config.scheduler?.paused === undefined);
+  check("the edited file has no loader error", !loadWorkspaceConfig(dir, file).error);
+
+  // --- a missing file is created, an invalid result is still refused ---
+  const fresh = join(dir, "fresh.yaml");
+  writeJobEnabled(dir, "a", true, fresh);
+  check("a missing file is created", readFileSync(fresh, "utf8").includes("enabled: true"));
+
+  // --- a file that is already invalid on disk reports clearly ---
+  const BROKEN = `jobs:\n  digest:\n    enabled: "false"\nscheduler:\n  paused: true\n`;
+  writeFileSync(file, BROKEN);
+  const m2 = throws(() => writeJobNote(dir, "other", "x", file));
+  check("an unrelated edit to an already-invalid file is refused", m2 !== null && /already invalid/.test(m2) && /jobs\.digest\.enabled/.test(m2), String(m2));
+  check("that refusal leaves the file untouched", read() === BROKEN);
+  // An edit that repairs it is allowed.
+  writeJobEnabled(dir, "digest", null, file);
+  check("an edit that repairs the file is allowed", !loadWorkspaceConfig(dir, file).error);
+
+  // --- release.publishRepos: owner/name entries only ---
+  writeFileSync(file, "release:\n  publishRepos:\n    - acme/dodd-release\n");
+  check("release.publishRepos accepts owner/name", !loadWorkspaceConfig(dir, file).error && loadWorkspaceConfig(dir, file).config.release?.publishRepos?.[0] === "acme/dodd-release");
+  writeFileSync(file, "release:\n  publishRepos:\n    - https://example.com/x.git\n");
+  check("release.publishRepos refuses a URL", /publishRepos/.test(loadWorkspaceConfig(dir, file).error ?? ""));
+  writeFileSync(file, "release:\n  publishRepo: acme/x\n");
+  check("an unknown release key is refused", !!loadWorkspaceConfig(dir, file).error);
+
+  // --- advisor.models accepts author aliases; a bad regex is left to doctor, never fails the file ---
+  writeFileSync(file, ["advisor:", "  models:", "    authorVendors:", '      custom: ["(", "nebula-bot"]', ""].join("\n"));
+  check("advisor.models.authorVendors loads, even with an invalid regex in it", !loadWorkspaceConfig(dir, file).error);
+
+  // --- a broken dodd.config.yaml keeps Claude jobs off (they spend tokens); node jobs keep their default ---
+  const claudeJob = { name: "digest", runner: "claude", enabled: true } as JobConfig;
+  const nodeJob = { name: "sweep", runner: "node", enabled: true } as JobConfig;
+  for (const [label, text] of [
+    ["unparsable", "jobs:\n  digest:\n    enabled: true\n  sweep: [unclosed\n"],
+    ["schema-invalid", 'jobs:\n  digest:\n    enabled: true\n  sweep:\n    enabled: "yes"\n'],
+  ] as const) {
+    const brokenFile = join(dir, `broken-${label}.yaml`);
+    writeFileSync(brokenFile, text);
+    const ws = loadWorkspaceConfig(dir, brokenFile);
+    check(`a broken file (${label}) loads with an error`, !!ws.error);
+    check(`a broken file (${label}) keeps a default-on Claude job off`, effectiveEnabled(claudeJob, ws) === false);
+    check(`a broken file (${label}) leaves a node job at its default`, effectiveEnabled(nodeJob, ws) === true);
+  }
+  const okFile = join(dir, "ok-enabled.yaml");
+  writeFileSync(okFile, "jobs:\n  digest:\n    enabled: true\n");
+  check("a valid file still enables a Claude job", effectiveEnabled({ ...claudeJob, enabled: false }, loadWorkspaceConfig(dir, okFile)) === true);
+
+  // --- unparsable and non-map files are still refused ---
+  writeFileSync(file, "jobs: [unclosed\n");
+  check("an unparsable file is refused", /does not parse/.test(throws(() => writeJobEnabled(dir, "a", true, file)) ?? ""));
+  writeFileSync(file, "- a\n- b\n");
+  check("a non-mapping file is refused", /not a mapping/.test(throws(() => writeJobEnabled(dir, "a", true, file)) ?? ""));
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+console.log(`\n${pass}/${total} passed`);
+process.exit(pass === total ? 0 : 1);

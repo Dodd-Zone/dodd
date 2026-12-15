@@ -1,0 +1,13 @@
+name: daily-briefing
+description: A scoped report fixture.
+frequency: daily
+time: "10:00"
+timezone: Asia/Yerevan
+display: { name: "Scoped Report", label: "SR", color: "#84cc16" }
+runner: claude
+model: default
+managedBy: jobs
+enabled: false
+timeoutMin: 5
+allowedTools: ["Edit(content/ops-runs/daily-briefing/**)"]
+output: content/ops-runs/daily-briefing/YYYY-MM/YYYY-MM-DD-daily-briefing.md

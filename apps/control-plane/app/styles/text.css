@@ -1,0 +1,114 @@
+/* =============================================================
+   Typography.
+
+   Roles on the Carbon scale (tokens.css; DESIGN.md "Dodd Carbon v0.53").
+   A component picks a role; it never picks a font size.
+
+   The mono role: JetBrains Mono 12-13px for record keys, paths,
+   digests, times, counts, context lines, column headers, field names
+   and the word in a status tag. About half the text of a register page
+   is mono. Never mono for prose, titles or button labels.
+   ============================================================= */
+
+/* Text roles render as real elements (h1/h2/p), so the user-agent
+   margins have to go: spacing is the layout primitives' job, and a
+   stray 16px <p> margin was inflating every list row from 28px to
+   roughly 70px. */
+.t-display, .t-title, .t-body, .t-meta, .t-label, .t-mono, .t-prose { margin: 0; }
+
+/* The browser shrinks <small> by a ratio ("smaller"), which lands off the
+   scale (10.4px under 12.5px text); it is label-sm here. */
+small { font-size: var(--text-label-sm); }
+
+.t-display {
+  font-family: var(--font-display);
+  font-size: var(--text-display);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.3px;
+  color: var(--fg);
+}
+
+.t-title {
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.1px;
+  color: var(--fg);
+}
+
+.t-body {
+  font-size: var(--text-body);
+  font-weight: 400;
+  line-height: var(--leading-normal);
+  color: var(--fg);
+}
+
+/* Supporting text a person reads (a hint, a reason). Times, counts and
+   keys inside it are .t-mono. */
+.t-meta {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: var(--leading-normal); /* relative, as before: rows keep their height */
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Section labels, field names and column headers: Carbon's mono label
+   (mono-sm, 500), sentence case. The frames never set uppercase. */
+.t-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--leading-normal); /* relative, as before: rows keep their height */
+  color: var(--fg-3);
+}
+
+/* Machine values: keys, ids, paths, digests, times, counts. Tabular
+   figures so columns of numbers line up without a table. */
+.t-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: 500;
+  line-height: var(--leading-normal); /* relative, as before: rows keep their height */
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-2);
+}
+
+/* Tone modifiers. These set colour only — never size or weight —
+   so tone and hierarchy stay independent choices. */
+.t-tone-default { color: var(--fg); }
+.t-tone-secondary { color: var(--fg-2); }
+.t-tone-muted { color: var(--fg-3); }
+.t-tone-faint { color: var(--fg-faint); }
+.t-tone-ok { color: var(--ok); }
+.t-tone-warn { color: var(--warn); }
+.t-tone-danger { color: var(--danger); }
+.t-tone-accent { color: var(--accent); }
+
+.t-strong { font-weight: 600; }
+.t-nowrap { white-space: nowrap; }
+.t-tabular { font-variant-numeric: tabular-nums; }
+
+/* Reader prose. The one place a serif is used, and the one place
+   line length is constrained — long-form markdown is read, not
+   scanned, and 74ch is where that stays comfortable. */
+.t-prose {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: var(--leading-prose);
+  color: var(--fg);
+  max-width: 74ch;
+}
+
+/* The mono role on machine values that pages style by their own class:
+   counts, times, ids, due dates and numeric cells (DESIGN.md, "Type").
+   Family only: each class keeps its own size and colour. */
+time,
+.s-count, .tab-count, .dest-tab-count, .tk-count, .ll-count, .rm-ph-count,
+.sessions-count, .ss-kind-count, .lib-tag-count, .tbl-group-count,
+.tbl-num, .pj-num, .tc-when, .ac-row-when, .supersede-date, .sd-id, .badge-due {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,269 @@
+/* =============================================================
+   Dodd design tokens — the single source of colour, type,
+   spacing, and elevation for the dashboard.
+
+   Committed direction: MISSION BOARD (chosen 2026-10-22; the kit
+   lives on the "Dodd UI directions" design canvas).
+
+   The rules that follow from it, and that every component is
+   expected to honour:
+
+   - The home board is a grid of tiles. A tile is a real surface
+     (surface-1, a 1px hairline, 14px corners); dense pages keep the
+     tile frame and go compact inside it.
+   - Calm by default. About 90% of the screen stays neutral; colour
+     appears only where something needs you. A tile in trouble gets
+     an amber edge (attention) or a red edge and glow (alert) and may
+     grow; nothing else glows, and there are no gradients.
+   - Teal is the one accent: interactive and selected, nothing else.
+     Text on an accent fill uses --accent-fg, never a literal white.
+   - Monospace (Geist Mono) is for machine values and big numbers:
+     ids, cron, exit codes, KPI figures. Never for prose or titles.
+   - Weight, not size, carries hierarchy in dense rows. The larger
+     sizes (page title, tile title, KPI) belong to tiles only.
+
+   CARBON (v0.50, 2026-12-09): the palette, radii and fonts now come from
+   the Carbon brand tokens below (design freeze record, contract-tokens).
+   Emerald marks interactive and selected; platinum fills the one
+   primary action on a surface. Coral, amber, emerald and blue mean only
+   blocked, attention, done and active, always with an icon and a word;
+   violet marks protected. Flat panels, 5px corners, no glows and no
+   gradients. Dark only: there is no light theme (DD-006).
+   The app's own variable names are unchanged; they point at --brand-*.
+   theme.selftest.ts pins these values.
+   ============================================================= */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Brand tokens: Carbon (design system 0000, contract-tokens) ---- */
+  --brand-color-background: #05090a; /* canvas */
+  --brand-color-rail: #0e1517; /* sidebar */
+  --brand-color-surface: #151c1e;
+  --brand-color-selected: #222a2d;
+  --brand-color-hover: #293235;
+  --brand-color-text: #e8edeb;
+  --brand-color-secondary: #bbc9c7;
+  --brand-color-muted: #919897;
+  --brand-color-accent: #42dda0; /* emerald */
+  --brand-color-on-accent: #082118;
+  --brand-color-primary: #dfeae8; /* platinum */
+  --brand-color-on-primary: #0e1517;
+  --brand-color-border: #30393c; /* separator: decorative only */
+  --brand-color-borderStrong: #747f81; /* control outlines and state indicators: >= 3:1 on every surface, hover included (3.18) */
+  --brand-color-danger: #ff7887; /* coral */
+  --brand-color-warning: #f3b15d; /* amber */
+  --brand-color-success: #42dda0; /* emerald */
+  --brand-color-info: #80afff; /* blue */
+  --brand-color-protected: #b69af9; /* violet */
+  --brand-color-technical: #70c7d9; /* cyan */
+  --brand-color-forest: #325b4c; /* logo and brand surfaces only */
+  --brand-tint-success: #0e2920;
+  --brand-tint-danger: #2e1519;
+  --brand-tint-warning: #2b2012;
+  --brand-tint-info: #132236;
+  --brand-tint-protected: #221b36;
+  --brand-font-display: "Space Grotesk";
+  --brand-font-body: "Inter";
+  --brand-font-mono: "JetBrains Mono";
+  --brand-radius-control: 5px;
+  --brand-radius-panel: 6px;
+  --brand-spacing-unit: 8px;
+
+  /* ---- Surfaces ----
+     Four steps, plus the rail. Text keeps 4.5:1 on each: --fg-3 is not
+     used for text on --surface-3 (4.46:1). */
+  --surface-0: var(--brand-color-background); /* page ground */
+  --surface-rail: var(--brand-color-rail); /* the rail and the phone tab bar */
+  --surface-1: var(--brand-color-surface); /* raised region: panel, sticky header */
+  --surface-2: var(--brand-color-selected); /* control, selected row */
+  --surface-3: var(--brand-color-hover); /* hover / active control */
+
+  /* ---- Lines ----
+     --line is decorative (rules, panel edges). Control outlines use
+     --line-strong, which meets 3:1 (WCAG 1.4.11). */
+  --line: var(--brand-color-border);
+  --line-strong: var(--brand-color-borderStrong);
+
+  /* ---- Foreground ramp ----
+     Four steps, each with a defined job, so "which grey" is never
+     an aesthetic choice at the call site:
+       fg      primary content — titles, values you came to read
+       fg-2    secondary content — summaries, supporting prose
+       fg-3    metadata — timestamps, counts, labels
+       fg-4    structural only — separators, disabled, dots, borders (never text)
+     fg-faint is the faintest text: ids, counts, times. It keeps 4.5:1 on
+     every surface (4.66 on surface-2); fg-4 as text was 2.2 to 3.0. */
+  --fg: var(--brand-color-text);
+  --fg-2: var(--brand-color-secondary);
+  --fg-3: var(--brand-color-muted);
+  /* State indicators (todo rings, step and session dots) need 3:1 (WCAG 1.4.11), so not the divider colour. */
+  --fg-4: var(--brand-color-borderStrong);
+
+  /* ---- Accent: emerald. Interactive and selected. Nothing else. ----
+     Text on an accent fill is the dark --accent-fg (9.7:1), never white. */
+  --accent: var(--brand-color-accent);
+  --accent-fg: var(--brand-color-on-accent);
+  --accent-weak: var(--brand-tint-success);
+  --accent-line: color-mix(in srgb, var(--brand-color-accent) 40%, transparent);
+
+  /* ---- Primary action: platinum. One per surface (0095, 0096). ---- */
+  --primary: var(--brand-color-primary);
+  --primary-fg: var(--brand-color-on-primary);
+
+  /* ---- Status: blocked, attention, done, active. Never decoration. ---- */
+  --ok: var(--brand-color-success);
+  --warn: var(--brand-color-warning);
+  --danger: var(--brand-color-danger);
+  --info: var(--brand-color-info);
+  --ok-weak: var(--brand-tint-success);
+  --warn-weak: var(--brand-tint-warning);
+  --danger-weak: var(--brand-tint-danger);
+  --info-weak: var(--brand-tint-info);
+
+  /* ---- Meaning colours outside status ---- */
+  --protected: var(--brand-color-protected); /* protected files and proposals */
+  --protected-weak: var(--brand-tint-protected);
+  --technical: var(--brand-color-technical); /* record keys and source ids */
+
+  /* ---- Kind palette ----
+     Carried over unchanged from the previous stylesheet: these
+     colours are load-bearing (the user reads kind by hue) and were
+     the one part of the old system that worked. */
+  --kind-report: #5b8def;
+  --kind-mission: #a78bfa;
+  --kind-session: #22d3ee;
+  --kind-lab: #fb923c;
+  --kind-intel: #2dd4bf;
+  --kind-decision: #f472b6;
+  --kind-learning: #a3e635;
+  --kind-project: #818cf8;
+  --kind-inbox-item: #fbbf24;
+  --kind-investigation: #f2555a;
+  --kind-ops-job: #64748b;
+  --kind-doc: #94a3b8;
+
+  /* ---- Spacing scale ----
+     Referenced by name from the layout primitives. Components do
+     not write raw pixel margins; see components/primitives. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+  --space-8: 32px;
+  --space-9: 48px;
+
+  /* ---- Radii ---- */
+  --radius-sm: 3px;
+  --radius: 5px;
+  --radius-lg: var(--brand-radius-control);
+  --radius-tile: var(--brand-radius-panel);
+  --radius-segment: 1px; /* progress segments */
+  /* Carbon has no pills (DESIGN.md, Shape): the old pill radius resolves to the
+     control radius, so every pill left in a page stylesheet is square until its
+     page step replaces the name. Circles (dots, knobs) use 50%. */
+  --radius-full: var(--radius);
+
+  /* ---- Type ----
+     Self-hosted (app/styles/fonts.css, SIL OFL 1.1); nothing is fetched
+     from another origin. Space Grotesk for titles, Inter for interface
+     and prose, JetBrains Mono for record keys, ids, digests and code
+     (DD-005); one serif for reader prose only. */
+  --font-display: var(--brand-font-display), var(--brand-font-body), system-ui, sans-serif;
+  --font-sans: var(--brand-font-body), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--brand-font-mono), ui-monospace, Consolas, "SF Mono", Menlo, monospace;
+  --font-serif: Georgia, serif;
+
+  /* The Carbon type scale (DESIGN.md "Dodd Carbon v0.53"): the only sizes
+     are 30, 18, 16, 14, 13 and 12px. Space Grotesk 600 for titles, Inter
+     for interface text, JetBrains Mono 12-13px for record keys, paths,
+     digests, times, counts, context lines, column headers and status words.
+     theme.selftest.ts fails on any other size in a stylesheet. */
+  --text-headline-lg: 30px; /* kits and big figures only */
+  --text-headline-md: 18px; /* page title (top bar), record title */
+  --text-title-lg: 16px;
+  --text-title-md: 14px;
+  --text-body-md: 14px; /* reading text */
+  --text-body-sm: 13px; /* interface text, row titles */
+  --text-label-md: 13px;
+  --text-label-sm: 12px;
+  --text-mono-md: 13px;
+  --text-mono-sm: 12px;
+
+  /* Roles. A component picks a role, never a raw size. */
+  --text-display: var(--text-headline-md);
+  --text-title: var(--text-title-md);
+  --text-body: var(--text-body-sm);
+  --text-meta: var(--text-label-sm);
+  --text-mono: var(--text-mono-sm);
+  --text-label: var(--text-mono-sm);
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --leading-prose: 1.65;
+
+  /* ---- Density ----
+     Row height is a token so the whole app tightens together. */
+  --row-h: 28px;
+  --control-h: 28px;
+
+  /* ---- Motion ----
+     Sub-100ms or nothing. Interactions must feel instant; there
+     are no entrance animations anywhere in this app. */
+  --ease: cubic-bezier(0.2, 0, 0.13, 1);
+  --dur: 90ms;
+  --dur-tile: 200ms;
+
+  --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.55);
+
+  /* Tiles. */
+  --tile-pad: 20px;
+  --tile-gap: 16px;
+  /* Carbon has no glows: a tile in trouble gets a 1px edge in its status colour. */
+  --glow-danger: 0 0 0 1px var(--danger);
+}
+
+:root[data-density="comfortable"] { --row-h: 32px; --control-h: 30px; }
+:root[data-density="compact"] { --row-h: 24px; --control-h: 26px; }
+
+/* =============================================================
+   LEGACY TOKEN ALIASES.
+
+   The stylesheet that came over from the vanilla-JS mockup uses an
+   older set of names (--bg, --panel, --fg-dim, --hover, ...) across
+   roughly a thousand lines that back the not-yet-converted pages.
+   Renaming the tokens without these aliases left every legacy rule
+   referencing an undefined variable, which browsers resolve to the
+   initial value: the whole app rendered as unstyled dark-grey text
+   on white.
+
+   These map the old names onto the new scale so converted and
+   unconverted pages can coexist during the rewrite. Every alias
+   here is deleted along with the last page that uses it.
+   ============================================================= */
+:root {
+  --bg: var(--surface-0);
+  --panel: var(--surface-1);
+  --panel-2: var(--surface-1);
+  --elevated: var(--surface-2);
+  --hover: var(--surface-3);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --fg-dim: var(--fg-2);
+  --fg-soft: var(--fg-3);
+  /* Keeps 4.5:1 on every surface except hover (4.46:1 on --surface-3). */
+  --fg-faint: var(--fg-3);
+  --accent-soft: var(--accent-weak);
+  --accent-border: var(--accent-line);
+  --unread: var(--accent);
+
+  /* Kind aliases the legacy chips read. */
+  --kind-claude: var(--kind-doc);
+  --status-active: var(--ok);
+  --status-draft: var(--warn);
+  --status-on-hold: var(--fg-3);
+  --status-complete: var(--kind-project);
+}

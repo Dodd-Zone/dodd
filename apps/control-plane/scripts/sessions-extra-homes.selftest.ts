@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// Extra Claude config dirs and Codex homes (agentHomes.<agent>.extraHomes in
+// .dodd/machine.yaml): the Sessions list, search, detail, tabs and untracked
+// detection read every root, a duplicate id shows once, and with the key unset
+// nothing changes (no `root` field, only the primary home).
+
+const prompt = (word: string) => `Why does the ${word} worker keep timing out on staging today`;
+const ID = {
+  onlyA: "c1aude00-0000-4000-8000-0000000000a1",
+  onlyB: "c1aude00-0000-4000-8000-0000000000b1",
+  dup: "c1aude00-0000-4000-8000-0000000000d1",
+  codexA: "01a0aaaa-0000-7000-8000-0000000000a1",
+  codexB: "01a0aaaa-0000-7000-8000-0000000000b1",
+};
+
+function claudeTranscript(home: string, id: string, word: string) {
+  const dir = path.join(home, "projects", "C--fixture");
+  fs.mkdirSync(dir, { recursive: true });
+  const line = { type: "user", sessionId: id, cwd: home, timestamp: new Date().toISOString(), message: { role: "user", content: prompt(word) } };
+  // The deep (title) search skips transcripts shorter than five lines.
+  const reply = (n: number) => ({ type: "assistant", sessionId: id, cwd: home, timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "Looking at it, step " + n }] } });
+  fs.writeFileSync(path.join(dir, id + ".jsonl"), [line, reply(1), reply(2), reply(3), reply(4)].map((r) => JSON.stringify(r)).join("\n") + "\n");
+}
+
+function codexTranscript(home: string, id: string, word: string) {
+  const file = path.join(home, "sessions", "2026", "12", "06", `rollout-2026-12-06T00-00-00-${id}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const timestamp = new Date().toISOString();
+  fs.writeFileSync(file, [
+    { type: "session_meta", timestamp, payload: { id, cwd: home, timestamp, originator: "codex-tui", source: "cli" } },
+    { type: "response_item", timestamp, payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt(word) }] } },
+  ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+}
+
+async function main() {
+  const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `dodd-extra-homes-${name}-`));
+  const workspace = tmp("ws");
+  const [claudeA, claudeB, codexA, codexB] = ["claude-a", "claude-b", "codex-a", "codex-b"].map(tmp);
+  const old = { DODD_HOME: process.env.DODD_HOME, DODD_SESSION_SOURCE: process.env.DODD_SESSION_SOURCE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  process.env.DODD_HOME = workspace;
+  delete process.env.DODD_SESSION_SOURCE;
+  process.env.CLAUDE_CONFIG_DIR = claudeA;
+  process.env.CODEX_HOME = codexA;
+
+  try {
+    claudeTranscript(claudeA, ID.onlyA, "alpha");
+    claudeTranscript(claudeA, ID.dup, "gamma");
+    claudeTranscript(claudeB, ID.onlyB, "bravo");
+    claudeTranscript(claudeB, ID.dup, "gamma");
+    codexTranscript(codexA, ID.codexA, "alpha");
+    codexTranscript(codexB, ID.codexB, "bravo");
+    fs.mkdirSync(path.join(workspace, "content", "meta", "sessions"), { recursive: true });
+    fs.mkdirSync(path.join(workspace, ".dodd"), { recursive: true });
+
+    const { GET } = await import("../app/api/sessions/route");
+    const { sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
+    const get = (query = "") => GET(new Request("http://localhost/api/sessions" + query));
+    const rows = async (query = "") => (await (await get(query)).json()) as Array<{ sessionId: string; root?: string; tracked?: boolean }>;
+    const ids = async (query = "") => (await rows(query)).map((r) => r.sessionId).sort();
+
+    // Key unset: today's behaviour. Only the primary home, and rows carry no root.
+    assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort());
+    assert.ok((await rows()).every((r) => r.root === undefined), "no root field while the key is unset");
+    assert.equal(sessionAgentTabs().find((t) => t.id === "claude")?.count, 2);
+    // Which agent a session id belongs to (a task lists ids only; its resume command depends on the agent).
+    assert.equal(sessionAgentOf(ID.onlyA), "claude");
+    assert.equal(sessionAgentOf(ID.codexA), "codex");
+    assert.equal(sessionAgentOf(ID.onlyB), null, "a transcript in a root that is not configured is unknown");
+    assert.equal(sessionAgentOf("not-a-session-id"), null);
+    assert.deepEqual((await untrackedSessions()).map((s) => s.sessionId).sort(), [ID.onlyA, ID.dup].sort());
+
+    // Key set: both Claude config dirs (and both Codex homes) list. Relative, missing and repeated entries are dropped.
+    const machine = path.join(workspace, ".dodd", "machine.yaml");
+    fs.writeFileSync(machine, [
+      "version: 1",
+      "agentHomes:",
+      "  claude:",
+      `    extraHomes: [${JSON.stringify(claudeB)}, ${JSON.stringify(claudeA)}, "relative/dir", ${JSON.stringify(path.join(workspace, "missing"))}]`,
+      "  codex:",
+      `    extraHomes: [${JSON.stringify(codexB)}]`,
+      "",
+    ].join("\n"));
+    const merged = await rows();
+    assert.deepEqual(merged.map((r) => r.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort(), "both roots list; the duplicate id shows once");
+    const rootOf = (id: string) => merged.find((r) => r.sessionId === id)?.root;
+    assert.equal(rootOf(ID.onlyA), claudeA);
+    assert.equal(rootOf(ID.onlyB), claudeB);
+    assert.equal(rootOf(ID.dup), claudeA, "a duplicate id keeps the primary root");
+    assert.equal((await rows("?limit=2")).length, 2);
+
+    // Search by title (deep) and by session id.
+    assert.deepEqual(await ids("?filter=bravo"), [ID.onlyB], "a title search reaches the extra root");
+    assert.deepEqual(await ids("?filter=alpha"), [ID.onlyA]);
+    assert.deepEqual(await ids("?id=" + ID.onlyB), [ID.onlyB], "a session id finds the extra root's row");
+    const detail = await (await get("?detail=" + ID.onlyB)).json();
+    assert.equal(detail.sessionId, ID.onlyB);
+    assert.equal(detail.root, claudeB);
+    assert.equal((await (await get("?detail=" + ID.onlyA)).json()).root, claudeA);
+    assert.equal((await get("?detail=c1aude00-0000-4000-8000-0000000000ff")).status, 404);
+
+    // Tabs and untracked detection count every root.
+    assert.equal(sessionAgentTabs().find((t) => t.id === "claude")?.count, 4, "tab counts files of every root");
+    assert.deepEqual((await untrackedSessions()).map((s) => s.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort());
+
+    // A session log that names the extra root's session accounts for it (session_log_write only checks the id's shape).
+    const folder = path.join(workspace, "content", "meta", "sessions", "2026-12-13-extra-root");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "summary.md"), `---\nsession_id: ${ID.onlyB}\ntype: session\n---\n# Logged\n`);
+    // The mission-log index follows file-watch events, so give it a moment.
+    let untracked: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      untracked = (await untrackedSessions()).map((s) => s.sessionId).sort();
+      if (!untracked.includes(ID.onlyB)) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.deepEqual(untracked, [ID.onlyA, ID.dup].sort(), "a logged session leaves the untracked list");
+    assert.equal((await rows("?id=" + ID.onlyB))[0]?.tracked, true);
+
+    // Codex has the same limitation, and the same key.
+    assert.deepEqual(await ids("?agent=codex&all=true"), [ID.codexA, ID.codexB].sort());
+    assert.equal((await rows("?agent=codex&all=true")).find((r) => r.sessionId === ID.codexB)?.root, codexB);
+    assert.equal((await (await get("?agent=codex&detail=" + ID.codexB)).json()).sessionId, ID.codexB);
+
+    // Unreadable or removed key: back to the primary home only.
+    fs.writeFileSync(machine, "version: 1\nagentHomes: [not, a, mapping]\n");
+    assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort(), "an invalid registry adds no root");
+    fs.rmSync(machine);
+    assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort());
+    assert.ok((await rows()).every((r) => r.root === undefined));
+    assert.deepEqual(await ids("?agent=codex&all=true"), [ID.codexA]);
+
+    // The folder a resume command changes to (the Sessions page's cwd and cwdExists, from the same reader's detail).
+    assert.deepEqual(await sessionResumeInfo(ID.onlyA), { agent: "claude", cwd: claudeA, cwdExists: true });
+    assert.deepEqual(await sessionResumeInfo(ID.codexA), { agent: "codex", cwd: codexA, cwdExists: true });
+    assert.equal(await sessionResumeInfo("not-a-session-id"), null);
+
+    console.log("session data: extra Claude and Codex homes passed");
+  } finally {
+    const { getJobsService } = await import("../lib/jobs");
+    getJobsService().close();
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    for (const dir of [workspace, claudeA, claudeB, codexA, codexB]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

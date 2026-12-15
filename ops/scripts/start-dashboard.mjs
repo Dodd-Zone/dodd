@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Prepare dependencies without passing MCP bridge credentials to install hooks,
+// then start the dashboard with those credentials restored for instrumentation.
+//
+// The dashboard (web) and the scheduler start as supervised sibling roles
+// (lib/supervised-start.mjs): a web crash or a supervisor `restart web` leaves
+// the scheduler and its running job alone; stopping this launcher stops both. DODD_SUPERVISOR=0, or a supervised start that cannot
+// bring web up, falls back to the direct start: `pnpm run dev` with the
+// scheduler inside the dashboard, as before.
+
+import { spawn, spawnSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
+import { runPnpm } from "./lib/pnpm.mjs";
+import { registerDashboardOwner } from "./lib/dashboard-ownership.mjs";
+import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from "./lib/launch-port.mjs";
+import { closeNextProject, nextProject } from './lib/next-project.mjs';
+
+const coreRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const dashboardRoot = path.join(coreRoot, "apps", "control-plane");
+
+export function startupEnvironments(source = process.env) {
+  const env = { ...source };
+  const credentials = takeMcpBridgeCredentials(env);
+  return { helperEnv: withoutMcpBridgeCredentials(env), dashboardEnv: { ...env, ...credentials }, credentials };
+}
+
+function run(command, args, options) {
+  const result = spawnSync(command, args, { ...options, stdio: "inherit", windowsHide: true });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+export function prepareStartup({ env = process.env, root = coreRoot, dashboard = dashboardRoot, pnpmRunner = runPnpm, nativeRunner = run } = {}) {
+  const { helperEnv, dashboardEnv, credentials } = startupEnvironments(env);
+  const installStatus = pnpmRunner(["install"], { cwd: root, env: helperEnv });
+  if (installStatus !== 0) throw new Error(`dependency installation failed (${installStatus})`);
+  nativeRunner(process.execPath, [path.join(root, "ops", "scripts", "ensure-native.mjs")], { cwd: root, env: helperEnv });
+  return { dashboard, dashboardEnv, helperEnv, credentials };
+}
+
+const echo = (role, line) => process.stdout.write(`[${role}] ${line}\n`);
+
+// No top-level await here or in what this file imports statically: the dashboard's
+// self-tests import it through tsx, which may transform it as CommonJS. The supervisor
+// chain (which reaches pack-services.mjs and its top-level await) loads only in main().
+async function main() {
+  const { port, args } = parseLaunchPort(process.argv.slice(2));
+  if (args.length) throw new Error('invalid-start-arguments');
+  const { startSupervised } = await import("./lib/supervised-start.mjs");
+  const { dashboard, dashboardEnv, helperEnv } = prepareStartup({ env: dashboardEnvironment(process.env, port) });
+  const workspace = dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME;
+  const releaseOwner = workspace ? registerDashboardOwner(workspace, port) : () => {};
+  if (releaseOwner.heldPort !== undefined && releaseOwner.heldPort !== port) throw new Error(`workspace already has a live launcher on port ${releaseOwner.heldPort}`);
+  if (workspace && !releaseOwner.claimed) console.warn(`[dodd] fallback stop unavailable: ${releaseOwner.reason}; continuing startup`);
+  // A deliberate stop (a stop signal such as Ctrl+C, the supervisor's stop, which stop-running asks for)
+  // also stops the desktop extensions the dashboard started; a crash leaves them showing it down.
+  let deliberate = false;
+  try {
+    const started = await startSupervised({ coreRoot, dashboardEnv, helperEnv, port, echo });
+    if (started.mode === "supervised") {
+      const { web, scheduler, mcp } = started.status.roles;
+      console.log(`[dodd] supervised: web pid ${web.pid}${mcp ? `, mcp ${mcp.state} (pid ${mcp.pid ?? "none"})` : ""}${scheduler ? `, scheduler ${scheduler.state} (pid ${scheduler.pid ?? "none"})` : ", no scheduler (DODD_SCHEDULER=0)"}; role logs in .dodd/logs`);
+      process.exitCode = await started.done;
+      deliberate = process.exitCode === 0; // a signal or a stop request; "web failed" ends with 1
+      return;
+    }
+    if (started.mode === "stopped") {
+      console.log(`[dodd] stopped before the dashboard was ready (${started.reason})`);
+      deliberate = true;
+      return;
+    }
+    console.log(`[dodd] starting the dashboard directly (${started.reason})`);
+    const project = nextProject(dashboard, dashboardEnv, port);
+    try {
+      // Keep this launcher's event loop available for source mirror changes and
+      // signal forwarding in direct mode as well as under the supervisor.
+      process.exitCode = await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [path.join(dashboard, 'node_modules/next/dist/bin/next'), ...nextDashboardArgs(port)], { cwd: project, env: dashboardEnv, stdio: 'inherit', windowsHide: true });
+        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [signal, () => { deliberate = true; child.kill(signal); }]);
+        for (const [signal, handler] of signals) process.on(signal, handler);
+        child.once('error', reject);
+        child.once('close', code => {
+          for (const [signal, handler] of signals) process.off(signal, handler);
+          resolve(code ?? 1);
+        });
+      });
+    } finally { closeNextProject(project); }
+  } finally {
+    closeNextProject(path.join(dashboard, `.next-launch-${port}`));
+    if (deliberate && workspace) {
+      try {
+        const { stopDashboardExtensionsAfterStop } = await import("./lib/dashboard-extension-stop.mjs");
+        stopDashboardExtensionsAfterStop(workspace, (line) => console.log(`[dodd] ${line}`));
+      } catch { /* an optional desktop extension must not fail the stop */ }
+    }
+    releaseOwner();
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`[dodd] startup failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

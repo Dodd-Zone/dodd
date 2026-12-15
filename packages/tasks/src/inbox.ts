@@ -1,0 +1,409 @@
+// The brain dump: unstructured notes in content/inbox/, one file each, written
+// the moment they are captured. Triage (turning notes into tasks) happens later,
+// by an agent the user runs; this module captures, lists and archives. An
+// archived note moves to inbox/triaged/<YYYY-MM>/ with what it became, so the
+// inbox holds only what is still to triage.
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+// The subpath, not the index: the index also loads better-sqlite3, which the
+// MCP server has no use for.
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { joinFrontmatter, localDate, slugify, splitFrontmatter } from "./format.ts";
+import { recordActivity, stateDirOf } from "./activity.ts";
+
+export interface InboxNote {
+  /** Content-relative id, e.g. "inbox/2026-10-22-call-the-vendor.md". */
+  id: string;
+  title: string;
+  text: string;
+  captured: string;
+  mtime: number;
+}
+
+const MAX = 20_000;
+const TITLE_MAX = 80;
+const SLUG_SOURCE = 30;
+const SLUG_MAX = 40;
+
+/** "name: the rest" — a short name before a colon that is followed by a space
+ *  or the end of the line. "https://x", "C:\dir" and "10:30 standup" do not
+ *  split: their colon is followed by something else. */
+const NAME_SPLIT = /^([^\n:]{1,80}):(?=[ \t]|\n|$)[ \t]*/;
+
+/** Cut at a word boundary, with "…" when anything was cut. */
+function cutAtWord(s: string, max: number, ellipsis = true): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const at = cut.lastIndexOf(" ");
+  const out = (at > max * 0.5 ? cut.slice(0, at) : cut).replace(/[\s.,;:!?-]+$/, "");
+  return ellipsis ? `${out}…` : out;
+}
+
+export interface CaptureParts {
+  title: string;
+  /** Everything that is not in the title; "" only when the title is the whole note. */
+  body: string;
+  /** The file name, without the date prefix and ".md". */
+  slug: string;
+}
+
+/** How a captured text becomes a note. With "name: rest" the name is the title
+ *  and the slug and the rest is the body ("test file: call Ann" -> title "test
+ *  file", slug "test-file", body "call Ann"). Without one the first line,
+ *  shortened, is the title, its first 30 characters the slug, and the whole
+ *  text the body. Nothing is ever dropped: title and body together give back
+ *  the text. A name with no Latin letters or digits gets "note-HHMM". */
+export function captureParts(text: string, now: Date = new Date()): CaptureParts {
+  const clean = text.replace(/\r\n/g, "\n").trim();
+  const fallback = `note-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+  const m = NAME_SPLIT.exec(clean);
+  if (m && m[1].trim()) {
+    const name = m[1].replace(/^#+\s*/, "").trim();
+    return { title: name, body: clean.slice(m[0].length).trim(), slug: slugify(name, SLUG_MAX, fallback) };
+  }
+  const firstLine = clean.split("\n")[0].replace(/^#+\s*/, "").trim();
+  const title = cutAtWord(firstLine, TITLE_MAX);
+  return {
+    title,
+    body: clean === title ? "" : clean,
+    slug: slugify(cutAtWord(firstLine, SLUG_SOURCE, false), SLUG_MAX, fallback),
+  };
+}
+
+/** The note's whole text, as triage reads it: the title is part of it when
+ *  the body does not already start with it (a "name: rest" capture). */
+function noteText(title: string, body: string): string {
+  const b = body.trim();
+  if (!b) return title;
+  const head = title.replace(/…$/, "");
+  return b.startsWith(head) ? b : `${title}: ${b}`;
+}
+
+/** Save a note (see captureParts for how it is named). Returns it as written. */
+export function captureNote(contentDir: string, text: string, source?: string, project?: string): InboxNote {
+  const clean = text.replace(/\r\n/g, "\n").trim();
+  if (!clean) throw new Error("nothing to capture");
+  if (clean.length > MAX) throw new Error(`note is longer than ${MAX} characters`);
+  const now = new Date();
+  const { title, body, slug } = captureParts(clean, now);
+  const dir = join(contentDir, "inbox");
+  const base = `${localDate(now)}-${slug}`;
+  let name = `${base}.md`;
+  for (let i = 2; existsSync(join(dir, name)); i++) name = `${base}-${i}.md`;
+  const captured = now.toISOString();
+  writeFileAtomic(
+    join(dir, name),
+    joinFrontmatter({ title, type: "inbox", captured, ...(source ? { source } : {}), ...(project ? { project } : {}) }, body ? `${body}\n` : ""),
+  );
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.captured", ref: `inbox/${name}`, title, detail: source, href: "/library?view=inbox" });
+  return { id: `inbox/${name}`, title, text: noteText(title, body), captured, mtime: now.getTime() };
+}
+
+/** A file in the inbox that could not be read: named, never dropped without a word. */
+export interface SkippedNote {
+  /** Content-relative id, e.g. "inbox/2026-12-12-ledger.md". */
+  id: string;
+  /** Why, in the reader's words (a YAML message for a hand-written note). */
+  reason: string;
+}
+
+/** Every readable note in the inbox, newest captured first (the order of the dates the Inbox shows), and the files that were skipped.
+ *  One note a person wrote by hand (an unquoted colon in its title, say) must not
+ *  hide the rest, so a file that cannot be read is skipped on its own and reported. */
+export function readNotes(contentDir: string): { notes: InboxNote[]; skipped: SkippedNote[] } {
+  const dir = join(contentDir, "inbox");
+  if (!existsSync(dir)) return { notes: [], skipped: [] };
+  const notes: InboxNote[] = [];
+  const skipped: SkippedNote[] = [];
+  for (const f of readdirSync(dir).filter((name) => name.endsWith(".md")).sort()) {
+    const p = join(dir, f);
+    try {
+      const { data, body } = splitFrontmatter(readFileSync(p, "utf8"));
+      const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? f).replace(/^#+\s*/, "").trim();
+      notes.push({ id: `inbox/${f}`, title, text: noteText(title, body), captured: String(data.captured ?? ""), mtime: statSync(p).mtimeMs });
+    } catch (e) {
+      skipped.push({ id: `inbox/${f}`, reason: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { notes: notes.sort(newestFirst), skipped };
+}
+
+/** When a note was captured, as the Inbox shows it: its `captured` date, else the file's modification time (B15). */
+export function noteTime(n: Pick<InboxNote, "captured" | "mtime">): number {
+  const t = Date.parse(n.captured);
+  return Number.isFinite(t) ? t : n.mtime;
+}
+
+/** Newest capture first; a tie goes to the later file name, so the order never changes between reads. */
+function newestFirst(a: InboxNote, b: InboxNote): number {
+  return noteTime(b) - noteTime(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
+/** Every readable note in the inbox, newest first (see readNotes for the ones skipped). */
+export function listNotes(contentDir: string): InboxNote[] {
+  return readNotes(contentDir).notes;
+}
+
+const NOTE_ID = /^inbox\/([^/\\]+\.md)$/;
+
+export class InboxNoteNotFoundError extends Error {
+  constructor(public readonly noteId: string) {
+    super(`no inbox note ${noteId}`);
+    this.name = "InboxNoteNotFoundError";
+  }
+}
+
+/** The file of an inbox note id ("inbox/<name>.md"), or an error for anything
+ *  else (another folder, a path that climbs out). */
+function notePath(contentDir: string, noteId: string): { name: string; file: string } {
+  const m = NOTE_ID.exec(noteId);
+  if (!m) throw new InboxNoteNotFoundError(noteId);
+  const file = join(contentDir, "inbox", m[1]);
+  if (!existsSync(file)) throw new InboxNoteNotFoundError(noteId);
+  return { name: m[1], file };
+}
+
+// --- reading and editing one note (the Library's inbox editor) ---
+
+/** Set when the note is written; shown, never edited. */
+const FIXED_FIELDS = new Set(["title", "type", "captured"]);
+const FIELD_KEY = /^[a-z][a-z0-9_-]{0,40}$/i;
+
+export interface InboxNoteDoc {
+  id: string;
+  /** The file name without ".md": what [[links]] by name use. */
+  name: string;
+  title: string;
+  /** Frontmatter, title included. */
+  fields: Record<string, unknown>;
+  body: string;
+  mtime: number;
+}
+
+export interface InboxNotePatch {
+  /** A new file name (slugified; ".md" is added). */
+  name?: string;
+  title?: string;
+  body?: string;
+  /** Frontmatter to set (a string) or remove (null); title, type and captured are not editable here. */
+  fields?: Record<string, string | null>;
+}
+
+/** Someone else changed the note after the caller read it. */
+export class InboxNoteConflictError extends Error {
+  constructor(public readonly noteId: string) {
+    super(`note ${noteId} changed since it was read`);
+    this.name = "InboxNoteConflictError";
+  }
+}
+
+export class InboxNoteInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InboxNoteInvalidError";
+  }
+}
+
+export function readNote(contentDir: string, noteId: string): InboxNoteDoc {
+  const { name, file } = notePath(contentDir, noteId);
+  const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
+  return {
+    id: `inbox/${name}`,
+    name: name.replace(/\.md$/, ""),
+    title: String(data.title ?? name.replace(/\.md$/, "")),
+    fields: data,
+    body: body.replace(/^\n+/, "").replace(/\s+$/, ""),
+    mtime: statSync(file).mtimeMs,
+  };
+}
+
+/** Edit a note: title, body, frontmatter, and its file name. A rename writes
+ *  the new file before removing the old one (a crash leaves a duplicate, never
+ *  a lost note). `ifMtime` (the mtime the caller read) turns a concurrent edit
+ *  into InboxNoteConflictError. Returns the note as written (its id changes
+ *  with its name). */
+export function updateNote(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
+  const { name: oldName, file } = notePath(contentDir, noteId);
+  if (ifMtime !== undefined && Math.abs(statSync(file).mtimeMs - ifMtime) > 1) throw new InboxNoteConflictError(noteId);
+  const { data, body: oldBody } = splitFrontmatter(readFileSync(file, "utf8"));
+  const fields: Record<string, unknown> = { ...data };
+  const changed: string[] = [];
+
+  if (patch.title !== undefined) {
+    const t = patch.title.replace(/\s+/g, " ").trim();
+    if (!t) throw new InboxNoteInvalidError("the title cannot be empty");
+    if (t.length > 200) throw new InboxNoteInvalidError("the title is longer than 200 characters");
+    if (t !== fields.title) changed.push("title");
+    fields.title = t;
+  }
+  for (const [k, v] of Object.entries(patch.fields ?? {})) {
+    if (!FIELD_KEY.test(k)) throw new InboxNoteInvalidError(`"${k}" is not a property name (letters, digits, - and _)`);
+    if (FIXED_FIELDS.has(k)) throw new InboxNoteInvalidError(`"${k}" cannot be changed here`);
+    if (v === null) {
+      if (k in fields) changed.push(k);
+      delete fields[k];
+    } else {
+      const s = String(v).slice(0, 2000);
+      if (fields[k] !== s) changed.push(k);
+      fields[k] = s;
+    }
+  }
+  let body = oldBody.replace(/^\n+/, "");
+  if (patch.body !== undefined) {
+    const b = patch.body.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+    if (b.length > MAX) throw new InboxNoteInvalidError(`the note is longer than ${MAX} characters`);
+    if (b !== body.replace(/\s+$/, "")) changed.push("content");
+    body = b ? `${b}\n` : "";
+  }
+
+  let newName = oldName;
+  if (patch.name !== undefined) {
+    const slug = slugify(patch.name.replace(/\.md$/i, ""), 80, "");
+    if (!slug) throw new InboxNoteInvalidError("the name needs at least one letter or digit");
+    newName = `${slug}.md`;
+    if (newName !== oldName && existsSync(join(contentDir, "inbox", newName))) {
+      throw new InboxNoteInvalidError(`a note named ${slug} already exists`);
+    }
+  }
+
+  const target = join(contentDir, "inbox", newName);
+  writeFileAtomic(target, joinFrontmatter(fields, body));
+  if (newName !== oldName) {
+    unlinkSync(file);
+    changed.push(`renamed from ${oldName.replace(/\.md$/, "")}`);
+  }
+  if (changed.length) {
+    recordActivity(stateDirOf(contentDir), {
+      kind: "inbox.edited",
+      ref: `inbox/${newName}`,
+      title: String(fields.title ?? newName),
+      detail: changed.join(", "),
+      href: `/library?item=${encodeURIComponent(`inbox/${newName}`)}`,
+    });
+  }
+  return readNote(contentDir, `inbox/${newName}`);
+}
+
+/** Where archiveNote will put a note, decided before anything is written, so
+ *  tasks made from the note can name their source up front. */
+export function archivedIdFor(contentDir: string, noteId: string, now: Date = new Date()): string {
+  const { name } = notePath(contentDir, noteId);
+  const month = localDate(now).slice(0, 7);
+  const dir = join(contentDir, "inbox", "triaged", month);
+  const base = name.replace(/\.md$/, "");
+  let out = name;
+  for (let i = 2; existsSync(join(dir, out)); i++) out = `${base}-${i}.md`;
+  return `inbox/triaged/${month}/${out}`;
+}
+
+export interface ArchiveOptions {
+  /** Task ids the note became; empty when it became nothing. */
+  became?: string[];
+  /** Why it was archived without a task ("duplicate", "done already"). */
+  reason?: string;
+  /** From archivedIdFor, when the caller already named it. */
+  to?: string;
+}
+
+/** Move a note out of the inbox. The archived copy is written (atomically)
+ *  before the original is removed, so a crash in between leaves a duplicate,
+ *  never a lost note. Returns the archived id. */
+export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOptions = {}): string {
+  const { file } = notePath(contentDir, noteId);
+  const to = opts.to ?? archivedIdFor(contentDir, noteId);
+  const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
+  const fields: Record<string, unknown> = { ...data, triaged: new Date().toISOString(), triaged_from: noteId };
+  if (opts.became?.length) fields.became = opts.became;
+  if (opts.reason) fields.triage_reason = opts.reason;
+  writeFileAtomic(join(contentDir, ...to.split("/")), joinFrontmatter(fields, body));
+  unlinkSync(file);
+  recordActivity(stateDirOf(contentDir), {
+    kind: opts.became?.length ? "inbox.triaged" : "inbox.archived",
+    ref: to,
+    title: String(data.title ?? noteId),
+    detail: opts.became?.length ? `became ${opts.became.join(", ")}` : opts.reason,
+  });
+  return to;
+}
+
+/** An archived note that became tasks: where it is, and the tasks it became. */
+export interface TriagedNote {
+  archivedAs: string;
+  became: string[];
+}
+
+/** The archived copy of an inbox note that was triaged into tasks, newest month first; null when the
+ *  note was never triaged. Notes archived before `triaged_from` was recorded are found by file name. */
+export function findTriaged(contentDir: string, noteId: string): TriagedNote | null {
+  const m = NOTE_ID.exec(noteId);
+  const root = join(contentDir, "inbox", "triaged");
+  if (!m || !existsSync(root)) return null;
+  for (const month of readdirSync(root).sort().reverse()) {
+    const dir = join(root, month);
+    let files: string[];
+    try {
+      files = readdirSync(dir).filter((f) => f.endsWith(".md"));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const { data } = splitFrontmatter(readFileSync(join(dir, file), "utf8"));
+      const from = typeof data.triaged_from === "string" ? data.triaged_from : file === m[1] ? noteId : null;
+      const became = Array.isArray(data.became) ? data.became.filter((x): x is string => typeof x === "string") : [];
+      if (from === noteId && became.length) return { archivedAs: `inbox/triaged/${month}/${file}`, became };
+    }
+  }
+  return null;
+}
+
+// --- deleting (to the trash) ---
+
+export interface TrashedNote {
+  /** "inbox/<name>.md" in content/.trash/: what restoreNote takes. */
+  id: string;
+  title: string;
+  deleted: string;
+}
+
+/** Delete a note: it moves to content/.trash/inbox/ (a later note of the same
+ *  name gets a numbered file there), where restoreNote finds it. */
+export function trashNote(contentDir: string, noteId: string): string {
+  const { name, file } = notePath(contentDir, noteId);
+  const dir = join(contentDir, ".trash", "inbox");
+  mkdirSync(dir, { recursive: true });
+  let target = name;
+  for (let n = 2; existsSync(join(dir, target)); n++) target = name.replace(/\.md$/, `-${n}.md`);
+  const { data } = splitFrontmatter(readFileSync(file, "utf8"));
+  renameSync(file, join(dir, target));
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.deleted", ref: `inbox/${target}`, title: String(data.title ?? noteId), detail: "moved to the trash" });
+  return `inbox/${target}`;
+}
+
+export function trashedNotes(contentDir: string): TrashedNote[] {
+  const dir = join(contentDir, ".trash", "inbox");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => {
+      const { data, body } = splitFrontmatter(readFileSync(join(dir, f), "utf8"));
+      const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? f).replace(/^#+\s*/, "").trim();
+      return { id: `inbox/${f}`, title, deleted: new Date(statSync(join(dir, f)).mtimeMs).toISOString() };
+    })
+    .sort((a, b) => b.deleted.localeCompare(a.deleted));
+}
+
+/** Put a trashed note back in the inbox. Returns its inbox id. */
+export function restoreNote(contentDir: string, trashedId: string): string {
+  const m = NOTE_ID.exec(trashedId);
+  const from = m ? join(contentDir, ".trash", "inbox", m[1]) : "";
+  if (!m || !existsSync(from)) throw new InboxNoteNotFoundError(trashedId);
+  const dir = join(contentDir, "inbox");
+  mkdirSync(dir, { recursive: true });
+  let target = m[1];
+  for (let n = 2; existsSync(join(dir, target)); n++) target = m[1].replace(/\.md$/, `-${n}.md`);
+  renameSync(from, join(dir, target));
+  const { data } = splitFrontmatter(readFileSync(join(dir, target), "utf8"));
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: String(data.title ?? target), detail: "restored from the trash" });
+  return `inbox/${target}`;
+}

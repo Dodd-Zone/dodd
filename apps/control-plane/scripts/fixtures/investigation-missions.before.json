@@ -1,0 +1,146 @@
+{
+  "2026-12-01-api-latency": {
+    "row": {
+      "slug": "2026-12-01-api-latency",
+      "id": "vault/investigations/2026-12-01-api-latency/README.md",
+      "title": "Investigation: API latency doubled",
+      "symptom": "p95 latency on the orders API went from 200 ms to 400 ms.",
+      "candidateCount": 0,
+      "evidenceCount": 2,
+      "mdStatus": "investigating",
+      "date": "2026-12-01",
+      "mtime": 1796464800000,
+      "pinned": true,
+      "triage": {
+        "status": "active",
+        "pinned": true,
+        "lastReviewed": "2026-12-04T00:00:00.000Z",
+        "linked": [
+          "T-0001"
+        ],
+        "updated": "2026-12-05T10:00:00.000Z"
+      }
+    },
+    "detail": {
+      "title": "Investigation: API latency doubled",
+      "symptom": "p95 latency on the orders API went from 200 ms to 400 ms.",
+      "candidateCount": 0,
+      "evidenceCount": 2,
+      "mdStatus": "investigating",
+      "date": "2026-12-01",
+      "triage": {
+        "status": "active",
+        "pinned": true,
+        "lastReviewed": "2026-12-04T00:00:00.000Z",
+        "linked": [
+          "T-0001"
+        ],
+        "updated": "2026-12-05T10:00:00.000Z"
+      },
+      "legacyTriage": false,
+      "relPath": "vault/investigations/2026-12-01-api-latency/README.md",
+      "htmlHash": "b3a9c74f6cb0d4fb",
+      "backlinks": [
+        "vault/decisions/2026-11-01-latency-budget/README.md"
+      ],
+      "outgoing": [
+        "vault/decisions/2026-11-01-latency-budget/README.md"
+      ],
+      "supersededBy": null
+    }
+  },
+  "2026-11-20-old-format": {
+    "row": {
+      "slug": "2026-11-20-old-format",
+      "id": "vault/investigations/2026-11-20-old-format/README.md",
+      "title": "Investigation: Slow checkout (old format)",
+      "symptom": "Checkout took 3 s.",
+      "candidateCount": 1,
+      "evidenceCount": 2,
+      "mdStatus": null,
+      "date": "2026-11-20",
+      "mtime": 1796464800000,
+      "pinned": false,
+      "triage": {
+        "status": "resolved",
+        "pinned": false,
+        "lastReviewed": "2026-11-22",
+        "linked": [
+          "T-0002"
+        ],
+        "updated": "2026-12-05T10:00:00.000Z"
+      }
+    },
+    "detail": {
+      "title": "Investigation: Slow checkout (old format)",
+      "symptom": "Checkout took 3 s.",
+      "candidateCount": 1,
+      "evidenceCount": 2,
+      "mdStatus": null,
+      "date": "2026-11-20",
+      "triage": {
+        "status": "resolved",
+        "pinned": false,
+        "lastReviewed": "2026-11-22",
+        "linked": [
+          "T-0002"
+        ],
+        "updated": "2026-12-05T10:00:00.000Z"
+      },
+      "legacyTriage": true,
+      "relPath": "vault/investigations/2026-11-20-old-format/README.md",
+      "htmlHash": "149c1e690b96ac7a",
+      "backlinks": [],
+      "outgoing": [],
+      "supersededBy": {
+        "raw": "[[2026-12-01-api-latency]]",
+        "label": "Investigation: API latency doubled",
+        "kind": "investigation",
+        "slug": "2026-12-01-api-latency",
+        "href": "/library/investigations?slug=2026-12-01-api-latency"
+      }
+    }
+  },
+  "2026-11-25-cache-miss": {
+    "row": {
+      "slug": "2026-11-25-cache-miss",
+      "id": "vault/investigations/2026-11-25-cache-miss/README.md",
+      "title": "Investigation: Cache misses after deploy",
+      "symptom": "Hit rate fell to 40%.",
+      "candidateCount": 2,
+      "evidenceCount": 0,
+      "mdStatus": "open",
+      "date": "2026-11-25",
+      "mtime": 1796464800000,
+      "pinned": false,
+      "triage": {
+        "status": "open",
+        "pinned": false,
+        "lastReviewed": null,
+        "linked": [],
+        "updated": "2026-12-05T10:00:00.000Z"
+      }
+    },
+    "detail": {
+      "title": "Investigation: Cache misses after deploy",
+      "symptom": "Hit rate fell to 40%.",
+      "candidateCount": 2,
+      "evidenceCount": 0,
+      "mdStatus": "open",
+      "date": "2026-11-25",
+      "triage": {
+        "status": "open",
+        "pinned": false,
+        "lastReviewed": null,
+        "linked": [],
+        "updated": "2026-12-05T10:00:00.000Z"
+      },
+      "legacyTriage": false,
+      "relPath": "vault/investigations/2026-11-25-cache-miss/README.md",
+      "htmlHash": "7e4d5976acd93fbd",
+      "backlinks": [],
+      "outgoing": [],
+      "supersededBy": null
+    }
+  }
+}

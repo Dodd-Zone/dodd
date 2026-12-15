@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+// Self-test for where the leak scan finds the private denylist (lib/leak-rules.mjs,
+// denylistLookup) and for its "none found" warning (leak-scan.mjs). Builds temp git
+// repos only (mkdtemp), with a made-up term; every child gets an env without the
+// LEAK_SCAN_* variables, so a real pack or secret on the machine running it is not seen.
+//
+//   node ops/scripts/leak-scan.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { denylistLookup, denylistSources, loadRules, mainCheckoutOf, parseDenylist } from './lib/leak-rules.mjs';
+
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
+  }
+};
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'leak-scan.mjs');
+const cleanEnv = (extra = {}) => {
+  const env = { ...process.env, ...extra };
+  for (const k of ['LEAK_SCAN_DENYLIST', 'LEAK_SCAN_DENYLIST_FILE', 'LEAK_SCAN_SHOW']) if (!(k in extra)) delete env[k];
+  return env;
+};
+const ENV = cleanEnv();
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Self Test', '-c', 'user.email=selftest@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const same = (a, b) => fs.realpathSync.native(a).toLowerCase() === fs.realpathSync.native(b).toLowerCase();
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'leak-scan-selftest-'));
+try {
+  // org/main         the main checkout (a normal repo)
+  // org/packages/x   a pack beside it, with its denylist
+  // far/wt/feature   a linked worktree of org/main, away from the org folder
+  // lone/repo        a repo with no pack anywhere near it
+  // plain            not a git repo
+  const org = path.join(TMP, 'org');
+  const main = path.join(org, 'main');
+  fs.mkdirSync(main, { recursive: true });
+  git(main, 'init', '-q');
+  fs.writeFileSync(path.join(main, 'README.md'), 'hello\n');
+  git(main, 'add', '.');
+  git(main, 'commit', '-q', '-m', 'init');
+  fs.mkdirSync(path.join(org, 'packages', 'x'), { recursive: true });
+  const packFile = path.join(org, 'packages', 'x', 'leak-denylist.txt');
+  fs.writeFileSync(packFile, '# made-up terms\nzorblaxcorp\nquuxhost\n');
+  fs.mkdirSync(path.join(TMP, 'far', 'wt'), { recursive: true });
+  const wt = path.join(TMP, 'far', 'wt', 'feature');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  const lone = path.join(TMP, 'lone', 'repo');
+  fs.mkdirSync(lone, { recursive: true });
+  git(lone, 'init', '-q');
+  fs.writeFileSync(path.join(lone, 'a.txt'), 'nothing here\n');
+  git(lone, 'add', '.');
+  const plain = path.join(TMP, 'plain');
+  fs.mkdirSync(plain);
+
+  // mainCheckoutOf
+  const m = mainCheckoutOf(wt);
+  check('mainCheckoutOf: a linked worktree resolves to the main checkout', m && same(m, main), m);
+  check('mainCheckoutOf: the main checkout itself gives null', mainCheckoutOf(main) === null, mainCheckoutOf(main));
+  check('mainCheckoutOf: a folder that is not a repo gives null', mainCheckoutOf(plain) === null);
+  check('mainCheckoutOf: git missing gives null', mainCheckoutOf(wt, { git: () => { throw new Error('ENOENT'); } }) === null);
+  check('mainCheckoutOf: old git without --path-format falls back to the relative form', (() => {
+    const r = mainCheckoutOf(wt, { git: (args, cwd) => (args.includes('--path-format=absolute') ? (() => { throw new Error('unknown option'); })() : execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()) });
+    return r && same(r, main);
+  })());
+
+  // denylistLookup from the worktree
+  const fromWt = denylistLookup(wt, ENV);
+  check('from a worktree, the pack beside the main checkout is found', fromWt.sources.length === 1 && same(fromWt.sources[0][0], packFile), fromWt.sources.map(([s]) => s));
+  check('from a worktree, looked names both the worktree and the main checkout places', fromWt.looked.some((l) => l.startsWith(path.join(wt, '..', 'packages'))) && fromWt.looked.some((l) => l.includes(path.join('org', 'packages'))), fromWt.looked);
+  check('looked never holds a term', !fromWt.looked.join(' ').includes('zorblaxcorp'));
+  check('loadRules from a worktree has the two terms', loadRules(wt, ENV).deny.length === 2, loadRules(wt, ENV).deny.length);
+  check('denylistSources keeps its [label, text] shape', denylistSources(wt, ENV).every((s) => Array.isArray(s) && s.length === 2 && typeof s[1] === 'string'));
+
+  // from the main checkout: as before (beside root), not doubled
+  const fromMain = denylistSources(main, ENV);
+  check('from the main checkout, the pack is found once', fromMain.length === 1 && same(fromMain[0][0], packFile), fromMain.map(([s]) => s));
+
+  // env first
+  const envFile = path.join(TMP, 'env-denylist.txt');
+  fs.writeFileSync(envFile, 'envonlyterm\n');
+  const withEnv = denylistSources(wt, cleanEnv({ LEAK_SCAN_DENYLIST: 'inlineterm', LEAK_SCAN_DENYLIST_FILE: envFile }));
+  check('env still wins: the env var, then the env file, then the pack', withEnv.length === 3 && withEnv[0][0] === 'LEAK_SCAN_DENYLIST' && same(withEnv[1][0], envFile) && same(withEnv[2][0], packFile), withEnv.map(([s]) => s));
+  const envIsPack = denylistSources(wt, cleanEnv({ LEAK_SCAN_DENYLIST_FILE: packFile }));
+  check('the env file and the found pack are the same file: read once', envIsPack.length === 1 && envIsPack[0][0] === packFile, envIsPack.map(([s]) => s));
+  const copy = path.join(TMP, 'copy-of-pack.txt');
+  fs.copyFileSync(packFile, copy);
+  const envIsCopy = denylistSources(wt, cleanEnv({ LEAK_SCAN_DENYLIST_FILE: copy }));
+  check('a second file with the same text (another checkout of the pack) counts once', envIsCopy.length === 1 && envIsCopy[0][0] === copy, envIsCopy.map(([s]) => s));
+
+  // no git: behaves as before (only beside root)
+  const noGit = denylistLookup(wt, ENV, { git: () => { throw new Error('ENOENT'); } });
+  check('no git: the worktree finds nothing, as before', noGit.sources.length === 0, noGit.sources.map(([s]) => s));
+  check('no git: looked is only the places beside root', noGit.looked.length === 3, noGit.looked);
+
+  // the versions layout: the core runs from <org>/versions/dodd-core@<v>, and
+  // <org>/packages/<pack> is a junction to <org>/versions/<pack>@<v>
+  const vorg = path.join(TMP, 'vorg');
+  const vroot = path.join(vorg, 'versions');
+  const vcore = path.join(vroot, 'dodd-core@1.0.0');
+  const vpack = path.join(vroot, 'x@1.0.0');
+  fs.mkdirSync(vcore, { recursive: true });
+  fs.mkdirSync(vpack, { recursive: true });
+  fs.writeFileSync(path.join(vroot, 'state.json'), '{}\n');
+  fs.writeFileSync(path.join(vpack, 'leak-denylist.txt'), 'versionsonlyterm\n');
+  fs.mkdirSync(path.join(vorg, 'packages'));
+  fs.symlinkSync(vpack, path.join(vorg, 'packages', 'x'), 'junction');
+  const fromVersions = denylistLookup(vcore, ENV, { git: () => { throw new Error('not a repo'); } });
+  check('versions layout: the pack behind the packages/ junction is found from the release folder', fromVersions.sources.length === 1 && fromVersions.sources[0][1].includes('versionsonlyterm'), fromVersions.sources.map(([s]) => s));
+  check('versions layout: looked names the org folder\'s packages/', fromVersions.looked.some((l) => l.toLowerCase().startsWith(path.join(fs.realpathSync.native(vorg), 'packages').toLowerCase())), fromVersions.looked);
+
+  // the CLI: from the worktree, the denylist is found and a term is caught
+  const run = (args, env = ENV) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8' });
+  fs.writeFileSync(path.join(wt, 'leak.md'), 'we work at zorblaxcorp\n');
+  git(wt, 'add', 'leak.md');
+  const r1 = run(['--root', wt]);
+  check('CLI from a worktree: denylist found, term caught (masked), exit 1', r1.status === 1 && /denylist: 2 term\(s\) from leak-denylist\.txt/.test(r1.stdout) && r1.stdout.includes('(denylisted term)') && !r1.stdout.includes('zorblaxcorp'), r1.stdout + r1.stderr);
+  check('CLI from a worktree: no warning when a denylist is found', !r1.stderr.includes('WARNING'), r1.stderr);
+  const r2 = run(['--root', wt, '--require-denylist', '--only', 'README.md']);
+  check('CLI from a worktree: --require-denylist passes', r2.status === 0 && r2.stdout.includes('[leak-scan] clean'), r2.stdout + r2.stderr);
+
+  // nothing found: a warning naming where it looked; --require-denylist still fails
+  const r3 = run(['--root', lone]);
+  check('CLI with no denylist: still clean on generic rules (exit 0)', r3.status === 0 && r3.stdout.includes('denylist: none found'), r3.stdout + r3.stderr);
+  check('CLI with no denylist: warning on stderr names the places and the env var', r3.stderr.includes('WARNING: no org denylist found') && r3.stderr.includes('looked in:') && r3.stderr.includes(path.join('lone', 'packages')) && r3.stderr.includes('LEAK_SCAN_DENYLIST_FILE='), r3.stderr);
+  check('CLI with no denylist: the warning is not on stdout', !r3.stdout.includes('WARNING'), r3.stdout);
+  const r4 = run(['--root', lone, '--require-denylist']);
+  check('CLI with no denylist: --require-denylist exits 1', r4.status === 1 && r4.stderr.includes('--require-denylist: no denylist terms found'), r4.stdout + r4.stderr);
+  const r5 = run(['--root', lone], cleanEnv({ LEAK_SCAN_DENYLIST: 'inlineterm' }));
+  check('CLI with LEAK_SCAN_DENYLIST (as in CI): no warning, one term', r5.status === 0 && !r5.stderr.includes('WARNING') && r5.stdout.includes('denylist: 1 term(s) from LEAK_SCAN_DENYLIST'), r5.stdout + r5.stderr);
+
+  // --text from a folder that is not a repo: generic rules, the warning, no git noise
+  const textFile = path.join(TMP, 'msg.txt');
+  fs.writeFileSync(textFile, 'zorblaxcorp\n');
+  const r6 = run(['--root', plain, '--text', textFile]);
+  check('CLI --text outside a repo: as before, plus the warning, no git error', r6.status === 0 && r6.stdout.includes('denylist: none found') && r6.stderr.includes('WARNING') && !/fatal:/i.test(r6.stderr), r6.stdout + r6.stderr);
+  const r7 = run(['--root', wt, '--text', textFile]);
+  check('CLI --text from a worktree: the term is caught', r7.status === 1 && /line 1\s+denylist/.test(r7.stdout), r7.stdout + r7.stderr);
+
+  // parseDenylist: comments and directives go before the comma split
+  const parsed = parseDenylist([
+    '# a comment, with commas, inside',
+    '#@cat employer-name, second, third',
+    '#@=> example, replacement',
+    '   # an indented comment, with a comma',
+    'termone',
+    'termtwo, termthree',
+    '/regex[0-9]+/i',
+    '',
+  ].join('\r\n'));
+  // a comma at the end of a line gave the term before it, not 'term,' (LF, CRLF, a blank line between)
+  const terms = (text) => parseDenylist(text).map((r) => r.re.source);
+  check('parseDenylist: a trailing comma ends the term, with LF, CRLF and a blank line before the next term', JSON.stringify(terms('termfour,\ntermfive')) === JSON.stringify(['termfour', 'termfive']) && JSON.stringify(terms('termfour,\r\ntermfive\r\n')) === JSON.stringify(['termfour', 'termfive']) && JSON.stringify(terms('termfour,\n\ntermfive,')) === JSON.stringify(['termfour', 'termfive']), [terms('termfour,\ntermfive'), terms('termfour,\r\ntermfive\r\n'), terms('termfour,\n\ntermfive,')]);
+  check('parseDenylist: commas inside comments and directives make no terms; real lines still split', JSON.stringify(parsed.map((r) => r.re.source)) === JSON.stringify(['termone', 'termtwo', 'termthree', 'regex[0-9]+']), parsed.map((r) => r.re.source));
+} finally {
+  try {
+    fs.rmSync(TMP, { recursive: true, force: true });
+  } catch {
+    /* a Windows file lock: the temp folder is left behind */
+  }
+}
+
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

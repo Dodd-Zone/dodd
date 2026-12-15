@@ -1,0 +1,43 @@
+name: pr-text
+
+# The leak scan over a pull request's title and body (ops/scripts/leak-scan.mjs
+# --text): local paths (C:\Users\<n>, /home/<n>), token shapes, emails and the
+# private denylist. The file scan in ci.yml never sees PR text. Its own workflow,
+# so an edit of the body (release.mjs rewrites it with gh pr edit) re-runs only
+# this check, and release.mjs's wait for the "ci" workflow does not count it.
+# The text is passed through env, never interpolated into the script.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+# A newer push or edit of the same PR cancels the older run.
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-text:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Leak scan of the PR title and body
+        env:
+          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > "$RUNNER_TEMP/pr-text.md"
+          # Forks get no secrets: the generic rules only. Our own branches need the denylist.
+          if [ "$HEAD_REPO" = "$REPO" ]; then
+            node ops/scripts/leak-scan.mjs --require-denylist --text "$RUNNER_TEMP/pr-text.md"
+          else
+            node ops/scripts/leak-scan.mjs --text "$RUNNER_TEMP/pr-text.md"
+          fi

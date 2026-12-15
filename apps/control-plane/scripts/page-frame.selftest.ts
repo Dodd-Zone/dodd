@@ -1,0 +1,167 @@
+// Self-test: page frame primitives (components/ui/PageFrame.tsx), rendered to
+// static markup, and the rules their stylesheet keeps (contract-responsive):
+//   - PageHeading: one h1; Back only when given, named for its target, a link;
+//     no page tools (search and Quick capture are the top bar's); outside the
+//     shell (server render) the heading stays in the page, visually hidden;
+//   - PageTabs: a labelled <nav> of links, query kept, exactly the current tab
+//     marked aria-current (a link list, not role=tab: they are addresses);
+//   - RegisterLayout: a labelled list region; the grid makes room for the
+//     inspector only while it is open; an open Inspector sits beside the list;
+//   - page-frame.css: role variables only, no fixed heights, the 760px and
+//     1240px boundaries, 44px phone targets.
+// Run: node --import tsx scripts/page-frame.selftest.ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+void (async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { PageHeading, PageTabs, RegisterLayout } = await import("../components/ui/PageFrame");
+  const { Inspector } = await import("../components/ui/Inspector");
+
+  let passed = 0;
+  const failed: string[] = [];
+  const check = (name: string, fn: () => void) => {
+    try {
+      fn();
+      passed += 1;
+      console.log(`  ok  ${name}`);
+    } catch (err) {
+      failed.push(name);
+      console.log(`  FAIL  ${name}\n${String((err as Error)?.message ?? err).split("\n").slice(0, 12).join("\n")}`);
+    }
+  };
+  const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
+  const count = (m: string, re: RegExp) => (m.match(re) ?? []).length;
+
+  check("PageHeading: one h1, the line under it, no Back unless given", () => {
+    const m = html(h(PageHeading, { title: "Review", sub: "Changes that wait for you" }));
+    assert.equal(count(m, /<h1 /g), 1);
+    assert.match(m, /<h1 class="pf-title">Review<\/h1>/);
+    assert.match(m, /<p class="pf-sub"><span>Changes that wait for you<\/span><\/p>/);
+    assert.doesNotMatch(m, /pf-back/);
+  });
+
+  check("PageHeading: Back is a link whose name says where it goes and contains its visible word", () => {
+    const m = html(h(PageHeading, { title: "T-0161", back: { href: "/tasks?view=list", label: "Tasks" } }));
+    assert.match(m, /<a class="pf-back" aria-label="Back to Tasks" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Tasks<\/span><\/a>/);
+    assert.ok(m.indexOf("pf-back") < m.indexOf("<h1"), "Back comes first in the reading order");
+  });
+
+  check("PageHeading: before the top bar mounts, the heading stays in the page for screen readers only", () => {
+    const m = html(h(PageHeading, { title: "Tasks", sub: "6 open" }));
+    assert.match(m, /^<div class="sr-only"><div class="pf-head"><h1 class="pf-title">Tasks<\/h1>/);
+    assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
+  });
+
+  check("PageTabs: a labelled nav of links; the query is kept; one current tab", () => {
+    const tabs = [
+      { id: "needs", label: "Needs decision", href: "/review", badge: 4 },
+      { id: "history", label: "History", href: "/review?tab=history" },
+    ];
+    const m = html(h(PageTabs, { label: "Review lists", tabs, current: "history" }));
+    assert.match(m, /<nav aria-label="Review lists" class="pf-tabs c-tablist">/);
+    assert.equal(count(m, /<a /g), 2);
+    assert.match(m, /href="\/review\?tab=history"/);
+    assert.equal(count(m, /aria-current="page"/g), 1);
+    assert.match(m, /<span class="c-tab-badge">4<\/span>/);
+    assert.doesNotMatch(m, /role="tab"/, "addresses are links, not in-place tabs");
+  });
+
+  check("PageTabs: a group start is marked, others are not", () => {
+    const m = html(h(PageTabs, { label: "Lists", tabs: [{ id: "a", label: "A", href: "/a" }, { id: "b", label: "B", href: "/b", group: true }], current: "a" }));
+    assert.equal(count(m, /data-group="true"/g), 1);
+    assert.match(m, /data-group="true" href="\/b"/);
+  });
+
+  check("PageTabs: no tab is current when none matches", () => {
+    const m = html(h(PageTabs, { label: "Lists", tabs: [{ id: "a", label: "A", href: "/a" }], current: "z" }));
+    assert.doesNotMatch(m, /aria-current/);
+  });
+
+  check("RegisterLayout: a labelled list; the grid makes room only for an open inspector", () => {
+    const closed = html(h(RegisterLayout, { label: "Tasks", list: "rows" }));
+    assert.match(closed, /<section class="pf-register-list" role="region" aria-label="Tasks" tabindex="0">rows<\/section>/);
+    assert.doesNotMatch(closed, /data-inspector/);
+    const insp = (open: boolean) => h(Inspector, { title: "T-0161", open, onClose: () => {}, children: "detail" });
+    assert.doesNotMatch(html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: insp(false) })), /data-inspector/);
+    assert.doesNotMatch(html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: "not an element" })), /data-inspector/);
+    const open = html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: insp(true) }));
+    assert.match(open, /<div class="pf-register" data-inspector="">/);
+    assert.ok(open.indexOf("pf-register-list") < open.indexOf("c-inspector"), "the list first, the inspector beside it");
+    assert.equal(count(open, /role="complementary"/g), 1);
+  });
+
+  const css = readFileSync(new URL("../app/styles/page-frame.css", import.meta.url), "utf8");
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  check("page-frame.css: role variables only, no literal colours", () => {
+    assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/);
+    assert.match(rules, /var\(--accent\)/);
+  });
+
+  check("page-frame.css: no fixed page heights (rule 1)", () => {
+    // Every height declaration: none sets a height; max-height only caps at the viewport;
+    // min-height is a target size in px (at most 64), never a viewport or percent height.
+    const decls = [...rules.matchAll(/(?:^|[;{\s])((?:min-|max-)?height):\s*([^;}]+)/g)].map((m) => [m[1], m[2].trim()] as const);
+    assert.ok(decls.length > 0, "the rule finds the height declarations");
+    for (const [prop, value] of decls) {
+      if (prop === "height") assert.fail(`height: ${value}`);
+      else if (prop === "max-height") assert.equal(value, "100vh", `max-height: ${value}`);
+      else assert.ok(/^\d+px$/.test(value) && Number.parseInt(value, 10) <= 64, `min-height: ${value}`);
+    }
+  });
+
+  check("page-frame.css: the bar's title and context line end in an ellipsis; on a phone they wrap; a wide list scrolls in its own region", () => {
+    const phone = rules.slice(rules.lastIndexOf("@media (max-width: 760px)"));
+    for (const sel of ["pf-title", "pf-sub"]) {
+      assert.match(rules.match(new RegExp(`\\.${sel} \\{[^}]*\\}`))![0], /text-overflow: ellipsis/, sel);
+      assert.match(phone.match(new RegExp(`\\.${sel} \\{[^}]*\\}`))![0], /overflow-wrap: anywhere/, `${sel} on a phone`);
+    }
+    assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
+    assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);
+  });
+
+  check("page-frame.css: the 1240px and 760px boundaries; 44px phone targets", () => {
+    assert.match(rules, /@media \(min-width: 1241px\)[\s\S]*?pf-register\[data-inspector\]/);
+    const phone = rules.slice(rules.indexOf("@media (max-width: 760px)"));
+    assert.ok(phone.length > 0, "a phone block");
+    assert.match(phone, /\.pf-back \{[^}]*display: inline-flex/);
+    assert.match(rules.match(/\.pf-back \{[^}]*\}/)![0], /min-width: 44px; min-height: 44px/);
+    assert.match(phone, /\.pf-tabs \.c-tab \{ min-height: 44px/);
+    assert.match(rules.match(/\.pf-back \{[^}]*\}/)![0], /display: none/, "Back is phone only");
+  });
+
+  // The v0.52 phone bug hunt (B04, B05, H1): content was cut without a sign because a
+  // legacy rule re-hid the page container's overflow on a phone and two primitives
+  // forced one line; and 100vh put the last rows under Android Chrome's address bar.
+  const strip = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  check("nothing hides overflow on the page container, and the shared button wraps", () => {
+    const globals = strip("../app/globals.css");
+    const shell = strip("../app/styles/shell.css");
+    const surfaces = strip("../app/styles/surfaces.css");
+    for (const m of globals.matchAll(/(?:^|\})\s*\.page-container\s*\{([^}]*)\}/g)) assert.doesNotMatch(m[1], /overflow\s*:\s*hidden/, "globals.css re-hides .page-container overflow");
+    assert.match(shell, /\.page-container\s*\{[^}]*overflow-x:\s*auto/);
+    const btn = surfaces.match(/\.s-btn\s*\{([^}]*)\}/)?.[1] ?? "";
+    assert.doesNotMatch(btn, /white-space:\s*nowrap/);
+    assert.match(shell, /\.tk-board, \.mr-wrap \{ position: relative; \}/, "the sideways scrollers contain their absolutely positioned text");
+    assert.match(btn, /max-width:\s*100%/);
+    assert.match(globals, /dd > \.t-mono\s*\{[^}]*white-space:\s*normal/);
+  });
+  check("the phone scroll container uses dvh, and the viewport covers the safe areas", () => {
+    const shell = strip("../app/styles/shell.css");
+    // Pinned to the phone block: the desktop .app has the same pair, so a match anywhere would miss a revert of the phone rule.
+    const phone = shell.match(/@media \(max-width: 760px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    assert.match(phone, /\.app\s*\{[^}]*height:\s*100vh;\s*height:\s*100dvh/, "the phone .app is 100dvh");
+    assert.match(shell, /\.canvas\s*\{[^}]*height:\s*100vh;\s*height:\s*100dvh/, "the desktop canvas is 100dvh");
+    assert.match(shell, /\.app\s*\{[^}]*padding-left:\s*env\(safe-area-inset-left\)/, "the layout clears a landscape notch");
+    assert.match(readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8"), /viewportFit:\s*"cover"/);
+  });
+
+  console.log(`\npage frame selftest: ${passed} passed, ${failed.length} failed`);
+  if (failed.length) {
+    console.log(`failed: ${failed.join("; ")}`);
+    process.exit(1);
+  }
+})();

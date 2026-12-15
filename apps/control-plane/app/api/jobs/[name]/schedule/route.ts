@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { setJobScheduleByName } from "@/lib/jobs";
+
+// POST /api/jobs/[name]/schedule  body { cron: string | null }
+// Set the job's schedule override in dodd.config.yaml (jobs.<name>.cron), or
+// clear it (null) to go back to the definition's schedule. The expression is
+// validated first (400 with the reason); the running scheduler re-registers the
+// job within 30 s. A fire the change would make look "missed" is recorded as
+// skipped rather than run, so a schedule edit never starts a run.
+export async function POST(req: Request, { params }: { params: Promise<{ name: string }> }) {
+  const { name } = await params;
+  let body: { cron?: unknown } = {};
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "body must be JSON: { cron: string | null }" }, { status: 400 });
+  }
+  if (body.cron !== null && typeof body.cron !== "string") {
+    return NextResponse.json({ error: "cron must be a string or null" }, { status: 400 });
+  }
+  try {
+    return NextResponse.json(setJobScheduleByName(name, body.cron));
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
+}

@@ -1,0 +1,288 @@
+// listAllUpdates(): every registered project's proposals in one read-only pass.
+//
+// listUpdates builds a full snapshot (frontmatter discovery included) for each project and
+// three or four more for each record, so listing many projects took 19-24 s on a real
+// workspace (14 projects, 21 records), synchronously. listAllUpdates builds one snapshot.
+// These checks pin:
+//   - the same status listUpdates gives, for every state the engine can produce;
+//   - the cost, as snapshot counts through the `onSnapshot` seam, not timing alone: one
+//     snapshot and no frontmatter discovery when the registry places every record, and a
+//     discovered snapshot built at most once when it cannot;
+//   - a record on a frontmatter-discovered source still listed correctly;
+//   - that nothing is written, locked or recovered, and that limits and the empty case hold;
+//   - a time bound on many records.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { stringify } from "yaml";
+import { createProjectContextService, ProjectContextError, type ProjectUpdateSummary, type UpdateSummary } from "./index.ts";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-list-all-"));
+let count = 0;
+const test = (name: string, run: () => void) => { run(); console.log(`OK ${++count}: ${name}`); };
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+const read = (file: string) => fs.readFileSync(file, "utf8");
+
+function make(name: string, discover = false) {
+  const root = path.join(tmp, name); fs.mkdirSync(root, { recursive: true });
+  const put = (rel: string, text: string) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
+  put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n  - {key: CC, name: Cairn}\n");
+  const registry = { version: 1, sources: [] as { id: string; path: string; owner: string }[], projects: {} as Record<string, { aliases: string[] }>, discover: { frontmatter: discover } };
+  const save = () => put("project-context.yaml", stringify(registry));
+  save();
+  const addSource = (project: string, label: string) => {
+    const rel = `projects/${project.toLowerCase()}/${label}.md`, id = `${project.toLowerCase()}-${label}`;
+    const file = put(`content/${rel}`, "# Notes\nOriginal.\n");
+    registry.sources.push({ id, path: rel, owner: project }); save();
+    return { id, file, rel };
+  };
+  const service = (onSnapshot?: (discover: boolean) => void, onDiscover?: () => void) => createProjectContextService({ workspaceRoot: root, onSnapshot, onDiscover });
+  const stateDir = path.join(root, ".dodd", "knowledge-updates");
+  const receipt = (id: string, body: unknown) => put(`.dodd/knowledge-updates/${id}.receipt.json`, JSON.stringify(body));
+  return { root, put, registry, save, addSource, service, stateDir, receipt };
+}
+type Fixture = ReturnType<typeof make>;
+
+const LINE = "- Added line.\n";
+function single(x: Fixture, project: string, label: string) {
+  const s = x.addSource(project, label);
+  const p = x.service().proposeUpdate({ project, sourceId: s.id, expectedDigest: hash(read(s.file)), text: read(s.file) + LINE, reason: `single ${label}` });
+  return { s, p };
+}
+function related(x: Fixture, project: string, label: string) {
+  const files = [x.addSource(project, `${label}-a`), x.addSource(project, `${label}-b`)];
+  const p = x.service().proposeRelatedUpdate({ project, reason: `related ${label}`, files: files.map((f) => ({ sourceId: f.id, expectedDigest: hash(read(f.file)), text: read(f.file) + LINE })) });
+  return { files, p };
+}
+
+/** One proposal in every state the engine can produce. */
+function everyState(x: Fixture) {
+  const svc = x.service();
+  const want: Record<string, { project: string; id: string; status: UpdateSummary["status"] }> = {};
+  const note = (key: string, project: string, id: string, status: UpdateSummary["status"]) => { want[key] = { project, id, status }; };
+
+  note("single pending", "AA", single(x, "AA", "s-pending").p.id, "proposed");
+  { const { s, p } = single(x, "AA", "s-blocked"); fs.appendFileSync(s.file, "- an edit made elsewhere\n"); note("single blocked", "AA", p.id, "conflict"); }
+  { const { p } = single(x, "AA", "s-applied"); svc.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }); note("single applied", "AA", p.id, "applied"); }
+  { const { s, p } = single(x, "AA", "s-drifted"); svc.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }); fs.appendFileSync(s.file, "- drift\n"); note("single applied, then edited", "AA", p.id, "applied"); }
+  { const { p } = single(x, "AA", "s-interrupted"); x.receipt(p.id, { status: "intent", nextDigest: p.nextDigest }); note("single interrupted", "AA", p.id, "interrupted"); }
+
+  note("set pending", "BB", related(x, "BB", "r-pending").p.id, "proposed");
+  { const { files, p } = related(x, "BB", "r-blocked"); fs.appendFileSync(files[1].file, "- an edit made elsewhere\n"); note("set blocked", "BB", p.id, "conflict"); }
+  { const { p } = related(x, "BB", "r-applied"); svc.applyRelatedUpdate({ project: "BB", proposalId: p.id, reviewedDigest: p.revisionSetDigest, confirmed: true }); note("set applied", "BB", p.id, "applied"); }
+  { const { files, p } = related(x, "BB", "r-drifted"); svc.applyRelatedUpdate({ project: "BB", proposalId: p.id, reviewedDigest: p.revisionSetDigest, confirmed: true }); fs.writeFileSync(files[0].file, "# Notes\nOriginal.\n"); note("set changed since applied", "BB", p.id, "conflict"); }
+  const interrupt = (label: string) => {
+    const { files, p } = related(x, "BB", label);
+    x.receipt(p.id, { status: "intent", revisionSetDigest: p.revisionSetDigest, files: p.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "pending" })) });
+    return { files, p };
+  };
+  { const { p } = interrupt("r-interrupted"); note("set interrupted", "BB", p.id, "interrupted"); }
+  { const { files, p } = interrupt("r-reconciled"); for (const f of files) fs.appendFileSync(f.file, LINE); const r = svc.reconcileUpdate({ project: "BB", proposalId: p.id }); assert.equal(r.status, "reconciled"); note("set reconciled", "BB", p.id, "applied"); }
+  { const { s, p } = single(x, "CC", "s-gone"); x.registry.sources = x.registry.sources.filter((item) => item.id !== s.id); x.save(); note("source removed", "CC", p.id, "unavailable"); }
+  return want;
+}
+const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
+
+const states = make("states", true);
+const want = everyState(states);
+
+test("lists the same status listUpdates gives for every state, and they are the states the engine produces", () => {
+  const all = states.service().listAllUpdates();
+  assert.equal(all.updates.length, Object.keys(want).length);
+  for (const [name, w] of Object.entries(want)) {
+    const got = all.updates.find((u) => u.id === w.id);
+    assert.ok(got, `${name} is listed`);
+    assert.equal(got.project, w.project, name);
+    assert.equal(got.status, w.status, `${name}: ${got.status}`);
+  }
+  for (const project of ["AA", "BB", "CC"]) {
+    const legacy = states.service().listUpdates({ project });
+    assert.deepEqual(all.updates.filter((u) => u.project === project).map(strip), legacy.updates, `${project}: the same summaries in the same order`);
+  }
+  assert.equal(all.total, ["AA", "BB", "CC"].reduce((n, k) => n + states.service().listUpdates({ project: k }).total, 0));
+  assert.equal(all.truncated, false);
+});
+
+test("each summary carries every file of its record, a set's receipt, and the reason a record is unavailable", () => {
+  const all = states.service().listAllUpdates().updates;
+  const byId = (id: string) => all.find((u) => u.id === id)!;
+  const isSet = (key: string) => key.startsWith("set");
+  for (const [name, w] of Object.entries(want)) {
+    const u = byId(w.id);
+    assert.deepEqual(u.paths.length, isSet(name) ? 2 : 1, `${name}: ${u.paths.length} paths`);
+    assert.equal(u.paths[0], u.path, `${name}: the first path is the summary's path`);
+    assert.ok(u.paths.every((p) => /^projects\/[a-z]+\/[a-z0-9-]+\.md$/.test(p)), `${name}: content-relative paths`);
+  }
+  // A set's receipt is what separates "blocked" from "applied, then changed": both are status conflict.
+  assert.equal(byId(want["set blocked"].id).receipt, undefined, "blocked: no receipt");
+  assert.equal(byId(want["set changed since applied"].id).receipt, "applied", "changed since applied: a receipt");
+  assert.equal(byId(want["set applied"].id).receipt, "applied");
+  assert.equal(byId(want["set interrupted"].id).receipt, "intent");
+  assert.equal(byId(want["set reconciled"].id).receipt, "reconciled");
+  assert.equal(byId(want["set pending"].id).receipt, undefined);
+  assert.equal(byId(want["single applied"].id).receipt, undefined, "a single file has no receipt field");
+  // Unavailable says why, in the engine's words; every other record says nothing.
+  assert.match(byId(want["source removed"].id).unavailableReason ?? "", /not available|can be updated/i);
+  assert.ok(all.filter((u) => u.status !== "unavailable").every((u) => u.unavailableReason === undefined));
+});
+
+test("a record of a project that no longer exists is skipped", () => {
+  const x = make("unknown-project");
+  const { p } = single(x, "AA", "s-one");
+  const original = JSON.parse(read(path.join(x.stateDir, `${p.id}.json`)));
+  const stray = randomUUID();
+  fs.writeFileSync(path.join(x.stateDir, `${stray}.json`), JSON.stringify({ ...original, id: stray, project: "ZZ" }));
+  const all = x.service().listAllUpdates();
+  assert.deepEqual(all.updates.map((u) => u.id), [p.id]);
+  assert.equal(all.total, 1);
+});
+
+test("one snapshot and no frontmatter discovery when the registry places every record; listUpdates builds many", () => {
+  const x = make("counts", true);
+  const svc = x.service();
+  const ids: string[] = [];
+  for (const [project, label] of [["AA", "one"], ["AA", "two"], ["BB", "three"], ["CC", "four"], ["CC", "five"]]) ids.push(single(x, project, label).p.id);
+  ids.push(related(x, "BB", "set").p.id);
+  const calls: boolean[] = [];
+  let discoveries = 0;
+  const all = x.service((d) => calls.push(d), () => discoveries++).listAllUpdates();
+  assert.equal(all.updates.length, ids.length);
+  assert.deepEqual(calls, [false], "exactly one snapshot, built without discovery");
+  assert.equal(discoveries, 0, "and the discovery step itself never ran, though this registry enables it");
+  const legacyCalls: boolean[] = [];
+  let legacyDiscoveries = 0;
+  const legacy = x.service((d) => legacyCalls.push(d), () => legacyDiscoveries++);
+  for (const project of ["AA", "BB", "CC"]) legacy.listUpdates({ project });
+  assert.ok(legacyCalls.length >= ids.length * 3, `listUpdates builds ${legacyCalls.length} snapshots for ${ids.length} records`);
+  assert.ok(legacyCalls.includes(true) && legacyDiscoveries >= ids.length, `and runs the discovery step ${legacyDiscoveries} times, which the seam sees`);
+  void svc;
+});
+
+test("records the registry cannot place cost one discovered snapshot in all, however many there are", () => {
+  const x = make("lazy", true);
+  single(x, "AA", "kept");
+  const gone = ["g1", "g2", "g3", "g4"].map((label) => single(x, "BB", label));
+  x.registry.sources = x.registry.sources.filter((item) => !gone.some((g) => g.s.id === item.id)); x.save();
+  const calls: boolean[] = [];
+  let discoveries = 0;
+  const all = x.service((d) => calls.push(d), () => discoveries++).listAllUpdates();
+  assert.equal(all.updates.filter((u) => u.status === "unavailable").length, 4);
+  assert.equal(calls.filter((d) => !d).length, 1, "one registry snapshot");
+  assert.equal(calls.filter((d) => d).length, 1, "one discovered snapshot, not one per record");
+  assert.equal(discoveries, 1, "and the discovery step ran once");
+});
+
+test("a record on a frontmatter-discovered source is listed with the same status as listUpdates", () => {
+  const x = make("discovered", true);
+  const file = x.put("content/missions/2026-01-01-alpha/README.md", "---\nstatus: active\nproject: AA\n---\n# Alpha\nOriginal.\n");
+  const p = x.service().proposeUpdate({ project: "AA", sourceId: "2026-01-01-alpha", expectedDigest: hash(read(file)), text: `${read(file)}${LINE}`, reason: "on a discovered source" });
+  const calls: boolean[] = [];
+  const all = x.service((d) => calls.push(d)).listAllUpdates();
+  assert.deepEqual(all.updates.map((u) => [u.id, u.status]), [[p.id, "proposed"]]);
+  assert.deepEqual(all.updates.map(strip), x.service().listUpdates({ project: "AA" }).updates);
+  assert.equal(calls.filter((d) => d).length, 1, "the discovered snapshot is built once, because the registry cannot place the record");
+});
+
+test("a failed snapshot fails the listing with the error listUpdates gives; it is never an empty list", () => {
+  const code = (run: () => unknown): string => {
+    try { run(); } catch (e) { assert.ok(e instanceof ProjectContextError, String(e)); return e.code; }
+    return assert.fail("it did not throw");
+  };
+  const breakers: Record<string, (x: Fixture) => void> = {
+    "a registry that does not parse": (x) => { x.put("project-context.yaml", "version: 2\nsources: nope\n"); },
+    "a registry source whose owner is not a project": (x) => { x.registry.sources.push({ id: "stray", path: "projects/aa/stray.md", owner: "ZZ" }); x.save(); },
+    "a settings file that does not parse": (x) => { x.put("content/tasks/settings.yaml", "projects: [unclosed\n"); },
+    "a content folder that is a junction": (x) => {
+      const real = path.join(x.root, "content-real");
+      fs.renameSync(path.join(x.root, "content"), real);
+      fs.symlinkSync(real, path.join(x.root, "content"), process.platform === "win32" ? "junction" : "dir");
+    },
+  };
+  let n = 0;
+  for (const [name, breakIt] of Object.entries(breakers)) {
+    const x = make(`broken-${++n}`);
+    single(x, "AA", "kept");
+    assert.equal(x.service().listAllUpdates().updates.length, 1, `${name}: it lists before the break`);
+    breakIt(x);
+    const all = code(() => x.service().listAllUpdates());
+    assert.equal(all, code(() => x.service().listUpdates({ project: "AA" })), `${name}: the same error as listUpdates (${all})`);
+  }
+});
+
+test("orphan records and hundreds of task files cost almost nothing: no per-record project lookup", () => {
+  const x = make("orphans", true);
+  for (let i = 0; i < 300; i++) {
+    const id = `T-${String(i + 1).padStart(4, "0")}`;
+    x.put(`content/tasks/${id}-note.md`, `---\nid: ${id}\ntitle: Task ${i}\nproject: LEGACY${i % 7}\nstatus: open\n---\nBody ${i}\n`);
+  }
+  const kept = [single(x, "AA", "k1").p.id, single(x, "BB", "k2").p.id];
+  const original = JSON.parse(read(path.join(x.stateDir, `${kept[0]}.json`)));
+  for (let i = 0; i < 60; i++) {
+    const id = randomUUID();
+    fs.writeFileSync(path.join(x.stateDir, `${id}.json`), JSON.stringify({ ...original, id, project: `GONE${i % 20}` }));
+  }
+  const calls: boolean[] = [];
+  const started = performance.now();
+  const all = x.service((d) => calls.push(d)).listAllUpdates();
+  const ms = performance.now() - started;
+  assert.deepEqual(all.updates.map((u) => u.id).sort(), [...kept].sort());
+  assert.equal(all.total, 2, "the 60 orphans are not counted");
+  assert.deepEqual(calls, [false]);
+  assert.ok(ms < 3000, `60 orphan records beside 300 task files took ${Math.round(ms)} ms (a project lookup per orphan re-reads every task file)`);
+});
+
+test("a record stored under an alias is not listed, exactly as listUpdates never shows it", () => {
+  const x = make("alias");
+  x.registry.projects.AA = { aliases: ["AAOLD"] }; x.save();
+  const { p } = single(x, "AA", "kept");
+  const original = JSON.parse(read(path.join(x.stateDir, `${p.id}.json`)));
+  const viaAlias = randomUUID();
+  fs.writeFileSync(path.join(x.stateDir, `${viaAlias}.json`), JSON.stringify({ ...original, id: viaAlias, project: "AAOLD" }));
+  const all = x.service().listAllUpdates();
+  assert.deepEqual(all.updates.map((u) => u.id), [p.id]);
+  assert.equal(all.total, 1);
+  assert.deepEqual(x.service().listUpdates({ project: "AA" }).updates.map((u) => u.id), [p.id], "listUpdates for the key does not show it");
+  assert.deepEqual(x.service().listUpdates({ project: "AAOLD" }).updates.map((u) => u.id), [p.id], "nor for the alias");
+});
+
+test("read-only: no file is written, locked or recovered", () => {
+  const before = fs.readdirSync(states.stateDir).sort().map((n) => `${n}:${fs.statSync(path.join(states.stateDir, n)).mtimeMs}`);
+  states.service().listAllUpdates();
+  const after = fs.readdirSync(states.stateDir).sort().map((n) => `${n}:${fs.statSync(path.join(states.stateDir, n)).mtimeMs}`);
+  assert.deepEqual(after, before);
+  assert.ok(!after.some((n) => n.includes(".lock")), "no lock was left");
+});
+
+test("limit and truncation; no state folder is an empty list", () => {
+  const x = make("limit");
+  for (let i = 0; i < 6; i++) single(x, "AA", `l${i}`);
+  const two = x.service().listAllUpdates({ limit: 2 });
+  assert.equal(two.updates.length, 2);
+  assert.equal(two.total, 6);
+  assert.equal(two.truncated, true);
+  assert.equal(x.service().listAllUpdates().truncated, false);
+  const empty = make("empty").service().listAllUpdates();
+  assert.deepEqual(empty, { updates: [], total: 0, truncated: false });
+});
+
+test("many records: one snapshot and well under a second or two, where listUpdates builds hundreds", () => {
+  const x = make("many", true);
+  const n = 90;
+  for (let i = 0; i < n; i++) single(x, ["AA", "BB", "CC"][i % 3], `m${i}`);
+  const calls: boolean[] = [];
+  const started = performance.now();
+  const all = x.service((d) => calls.push(d)).listAllUpdates({ limit: 500 });
+  const ms = performance.now() - started;
+  assert.equal(all.updates.length, n);
+  assert.deepEqual(calls, [false]);
+  assert.ok(ms < 3000, `listing ${n} records took ${Math.round(ms)} ms`);
+  const legacyCalls: boolean[] = [];
+  const legacy = x.service((d) => legacyCalls.push(d));
+  for (const project of ["AA", "BB", "CC"]) legacy.listUpdates({ project, limit: 200 });
+  assert.ok(legacyCalls.length >= n * 3, `listUpdates built ${legacyCalls.length} snapshots for the same ${n} records`);
+});
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`${count} listAllUpdates checks passed`);

@@ -1,0 +1,5 @@
+name: fx-ext
+description: Self-test fixture. Jobs owned by an external scheduler (managedBy external).
+requires:
+  capabilities:
+    - chat.read_channel

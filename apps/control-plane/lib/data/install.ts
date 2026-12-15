@@ -1,0 +1,341 @@
+import "server-only";
+
+// Install status for Dodd status (/status): this core's version and how it
+// stands against the remote, the workspace migrations it still needs, and the
+// packs whose requires.core it does not meet. The same facts ops/scripts/doctor.mjs
+// reports, which checks much more and is the full check.
+//
+// No network: "behind the remote" is from the local origin/main ref (as of the
+// last fetch, which upgrade.mjs --check or doctor.mjs --fetch refresh). Migration
+// states come from ops/scripts/migrate.mjs --json, so the dashboard and the CLI
+// read the same detect() code.
+
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+import { compareVersions, coreVersion } from "@dodd/core-lib";
+import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
+import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { isStaging } from "@/lib/staging";
+import { updateOutcome, type CliUpgradeReceipt } from "../../../../ops/scripts/lib/update-receipts.mjs";
+import { repoName, versionInfo } from "../../../../ops/scripts/lib/versions.mjs";
+
+const run = promisify(execFile);
+
+export type MigrationState = "done" | "pending" | "consent" | "manual" | "skipped" | "error";
+
+export interface MigrationRow {
+  id: string;
+  title: string;
+  state: MigrationState;
+  detail: string;
+}
+
+/** "versions": the core runs from a release folder behind a junction (versions.mjs adopt); "single": a plain checkout. */
+export type InstallLayout = "versions" | "single";
+
+export interface InstallStatus {
+  version: string | null;
+  instance: { name?: string; kind?: string } | null;
+  layout: InstallLayout;
+  /** The checked-out branch; null when detached (a release folder's normal state) or unknown. */
+  branch: string | null;
+  /** Commits on origin/main this checkout lacks, and local ones origin/main lacks. Null: no remote ref. */
+  behind: number | null;
+  ahead: number | null;
+  /** The newest v* tag above this version, if git has one locally. */
+  newerRelease: string | null;
+  uncommitted: number;
+  migrations: MigrationRow[];
+  migrationsError: string | null;
+  /** Modules skipped for their requires.core, or with a malformed range. */
+  packProblems: { module: string; message: string }[];
+  /** Lock entries for packs that are not installed on this machine. Informational, not a problem. */
+  packNotes: { pack: string; message: string }[];
+  /** Modules that declare requires.core and fit. */
+  packsChecked: number;
+  /** Each pack repo behind moduleRoots: its version and the newest release git knows. */
+  packs: PackRelease[];
+  /** HEAD is exactly at this release tag (prod takes only releases). */
+  atTag: string | null;
+  /** The last release-check run (it fetches the tags and the release branch), or null before the first. */
+  lastCheck: { checkedAt: string; errors: string[]; repos: ReleaseCheckRepo[] } | null;
+  /** The last one-click update (ops/scripts/update.mjs), or null. */
+  lastUpdate: UpdateStatus | null;
+  /** CLI completion is independent of the one-click updater's restart outcome. */
+  lastCliUpgrade: CliUpgradeReceipt | null;
+  /** Older failed attempt retained as history after a verified independent CLI run. */
+  lastUpdateSuperseded: boolean;
+  lastCliUpgradeSuperseded: boolean;
+  /** This dashboard serves a staging copy: updating is for prod. */
+  staging: boolean;
+}
+
+export interface PackRelease {
+  name: string;
+  dir: string;
+  version: string | null;
+  /** A release newer than `version`, or null. */
+  newerRelease: string | null;
+  /** HEAD is exactly at this release tag (prod takes only releases). */
+  atTag: string | null;
+  uncommitted: number;
+  revision: string | null;
+}
+
+/** One repo in release-check.json (modules/updates/jobs/release-check/check.mjs). */
+export interface ReleaseCheckRepo {
+  kind?: "core" | "pack";
+  /** "dodd-core" for the core, else the pack checkout's folder name. */
+  name: string;
+  current?: string | null;
+  latest?: string | null;
+  newer?: string[];
+  atTag?: string | null;
+  fetchError: string | null;
+  /** What the release branch has that the newest release lacks. Null when it could
+   *  not be read (unreleasedError says why); absent in a check an older core wrote. */
+  unreleased?: UnreleasedOnBranch | null;
+  unreleasedError?: string | null;
+}
+
+/** release-check's view of a repo's release branch (ops/scripts/lib/releases.mjs, unreleasedChanges). */
+export interface UnreleasedOnBranch {
+  /** "stage", else the remote's default branch. */
+  branch: string;
+  /** The newest release tag's version, or null when the repo has none. */
+  base: string | null;
+  tip: string;
+  /** First-parent changes since the base: each merged PR once, direct commits by subject. */
+  count: number;
+  /** Newest first, at most 50. `pr` is null for a direct commit. */
+  changes: { sha: string; pr: number | null; title: string }[];
+  /** The branch's package.json is past the newest tag: a release prepared, not finished. */
+  prepared: string | null;
+  /** The compare page on GitHub, or null for another host. */
+  url?: string | null;
+}
+
+/** <state>/updates/status.json, as ops/scripts/update.mjs writes it. */
+export interface UpdateStatus {
+  /** update.mjs's states; a newer updater may write one this dashboard does not know, which is shown as text. */
+  state: "preparing" | "stopping" | "upgrading" | "starting" | "rolling-back" | "updated" | "restarted" | "rolled-back" | "rollback-incomplete" | "failed" | "blocked" | "up-to-date" | (string & {});
+  at: string;
+  log?: string;
+  what?: string[];
+  error?: string;
+  blockers?: string[];
+  /** The attempt id (a CLI receipt's parentAttempt points at it). */
+  attempt?: string;
+  startedAt?: string;
+  /** When the restart failed after the upgrade: what the upgrade itself ended as. */
+  upgradeState?: string;
+  port?: number;
+}
+
+async function gitIn(dir: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await run("git", args, { cwd: dir, windowsHide: true, timeout: 5000, env: withoutMcpBridgeCredentials(process.env) });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+const versionsOf = (tags: string | null) =>
+  (tags ?? "")
+    .split("\n")
+    .map((t) => t.trim().replace(/^v/, ""))
+    .filter((t) => /^\d+\.\d+\.\d+$/.test(t))
+    .sort(compareVersions);
+
+/** The pack repos behind the workspace's moduleRoots (git checkouts with a package.json). */
+export async function packReleases(moduleRoots: string[]): Promise<PackRelease[]> {
+  const tops = new Map<string, string>();
+  for (const root of moduleRoots) {
+    const top = await gitIn(root, ["rev-parse", "--show-toplevel"]);
+    if (!top) continue;
+    const dir = path.resolve(top);
+    if (path.resolve(dir).toLowerCase() === path.resolve(ROOT).toLowerCase()) continue; // the core's own modules
+    if (fs.existsSync(path.join(dir, "package.json"))) tops.set(dir.toLowerCase(), dir);
+  }
+  return Promise.all(
+    [...tops.values()].map(async (dir) => {
+      let version: string | null = null;
+      try {
+        version = (JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as { version?: string }).version ?? null;
+      } catch {
+        /* unreadable */
+      }
+      const [tags, at, dirty, revision] = await Promise.all([gitIn(dir, ["tag", "-l", "v*"]), gitIn(dir, ["describe", "--tags", "--exact-match", "HEAD"]), gitIn(dir, ["status", "--porcelain"]), gitIn(dir, ["rev-parse", "HEAD"])]);
+      const releases = versionsOf(tags);
+      const latest = releases[releases.length - 1];
+      return {
+        // dodd-acme, also for its release folder versions/dodd-acme@0.8.0: the name the
+        // release check and the updater's receipts use.
+        name: repoName(dir),
+        dir,
+        version,
+        newerRelease: version && latest && compareVersions(latest, version) > 0 ? latest : null,
+        atTag: at ? at.replace(/^v/, "") : null,
+        uncommitted: dirty ? dirty.split("\n").filter(Boolean).length : 0,
+        revision,
+      };
+    }),
+  );
+}
+
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function git(args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await run("git", args, { cwd: ROOT, windowsHide: true, timeout: 5000, env: withoutMcpBridgeCredentials(process.env) });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+async function migrations(): Promise<{ rows: MigrationRow[]; error: string | null }> {
+  try {
+    const { stdout } = await run(process.execPath, [path.join(ROOT, "ops", "scripts", "migrate.mjs"), "--ws", WORKSPACE_ROOT, "--json"], {
+      env: withoutMcpBridgeCredentials(process.env),
+      cwd: ROOT,
+      windowsHide: true,
+      timeout: 15000,
+    });
+    const parsed = JSON.parse(stdout) as { migrations: MigrationRow[] };
+    return { rows: parsed.migrations, error: null };
+  } catch (e) {
+    return { rows: [], error: (e as Error).message.split("\n")[0] };
+  }
+}
+
+/** Lock entries whose pack is not installed here (the lock is shared between machines). Not problems. */
+export function installPackNotes(notes: { id: string; message: string }[]): { pack: string; message: string }[] {
+  return notes.map((n) => ({ pack: n.id, message: n.message }));
+}
+
+/** Modules a core update skipped, and packs the pack host holds (damaged, incompatible, duplicate, uncertain identity), as install problems. */
+export function installPackProblems(errors: { job: string; message: string }[], packErrors: { job: string; message: string }[]): { module: string; message: string }[] {
+  const name = (job: string) => job.replace(/^(module|packs?):/, "");
+  return [
+    ...errors.filter((e) => !packErrors.includes(e) && /needs core|requires\.core/.test(e.message)).map((e) => ({ module: name(e.job), message: e.message })),
+    ...packErrors.map((e) => ({ module: name(e.job), message: e.message })),
+  ].filter((p, i, all) => all.findIndex((q) => q.module === p.module && q.message === p.message) === i);
+}
+
+export async function getInstallStatus(): Promise<InstallStatus> {
+  const version = coreVersion(ROOT);
+  // A release folder (versions/<name>@<version>, ops/scripts/lib/versions.mjs) is detached
+  // at its tag and fetches only tags; a -legacy folder is the checkout from before.
+  const folder = versionInfo(ROOT);
+  const layout: InstallLayout = folder && !folder.legacy ? "versions" : "single";
+  const [branch, counts, tags, status, mig, revision, at, tagCommit] = await Promise.all([
+    git(["branch", "--show-current"]),
+    git(["rev-list", "--left-right", "--count", "HEAD...origin/main"]),
+    git(["tag", "-l", "v*"]),
+    git(["status", "--porcelain"]),
+    migrations(),
+    git(["rev-parse", "HEAD"]),
+    git(["describe", "--tags", "--exact-match", "HEAD"]),
+    // Peeled: release tags are annotated, so the tag object itself is not HEAD.
+    layout === "versions" && version ? git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]) : Promise.resolve(null),
+  ]);
+  const [ahead, behind] = counts ? counts.split(/\s+/).map(Number) : [null, null];
+  const releases = (tags ?? "")
+    .split("\n")
+    .map((t) => t.trim().replace(/^v/, ""))
+    .filter((t) => /^\d+\.\d+\.\d+$/.test(t))
+    .sort(compareVersions);
+  const latest = releases[releases.length - 1];
+  const newerRelease = version && latest && compareVersions(latest, version) > 0 ? latest : null;
+
+  const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
+  const { modules, errors, packErrors, notes } = listModules(moduleRoots, { coreVersion: version, workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
+  const packProblems = installPackProblems(errors, packErrors);
+  const packNotes = installPackNotes(notes);
+  const packsChecked = modules.filter((m) => m.manifest.requires.core).length;
+
+  let instance: InstallStatus["instance"] = null;
+  try {
+    instance = loadWorkspaceConfig(WORKSPACE_ROOT).config.instance ?? null;
+  } catch {
+    /* a broken config is Pulse's banner to show */
+  }
+
+  const packs = await packReleases(moduleRoots);
+  const check = readJson<{ checkedAt: string; repos: ReleaseCheckRepo[] }>(path.join(STATE_ROOT, "cache", "updates", "release-check.json"));
+  const checkRepos = Array.isArray(check?.repos) ? check.repos.filter((r) => r && typeof r.name === "string") : [];
+  const installed = [{ name: "core", dir: ROOT, version, revision }, ...packs.map((p) => ({ name: p.name, dir: p.dir, version: p.version, revision: p.revision }))];
+  const outcome = updateOutcome(STATE_ROOT, installed);
+
+  return {
+    packs,
+    layout,
+    atTag:
+      layout === "versions"
+        ? version && revision && tagCommit === revision
+          ? version
+          : null
+        : at && /^v?\d+\.\d+\.\d+$/.test(at)
+          ? at.replace(/^v/, "")
+          : null,
+    lastCheck:
+      check && typeof check.checkedAt === "string"
+        ? { checkedAt: check.checkedAt, errors: checkRepos.filter((r) => r.fetchError).map((r) => `${r.name}: ${r.fetchError}`), repos: checkRepos }
+        : null,
+    lastUpdate: outcome.update as UpdateStatus | null,
+    lastCliUpgrade: outcome.cli,
+    lastUpdateSuperseded: outcome.updateSuperseded,
+    lastCliUpgradeSuperseded: outcome.cliSuperseded,
+    staging: isStaging(),
+    version,
+    instance,
+    // Detached, `git branch --show-current` prints nothing: null, as for no git at all.
+    branch: branch || null,
+    behind: behind ?? null,
+    ahead: ahead ?? null,
+    newerRelease,
+    uncommitted: status ? status.split("\n").filter(Boolean).length : 0,
+    migrations: mig.rows,
+    migrationsError: mig.error,
+    packProblems,
+    packNotes,
+    packsChecked,
+  };
+}
+
+/** What needs a person: migrations waiting, packs that do not fit, a newer release. */
+export function installAttentionCount(s: InstallStatus): number {
+  return (
+    s.migrations.filter((m) => m.state === "pending" || m.state === "consent" || m.state === "manual" || m.state === "error").length +
+    s.packProblems.length +
+    (s.newerRelease ? 1 : 0) +
+    s.packs.filter((p) => p.newerRelease).length +
+    (s.migrationsError ? 1 : 0) +
+    ((s.lastUpdate && !s.lastUpdateSuperseded && ["failed", "rolled-back", "rollback-incomplete", "blocked"].includes(s.lastUpdate.state)) || (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) ? 1 : 0)
+  );
+}
+
+/** Releases waiting for this install, from local tags only (release-check fetches
+ *  them): what Needs you shows. Cheap: no migrate.mjs run. Staging gets none. */
+export async function releasesWaiting(): Promise<{ name: string; from: string; to: string }[]> {
+  if (isStaging()) return [];
+  const out: { name: string; from: string; to: string }[] = [];
+  const version = coreVersion(ROOT);
+  const releases = versionsOf(await git(["tag", "-l", "v*"]));
+  const latest = releases[releases.length - 1];
+  if (version && latest && compareVersions(latest, version) > 0) out.push({ name: "Dodd core", from: version, to: latest });
+  const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
+  for (const p of await packReleases(moduleRoots)) if (p.newerRelease && p.version) out.push({ name: p.name, from: p.version, to: p.newerRelease });
+  return out;
+}

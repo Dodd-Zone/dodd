@@ -1,0 +1,272 @@
+#!/usr/bin/env node
+// Actual stock CLI, shims, supervisor and copied updater on owned ephemeral ports.
+// Fixtures replace preparation/Next and suppress desktop/browser brokers only.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from './lib/launch-port.mjs';
+import { processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
+import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
+import { stagingLaunchers } from './lib/staging.mjs';
+
+const CORE = fileURLToPath(new URL('../../', import.meta.url));
+const testArgs = process.argv.slice(2);
+const option = name => testArgs.includes(name) ? testArgs[testArgs.indexOf(name) + 1] : null;
+const baseline = option('--baseline'), selected = option('--case');
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-stock-port-')));
+const core = path.join(tmp, 'fixture core'), entry = path.join(core, 'ops/scripts/dodd.mjs');
+const children = [], owners = [];
+const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const until = async (fn, ms = 30000) => {
+  const end = Date.now() + ms;
+  do { if (await fn()) return true; await sleep(100); } while (Date.now() < end);
+  return false;
+};
+const listening = (port) => new Promise(resolve => {
+  const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false));
+});
+const freePort = () => new Promise(resolve => {
+  const s = net.createServer().listen(0, '127.0.0.1', () => {
+    const port = s.address().port; s.close(() => resolve([38472, 38473, 38474, 38475].includes(port) ? freePort() : port));
+  });
+});
+let passed = 0;
+function check(name, ok, detail = '') { assert.ok(ok, `${name}: ${detail}`); passed++; console.log(`ok ${name}`); }
+const receipt = ws => path.join(ws, '.dodd/run/dashboard-owner.json');
+const trace = ws => path.join(ws, '.dodd/fixture-next.json');
+const status = ws => path.join(ws, '.dodd/run/status.json');
+const broker = ws => path.join(ws, '.dodd/fixture-brokers.jsonl');
+function workspace(name) {
+  const ws = path.join(tmp, name); fs.mkdirSync(path.join(ws, 'content'), { recursive: true });
+  for (const file of ['start.bat', 'open.bat', 'start.sh', 'open.sh']) {
+    fs.copyFileSync(path.join(CORE, 'templates/workspace', file), path.join(ws, file));
+    if (file.endsWith('.sh')) fs.chmodSync(path.join(ws, file), 0o755);
+  }
+  return ws;
+}
+const preload = path.join(core, 'fixture-brokers.mjs');
+const windowsCall = path.join(tmp, 'windows-call.mjs');
+function launch(command, argv, ws, env = {}, boundary = true) {
+  const clean = { ...process.env }; for (const key of ['DODD_HOME', 'JARVIS_HOME', 'DODD_DASHBOARD_PORT', 'PORT', 'DODD_DIST_DIR', 'DODD_NO_BROWSER', 'NODE_OPTIONS']) delete clean[key];
+  if (process.platform === 'win32' && boundary && command !== 'powershell.exe') {
+    // A real terminal/Explorer is not a Node ancestor. Keep the same boundary
+    // here so the updater's existing WMI holder filter sees separate consoles.
+    const payload = Buffer.from(JSON.stringify({ command, argv })).toString('base64');
+    const quote = s => `'${s.replace(/'/g, "''")}'`;
+    const script = `& ${quote(process.execPath)} ${quote(windowsCall)} '${payload}'; exit $LASTEXITCODE`;
+    command = 'powershell.exe'; argv = ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
+  }
+  const child = spawn(command, argv, { cwd: ws, windowsHide: true, windowsVerbatimArguments: command === 'cmd.exe', detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], env: {
+    ...clean, DODD_CORE: core, DODD_HOME: ws, DODD_CONSOLE: '1', DODD_SCHEDULER: '0', DODD_SUPERVISOR: '1',
+    NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`, ...env,
+  } });
+  child.workspace = ws; child.output = ''; child.stdout.on('data', d => { child.output += d; }); child.stderr.on('data', d => { child.output += d; });
+  children.push(child); return child;
+}
+const cli = (ws, args, env) => launch(process.execPath, [entry, ...args, '--ws', ws, '--core', core], ws, env);
+const alive = c => c.exitCode === null && c.signalCode === null;
+function diagnostic(c) {
+  const ws = c?.workspace;
+  const rec = ws ? readJson(receipt(ws)) : null, next = ws ? readJson(trace(ws)) : null;
+  const events = ws && fs.existsSync(broker(ws)) ? fs.readFileSync(broker(ws), 'utf8').trim().split('\n').filter(Boolean).map(line => { const {kind,port,url}=JSON.parse(line); return {kind,port,url}; }) : [];
+  const brokerLog = ws && fs.existsSync(path.join(ws, '.dodd/fixture-broker.log')) ? fs.readFileSync(path.join(ws, '.dodd/fixture-broker.log'), 'utf8') : '';
+  return JSON.stringify({ output:c?.output, owner:rec ? {pid:rec.owner?.pid,port:rec.port} : null, next, events, brokerLog });
+}
+async function result(c) { check('command completes within fixture budget', await until(() => !alive(c), 60000), diagnostic(c)); return { status: c.exitCode, output: c.output }; }
+async function ready(ws, port, c = null) {
+  check('selected port becomes owned and listens', await until(async () => !!readJson(receipt(ws)) && await listening(port)), diagnostic(c));
+  const record = readJson(receipt(ws)); owners.push({ ws, port, row: record.owner });
+  check('ownership records the selected workspace and port', record.workspace === ws && record.port === port);
+  return record;
+}
+async function stop(ws, port) {
+  const file = path.join(core, 'apps/control-plane/stop-running.mjs');
+  const c = process.platform === 'win32'
+    ? launch('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file.replace(/mjs$/, 'ps1'), '-Port', String(port), '-Ws', ws], ws)
+    : launch(process.execPath, [file, '--port', String(port), '--ws', ws], ws);
+  return result(c);
+}
+function shim(ws, file, args = [], env = {}, app = false) {
+  const target = path.join(app ? path.join(core, 'apps/control-plane') : ws, file);
+  assert.ok(args.every(arg => /^[\w./=?:#-]+$/.test(arg)), 'fixture shim arguments are literal safe tokens');
+  return process.platform === 'win32'
+    ? launch('cmd.exe', ['/d', '/s', '/c', `""${target}" ${args.join(' ')}"`], ws, env)
+    : launch('bash', [target, ...args], ws, env);
+}
+
+try {
+  // No network activity on the default port: inspect defaults and invalid options only.
+  check('default remains 38472 independently of Next PORT', parseLaunchPort([], { PORT: '12345' }).port === 38472);
+  check('environment default and explicit override have one precedence', parseLaunchPort([], { DODD_DASHBOARD_PORT: '12345' }).port === 12345 && parseLaunchPort(['--port=23456'], { DODD_DASHBOARD_PORT: '12345' }).port === 23456);
+  for (const args of [['--port'], ['--port', '0'], ['--port', '65536'], ['--port', 'x'], ['--port', '1', '--port=2']]) {
+    assert.throws(() => parseLaunchPort(args, {}), /invalid-port/); passed++;
+  }
+  check('Next environment and args use the same explicit port', dashboardEnvironment({}, 12345).PORT === '12345' && nextDashboardArgs(12345).at(-1) === '12345');
+  check('non-default output is isolated, explicit output preserved', dashboardEnvironment({}, 12345).DODD_DIST_DIR === '.next-port-12345' && dashboardEnvironment({ DODD_DIST_DIR: '.next-custom' }, 12345).DODD_DIST_DIR === '.next-custom');
+
+  for (const dir of ['ops/scripts', 'packages/core-lib/src', 'templates/workspace']) fs.cpSync(path.join(CORE, dir), path.join(core, dir), { recursive: true });
+  if (baseline) for (const file of ['ops/scripts/update.mjs', 'ops/scripts/adapter-action.mjs']) {
+    write(path.join(core, file), execFileSync('git', ['show', `${baseline}:${file}`], { cwd: CORE, encoding: 'utf8' }));
+  }
+  for (const file of ['start.bat', 'start.sh', 'open.bat', 'open.sh', 'stop-running.mjs', 'stop-running.ps1']) {
+    const dest = path.join(core, 'apps/control-plane', file); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(path.join(CORE, 'apps/control-plane', file), dest);
+    if (file.endsWith('.sh')) fs.chmodSync(dest, 0o755);
+  }
+  write(path.join(core, 'package.json'), '{"type":"module","name":"fixture","version":"0.50.1","packageManager":"pnpm@9.15.0"}');
+  write(windowsCall, `import {spawnSync} from 'node:child_process';const {command,argv}=JSON.parse(Buffer.from(process.argv[2],'base64'));process.exitCode=spawnSync(command,argv,{stdio:'inherit',windowsHide:true,windowsVerbatimArguments:command==='cmd.exe'}).status??1;`);
+  write(path.join(core, 'ops/scripts/ensure-native.mjs'), '');
+  write(path.join(core, 'ops/scripts/pack-services.mjs'), `export * from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops/scripts/pack-services.mjs')).href)};`);
+  write(path.join(core, 'ops/scripts/lib/pnpm.mjs'), `import fs from 'node:fs'; import path from 'node:path'; import {spawnSync} from 'node:child_process';
+    export const capturePnpm=()=>({status:0,output:'9.15.0'});
+    export function runPnpm(args,{cwd,env}) { if(args[0]==='install') return 0; if(args[0]!=='exec'||args[1]!=='next') throw new Error('unexpected direct Next command'); return spawnSync(process.execPath,[path.join(cwd,'node_modules/next/dist/bin/next'),...args.slice(2)],{env,cwd,stdio:'inherit'}).status??1; }`);
+  const sup = path.join(core, 'ops/scripts/lib/supervised-start.mjs'); fs.copyFileSync(sup, sup.replace('.mjs', '-actual.mjs'));
+  write(sup, `export * from './supervised-start-actual.mjs'; import {startSupervised as actual,productionRoles} from './supervised-start-actual.mjs';
+    export function startSupervised(options) { return actual({...options, roles:productionRoles({...options,workspace:options.dashboardEnv.DODD_HOME,services:[]}),supervisorOptions:{stopGraceMs:1000}}); }`);
+  write(path.join(core, 'apps/control-plane/node_modules/next/package.json'), '{"type":"module"}');
+  write(path.join(core, 'apps/control-plane/node_modules/next/dist/bin/next'), `import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
+    const args=process.argv.slice(2),port=Number(args[args.indexOf('-p')+1]); if(!port||port!==Number(process.env.PORT)||[38472,38473,38474,38475].includes(port)) throw new Error('unsafe or mismatched port');
+    fs.mkdirSync(path.join(process.env.DODD_HOME,'.dodd'),{recursive:true}); fs.writeFileSync(path.join(process.env.DODD_HOME,'.dodd/fixture-next.json'),JSON.stringify({pid:process.pid,args,port,envPort:process.env.PORT,dist:process.env.DODD_DIST_DIR}));
+    const server=http.createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({schema:'dodd.health/1',roles:{web:{pid:process.pid}}}));}); server.listen(port,'127.0.0.1'); process.on('SIGTERM',()=>server.close(()=>process.exit(0)));`);
+  // Keep real broker argv/port selection, but execute hidden and record browser
+  // requests instead of opening a desktop window or a real browser.
+  write(preload, `import fs from 'node:fs'; import path from 'node:path'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';
+    const record=(value)=>{if(process.env.DODD_HOME){const file=path.join(process.env.DODD_HOME,'.dodd/fixture-brokers.jsonl');fs.mkdirSync(path.dirname(file),{recursive:true});fs.appendFileSync(file,JSON.stringify(value)+'\\n');}};
+    const spawn=cp.spawn, spawnSync=cp.spawnSync;
+    cp.spawn=(cmd,args,opts)=>{if(cmd==='cmd.exe'&&args[2]==='start'){record({kind:'broker',args,port:opts.env?.DODD_DASHBOARD_PORT}); const ps=args.indexOf('powershell.exe'); if(ps>=0){const script=Buffer.from(args[args.indexOf('-EncodedCommand')+1],'base64').toString('utf16le');const payload=/--dashboard-console '([^']+)'/.exec(script);if(!payload)throw new Error('missing console payload');const start=JSON.parse(Buffer.from(payload[1],'base64')); const fd=fs.openSync(path.join(process.env.DODD_HOME,'.dodd/fixture-broker.log'),'a');try{return spawn(process.execPath,start,{...opts,stdio:['ignore',fd,fd],windowsVerbatimArguments:false,windowsHide:true});}finally{fs.closeSync(fd);}} return spawn('cmd.exe',['/d','/c','call','.\\\\start.bat',...args.slice(args.indexOf('.\\\\start.bat')+1)],{...opts,windowsVerbatimArguments:false,windowsHide:true,env:{...opts.env,DODD_CONSOLE:'1'}});}return spawn(cmd,args,opts);};
+    cp.spawnSync=(cmd,args,opts)=>{if(['open','xdg-open','cmd.exe'].includes(cmd)&&args.some(arg=>String(arg).startsWith('http://localhost:'))){record({kind:'browser',url:args.at(-1)});return {status:0,stdout:'',stderr:''};}return spawnSync(cmd,args,opts);};syncBuiltinESMExports();`);
+  write(path.join(core, 'ops/scripts/upgrade.mjs'), `import fs from 'node:fs';import path from 'node:path';const args=process.argv.slice(2);if(args.includes('--check'))console.log(JSON.stringify({planId:'fixture-plan',core:{current:'0.50.1',target:'0.51.0'},packs:[]}));else if(args.includes('prepare'))console.log('{"txn":"fixture-txn"}');else if(args.includes('commit'))fs.writeFileSync(path.join(args[args.indexOf('--ws')+1],'.dodd/fixture-upgraded'),'yes');`);
+
+  const a = workspace('workspace A'), b = workspace('workspace B'), pa = await freePort(), pb = await freePort();
+  for (const action of ['start', 'open', 'update']) {
+    const plan = await result(cli(a, [action, '--plan', '--json']));
+    check(`${action} default plan stays on 38472 without touching it`, plan.status === 0 && JSON.parse(plan.output).port === 38472, plan.output);
+  }
+  for (const args of [['--port'], ['--port', '0'], ['--port', '65536'], ['--port', 'x'], ['--port', String(pa), '--port', String(pb)]]) {
+    const invalid = await result(cli(a, ['start', ...args, '--plan', '--json']));
+    check('invalid or duplicate CLI port refuses before startup', invalid.status === 2 && !fs.existsSync(trace(a)), invalid.output);
+  }
+  if (selected !== 'staging') {
+  const first = cli(a, ['--port', String(pa), 'start']); await ready(a, pa, first);
+  check('supervisor and actual Next argv agree on selected port', await until(() => readJson(status(a))?.roles?.web?.state === 'ready') && readJson(status(a)).roles.web.port === pa && readJson(trace(a)).port === pa);
+  if (selected === 'wrong-port') {
+    const before = fs.readFileSync(receipt(a), 'utf8');
+    const r = await result(cli(a, ['update', '--port', String(pb), '--expected-plan', 'fixture-plan', '--stop-mcp']));
+    check('wrong-port update refuses before upgrade with only the selected workspace running', r.status !== 0 &&
+      !fs.existsSync(path.join(a, '.dodd/fixture-upgraded')) && await listening(pa) && !await listening(pb) &&
+      fs.readFileSync(receipt(a), 'utf8') === before, r.output);
+  } else {
+  const second = shim(b, process.platform === 'win32' ? 'start.bat' : 'start.sh', ['--port', String(pb)], { DODD_SUPERVISOR: '0', DODD_DIST_DIR: '.next-explicit-fixture' }); await ready(b, pb, second);
+  check('two workspaces and ports coexist through supervisor and direct fallback', await listening(pa) && await listening(pb) && readJson(trace(a)).dist !== readJson(trace(b)).dist);
+  const before = readJson(receipt(a)), otherPort = await freePort();
+  let r = await result(cli(a, ['start', '--port', String(otherPort)]));
+  check('another port cannot steal a live workspace claim', r.status !== 0 && readJson(receipt(a)).nonce === before.nonce && !await listening(otherPort) && await listening(pa), r.output);
+  r = await result(cli(b, ['start', '--port', String(pa)]));
+  check('another workspace cannot replace the selected listener', r.status !== 0 && readJson(receipt(a)).nonce === before.nonce && await listening(pa), r.output);
+
+  for (const [ws, port] of [[a, pa], [b, pb]]) {
+    r = await result(cli(ws, ['open', '--port', String(port), '--path', '/library/lessons?tab=pending']));
+    const lines = fs.existsSync(broker(ws)) ? fs.readFileSync(broker(ws), 'utf8') : '';
+    check('open selects the owned port and requested page', r.status === 0 && (lines.includes(`http://localhost:${port}/library/lessons?tab=pending`) || r.output.includes(`http://localhost:${port}/library/lessons?tab=pending`)), r.output);
+  }
+  r = await result(shim(b, process.platform === 'win32' ? 'open.bat' : 'open.sh', ['--port', String(pb)], { DODD_NO_BROWSER: '1' }, true));
+  check('legacy application opener delegates selected port', r.status === 0 && r.output.includes(`http://localhost:${pb}`), r.output);
+  const oldPid = readJson(trace(a)).pid;
+  const restart = cli(a, ['start', '--port', String(pa)]); await until(() => readJson(trace(a))?.pid !== oldPid);
+  await ready(a, pa, restart);
+  check('graceful restart preserves selected port and other workspace', readJson(trace(a)).pid !== oldPid && await listening(pb));
+  const token = path.join(a, '.dodd/run/control-token'); fs.rmSync(token);
+  const fallbackPid = readJson(trace(a)).pid;
+  const fallback = cli(a, ['start', '--port', String(pa)]); await until(() => readJson(trace(a))?.pid !== fallbackPid);
+  await ready(a, pa, fallback);
+  check('unreachable-control restart uses ownership fallback on selected port', readJson(trace(a)).pid !== fallbackPid && await listening(pb));
+
+  const preflightPid = readJson(trace(a)).pid;
+  const preflightReceipt = fs.readFileSync(receipt(a), 'utf8');
+  r = await result(cli(a, ['update', '--port', String(otherPort), '--expected-plan', 'fixture-plan']));
+  check('wrong-port update refuses before upgrade and preserves the live owner', r.status !== 0 &&
+    !fs.existsSync(path.join(a, '.dodd/fixture-upgraded')) && await listening(pa) && !await listening(otherPort) &&
+    fs.readFileSync(receipt(a), 'utf8') === preflightReceipt && readJson(trace(a)).pid === preflightPid, r.output);
+  r = await result(cli(a, ['update', '--port', String(pa), '--expected-plan', 'wrong-plan']));
+  check('upgrade plan mismatch still refuses before shutdown or restart', r.status !== 0 && readJson(trace(a)).pid === preflightPid && await listening(pa) && !fs.existsSync(path.join(a, '.dodd/fixture-upgraded')), r.output);
+  if (process.platform === 'win32') {
+    r = await result(cli(a, ['update', '--port', String(pa), '--expected-plan', 'fixture-plan']));
+    check('existing WMI preflight blocks another workspace holding the shared core', r.status === 3 && readJson(path.join(a, '.dodd/updates/status.json')).state === 'blocked' && readJson(trace(a)).pid === preflightPid && await listening(pb), r.output);
+  }
+  r = await stop(b, pb);
+  check('direct workspace stops before shared-core update', r.status === 0 && !await listening(pb), r.output);
+  await until(() => !alive(second));
+  r = await result(cli(a, ['update', '--port', String(otherPort), '--expected-plan', 'fixture-plan']));
+  check('wrong-port update refuses without another workspace blocker', r.status !== 0 &&
+    !fs.existsSync(path.join(a, '.dodd/fixture-upgraded')) && await listening(pa) && !await listening(otherPort) &&
+    fs.readFileSync(receipt(a), 'utf8') === preflightReceipt && readJson(trace(a)).pid === preflightPid, r.output);
+  const updatePid = readJson(trace(a)).pid;
+  r = await result(cli(a, ['update', '--port', String(pa), '--expected-plan', 'fixture-plan'])); await ready(a, pa);
+  const updateState = readJson(path.join(a, '.dodd/updates/status.json'));
+  check('update restarts the same port through actual stock shim', r.status === 0 && readJson(trace(a)).pid !== updatePid && updateState.port === pa && !await listening(pb), JSON.stringify({code:r.status,oldPid:updatePid,next:readJson(trace(a)),state:updateState.state,error:updateState.error}));
+
+  r = await stop(a, pa); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);
+  const coldChild = cli(a, ['open', '--port', String(pa)]); await ready(a, pa, coldChild);
+  const cold = await result(coldChild);
+  check('cold open starts at the selected port', cold.status === 0 && await listening(pa) && !await listening(pb), cold.output);
+  r = await stop(a, pa); check('cold-open owner remains stoppable', r.status === 0, r.output);
+  const legacy = shim(b, process.platform === 'win32' ? 'start.bat' : 'start.sh', [], { DODD_DASHBOARD_PORT: String(pb), DODD_SUPERVISOR: '0' }, true); await ready(b, pb, legacy);
+  check('legacy application start honors the environment-selected port', readJson(trace(b)).port === pb);
+  const restartOnlyPid = readJson(trace(b)).pid, standalone = path.join(tmp, 'standalone-update.mjs');
+  fs.copyFileSync(path.join(core, 'ops/scripts/update.mjs'), standalone);
+  r = await result(launch(process.execPath, [standalone, '--ws', b, '--core', core, '--port', String(pb), '--restart-only'], b)); await ready(b, pb);
+  check('standalone restart-only carries the selected port through the shim', r.status === 0 && readJson(trace(b)).pid !== restartOnlyPid && readJson(trace(b)).port === pb, r.output);
+  r = await stop(b, pb); check('standalone restart owner remains stoppable', r.status === 0, r.output);
+
+  const foreignWs = workspace('foreign'), foreignPort = await freePort();
+  const foreignFile = path.join(tmp, 'foreign-next.mjs'); write(foreignFile, `import net from 'node:net';net.createServer().listen(${foreignPort},'127.0.0.1');`);
+  const foreign = launch(process.execPath, [foreignFile], foreignWs, {}, false); check('owned foreign fixture listens', await until(() => listening(foreignPort)));
+  const foreignIdentity = processSnapshot().get(foreign.pid);
+  for (const action of ['start', 'open', 'update']) {
+    r = await result(cli(foreignWs, [action, '--port', String(foreignPort)]));
+    check(`${action} refuses a foreign listener and preserves it`, r.status !== 0 && await listening(foreignPort) && sameProcess(foreignIdentity, processSnapshot().get(foreign.pid)), r.output);
+  }
+  foreign.kill(); await until(() => !alive(foreign));
+  }
+  }
+
+  if (selected !== 'wrong-port') {
+  // Use the generated shim and real marker dispatch, replacing only the final
+  // staging backend with a disposable owned listener (no shared staging copy).
+  const stage = workspace('staging fixture'), stagePort = await freePort();
+  write(path.join(stage, '.dodd/staging.json'), JSON.stringify({ from: b, port: stagePort }));
+  const stageShim = process.platform === 'win32' ? 'start.bat' : 'start.sh';
+  write(path.join(stage, stageShim), stagingLaunchers()[stageShim].replace(
+    process.platform === 'win32' ? '%~dp0..\\dodd-core' : '$ws/../dodd-core',
+    process.platform === 'win32' ? core : core.split(path.sep).join('/')));
+  fs.chmodSync(path.join(stage, stageShim), 0o755);
+  write(path.join(core, 'ops/scripts/staging.mjs'), `import fs from 'node:fs'; import path from 'node:path'; import net from 'node:net';
+    import {registerDashboardOwner} from './lib/dashboard-ownership.mjs';
+    const args=process.argv.slice(2), port=Number(args[args.indexOf('--port')+1]);
+    fs.writeFileSync(path.join(process.env.DODD_HOME,'.dodd/staging-dispatch.json'),JSON.stringify(args));
+    registerDashboardOwner(process.env.DODD_HOME,port); net.createServer().listen(port,'127.0.0.1');`);
+  let r = await result(launch(process.execPath, [path.join(core, 'ops/scripts/update.mjs'), '--ws', stage, '--core', core, '--port', String(stagePort), '--restart-only'], stage));
+  await ready(stage, stagePort);
+  const dispatched = readJson(path.join(stage, '.dodd/staging-dispatch.json'));
+  check('updater restarts through generated staging shim and marker', r.status === 0 && dispatched[0] === 'start' &&
+    dispatched[dispatched.indexOf('--ws') + 1] === b && dispatched[dispatched.indexOf('--port') + 1] === String(stagePort), r.output);
+  r = await stop(stage, stagePort); check('disposable staging backend stops through owned fallback', r.status === 0 && !await listening(stagePort), r.output);
+  }
+  console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
+} finally {
+  for (const owner of owners) {
+    if (!sameProcess(owner.row, processSnapshot().get(owner.row.pid))) continue;
+    await stop(owner.ws, owner.port);
+  }
+  for (const child of children) {
+    if (!alive(child)) continue;
+    if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } }
+    await until(() => !alive(child), 5000);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

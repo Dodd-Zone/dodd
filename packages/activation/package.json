@@ -1,0 +1,22 @@
+{
+  "name": "@dodd/activation",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Protected activation: Dodd supplies workspace skills, pinned checks and project app code only at the revision the owner approved on this machine. Plain ESM with hand-written types, so hooks run it with no build step.",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "selftest": "node src/store.selftest.mjs && node src/approve.selftest.mjs && node src/materialize.selftest.mjs && node src/checks.selftest.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

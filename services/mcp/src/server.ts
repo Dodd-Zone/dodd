@@ -1,0 +1,664 @@
+// The Dodd MCP server's tools: tasks, the brain dump, presence and roadmaps,
+// for any Claude Code session. Every call goes through @dodd/tasks, the same library the
+// dashboard's HTTP API uses, and writes the workspace files directly (atomically,
+// before the call returns), so it works whether or not the dashboard is running.
+//
+// Errors a caller can fix (a bad field, an unknown id, a stale edit) come back
+// as tool results with isError set, carrying the details, not as exceptions.
+
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ActionError } from "@dodd/core-lib/actions";
+import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
+import { defaultScan, type ScanResult } from "./leak-scan.ts";
+import { registerProjectContextTools } from "./project-context.ts";
+import { registerContentTools } from "./content-tools.ts";
+import { registerPresenceTools } from "./presence-tools.ts";
+import { registerSessionLogTools } from "./session-log-tools.ts";
+import { registerRoadmapTools } from "./roadmap-tools.ts";
+import { attachPackTools } from "./pack-tools.ts";
+import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
+import { capBrief } from "./brief-cap.ts";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import {
+  InboxNoteNotFoundError,
+  STATUSES,
+  OWNERS,
+  TaskConflictError,
+  TaskFieldsSchema,
+  TaskNotFoundError,
+  TaskPatchSchema,
+  TaskValidationError,
+  archiveNote,
+  captureNote,
+  compareTasks,
+  isOpen,
+  isReadyForAgent,
+  isSessionId,
+  WORK_SCOPES,
+  SCOPE_DEFS,
+  inScope,
+  inProject,
+  projectResolver,
+  storedProject,
+  labelChoices,
+  listNotes,
+  localDate,
+  openTaskStore,
+  projectChoices,
+  triageNote,
+  askDecision,
+  getDecision,
+  listDecisions,
+  markDelivered,
+  taskResolver,
+  deliverTaskAnswer,
+  deliverPendingTaskAnswers,
+  deliverTaskAnswersFor,
+  DecisionNotFoundError,
+  readActivity,
+  buildBrief,
+  presenceNextActions,
+  workspaceFingerprint,
+  BRIEF_WORKSPACE_HEADER,
+  activeMissions,
+  addComment,
+  listComments,
+  CommentInvalidError,
+  withActivityActor,
+  type Task,
+} from "@dodd/tasks";
+
+export interface Workspace {
+  /** <workspace>/content */
+  contentDir: string;
+  /** <workspace>/.dodd */
+  stateDir: string;
+}
+
+const FIELD_HELP: Record<string, string> = {
+  title: "Short imperative title, e.g. 'Renew the staging certificate'.",
+  status: `A status id from project_list (built in: ${STATUSES.join(", ")}). A status in the waiting category means on someone else (set waiting_on).`,
+  owner: "'me' for work the user does, 'ai' for work to hand to an agent (give it a '## Brief' in the body).",
+  project: "A project key from project_list (e.g. CSA; its name works too). The task then gets a key like CSA-12. Free text is allowed but prefer an existing project. Left out on create, the task goes to the default project when the settings have one (project_list shows it).",
+  labels: "Short tags, e.g. ['ci', 'docs'].",
+  priority: "A priority id from project_list, highest first (built in: p1, p2, p3).",
+  due: "Deadline, YYYY-MM-DD.",
+  scheduled: "Do-on date (defer until), YYYY-MM-DD; separate from the deadline.",
+  estimate: "Rough size, e.g. '15m', '1h', 'half-day'.",
+  jira: "A Jira key this relates to (link only; Dodd never syncs Jira).",
+  waiting_on: "Who or what the task waits on, when status is 'waiting'.",
+  sessions: "Claude session ids that worked on the task. Prefer task_link_session.",
+  links: "Wiki-links to related content, e.g. '[[my-mission]]'.",
+  refs: "Absolute paths of files or folders on this machine the task is about (references only; nothing is copied).",
+  source: "Where the task came from (an inbox note, a session, a meeting).",
+  repo: "The repo the code work happens in: its checkout's absolute path, or owner/name.",
+  branch: "The git branch the work is on, e.g. 'feat/my-change'.",
+  worktree: "Absolute path of the worktree the work is done in.",
+  pr: "The pull request's URL. The task-pr-drift job asks in Needs you once it is merged or closed.",
+  worker: "The session working the task now and its harness, e.g. {session: '<id>', harness: 'claude-code'}. Prefer task_link_session with harness. Not 'owner' (me or ai).",
+  body: "Markdown body: notes, '- [ ]' checklist lines, and for owner 'ai' a '## Brief' section the agent follows.",
+};
+
+function described<T extends Record<string, z.ZodTypeAny>>(shape: T): T {
+  const out: Record<string, z.ZodTypeAny> = {};
+  for (const [k, v] of Object.entries(shape)) out[k] = FIELD_HELP[k] ? v.describe(FIELD_HELP[k]) : v;
+  return out as T;
+}
+
+const createShape = {
+  ...described(TaskFieldsSchema.shape),
+  body: z.string().max(100_000).optional().describe(FIELD_HELP.body),
+};
+const patchShape = described(TaskPatchSchema.shape);
+
+function ok(value: unknown): CallToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+
+function fail(message: string, details?: Record<string, unknown>): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: message, ...details }, null, 2) }] };
+}
+
+/** Known, caller-fixable errors become tool errors; anything else is rethrown. */
+function guard(fn: () => CallToolResult): CallToolResult {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof TaskValidationError) return fail("invalid task fields", { issues: e.issues });
+    if (e instanceof TaskNotFoundError) return fail(e.message);
+    if (e instanceof DecisionNotFoundError) return fail(`${e.message}; call decision_list to find it`);
+    if (e instanceof InboxNoteNotFoundError) return fail(`${e.message}; call inbox_list for the current note ids`);
+    if (e instanceof CommentInvalidError) return fail(e.message);
+    if (e instanceof TaskConflictError) {
+      return fail("the task changed since you read it; re-read it with task_get and apply your change again", {
+        id: e.id,
+        updated_now: e.current,
+      });
+    }
+    throw e;
+  }
+}
+
+/** The fields worth showing in a list (no body). */
+function summary(t: Task) {
+  return {
+    id: t.id,
+    ...(t.key ? { key: t.key } : {}),
+    title: t.title,
+    status: t.status,
+    owner: t.owner,
+    ...(t.priority ? { priority: t.priority } : {}),
+    ...(t.due ? { due: t.due } : {}),
+    ...(t.scheduled ? { scheduled: t.scheduled } : {}),
+    ...(t.project ? { project: t.project } : {}),
+    ...(t.labels?.length ? { labels: t.labels } : {}),
+    ...(t.waiting_on ? { waiting_on: t.waiting_on } : {}),
+    ...(t.repo ? { repo: t.repo } : {}),
+    ...(t.branch ? { branch: t.branch } : {}),
+    ...(t.pr ? { pr: t.pr } : {}),
+    ...(t.worker ? { worker: t.worker } : {}),
+    ...(t.owner === "ai" ? { ready_for_agent: isReadyForAgent(t) } : {}),
+  };
+}
+
+export interface ServerOptions {
+  /** The leak scan presence_set and notice_send run over their text (tests pass a fake). */
+  scan?: (text: string) => ScanResult | Promise<ScanResult>;
+  /** The core checkout, for the leak scan. */
+  codeRoot?: string;
+  /** The presence tools' clock (tests pass a fixed one). */
+  now?: () => Date;
+  /** Caller harness for presence_set fallback (e.g. 'claude-code', 'codex', 'antigravity'). */
+  harness?: string;
+  /** Activity and comment actor name for this server instance (default DODD_ACTOR or 'claude'). */
+  actor?: string;
+  /** Allow fallback to process.env.CLAUDE_CODE_SESSION_ID (true in stdio, false in shared HTTP). */
+  allowEnvSessionId?: boolean;
+}
+
+export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpServer {
+  const server = new McpServer(
+    { name: "dodd", version: "0.1.0" },
+    {
+      instructions:
+        "Dodd is the user's personal task list and brain dump (not Jira). Use task_list / task_get to see work, " +
+        "task_create / task_update to record it, task_link_session when this session works on a task, and " +
+        "inbox_capture to drop an unstructured note for later triage. Read before you write: task_update takes " +
+        "if_updated (the task's 'updated' value) and refuses a stale edit.",
+    },
+  );
+  const workspaceRoot = dirname(ws.contentDir);
+  const defaultHarness = opts.harness ?? process.env.DODD_HARNESS ?? "claude-code";
+  const defaultActor = opts.actor ?? process.env.DODD_ACTOR ?? "claude";
+  const allowEnvSessionId = opts.allowEnvSessionId ?? true;
+  const runAct = <T>(fn: () => T): T => withActivityActor(defaultActor, fn);
+  const codeRoot = opts.codeRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  // Before any core tool registers: pack tools compose into the SDK's own list and call handlers.
+  attachPackTools(server, { workspaceRoot, coreRoot: codeRoot });
+  registerProjectContextTools(server, workspaceRoot);
+  registerContentTools(server, workspaceRoot);
+  const scan = opts.scan ?? defaultScan(codeRoot);
+  registerPresenceTools(server, ws.stateDir, {
+    scan,
+    now: opts.now ? () => opts.now!().getTime() : undefined,
+    defaultHarness,
+    allowEnvSessionId,
+  });
+  registerSessionLogTools(server, workspaceRoot, ws.contentDir);
+  const store = () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir });
+  /** Best effort: a numbered task answer saved by a process that stopped before
+   *  delivering reaches its task on the next read. It completes a write the user
+   *  already made (an idempotent record), so these tools stay read-only. A failing
+   *  delivery never fails the read: it stays pending and is reported (busy is
+   *  transient and left out). */
+  const PROBLEMS = new Set(["error", "no-task", "damaged"]);
+  const deliverPending = (run: () => { id: string; status: string; error?: string }[]) => {
+    try {
+      return run().filter((r) => PROBLEMS.has(r.status));
+    } catch (error) {
+      return [{ id: "", status: "error", error: (error as Error).message }];
+    }
+  };
+  /** The settings' project resolver (aliases to their key), or labels as stored when the settings cannot be read. */
+  const projectOrStored = (settings: () => Parameters<typeof projectResolver>[0]) => {
+    try {
+      return projectResolver(settings());
+    } catch {
+      return storedProject;
+    }
+  };
+
+  server.registerTool(
+    "task_list",
+    {
+      title: "List Dodd tasks",
+      description:
+        "List tasks, most urgent first (overdue, due soon, priority). Open tasks only unless include_closed or status says otherwise. Returns fields without the body; use task_get for one task in full.",
+      inputSchema: {
+        status: z.array(z.string()).optional().describe("Only these status ids (project_list lists them)."),
+        include_closed: z.boolean().optional().describe("Also list finished tasks (statuses in the closed category)."),
+        owner: z.enum(OWNERS).optional().describe("'me' or 'ai'."),
+        project: z.string().optional().describe("A project's key, name or alias: its tasks, including those still filed under an alias the project absorbed."),
+        unfiled: z.boolean().optional().describe("Only tasks with no project (a project named 'none' is a project, not this)."),
+        label: z.string().optional(),
+        query: z.string().optional().describe("Case-insensitive text in the title or body."),
+        ready_for_agent: z.boolean().optional().describe("Only AI tasks that have a brief and are still todo."),
+        scope: z.enum(WORK_SCOPES).optional().describe(`The records behind a count the brief or the dashboard shows, by its name: ${WORK_SCOPES.map((s) => `${s} (${SCOPE_DEFS[s].label})`).join("; ")}.`),
+        due_by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Only tasks due on or before this date."),
+        limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guard(() => {
+        const s = store();
+        const all = s.list();
+        const q = a.query?.toLowerCase();
+        const today = localDate();
+        const projectOf = projectOrStored(() => s.settings());
+        const rows = all
+          .filter((t) => (a.status ? a.status.includes(t.status) : a.include_closed || isOpen(t)))
+          .filter((t) => !a.owner || t.owner === a.owner)
+          .filter((t) => inProject(t, { project: a.project, unfiled: a.unfiled }, projectOf))
+          .filter((t) => !a.label || (t.labels ?? []).includes(a.label))
+          .filter((t) => !q || `${t.title}\n${t.body}`.toLowerCase().includes(q))
+          .filter((t) => !a.ready_for_agent || isReadyForAgent(t))
+          .filter((t) => !a.scope || inScope(t, a.scope, today))
+          .filter((t) => !a.due_by || (!!t.due && t.due <= a.due_by))
+          .sort(compareTasks);
+        const limit = a.limit ?? 50;
+        return ok({ total: rows.length, returned: Math.min(limit, rows.length), today, ...(a.scope ? { scope: a.scope } : {}), tasks: rows.slice(0, limit).map(summary) });
+      }),
+  );
+
+  server.registerTool(
+    "task_get",
+    {
+      title: "Read a Dodd task",
+      description:
+        "One task in full: every field, the markdown body (notes, checklist, '## Brief'), linked sessions, its file path, and the comments (the conversation about it: 'me' is the user, anything else an agent).",
+      inputSchema: {
+        id: TaskGetInput.shape.id.describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
+        if_updated: TaskGetInput.shape.if_updated.describe("Require the task's updated timestamp to match this revision."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guard(() => {
+        try {
+          // The server is reached through stdio or the local HTTP request guard.
+          // The activity actor label supplied by an MCP client carries no authority.
+          const ctx = taskActionContext(ws, { kind: "local-mcp" });
+          const { value: t } = taskGetAction.invoke(ctx, a);
+          // Answers to this task's questions: deliver pending ones and repair damaged records first.
+          // A no-task answer belongs to this task's report only when its question named this task.
+          const namesThis = (id: string) => {
+            try {
+              const ref = getDecision(ws.stateDir, id)?.asked_by.ref.trim().toUpperCase();
+              return ref === t.id || (!!t.key && ref === t.key);
+            } catch {
+              return false;
+            }
+          };
+          const problems = deliverPending(() => deliverTaskAnswersFor(ws, t.id)).filter((r) => r.status !== "no-task" || namesThis(r.id));
+          return ok({ ...t, resume: (t.sessions ?? []).map((s) => `claude --resume ${s}`), comments: listComments(ws.contentDir, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
+        } catch (e) {
+          if (!(e instanceof ActionError)) throw e;
+          if (e.code === "not-found") return fail(`no task ${a.id}; call task_list to find it`);
+          return fail(e.message, { code: e.code });
+        }
+      }),
+  );
+
+  server.registerTool(
+    "task_comment",
+    {
+      title: "Comment on a Dodd task",
+      description:
+        "Add a comment to a task: progress, a question for the user, what you found. It is shown in the task's conversation as written by this agent (the user's own comments show as 'me'). Pass session_id (the CLAUDE_CODE_SESSION_ID environment variable) so the user can open the session the comment came from. Read the existing comments with task_get first.",
+      inputSchema: {
+        id: z.string().describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
+        text: z.string().min(1).max(20_000).describe("Markdown."),
+        session_id: z.string().optional().describe("This Claude Code session's id (CLAUDE_CODE_SESSION_ID)."),
+      },
+    },
+    (a) =>
+      guard(() =>
+        runAct(() => {
+          const session = a.session_id?.trim() || (allowEnvSessionId ? process.env.CLAUDE_CODE_SESSION_ID : undefined) || undefined;
+          const s = store();
+          const c = addComment(s, ws.contentDir, ws.stateDir, s.idOf(a.id), {
+            text: a.text,
+            author: { kind: "agent", name: defaultActor },
+            session: session && isSessionId(session) ? session : undefined,
+          });
+          return ok(c);
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "task_create",
+    {
+      title: "Create a Dodd task",
+      description:
+        "Create a task. Only title is required. For work to hand to an agent set owner 'ai' and put a '## Brief' section in the body. The task is on disk when this returns.",
+      inputSchema: createShape,
+    },
+    (a) =>
+      guard(() =>
+        runAct(() => {
+          const { body, ...fields } = a;
+          const t = store().create(fields, body ?? "");
+          return ok(t);
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "task_update",
+    {
+      title: "Update a Dodd task",
+      description:
+        "Change fields of a task. null clears an optional field. 'body' replaces the whole body; 'append' adds a paragraph to the end of it instead (for progress notes). Pass if_updated (the 'updated' value you read) so a change made meanwhile is not overwritten.",
+      inputSchema: {
+        id: z.string().describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
+        ...patchShape,
+        append: z.string().max(20_000).optional().describe("Text to add at the end of the body, after a blank line."),
+        if_updated: z.string().optional().describe("The task's 'updated' timestamp from your last read; the update is refused if it changed."),
+      },
+    },
+    (a) =>
+      guard(() =>
+        runAct(() => {
+          const { id, append, if_updated, ...patch } = a;
+          const s = store();
+          const tid = id.trim().toUpperCase();
+          if (append) {
+            const cur = s.get(tid);
+            if (!cur) return fail(`no task ${id}; call task_list to find it`);
+            const base = (patch.body ?? cur.body).replace(/\s+$/, "");
+            patch.body = `${base ? `${base}\n\n` : ""}${append.trim()}\n`;
+          }
+          if (!Object.keys(patch).length) return fail("nothing to change: pass at least one field, body or append");
+          return ok(s.update(tid, patch, if_updated));
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "task_link_session",
+    {
+      title: "Link a Claude session to a task",
+      description:
+        "Record that a Claude Code session worked on a task, so it can be found and resumed later (claude --resume <id>). Call it when you start working on a task. The current session's id is in the CLAUDE_CODE_SESSION_ID environment variable (bash: echo $CLAUDE_CODE_SESSION_ID; PowerShell: $env:CLAUDE_CODE_SESSION_ID).",
+      inputSchema: {
+        id: z.string().describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
+        session_id: z.string().describe("The Claude Code session id (a UUID)."),
+        harness: z
+          .string()
+          .regex(/^[a-z][a-z0-9-]{0,39}$/)
+          .optional()
+          .describe("The harness this session runs in, e.g. 'claude-code' or 'codex'. Given, the session also becomes the task's worker (who is on it now)."),
+      },
+    },
+    (a) =>
+      guard(() =>
+        runAct(() => {
+          const sid = a.session_id.trim();
+          if (!isSessionId(sid)) return fail(`not a session id: ${a.session_id}`);
+          const task = store().linkSession(a.id.trim().toUpperCase(), sid, { harness: a.harness });
+          return ok({ ...summary(task), updated: task.updated });
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "inbox_capture",
+    {
+      title: "Capture to the Dodd brain dump",
+      description:
+        "Drop an unstructured note into the brain dump (content/inbox/) for later triage. Use it for anything worth not forgetting that is not yet a task. 'name: the rest' names the note by what comes before the colon (the title and file name); otherwise the first line, shortened, is the title. The whole text is always kept.",
+      inputSchema: {
+        text: z.string().min(1).max(20_000),
+        source: z.string().max(200).optional().describe("Where it came from, e.g. 'session in <project>'."),
+      },
+    },
+    (a) => guard(() => runAct(() => ok(captureNote(ws.contentDir, a.text, a.source)))),
+  );
+
+  server.registerTool(
+    "inbox_list",
+    {
+      title: "List the Dodd brain dump",
+      description: "Every note still waiting for triage, newest first, with its full text.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => guard(() => {
+      const notes = listNotes(ws.contentDir);
+      return ok({ total: notes.length, notes: notes.map(({ id, title, text, captured }) => ({ id, title, text, captured })) });
+    }),
+  );
+
+  server.registerTool(
+    "inbox_triage",
+    {
+      title: "Triage a brain-dump note into tasks",
+      description:
+        "Turn one inbox note into zero or more tasks and archive the note (moved to inbox/triaged/, naming the tasks it became). Calling it again for a note already triaged creates nothing and returns the same tasks with repeated: true. All tasks are validated first: if any field is invalid nothing is written. Pass an empty tasks list with a reason to archive a note that needs no task. Only call this after the user confirmed the proposed tasks.",
+      inputSchema: {
+        note_id: z.string().describe("The note id from inbox_list, e.g. inbox/2026-10-22-call-the-vendor.md."),
+        tasks: z
+          .array(z.object({ ...createShape }))
+          .max(20)
+          .describe("The tasks to create; each takes the same fields as task_create (source defaults to the archived note)."),
+        reason: z.string().max(200).optional().describe("Why no task, when tasks is empty (e.g. 'duplicate of T-0012', 'done already')."),
+      },
+    },
+    (a) =>
+      guard(() =>
+        runAct(() => {
+          const inputs = a.tasks.map(({ body, ...fields }) => ({ fields, body }));
+          const r = triageNote(store(), ws.contentDir, a.note_id.trim(), inputs, a.reason);
+          return ok({ note: r.note, archived_as: r.archivedAs, tasks: r.tasks.map(summary), ...(r.repeated ? { repeated: true } : {}) });
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "inbox_archive",
+    {
+      title: "Archive a brain-dump note",
+      description:
+        "Move a note out of the inbox without making a task (it is kept in inbox/triaged/ with the reason). Use inbox_triage when the note becomes tasks.",
+      inputSchema: {
+        note_id: z.string(),
+        reason: z.string().min(1).max(200).describe("e.g. 'duplicate of T-0012', 'done already', 'not needed'."),
+        became: z.array(z.string()).max(20).optional().describe("Task ids it became, if you created them separately."),
+      },
+    },
+    (a) => guard(() => runAct(() => ok({ archived_as: archiveNote(ws.contentDir, a.note_id.trim(), { reason: a.reason, became: a.became }) }))),
+  );
+
+  server.registerTool(
+    "project_list",
+    {
+      title: "List Dodd projects, labels, statuses and priorities",
+      description:
+        "What a task can be filed under and set to: registered projects from manifests or task settings (group 'project'), free text already on tasks (group 'used'), defaultProject, labels, statuses with categories, and priorities. Use a stable project key when names overlap.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      guard(() => {
+        const s = store();
+        const tasks = s.list();
+        const settings = s.settings();
+        return ok({
+          // A picker may start in a project's directory; tool output never carries machine paths.
+          projects: projectChoices(ws.contentDir, tasks, settings).map(({ dir: _dir, ...choice }) => choice),
+          ...(settings.defaultProject ? { defaultProject: settings.defaultProject } : {}),
+          labels: labelChoices(tasks),
+          statuses: settings.statuses.map((x) => ({ id: x.id, label: x.label, category: x.category })),
+          priorities: settings.priorities.map((x) => ({ id: x.id, label: x.label })),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "decision_ask",
+    {
+      title: "Ask the user a question in Dodd",
+      description:
+        "Post a question with 2 to 6 answers to the user's Needs you list, for a choice you should not make alone and that can wait (the user answers in the dashboard, maybe hours later). Name who is asking: a task id or key (the answer then reaches that task; task_get shows it in its notes or comments), a job name, or this session's id. Returns the question id; check it later with decision_get. If you need the answer now, ask in the conversation instead.",
+      inputSchema: {
+        question: z.string().min(3).max(500),
+        options: z.array(z.string().min(1).max(120)).min(2).max(6).describe("Short answers, e.g. ['Ship Friday', 'Wait for QA']."),
+        allow_other: z.boolean().optional().describe("Accept a free-text answer too (default true)."),
+        context: z.string().max(2000).optional().describe("What the user needs to know to answer, a few lines."),
+        asked_by: z.object({ kind: z.enum(["task", "job", "session"]), ref: z.string().min(1).max(120) }),
+      },
+    },
+    (a) => guard(() => runAct(() => ok(askDecision(ws.stateDir, a, { resolveTask: taskResolver(store()) })))),
+  );
+
+  server.registerTool(
+    "decision_get",
+    {
+      title: "Read a question's answer",
+      description: "A question from decision_ask, with the user's answer once given (answer.choice, answer.note). Reading a session's answered question marks it delivered; a task's answer is delivered as a task comment authored by dodd (delivery shows a problem), and a job's answer only by its next run.",
+      inputSchema: { id: z.string().describe("The id decision_ask returned, e.g. Q-mg9x1k2a7f3c.") },
+    },
+    (a) =>
+      guard(() =>
+        runAct(() => {
+          const q = getDecision(ws.stateDir, a.id.trim());
+          if (!q) return fail(`no question ${a.id}; call decision_list to find it`);
+          // A numbered task answer is settled by its delivery record, not by this read.
+          const numberedTask = q.asked_by.kind === "task" && q.answer?.rev !== undefined;
+          const problems = numberedTask ? deliverPending(() => [deliverTaskAnswer(ws, q.id, { rev: q.answer!.rev })]) : [];
+          // A job's answer is acknowledged only by the run whose prompt contained it.
+          if (q.answer && !q.delivered_at && !numberedTask && q.asked_by.kind !== "job") markDelivered(ws.stateDir, [q]);
+          return ok({ ...(getDecision(ws.stateDir, q.id) ?? q), ...(problems.length ? { delivery: problems[0] } : {}) });
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "decision_list",
+    {
+      title: "List questions in Dodd",
+      description: "Questions waiting for the user (default), or answered ones too, optionally only those a given task, job or session asked. Also completes delivery of saved task answers; delivery_problems lists any that cannot reach their task.",
+      inputSchema: {
+        include_answered: z.boolean().optional(),
+        asked_by_ref: z.string().optional().describe("Only questions this task id, job name or session id asked."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guard(() => {
+        const problems = deliverPending(() => deliverPendingTaskAnswers(ws));
+        const qs = listDecisions(ws.stateDir, {
+          ...(a.include_answered ? {} : { open: true }),
+          ...(a.asked_by_ref ? { asked_by: { ref: a.asked_by_ref } } : {}),
+        });
+        return ok({ total: qs.length, decisions: qs.slice(0, 50), ...(problems.length ? { delivery_problems: problems } : {}) });
+      }),
+  );
+
+  server.registerTool(
+    "dodd_brief",
+    {
+      title: "Dodd snapshot brief",
+      description:
+        "Where things stand, in about 600 tokens: today's tasks (overdue, due, in progress, ready for an agent), questions waiting, Needs you, job health, untracked sessions, active missions and the next actions sessions left behind. Read it first in a session about the user's work instead of scanning the workspace. Delivers any saved task answer that has not reached its task yet.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      deliverPending(() => deliverPendingTaskAnswers(ws));
+      // The dashboard knows job health and every Needs you rule; ask it first. Its brief is used only when it
+      // names this server's workspace: a dashboard for another workspace (the default URL while this server
+      // serves a second workspace) would show that workspace's tasks and next actions as this one's.
+      const base = (process.env.DODD_DASHBOARD_URL || "http://127.0.0.1:38472").replace(/\/+$/, "");
+      let otherWorkspace = false;
+      try {
+        // Generous: a dev-mode dashboard compiles the route on its first request.
+        const res = await fetch(`${base}/api/brief`, { signal: AbortSignal.timeout(10_000) });
+        if (res.ok) {
+          const text = await res.text();
+          if (res.headers.get(BRIEF_WORKSPACE_HEADER) === workspaceFingerprint(ws)) {
+            return { content: [{ type: "text", text: capBrief(text) }] };
+          }
+          otherWorkspace = true;
+        }
+      } catch {
+        /* not running: build what the files can tell */
+      }
+      const unread: ("tasks" | "decisions" | "missions")[] = [];
+      const read = <T>(source: typeof unread[number], load: () => T[]): T[] => {
+        try {
+          return load();
+        } catch {
+          unread.push(source);
+          return [];
+        }
+      };
+      // The same roadmap line the dashboard's brief gives (ready steps included), from the files.
+      let roadmapsLine = "";
+      try {
+        roadmapsLine = roadmapsBriefLine(listRoadmaps(ws.contentDir, ws.stateDir));
+      } catch {
+        /* omit if unreadable, as the dashboard does */
+      }
+      const text = buildBrief({
+        tasks: read("tasks", () => store().list()),
+        projectOf: projectOrStored(() => store().settings()),
+        decisions: read("decisions", () => listDecisions(ws.stateDir, { open: true })),
+        missions: read("missions", () => activeMissions(ws.contentDir)),
+        jobs: null,
+        paused: null,
+        untracked: null,
+        needsYou: null,
+        nextActions: presenceNextActions(ws.stateDir),
+        dashboardUnavailable: true,
+        extras: [roadmapsLine].filter((x): x is string => !!x),
+        unread,
+        source: otherWorkspace
+          ? "from the workspace files; the dashboard that answered serves another workspace (or is older than this server), so job health, Needs you and sessions are unknown"
+          : "from the workspace files; the dashboard could not be reached, so job health, Needs you and sessions are unknown",
+      });
+      return { content: [{ type: "text", text }] };
+    },
+  );
+
+  server.registerTool(
+    "activity_list",
+    {
+      title: "What happened in Dodd",
+      description:
+        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (the dashboard's Activity page shows them).",
+      inputSchema: {
+        days: z.number().int().min(1).max(90).optional().describe("How far back, default 7."),
+        area: z.enum(["task", "inbox", "decision", "session", "job", "mission"]).optional(),
+        limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guard(() => {
+        const since = new Date(Date.now() - (a.days ?? 7) * 86_400_000).toISOString();
+        const kinds = a.area ? (a.area === "job" ? ["job.", "jobs."] : [`${a.area}.`]) : undefined;
+        const events = readActivity(ws.stateDir, { since, kinds, limit: a.limit ?? 50 });
+        return ok({ total: events.length, events });
+      }),
+  );
+
+  registerRoadmapTools(server, ws, guard, ok);
+
+  return server;
+}

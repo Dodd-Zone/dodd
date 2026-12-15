@@ -1,0 +1,25 @@
+{
+  "name": "@dodd/run-state",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "SQLite (Drizzle) run-history + per-job state store for the Dodd jobs scheduler. Consumed as TS source via tsx (no build step).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.10.1",
+    "drizzle-orm": "^0.38.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

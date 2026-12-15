@@ -1,0 +1,31 @@
+name: release-pr
+
+# main takes only the release PR from stage, titled "Release x.y.z" (opened by
+# release.mjs <version> --prepare; docs/shipping.md, "Releasing"). Branch
+# protection is not available on this repo's plan, so this check fails any other
+# PR into main. Its own workflow, so a retitle (edited) re-runs only this check,
+# and release.mjs's wait for the "ci" workflow does not count it.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Only stage, titled "Release x.y.z", merges into main
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: node ops/scripts/release-pr-check.mjs

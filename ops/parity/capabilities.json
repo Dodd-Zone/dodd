@@ -1,0 +1,1260 @@
+{
+  "schemaVersion": 1,
+  "evidence": "source",
+  "exceptions": {
+    "no-managed-install": {
+      "support": "missing",
+      "explanation": "Codex sync has no managed skill or agent installer.",
+      "workaround": "Read the source instructions and use available MCP tools.",
+      "check": "Inspect the effective Codex home's installed skills and agents."
+    },
+    "adapted-workflow": {
+      "support": "partial",
+      "explanation": "Generated host instructions retain tool and delegation prerequisites.",
+      "workaround": "Perform unsupported steps manually with the documented CLI or MCP equivalent.",
+      "check": "Review the effective host's tools before invoking the workflow."
+    },
+    "unmapped-event": {
+      "support": "missing",
+      "explanation": "The adapter has no registration for this event or mode.",
+      "workaround": "Use the corresponding source workflow or invoke an applicable MCP tool manually.",
+      "check": "Compare native hook registrations with the requested event."
+    },
+    "no-compaction-event": {
+      "support": "not-possible",
+      "explanation": "The documented Antigravity event interface exposes no compaction boundary.",
+      "workaround": "Use PostInvocation checkpoints or session_log_write before compaction.",
+      "check": "Inspect the host event contract."
+    },
+    "codex-trust": {
+      "support": "partial",
+      "explanation": "Checkpoint and facts capture requires command trust and a usable transcript payload.",
+      "workaround": "Review the generated command in /hooks or write a checkpoint through MCP.",
+      "check": "Inspect trust and capture a real event in the effective home."
+    },
+    "codex-adapter": {
+      "support": "partial",
+      "explanation": "The Codex adapter runs this once its hooks.json handler is trusted in /hooks; Codex hooks cannot ask, so a guard that would ask blocks the call with its reason, and apply_patch is checked per target file.",
+      "workaround": "Trust the Dodd hooks in /hooks after codex-sync; the user runs an asked-about call themselves after reviewing it.",
+      "check": "Run codex-sync --check, then review the Dodd hooks' trust in /hooks of the effective Codex home."
+    },
+    "adapted-event": {
+      "support": "partial",
+      "explanation": "This event uses the Antigravity payload and tool surface; its context and acknowledgement differ by event.",
+      "workaround": "Use PreInvocation for context, manual MCP checkpoints for facts and explicit verification for guards.",
+      "check": "Exercise the event in an isolated host installation."
+    },
+    "checkpoint-alias": {
+      "support": "missing",
+      "explanation": "The dispatcher alias supplies no native checkpoint event or mode argument.",
+      "workaround": "Use the registered precompact or postcompact handler.",
+      "check": "Check the plugin event mapping and checkpoint handler arguments."
+    },
+    "band-host": {
+      "support": "partial",
+      "explanation": "Rendering depends on the host loading the declared prompt mod.",
+      "workaround": "Use dashboard Sessions or the status skill.",
+      "check": "Check band rendering in the installed host."
+    },
+    "no-band-adapter": {
+      "support": "missing",
+      "explanation": "This harness has no Dodd prompt band adapter.",
+      "workaround": "Use dashboard Sessions or the status workflow.",
+      "check": "Inspect the generated plugin and host UI."
+    },
+    "no-model-executor": {
+      "support": "missing",
+      "explanation": "Only the Claude executable is registered for model jobs.",
+      "workaround": "Trigger the configured Claude job from the dashboard or CLI.",
+      "check": "Check the job definition and executor binary."
+    },
+    "spawnable-model": {
+      "support": "partial",
+      "explanation": "The Windows runner requires a directly spawnable Claude executable.",
+      "workaround": "Configure the native executable and verify its resolution.",
+      "check": "Check the effective runner binary."
+    },
+    "configured-model-job": {
+      "support": "partial",
+      "explanation": "The model job needs an enabled definition, tool allowlist and working Claude installation.",
+      "workaround": "Use the jobs plan and configure the required bindings.",
+      "check": "Inspect job plan and executor availability."
+    },
+    "worktree-profile": {
+      "support": "partial",
+      "explanation": "Profile commands and paths depend on the host shell and filesystem.",
+      "workaround": "Use a platform-specific disposable profile.",
+      "check": "Verify path resolution and commands in the target profile."
+    },
+    "session-resume": {
+      "support": "partial",
+      "explanation": "Resume hints may identify Claude for a different harness.",
+      "workaround": "Use the Sessions view with the correct home and session ID.",
+      "check": "Inspect the linked session harness."
+    },
+    "native-index": {
+      "support": "partial",
+      "explanation": "Indexed content needs a working native SQLite binding for the installed Node ABI.",
+      "workaround": "Install matching native dependencies and check the index.",
+      "check": "Run the content-index package fixture on the target architecture."
+    },
+    "configured-job": {
+      "support": "partial",
+      "explanation": "The job needs install-specific inputs, paths or external service bindings.",
+      "workaround": "Review the job plan and configure its inputs before enabling it.",
+      "check": "Run the job plan on the target installation."
+    },
+    "release-host": {
+      "support": "partial",
+      "explanation": "Release orchestration needs git, account routing and usable platform smoke checks.",
+      "workaround": "Run release checks on an accepted authoring host.",
+      "check": "Replay the disposable release fixtures on this host."
+    },
+    "restart-path": {
+      "support": "partial",
+      "explanation": "Restart depends on the selected launch strategy, installed shims and process preflight.",
+      "workaround": "Inspect the action plan and use the supported workspace launcher.",
+      "check": "Verify the restart path in an isolated install."
+    },
+    "host-check": {
+      "support": "partial",
+      "explanation": "The diagnostic cannot establish native trust or host acceptance.",
+      "workaround": "Inspect the resolved home and verify the relevant action manually.",
+      "check": "Check an isolated install and its local health."
+    },
+    "headless-open": {
+      "support": "partial",
+      "explanation": "A desktop opener or WSL interop may be unavailable.",
+      "workaround": "Use the printed local URL in a browser.",
+      "check": "Check opener availability in the target session."
+    },
+    "agy-core-path": {
+      "support": "partial",
+      "explanation": "A custom Unix launcher may require explicit core selection.",
+      "workaround": "Supply --core and the effective Antigravity home.",
+      "check": "Use sync --check with explicit paths."
+    }
+  },
+  "profiles": {
+    "action-doctor": {
+      "claude-code": {
+        "windows": "host-check",
+        "macos": "host-check",
+        "linux": "host-check"
+      },
+      "codex": {
+        "windows": "host-check",
+        "macos": "host-check",
+        "linux": "host-check"
+      },
+      "antigravity": {
+        "windows": "host-check",
+        "macos": "host-check",
+        "linux": "host-check"
+      }
+    },
+    "shared": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      }
+    },
+    "action-open": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "headless-open"
+      },
+      "codex": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "headless-open"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "headless-open"
+      }
+    },
+    "action-release": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "release-host",
+        "linux": "release-host"
+      },
+      "codex": {
+        "windows": "supported",
+        "macos": "release-host",
+        "linux": "release-host"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "release-host",
+        "linux": "release-host"
+      }
+    },
+    "action-sync": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "codex-trust",
+        "macos": "codex-trust",
+        "linux": "codex-trust"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "agy-core-path",
+        "linux": "agy-core-path"
+      }
+    },
+    "action-update": {
+      "claude-code": {
+        "windows": "restart-path",
+        "macos": "restart-path",
+        "linux": "restart-path"
+      },
+      "codex": {
+        "windows": "restart-path",
+        "macos": "restart-path",
+        "linux": "restart-path"
+      },
+      "antigravity": {
+        "windows": "restart-path",
+        "macos": "restart-path",
+        "linux": "restart-path"
+      }
+    },
+    "action-wt": {
+      "claude-code": {
+        "windows": "worktree-profile",
+        "macos": "worktree-profile",
+        "linux": "worktree-profile"
+      },
+      "codex": {
+        "windows": "worktree-profile",
+        "macos": "worktree-profile",
+        "linux": "worktree-profile"
+      },
+      "antigravity": {
+        "windows": "worktree-profile",
+        "macos": "worktree-profile",
+        "linux": "worktree-profile"
+      }
+    },
+    "agent-admin": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "no-managed-install",
+        "macos": "no-managed-install",
+        "linux": "no-managed-install"
+      },
+      "antigravity": {
+        "windows": "adapted-workflow",
+        "macos": "adapted-workflow",
+        "linux": "adapted-workflow"
+      }
+    },
+    "hook-checkpoint": {
+      "claude-code": {
+        "windows": "checkpoint-alias",
+        "macos": "checkpoint-alias",
+        "linux": "checkpoint-alias"
+      },
+      "codex": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      },
+      "antigravity": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      }
+    },
+    "hook-codex-adapter": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "codex-adapter",
+        "macos": "codex-adapter",
+        "linux": "codex-adapter"
+      },
+      "antigravity": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      }
+    },
+    "hook-facts": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      },
+      "antigravity": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      }
+    },
+    "hook-post-invocation": {
+      "claude-code": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      },
+      "codex": {
+        "windows": "unmapped-event",
+        "macos": "unmapped-event",
+        "linux": "unmapped-event"
+      },
+      "antigravity": {
+        "windows": "adapted-event",
+        "macos": "adapted-event",
+        "linux": "adapted-event"
+      }
+    },
+    "hook-postcompact": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "codex-trust",
+        "macos": "codex-trust",
+        "linux": "codex-trust"
+      },
+      "antigravity": {
+        "windows": "no-compaction-event",
+        "macos": "no-compaction-event",
+        "linux": "no-compaction-event"
+      }
+    },
+    "hook-session-start": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "codex-adapter",
+        "macos": "codex-adapter",
+        "linux": "codex-adapter"
+      },
+      "antigravity": {
+        "windows": "adapted-event",
+        "macos": "adapted-event",
+        "linux": "adapted-event"
+      }
+    },
+    "hook-stop": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "codex-trust",
+        "macos": "codex-trust",
+        "linux": "codex-trust"
+      },
+      "antigravity": {
+        "windows": "adapted-event",
+        "macos": "adapted-event",
+        "linux": "adapted-event"
+      }
+    },
+    "job-runner-briefing-daily-briefing": {
+      "claude-code": {
+        "windows": "configured-model-job",
+        "macos": "configured-model-job",
+        "linux": "configured-model-job"
+      },
+      "codex": {
+        "windows": "no-model-executor",
+        "macos": "no-model-executor",
+        "linux": "no-model-executor"
+      },
+      "antigravity": {
+        "windows": "no-model-executor",
+        "macos": "no-model-executor",
+        "linux": "no-model-executor"
+      }
+    },
+    "job-runner-claude": {
+      "claude-code": {
+        "windows": "spawnable-model",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "no-model-executor",
+        "macos": "no-model-executor",
+        "linux": "no-model-executor"
+      },
+      "antigravity": {
+        "windows": "no-model-executor",
+        "macos": "no-model-executor",
+        "linux": "no-model-executor"
+      }
+    },
+    "job-runner-dodd-improve-lessons-intake": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "configured-job",
+        "linux": "configured-job"
+      },
+      "codex": {
+        "windows": "supported",
+        "macos": "configured-job",
+        "linux": "configured-job"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "configured-job",
+        "linux": "configured-job"
+      }
+    },
+    "job-runner-updates-content-commit": {
+      "claude-code": {
+        "windows": "configured-job",
+        "macos": "configured-job",
+        "linux": "configured-job"
+      },
+      "codex": {
+        "windows": "configured-job",
+        "macos": "configured-job",
+        "linux": "configured-job"
+      },
+      "antigravity": {
+        "windows": "configured-job",
+        "macos": "configured-job",
+        "linux": "configured-job"
+      }
+    },
+    "mcp-tool-content-read": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "native-index",
+        "linux": "native-index"
+      },
+      "codex": {
+        "windows": "supported",
+        "macos": "native-index",
+        "linux": "native-index"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "native-index",
+        "linux": "native-index"
+      }
+    },
+    "mcp-tool-task-get": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "session-resume",
+        "macos": "session-resume",
+        "linux": "session-resume"
+      },
+      "antigravity": {
+        "windows": "session-resume",
+        "macos": "session-resume",
+        "linux": "session-resume"
+      }
+    },
+    "mod-band": {
+      "claude-code": {
+        "windows": "band-host",
+        "macos": "band-host",
+        "linux": "band-host"
+      },
+      "codex": {
+        "windows": "no-band-adapter",
+        "macos": "no-band-adapter",
+        "linux": "no-band-adapter"
+      },
+      "antigravity": {
+        "windows": "no-band-adapter",
+        "macos": "no-band-adapter",
+        "linux": "no-band-adapter"
+      }
+    },
+    "skill-add-folder": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      },
+      "codex": {
+        "windows": "no-managed-install",
+        "macos": "no-managed-install",
+        "linux": "no-managed-install"
+      },
+      "antigravity": {
+        "windows": "supported",
+        "macos": "supported",
+        "linux": "supported"
+      }
+    },
+    "skill-ship": {
+      "claude-code": {
+        "windows": "supported",
+        "macos": "worktree-profile",
+        "linux": "worktree-profile"
+      },
+      "codex": {
+        "windows": "no-managed-install",
+        "macos": "no-managed-install",
+        "linux": "no-managed-install"
+      },
+      "antigravity": {
+        "windows": "adapted-workflow",
+        "macos": "worktree-profile",
+        "linux": "worktree-profile"
+      }
+    }
+  },
+  "capabilities": [
+    {
+      "id": "action:doctor",
+      "kind": "action",
+      "source": "ops/scripts/doctor.mjs",
+      "profile": "action-doctor"
+    },
+    {
+      "id": "action:hook",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:open",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "action-open"
+    },
+    {
+      "id": "action:pack-grant",
+      "kind": "action",
+      "source": "ops/scripts/pack-grant.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:packs",
+      "kind": "action",
+      "source": "ops/scripts/packs.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:publish",
+      "kind": "action",
+      "source": "ops/scripts/publish-release.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:release",
+      "kind": "action",
+      "source": "ops/scripts/release.mjs",
+      "profile": "action-release"
+    },
+    {
+      "id": "action:staging",
+      "kind": "action",
+      "source": "ops/scripts/staging.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:start",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:sync",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "action-sync"
+    },
+    {
+      "id": "action:task-get",
+      "kind": "action",
+      "source": "ops/scripts/task-get.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:update",
+      "kind": "action",
+      "source": "ops/scripts/update.mjs",
+      "profile": "action-update"
+    },
+    {
+      "id": "action:upgrade",
+      "kind": "action",
+      "source": "ops/scripts/upgrade.mjs",
+      "profile": "action-update"
+    },
+    {
+      "id": "action:versions",
+      "kind": "action",
+      "source": "ops/scripts/versions.mjs",
+      "profile": "shared"
+    },
+    {
+      "id": "action:wt",
+      "kind": "action",
+      "source": "ops/scripts/wt.mjs",
+      "profile": "action-wt"
+    },
+    {
+      "id": "agent:admin",
+      "kind": "agent",
+      "source": "plugins/dodd/agents/admin.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "hook:checkpoint",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "checkpoint-hook"
+      },
+      "native": [],
+      "profile": "hook-checkpoint"
+    },
+    {
+      "id": "hook:facts",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "checkpoint-hook"
+      },
+      "native": [
+        {
+          "event": "SessionEnd",
+          "handler": "checkpoint-hook",
+          "matcher": "",
+          "args": "facts session-end"
+        },
+        {
+          "event": "Stop",
+          "handler": "checkpoint-hook",
+          "matcher": "",
+          "args": "facts stop"
+        }
+      ],
+      "profile": "hook-facts"
+    },
+    {
+      "id": "hook:git-guard",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "git-guard"
+      },
+      "native": [
+        {
+          "event": "PreToolUse",
+          "handler": "git-guard",
+          "matcher": "^(Bash|PowerShell)$",
+          "args": ""
+        }
+      ],
+      "profile": "hook-facts"
+    },
+    {
+      "id": "hook:model-advisor",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "model-advisor"
+      },
+      "native": [
+        {
+          "event": "UserPromptSubmit",
+          "handler": "model-advisor",
+          "matcher": "",
+          "args": ""
+        }
+      ],
+      "profile": "hook-facts"
+    },
+    {
+      "id": "hook:post-invocation",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "antigravity": "agy-hook"
+      },
+      "native": [],
+      "profile": "hook-post-invocation"
+    },
+    {
+      "id": "hook:postcompact",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "checkpoint-hook",
+        "codex": "codex-hook"
+      },
+      "native": [
+        {
+          "event": "PostCompact",
+          "handler": "checkpoint-hook",
+          "matcher": "",
+          "args": "postcompact"
+        }
+      ],
+      "profile": "hook-postcompact"
+    },
+    {
+      "id": "hook:pre-invocation",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "antigravity": "agy-hook"
+      },
+      "native": [],
+      "profile": "hook-post-invocation"
+    },
+    {
+      "id": "hook:pre-tool-use",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "antigravity": "agy-hook"
+      },
+      "native": [],
+      "profile": "hook-post-invocation"
+    },
+    {
+      "id": "hook:precompact",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "checkpoint-hook",
+        "codex": "codex-hook"
+      },
+      "native": [
+        {
+          "event": "PreCompact",
+          "handler": "checkpoint-hook",
+          "matcher": "",
+          "args": "precompact"
+        }
+      ],
+      "profile": "hook-postcompact"
+    },
+    {
+      "id": "hook:prompt",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "lessons-hook",
+        "codex": "codex-hook"
+      },
+      "native": [
+        {
+          "event": "UserPromptSubmit",
+          "handler": "lessons-hook",
+          "matcher": "",
+          "args": "prompt"
+        }
+      ],
+      "profile": "hook-codex-adapter"
+    },
+    {
+      "id": "hook:session-start",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "lessons-hook",
+        "codex": "codex-hook",
+        "antigravity": "agy-hook"
+      },
+      "native": [
+        {
+          "event": "SessionStart",
+          "handler": "lessons-hook",
+          "matcher": "startup|resume|clear|compact",
+          "args": "session-start"
+        },
+        {
+          "event": "SessionStart",
+          "handler": "checkpoint-hook",
+          "matcher": "compact",
+          "args": "session-start"
+        }
+      ],
+      "profile": "hook-session-start"
+    },
+    {
+      "id": "hook:stop",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "lessons-hook",
+        "codex": "codex-hook",
+        "antigravity": "agy-hook"
+      },
+      "native": [
+        {
+          "event": "Stop",
+          "handler": "lessons-hook",
+          "matcher": "",
+          "args": "stop"
+        }
+      ],
+      "profile": "hook-stop"
+    },
+    {
+      "id": "hook:tool",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "lessons-hook",
+        "codex": "codex-hook"
+      },
+      "native": [
+        {
+          "event": "PreToolUse",
+          "handler": "lessons-hook",
+          "matcher": "^(Bash|PowerShell|Grep|WebFetch|mcp__.*)$",
+          "args": "tool"
+        },
+        {
+          "event": "PreToolUse",
+          "handler": "lessons-hook",
+          "matcher": "^(Edit|Write|MultiEdit)$",
+          "args": "tool --guards-only"
+        }
+      ],
+      "profile": "hook-codex-adapter"
+    },
+    {
+      "id": "hook:verify",
+      "kind": "hook",
+      "source": "ops/scripts/lib/action-registry.json",
+      "handlers": {
+        "claude-code": "verify-hook",
+        "codex": "codex-hook"
+      },
+      "native": [
+        {
+          "event": "Stop",
+          "handler": "verify-hook",
+          "matcher": "",
+          "args": ""
+        }
+      ],
+      "profile": "hook-codex-adapter"
+    },
+    {
+      "id": "job-runner:claude",
+      "kind": "job-runner",
+      "source": "packages/job-config/src/schema.ts",
+      "profile": "job-runner-claude"
+    },
+    {
+      "id": "job-runner:dodd-improve/dodd-improve-weekly",
+      "kind": "job-runner",
+      "source": "modules/dodd-improve/jobs/dodd-improve-weekly/config.yaml",
+      "runner": "claude",
+      "profile": "job-runner-briefing-daily-briefing"
+    },
+    {
+      "id": "job-runner:dodd-improve/lessons-intake",
+      "kind": "job-runner",
+      "source": "modules/dodd-improve/jobs/lessons-intake/config.yaml",
+      "runner": "node",
+      "profile": "job-runner-dodd-improve-lessons-intake"
+    },
+    {
+      "id": "job-runner:dodd-improve/maintenance-review",
+      "kind": "job-runner",
+      "source": "modules/dodd-improve/jobs/maintenance-review/config.yaml",
+      "runner": "node",
+      "profile": "job-runner-dodd-improve-lessons-intake"
+    },
+    {
+      "id": "job-runner:dodd-improve/proposals-intake",
+      "kind": "job-runner",
+      "source": "modules/dodd-improve/jobs/proposals-intake/config.yaml",
+      "runner": "node",
+      "profile": "job-runner-dodd-improve-lessons-intake"
+    },
+    {
+      "id": "job-runner:node",
+      "kind": "job-runner",
+      "source": "packages/job-config/src/schema.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "job-runner:updates/release-check",
+      "kind": "job-runner",
+      "source": "modules/updates/jobs/release-check/config.yaml",
+      "runner": "node",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:activity_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:content_read",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/content-tools.ts",
+      "profile": "mcp-tool-content-read"
+    },
+    {
+      "id": "mcp-tool:content_search",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/content-tools.ts",
+      "profile": "mcp-tool-content-read"
+    },
+    {
+      "id": "mcp-tool:decision_ask",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:decision_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:decision_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:dodd_brief",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:inbox_archive",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:inbox_capture",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:inbox_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:inbox_triage",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_propose_related_restore",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_propose_related_update",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_propose_restore",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_propose_update",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_read",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_reconcile_update",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_search",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_update_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:knowledge_update_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:notice_send",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/presence-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:presence_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/presence-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:presence_set",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/presence-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:project_context",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:project_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:project_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:project_relationships",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/project-context.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:roadmap_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/roadmap-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:roadmap_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/roadmap-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:roadmap_step_update",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/roadmap-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:roadmap_sync",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/roadmap-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:session_find",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/session-log-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:session_log_write",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/session-log-tools.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:task_comment",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:task_create",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:task_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "mcp-tool-task-get"
+    },
+    {
+      "id": "mcp-tool:task_link_session",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "mcp-tool-task-get"
+    },
+    {
+      "id": "mcp-tool:task_list",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mcp-tool:task_update",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
+      "id": "mod:band",
+      "kind": "mod",
+      "source": "plugins/dodd/hooks/band.tsx",
+      "profile": "mod-band"
+    },
+    {
+      "id": "module:dodd-improve",
+      "kind": "module",
+      "source": "modules/dodd-improve/dodd.module.yaml",
+      "profile": "shared"
+    },
+    {
+      "id": "module:updates",
+      "kind": "module",
+      "source": "modules/updates/dodd.module.yaml",
+      "profile": "shared"
+    },
+    {
+      "id": "skill:add-folder",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/add-folder/SKILL.md",
+      "profile": "skill-add-folder"
+    },
+    {
+      "id": "skill:branch-protection-audit",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/branch-protection-audit/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:gha-quoting-audit",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/gha-quoting-audit/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:handoff",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/handoff/SKILL.md",
+      "profile": "skill-add-folder"
+    },
+    {
+      "id": "skill:improve",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/improve/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:maintain",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/maintain/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:meeting-ingest",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/meeting-ingest/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:run",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/run/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:seq-agents",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/seq-agents/SKILL.md",
+      "profile": "agent-admin"
+    },
+    {
+      "id": "skill:session-summary",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/session-summary/SKILL.md",
+      "profile": "skill-add-folder"
+    },
+    {
+      "id": "skill:ship",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/ship/SKILL.md",
+      "profile": "skill-ship"
+    },
+    {
+      "id": "skill:status",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/status/SKILL.md",
+      "profile": "skill-add-folder"
+    },
+    {
+      "id": "skill:triage",
+      "kind": "skill",
+      "source": "plugins/dodd/skills/triage/SKILL.md",
+      "profile": "skill-add-folder"
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+// Private lifecycle evidence for the stock launcher. A command name, health
+// response or old pid alone is never proof that a listener belongs to Dodd.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
+import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
+
+const run = (command, args) => execFileSync(command, args, {
+  encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 8 * 1024 * 1024,
+  stdio: ['ignore', 'pipe', 'pipe'],
+}).trim();
+const powershell = (script) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
+const canonical = (workspace) => fs.realpathSync.native(path.resolve(workspace));
+export const ownerFile = (workspace) => path.join(workspace, '.dodd', 'run', 'dashboard-owner.json');
+const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;
+export const sameProcess = (a, b) => !!a && !!b && validPid(a.pid) && a.pid === b.pid &&
+  typeof a.birth === 'string' && a.birth.length > 0 && a.birth === b.birth;
+
+/** OS identities, never inferred from command lines. Failure refuses a stop. */
+export function processSnapshot() {
+  const rows = new Map();
+  if (process.platform === 'win32') {
+    const json = powershell("Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $null -ne $_.CreationDate } | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; ppid=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); born=[double]($_.CreationDate.ToUniversalTime().Ticks) } } | ConvertTo-Json -Compress");
+    for (const row of [].concat(JSON.parse(json))) rows.set(row.pid, row);
+  } else if (process.platform === 'linux') {
+    const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    for (const dir of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+      try {
+        // comm can contain spaces and parentheses; fields start after its last ')'.
+        const stat = fs.readFileSync(`/proc/${dir}/stat`, 'utf8');
+        const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+        if (fields[0] === 'Z') continue;
+        const pid = Number(dir), born = Number(fields[19]);
+        rows.set(pid, { pid, ppid: Number(fields[1]), birth: `${boot}:${fields[19]}`, born });
+      } catch { /* exited or unavailable: cannot establish ownership through it */ }
+    }
+  } else {
+    const text = run('ps', ['-axo', 'pid=,ppid=,lstart=']);
+    for (const line of text.split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+      const born = m ? Date.parse(m[3]) : NaN;
+      if (Number.isFinite(born)) rows.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), birth: String(born), born });
+    }
+  }
+  return rows;
+}
+
+/** All listeners matter (including separate IPv4/IPv6 owners). */
+export function listenerPids(port) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid dashboard port');
+  if (process.platform === 'win32') {
+    const json = powershell(`@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq ${port} } | Select-Object -ExpandProperty OwningProcess -Unique) | ConvertTo-Json -Compress`);
+    return json ? [].concat(JSON.parse(json)).map(Number) : [];
+  }
+  try {
+    return [...new Set(run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']).split(/\s+/).map(Number).filter(validPid))];
+  } catch (e) {
+    if (e.status === 1 && !String(e.stderr ?? '').trim() && !String(e.stdout ?? '').trim()) return [];
+    throw new Error('cannot inspect dashboard listeners');
+  }
+}
+
+const ownerRecord = (record, workspace, port) => record?.schema === 1 && record.kind === 'stock-dashboard-launcher' &&
+  record.workspace === workspace && record.port === port && sameProcess(record.owner, record.owner) &&
+  Number.isFinite(record.owner.born) && typeof record.nonce === 'string' && record.nonce.length > 0;
+const definitelyGone = (pid) => {
+  try { process.kill(pid, 0); return false; }
+  catch (error) { return error.code === 'ESRCH'; }
+};
+
+/** A live workspace claimant on another port must be resolved before maintenance.
+ * Missing OS metadata is not evidence that an existing claimant went away. */
+export function conflictingDashboardPort(workspace, port, { snapshot = processSnapshot } = {}) {
+  const ws = canonical(workspace);
+  const record = readJson(ownerFile(ws));
+  if (!Number.isInteger(record?.port) || record.port < 1 || record.port > 65535 ||
+      record.port === port || !ownerRecord(record, ws, record.port)) return null;
+  let current;
+  try { current = snapshot().get(record.owner.pid); } catch { /* retain unverified live claims */ }
+  if (current && sameProcess(current, current) && Number.isFinite(current.born)) {
+    return sameProcess(record.owner, current) ? record.port : null;
+  }
+  return definitelyGone(record.owner.pid) ? null : record.port;
+}
+
+/** Optional fallback evidence. Exactly one current claimant; startup never needs it. */
+export function registerDashboardOwner(workspace, port, { snapshot = processSnapshot } = {}) {
+  const skipped = (reason) => Object.assign(() => {}, { claimed: false, reason });
+  try {
+    const ws = canonical(workspace);
+    const rows = snapshot();
+    const owner = rows.get(process.pid);
+    if (!sameProcess(owner, owner) || !Number.isFinite(owner.born)) return skipped('process identity unavailable');
+    const record = { schema: 1, kind: 'stock-dashboard-launcher', workspace: ws, port, owner, nonce: crypto.randomUUID() };
+    const file = ownerFile(ws);
+    // Exclusive create, with serialized stale takeover. Missing metadata for an
+    // existing live process is not permission to replace it. PID liveness can
+    // prove absence only; ownership always needs the OS creation identity.
+    const taken = takeLock(file, record, { isStale: (previous) => {
+      if (!Number.isInteger(previous?.port) || previous.port < 1 || previous.port > 65535 || !ownerRecord(previous, ws, previous.port)) return true;
+      const current = snapshot().get(previous.owner.pid);
+      if (current) return sameProcess(current, current) && Number.isFinite(current.born) && !sameProcess(previous.owner, current);
+      return definitelyGone(previous.owner.pid);
+    } });
+    if (!taken.ok) return Object.assign(skipped('another launcher holds the ownership receipt'), { heldPort: taken.holder?.port });
+    return Object.assign(() => {
+      try {
+        if (readJson(file)?.nonce === record.nonce) fs.rmSync(file, { force: true });
+      } catch { /* cleanup of optional evidence must not fail shutdown */ }
+    }, { claimed: true });
+  } catch { return skipped('process identity or ownership storage unavailable'); }
+}
+
+function chainTo(pid, root, rows) {
+  const seen = new Set();
+  for (let cur = rows.get(pid); cur && !seen.has(cur.pid); ) {
+    if (cur.pid === root) return true;
+    seen.add(cur.pid);
+    const parent = rows.get(cur.ppid);
+    if (!parent || !Number.isFinite(parent.born) || parent.born > cur.born) return false;
+    cur = parent;
+  }
+  return false;
+}
+
+/** Pure proof, also used immediately before a stop action. */
+export function proveDashboardOwner({ record, workspace, port, listeners, rows, callerPid = process.pid }) {
+  if (!record || record.schema !== 1 || record.kind !== 'stock-dashboard-launcher' ||
+      record.workspace !== workspace || record.port !== port || !sameProcess(record.owner, rows.get(record.owner?.pid)) || !listeners.length) return null;
+  const root = record.owner.pid;
+  // Never end the invoking script, its terminal, or any of its ancestors.
+  if (chainTo(callerPid, root, rows) || !listeners.every((pid) => chainTo(pid, root, rows))) return null;
+  const targets = [...rows.values()].filter((row) => chainTo(row.pid, root, rows));
+  return { root, targets, listeners: listeners.map((pid) => rows.get(pid)) };
+}
+
+/** Snapshot acquisition is separate so each destructive action can revalidate. */
+export function inspectDashboardOwner(workspace, port) {
+  const ws = canonical(workspace);
+  const record = readJson(ownerFile(ws));
+  return proveDashboardOwner({ record, workspace: ws, port, listeners: listenerPids(port), rows: processSnapshot() });
+}
+
+/** Refuse a changed receipt, listener or root immediately at the action boundary. */
+export function recheckDashboardOwner(proof, inspect) {
+  const current = inspect();
+  if (!current || current.root !== proof.root ||
+      !sameProcess(current.targets.find((p) => p.pid === current.root), proof.targets.find((p) => p.pid === proof.root)) ||
+      current.listeners.length !== proof.listeners.length ||
+      !current.listeners.every((p) => proof.listeners.some((old) => sameProcess(p, old)))) return null;
+  return current;
+}
+
+export function terminateOwnedDashboard(proof, inspect) {
+  const current = recheckDashboardOwner(proof, inspect);
+  if (!current) return false;
+  if (process.platform === 'win32') {
+    // The root was started by Dodd, and every listener is in its current tree.
+    run('taskkill.exe', ['/PID', String(current.root), '/T', '/F']);
+  } else {
+    // Stop the launcher first so it cannot restart web. Signal only identities
+    // in this snapshot; never walk upward by executable/command name.
+    const ordered = [...current.targets].sort((a, b) => (a.pid === current.root ? -1 : b.pid === current.root ? 1 : 0));
+    for (const row of ordered) {
+      if (sameProcess(row, processSnapshot().get(row.pid))) {
+        try { process.kill(row.pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+      }
+    }
+  }
+  return true;
+}
+
+/** Escalation never follows a replacement pid, listener or newly spawned tree. */
+export function forceOwnedDashboard(proof) {
+  for (const row of proof.targets) {
+    if (sameProcess(row, processSnapshot().get(row.pid))) {
+      try { process.kill(row.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    }
+  }
+}

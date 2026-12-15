@@ -1,0 +1,34 @@
+name: dodd-improve-weekly
+description: >
+  Reviews recent local session friction and stalled improvement ideas, then writes a delta report with lesson and proposal candidates.
+platform: claude-cowork
+frequency: weekly
+day_of_week: monday
+time: "10:00"
+timezone: UTC
+model: default
+output: content/ops-runs/dodd-improve-weekly/YYYY-MM/YYYY-MM-DD-dodd-improve-weekly.md  # workspace-root-relative
+required_connectors: []
+created: 2026-05-12
+
+display:
+  name: "Dodd Improve"
+  label: "JI"
+  color: "#8b5cf6"
+  summary: "Reviews recent friction and stalled improvement ideas, then writes a delta report for review."
+  category: "Learning loop"
+  group: "Learning loop"
+
+# --- execution contract (architecture sec.4) ---
+# Reads only local, self-authored session artifacts (no external connectors).
+runner: claude
+allowedTools:
+  - Read
+  - Grep
+  - Glob
+  - Edit(content/ops-runs/dodd-improve-weekly/**)
+timeoutMin: 20
+enabled: false   # default off: Claude jobs spend tokens; a workspace opts in via dodd.config.yaml jobs.<name>.enabled
+ingestsExternalContent: false
+trustedFixedPrompt: false
+managedBy: jobs         # migrated to the local daemon 2026-07-15 (verified clean manual run)

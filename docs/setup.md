@@ -1,0 +1,487 @@
+# Setup
+
+This guide covers a new machine, from nothing to a running dashboard with the
+MCP server and the plugin registered. It also covers updating the core and moving
+a workspace.
+
+In the paths below:
+
+- `<core>` is your checkout of this repository;
+- `<workspace>` is your workspace folder;
+- `<pack>` is an optional org pack.
+
+Keep them together in one org folder. That is what the template's relative paths
+assume:
+
+```
+dodd_org/            the org folder
+  dodd-core/         <core>
+  dodd/              <workspace>
+  packages/
+    my-pack/         <pack>, optional
+```
+
+The names are yours to choose. The workspace's relative paths (`DODD_CORE` in
+`start.bat`, the `CLAUDE.md` imports, `moduleRoots`) must match them. An install
+in another layout moves into this one with `move-workspace.mjs`
+([maintenance.md](maintenance.md), "Moving folders").
+
+## 1. Prerequisites
+
+| Tool | Why | Check |
+| --- | --- | --- |
+| Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
+| pnpm 9.15.0 | The monorepo package manager pinned in `package.json`. | `pnpm --version` in the core checkout |
+| Git | To get and update the core. | `git --version` |
+| Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
+| GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
+
+Dodd is written for Windows, macOS and Linux, but macOS has never been run or
+tested; see [Platform and harness support](#platform-and-harness-support). The
+workspace launchers come in pairs:
+`start.bat` / `open.bat` for Windows, `start.sh` / `open.sh` for macOS and Linux.
+On a Mac, you can install Node with `brew install node`. Git comes with the
+Xcode command line tools (`xcode-select --install`), and `lsof` ships with macOS.
+Use `start.sh` in place of `start.bat` on a Mac.
+
+If `corepack --version` succeeds, run `corepack enable` so the pnpm shim picks up
+the version in the core checkout. [Node.js stopped bundling Corepack in v25](https://nodejs.org/docs/latest-v25.x/api/corepack.html).
+If Corepack is absent, install the pinned version with npm:
+
+```bash
+npm install --global pnpm@9.15.0
+```
+
+On macOS or Linux, the official Node installer can leave npm's global prefix
+(check with `npm prefix -g`) writable only by an administrator. If the global
+install fails with `EACCES`, use Node from a user-level version manager, or
+install pnpm into a prefix you own:
+
+```bash
+npm install --global --prefix "$HOME/.local" pnpm@9.15.0
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Add that PATH line to your shell's startup file so future terminals can find
+pnpm. See [npm's guide to global install permissions](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally/).
+
+### Platform and harness support
+
+| | Claude Code | Codex | Antigravity |
+| --- | --- | --- | --- |
+| Windows | Used daily | Self-tested locally | Self-tested locally |
+| Linux, WSL | Self-tested | Self-tested | Self-tested |
+| macOS | Unverified | Unverified | Unverified |
+
+- **Used daily:** the maintainer runs it on this pair.
+- **Self-tested:** the self-tests and the sync scripts (`codex-sync`, `agy-sync`)
+  pass on disposable workspaces, and CI runs the self-tests on Ubuntu.
+- **Self-tested locally:** the same self-tests pass on the maintainer's Windows
+  machine; CI has no Windows job, so there is no public run to link. No one has
+  rehearsed a full fresh-clone install on a second machine yet, and sessions in
+  the native Codex and Antigravity apps are not covered.
+- **Unverified:** never run. The macOS commands in this guide are written from
+  the code, not from a Mac. CI has a macOS job, but it is off until the
+  repository variable `MACOS_CI` is set to `1` (docs/shipping.md, "macOS CI").
+  Reports and fixes are welcome.
+
+## 2. Get the core
+
+Create the org folder if it does not exist. From inside it, clone the repository:
+
+```bash
+git clone https://github.com/Dodd-Zone/dodd.git dodd-core
+```
+
+From a bundle file (a single-file copy of the repository with full history), made
+on another machine with `git bundle create dodd-core.bundle --all`:
+
+```bash
+git clone dodd-core.bundle dodd-core
+```
+
+Then check that pnpm reports `9.15.0` and install the dependencies:
+
+```bash
+cd dodd-core
+pnpm --version
+pnpm install --frozen-lockfile
+node ops/scripts/ensure-native.mjs
+```
+
+`ensure-native.mjs` matters when your `~/.npmrc` (or a project `.npmrc`) sets
+`ignore-scripts=true`. pnpm then skips the install script that downloads
+better-sqlite3's native binary, and the scheduler and job history fail with
+"Could not locate the bindings file". The script fetches the binary and does
+nothing when it is already there. `apps/control-plane/start.bat` runs it on every
+start.
+
+Check the install:
+
+```bash
+pnpm -r typecheck
+```
+
+## 3. Create a workspace
+
+Copy `templates/workspace/` to the workspace folder in the org folder (`dodd/`
+above), then edit four files:
+
+| File | What to change |
+| --- | --- |
+| `start.bat` (Windows), `start.sh` (macOS, Linux) | `DODD_CORE`: the path to `<core>`. The default is right when the core is `dodd-core` in the same org folder. `open.bat` and `open.sh` have the same line. Copy the pair for your system (`chmod +x *.sh`). |
+| `CLAUDE.md` | The `@` import line. Point it at `<core>/CLAUDE.core.md`, relative or absolute. Add `@<pack>/CLAUDE.fragment.md` for a pack. |
+| `.claude/settings.json` | The marketplace `path`. It must be the **absolute** path of `<core>` (forward slashes work on Windows). |
+| `dodd.config.yaml` | Your `identity.name`, then any module values, the capability map, and which jobs run. See [configuration.md](configuration.md). |
+
+The template ships `content/` with `content/meta/` in it: the area for Dodd's own
+work, with its index `README.md` and the `_template/` folders for initiatives,
+sessions and reviews. Keep it: the MCP server refuses to start without `content/`.
+It also ships `.claude/rules/content.md`, the content conventions (folder-first
+table, mission and initiative lifecycle), which Claude Code loads only when a
+session touches a file under `content/`.
+
+The dashboard creates the other content folders and `.dodd/` as they are
+first needed.
+
+To keep history for your content, make the workspace its own private Git repo.
+The workspace holds secrets in `.env` and machine state in `.dodd/`, so add a
+`.gitignore` before the first commit:
+
+```
+.env
+.env.*
+.dodd/
+.claude/settings.local.json
+**/_local/
+```
+
+## 4. Optional: a pack
+
+1. Clone or copy the pack into the org folder's `packages/`.
+2. Run `pnpm install` inside it if it has a `package.json`.
+3. Add its modules folder to `dodd.config.yaml`:
+
+   ```yaml
+   moduleRoots:
+     - ../packages/my-pack/modules
+   ```
+
+4. Add its CLAUDE fragment to the workspace `CLAUDE.md` with an `@` line.
+5. Add its plugin marketplace to `.claude/settings.json`, the same way as the core's.
+
+See [modules-and-packs.md](modules-and-packs.md).
+
+## 5. Start the dashboard
+
+`start.bat` and `start.sh` default to port 38472. Standard `start`, `open` and
+`update` accept `--port <number>` (or `--port=<number>`); the option overrides
+`DODD_DASHBOARD_PORT`, which otherwise defaults to 38472. Restart first asks this workspace's
+supervisor to stop. If cooperative stop is unavailable, fallback requires a
+stock-launcher receipt matching this workspace, port and current OS process
+identity, with the listener in that launcher's tree. Another workspace or a
+foreign listener is left running and startup refuses. To run a second workspace,
+use the [throwaway workspace](#a-second-throwaway-workspace) route below.
+
+On Windows, run `<workspace>\start.bat`. The small workspace shim forwards to
+`node <core>\ops\scripts\dodd.mjs start --ws <workspace>`. The shared entry point
+resolves the workspace and core, preserves the existing startup checks, and:
+
+1. stops this workspace's owned dashboard on the selected port, so running `start.bat`
+   again is how you restart (unverified ownership refuses startup);
+2. runs `pnpm install`, `ensure-native.mjs` and `next dev`.
+
+For example, `node <core>/ops/scripts/dodd.mjs start --ws <workspace> --port
+<free-port>` starts that workspace on a free loopback port. Use the same option
+for `open` and `update`; the updater carries it through restart. Workspace and
+application shims forward it too (`start.bat --port <free-port>` on Windows,
+`./start.sh --port <free-port>` on POSIX). Global `--ws`, `--core` and `--port`
+options may also precede the command. A workspace has one stock launcher owner:
+stop its existing instance before selecting another port. To run another
+workspace alongside it, select a different port. Non-default starts use
+`.next-port-<port>` for Next output unless `DODD_DIST_DIR` is explicitly set.
+No port preference is saved in workspace config.
+
+The launcher attempts an exclusive private, transient ownership claim in
+`.dodd/run/dashboard-owner.json` for both supervised and direct starts. A
+competing start preserves a valid live claim. If OS identity metadata or claim
+storage is unavailable, startup continues with a diagnostic; cooperative stop
+still works, while fallback refuses without proof. The standalone updater passes
+the workspace explicitly to stop. Fallback checks ownership again immediately
+before stopping the tree and preserves the calling terminal. Old unreceipted
+starts, stale/reused process identities, or a launcher
+that has already died are refused: explicitly stop that application's original
+terminal once, then restart. Do not manufacture a receipt. Pack launch adapters
+such as a standalone remote-access pack retain their own stop behavior. See
+[launcher ownership](launcher-stop-ownership.md) for the evidence and limits.
+
+The window stays open after the dashboard stops or fails, so its last lines stay
+readable. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
+with `ignore-scripts=true` never gets its native binary), the script runs pnpm's
+Node entry point instead.
+
+`<workspace>\open.bat` is the everyday shortcut: it opens the dashboard in the
+browser, starting it first (in its own window) when it is not running. Point a
+desktop shortcut at it. It never restarts a running dashboard; `start.bat` does.
+`node <core>/ops/scripts/dodd.mjs open --path <page>` opens one page, such as
+`/review/lessons?lesson=<id>` (what `lessons.mjs approve <id>` does); the path takes
+only letters, digits and `/ _ . = ? # -`. With `DODD_NO_BROWSER=1` it only prints
+the URL: it opens no browser and starts no dashboard.
+Standard `open` verifies an existing listener belongs to the selected workspace
+before opening it. Unclaimed legacy listeners or unavailable identity evidence
+require an explicit manual open of the known URL. Launch adapters retain their
+own port and opener contracts; this option does not add remote-access or widget
+custom-port support. Existing non-default built-in MCP/bridge gates remain.
+The Windows shortcut keeps a visible dashboard console open after failure or
+shutdown. The CLI updater receives a filtered environment without bridge
+credentials; a restarted dashboard needs its configured secret source.
+
+On macOS or Linux, run `<workspace>/start.sh`. It forwards to the same shared Node
+entry point. Like the Windows script it stops its owned dashboard on the selected
+port (`stop-running.mjs`, which needs `lsof`), runs `pnpm install` and
+`ensure-native.mjs`, then starts Next with an explicit loopback host and port.
+`<workspace>/open.sh` opens the dashboard in the browser (`open` on a Mac), starting
+it in the background first when it is not running; its output goes to
+`<workspace>/.dodd/dashboard.log`. Without the launchers:
+
+```bash
+cd <core>
+pnpm install && node ops/scripts/ensure-native.mjs
+DODD_HOME=<workspace> pnpm --filter @dodd/control-plane dev
+```
+
+Open <http://localhost:38472> by default, or the selected stock port. The server
+binds 127.0.0.1 only. The manual package command above still defaults to 38472.
+The scheduler starts inside the same process. The launchers (`start.bat`, `start.sh`)
+instead run it as a separate supervised process: a dashboard crash or a supervisor
+`restart web` leaves a running job alone, while stopping or restarting Dodd stops the
+scheduler too and cancels a running job, which is recorded as interrupted and not run
+again automatically. `DODD_SUPERVISOR=0` keeps the single process.
+
+Leave the dashboard running: scheduled jobs fire only while it is up. Jobs missed
+while it was down are caught up once on the next start, as described in
+[jobs.md](jobs.md).
+
+To start the dashboard without the scheduler, for UI work or a test workspace,
+set `DODD_SCHEDULER=0` before starting.
+
+## 6. Register the MCP server
+
+By default Dodd runs a shared stateless Streamable HTTP MCP server alongside the
+prod dashboard at `http://127.0.0.1:38474/mcp` (loopback-only; set
+`DODD_MCP_HTTP=0` or `DODD_MCP_PORT=<port>` to disable or move it). In a
+supervised start on 38472 the supervisor owns it as the `mcp` role; otherwise the
+dashboard starts it. Register it
+once at user level via `claude-sync.mjs` (which also sets up the Claude
+statusline) or `claude mcp add`; do not add it to a repository's `.mcp.json`:
+
+```bash
+node <core>/ops/scripts/claude-sync.mjs --ws <workspace>
+# or manually:
+claude mcp add --scope user --transport http dodd http://127.0.0.1:38474/mcp/claude-code
+```
+
+If you prefer the legacy per-session stdio server (for example when the
+dashboard is stopped), pass `--stdio`:
+
+```bash
+node <core>/ops/scripts/claude-sync.mjs --only mcp --stdio --ws <workspace>
+# or manually:
+claude mcp add --scope user dodd -e DODD_HOME=<workspace> -- node <core>/services/mcp/bin/dodd-mcp.mjs
+```
+
+The server refuses to start in three cases:
+
+- `DODD_HOME` is unset;
+- `<workspace>/content` does not exist;
+- `DODD_HOME` points at the core checkout.
+
+With HTTP mode, moving the core or workspace folder needs no change to Claude Code's registration because the endpoint URL stays `http://127.0.0.1:38474/mcp/claude-code`. If you opted into `--stdio`, rerun `claude-sync.mjs --only mcp --stdio --ws <workspace>` or remove and re-add the entry.
+
+Check it in a new Claude Code session: `/mcp` should list `dodd` as connected.
+`task_list` should return your tasks, or an empty list.
+
+From 0.52 these sync scripts (and `dodd sync <host>`) run the agent-integration pack when
+it is installed, and their built-in copy otherwise. The pack adds an uninstall and Dodd's Git
+checks. See [agent-integration.md](agent-integration.md).
+
+**Codex (optional).** If you also use Codex,
+`node <core>/ops/scripts/codex-sync.mjs --ws <workspace>` registers the same
+server in Codex's `config.toml` and generates the workspace `AGENTS.md`. Run it
+with `--dry-run` first. See [codex.md](codex.md).
+
+**Antigravity (optional).** If you also use Google Antigravity,
+`node <core>/ops/scripts/agy-sync.mjs --ws <workspace>` installs the `dodd`
+plugin (MCP server, hooks, skills, `dodd-admin` subagent and content rule) under
+`~/.gemini/config/plugins/dodd/` and generates the workspace `AGENTS.md`. See
+[antigravity.md](antigravity.md).
+
+## 7. The plugin
+
+The core plugin (the `dodd:*` skills and the `dodd:admin` agent) loads in a
+Claude Code session that starts in the workspace folder, through the workspace's
+`.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "dodd": { "source": { "source": "directory", "path": "<absolute core path>" } }
+  },
+  "enabledPlugins": { "dodd@dodd": true }
+}
+```
+
+Check it in a Claude Code session started in the workspace: `/plugin` should list
+`dodd` as enabled, and the `dodd:*` skills should be available.
+
+The plugin also ships hooks that inject lessons from
+`<workspace>/content/vault/lessons/` into sessions ([lessons.md](lessons.md)).
+They do nothing until the workspace has lessons. To get them in sessions started
+in other repositories too, enable the plugin at user scope and set `DODD_HOME`
+for Claude Code in `~/.claude/settings.json`; [lessons.md](lessons.md), "Where
+the hooks run", has the block.
+
+**Every session, any folder (attach).** `claude-sync.mjs --only attach` does that
+and more for a Claude config dir: a short everywhere text at the top of its
+`CLAUDE.md` (where the workspace is, how to reach Dodd and log a session) with an
+import of the workspace's optional `CLAUDE.attach.md`, the workspace's plugins,
+marketplaces and environment merged into its `settings.json`, and links to the
+workspace's skills. The full workspace rules still load only in the workspace.
+`--dry-run` first; `--claude-config-dir <dir>` attaches a separate profile
+(default `CLAUDE_CONFIG_DIR`, else `~/.claude`); `--detach` removes it. Codex has
+the same piece (`codex-sync.mjs --only attach --codex-home <dir>`). See
+[attach.md](attach.md).
+
+If the workspace `CLAUDE.md` imports `<core>/CLAUDE.core.md` with a relative `@`
+line, Claude Code treats it as an external import and loads it only after a
+one-time approval. Start `claude` interactively in the workspace once, accept the
+prompt, and check with `/memory` that the imported files are listed. Until then
+the session-start hook prints a warning.
+
+**For Claude Code quota telemetry (model advisor):** configure the statusline
+writer. When interactive terminal Claude Code provides 5-hour or 7-day usage
+data, Dodd saves it to `state/rate-limits.json` under `CLAUDE_CONFIG_DIR`
+(default `~/.claude`).
+
+```bash
+node <core>/ops/scripts/claude-sync.mjs --ws <workspace>
+```
+
+It prints the diffs for `~/.claude/settings.json` (`statusLine`, wrapping any
+existing statusline with `--wrap`) and `~/.claude.json` (`mcpServers.dodd`,
+pointing at the shared Streamable HTTP endpoint unless `--stdio` is passed) and
+asks before writing (`--yes` applies directly, `--dry-run` only prints,
+`--only statusline|mcp|attach` updates one, `--claude-config-dir <dir>` picks the
+config dir, and `--undo` restores the previous entry). Doctor reports the configured writer
+and observed quota data separately. If the writer is configured but no quota
+data appears, complete a turn in interactive terminal Claude Code on a plan
+that provides usage percentages. Desktop Code may leave the file empty. Its
+usage ring displays shared plan usage for manual viewing. Dodd reads the
+documented [statusline JSON input](https://code.claude.com/docs/en/statusline#available-data)
+from the terminal writer. The [Desktop usage ring](https://code.claude.com/docs/en/desktop#check-usage)
+has no documented machine-readable interface in the Desktop guide.
+
+## 8. Optional: local external MCP bridge
+
+The prod dashboard can supervise one loopback-only bridge to an external Streamable HTTP MCP server. It is disabled by default and staging never launches it. Supply these values through the dashboard's process environment:
+
+```text
+DODD_MCP_BRIDGE=1
+DODD_MCP_BRIDGE_URL=https://mcp.example.test/api/mcp
+DODD_MCP_BRIDGE_TOKEN=<local random token>
+DODD_MCP_BRIDGE_HEADERS={"Authorization":"Bearer <upstream scoped key>","CF-Access-Client-Id":"<service token client id>","CF-Access-Client-Secret":"<service token client secret>"}
+```
+
+Use the upstream's actual authentication header names; service-auth headers are optional. Keep these values in an ignored, access-controlled local secret source or a runtime secret provider. The bridge consumes environment values only: it does not unlock a vault or load workspace `.env` automatically. Restart the dashboard after changing them; no client configuration is installed automatically.
+
+Native MCP clients connect by Streamable HTTP to `http://127.0.0.1:38475/mcp` with `Authorization: Bearer <local random token>`. For clients supporting environment-backed bearer tokens, reference `DODD_MCP_BRIDGE_TOKEN` in their user-level configuration and supply it to that client's environment. During startup the dashboard takes the bridge credentials out of its environment and passes them only to its bridge child. The default Dodd tools on `38474` are separate. An authenticated `GET /health` checks the listener and parent, not upstream credentials. `node <core>/services/mcp/bin/mcp-bridge.mjs` is the standalone entry point using the same environment.
+
+The listener binds only `127.0.0.1`, rejects browser Origins and non-loopback Host headers, accepts MCP `POST`, `GET` and `DELETE`, and forwards session, protocol-version and resume headers. Configured upstream auth replaces local auth; cookies and arbitrary client headers are dropped. Upstream redirects fail closed, request bodies are limited to 1 MiB, and streams close after five minutes (clients may reconnect using `Last-Event-ID`). The dashboard restarts a crashed child with bounded backoff and stops it on exit; the child also watches its parent. A busy port causes a startup failure, never adoption of an unrelated listener. Remote agents connect to the external HTTPS endpoint using their own credentials.
+
+Supply the bridge credentials from your secret source on each new dashboard launch, including after a dashboard update. The dashboard keeps the credentials in memory for automatic restarts of its bridge child.
+
+For an opt-in status-only check of MCP initialization through the local bridge,
+run `node <core>/ops/scripts/mcp-status.mjs` with `DODD_MCP_BRIDGE_TOKEN` in
+the environment. To test a specific tool, add `--tool <name>` and optionally
+`--args-file <json-file>` containing its argument object. **The chosen tool is
+actually called and may have side effects**; choose a read-only tool and supply
+arguments only when appropriate. The command prints status categories, not the
+response, exception, headers or credentials. It does not validate the meaning of
+a successful tool response. Supply secrets from a protected local source, never
+as command arguments.
+
+## 9. Optional: secrets in `.env`
+
+Copy `<core>/.env.example` to `<workspace>/.env` and fill in only what you use.
+
+The installed Jira, Slack and Calendar packs read their keys from `.env`.
+The optional notifications pack reads its keys from the same file. Variables for the dashboard
+itself, such as `DODD_SCHEDULER` or `DODD_PERF`, must be set in the shell or
+in `start.bat`. [configuration.md](configuration.md) says which process reads
+each variable.
+
+## 10. Turn jobs on
+
+The scheduler runs while the dashboard process is running. With the workspace template
+and no extra packs or job overrides, these built-in Node jobs are enabled:
+`lessons-intake`,
+`maintenance-review`, `proposals-intake`, and `release-check`.
+Check the effective settings for your workspace in System > Jobs or run
+`pnpm --filter @dodd/jobs jobs list` from the core with `DODD_HOME` set to the
+workspace path.
+
+Change a setting in `dodd.config.yaml` (`jobs.<name>.enabled`) or in System > Jobs.
+Claude jobs are opt-in. Before you switch one on:
+
+1. Map its capabilities.
+2. Set its module config.
+3. Try it with **Run now**.
+
+Claude jobs spend tokens. See [jobs.md](jobs.md) for the catch-up behaviour when a
+job is switched on.
+
+## Updating the core
+
+```bash
+cd <core>
+git pull                          # or: git pull <path to a newer bundle> main
+pnpm install && node ops/scripts/ensure-native.mjs
+```
+
+Then restart the dashboard. The scheduler discovers job definitions only at
+startup, and Next.js must reload changed server code. Your workspace is not
+touched.
+
+## Moving a workspace
+
+Move it, the core or a pack with `ops/scripts/move-workspace.mjs`
+([maintenance.md](maintenance.md), "Moving folders"). It moves the folders and
+updates what names them: `start.bat`, the `CLAUDE.md` imports, `moduleRoots`, the
+MCP registration and the Claude Code, desktop app and Codex session records.
+Moved by hand, sessions from the old location lose their folder, and the
+workspace's relative paths break when its position relative to `<core>` changes.
+
+## A second, throwaway workspace
+
+To test the core without touching your real workspace:
+
+1. Copy the template to a new folder.
+2. Check it has `content/` (the template ships it).
+3. Start the dashboard with both variables set:
+
+   ```bash
+   DODD_HOME=<test workspace> DODD_SCHEDULER=0 pnpm --filter @dodd/control-plane dev
+   ```
+
+For a second workspace alongside a running dashboard, select a different free
+port through the stock launcher (`DODD_SCHEDULER=0` keeps jobs off):
+
+```bash
+DODD_SCHEDULER=0 node <core>/ops/scripts/dodd.mjs start --ws <test-workspace> --port <free-port>
+```
+
+For manual Next development, choose a separate build folder yourself:
+
+```bash
+DODD_HOME=<test workspace> DODD_SCHEDULER=0 DODD_DIST_DIR=.next-ui pnpm --filter @dodd/control-plane exec next dev -H 127.0.0.1 -p <free port>
+```

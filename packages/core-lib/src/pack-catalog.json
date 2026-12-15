@@ -1,0 +1,11 @@
+{
+  "schema": "dodd.pack-catalog/1",
+  "about": "Generic Dodd packs: the repository that holds each pack id, for `dodd packs install <id>`. A convenience for naming a repo, not a trust list (TRUSTED_SOURCES is). Module names let the pack-installs migration recognise an old, non-Git install.",
+  "packs": {
+    "agent-integration": { "source": "dodd-zone", "repo": "dodd-pack-agent-integration", "modules": [] },
+    "github": { "source": "dodd-zone", "repo": "dodd-pack-github", "modules": ["github", "github-reviews", "upstream-watch"] },
+    "widget": { "source": "dodd-zone", "repo": "dodd-pack-widget", "modules": ["health-widget"] },
+    "workspace-automation": { "source": "dodd-zone", "repo": "dodd-pack-workspace-automation", "modules": ["workspace-automation"] },
+    "worktree-monitoring": { "source": "dodd-zone", "repo": "dodd-pack-worktree-monitoring", "modules": ["worktrees"] }
+  }
+}

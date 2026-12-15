@@ -1,0 +1,63 @@
+{
+  "note": "Synthetic. Saved links and archive entries an install may already hold before the item-identity contract. Nothing here is real data.",
+  "tabs": [
+    "github",
+    "tickets"
+  ],
+  "links": [
+    {
+      "href": "/inbound",
+      "tab": null,
+      "filter": ""
+    },
+    {
+      "href": "/inbound?tab=github",
+      "tab": "github",
+      "filter": ""
+    },
+    {
+      "href": "/inbound?tab=github&filter=review",
+      "tab": "github",
+      "filter": "review"
+    },
+    {
+      "href": "http://127.0.0.1:38472/inbound?tab=tickets&filter=assigned&utm=x#top",
+      "tab": "tickets",
+      "filter": "assigned"
+    },
+    {
+      "href": "/inbound?tab=github&tab=tickets&filter=a&filter=b",
+      "tab": "github",
+      "filter": "a"
+    },
+    {
+      "href": "/inbound?tab=removed-pack&filter=review",
+      "tab": null,
+      "filter": "review"
+    },
+    {
+      "href": "/inbound?tab=github&filter=review%20%2B%20follow-up%26next",
+      "tab": "github",
+      "filter": "review + follow-up&next"
+    },
+    {
+      "href": "tab=github&filter=review",
+      "tab": "github",
+      "filter": "review"
+    }
+  ],
+  "archive": {
+    "github:fixture/project#17": {
+      "archivedAt": "2026-01-03T00:00:00.000Z",
+      "activityAt": "2026-01-01T00:00:00Z"
+    },
+    "tickets:FIX-12": {
+      "archivedAt": "2026-01-03T00:00:00.000Z",
+      "activityAt": null
+    },
+    "github:fixture/with:colon#9": {
+      "archivedAt": "2026-01-03T00:00:00.000Z",
+      "activityAt": "2026-01-02T00:00:00Z"
+    }
+  }
+}

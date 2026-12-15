@@ -1,0 +1,26 @@
+{
+  "name": "@dodd/job-config",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Zod schema + loader + auto-discovery for scheduled-job definitions (<module>/jobs/*/config.yaml). Consumed as TS source via tsx (no build step).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/selftest.ts",
+    "validate": "node --import tsx src/validate-cli.ts"
+  },
+  "dependencies": {
+    "@dodd/core-lib": "workspace:*",
+    "yaml": "^2.6.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

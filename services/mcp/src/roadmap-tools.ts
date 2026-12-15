@@ -1,0 +1,124 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import {
+  getRoadmap,
+  listRoadmaps,
+  syncRoadmap,
+  updateRoadmapStep,
+} from "@dodd/roadmaps";
+import type { Workspace } from "./server.ts";
+
+type GuardFn = (fn: () => CallToolResult) => CallToolResult;
+type OkFn = (data: unknown) => CallToolResult;
+
+export function registerRoadmapTools(
+  server: McpServer,
+  ws: Workspace,
+  guard: GuardFn,
+  ok: OkFn,
+) {
+  server.registerTool(
+    "roadmap_list",
+    {
+      title: "List roadmaps",
+      description:
+        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts, waiting-on-owner count, drift count and ready-step count (steps whose blocking tasks or dependencies have closed).",
+      inputSchema: {
+        status: z.enum(["active", "draft", "complete", "all"]).optional().describe("Filter by derived status (default all)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guard(() => {
+        const all = listRoadmaps(ws.contentDir, ws.stateDir);
+        const filtered = !a.status || a.status === "all" ? all : all.filter((r) => r.status === a.status);
+        return ok({ total: filtered.length, roadmaps: filtered });
+      }),
+  );
+
+  server.registerTool(
+    "roadmap_get",
+    {
+      title: "Read one roadmap",
+      description:
+        "Read a roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, and `ready: true` on a step whose blockers have all closed), waitingOnOwner items, and milestones. Readiness is derived on read; the stream file is not rewritten.",
+      inputSchema: {
+        slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
+        stream: z.string().optional().describe("Optional stream id to filter to."),
+        only_open: z.boolean().optional().describe("When true, omit steps whose effectiveStatus is done."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guard(() => {
+        const rm = getRoadmap(ws.contentDir, ws.stateDir, a.slug);
+        if (!rm) throw new Error(`Roadmap not found: ${a.slug}`);
+        const streams = (a.stream ? rm.streams.filter((s) => s.id === a.stream) : rm.streams).map((s) =>
+          a.only_open
+            ? {
+                ...s,
+                phases: s.phases
+                  .map((p) => ({ ...p, items: p.items.filter((it) => it.effectiveStatus !== "done") }))
+                  .filter((p) => p.items.length > 0),
+              }
+            : s,
+        );
+        return ok({ ...rm, streams });
+      }),
+  );
+
+  server.registerTool(
+    "roadmap_step_update",
+    {
+      title: "Update a roadmap step",
+      description:
+        "Atomically update a step's status, note, task link, or links in its stream file and stamp stream.updated.",
+      inputSchema: {
+        slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
+        stream: z.string().min(1).describe("Stream id containing the step."),
+        step_id: z.string().min(1).describe("Step id, step number, task id, or exact title."),
+        status: z.enum(["done", "doing", "waiting", "blocked", "todo"]).optional(),
+        note: z.string().max(1000).optional(),
+        task: z.string().regex(/^T-\d{4,}$/).optional(),
+        links: z.array(z.string().url()).max(20).optional(),
+      },
+    },
+    (a) =>
+      guard(() => {
+        const res = updateRoadmapStep({
+          contentDir: ws.contentDir,
+          stateDir: ws.stateDir,
+          slug: a.slug,
+          streamId: a.stream,
+          stepId: a.step_id,
+          status: a.status,
+          note: a.note,
+          task: a.task,
+          links: a.links,
+        });
+        return ok(res);
+      }),
+  );
+
+  server.registerTool(
+    "roadmap_sync",
+    {
+      title: "Reconcile roadmap steps with closed tasks",
+      description:
+        "Update any roadmap step whose linked Dodd task is closed (done/dropped) to status 'done' in its stream file and report remaining drifts.",
+      inputSchema: {
+        slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
+      },
+    },
+    (a) =>
+      guard(() => {
+        const res = syncRoadmap({
+          contentDir: ws.contentDir,
+          stateDir: ws.stateDir,
+          slug: a.slug,
+        });
+        return ok(res);
+      }),
+  );
+}

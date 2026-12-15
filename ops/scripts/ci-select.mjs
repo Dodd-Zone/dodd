@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// The `changes` job of ci.yml: which self-test groups this run needs
+// (lib/ci-paths.mjs). A pull request selects groups from the paths it changes
+// (git diff --no-renames BASE...HEAD); every other event selects every group,
+// except a merge-train landing on stage: when a passed full run of the train head
+// has the same tree (lib/release-flow.mjs, reusablePushRun), it selects none, so
+// the suite does not run twice on the same content (owner decision Q38).
+// Writes `groups` (space-separated, or `none`) and `code` (true when any group
+// is selected) to $GITHUB_OUTPUT, and prints them.
+//
+//   EVENT=pull_request BASE=<sha> HEAD=<sha> node ops/scripts/ci-select.mjs
+//   EVENT=push REF=refs/heads/stage SHA=<sha> REPO=<owner/name> GH_TOKEN=... node ops/scripts/ci-select.mjs
+//   node ops/scripts/ci-select.mjs --files <path>[,<path>...]   (local check)
+//
+// The event and SHAs come through env, never through the workflow's script text.
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { CI_GROUPS, selectGroups } from './lib/ci-paths.mjs';
+import { ciCommands } from './lib/ci-commands.mjs';
+import { gitIn, reusablePushRun } from './lib/release-flow.mjs';
+
+const argv = process.argv.slice(2);
+const at = argv.indexOf('--files');
+let files = null;
+let why;
+if (at >= 0) {
+  files = String(argv[at + 1] ?? '').split(',');
+  why = 'the --files list';
+} else if (process.env.EVENT === 'pull_request') {
+  const { BASE, HEAD } = process.env;
+  if (!BASE || !HEAD) {
+    console.error('ci-select: a pull request needs BASE and HEAD');
+    process.exit(2);
+  }
+  // A failed diff throws, which fails the job: never a silent "nothing changed".
+  files = execFileSync('git', ['diff', '--name-only', '--no-renames', `${BASE}...${HEAD}`], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n');
+  why = `the paths changed in ${BASE.slice(0, 7)}...${HEAD.slice(0, 7)}`;
+}
+
+let groups;
+if (files) {
+  const r = selectGroups(files);
+  groups = r.groups;
+  console.log(`ci-select: groups from ${why}`);
+  if (r.unmapped.length) console.log(`ci-select: unmapped, so every group: ${r.unmapped.slice(0, 10).join(', ')}${r.unmapped.length > 10 ? ', ...' : ''}`);
+} else {
+  groups = [...CI_GROUPS];
+  const { EVENT, REF, SHA, REPO } = process.env;
+  // Any failure here (no gh, no token, an API error) leaves the full suite.
+  let train = null;
+  try {
+    if (EVENT === 'push' && REF === 'refs/heads/stage' && SHA && REPO) {
+      train = reusablePushRun({ g: gitIn(process.cwd()), repo: REPO, sha: SHA, commands: ciCommands(process.cwd()), env: process.env, stage: false });
+    }
+  } catch (e) {
+    console.log(`ci-select: no train reuse (${e.message})`);
+  }
+  if (train) {
+    groups = [];
+    console.log(`ci-select: a train landing; ${train.branch} passed the full suite on ${train.sha.slice(0, 7)}, the same tree: no self-tests`);
+  } else console.log(`ci-select: event ${EVENT || '(none)'} runs the full suite`);
+}
+
+const out = `groups=${groups.length ? groups.join(' ') : 'none'}\ncode=${groups.length > 0}\n`;
+process.stdout.write(out);
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, out);

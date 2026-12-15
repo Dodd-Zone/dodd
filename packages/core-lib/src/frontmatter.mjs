@@ -1,0 +1,125 @@
+import { createRequire } from "node:module";
+
+// Stripping a fence works before package installation (plugin setup and hooks).
+const require = createRequire(import.meta.url);
+const opener = /^\uFEFF?---(?!-)([^\r\n]*)(?:\r?\n|$)/;
+
+export class UnsafeFrontmatterError extends Error {
+  constructor(language) {
+    super(`frontmatter language "${language}" is not allowed`);
+    this.name = "UnsafeFrontmatterError";
+    this.language = language;
+  }
+}
+
+export function splitFrontmatter(raw) {
+  if (typeof raw !== "string") throw new TypeError("expected a markdown string");
+  const open = opener.exec(raw);
+  if (!open) return null;
+  const language = open[1].trim().toLowerCase();
+  if (!["", "yaml", "yml", "json"].includes(language)) throw new UnsafeFrontmatterError(language);
+  // Multiline ^/$ also recognize lone CR, U+2028 and U+2029, which can
+  // appear inside valid JSON strings. Only LF/CRLF delimit Markdown lines.
+  const fence = /(?<=\n)---[ \t]*(?:\r?\n|(?![\s\S]))/g;
+  fence.lastIndex = open[0].length;
+  const close = fence.exec(raw);
+  if (!close) return null;
+  return { open: open[0], yaml: raw.slice(open[0].length, close.index), close: close[0], body: raw.slice(fence.lastIndex), language };
+}
+
+// Dashboard dates are Date objects. Tasks and lessons use YAML 1.2 strings.
+export function readData(parts, timestamps = false) {
+  if (parts.language === "json") return parts.yaml.trim() ? JSON.parse(parts.yaml) : {};
+  return timestamps ? require("js-yaml").safeLoad(parts.yaml) : require("yaml").parse(parts.yaml);
+}
+
+export function parseFrontmatter(raw) {
+  const parts = splitFrontmatter(raw);
+  return parts ? { data: readData(parts, true) ?? {}, content: parts.body } : { data: {}, content: raw.replace(/^\uFEFF/, "") };
+}
+
+export function joinFrontmatter(header, body) {
+  return `---\n${header}\n---\n${body}`;
+}
+
+export function stringifyFrontmatter(content, data) {
+  const header = require("js-yaml").safeDump(data).trimEnd();
+  const body = content.endsWith("\n") ? content : content + "\n";
+  return header === "{}" ? body : joinFrontmatter(header, body);
+}
+
+// Input is validated JSON. Token offsets retain JSON whitespace and numeric text.
+function jsonProperties(header) {
+  const tokens = [...header.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g)];
+  const properties = [];
+  let i = 1;
+  while (tokens[i]?.[0] !== "}") {
+    const key = tokens[i++];
+    i++; // colon
+    const start = i;
+    let depth = 0;
+    do {
+      const token = tokens[i++][0];
+      if (token === "{" || token === "[") depth++;
+      if (token === "}" || token === "]") depth--;
+    } while (depth > 0);
+    properties.push({ key: JSON.parse(key[0]), keyStart: key.index, start: tokens[start].index, end: tokens[i - 1].index + tokens[i - 1][0].length,
+      commaBefore: tokens[start - 3]?.[0] === "," ? tokens[start - 3].index : null,
+      commaAfter: tokens[i]?.[0] === "," ? tokens[i].index : null });
+    if (tokens[i]?.[0] === ",") i++;
+  }
+  return properties;
+}
+
+export function patchFrontmatter(raw, updates, quoteStrings = false) {
+  const parts = splitFrontmatter(raw);
+  if (!parts && opener.test(raw)) return raw;
+  const eol = parts?.open.match(/\r?\n$/)?.[0] ?? (raw.includes("\r\n") ? "\r\n" : "\n");
+  if (parts?.language === "json") {
+    // Validate JSON, but use source ranges to edit only the requested values.
+    // Serializing parsed data would round large integers and normalize unrelated text.
+    const data = readData(parts);
+    if (!data || Array.isArray(data) || typeof data !== "object") throw new TypeError("expected a JSON frontmatter object");
+    let header = parts.yaml.trim() ? parts.yaml : `{ }${eol}`;
+    for (const [key, value] of Object.entries(updates)) {
+      const items = jsonProperties(header);
+      const pair = [...items].reverse().find(item => item.key === key);
+      const replacement = JSON.stringify(value);
+      if (replacement === undefined) {
+        // Remove all occurrences so an earlier duplicate cannot become effective.
+        while (jsonProperties(header).some(item => item.key === key)) {
+          const current = jsonProperties(header).findLast(item => item.key === key);
+          const start = current.commaAfter !== null ? current.keyStart : current.commaBefore ?? current.keyStart;
+          const end = current.commaAfter !== null ? current.commaAfter + 1 : current.end;
+          header = header.slice(0, start) + header.slice(end);
+        }
+        continue;
+      }
+      if (pair) {
+        header = header.slice(0, pair.start) + replacement + header.slice(pair.end);
+      } else {
+        const end = header.lastIndexOf("}");
+        header = header.slice(0, end) + (items.length ? "," : "") + `${eol}  ${JSON.stringify(key)}: ${replacement}${eol}` + header.slice(end);
+      }
+    }
+    return parts.open + header + parts.close + parts.body;
+  }
+  const lines = parts?.yaml.match(/[^\n]*\n/g) ?? [];
+  for (const [key, value] of Object.entries(updates)) {
+    const replacement = quoteStrings && typeof value === "string"
+      ? `${key}: '${value.replace(/'/g, "''")}'${eol}`
+      : require("js-yaml").safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n/g, eol);
+    const start = lines.findIndex(line => line.includes(":") && line.split(":", 1)[0].trimEnd() === key);
+    if (start < 0) lines.push(replacement);
+    else {
+      let end = start + 1;
+      if (!quoteStrings) {
+        while (end < lines.length && /^(?:[ \t]|-(?:\s|$))/.test(lines[end])) end++;
+      }
+      lines.splice(start, end - start, replacement);
+    }
+  }
+  if (parts) return parts.open + lines.join("") + parts.close + parts.body;
+  const bom = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
+  return `${bom}---${eol}${lines.join("")}---${eol}${raw.slice(bom.length)}`;
+}
