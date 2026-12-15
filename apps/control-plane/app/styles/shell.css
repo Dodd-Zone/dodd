@@ -246,7 +246,12 @@ button.phone-more-row { width: 100%; border: 0; background: transparent; text-al
      100dvh, not 100vh: on Android Chrome 100vh is the height with the address bar hidden, and because
      the app scrolls rather than the document the bar never hides, so the last rows sat under the tab bar
      (100vh stays as the fallback for a browser without dvh). */
-  .app { display: block; height: 100vh; height: 100dvh; overflow: auto; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .app {
+    display: block; height: 100vh; height: 100dvh; overflow: auto;
+    --phone-clearance: calc(68px + env(safe-area-inset-bottom));
+    padding-bottom: var(--phone-clearance);
+    scroll-padding-block-end: var(--phone-clearance);
+  }
   .rail-col { display: none; }
   .canvas { height: auto; min-height: 0; }
   .page-container { overflow: visible; }
@@ -254,10 +259,12 @@ button.phone-more-row { width: 100%; border: 0; background: transparent; text-al
   .tb-tools { display: none; }
   /* One 44px row of 32px chips (0150 a); it fades out at the end where it scrolls. A page
      under a tab hides it: its Back is the way out. */
-  .dest-tabs {
-    gap: 6px; min-height: 44px; padding: 6px 16px; border-bottom: 0;
-    -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
-    mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+  .dest-tabs { gap: 6px; min-height: 44px; padding: 6px 16px; border-bottom: 0; }
+  :is(.dest-tabs, .pf-tabs)[data-earlier-tabs] { --fade-start: 16px; }
+  :is(.dest-tabs, .pf-tabs)[data-more-tabs] { --fade-end: 16px; }
+  :is(.dest-tabs, .pf-tabs):is([data-earlier-tabs], [data-more-tabs]) {
+    mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px),
+      black calc(100% - var(--fade-end, 0px)), transparent);
   }
   .dest-tabs[data-detail] { display: none; }
   .dest-tab {
