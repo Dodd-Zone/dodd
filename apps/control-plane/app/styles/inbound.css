@@ -75,6 +75,10 @@
 .ib-returned .i { flex: none; color: var(--warn); }
 .ib-returned-act { margin-left: auto; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ib-returned-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The receipt of an archive, with its Undo: a neutral note, not a warning. */
+.ib-undo { border-left-color: var(--accent); background: var(--surface-1); }
+.ib-undo .i { color: var(--fg-2); }
+.ib-undo > span { min-width: 0; overflow-wrap: anywhere; }
 .ib-marks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 
 /* ---- Register ---- */
@@ -169,10 +173,10 @@
   .ib-table .tbl tbody td.tbl-fill .dashboard-cell { display: block; }
   .ib-table .tbl-fill .tbl-link { white-space: normal; overflow-wrap: anywhere; }
   .ib-table .tbl tbody td.tbl-mono { max-width: 100%; }
-  .ib-board .ib-archive { padding: 0 12px; min-height: 44px; min-width: 44px; justify-content: center; }
-  .ib-board .ib-archive-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  /* Under the title and its facts: Details fills the line up to the Done button. */
-  .ib-table .tbl tbody td.pt-col-detail { order: 5; flex: 1 1 calc(100% - 64px); margin-left: -10px; }
+  /* Archive in Dodd keeps its words on a phone: an icon alone read as "Done" beside a pending approval. */
+  .ib-board .ib-archive { padding: 0 12px; min-height: 44px; min-width: 44px; justify-content: center; white-space: nowrap; }
+  /* Under the title and its facts: Details fills the line up to the Archive in Dodd button. */
+  .ib-table .tbl tbody td.pt-col-detail { order: 5; flex: 1 1 auto; margin-left: -10px; }
   .ib-table .tbl tbody td.ib-col-done { order: 6; margin-left: auto; }
   .ib-table .tbl .c-btn--quiet { min-height: 44px; }
 }

@@ -521,5 +521,14 @@ export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: stri
   const archive = readArchive();
   const onPacks = onPackPages();
   const registered = contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id));
-  return decisionsOf(registered, Object.fromEntries(registered.map((s) => [s.id, prepare(s, cachedResult(s), archive)])));
+  const sources = Object.fromEntries(registered.map((s) => [s.id, prepare(s, cachedResult(s), archive)]));
+  const out = decisionsOf(registered, sources);
+  // A provider read nothing since start-up until the feed loads it: its decisions are unknown, not zero, so the
+  // count is "at least" (Today's Review link and the rail say N+ rather than a number lower than Review's).
+  // A rows-file source reads the same file here as on the page, so it has nothing to add.
+  for (const s of registered) {
+    const r = sources[s.id];
+    if (s.reader !== "rows-file" && r && !r.cached && !r.error) out.unchecked.push(`${s.label}: not loaded yet`);
+  }
+  return out;
 }
