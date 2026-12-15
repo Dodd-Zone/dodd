@@ -299,6 +299,11 @@ jobs:
       - run: node ops/scripts/core-only-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 20
+      # Relocatable build (release artifacts): fails if the server bundle names this folder as a file:// URL,
+      # then serves the same build moved into a copy of the core and checks /api/health and every page there.
+      - run: node ops/scripts/relocated-build-smoke.mjs --reuse-build
+        if: contains(env.CI_GROUPS, 'dashboard')
+        timeout-minutes: 15
       - run: node ops/scripts/jira-markdown.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/dodd.selftest.mjs

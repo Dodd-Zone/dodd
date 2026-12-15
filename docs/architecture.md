@@ -49,6 +49,16 @@ ops/scripts/             ensure-native, leak-scan, upstream-watch, one-off migra
 docs/                    this documentation
 ```
 
+A production dashboard build is **relocatable**: a `.next` built in one folder runs
+from another (a release artifact, a moved core). Webpack would otherwise bake each
+`import.meta.url` in server code into the build as the build folder's path, and
+`ROOT`, `DASHBOARD_DIR` and the core-file lookups built on them would read the
+build folder. `apps/control-plane/runtime-import-meta.mjs` (production server
+builds only; `next dev` is unchanged) makes each one resolve at run time from the
+folder the server runs in. `ops/scripts/relocated-build-smoke.mjs` proves it in CI:
+no build-folder `file://` URL in `.next/server`, and the build served from a moved
+copy reports its own build id and version.
+
 ## Processes
 
 **The dashboard** (`apps/control-plane`) is the always-on process.
