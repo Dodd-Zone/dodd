@@ -132,7 +132,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
 
       {pack.pages.length ? (
         <section className="pk-sec" aria-label="Pages">
-          <h3>Pages</h3>
+          <h2>Pages</h2>
           <ul className="pk-pages">
             {pack.pages.map((p) => (
               <li key={p.id}>
@@ -148,7 +148,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
       ) : null}
 
       <section className="pk-sec" aria-label="Checkout">
-        <h3>Checkout</h3>
+        <h2>Checkout</h2>
         <dl className="pk-kv">
           <dt>Folder</dt>
           <dd className="pk-path"><code>{pack.dir}</code><CopyValue value={pack.dir} label="the folder path" /></dd>
@@ -166,7 +166,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
         const cfg = Object.entries(config[m.name] ?? {});
         return (
           <section key={m.name} className="pk-sec" aria-label={`Module ${m.name}`}>
-            <h3>Module · {m.name} · {rows.length} job{rows.length === 1 ? "" : "s"}</h3>
+            <h2>Module · {m.name} · {rows.length} job{rows.length === 1 ? "" : "s"}</h2>
             {rows.length ? (
               <ul className="pk-jobs">
                 {rows.map((j) => (
@@ -183,7 +183,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
             )}
             {cfg.length ? (
               <>
-                <h4>Config</h4>
+                <h3>Config</h3>
                 <dl className="pk-kv">
                   {cfg.map(([k, v]) => (
                     <div key={k} className="pk-fact">
@@ -196,7 +196,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
             ) : null}
             {m.secrets.length ? (
               <>
-                <h4 title="Names only. Each pack script loads its own env file, so presence is not checked here.">Secrets it names</h4>
+                <h3 title="Names only. Each pack script loads its own env file, so presence is not checked here.">Secrets it names</h3>
                 <p className="pk-chips">
                   {m.secrets.map((s) => (
                     <code key={s} className="jtag">{s}</code>

@@ -102,7 +102,7 @@ export function GroupBody({ g }: { g: PendingGroup }) {
         <div><dt>Approved revision{g.approved ? ` ${g.approved.revision}` : ""}</dt><dd><code>{g.approved?.effectiveDigest ?? "none"}</code></dd></div>
         <div><dt>{g.state === "restore" ? "Revision to restore" : "Current"}</dt><dd><code>{(g.state === "restore" ? g.restore?.targetDigest : g.current?.digest) ?? "none"}</code></dd></div>
       </dl>
-      <section aria-label="History" className="ac-history">
+      <section aria-label={`History for ${groupName(g.group)}`} className="ac-history">
         <h3>History</h3>
         {g.history.length ? (
           <ul>
@@ -215,7 +215,7 @@ export function HistoryInspector({ a }: { a: ApprovedGroup }) {
       <dl className="rv-digests">
         <div><dt>Approved revision {a.revision}, {a.origin}, {a.approvedAt.slice(0, 16).replace("T", " ")}</dt><dd><code>{a.digest}</code></dd></div>
       </dl>
-      <section aria-label="History" className="ac-history">
+      <section aria-label={`History for ${name}`} className="ac-history">
         <h3>History</h3>
         <ul>
           {a.history.map((r) => (

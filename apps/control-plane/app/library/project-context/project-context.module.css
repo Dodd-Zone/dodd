@@ -12,11 +12,14 @@
 .form button:hover { background: var(--surface-3); }
 .form :focus-visible, .page a:focus-visible, .page summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .searchField { display: grid; gap: 8px; flex: 1 1 240px; color: var(--fg-2); }
-.searchRow { display: flex; gap: 8px; }
-.searchRow .wordToggle { position: relative; flex: 0 0 44px; width: 44px; display: inline-flex; gap: 0; align-items: center; justify-content: center; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-1); color: var(--fg-2); font: 600 14px/1 var(--font-mono); cursor: pointer; user-select: none; }
-.searchRow .wordToggle input { position: absolute; inset: 0; width: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
-.searchRow .wordToggle:has(input:checked) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.searchRow .wordToggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.picker { align-items: flex-start; }
+.picker > button { margin-top: 28px; }
+.searchField .wordToggle { display: inline-flex; width: fit-content; align-items: center; min-height: 24px; cursor: pointer; }
+.wordToggle input { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; cursor: pointer; }
+@media (max-width: 760px) {
+  .picker > button { margin-top: 0; }
+  .searchField .wordToggle { min-height: 44px; }
+}
 /* Frame 0137: sources (4 of 12 columns) beside the reader (8 of 12). */
 .columns { display: grid; grid-template-columns: minmax(260px, 4fr) minmax(0, 8fr); gap: 16px; align-items: start; }
 .card { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); padding: 16px 18px; }

@@ -319,7 +319,7 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
                 const dropId = `${lane.id}|${col.id}`;
                 const cards = laneTasks.filter((t) => shownIn(t, col)).sort(compareTasks);
                 return (
-                  <section
+                  <div
                     key={col.id}
                     role="listitem"
                     className="tk-col"
@@ -364,7 +364,7 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
                       </div>
                     ))}
                     {!cards.length && group === "none" && drop !== dropId ? <p className="tk-empty">{col.category === "closed" ? `Nothing finished in the last ${DONE_SHOWN_DAYS} days.` : "Drop a task here."}</p> : null}
-                  </section>
+                  </div>
                 );
               })}
             </Fragment>

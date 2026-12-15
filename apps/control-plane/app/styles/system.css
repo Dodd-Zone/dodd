@@ -17,7 +17,7 @@
    the rows and the inspector scroll on their own. On a phone the page flows. */
 .sys-body > .jobs-page { height: 100%; overflow: hidden; padding-bottom: 0; }
 .jobs-page > .rg-split { flex: 1 1 auto; min-height: 0; height: auto; margin: 0 calc(var(--frame-px) * -1); border-top: 1px solid var(--line); }
-.pulse-table { --jcols: minmax(200px, 1fr) 132px 150px 124px 168px 120px; min-width: 0; display: flex; flex-direction: column; }
+.pulse-table { container: job-list / inline-size; --jcols: minmax(200px, 1fr) 132px 150px 124px 168px 120px; min-width: 0; display: flex; flex-direction: column; }
 .jcols, .jrow { display: grid; grid-template-columns: var(--jcols); gap: 12px; align-items: center; }
 .jcols { padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
 .jrow {
@@ -38,7 +38,7 @@
 .jrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .jrow[data-selected] { background: var(--surface-3); box-shadow: inset 3px 0 0 var(--accent); }
 /* Muted text on the selected fill (--surface-3) is 4.45:1 as --fg-3; --fg-2 keeps 4.5:1 (V60-70). */
-.jrow[data-selected] :is(.jn-id, .jn small, .jtag:not([data-tone="attention"])) { color: var(--fg-2); }
+.jrow[data-selected] :is(.jn-id, .jn small, .jtag:not([data-tone="attention"]), .jt, .j-fact-label) { color: var(--fg-2); }
 .jn { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .jn b { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-weight: 600; }
 .jn-name { font: 600 14px/20px var(--font-sans); }
@@ -51,6 +51,7 @@
 .jw, .jx, .jt { color: var(--fg-2); font: 400 13px/18px var(--font-mono); }
 .jt { color: var(--fg-3); }
 .jx[data-late] { color: var(--danger); }
+.jt .j-failures { white-space: nowrap; }
 /* Every run of the strip fits its column: 20 small bars are 158px (B25). */
 .jrow .runs { gap: 2px; max-width: 100%; flex-wrap: wrap; row-gap: 3px; }
 /* Source and group rows inside the table, and the state or category groups. */
@@ -62,9 +63,9 @@
 .jgrp-head.grp { padding-left: 30px; background: transparent; font-size: 12px; }
 .pulse-table > p { margin: 0; padding: 14px; }
 .jd-pad { padding: 14px 20px; }
-/* With the inspector beside the rows, Next run and 30 days drop. */
-.pulse-table[data-detail] :is(.jx, .jt) { display: none; }
-.pulse-table[data-detail] { --jcols: minmax(160px, 1fr) 124px 140px 168px; }
+@container job-list (min-width: 982px) {
+  .j-fact-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* The tools row: the filter, the state switch, the selects; Pause and Refresh at its end. */
 .jtools { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
@@ -96,7 +97,7 @@
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; }
 .facts dt { color: var(--fg-3); font: 500 12px/20px var(--font-mono); }
 .facts dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
-.jd-body h4 { margin: 16px 0 6px; font: 500 12px/16px var(--font-mono); color: var(--fg-3); }
+.jd-body h3 { margin: 16px 0 6px; font: 500 12px/16px var(--font-mono); color: var(--fg-3); }
 .lastrun { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pulse-blocked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .err-pre, .log {
@@ -168,8 +169,8 @@
 .jd-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .jd-meta code { font: 400 12px/18px var(--font-mono); color: var(--fg-2); }
 .jd-sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.jd-body .jd-sec h4 { margin: 0 0 8px; font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--fg); }
-.jd-body .jd-sec h4.jd-attn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--danger); }
+.jd-body .jd-sec h3 { margin: 0 0 8px; font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--fg); }
+.jd-body .jd-sec h3.jd-attn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--danger); }
 .jd-attn > span + span { font: 400 13px/20px var(--font-mono); }
 .jd-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 14px 0 0; border-top: 1px solid var(--line); }
 .jd-facts dt, .jd-facts dd { padding: 7px 0; border-bottom: 1px solid var(--line); }
@@ -193,9 +194,19 @@
 .jd-foot .toggle { min-height: 36px; }
 
 /* ---- Narrow panes ---- */
-@container (max-width: 1240px) {
-  .jx, .jt { display: none; }
-  .pulse-table, .pulse-table[data-detail] { --jcols: minmax(0, 1fr) 124px 140px 168px; }
+/* Six columns need 982px including the gaps and padding. Stack related facts in a narrower list. */
+@container job-list (width < 982px) {
+  .jcols, .jrow { --jcols: minmax(0, 1fr) 112px 140px 168px; }
+  .jcols :is(.jx, .jt) { display: none; }
+  .jrow { grid-template-areas: "n h w r" "n h x t"; row-gap: 2px; }
+  .jn { grid-area: n; overflow-wrap: anywhere; }
+  .jh { grid-area: h; }
+  .jrow .jw { grid-area: w; }
+  .jrow .jr { grid-area: r; }
+  .jx { grid-area: x; }
+  .jt { grid-area: t; }
+  .jx, .jt { font-size: 12px; overflow-wrap: anywhere; }
+  .j-fact-label { display: block; color: var(--fg-3); }
 }
 /* Phone (0176): each job is a stacked row: the name and its state, what it does, then the schedule and next run beside the run strip. */
 @media (max-width: 760px) {
@@ -217,17 +228,17 @@
   .sys-body > .jobs-page { height: auto; overflow: visible; }
   .jobs-page > .rg-split { margin: 0 -16px; }
   .jrow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "n h" "w r";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "n h" "w r" "x t";
     gap: 6px 10px;
     padding: 12px 16px;
   }
   .jn { grid-area: n; }
   .jn small { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-  .jh { grid-area: h; align-self: start; }
+  .jh { grid-area: h; place-self: start end; }
   .jw { grid-area: w; display: block; font-size: 12px; color: var(--fg-3); }
-  .jrow .runs { grid-area: r; justify-self: end; }
-  .jx, .jt, .pulse-table[data-detail] .jx { display: none; }
+  .jr, .jt { justify-self: end; text-align: right; }
+  .jrow .runs { justify-content: flex-end; }
   .jattn { flex-wrap: wrap; }
   .jd-run { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "w s l" "t d l"; row-gap: 2px; padding: 6px 4px 6px 10px; }
   .jd-run-when { grid-area: w; } .jd-run-trigger { grid-area: t; } .jd-run-state { grid-area: s; } .jd-run-dur { grid-area: d; } .jd-run-log { grid-area: l; min-height: 44px; min-width: 44px; }

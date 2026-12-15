@@ -60,6 +60,9 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
   const router = useRouter();
   const [pool, setPool] = useState<Item[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [loadingItems, setLoadingItems] = useState(true);
+  const [loadingTasks, setLoadingTasks] = useState(true);
+  const [matchCount, setMatchCount] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,16 +70,26 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
 
   // Library items load once; open tasks reload on every open (they change).
   useEffect(() => {
-    if (!paletteOpen) return;
-    if (!pool.length) {
-      getItems({ view: "all" })
-        .then((d) => setPool(d.items))
-        .catch(() => setPool([]));
-    }
-    listOpenTasks()
-      .then((r) => setTasks(r.tasks))
-      .catch(() => setTasks([]));
+    if (!paletteOpen || pool.length) return;
+    let cancelled = false;
+    setLoadingItems(true);
+    getItems({ view: "all" })
+      .then((d) => { if (!cancelled) setPool(d.items); })
+      .catch(() => { if (!cancelled) setPool([]); })
+      .finally(() => { if (!cancelled) setLoadingItems(false); });
+    return () => { cancelled = true; };
   }, [paletteOpen, pool.length]);
+
+  useEffect(() => {
+    if (!paletteOpen) return;
+    let cancelled = false;
+    setLoadingTasks(true);
+    listOpenTasks()
+      .then((r) => { if (!cancelled) setTasks(r.tasks); })
+      .catch(() => { if (!cancelled) setTasks([]); })
+      .finally(() => { if (!cancelled) setLoadingTasks(false); });
+    return () => { cancelled = true; };
+  }, [paletteOpen]);
 
   useEffect(() => {
     if (paletteOpen) {
@@ -158,6 +171,17 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
     setCursor((c) => Math.min(c, Math.max(0, entries.length - 1)));
   }, [entries.length]);
 
+  const prefix = query.trim()[0];
+  const loading = prefix !== ">" && (loadingTasks || (prefix !== "#" && loadingItems));
+  useEffect(() => {
+    if (!paletteOpen || !query.trim() || loading) {
+      setMatchCount(null);
+      return;
+    }
+    const timer = setTimeout(() => setMatchCount(entries.length), 200);
+    return () => clearTimeout(timer);
+  }, [paletteOpen, query, entries.length, loading]);
+
   if (!paletteOpen) return null;
 
   const optionId = (i: number) => `palette-option-${i}`;
@@ -215,32 +239,32 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
           <span className="palette-prefixes"># tasks · &gt; commands</span>
         </div>
         <div id="palette-results" className="palette-results" role="listbox" aria-label="Results" tabIndex={0} aria-activedescendant={currentOption} onKeyDown={onResultKey}>
-          {entries.length === 0 ? (
-            <div className="palette-empty">No matches. Try fewer words, or # to search tasks.</div>
-          ) : (
-            entries.map((en, i) => {
-              const header = en.group !== lastGroup ? en.group : null;
-              lastGroup = en.group;
-              return (
-                <div key={en.key}>
-                  {header && <div className="palette-group">{header}</div>}
-                  <div
-                    id={optionId(i)}
-                    role="option"
-                    aria-selected={i === cursor}
-                    className={`palette-result ${i === cursor ? "active" : ""}`}
-                    onMouseEnter={() => setCursor(i)}
-                    onClick={() => en.run()}
-                  >
-                    {en.item ? <KindChip kind={en.item.kind} /> : <span className="pr-glyph">{en.glyph}</span>}
-                    <span className="pr-label">{en.label}</span>
-                    {en.hint && <span className="pr-path">{en.hint}</span>}
-                    {en.kbd && <kbd className="pr-kbd">{en.kbd}</kbd>}
-                  </div>
+          {entries.map((en, i) => {
+            const header = en.group !== lastGroup ? en.group : null;
+            lastGroup = en.group;
+            return (
+              <div key={en.key}>
+                {header && <div className="palette-group">{header}</div>}
+                <div
+                  id={optionId(i)}
+                  role="option"
+                  aria-selected={i === cursor}
+                  className={`palette-result ${i === cursor ? "active" : ""}`}
+                  onMouseEnter={() => setCursor(i)}
+                  onClick={() => en.run()}
+                >
+                  {en.item ? <KindChip kind={en.item.kind} /> : <span className="pr-glyph">{en.glyph}</span>}
+                  <span className="pr-label">{en.label}</span>
+                  {en.hint && <span className="pr-path">{en.hint}</span>}
+                  {en.kbd && <kbd className="pr-kbd">{en.kbd}</kbd>}
                 </div>
-              );
-            })
-          )}
+              </div>
+            );
+          })}
+        </div>
+        <div role="status" aria-live="polite" className={matchCount === 0 && !entries.length ? "palette-empty" : "sr-only"}>
+          {matchCount === 0 ? "No matches. Try fewer words, or # to search tasks." : null}
+          {matchCount ? `${matchCount} ${matchCount === 1 ? "match" : "matches"}` : null}
         </div>
         <div className="palette-footer">
           <span>

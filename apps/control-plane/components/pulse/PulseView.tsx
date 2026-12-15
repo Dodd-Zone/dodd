@@ -365,6 +365,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     const st = j.state;
     const blocked = blockedTools(st);
     const w = st?.last30d;
+    const next = st ? nextDueLabel(st, { off: schedulerOff, paused }) : "—";
     const tag = stateTag(j);
     const label = st?.display.name || j.name;
     return (
@@ -391,11 +392,14 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
           {describeCron(st?.cron ?? null) ?? st?.cron ?? "—"}
         </span>
         <span className="jx" data-late={(st?.late && firing) || undefined}>
-          {st ? nextDueLabel(st, { off: schedulerOff, paused }) : "—"}
+          <span className="j-fact-label">Next run: </span>{next === "—" ? "unavailable" : next}
         </span>
-        <RunStrip runs={st?.recent ?? []} size="small" />
+        <span className="jr"><RunStrip runs={st?.recent ?? []} size="small" /></span>
         <span className="jt">
-          {w && w.runs ? `${w.runs} run${w.runs === 1 ? "" : "s"}${st?.runner === "claude" ? ` · ${formatCost(w.costUsd)}` : ""}` : "—"}
+          <span className="j-fact-label">30 days: </span>
+          {w ? `${w.runs} run${w.runs === 1 ? "" : "s"}` : "unavailable"}
+          {w?.failed ? <> · <span className="j-failures">{w.failed} failed</span></> : null}
+          {w?.runs && st?.runner === "claude" ? ` · ${formatCost(w.costUsd)}` : null}
         </span>
       </button>
     );
@@ -583,7 +587,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
           </div>
         }
         list={(reg) => (
-          <div className="pulse-table" data-detail={reg.selectedId ? "open" : undefined}>
+          <div className="pulse-table">
             {shown.length ? (
               <div className="jcols" aria-hidden="true">
                 <span>Job</span>

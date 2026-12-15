@@ -37,10 +37,10 @@ function TaskButton({ t, planned, selected, onOpen, statusLabel }: { t: PlanTask
 function Column({ label, kind, tasks, planned = [], note, selected, onOpen, statusLabels }: { label: string; kind: "overdue" | "today" | "day" | "later" | "none" | "stuck"; tasks: PlanTask[]; planned?: string[]; note?: string; selected: string | null; onOpen: (id: string) => void; /** Shown on each task, by status id (the waiting and blocked column). */ statusLabels?: Record<string, string> }) {
   return (
     <section className="wk-col" data-kind={kind} aria-label={`${label}, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}>
-      <h3 className="wk-col-h">
+      <h2 className="wk-col-h">
         <span>{label}</span>
         <span className="s-count" data-tone={kind === "overdue" && tasks.length ? "danger" : undefined}>{tasks.length}</span>
-      </h3>
+      </h2>
       {note ? <p className="wk-col-note">{note}</p> : null}
       {tasks.map((t) => (
         <TaskButton key={t.id} t={t} planned={planned.includes(t.id)} selected={selected === t.id} onOpen={onOpen} statusLabel={statusLabels?.[t.status] ?? (statusLabels ? t.status : undefined)} />
@@ -74,10 +74,10 @@ export function WeekPlan({ plan, statuses, selected, onOpen, listHref }: { plan:
         {h.later.length ? <Column label="Later" kind="later" tasks={h.later} note={`Dated after ${h.windowEnd.slice(5)}`} selected={selected} onOpen={onOpen} /> : null}
         {plan.stuck.length ? <Column label="Waiting or blocked" kind="stuck" tasks={plan.stuck} note="Not work for a day until it clears" statusLabels={statusLabels} selected={selected} onOpen={onOpen} /> : null}
         <section className="wk-col" data-kind="none" aria-label={`No dates, ${noDates.length} tasks`}>
-          <h3 className="wk-col-h">
+          <h2 className="wk-col-h">
             <span>No dates</span>
             <span className="s-count">{noDates.length}</span>
-          </h3>
+          </h2>
           <p className="wk-col-note">Open, with no deadline and no planned day</p>
           {noDates.slice(0, NO_DATE_CAP).map((t) => (
             <TaskButton key={t.id} t={t} planned={false} selected={selected === t.id} onOpen={onOpen} />

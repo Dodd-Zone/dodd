@@ -4,7 +4,7 @@ The Library's Project context tab (`/library/project-context`) inspects project
 purpose and setup, the project's knowledge-update proposals, its sources
 grouped by mission or folder, a compact overview and relationships.
 It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **W** switch for whole words only; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
+Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -246,7 +246,7 @@ each part; the address does not change.
 same items as before: Broken (job problems; first when there are any, else a calm line
 at the end), questions, review requests, investigations (open or active; one untouched
 for 30 days asks "still active?" with Still active and Close) and rules from modules.
-Each row has a kind tag, its title and reason, and its buttons. The first four show;
+Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops.
 "Also waiting (N)" names the rest and unfolds them. "Open Review queue" links to Review.
 
 **Answering a question** (owner decision Q91, `lib/today-answer.ts`). A short question
@@ -282,7 +282,7 @@ the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, lat
 this week, dated after the window) links to the weekly plan,
 which lives on Tasks (Tasks > Week). Under All open:
 - **Now**: the task to start with (the first overdue, else the first started, else the
-  first pick), with Start, Reschedule and Skip, and the tasks a Claude session is working
+  first pick), with Mark as Doing, Reschedule and Skip, and the tasks a Claude session is working
   on (presence, active in the last 10 minutes).
 - The rest in groups, each task once: **Overdue**, **In progress** (started, not late, or
   with a live session), **Can work on** (open, by the order above; the top five picks,
@@ -294,7 +294,8 @@ which lives on Tasks (Tasks > Week). Under All open:
 
 A row shows the key, priority, title, project, owner, planned day and deadline, one
 signal (a live session, a question waiting, owned by an agent), its checklist progress and
-its due or state badge. Hovering or selecting a row shows its buttons: Start, Reschedule,
+its due or state badge. Mark as Doing uses the first active status label and changes only the status.
+Hovering or selecting a row shows Mark as Doing, Reschedule and
 Done (with `ifUpdated`, so an edit made meanwhile is reported). Where there is no hover (a
 phone, or any pointer that cannot hover) the buttons are always shown as 44px targets. A
 task with a question waiting shows the question's answers instead, with the same Undo.
@@ -792,8 +793,8 @@ first; `?layer=` and `?suggested=<action>` filter them. Each card shows the
 source session and every other session that raised it (copy the full path, or show
 it in Explorer), the idea's `detail`, and a suggestion when `dodd:improve` left one,
 with **Apply**. For each one, edit the title and summary, then:
-- **Core proposal:** opens an issue in the core repo, after a leak scan of its text
-  and a confirmation;
+- **Preview GitHub issue** shows the destination, draft and leak scan result.
+  **Create issue** posts the draft after confirmation.
 - **Make a task;**
 - **To lessons:** sends it to the lesson queue;
 - **Merge** it into another idea, or **Reject** it;
@@ -1240,8 +1241,8 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
   category (`display.category`, [jobs.md](jobs.md)) or none. Kept in the URL:
   `?jcat=`, `?jstate=`, `?jrunner=`, `?jq=`, `?jgroup=state|category|none`.
 - **Rows.** One table with a header row (Job, State, Schedule, Next run, Last runs,
-  30 days; Next run and 30 days drop while the inspector is open or the window is
-  narrow). On a phone each job is a stacked row: the name and its state, what it
+  30 days). In a narrow list, Next run sits under Schedule and the 30-day summary
+  under Last runs. On a phone each job is a stacked row with the name and state, what it
   does, then the schedule beside the run strip, which always fits (up to 20 runs).
   By default in two levels, both collapsible (remembered per browser):
   the **source**, where the definition was loaded from (Dodd core first, then

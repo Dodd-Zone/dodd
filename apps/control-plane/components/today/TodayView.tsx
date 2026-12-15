@@ -49,8 +49,8 @@ export interface TodayMeta {
   chips?: Record<string, DashboardTaskChip[]>;
 }
 
-/** Needs-you rows shown before the "Also waiting" line (frame 0111 shows two, 0151 three). */
-const NEED_ROWS = 4;
+/** Leave the first agenda action in reach below the waiting queue on short laptops. */
+const SHORT_DESKTOP = "(min-width: 1024px) and (max-height: 820px)";
 /** Rows of an Agents or Dodd group before "Show N more". */
 const CAP_SIDE = 3;
 
@@ -242,12 +242,12 @@ function AnswerButtons({ actions, onOpenQuestion, more = false }: { actions: Att
   );
 }
 
-/** Start (move to the first active status) and Done (the first closed one), with ifUpdated. */
+/** Move to the first active status or close the task, with ifUpdated. */
 function useTaskMoves(meta: TodayMeta) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
-  const active = meta.statuses.find((s) => s.category === "active")?.id;
+  const active = meta.statuses.find((s) => s.category === "active");
   const closed = meta.statuses.find((s) => s.id === "done")?.id ?? meta.statuses.find((s) => s.category === "closed")?.id;
   async function move(t: PlanTask, status: string | undefined) {
     if (!status || busy) return;
@@ -262,13 +262,35 @@ function useTaskMoves(meta: TodayMeta) {
       setBusy(null);
     }
   }
-  return { busy, error, start: (t: PlanTask) => move(t, active), done: (t: PlanTask) => move(t, closed), canStart: Boolean(active), canDone: Boolean(closed) };
+  return { busy, error, active, start: (t: PlanTask) => move(t, active?.id), done: (t: PlanTask) => move(t, closed), canDone: Boolean(closed) };
 }
 type Moves = ReturnType<typeof useTaskMoves>;
 
 const stuck = (t: PlanTask) => t.bucket === "waiting" || t.bucket === "blocked";
 
-/** The row's buttons: the question's answers when one waits, else Start, Reschedule or Open, Done. */
+function MarkActive({ t, moves, small }: { t: PlanTask; moves: Moves; small?: boolean }) {
+  if (t.started || t.bucket === "doing" || !moves.active) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="s-btn"
+        data-size={small ? "sm" : undefined}
+        data-variant="primary"
+        disabled={moves.busy === t.id}
+        onClick={(e) => {
+          e.stopPropagation();
+          void moves.start(t);
+        }}
+      >
+        Mark as {moves.active.label}
+      </button>
+      {t.owner === "ai" ? <span className="t-meta td-status-note">Changes task status only</span> : null}
+    </>
+  );
+}
+
+/** Show a pending question's answers in place of the task actions. */
 function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: Moves; onOpen: () => void; onOpenQuestion: (id: string) => void }) {
   if (t.signal?.kind === "question") return <AnswerButtons actions={t.signal.actions} onOpenQuestion={onOpenQuestion} />;
   const stop = (fn: () => void) => (e: React.MouseEvent) => {
@@ -278,11 +300,7 @@ function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: 
   const busy = moves.busy === t.id;
   return (
     <>
-      {!t.started && t.bucket !== "doing" && !stuck(t) && moves.canStart ? (
-        <button type="button" className="s-btn" data-size="sm" data-variant="open" disabled={busy} onClick={stop(() => void moves.start(t))}>
-          Start
-        </button>
-      ) : null}
+      {!stuck(t) ? <MarkActive t={t} moves={moves} small /> : null}
       <button type="button" className="s-btn" data-size="sm" onClick={stop(onOpen)}>
         {t.due ? "Reschedule" : "Open"}
       </button>
@@ -375,11 +393,7 @@ function Now({ plan, queue, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; q
               <AnswerButtons actions={t.signal.actions} onOpenQuestion={onOpenQuestion} />
             ) : (
               <>
-                {!t.started && t.bucket !== "doing" && moves.canStart ? (
-                  <button type="button" className="s-btn" data-variant="open" disabled={moves.busy === t.id} onClick={() => void moves.start(t)}>
-                    Start
-                  </button>
-                ) : null}
+                <MarkActive t={t} moves={moves} />
                 <button type="button" className="s-btn" onClick={() => onOpen(t.id)}>
                   {t.due ? "Reschedule" : "Open"}
                 </button>
@@ -587,8 +601,16 @@ function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | un
   const groups = tab?.groups ?? [];
   const rows = groups.filter((g) => g.rows.length).flatMap((g) => g.rows.map((r) => ({ r, group: g.id })));
   const calm = groups.find((g) => g.id === "broken" && !g.rows.length);
-  const shown = rows.slice(0, NEED_ROWS);
-  const rest = rows.slice(NEED_ROWS);
+  const [limit, setLimit] = useState(4);
+  useEffect(() => {
+    const screen = window.matchMedia(SHORT_DESKTOP);
+    const update = () => setLimit(screen.matches ? 2 : 4);
+    update();
+    screen.addEventListener("change", update);
+    return () => screen.removeEventListener("change", update);
+  }, []);
+  const shown = rows.slice(0, limit);
+  const rest = rows.slice(limit);
   // An answer held or being sent from the sheet stays in view with its Undo, even when its row is below the fold.
   const answers = useAnswers();
   const restBusy = rest.some(({ r }) => {
@@ -642,7 +664,7 @@ function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | un
         </details>
       ) : null}
       {calm?.empty ? <p className="td-calm">{calm.empty}</p> : null}
-      {children}
+      <div className="td-folds">{children}</div>
     </section>
   );
 }

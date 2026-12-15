@@ -8,7 +8,7 @@
 // directories it uses (paths on this machine, from the path picker). Saved to content/tasks/settings.yaml
 // (POST /api/tasks/projects) before the dialog closes.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { ApiError, addProject, getTaskSettings, type LinkChoice, type TaskProject } from "@/lib/tasks-client";
 import { PROJECT_COLORS, suggestKey } from "@/lib/tasks-view";
@@ -33,6 +33,9 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
   const [links, setLinks] = useState<LinkChoice[]>([]);
   const [busy, setBusy] = useState(false);
   const [issues, setIssues] = useState<Record<string, string>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const keyInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = useModalFocus<HTMLDivElement>(true, onClose);
 
@@ -47,10 +50,14 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
     return "";
   }, [key, takenKeys]);
 
+  const nameError = submitted && !name.trim() ? "a project needs a name" : issues.name;
+  const keyError = submitted && !key ? "a project needs a key" : keyProblem || issues.key;
+
   async function submit() {
     if (busy) return;
+    setSubmitted(true);
     if (!name.trim() || !key || keyProblem) {
-      setIssues({ ...(name.trim() ? {} : { name: "a project needs a name" }), ...(key ? (keyProblem ? { key: keyProblem } : {}) : { key: "a project needs a key" }) });
+      (name.trim() ? keyInput : nameInput).current?.focus();
       return;
     }
     setBusy(true);
@@ -60,8 +67,12 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
       const p = await addProject({ key, name: name.trim(), description: description.trim() || undefined, link: link.trim() || undefined, color, dir: dir[0], dirs: dirs.length ? dirs : undefined });
       onCreated(p);
     } catch (e) {
-      if (e instanceof ApiError && e.issues.length) setIssues(Object.fromEntries(e.issues.map((i) => [i.field, i.message])));
-      else setError((e as Error).message);
+      if (e instanceof ApiError && e.issues.length) {
+        const errors = Object.fromEntries(e.issues.map((i) => [i.field, i.message]));
+        setIssues(errors);
+        if (errors.name) nameInput.current?.focus();
+        else if (errors.key) keyInput.current?.focus();
+      } else setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -92,39 +103,46 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
           </button>
         </div>
         <div className="capture-body tk-modal-body">
-          <label className="tk-field">
-            <span>Name</span>
+          <div className="tk-field">
+            <label htmlFor="tk-project-name">Name</label>
             <input
+              id="tk-project-name"
+              ref={nameInput}
               autoFocus
               value={name}
               maxLength={80}
               placeholder="e.g. Customer support automation"
               onChange={(e) => {
                 setName(e.target.value);
+                setIssues({ ...issues, name: "", key: keyEdited ? issues.key : "" });
                 if (!keyEdited) setKey(e.target.value.trim() ? suggestKey(e.target.value, takenKeys) : "");
               }}
-              aria-invalid={issues.name ? true : undefined}
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? "tk-name-error" : undefined}
             />
-            {issues.name ? <em className="tk-late">{issues.name}</em> : null}
-          </label>
-          <label className="tk-field">
-            <span>Key</span>
+            {nameError ? <em id="tk-name-error" className="tk-late">{nameError}</em> : null}
+          </div>
+          <div className="tk-field">
+            <label htmlFor="tk-project-key">Key</label>
             <input
+              id="tk-project-key"
+              ref={keyInput}
               value={key}
               maxLength={10}
               placeholder="CSA"
               className="tk-key-input"
               onChange={(e) => {
                 setKeyEdited(true);
+                setIssues({ ...issues, key: "" });
                 setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
               }}
-              aria-invalid={issues.key || keyProblem ? true : undefined}
+              aria-invalid={keyError ? true : undefined}
               aria-describedby="tk-key-help"
             />
-            <em id="tk-key-help" className={issues.key || keyProblem ? "tk-late" : "tk-dim"}>
-              {issues.key || keyProblem || (key ? `Tasks in it are numbered ${key}-1, ${key}-2, ...` : "Tasks in it are numbered KEY-1, KEY-2, ...")}
+            <em id="tk-key-help" className={keyError ? "tk-late" : "tk-dim"}>
+              {keyError || (key ? `Tasks in it are numbered ${key}-1, ${key}-2, ...` : "Tasks in it are numbered KEY-1, KEY-2, ...")}
             </em>
-          </label>
+          </div>
           <label className="tk-field">
             <span>Description</span>
             <textarea value={description} maxLength={500} rows={2} placeholder="optional: what belongs here" onChange={(e) => setDescription(e.target.value)} />
@@ -133,7 +151,10 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
             <span>About</span>
             <Combobox
               value={link}
-              onChange={setLink}
+              onChange={(value) => {
+                setLink(value);
+                setIssues({ ...issues, link: "" });
+              }}
               options={links.map((l) => ({ value: l.value, hint: l.group }))}
               placeholder="optional: a project folder, mission or initiative"
             />
@@ -151,7 +172,7 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
             <span>Color</span>
             <div className="tk-swatches" role="radiogroup" aria-label="Color">
               {PROJECT_COLORS.map((c) => (
-                <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={c} className="tk-swatch" style={{ background: c }} data-on={color === c || undefined} onClick={() => setColor(c)} />
+                <input key={c} type="radio" name="color" value={c} checked={color === c} aria-label={c} className="tk-swatch" style={{ background: c }} onChange={() => setColor(c)} />
               ))}
             </div>
           </div>

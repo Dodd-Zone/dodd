@@ -25,7 +25,7 @@ const LAYER_HINT: Record<string, string> = {
 const SUGGESTION_LABEL: Record<string, string> = {
   done: "Mark done",
   merge: "Merge",
-  issue: "Core proposal",
+  issue: "Preview GitHub issue",
   task: "Make a task",
   lesson: "To lessons",
   reject: "Reject",
@@ -80,8 +80,8 @@ export function ProposalCard(p: ProposalCardProps) {
     }
     // The exact text that would be posted, then the scan's verdict.
     return askConfirm(`${v.title}\n\n${(v.body ?? "").slice(0, 1800)}${scan}`, {
-      title: `Open this issue in ${v.repo ?? "(no repo)"}?`,
-      confirmLabel: "Open the issue",
+      title: `Create this issue in ${v.repo ?? "(no repo)"}?`,
+      confirmLabel: "Create issue",
     });
   }
 
@@ -200,15 +200,18 @@ export function ProposalCard(p: ProposalCardProps) {
       <div className="ll-actions">
         {!sent ? (
           <>
-            <button
-              type="button"
-              className="btn tiny"
-              disabled={busy || !p.repo || !title.trim() || !summary.trim()}
-              title={p.repo ? `Open a proposal issue in ${p.repo}${p.instanceKind === "work" ? " (work install: refused if the leak scan finds anything)" : ""}` : "No core repo: set modules.dodd-improve.config.proposalsRepo"}
-              onClick={() => send("issue")}
-            >
-              {state === "busy" ? "Working…" : "Core proposal"}
-            </button>
+            <span className="ll-issue-preview">
+              <button
+                type="button"
+                className="btn tiny secondary"
+                disabled={busy || !p.repo || !title.trim() || !summary.trim()}
+                title={p.repo ? `Preview an issue in ${p.repo}${p.instanceKind === "work" ? " (work install: refused if the leak scan finds anything)" : ""}` : "No core repo: set modules.dodd-improve.config.proposalsRepo"}
+                onClick={() => send("issue")}
+              >
+                Preview GitHub issue
+              </button>
+              <span className="ll-source">{p.repo ?? "No repository configured"}</span>
+            </span>
             <button type="button" className="btn tiny secondary" disabled={busy || !title.trim()} title="A task in this workspace (pack or workspace change)" onClick={() => send("task")}>
               Make a task
             </button>
