@@ -882,7 +882,8 @@ Each row has **Details**, which opens the record in the inspector beside the reg
 phone too). On a phone each row is a card with its title in full.
 
 Archiving a row means it is done in Dodd; it changes nothing at the source. A notice above the
-register confirms "Archived in Dodd · source unchanged" and offers **Undo**. It returns if the item gets new activity, and for
+register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
+the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
 three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
 The archive lives in `.dodd/inbound/archive.json`. A row whose source marked it as an
 owner decision shows **Owner decision**; it is the same record as the item in Review.
@@ -1621,7 +1622,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /inbound` | The Inbound feed. |
-| `POST /inbound/archive` | Archive or restore a row. |
+| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /investigations`, `GET /investigations/:slug` | Investigations. |
 | `POST /investigations/:slug/triage` | Set `status`, `pinned`, `linked`, `lastReviewed`. |

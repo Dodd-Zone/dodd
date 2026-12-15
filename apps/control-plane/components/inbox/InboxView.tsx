@@ -7,7 +7,7 @@
 // the note out without making a task. Opening a note writes nothing. Pure of the data layer apart from the POSTs.
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { closeDetail } from "@/lib/use-detail-param";
 import { captureToInbox } from "@/lib/tasks-client";
@@ -286,21 +286,20 @@ function CapturePanel({ onSaved }: { onSaved: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  // Bumped on every edit: a save clears the field only if nothing was typed since it was sent.
-  const rev = useRef(0);
   async function save(e: FormEvent) {
     e.preventDefault();
     const value = text.trim();
     if (!value || busy) return;
     setBusy(true);
-    const sent = rev.current;
+    // Emptied as it is sent: typing on is a new note. A failure puts the note back in front of anything typed since.
+    setText("");
     try {
       const note = await captureToInbox(value, "inbox");
-      if (rev.current === sent) setText("");
       setSaved(note.title);
       onSaved();
     } catch (err) {
-      await showNotice((err as Error).message, { title: "Could not save the note" });
+      setText((cur) => (cur.trim() ? `${value} ${cur}` : value));
+      await showNotice(`${(err as Error).message} The note is back in the field: “${value}”`, { title: "Could not save the note" });
     } finally {
       setBusy(false);
     }
@@ -313,7 +312,7 @@ function CapturePanel({ onSaved }: { onSaved: () => void }) {
       </div>
       <div className="ib-capture-row">
         <label htmlFor="ib-capture-text">Capture a note, observation or follow-up</label>
-        <input id="ib-capture-text" type="text" autoComplete="off" value={text} placeholder="Capture a note, observation or follow-up" onChange={(e) => { rev.current++; setText(e.target.value); }} />
+        <input id="ib-capture-text" type="text" autoComplete="off" value={text} placeholder="Capture a note, observation or follow-up" onChange={(e) => setText(e.target.value)} />
         <Button type="submit" variant="primary" disabled={busy || !text.trim()}>
           {busy ? "Saving…" : "Save to Inbox"}
         </Button>

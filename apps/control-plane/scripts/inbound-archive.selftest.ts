@@ -1,7 +1,8 @@
 // Self-test: which Inbound rows are archived, and which have returned (lib/data/inbound-archive.ts).
 //   - archived and unchanged stays archived; new activity brings it back;
 //   - a row that came back is "returned" for a few days, and not before, after or without a recorded activity time;
-//   - a row that was never archived is never returned.
+//   - a row that was never archived is never returned;
+//   - Undo of an archive writes the replaced entry back, so a returned row is returned again (and a fresh one is gone).
 // Run: node --conditions=react-server --import tsx scripts/inbound-archive.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +15,7 @@ delete process.env.DODD_WORKSPACE;
 
 void (async () => {
   try {
-    const { isArchived, isReturned, RETURNED_DAYS } = await import("../lib/data/inbound-archive");
+    const { isArchived, isReturned, readArchive, setArchived, asArchiveEntry, RETURNED_DAYS } = await import("../lib/data/inbound-archive");
     const now = Date.parse("2026-12-14T12:00:00Z");
     const hoursAgo = (h: number) => new Date(now - h * 3600_000).toISOString();
     const store = {
@@ -31,7 +32,22 @@ void (async () => {
     assert.equal(isReturned(store, "gh", "bare", hoursAgo(5), now), false, "no recorded activity time: cannot tell");
     assert.equal(isReturned(store, "gh", "never", hoursAgo(5), now), false, "never archived");
     assert.equal(isReturned(store, "gh", "newer", undefined, now), false, "a row without a time");
-    console.log("inbound archive: 8 passed, 0 failed");
+    // Undo (V60-15): archiving a returned row and undoing it puts its earlier entry back; a first archive undone leaves nothing.
+    const back = new Date(Date.now() - 3600_000).toISOString();
+    const earlier = { archivedAt: new Date(Date.now() - 50 * 3600_000).toISOString(), activityAt: new Date(Date.now() - 30 * 3600_000).toISOString() };
+    setArchived("gh", "ret", false, null, earlier); // a restore with an entry writes that entry: the row's earlier archive
+    assert.equal(isReturned(readArchive(), "gh", "ret", back), true, "the row has returned after new activity");
+    const replaced = setArchived("gh", "ret", true, back);
+    assert.deepEqual(replaced, earlier, "archiving answers the entry it replaced");
+    assert.equal(isArchived(readArchive(), "gh", "ret", back), true, "archived again");
+    setArchived("gh", "ret", false, back, asArchiveEntry(replaced));
+    assert.deepEqual(readArchive()["gh:ret"], earlier, "Undo writes the earlier entry back");
+    assert.equal(isReturned(readArchive(), "gh", "ret", back), true, "so the row is marked Returned again");
+    assert.equal(setArchived("gh", "fresh", true, back), null, "a first archive replaced nothing");
+    setArchived("gh", "fresh", false, back, null);
+    assert.equal(readArchive()["gh:fresh"], undefined, "and its Undo leaves no entry");
+    assert.equal(asArchiveEntry({ archivedAt: "not a date", activityAt: null }), null, "a malformed entry is refused");
+    console.log("inbound archive: 16 passed, 0 failed");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

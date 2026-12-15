@@ -1,5 +1,5 @@
-// Case 18, inbox and review behaviour. V60-14: a capture never clears text typed after it was sent (the save is
-// held back, as on a slow tunnel). V60-15: Inbound's archive says what it does, warns that a decision request leaves
+// Case 18, inbox and review behaviour. V60-14: a capture never clears, and never saves again, text typed after it was
+// sent (the save is held back, as on a slow tunnel); a failed save gives the note back. V60-15: Inbound's archive says what it does, warns that a decision request leaves
 // Review too, and Undo puts it back in both. V60-26: before the first approval the Activation tab says Setup, not 0,
 // and the notice has a visible way in. V60-55: the Review link under Needs you names its own list and count.
 import assert from "node:assert/strict";
@@ -10,41 +10,59 @@ const HOLD_MS = 700;
 
 flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go }) => {
   const stamp = `${kind} ${Date.now() % 100000}`;
+  let failNext = false;
   await page.route("**/api/inbox", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
+    if (failNext) {
+      failNext = false;
+      await new Promise((r) => setTimeout(r, HOLD_MS));
+      return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "E2E refused." }) });
+    }
     const answer = await route.fetch();
     await new Promise((r) => setTimeout(r, HOLD_MS));
     await route.fulfill({ response: answer }).catch(() => {});
   });
   const posted = () => page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/inbox"));
-  const notes = async () => (await (await page.request.get(`${base}/api/inbox`)).json());
-  const count = async (title) => {
-    const body = await notes();
-    const list = Array.isArray(body) ? body : body.notes ?? body.items ?? [];
-    return list.filter((n) => JSON.stringify(n).includes(title)).length;
+  const texts = async () => {
+    const body = await (await page.request.get(`${base}/api/inbox`)).json();
+    return (Array.isArray(body) ? body : body.notes ?? []).map((n) => JSON.stringify(n));
   };
+  const count = async (part) => (await texts()).filter((t) => t.includes(part)).length;
 
-  // Quick capture (the top bar on a desktop, the Capture tab on a phone): type the next note while the first saves.
+  // Quick capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Enter, as a person
+  // does, while the first note saves. What is typed is the next note: never the first note again, never lost.
   await go("/inbox");
   if (phone) await page.locator(".phone-tabs").getByRole("button", { name: /capture/i }).click();
   else await page.getByRole("button", { name: "Quick capture" }).click();
-  const box = page.getByRole("dialog").locator("#capture-text");
+  const box = page.locator("#capture-text");
   await box.waitFor();
   await box.fill(`E2E first ${stamp}`);
   const first = posted();
   await box.press("Enter");
-  await box.fill(`E2E next ${stamp}`);
+  await box.pressSequentially(`E2E next ${stamp}`);
   await first;
   await page.waitForTimeout(300);
-  assert.equal(await box.inputValue(), `E2E next ${stamp}`, "the first save cleared the note typed after it");
+  assert.equal(await box.inputValue(), `E2E next ${stamp}`, "the box after the first save is not just what was typed after it");
   const second = posted();
   await box.press("Enter");
   await second;
   await eventually(async () => assert.equal(await box.inputValue(), "", "a save with nothing typed after it clears the box"));
   await eventually(async () => {
-    assert.equal(await count(`E2E first ${stamp}`), 1, "the first note is saved once");
+    assert.equal(await count(`E2E first ${stamp}`), 1, "the first note is saved once, and not inside the second");
     assert.equal(await count(`E2E next ${stamp}`), 1, "the second note is saved once");
   });
+
+  // A failed save puts the note back in front of what was typed since, and the notice quotes it.
+  failNext = true;
+  await box.fill(`E2E lost ${stamp}`);
+  const failed = posted();
+  await box.press("Enter");
+  await box.pressSequentially(`E2E after ${stamp}`);
+  await failed;
+  const notice = page.getByRole("dialog").filter({ hasText: "Not saved" });
+  await notice.filter({ hasText: `E2E lost ${stamp}` }).first().waitFor();
+  await notice.getByRole("button", { name: "OK" }).first().click();
+  assert.equal(await box.inputValue(), `E2E lost ${stamp}\nE2E after ${stamp}`, "the note that failed to save is gone from the box");
   if (phone) return; // the Inbox's own capture field is hidden on a phone
 
   // The Inbox's own capture field, the same way.
@@ -53,10 +71,11 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await field.fill(`E2E inline ${stamp}`);
   const third = posted();
   await field.press("Enter");
-  await field.fill(`E2E inline next ${stamp}`);
+  await field.pressSequentially(`E2E inline next ${stamp}`);
   await third;
   await page.waitForTimeout(300);
-  assert.equal(await field.inputValue(), `E2E inline next ${stamp}`, "the inline save cleared the note typed after it");
+  assert.equal(await field.inputValue(), `E2E inline next ${stamp}`, "the inline field after the save is not just what was typed after it");
+  await eventually(async () => assert.equal(await count(`E2E inline ${stamp}`), 1, "the inline note is saved once"));
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
