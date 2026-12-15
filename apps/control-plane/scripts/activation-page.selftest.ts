@@ -167,6 +167,15 @@ void (async () => {
     assert.ok(body.includes('aria-label="Approved"') && body.includes('aria-label="Current"') && body.includes("pnpm -r test:e2e") && body.includes("long command long command"), "both lists, each command in full");
   });
 
+  await check("a check leads with what was added, before the full lists (V60-06)", () => {
+    const body = html(h(GroupBody, { g: byKey("check:PROJ1/main", "change") }));
+    const summary = body.indexOf('aria-label="What changed"');
+    assert.ok(summary >= 0 && body.includes("1 added · verify.deep"), "the summary names the added command");
+    assert.ok(summary < body.indexOf("Dodd keeps") && summary < body.indexOf('aria-label="Approved"'), "the summary comes first in the body");
+    assert.ok(body.slice(summary, body.indexOf('aria-label="Approved"')).includes("pnpm -r test:e2e"), "the summary shows the added command in full");
+    assert.ok(body.includes('href="#ac-command-lists"') && body.includes('id="ac-command-lists"'), "it links to both lists in execution order");
+  });
+
   await check("a restore shows the diff to the earlier revision and its own approval", () => {
     const g = byKey("skill:agents/skill-4", "restore");
     const a = view.approvalOf(g);
