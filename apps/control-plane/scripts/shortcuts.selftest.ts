@@ -1,0 +1,109 @@
+// Self-test: the single-key shortcut switch (lib/shortcuts.ts; WCAG 2.1.4, backlog V60-40).
+// Checks:
+//   - the shortcuts are on by default; the switch is kept in the browser's storage, so a new read (a reload)
+//     finds it off, and turning it on again clears it; blocked storage never throws;
+//   - a plain key may act only when the shortcuts are on, nothing handled it, no modifier is held and the
+//     focus is not in a field (the "never while typing" rule); the switch turns every one of them off;
+//   - j and k act only while focus is inside the agenda;
+//   - every place that handles a single key goes through the switch: the shell (n, 1-6), Today (j, k), the
+//     Inbound board (j, k, e, o) and the Library (j, k, r, /, m); Escape keeps working in the last two.
+// Run: node --import tsx scripts/shortcuts.selftest.ts
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { focusWithin, isTypingTarget, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, type KeyStorage } from "../lib/shortcuts";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+let passed = 0;
+const failed: string[] = [];
+const check = (name: string, fn: () => void) => {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failed.push(name);
+    console.log(`  FAIL  ${name}\n${String((err as Error)?.message ?? err).split("\n").slice(0, 12).join("\n")}`);
+  }
+};
+
+/** A browser's storage: what survives a reload is this object. */
+function memoryStorage(): KeyStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, String(v)), removeItem: (k) => void data.delete(k) };
+}
+const blocked: KeyStorage = {
+  getItem() { throw new Error("blocked"); },
+  setItem() { throw new Error("blocked"); },
+  removeItem() { throw new Error("blocked"); },
+};
+
+check("on by default; off persists across a reload; on again clears it", () => {
+  const storage = memoryStorage();
+  assert.equal(shortcutsOn(storage), true, "default");
+  setShortcutsOn(false, storage);
+  assert.equal(storage.data.get(SHORTCUTS_KEY), "off");
+  assert.equal(shortcutsOn(storage), false, "a later read (a reload) sees it off");
+  setShortcutsOn(true, storage);
+  assert.equal(storage.data.has(SHORTCUTS_KEY), false);
+  assert.equal(shortcutsOn(storage), true);
+});
+
+check("blocked storage does not throw and the choice holds for the page", () => {
+  assert.doesNotThrow(() => setShortcutsOn(false, blocked));
+  assert.equal(shortcutsOn(blocked), false);
+  setShortcutsOn(true, blocked);
+  assert.equal(shortcutsOn(blocked), true);
+});
+
+check("a plain key acts only outside fields, with no modifier, when nothing handled it and the switch is on", () => {
+  const storage = memoryStorage();
+  const body = { tagName: "BODY" };
+  assert.equal(singleKeyAllowed({ target: body }, storage), true);
+  for (const target of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { tagName: "DIV", isContentEditable: true }]) {
+    assert.equal(isTypingTarget(target), true, target.tagName);
+    assert.equal(singleKeyAllowed({ target }, storage), false, `typing in ${target.tagName}`);
+  }
+  assert.equal(singleKeyAllowed({ target: { tagName: "BUTTON" } }, storage), true, "a button is not a field");
+  for (const mod of ["ctrlKey", "metaKey", "altKey"] as const) assert.equal(singleKeyAllowed({ target: body, [mod]: true }, storage), false, mod);
+  assert.equal(singleKeyAllowed({ target: body, defaultPrevented: true }, storage), false);
+  setShortcutsOn(false, storage);
+  assert.equal(singleKeyAllowed({ target: body }, storage), false, "switched off");
+  assert.equal(singleKeyAllowed({ target: null }, storage), false, "switched off, no target");
+});
+
+check("j and k act only while focus is inside the agenda", () => {
+  const inside = { id: "row" };
+  const outside = { id: "status" };
+  const agenda = { contains: (n: unknown) => n === inside };
+  assert.equal(focusWithin(agenda, inside), true);
+  assert.equal(focusWithin(agenda, outside), false);
+  assert.equal(focusWithin(agenda, null), false, "no focused element");
+  assert.equal(focusWithin(null, inside), false, "no agenda mounted");
+});
+
+const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+check("every single-key handler goes through the switch", () => {
+  const shell = src("components/shell/Shell.tsx");
+  assert.match(shell, /if \(!singleKeyAllowed\(e\)\) return;\s*\n\s*if \(e\.key === "n"\)/, "shell: n and 1-6");
+  const today = src("components/today/TodayView.tsx");
+  assert.match(today, /!singleKeyAllowed\(e\)/, "today: switch");
+  assert.match(today, /!focusWithin\(agendaRef\.current, document\.activeElement\)/, "today: j and k need focus in the agenda");
+  assert.match(today, /<section ref=\{agendaRef\} className="s-section td-agenda"/, "today: the agenda is the focus region");
+  assert.match(src("components/inbound/InboundBoard.tsx"), /e\.key !== "Escape" && !shortcutsOn\(\)/, "inbound: j, k, e, o");
+  assert.match(src("components/library/LibraryShell.tsx"), /e\.key !== "Escape" && !shortcutsOn\(\)/, "library: j, k, r, /, m");
+});
+
+check("the switch is on the System status page", () => {
+  assert.match(src("app/status/page.tsx"), /<ShortcutsSwitch \/>/);
+  assert.match(src("components/system/ShortcutsSwitch.tsx"), /setShortcutsOn\(e\.target\.checked\)/);
+});
+
+console.log(`\nshortcuts selftest: ${passed} passed, ${failed.length} failed`);
+if (failed.length) {
+  console.log(`failed: ${failed.join("; ")}`);
+  process.exit(1);
+}

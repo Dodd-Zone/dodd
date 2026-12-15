@@ -23,6 +23,7 @@ import { RailNav } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
 import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
+import { singleKeyAllowed } from "@/lib/shortcuts";
 
 /** A navigation that never lands (an error page that keeps the path) stops showing as pending. */
 const PENDING_GIVE_UP_MS = 15_000;
@@ -153,7 +154,7 @@ function ShellInner({
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 
-  // Global keyboard: Ctrl/Cmd-K → palette, number keys → page nav, n → capture.
+  // Global keyboard: Ctrl/Cmd-K → palette, number keys → page nav, n → capture (the last two can be switched off, lib/shortcuts.ts).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
@@ -166,14 +167,8 @@ function ShellInner({
         return;
       }
       if (modal) return;
-      const target = e.target as HTMLElement | null;
-      const typing =
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
-      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      // n and 1-6 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
+      if (!singleKeyAllowed(e)) return;
       if (e.key === "n") {
         e.preventDefault();
         openCapture();

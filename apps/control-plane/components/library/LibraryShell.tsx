@@ -35,6 +35,7 @@ import { navigating } from "@/components/shell/navigating";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
 import { KIND_ICON, LibraryRegister } from "@/components/library/LibraryRegister";
+import { shortcutsOn } from "@/lib/shortcuts";
 
 const SEARCH_DEBOUNCE_MS = 180;
 
@@ -217,6 +218,7 @@ export function LibraryShell({
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== "Escape" && !shortcutsOn()) return; // j, k, r, / and m can be switched off
       switch (e.key) {
         case "j":
           e.preventDefault();

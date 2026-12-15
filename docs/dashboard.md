@@ -1397,14 +1397,16 @@ it names a record only while that record is open.
 The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
 search field to the results, arrow keys move the selection and Enter opens it.
 Escape closes a dialog and returns focus to its opener when it remains on the page.
-Letter and number shortcuts work outside text fields and dialogs.
+Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
+"Single-key shortcuts" switch on System > Status turns every one of them off in that browser (the
+choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
 
 | Key | Where | Action |
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Quick capture (the brain dump) |
 | `1`-`6` | global | Go to the nth rail destination (Today 1, Work 2, Review 3, Knowledge 4, Activity 5, System 6) |
-| `j` / `k` | Today | Next / previous stop |
+| `j` / `k` | Today | Next / previous stop, while focus is inside the open agenda (Tab to a row first) |
 | Enter | Today | Run the selected stop's primary action |
 | `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
 | `/` | Library | Focus search |

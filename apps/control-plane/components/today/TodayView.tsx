@@ -38,6 +38,7 @@ import { buildAgenda, type AgendaView } from "@/lib/data/today-agenda";
 import { answersOf, decisionIdOf, isShortAnswer } from "@/lib/today-answer";
 import { AnswerProvider, AnswerStatus, useAnswers } from "@/components/today/AnswerUndo";
 import { RecordTitle } from "@/components/shell/RecordTitle";
+import { focusWithin, singleKeyAllowed } from "@/lib/shortcuts";
 
 export interface TodayMeta {
   projects: ProjectChoice[];
@@ -426,6 +427,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
   const [view, setView] = useState<AgendaView>("all");
   const [sel, setSel] = useState(-1);
   const rows = useRef<(HTMLDivElement | null)[]>([]);
+  const agendaRef = useRef<HTMLElement | null>(null);
   const groups = agenda.groups[view];
   const flat = groups.filter((g) => !g.folded).flatMap((g) => g.tasks);
   const h = plan.horizon;
@@ -434,10 +436,9 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
-      if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || !flat.length) return;
+      if (document.querySelector('[aria-modal="true"]') || !singleKeyAllowed(e) || !flat.length) return;
+      // j and k move through the agenda only while focus is in it (WCAG 2.1.4); Tab into a row to start.
+      if (!focusWithin(agendaRef.current, document.activeElement)) return;
       if (e.key === "j" || e.key === "k") {
         e.preventDefault();
         setSel((s) => {
@@ -475,7 +476,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
   };
 
   return (
-    <section className="s-section td-agenda" id="td-agenda" aria-labelledby="td-agenda-h">
+    <section ref={agendaRef} className="s-section td-agenda" id="td-agenda" aria-labelledby="td-agenda-h">
       <header className="s-section-head">
         <h2 id="td-agenda-h" className="t-label">
           Open agenda

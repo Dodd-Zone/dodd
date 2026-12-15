@@ -101,6 +101,7 @@ const suites = [
   },
   // Carbon groundwork (v0.50 design freeze): navigation, theme, base components, line diff.
   { name: 'control-plane page titles selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/page-titles.selftest.ts'] },
+  { name: 'control-plane single-key shortcuts selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/shortcuts.selftest.ts'] },
   { name: 'control-plane Carbon navigation selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/nav.selftest.ts'] },
   { name: 'control-plane Carbon theme selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/theme.selftest.ts'] },
   { name: 'control-plane Carbon components selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/components.selftest.ts'] },
