@@ -246,8 +246,10 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
   return '(empty session)';
 }
 
-function isJunkSession({ userMessages, totalLines, label }) {
-  if (totalLines !== undefined && totalLines < 5) return true;
+// Junk is decided by what was typed, never by transcript length: the list read
+// (head of the file) and the search read (whole file) must agree, or a short
+// conversation shows in the list yet vanishes from a transcript search.
+function isJunkSession({ userMessages }) {
   const genuine = userMessages.filter(isGenuineUser);
   if (genuine.length === 0) return true;
   const allSlashOnly = genuine.every(m =>
@@ -329,7 +331,7 @@ function readSessionFast(filePath) {
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
   const job = jobFromPrompt(userMessages[0] && userMessages[0].content);
   // A scheduled run's prompt is one line, which the junk heuristic would hide.
-  const isJunk = job ? false : isJunkSession({ userMessages, label });
+  const isJunk = job ? false : isJunkSession({ userMessages });
 
   return {
     sessionId,
@@ -518,7 +520,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
 
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
   const job = jobFromPrompt(userMessages[0] && userMessages[0].content);
-  const isJunk = job ? false : isJunkSession({ userMessages, totalLines, label });
+  const isJunk = job ? false : isJunkSession({ userMessages });
 
   // toolCalls keeps the first MAX_TOOL_CALLS calls; the failed and blocked ones
   // after that are added too, so the errors and blocked filters list every one
