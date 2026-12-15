@@ -188,7 +188,8 @@ resolves the workspace and core, preserves the existing startup checks, and:
 
 1. stops this workspace's owned dashboard on the selected port, so running `start.bat`
    again is how you restart (unverified ownership refuses startup);
-2. runs `pnpm install`, `ensure-native.mjs` and `next dev`.
+2. runs `pnpm install`, `ensure-native.mjs` and `next dev`, or, for a
+   [release artifact](#a-release-artifact), `ensure-native.mjs` and `next start`.
 
 For example, `node <core>/ops/scripts/dodd.mjs start --ws <workspace> --port
 <free-port>` starts that workspace on a free loopback port. Use the same option
@@ -256,6 +257,27 @@ instead run it as a separate supervised process: a dashboard crash or a supervis
 `restart web` leaves a running job alone, while stopping or restarting Dodd stops the
 scheduler too and cancels a running job, which is recorded as interrupted and not run
 again automatically. `DODD_SUPERVISOR=0` keeps the single process.
+
+### A release artifact
+
+A core folder with `dodd-release.json` at its root is a release artifact: the
+release's files with its production `node_modules` and its built dashboard
+(`.next`), made by `build-artifact.mjs` ([shipping.md](shipping.md), "Release
+artifacts"). The same launchers start it differently:
+
+- **no `pnpm install`**: its dependencies ship inside it, so the start needs neither
+  pnpm nor git;
+- `ensure-native.mjs` still runs: when this machine's Node has another ABI than the
+  one the release was built with, it fetches the matching better-sqlite3 binary;
+- **`next start`** serves the shipped build instead of `next dev`: no compile on the
+  first request, and source edits in the folder change nothing. Every port serves
+  the same `.next` (`DODD_DIST_DIR` is ignored there).
+
+`GET /api/health` reports `dist: "artifact"` for such a core and `"source"` for a
+checkout, and doctor checks its files against the manifest instead of git
+([maintenance.md](maintenance.md), "Checking an install"). Installing and updating
+from published artifacts comes in a later release; until then a git checkout is
+the supported install.
 
 Leave the dashboard running: scheduled jobs fire only while it is up. Jobs missed
 while it was down are caught up once on the next start, as described in

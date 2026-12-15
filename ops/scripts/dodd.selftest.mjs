@@ -44,6 +44,15 @@ assert.equal(custom.status, 2);
 assert.match(custom.stdout + custom.stderr, /custom-launcher-use-workspace-shim/);
 fs.rmSync(path.join(ws, 'start.sh'));
 
+// A release artifact (dodd-release.json at the core's root) starts without pnpm; a source tree still needs it.
+const artifactCore = path.join(tmp, 'artifact core');
+for (const f of ['apps/control-plane/stop-running.mjs', 'apps/control-plane/stop-running.ps1', 'ops/scripts/start-dashboard.mjs']) write(path.join(artifactCore, f), '');
+write(path.join(artifactCore, 'package.json'), '{"name":"fixture","version":"0.0.0","packageManager":"pnpm@9.15.0"}');
+const startNeeds = () => JSON.parse(cli('start', '--plan', '--json', '--core', artifactCore, '--ws', ws).stdout).prerequisites.map(p => p.name);
+assert.ok(startNeeds().includes('pnpm'), 'a source tree needs pnpm to start');
+write(path.join(artifactCore, 'dodd-release.json'), '{}\n');
+assert.ok(!startNeeds().includes('pnpm'), 'a release artifact starts without pnpm');
+
 // An updater is an unrelated helper, not the credential-owning dashboard child.
 const updateWs = path.join(tmp, 'update workspace');
 const fakeCore = path.join(tmp, 'updater core');

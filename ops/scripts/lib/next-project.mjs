@@ -3,8 +3,22 @@
 // a private dist directory. Default launch and adapter build contracts stay put.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_DASHBOARD_PORT } from './launch-port.mjs';
+import { DEFAULT_DASHBOARD_PORT, nextDashboardArgs } from './launch-port.mjs';
 const projects = new Map();
+
+/**
+ * The dashboard's web process: { command, args, cwd }. A source tree runs `next dev`
+ * (from a private project root on a selected port); a release artifact runs `next start`
+ * on its shipped build from the dashboard folder itself: it has no sources to mirror
+ * and no compiler, and `next start` writes no next-env.d.ts.
+ */
+export function nextWebCommand(dashboard, env, port, dist = 'source') {
+  return {
+    command: process.execPath,
+    args: [path.join(dashboard, 'node_modules', 'next', 'dist', 'bin', 'next'), ...nextDashboardArgs(port, dist)],
+    cwd: dist === 'artifact' ? dashboard : nextProject(dashboard, env, port),
+  };
+}
 
 export function nextProject(dashboard, env, port) {
   if (port === DEFAULT_DASHBOARD_PORT) return dashboard;

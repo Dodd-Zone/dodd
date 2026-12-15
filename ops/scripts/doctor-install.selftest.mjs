@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildStatuslineCommand } from './claude-sync.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
+import { artifactCoreRows, isRuntimeFile } from './lib/doctor-artifact.mjs';
+import { assembleArtifact, createLink } from './lib/release-artifact.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const core = path.resolve(scripts, '../..');
@@ -240,6 +242,58 @@ try {
   assert.ok(observed('Antigravity', 'home').detail.includes(explicitHome));
   assert.ok(defaultRep.find('Antigravity', 'plugin').detail.includes(installedFx.agyHome));
   assert.equal(fs.existsSync(path.join(installedFx.home, '.gemini')), false, 'default Antigravity home was untouched');
+
+  // A release artifact's Core rows: integrity against dodd-release.json instead of git. A fixture
+  // tree is assembled into an artifact by the release library, then tampered with step by step.
+  const art = path.join(tmp, 'artifact core');
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(art, rel)), { recursive: true });
+    fs.writeFileSync(path.join(art, rel), text);
+  };
+  put('package.json', '{"name":"fixture","version":"1.2.3"}\n');
+  put('packages/core-lib/package.json', '{"name":"@dodd/core-lib"}\n');
+  put('apps/control-plane/.next/BUILD_ID', 'fixture-build\n');
+  put('node_modules/better-sqlite3/build/Release/better_sqlite3.node', 'native\n');
+  createLink(art, { path: 'node_modules/@dodd/core-lib', target: '../../packages/core-lib', type: 'dir' });
+  const host = { platform: process.platform, arch: process.arch };
+  await assembleArtifact({ root: art, outDir: path.join(tmp, 'artifact out'), buildIdFile: 'apps/control-plane/.next/BUILD_ID', release: {
+    kind: 'core', name: 'dodd-core', repo: 'Dodd-Zone/dodd', version: '1.2.3', commit: 'ab'.repeat(20), sourceDateEpoch: 1700000000,
+    ...host, node: { version: process.version, abi: process.versions.modules },
+  } });
+  const otherAbi = { version: 'v0.0.0', abi: '1' };
+  const artRows = (opts = {}) => Object.fromEntries(artifactCoreRows(art, { checkModes: false, node: otherAbi, ...opts }).map((r) => [r.check, r]));
+  let a = artRows();
+  assert.equal(a['release artifact']?.result, 'info');
+  assert.match(a['release artifact'].detail, /^dodd-core 1\.2\.3 for .* \(tag v1\.2\.3, commit abababababab\)/);
+  assert.equal(a.integrity?.result, 'ok', a.integrity?.detail);
+  assert.match(a.integrity.detail, /^4 files and 1 links match dodd-release\.json/);
+  assert.equal(a.platform, undefined);
+  // What the running core writes is not a change: Next's runtime cache, ensure-native's aside copy.
+  put('apps/control-plane/.next/cache/fetch-cache/x', 'runtime\n');
+  put('node_modules/better-sqlite3/build/Release/better_sqlite3.node.shared-12-34', 'old binary\n');
+  assert.equal(artRows().integrity.result, 'ok', 'runtime files are not extra');
+  // A native binary replaced for another Node ABI is info; with the build's own ABI it is a warning.
+  put('node_modules/better-sqlite3/build/Release/better_sqlite3.node', 'rebuilt\n');
+  a = artRows();
+  assert.equal(a.integrity.result, 'ok');
+  assert.equal(a['native modules']?.result, 'info');
+  assert.match(a['native modules'].detail, /replaced by ensure-native/);
+  assert.equal(artRows({ node: { version: process.version, abi: process.versions.modules } })['native modules']?.result, 'warn');
+  // Changed, extra and missing files and a missing link fail, each named.
+  put('package.json', '{"name":"fixture","version":"9.9.9"}\n');
+  put('ops/added.mjs', 'export {};\n');
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/BUILD_ID'));
+  fs.rmSync(path.join(art, 'node_modules/@dodd/core-lib'), { recursive: false, force: true });
+  a = artRows();
+  assert.equal(a.integrity.result, 'fail');
+  for (const re of [/1 changed \(package\.json\)/, /1 missing \(apps\/control-plane\/\.next\/BUILD_ID\)/, /1 not in the release \(ops\/added\.mjs\)/, /1 link\(s\) missing \(node_modules\/@dodd\/core-lib\)/, /reinstall this release/]) assert.match(a.integrity.detail, re);
+  // Another platform's artifact, and an unreadable manifest.
+  assert.equal(artRows({ host: 'plan9-x64' }).platform?.result, 'fail');
+  fs.writeFileSync(path.join(art, 'dodd-release.json'), '{ not json');
+  a = artRows();
+  assert.equal(a['release manifest']?.result, 'fail');
+  assert.equal(a.integrity, undefined);
+  assert.equal(isRuntimeFile('node_modules/x/build/Release/a.node.shared-1-2', ['node_modules/y/a.node']), false, 'an aside copy counts only beside a native binary');
 
   console.log('doctor install selftest passed');
 } finally {

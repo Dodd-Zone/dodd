@@ -10,6 +10,7 @@ import { available, hostTools, noBrowser, openLocal, pnpmVersion, run, runNode }
 import { adapterAction } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
+import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
 
@@ -168,8 +169,11 @@ export async function main(input) {
         if (!strategy.entry || process.platform === 'win32') {
           for (const bin of tools.stop) need(bin, available(bin, env));
         }
-        const version = pnpmVersion(core, env);
-        need('pnpm', version, version);
+        // A release artifact starts without an install (start-dashboard.mjs); update still uses pnpm.
+        if (action === 'update' || coreDist(core) !== 'artifact') {
+          const version = pnpmVersion(core, env);
+          need('pnpm', version, version);
+        }
         if (action === 'update') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
       }
       if (action === 'open' && !strategy.entry) {

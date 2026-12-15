@@ -1,0 +1,11 @@
+---
+type: Added
+summary: "A release artifact starts without pnpm install, with next start on its shipped build; doctor checks it against its manifest."
+---
+
+## What changed
+- `start-dashboard.mjs`: a core folder with `dodd-release.json` at its root (a release artifact from `build-artifact.mjs`) skips `pnpm install`, still runs `ensure-native`, and serves its shipped `.next` with `next start` (supervised and direct start, every port). Source checkouts are unchanged. `dodd start` and `dodd open` no longer require pnpm for such a core.
+- `GET /api/health` carries `dist`: `"artifact"` or `"source"`.
+- Doctor's Core section, for a release artifact, checks every file and link against the manifest (`release artifact`, `platform`, `integrity`, `native modules` rows) instead of branch, uncommitted changes and commits behind `origin/main`; git and pnpm are only `info` when missing there.
+- `core-only-smoke.mjs --core <artifact>` runs a built artifact end to end: its own `start-dashboard.mjs`, `/api/health`, every page, then its doctor.
+- Nothing installs from artifacts yet; a git checkout stays the supported install.
