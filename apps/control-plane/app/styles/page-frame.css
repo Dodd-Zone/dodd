@@ -8,18 +8,25 @@
 /* ---- Frame padding: one gutter and one title position for every page ----
    A page's outermost box pads itself with these (.jv-page, .tk-main, .missions,
    .projects, .rm-page, .sessions-shell, .today, .libhead, .sys-head). */
-:root { --frame-px: 28px; --frame-pt: 14px; }
+:root { --frame-px: 28px; --frame-pt: 14px; --frame-max: 1720px; }
 @media (max-width: 760px) { :root { --frame-px: 16px; } }
+
+/* Cap the page around both panes. Each register still owns its inspector track. */
+.tk-page, .today, .sessions-shell, .rm-page, .projects, .missions, .libpage,
+.act-page, .jobs-page, .pk-register { max-width: var(--frame-max); }
 
 /* ---- Page heading: the title and context line, in the shell's top bar (TopBar.tsx PageTitle) ----
    18px title, then the context line in mono after a slash (0149, 0111). */
 .pf-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1 1 auto; }
 /* The title keeps its width up to the whole bar; the context line takes what is left and gives way first. */
 .pf-title { flex: 0 1 auto; max-width: 100%; margin: 0; font: 600 18px/24px var(--font-display); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-sub { flex: 1 1 0; min-width: 0; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-sub {
+  flex: 1 1 0; min-width: 0; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono);
+  overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .pf-sub::before { content: "/"; margin-right: 10px; color: var(--fg-4); }
-/* Links in the context line are plain inline text, whatever the page styles them as, so the line clamps and truncates as one run. */
-.pf-sub a { display: inline; color: var(--fg-2); font-size: inherit; text-decoration: none; }
+/* Keep a short link together at the line break. */
+.pf-sub a { display: inline-block; max-width: 100%; color: var(--fg-2); font-size: inherit; text-decoration: none; }
 .pf-sub a:hover { color: var(--fg); text-decoration: underline; }
 .pf-back {
   display: none; align-items: center; flex: none; align-self: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 0 8px 0 4px;
@@ -52,9 +59,7 @@
   .pf-back { display: inline-flex; margin-left: -8px; }
   /* The header grows instead of cutting: long titles and context lines wrap (S-C). */
   .pf-title { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  /* The context line wraps to two lines at most, so the header stays 56px. The clamp is on
-     the line's one inner span: a -webkit-box would make each of its links a line of its own. */
-  .pf-sub { flex: 1 1 140px; line-height: 14px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .pf-sub { flex: 1 1 140px; line-height: 14px; }
   .pf-sub::before { content: none; }
   .pf-tabs .c-tab { min-height: 44px; }
 }

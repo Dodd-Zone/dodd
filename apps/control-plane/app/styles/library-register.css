@@ -77,7 +77,7 @@
 .kn-where { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
 .kn-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kn-actions { text-align: right; white-space: nowrap; }
-.kn-tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); font: 500 12px/20px var(--font-mono); color: var(--fg-2); }
+.kn-tag { display: inline-block; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
 .kn-quiet { color: var(--fg-3); }
 
 /* The reader's note about what needs the document engine (Q87). */

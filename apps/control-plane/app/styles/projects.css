@@ -29,8 +29,7 @@
 .pj-late { color: var(--warn); }
 .pj-more { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg); font: inherit; cursor: pointer; }
 .pj-more:hover { background: var(--surface-3); }
-.pj-more:focus-visible, .pj-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pj-open { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: var(--radius-lg); background: var(--primary); color: var(--primary-fg); font-weight: 600; text-decoration: none; }
+.pj-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .pj-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0 0 16px; }
 .pj-facts dt { color: var(--fg-3); font: 400 12px/20px var(--font-mono); }
@@ -110,7 +109,6 @@
 .pj-dialog h2 { margin: 0 0 8px; font: 600 14px var(--font-display); }
 .pj-dialog p { margin: 0 0 12px; overflow-wrap: anywhere; }
 .pj-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.pj-dialog-actions .pj-open { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
 .pj-dialog-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 720px) { .pj-dialog { inset: auto 8px 8px 8px; width: auto; } }
 
@@ -159,12 +157,8 @@ p.pj-cap-note { color: var(--warn); }
 }
 
 /* ---- R11 redraw (frames 0112, 0118, 0119, 0133): status tags, the heading row with Project config, the register ---- */
-.projects .mr-status {
-  padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-1);
-  color: var(--fg-2); font: 500 12px/16px var(--font-mono);
-}
-.projects .mr-status[data-status="active"] { border-color: transparent; background: var(--ok-weak); color: var(--ok); }
-.projects .mr-status[data-status="paused"] { color: var(--warn); }
+.projects .mr-status[data-status="active"] { background: var(--ok-weak); color: var(--ok); }
+.projects .mr-status[data-status="paused"] { background: var(--warn-weak); color: var(--warn); }
 .pj-meta { margin-top: 12px; }
 .pj-switch { margin-left: 0; }
 .pj-config {

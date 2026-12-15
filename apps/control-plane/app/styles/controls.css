@@ -1,9 +1,11 @@
 /* =============================================================
-   The date picker and the time picker (components/primitives/DatePicker.tsx,
-   TimePicker.tsx). Their triggers are the dropdown's trigger (.sel); only the
-   popovers are here. Layout from the design bundle (screens.css, controls).
+   Shared field dimensions, search fields and the date and time pickers.
+   The pickers use the dropdown's trigger (.sel) and their own popovers.
    Icons are muted unless a component sets a status color.
    ============================================================= */
+
+:root { --field-height: 36px; --field-ground: var(--surface-0); }
+@media (max-width: 760px) { :root { --field-height: 44px; } }
 
 .sel .i { color: var(--fg-3); flex: none; }
 .dp-trigger, .tp-trigger { min-width: 150px; }
@@ -21,6 +23,20 @@
   box-shadow: var(--shadow-pop);
   outline: none;
 }
+
+/* Icon and input share a single field. Paint the edge inside the wrapper so
+   the editable area keeps the full field height. */
+.tk-quick-field, .lib-search, .ibd-search, .a-field {
+  display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  outline: 1px solid var(--line-strong); outline-offset: -1px; border-radius: var(--radius);
+  background: var(--field-ground); color: var(--fg-3);
+}
+:is(.tk-quick-field, .lib-search, .ibd-search, .a-field) input {
+  flex: 1; min-width: 0; min-height: var(--field-height); margin: 0; padding: 0;
+  background: var(--field-ground); border: 0; outline: none; color: var(--fg); font: 400 13px/18px var(--font-sans);
+}
+:is(.tk-quick-field, .lib-search, .ibd-search, .a-field) input::placeholder { color: var(--fg-3); }
+:is(.tk-quick-field, .lib-search, .ibd-search, .a-field):focus-within { outline-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 
 /* ---- Calendar ---- */
 .dp-pop { padding: 10px; }
@@ -59,7 +75,6 @@
 .tp-opt[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); }
 
 @media (max-width: 760px) {
-  .sel { min-height: 44px; }
   .dp-day { height: 40px; }
 }
 
