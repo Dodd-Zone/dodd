@@ -78,7 +78,7 @@ export function QuickAdd({
             disabled={busy}
           />
         </label>
-        <button type="button" className="abtn abtn--primary tk-quick-add" disabled={busy || !parsed.title.trim()} onClick={() => void submit()}>
+        <button type="button" className="c-btn c-btn--primary tk-quick-add" disabled={busy || !parsed.title.trim()} onClick={() => void submit()}>
           {busy ? "Adding" : "Add task"}
         </button>
       </div>
