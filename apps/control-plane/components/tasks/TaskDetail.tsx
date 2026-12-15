@@ -320,7 +320,9 @@ export function TaskDetail({
       setTask(next);
       const typed = bodyRef.current;
       if (opts.sent !== undefined) setNotes(typed === opts.sent ? next.body : typed, next.body);
-      else if (sameNotes(typed, baseRef.current)) setNotes(next.body, next.body, false);
+      // No draft: follow the saved notes. On the first read, also drop a stored draft that holds nothing new
+      // (a plain-text draft from before the base was stored, equal to the notes it was typed over).
+      else if (sameNotes(typed, baseRef.current)) setNotes(next.body, next.body, Boolean(opts.rebase));
       // The draft is already what is saved (its save landed but the reply was lost, or another tab saved the same).
       else if (sameNotes(typed, next.body)) {
         setNotes(next.body, next.body);
@@ -372,9 +374,14 @@ export function TaskDetail({
     async (patch: TaskPatch, field?: string): Promise<boolean> => {
       const cur = taskRef.current;
       if (!cur) return false;
+      if (!field) setError(null);
+      // Notes that already are the saved notes go nowhere (the same notes queued twice, the second after the first landed).
+      if (patch.body !== undefined && sameNotes(patch.body, cur.body)) {
+        adopt(cur, { sent: patch.body });
+        return true;
+      }
       // Notes go out only over the saved notes they were typed on: after a conflict the user chooses first.
       if (patch.body !== undefined && !sameNotes(baseRef.current, cur.body)) return false;
-      if (!field) setError(null);
       try {
         const next = await patchTask(id, patch, cur.updated);
         adopt(next, patch.body !== undefined ? { sent: patch.body } : {});
@@ -455,7 +462,10 @@ export function TaskDetail({
       for (let i = 0; i < 3 && !sameNotes(bodyRef.current, baseRef.current); i++) {
         if (!(await saveBody())) return;
       }
-      if (sameNotes(bodyRef.current, baseRef.current)) setEditing(false);
+      if (sameNotes(bodyRef.current, baseRef.current)) {
+        setError(null); // a notice about the form (a dropped edit) does not outlive it
+        setEditing(false);
+      }
     } finally {
       closing.current = false;
     }
@@ -559,7 +569,11 @@ export function TaskDetail({
             return Promise.resolve(true);
           }}
           onRevert={() => markUnsaved(k, null)}
-          onGone={() => markUnsaved(k, null)}
+          onGone={() => {
+            // A status that hides the field (Waiting on) drops an edit that did not save: say so.
+            if (unsavedRef.current[k]) setError(`Your ${TEXT_LABEL[k]} edit did not save and was dropped: the field is hidden for this status.`);
+            markUnsaved(k, null);
+          }}
         />
         {unsavedNote(k)}
       </>
