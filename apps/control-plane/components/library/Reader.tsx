@@ -233,24 +233,25 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
           )
         ) : null}
         <span className="crumbs path">{render.relPath}</span>
-        <div className="spacer" />
-        <button className="btn" id="copy-path" onClick={copyPath}>
-          {copied ? "Copied!" : "Copy path"}
-        </button>
-        {isReport && (
-          <button className="btn primary" id="toggle-read" onClick={toggleRead}>
-            {reviewed ? "Mark unread" : "Mark read"}
+        <div className="reader-actions">
+          <button className="btn" id="copy-path" onClick={copyPath}>
+            {copied ? "Copied!" : "Copy path"}
           </button>
-        )}
-        {/* Only notes still in the inbox: triaged ones (inbox/triaged/...) are a record. */}
-        {isInbox && !editing && /^inbox\/[^/]+\.md$/.test(render.relPath) && (
-          <button className="btn" onClick={() => setEditing(true)} title="Edit the name, properties, content and links">
-            Edit
-          </button>
-        )}
-        {isInbox && !editing && /^inbox\/[^/]+\.md$/.test(render.relPath) && (
-          <DeleteNoteButton id={render.relPath} title={item?.title ?? render.relPath} className="btn" onDeleted={onMutated} />
-        )}
+          {isReport && (
+            <button className="btn primary" id="toggle-read" onClick={toggleRead}>
+              {reviewed ? "Mark unread" : "Mark read"}
+            </button>
+          )}
+          {/* Only notes still in the inbox: triaged ones (inbox/triaged/...) are a record. */}
+          {isInbox && !editing && /^inbox\/[^/]+\.md$/.test(render.relPath) && (
+            <button className="btn" onClick={() => setEditing(true)} title="Edit the name, properties, content and links">
+              Edit
+            </button>
+          )}
+          {isInbox && !editing && /^inbox\/[^/]+\.md$/.test(render.relPath) && (
+            <DeleteNoteButton id={render.relPath} title={item?.title ?? render.relPath} className="btn" onDeleted={onMutated} />
+          )}
+        </div>
       </div>
 
       {editing ? (

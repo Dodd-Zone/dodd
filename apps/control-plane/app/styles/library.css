@@ -69,3 +69,7 @@
 }
 .reader-body .markdown a:hover, .reader-body .markdown .wiki-link:hover { color: var(--accent); }
 .reader-body .markdown .wiki-link.broken { color: var(--danger); text-decoration-color: var(--danger); }
+
+/* The reader's actions stay one group, pushed to the end of whichever line they land on; the destructive one is last with a gap (V60-62). */
+.reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.reader-actions button[aria-label^="Delete note"] { margin-left: var(--space-4); }
