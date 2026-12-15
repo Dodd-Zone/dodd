@@ -17,7 +17,7 @@ import {
   CORE_REPO, MANIFEST_FILE, RECEIPT_FILE, assembleArtifact, corePruneRules, createLink, createManifest, fileMode, globMatch,
   isSafeRelPath, linkDestination, manifestJson, readTar, relPosix, removeTree, validateManifest, verifyTree, writeEntries,
 } from './lib/release-artifact.mjs';
-import { buildEnvProblems, parseArgs } from './build-artifact.mjs';
+import { buildEnvProblems, localPaths, parseArgs } from './build-artifact.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'build-artifact.mjs');
@@ -56,6 +56,7 @@ const FILES = {
   'apps/control-plane/e2e/run.mjs': 'e2e\n',
   'apps/control-plane/.next/BUILD_ID': 'fixture-build-1\n',
   'apps/control-plane/.next/cache/webpack/0.pack': 'cache\n',
+  'apps/control-plane/.next/trace': '[{"name":"build"}]\n',
   'apps/control-plane/.next/server/app/page.js': 'page\n',
   'apps/control-plane/node_modules/@next/swc-linux-x64-musl/swc.node': 'nested swc\n',
   'node_modules/@next/swc-win32-x64-msvc/swc.node': 'swc win\n',
@@ -119,14 +120,15 @@ try {
   check('the manifest asset is byte-identical too', fs.readFileSync(a.manifestFile).equals(fs.readFileSync(b.manifestFile)));
   check('the outputs are named for the platform', path.basename(a.tarball) === ARTIFACT
     && path.basename(a.manifestFile) === 'dodd-core-1.2.3-linux-x64.dodd-release.json' && path.basename(a.sumsFile) === `${ARTIFACT}.sha256`);
-  check('the .sha256 file is a SHA256SUMS line for the tarball', fs.readFileSync(a.sumsFile, 'utf8') === `${sha(bytesA)}  ${ARTIFACT}\n`);
+  check('the .sha256 file has SHA256SUMS lines for the tarball and the manifest asset', fs.readFileSync(a.sumsFile, 'utf8')
+    === `${sha(bytesA)}  ${ARTIFACT}\n${sha(fs.readFileSync(a.manifestFile))}  dodd-core-1.2.3-linux-x64.dodd-release.json\n`);
   check('the gzip header has mtime 0 and OS byte 255', bytesA.readUInt32LE(4) === 0 && bytesA[9] === 255);
 
   const m = a.manifest;
   check('the manifest is valid', validateManifest(m).length === 0, validateManifest(m));
   check('the manifest names the release', m.schema === 'dodd.release/1' && m.tag === 'v1.2.3' && m.commit === RELEASE.commit
     && m.platform === 'linux' && m.arch === 'x64' && m.node.abi === '137' && m.buildId === 'fixture-build-1' && m.artifact === ARTIFACT);
-  const pruned = new Set(['.github/workflows/ci.yml', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/.next/cache/webpack/0.pack', 'node_modules/.modules.yaml', 'node_modules/.pnpm/lock.yaml']);
+  const pruned = new Set(['.github/workflows/ci.yml', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/.next/cache/webpack/0.pack', 'apps/control-plane/.next/trace', 'node_modules/.modules.yaml', 'node_modules/.pnpm/lock.yaml']);
   const shipped = Object.keys(FILES).filter((p) => !pruned.has(p) && !p.includes('/@next/swc-')).sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
   check('manifest completeness: exactly the shipped files', eq(m.files.map((f) => f.path), shipped), m.files.map((f) => f.path));
   check('every file entry has its size and SHA-256', m.files.every((f) => f.size === Buffer.byteLength(FILES[f.path]) && f.sha256 === sha(Buffer.from(FILES[f.path]))));
@@ -136,6 +138,7 @@ try {
     { rule: 'workflows', paths: ['.github/workflows'] },
     { rule: 'e2e', paths: ['apps/control-plane/e2e'] },
     { rule: 'next-cache', paths: ['apps/control-plane/.next/cache'] },
+    { rule: 'next-trace', paths: ['apps/control-plane/.next/trace'] },
     { rule: 'pnpm-state', paths: ['node_modules/.modules.yaml', 'node_modules/.pnpm'] },
     { rule: 'next-swc', paths: ['apps/control-plane/node_modules/@next/swc-linux-x64-musl', 'node_modules/@next/swc-darwin-arm64', 'node_modules/@next/swc-linux-x64-gnu', 'node_modules/@next/swc-win32-x64-msvc'] },
   ]), m.pruned);
@@ -177,7 +180,9 @@ try {
   createLink(x, LINKS[0]);
   fs.writeFileSync(at(m.native[0]), 'replaced by ensure-native\n');
   v = verifyTree(x, m);
-  check('a replaced native binary fails unless allowed', !v.ok && eq(v.nativeChanged, m.native) && verifyTree(x, m, { allowNative: true }).ok, v);
+  const repairedSha = sha(Buffer.from('replaced by ensure-native\n'));
+  check('a replaced native binary fails unless the receipt names its hash', !v.ok && eq(v.nativeChanged, m.native)
+    && verifyTree(x, m, { repaired: { [m.native[0]]: repairedSha } }).ok && !verifyTree(x, m, { repaired: { [m.native[0]]: sha(Buffer.from('other')) } }).ok, v);
   fs.writeFileSync(at(m.native[0]), FILES[m.native[0]]);
   if (!WIN) {
     fs.chmodSync(at('ops/tool.mjs'), 0o755);
@@ -186,6 +191,20 @@ try {
     fs.chmodSync(at('ops/tool.mjs'), 0o644);
   }
   check('the restored tree verifies again', verifyTree(x, m).ok);
+  const ownSha = sha(fs.readFileSync(at(MANIFEST_FILE)));
+  check('a pinned manifest digest passes on the untouched tree', verifyTree(x, m, { manifestSha256: ownSha }).manifestFile === 'ok' && verifyTree(x, m, { manifestSha256: ownSha }).ok);
+  const ownBytes = fs.readFileSync(at(MANIFEST_FILE));
+  fs.writeFileSync(at(MANIFEST_FILE), manifestJson({ ...m, buildId: 'swapped' }));
+  v = verifyTree(x, m, { manifestSha256: ownSha });
+  check('a replaced dodd-release.json is caught with the pinned digest', !v.ok && v.manifestFile === 'changed', v);
+  fs.rmSync(at(MANIFEST_FILE));
+  check('a missing dodd-release.json is caught with the pinned digest', verifyTree(x, m, { manifestSha256: ownSha }).manifestFile === 'missing');
+  fs.writeFileSync(at(MANIFEST_FILE), ownBytes);
+  fs.mkdirSync(at('ops/empty'));
+  v = verifyTree(x, m);
+  check('an extra empty folder is caught', !v.ok && eq(v.extraDirs, ['ops/empty']), v);
+  fs.rmdirSync(at('ops/empty'));
+  check('and the tree verifies once it is gone', verifyTree(x, m).ok);
   check('a hostile archive path is refused', throws(() => writeEntries(path.join(tmp, 'evil'), [{ path: '../evil.txt', type: 'file', data: Buffer.from('x'), mode: 0o644 }]), /unsafe path/));
 
   // ---------------------------------------------------------------- --keep-swc, refusals, validation
@@ -222,6 +241,96 @@ try {
   check('parseArgs: --tag is required', throws(() => parseArgs(['--out', 'o']), /--tag/));
   check('parseArgs: --no-install needs --no-build', throws(() => parseArgs(['--tag', 'v1.0.0', '--out', 'o', '--no-install']), /--no-build/));
 
+  // ---------------------------------------------------------------- hostile archives (council round 1)
+  /** One header with a raw size field (a string, or bytes for base-256) and a valid checksum. */
+  const rawHeader = (name, size, type = '0') => {
+    const h = Buffer.alloc(512);
+    h.write(name, 0, 'utf8');
+    h.write('0000644\0', 100, 'ascii');
+    h.write('0000000\0', 108, 'ascii');
+    h.write('0000000\0', 116, 'ascii');
+    if (Buffer.isBuffer(size)) size.copy(h, 124);
+    else h.write(size, 124, 'ascii');
+    h.write('00000000000\0', 136, 'ascii');
+    h.write('        ', 148, 'ascii');
+    h.write(type, 156, 'ascii');
+    h.write('ustar\0', 257, 'ascii');
+    h.write('00', 263, 'ascii');
+    let sum = 0;
+    for (const byte of h) sum += byte;
+    h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+    return h;
+  };
+  const block = (text = '') => {
+    const b = Buffer.alloc(512);
+    b.write(text);
+    return b;
+  };
+  const END = Buffer.alloc(1024);
+  const tarThrows = (buf, re, opts) => throws(() => readTar(buf, opts), re);
+  check('tar: a negative size (type g) throws instead of looping', tarThrows(Buffer.concat([rawHeader('g', '-0001000', 'g'), END]), /size field is not an octal/));
+  check('tar: a negative size (file) throws instead of allocating', tarThrows(Buffer.concat([rawHeader('a.txt', '-0001000'), END]), /size field is not an octal/));
+  check('tar: a non-octal size throws', tarThrows(Buffer.concat([rawHeader('a.txt', '0000000zz00'), block('x'), END]), /not an octal/));
+  check('tar: a base-256 size throws', tarThrows(Buffer.concat([rawHeader('a.txt', Buffer.from([0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0])), block('x'), END]), /not an octal/));
+  check('tar: an 8 GB size throws', tarThrows(Buffer.concat([rawHeader('a.txt', '77777777777'), block('x'), END]), /limit/));
+  check('tar: a size over the caller limit throws', tarThrows(Buffer.concat([rawHeader('a.txt', '00000000020'), block('x'), END]), /limit/, { maxEntryBytes: 8 }));
+  check('tar: truncated data throws (2000 declared, 188 present)', tarThrows(Buffer.concat([rawHeader('a.txt', '00000003720'), Buffer.alloc(188, 0x61)]), /truncated/));
+  check('tar: no end-of-archive marker throws', tarThrows(Buffer.concat([rawHeader('a.txt', '00000000001'), block('x')]), /end-of-archive/));
+  check('tar: half an end marker throws', tarThrows(Buffer.concat([rawHeader('a.txt', '00000000001'), block('x'), Buffer.alloc(512)]), /end-of-archive/));
+  check('tar: a well-formed archive still reads', readTar(Buffer.concat([rawHeader('a.txt', '00000000001'), block('x'), END]))[0]?.data.toString() === 'x');
+  const paxOf = (rec) => Buffer.concat([rawHeader('PaxHeader', Buffer.byteLength(rec).toString(8).padStart(11, '0'), 'x'), block(rec), rawHeader('a.txt', '00000000001'), block('x'), END]);
+  check('tar: a PAX length past its record throws', tarThrows(paxOf('99 path=b\n'), /bad PAX record/));
+  check('tar: a zero or negative PAX length throws', tarThrows(paxOf('0 path=b\n'), /bad PAX record/) && tarThrows(paxOf('-5 path=b\n'), /bad PAX record/));
+  check('tar: a PAX record without its newline throws', tarThrows(paxOf('10 path=bb'), /bad PAX record/));
+  check('tar: a good PAX path is used', readTar(paxOf('10 path=b\n'))[0]?.path === 'b');
+
+  const fresh = (n) => path.join(tmp, `extract-${n}`);
+  const fileEntry = (p, data = 'x', mode = 0o644) => ({ path: p, type: 'file', data: Buffer.from(data), mode });
+  const outside = path.join(tmp, 'outside');
+  fs.mkdirSync(outside);
+  const busy = fresh('busy');
+  fs.mkdirSync(busy);
+  fs.symlinkSync(outside, path.join(busy, 'lnk'), WIN ? 'junction' : 'dir');
+  check('writeEntries refuses a folder that is not empty (a link in it cannot redirect a write)', throws(() => writeEntries(busy, [fileEntry('lnk/pwned')]), /not empty/)
+    && !fs.existsSync(path.join(outside, 'pwned')));
+  check('writeEntries refuses a duplicate entry', throws(() => writeEntries(fresh('dup'), [fileEntry(MANIFEST_FILE, 'a'), fileEntry(MANIFEST_FILE, 'b')]), /duplicate/));
+  check('writeEntries refuses names that differ only in case', throws(() => writeEntries(fresh('case'), [fileEntry('A.txt'), fileEntry('a.txt')]), /only in case/)
+    && throws(() => writeEntries(fresh('case2'), [fileEntry('Dir/x'), fileEntry('dir/y')]), /only in case/));
+  check('writeEntries refuses a file that is also a folder', throws(() => writeEntries(fresh('fd'), [fileEntry('a'), fileEntry('a/b')]), /duplicate/));
+  check('writeEntries refuses an archive that carries the receipt', throws(() => writeEntries(fresh('rcpt'), [fileEntry(RECEIPT_FILE)]), /only the installer/));
+  check('writeEntries writes nothing when it refuses', !fs.existsSync(fresh('dup')) && !fs.existsSync(fresh('case')));
+  if (!WIN) {
+    writeEntries(fresh('modes'), [fileEntry('suid', 'x', 0o4777), fileEntry('private', 'x', 0o600)]);
+    check('writeEntries maps modes to 0755 and 0644', (fs.statSync(path.join(fresh('modes'), 'suid')).mode & 0o7777) === 0o755
+      && (fs.statSync(path.join(fresh('modes'), 'private')).mode & 0o7777) === 0o644);
+  }
+
+  const withLinks = (links) => validateManifest({ ...structuredClone(m), links });
+  check('validate: a link inside another link is refused', withLinks([{ path: 'a/b/l1', target: '../c', type: 'dir' }, { path: 'a/b/l1/z', target: '../../c', type: 'dir' }]).some((e) => /inside or points through/.test(e)));
+  check('validate: the reported escape (a/b/l1 -> .., a/b/l1/b/l1/x -> ../../..) is refused', withLinks([{ path: 'a/b/l1', target: '..', type: 'dir' }, { path: 'a/b/l1/b/l1/x', target: '../../..', type: 'dir' }]).length > 0);
+  check('validate: a link pointing through another link is refused', withLinks([{ path: 'a/b/l1', target: '../c', type: 'dir' }, { path: 'q', target: 'a/b/l1/x', type: 'dir' }]).some((e) => /points through/.test(e)));
+  check('validate: .. after a name in a target is refused', linkDestination({ path: 'q', target: 'a/b/l1/../..' }) === null && linkDestination({ path: 'q', target: 'a/./b' }) === null);
+  check('validate: buildId and pruned formats', bad({ buildId: '../x y' }).some((e) => /buildId/.test(e)) && bad({ pruned: [{ rule: 'X Y', paths: [] }] }).some((e) => /pruned/.test(e)));
+
+  // The build machine's paths must not ship: JSON-escaped, forward-slash and lower-case spellings are all caught.
+  // Built at run time so the leak scan's user-path rule does not read the fixture as a real path.
+  const fakeHome = ['C:', 'Users', 'builder'].join('\\');
+  const leaky = makeTree(path.join(tmp, 'leaky'));
+  fs.writeFileSync(path.join(leaky, 'apps', 'control-plane', '.next', 'server', 'app', 'route.js'), `const p = ${JSON.stringify(`${fakeHome}\\work\\page.tsx`)};\n`);
+  fs.writeFileSync(path.join(leaky, 'ops', 'note.txt'), `${fakeHome.toLowerCase().replace(/\\/g, '/')}/x\n`);
+  let leak = null;
+  try {
+    await assembleArtifact({ root: leaky, outDir: path.join(tmp, 'out-leaky'), release: RELEASE, forbidden: [{ label: 'home folder', values: [fakeHome] }] });
+  } catch (e) {
+    leak = e.message;
+  }
+  check('a shipped file with the home folder refuses the build', /2 shipped file\(s\) contain this machine's home folder/.test(leak || '') && /route\.js/.test(leak) && !leak.includes(fakeHome), leak);
+  check('nothing is written after a local-path refusal', !fs.existsSync(path.join(tmp, 'out-leaky', ARTIFACT)));
+  check('localPaths: none in CI or with --allow-local-paths', localPaths({ env: { CI: 'true' }, work: 'w' }).length === 0 && localPaths({ env: {}, allow: true, work: 'w' }).length === 0);
+  const posixHome = ['', 'home', 'bob'].join('/');
+  check('localPaths: home, user name as a folder, work folder', eq(localPaths({ env: {}, work: '/tmp/w', home: posixHome, user: 'bob' }),
+    [{ label: 'home folder', values: [posixHome] }, { label: 'user name', values: ['\\bob\\', '/bob/'] }, { label: 'work folder', values: ['/tmp/w'] }]));
+
   // ---------------------------------------------------------------- the CLI on a fixture git repo
   const repo = path.join(tmp, 'repo');
   const g = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=selftest@example.com', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], {
@@ -238,8 +347,17 @@ try {
   g('commit', '-q', '-m', 'fixture');
   g('tag', 'v1.2.3');
   g('tag', 'v9.9.9');
+  g('branch', 'v4.0.0'); // a branch, not a tag: must not be taken for a release
   const commit = g('rev-parse', 'HEAD');
-  const cli = (...args) => spawnSync(process.execPath, [SCRIPT, '--repo', repo, ...args], { encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('NEXT_PUBLIC_'))) });
+  // A second release whose files hold this machine's home folder (the local-path scan).
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"version":"1.3.0"}\n');
+  fs.writeFileSync(path.join(repo, 'paths.txt'), `built in ${os.homedir()}\n`);
+  g('add', '-A');
+  g('commit', '-q', '-m', 'second');
+  g('tag', 'v1.3.0');
+  g('config', 'core.autocrlf', 'true'); // as on GitHub's Windows runners: the export must still be LF
+  const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('NEXT_PUBLIC_') && key !== 'CI'));
+  const cli = (...args) => spawnSync(process.execPath, [SCRIPT, '--repo', repo, ...args], { encoding: 'utf8', env: baseEnv });
   const name = `dodd-core-1.2.3-${process.platform}-${process.arch}.tar.gz`;
   const work = path.join(tmp, 'cli-work');
   const r1 = cli('--tag', 'v1.2.3', '--out', path.join(tmp, 'cli1'), '--no-install', '--no-build', '--work', work);
@@ -254,10 +372,18 @@ try {
     && cm.platform === process.platform && cm.arch === process.arch && cm.node.abi === process.versions.modules && validateManifest(cm).length === 0);
   check('the CLI export drops workflows and e2e, keeps the rest', eq(cm.files.map((f) => f.path), ['README.md', 'ops/x.sh', 'package.json'])
     && eq(cm.pruned.map((p) => p.rule), ['workflows', 'e2e']) && cm.files.find((f) => f.path === 'ops/x.sh').mode === '0755');
-  let r = cli('--tag', 'v9.9.9', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');
+  check('the export keeps LF line endings with core.autocrlf=true', cm.files.find((f) => f.path === 'README.md').sha256 === sha(Buffer.from('repo\n')));
+  check('the default work folder has a fixed name and is removed', !fs.existsSync(path.join(os.tmpdir(), 'dodd-artifact', `1.2.3-${process.platform}-${process.arch}`)));
+  let r = cli('--tag', 'v1.3.0', '--out', path.join(tmp, 'cli-leak'), '--no-install', '--no-build');
+  check('the CLI refuses an artifact holding the home folder', r.status === 1 && /home folder/.test(r.stderr) && /paths\.txt/.test(r.stderr) && !r.stderr.includes(os.homedir()), r.stderr);
+  r = cli('--tag', 'v1.3.0', '--out', path.join(tmp, 'cli-leak'), '--no-install', '--no-build', '--allow-local-paths');
+  check('--allow-local-paths builds it anyway (local tests only)', r.status === 0, r.stderr);
+  r = spawnSync(process.execPath, [SCRIPT, '--repo', repo, '--tag', 'v1.3.0', '--out', path.join(tmp, 'cli-ci'), '--no-install', '--no-build'], { encoding: 'utf8', env: { ...baseEnv, CI: 'true' } });
+  check('CI=true skips the scan', r.status === 0, r.stderr);
+  r = cli('--tag', 'v9.9.9', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');
   check('a tag whose package.json disagrees is refused', r.status === 1 && /package\.json at v9\.9\.9 says 1\.2\.3/.test(r.stderr), r.stderr);
   r = cli('--tag', 'v4.0.0', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');
-  check('a missing tag is refused', r.status === 1 && /no tag v4\.0\.0/.test(r.stderr), r.stderr);
+  check('a missing tag is refused, even with a branch of that name', r.status === 1 && /no tag v4\.0\.0/.test(r.stderr), r.stderr);
   r = spawnSync(process.execPath, [SCRIPT, '--repo', repo, '--tag', 'v1.2.3', '--out', path.join(tmp, 'cli3')], { encoding: 'utf8', env: { ...process.env, NEXT_PUBLIC_SITE: 'x' } });
   check('the CLI refuses with NEXT_PUBLIC_* set', r.status === 1 && /NEXT_PUBLIC_SITE/.test(r.stderr), r.stderr);
   r = cli('--tag', 'v1.2.3', '--out', path.join(tmp, 'cli3'), '--dry-run');

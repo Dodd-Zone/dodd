@@ -764,8 +764,12 @@ node ops/scripts/build-artifact.mjs --tag v0.61.0 --out <dir>
 
 It works from the tag in `--repo` (default: this checkout), never from the working
 tree, and refuses when `package.json` at the tag carries another version or a
-`NEXT_PUBLIC_*` variable is set (Next would bake it into the build). In a temp work
-folder (`--work`, deleted afterwards unless `--keep-work`) it:
+`NEXT_PUBLIC_*` variable is set (Next would bake it into the build). The export
+ignores `core.autocrlf`, so files keep the line endings they were committed with. It
+works in `<tmp>/dodd-artifact/<version>-<platform>-<arch>` (`--work` for another
+folder; it must be empty, and is deleted afterwards unless `--keep-work`). The name
+is fixed so the paths Next bakes into the bundles stay the same from build to build on
+one machine. There it:
 
 1. exports the tag (`git archive`) into a build tree, installs it
    (`pnpm install --frozen-lockfile`, hoisted linker) and runs `next build`
@@ -774,12 +778,13 @@ folder (`--work`, deleted afterwards unless `--keep-work`) it:
    (`--prod`, hoisted: a flat `node_modules` whose only links are the `@dodd/*`
    workspace packages), runs `ensure-native`, and copies the build's `.next` without
    `cache/`;
-3. prunes, writes `dodd-release.json` into the tree and packs it.
+3. prunes, checks for the build machine's paths (below), writes `dodd-release.json`
+   into the tree and packs it.
 
 Into `--out` it writes the tarball `dodd-core-<version>-<platform>-<arch>.tar.gz`,
 the same manifest as `dodd-core-<version>-<platform>-<arch>.dodd-release.json` (one
-per platform, since each lists its own files) and `<tarball>.sha256`, a
-`SHA256SUMS` line; it prints that line last. `--no-install --no-build` makes a
+per platform, since each lists its own files) and `<tarball>.sha256`, two
+`SHA256SUMS` lines (the tarball and the manifest asset); it prints them last. `--no-install --no-build` makes a
 tree-only artifact (the self-test uses it); `--dry-run` only names the artifact.
 
 **What is pruned** (`corePruneRules` in `lib/release-artifact.mjs`, the one place to
@@ -790,11 +795,12 @@ change it):
 | `workflows` | `.github/workflows` | CI only |
 | `e2e` | `apps/control-plane/e2e` | browser tests |
 | `next-cache` | `apps/control-plane/.next/cache` | build cache |
+| `next-trace` | `apps/control-plane/.next/trace` | the build's trace: timestamps and the build folder's paths |
 | `pnpm-state` | `node_modules/.modules.yaml`, `node_modules/.pnpm` | pnpm's install state: the build machine's store and folder paths and a timestamp; nothing reads it at run time |
 | `next-swc` | `**/node_modules/@next/swc-*` | the Next compiler (about 140 MB): needed only to build or for `next dev`. `--keep-swc` keeps the one for this platform. |
 
-**The tarball is reproducible.** Two builds of the same tree with the same Node give
-the same bytes: entries sorted by path (byte order), files only (no folder or link
+**The tarball is reproducible.** The same tree always gives the same tar stream, and
+with the same Node (its zlib) the same `.tar.gz` bytes: entries sorted by path (byte order), files only (no folder or link
 entries), every mtime the tag commit's time, modes `0644` or `0755` (an execute bit,
 or a `#!` first line on Windows), uid and gid 0 with no user names, ustar headers
 with a PAX `path` record for long or non-ASCII paths, and gzip level 9 with mtime 0
@@ -803,13 +809,34 @@ written in different orders with different mtimes, and runs the CLI twice on a
 fixture repo, and compares the bytes.
 
 Reproducible means "the same tree packs to the same bytes", not "two builds give the
-same tree": `next build` picks a new `BUILD_ID` each time, and
-`.next/required-server-files.json` holds the build folder's absolute path. So publish
-only artifacts built by the release workflow, never one built on a personal machine.
+same tree": `next build` picks a new `BUILD_ID` each time.
+
+**The build machine's paths.** Next writes the build folder's absolute path into
+hundreds of files of `.next` (`required-server-files.json`, every page and route
+bundle's `resolvedPagePath`, the client reference manifests). On a release runner
+that is a neutral runner path; on a personal machine it holds the user name. So
+before packing, the builder reads every shipped text file (no NUL byte in its first
+8 KB) and refuses when one contains this machine's home folder, the user name as a
+folder (`/<user>/` or `\<user>\`) or the work folder, in any of the spellings a
+bundle uses (either slash, JSON-escaped backslashes, lower case). It names the files
+and the kind of path, never the path itself. The check is skipped when `CI=true`
+(the release workflow) and with `--allow-local-paths`, which is for testing an
+artifact locally: never publish one built that way.
 
 **Links are not in the tarball.** The manifest lists them, and the installer creates
 each one (a junction for a folder on Windows, a relative symlink elsewhere;
 `createLink`). A build refuses a link that is broken or points outside the tree.
+
+**Installing from a tarball** (the fetch and versions-layout steps of later releases)
+goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
+attestation) before reading a byte of it; `readTar` it, which throws on anything
+malformed (a size that is not octal, an entry past the end of the data or over the
+limits in `TAR_LIMITS`, a bad PAX record, a missing end-of-archive marker);
+`writeEntries` into a new, empty folder, which first refuses unsafe, duplicate and
+case-only-different paths and a payload named `.dodd-release-receipt.json`; then
+`createLink` each manifest link. Last, check that the manifest asset hashes to its
+`SHA256SUMS` line and equals the `dodd-release.json` inside the tarball byte for
+byte, then `verifyTree`.
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
 
@@ -823,9 +850,9 @@ each one (a junction for a folder on Windows, a relative symlink elsewhere;
 | `sourceDateEpoch` | the commit time in seconds; every tar entry's mtime |
 | `platform`, `arch` | Node's `process.platform` and `process.arch` of the build, or both `null` for a platform-neutral pack |
 | `node` | `{ version, abi }` of the Node that built it (`process.versions.modules`), or `null` for a pack |
-| `buildId` | the dashboard's Next `BUILD_ID`, or `null` |
+| `buildId` | the dashboard's Next `BUILD_ID` (letters, digits, `_`, `-`; at most 64), or `null` |
 | `artifact` | the tarball's file name, `<name>-<version>[-<platform>-<arch>].tar.gz` |
-| `links` | `[{ path, target, type }]`: `target` relative to the link's folder, `type` `dir` or `file` |
+| `links` | `[{ path, target, type }]`: `target` relative to the link's folder (some `../` steps, then names), `type` `dir` or `file`. No link sits inside another link or points at or through one. |
 | `native` | the files a native-module repair (`ensure-native`) may replace: every `*.node` file |
 | `pruned` | `[{ rule, paths }]`: what each prune rule removed |
 | `files` | `[{ path, mode, size, sha256 }]`, sorted by path; `mode` is `"0644"` or `"0755"` |
@@ -837,13 +864,16 @@ file of the tree except `dodd-release.json` itself and the installer's receipt
 breaks a reader bumps the schema to `dodd.release/2`. The same file is used by pack
 artifacts (`kind: "pack"`).
 
-**Checking a tree against it.** `verifyTree(dir, manifest)` in
+**Checking a tree against it.** `verifyTree(dir, manifest, options)` in
 `lib/release-artifact.mjs` re-hashes every file, offline, and reports missing, extra
-and changed files (content, and mode off Windows), and missing, wrong or extra
-links. A changed file listed in `native` is reported apart and passes only with
-`allowNative` (the installer records such a repair in its receipt).
-`validateManifest` checks the schema alone. The library also reads tar
-(`readTar`, `writeEntries`), so nothing depends on a system `tar`.
+and changed files (content, and mode off Windows), extra empty folders, and missing,
+wrong or extra links. Two options come from the installer's receipt:
+`manifestSha256` pins the tree's own `dodd-release.json` (a replaced manifest is then
+caught; without it the file is `not-checked`), and `repaired` (`{ path: sha256 }`)
+lists the native binaries `ensure-native` replaced: a changed file listed in `native`
+passes only when it hashes to its entry. `validateManifest` checks the schema alone.
+The library also reads tar (`readTar`, `writeEntries`), so nothing depends on a
+system `tar`.
 
 ## Publishing to a release repo
 
