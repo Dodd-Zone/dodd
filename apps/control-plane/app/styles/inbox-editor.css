@@ -65,8 +65,16 @@
 /* ---- The Inbox page (/inbox; frames 0115, 0116, 0132, 0157) ---- */
 .ib-page { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--space-9); }
 .ib-page .pf-register { margin-top: 0; }
-/* The dock under the page takes 64px of the window: the inspector, with its buttons, ends above it. */
-@media (min-width: 1241px) { .ib-page .pf-register[data-inspector] > .c-inspector { max-height: calc(100vh - 80px); } }
+/* Desktop: the page fills the canvas under the top bar, capture and search keep their height, and the register takes the rest.
+   The list scrolls on its own; the inspector is exactly that tall, its body scrolls and its buttons stay in view (V60-24).
+   On a short or zoomed window the register keeps 360px and the page scrolls to it, rather than shrinking to nothing. */
+@media (min-width: 1241px) {
+  .ib-page { height: 100%; box-sizing: border-box; padding-bottom: 16px; }
+  .ib-page > * { flex: none; }
+  .ib-page > .pf-register { flex: 1 1 auto; min-height: 360px; grid-template-rows: minmax(0, 1fr); }
+  .ib-page > .pf-register > .pf-register-list { min-height: 0; max-height: 100%; overflow: auto; }
+  .ib-page > .pf-register[data-inspector] > .c-inspector { position: static; height: 100%; max-height: 100%; box-sizing: border-box; }
+}
 /* Capture (frame 0115): one labelled line saved into the Inbox. Hidden on a phone, where Capture is in the tab bar. */
 .ib-capture { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); }
 .ib-capture-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font: 400 13px/18px var(--font-sans); color: var(--fg-3); }
