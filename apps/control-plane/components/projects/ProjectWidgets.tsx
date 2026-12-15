@@ -24,7 +24,7 @@ export function ProjectWidgets({ widgets }: { widgets: WidgetCard[] }) {
               <p className="pj-widget-value">{String(state.value.value)}{state.value.unit ? <span> {state.value.unit}</span> : null}</p>
               <p className="pj-widget-meta">
                 {state.value.status ? <span data-tone={state.value.status}>{STATUS_WORD[state.value.status]}</span> : null}
-                <time dateTime={state.value.updatedAt}>Updated {state.value.updatedAt.replace("T", " ").slice(0, 16)}</time>
+                <span>Updated <time dateTime={state.value.updatedAt}>{state.value.updatedAt.replace("T", " ").slice(0, 16)}</time></span>
               </p>
             </>
           ) : (
