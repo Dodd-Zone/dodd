@@ -8,6 +8,7 @@
 import { InboxView } from "@/components/inbox/InboxView";
 import { filterNotes, type InboxNoteRow, type ProcessedNote } from "@/lib/inbox-notes";
 import { inboxNotesChecked, processedNote } from "@/lib/data/tasks";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -32,3 +33,5 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const processed: ProcessedNote | null = note && !open ? processedNote(note) : null;
   return <InboxView notes={shown} total={notes.length} query={query} open={open} missing={note !== "" && !open && !processed} processed={processed} skipped={skipped} error={error} />;
 }
+
+export const metadata = pageMeta("/inbox");

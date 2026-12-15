@@ -11,6 +11,7 @@ import { taskStore } from "@/lib/data/tasks";
 import { localDate } from "@dodd/tasks/derive";
 import { loadMissionCheckpoints } from "@/lib/data/mission-checkpoints";
 import { inspectMission, withCheckpoints } from "@/lib/mission-checkpoints";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -42,3 +43,5 @@ export default async function MissionsPage() {
   const inspects = Object.fromEntries([...data.missions, ...data.initiatives].map((c) => [c.slug, inspectMission(c.slug, data, bySlug, unreadable)]));
   return <MissionsView data={data} tasksUnreadable={tasks === null} inspects={inspects} unreadableRoadmaps={unreadable} today={localDate()} />;
 }
+
+export const metadata = pageMeta("/missions");

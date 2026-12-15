@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { SessionsView } from "@/components/sessions/SessionsView";
 import PageLoading from "@/components/shell/PageLoading";
 import { sessionAgentTabs } from "@/lib/data/sessions";
+import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 // The tabs depend on which agents have transcripts now.
 export const dynamic = "force-dynamic";
@@ -17,4 +18,8 @@ export default function SessionsPage() {
       <SessionsView agent="claude" tabs={sessionAgentTabs()} />
     </Suspense>
   );
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<TitleQuery> }) {
+  return pageMeta("/sessions", await searchParams);
 }

@@ -96,7 +96,7 @@
 .ib-row-when { color: var(--fg-3); font: 400 12px/18px var(--font-mono); white-space: nowrap; text-align: right; }
 .ib-row-title { grid-column: 1 / -1; min-width: 0; display: inline-flex; align-items: center; min-height: 24px; color: var(--fg); font: 600 14px/20px var(--font-sans); text-decoration: none; overflow-wrap: anywhere; }
 .ib-row-title::after { content: ""; position: absolute; inset: 0; }
-.ib-row-title:focus-visible { outline: none; }
+.ib-row-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .ib-row-text { grid-column: 1 / -1; color: var(--fg-2); font: 400 13px/18px var(--font-sans); overflow-wrap: anywhere; }
 .ib-more { margin: 8px 0 0; color: var(--fg-3); font: 400 13px/18px var(--font-sans); }
 /* The inspector: the note, then the preview or the result. */

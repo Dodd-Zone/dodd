@@ -15,6 +15,7 @@ import { applyBlock, restoreOffer, reviewState, toReviewModel } from "@/lib/revi
 import { contentRef } from "@/lib/data/source-paths";
 import { FilePath } from "./FilePath";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 export default async function UpdateReviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -63,3 +64,5 @@ export default async function UpdateReviewPage({ searchParams }: { searchParams:
     </ReviewView> : null}
   </section>;
 }
+
+export const metadata = pageMeta("/review/updates");

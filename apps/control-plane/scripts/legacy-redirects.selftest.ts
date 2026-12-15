@@ -26,7 +26,8 @@ void (async () => {
     assert.deepEqual(byDest("/review/updates").map((r) => [r.source, r.permanent]), [["/library/project-context/updates", false]]);
     const lessons = byDest("/review/lessons") as { source: string; permanent: boolean; has?: { type: string; key: string; value: string }[] }[];
     assert.deepEqual(lessons.map((r) => [r.source, r.permanent, r.has]), [["/library/lessons", false, [{ type: "query", key: "tab", value: "pending" }]]], "only the Pending tab moves; the Lessons page stays");
-    assert.equal(rules.length, 4, "no other redirect");
+    assert.deepEqual(byDest("/icon.svg").map((r) => [r.source, r.permanent]), [["/favicon.ico", false]], "a browser's habitual favicon request reaches the icon");
+    assert.equal(rules.length, 5, "no other redirect");
   });
 
   check("both old addresses redirect to the workbench, temporarily (307)", () => {
