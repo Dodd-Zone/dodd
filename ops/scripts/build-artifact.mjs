@@ -5,7 +5,7 @@
 //
 //   node ops/scripts/build-artifact.mjs --tag v<X.Y.Z> --out <dir> [--repo <core checkout>]
 //        [--work <empty dir>] [--keep-work] [--keep-swc] [--skip-typecheck]
-//        [--no-install] [--no-build] [--dry-run]
+//        [--allow-local-paths] [--no-install] [--no-build] [--dry-run]
 //
 // Steps:
 //   1. resolve the tag in --repo (default: this checkout) to its commit; package.json at
@@ -15,8 +15,13 @@
 //      the hoisted linker + `next build` (`--skip-typecheck`: CI already typechecked);
 //   3. ship tree: the tag's files again + the production install (`--prod`, hoisted)
 //      + ensure-native + the build tree's `.next` without `cache/`;
-//   4. prune (lib/release-artifact.mjs corePruneRules), write dodd-release.json, and
-//      write into --out: the tarball, `<stem>.dodd-release.json` and `<tarball>.sha256`.
+//   4. prune (lib/release-artifact.mjs corePruneRules), refuse when a shipped text file
+//      holds this machine's home folder, user name or work folder (skipped when CI=true
+//      or with --allow-local-paths: such an artifact is for local tests only), write
+//      dodd-release.json, and write into --out: the tarball, `<stem>.dodd-release.json`
+//      and `<tarball>.sha256` (SHA256SUMS lines for both).
+// The work folder has a fixed name, <tmp>/dodd-artifact/<version>-<platform>-<arch>, so the
+// paths Next bakes into the bundles are the same from build to build on one machine.
 // `--no-install` / `--no-build` skip the install and build steps (a tree-only artifact,
 // for tests). The work folder is deleted afterwards unless --keep-work.
 import fs from 'node:fs';
@@ -39,7 +44,7 @@ const refuse = (msg) => {
 };
 
 export function parseArgs(argv) {
-  const o = { repo: SELF, keepWork: false, keepSwc: false, skipTypecheck: false, install: true, build: true, dryRun: false };
+  const o = { repo: SELF, keepWork: false, keepSwc: false, skipTypecheck: false, allowLocalPaths: false, install: true, build: true, dryRun: false };
   const value = (i) => {
     if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) refuse(`${argv[i]} needs a value`);
     return argv[i + 1];
@@ -53,6 +58,7 @@ export function parseArgs(argv) {
     else if (a === '--keep-work') o.keepWork = true;
     else if (a === '--keep-swc') o.keepSwc = true;
     else if (a === '--skip-typecheck') o.skipTypecheck = true;
+    else if (a === '--allow-local-paths') o.allowLocalPaths = true;
     else if (a === '--no-install') o.install = false;
     else if (a === '--no-build') o.build = false;
     else if (a === '--dry-run') o.dryRun = true;
@@ -70,13 +76,25 @@ export function buildEnvProblems(env = process.env) {
   return pub.length ? [`unset ${pub.join(', ')}: Next bakes NEXT_PUBLIC_* values into the build`] : [];
 }
 
-const git = (repo, args, opts = {}) => execFileSync('git', ['-C', repo, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30, ...opts });
+// Line endings as committed: core.autocrlf (true by default on GitHub's Windows runners) would
+// turn LF into CRLF in the export.
+const git = (repo, args, opts = {}) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-C', repo, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30, ...opts });
+
+/** What the local-path scan refuses, for assembleArtifact's `forbidden`: none in CI or with --allow-local-paths. */
+export function localPaths({ env = process.env, allow = false, work, home = os.homedir(), user = os.userInfo().username } = {}) {
+  if (allow || env.CI === 'true') return [];
+  return [
+    { label: 'home folder', values: [home] },
+    { label: 'user name', values: user && user.length > 1 ? [`\\${user}\\`, `/${user}/`] : [] },
+    { label: 'work folder', values: [work] },
+  ];
+}
 
 /** The tag's commit, commit time and version, refusing when package.json at the tag disagrees. */
 export function resolveTag(repo, tag) {
   let commit;
   try {
-    commit = git(repo, ['rev-parse', '--verify', '--quiet', `${tag}^{commit}`], { encoding: 'utf8' }).trim();
+    commit = git(repo, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`], { encoding: 'utf8' }).trim();
   } catch {
     refuse(`no tag ${tag} in ${repo}`);
   }
@@ -118,8 +136,9 @@ export async function build(o, env = process.env) {
     console.log(`[build-artifact] would build ${name} from ${o.tag} (${commit}) into ${o.out}`);
     return { manifest: null, dryRun: true, artifact: name };
   }
-  const work = o.work ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-artifact-'));
-  if (fs.existsSync(work) && fs.readdirSync(work).length) refuse(`--work ${work} is not empty`);
+  const work = o.work ?? path.join(os.tmpdir(), 'dodd-artifact', `${version}-${process.platform}-${process.arch}`);
+  if (fs.existsSync(work) && fs.readdirSync(work).length) refuse(`the work folder ${work} is not empty: remove it, or pass another --work`);
+  fs.mkdirSync(work, { recursive: true });
   const buildDir = path.join(work, 'build');
   const shipDir = path.join(work, 'ship');
   const childEnv = { ...env, NEXT_TELEMETRY_DISABLED: '1', DODD_NO_BROWSER: '1' };
@@ -152,12 +171,13 @@ export async function build(o, env = process.env) {
     const res = await assembleArtifact({
       root: shipDir, outDir: o.out, release, buildIdFile: NEXT_BUILD_ID,
       prune: corePruneRules({ platform: process.platform, arch: process.arch, keepSwc: o.keepSwc }),
+      forbidden: localPaths({ env, allow: o.allowLocalPaths, work }),
     });
     const m = res.manifest;
     console.log(`[build-artifact] ${m.artifact}: ${m.totals.files} files, ${(m.totals.bytes / 1e6).toFixed(1)} MB unpacked, `
       + `${(fs.statSync(res.tarball).size / 1e6).toFixed(1)} MB packed, ${m.links.length} links, buildId ${m.buildId ?? 'none'}`);
     for (const p of m.pruned) console.log(`[build-artifact]   pruned ${p.rule}: ${p.paths.length} path(s)`);
-    console.log(`${res.sha256}  ${m.artifact}`);
+    process.stdout.write(fs.readFileSync(res.sumsFile, 'utf8'));
     return res;
   } finally {
     if (o.keepWork) console.log(`[build-artifact] work folder kept: ${work}`);
