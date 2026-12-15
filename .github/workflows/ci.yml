@@ -17,7 +17,7 @@ name: ci
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
 #   and then only for the release PR (stage -> main), pushes to main and manual runs;
 #   a manual run with the `macos` input runs it whatever the variable;
-# - a PR runs Node 24 only, and only the self-test steps its changed paths select
+# - a PR runs Node 26 only (the current release), and only the self-test steps its changed paths select
 #   (ops/scripts/lib/ci-paths.mjs; an unmapped path selects all, docs-only none).
 #   Pushes and manual runs run every step on Node 24 and 26;
 # - a newer push to the same PR, or to the same train branch, cancels its running
@@ -145,11 +145,12 @@ jobs:
     env:
       CI_GROUPS: ${{ needs.changes.outputs.groups }}
     # Node 24 is the supported floor, 26 the current release: the same commands on
-    # both, except on PRs (Node 24 only; the train and stage run both).
+    # both, except on PRs (Node 26 only; the train and stage run both, so the floor
+    # is tested before every release).
     strategy:
       fail-fast: false
       matrix:
-        node: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[24, 26]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

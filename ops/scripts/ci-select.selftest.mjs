@@ -122,7 +122,7 @@ check('docs-only: no self-test job runs', HEAVY.every((j) => !jobRuns(j, [])));
 check('every group (a push): every job runs', HEAVY.every((j) => jobRuns(j, CI_GROUPS)));
 
 const text = ci.join('\n');
-check('PRs run Node 24 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[24, 26]') }}"));
+check('PRs run Node 26 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
 check('pushes to train branches run CI', text.includes("branches: [main, stage, 'train/**']"));
 check('the changes job may read Actions runs (train reuse) and fetches the landing\'s parents',
   /\n  changes:\n    runs-on: [^\n]+\n    permissions:\n      contents: read\n      actions: read\n/.test(text) && text.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}"));
