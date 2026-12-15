@@ -191,6 +191,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-save { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok); }
 .tk-save[data-state="saving"] { color: var(--fg-3); }
 .tk-save[data-state="dirty"] { color: var(--warn); }
+.tk-save[data-state="invalid"] { color: var(--danger); }
 .tk-close { width: 40px; min-height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--fg-3); cursor: pointer; }
 .tk-close:hover { color: var(--fg); }
 .tk-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
@@ -230,6 +231,11 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 }
 .tk-notes textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 .tk-notes-bar { display: flex; gap: 8px; margin-top: var(--space-3); }
+.tk-conflict { flex-wrap: wrap; align-items: flex-start; margin-top: var(--space-3); }
+.tk-conflict-text { flex: 1 1 240px; }
+.tk-conflict pre { white-space: pre-wrap; max-height: 12em; overflow: auto; color: var(--fg); font: 12px var(--font-mono); }
+.tk-conflict-actions { display: flex; gap: 8px; }
+.tk-error .abtn { flex: none; white-space: nowrap; }
 .tk-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
 .tk-facts dt { color: var(--fg-3); font: 500 12px/20px var(--font-mono); }
 .tk-facts dd { margin: 0; color: var(--fg); font-size: 13px; word-break: break-word; }

@@ -607,8 +607,10 @@ A token that is not understood stays in the title and is flagged.
 **Task detail.**
 - A task opens in **read mode**: the title, status, priority, project, due date,
   the notes rendered as markdown, the links, and the comments. **Edit** switches
-  to the form; **Done** saves any unsaved notes and goes back. A task with an
-  unsent notes draft opens in the form.
+  to the form; **Done** saves the field being typed in and any unsaved notes,
+  waits for saves still out, and goes back in one press. It stays in the form
+  while a save failed, the title is empty or the notes are in conflict. A task
+  with an unsent notes draft opens in the form.
 - Links in read mode: a URL (a PR, a Jira issue, `pr`) opens in a new tab with a
   short label (`widgets#12`, `ABC-123`). A path on this machine (a reference,
   `repo`, `worktree`, a `[label](path)` in the notes) shows its last two segments,
@@ -618,10 +620,16 @@ A token that is not understood stays in the title and is flagged.
   the task has them (docs/tasks-and-mcp.md); the form edits the first four.
 - In the form, every field saves on change, with a version check. If the task changed
   elsewhere, you get the current version and a message instead of an overwrite.
+  A text field saves on blur; typing in one field is never reset by another
+  field's save. An empty title is refused with a message and "Put back" (or
+  Escape) restores the saved one.
 - Due and "Do it on" use the date picker (Clear and Today are in it).
 - Checklist boxes (`- [ ]`) in the notes toggle and save at once.
 - Notes save on blur, Ctrl S or "Save notes". Unsaved notes survive a reload as a
-  local draft.
+  local draft. Text typed while a save is out stays unsaved until it is saved
+  too. If the notes were changed elsewhere while you had a draft, nothing saves
+  until you choose **Keep mine** (your draft replaces them) or **Take theirs**
+  (your draft is dropped); "Show the saved notes" shows the other version.
 - An AI task with a `## Brief` section gets "Copy launch command".
 - Comments: yours are marked "me"; ones from the MCP server or the API carry the
   agent's name.
@@ -1334,7 +1342,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | `expectSingleFrame` | A dialog is drawn once, with no second bordered box filling it. |
 | `expectPersisted` | A write is still there after a reload. |
 
-**The 16 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
+**The 17 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
 768x1024 and 1024x768):
 
 | # | Case | Covers |
@@ -1355,6 +1363,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 14 | `empty` | Every main route in the empty workspace, and capture |
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
+| 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
