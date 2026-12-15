@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ownerFile, processSnapshot, proveDashboardOwner, recheckDashboardOwner, registerDashboardOwner, sameProcess, terminateOwnedDashboard } from './lib/dashboard-ownership.mjs';
+import { ownerFile, parseNetstatListeners, processSnapshot, proveDashboardOwner, recheckDashboardOwner, registerDashboardOwner, sameProcess, terminateOwnedDashboard } from './lib/dashboard-ownership.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { installContractPack } from '../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs';
 
@@ -208,6 +208,21 @@ try {
       check('stopping the serving dashboard runs stopEntry with this workspace', r.status === 0 && !await listening(portA) && ran() && path.resolve(fs.readFileSync(receipt, 'utf8')) === path.resolve(fx.ws) && /Stopped dashboard extension fx-notes/.test(r.output), r.output);
       await cleanup(a); await cleanup(b);
     } finally { fx.cleanup(); }
+  }
+  // Localized Windows netstat states can span two words (e.g. "EN ATTENTE", "A ESCUTAR"); empty tables signal fallback.
+  {
+    const sample = [
+      '  TCP    0.0.0.0:38472          0.0.0.0:0              EN ATTENTE      4242',
+      '  TCP    [::]:38472             [::]:0                 A ESCUTAR       9001',
+      '  TCP    127.0.0.1:38472        127.0.0.1:54321        ESTABLISHED     7777',
+      '  TCP    0.0.0.0:8080           0.0.0.0:0              LISTENING       1111',
+    ].join('\r\n');
+    const parsed = parseNetstatListeners(sample, 38472);
+    check('parseNetstatListeners handles two-word localized TCP listening states',
+      parsed.anyListening === true && JSON.stringify(parsed.pids.sort((a, b) => a - b)) === '[4242,9001]', JSON.stringify(parsed));
+    const empty = parseNetstatListeners('  TCP    127.0.0.1:38472        127.0.0.1:54321        ESTABLISHED     7777\r\n', 38472);
+    check('parseNetstatListeners flags tables with no listening TCP rows for PowerShell fallback',
+      empty.anyListening === false && empty.pids.length === 0, JSON.stringify(empty));
   }
   console.log(`stop-running selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {

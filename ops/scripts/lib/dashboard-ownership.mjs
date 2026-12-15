@@ -47,23 +47,32 @@ export function processSnapshot() {
   return rows;
 }
 
+/** Parse `netstat.exe -ano` output for TCP listeners on `port` (handles multi-word localized states). */
+export function parseNetstatListeners(text, port) {
+  const pids = new Set();
+  let anyListening = false;
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    // TCP listening rows have >= 5 tokens (localized states can be two words) with foreign address 0.0.0.0:0 or [::]:0.
+    if (parts.length < 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
+    const pid = Number(parts.at(-1));
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    anyListening = true;
+    const colon = parts[1].lastIndexOf(':');
+    if (colon < 0 || Number(parts[1].slice(colon + 1)) !== port) continue;
+    pids.add(pid);
+  }
+  return { pids: [...pids], anyListening };
+}
+
 /** All listeners matter (including separate IPv4/IPv6 owners). */
 export function listenerPids(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid dashboard port');
   if (process.platform === 'win32') {
     try {
-      const text = run('netstat.exe', ['-ano']);
-      const pids = new Set();
-      for (const line of text.split(/\r?\n/)) {
-        const parts = line.trim().split(/\s+/);
-        // TCP listening rows have 5 columns with foreign address 0.0.0.0:0 or [::]:0 (locale-independent).
-        if (parts.length !== 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
-        const colon = parts[1].lastIndexOf(':');
-        if (colon < 0 || Number(parts[1].slice(colon + 1)) !== port) continue;
-        const pid = Number(parts[4]);
-        if (Number.isInteger(pid) && pid > 0) pids.add(pid);
-      }
-      return [...pids];
+      const parsed = parseNetstatListeners(run('netstat.exe', ['-ano']), port);
+      if (!parsed.anyListening) throw new Error('netstat reported no TCP listeners');
+      return parsed.pids;
     } catch {
       const json = powershell(`@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq ${port} } | Select-Object -ExpandProperty OwningProcess -Unique) | ConvertTo-Json -Compress`);
       return json ? [].concat(JSON.parse(json)).map(Number) : [];

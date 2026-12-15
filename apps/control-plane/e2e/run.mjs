@@ -112,9 +112,11 @@ const generate = (kind, name) => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, ["--import", "tsx", path.join(HERE, "fixtures", "e2e-workspace.ts"), kind, ws], { cwd: APP, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let stdout = "";
   let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
   child.stdout.on("data", (d) => (stdout += d));
   child.stderr.on("data", (d) => (stderr += d));
-  child.on("exit", (code) => {
+  child.on("close", (code) => {
     if (code !== 0) return reject(new Error(`fixture ${name} failed:\n${stderr.slice(-2000)}`));
     const info = JSON.parse(stdout.trim().split("\n").pop());
     const homes = path.join(runDir, name, "homes");
@@ -216,9 +218,11 @@ try {
         const child = spawn(process.execPath, ["--test", file], { cwd: APP, env: specEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
         let outText = "";
         let errText = "";
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
         child.stdout.on("data", (d) => { outText += d; });
         child.stderr.on("data", (d) => { errText += d; });
-        child.on("exit", (c) => resolve({ code: c ?? 1, outText, errText }));
+        child.on("close", (c) => resolve({ code: c ?? 1, outText, errText }));
       });
       if (res.code !== 0) status = res.code;
       const mTests = /tests (\d+)/.exec(res.outText);

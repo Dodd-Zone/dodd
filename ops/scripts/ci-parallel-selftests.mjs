@@ -203,7 +203,13 @@ export async function runSuites(list, { timeoutMs = suiteTimeoutMs(), concurrenc
         results[idx] = await runOne(list[idx]);
       }
     }));
-    return results.filter(Boolean);
+    return results.map((r, i) => r ?? {
+      name: typeof list[i] === 'string' ? list[i] : list[i].name,
+      ok: false,
+      code: null,
+      timedOut: false,
+      seconds: 0,
+    });
   } finally {
     process.off('SIGINT', stopAll);
     process.off('SIGTERM', stopAll);

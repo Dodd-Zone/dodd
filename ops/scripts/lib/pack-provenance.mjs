@@ -212,7 +212,8 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   ];
   if (extra.length) return fail('tree-dirty', `the folder has files that are not in ${tag}: ${extra.slice(0, 5).join(', ')}${extra.length > 5 ? ` and ${extra.length - 5} more` : ''}`);
   tree = tree.filter((x) => x.type === 'blob' && x.mode !== '120000');
-  const verifiedBlobs = new Set();
+  const cachedManifestFiles = new Set(['dodd.pack.yaml', 'package.json']);
+  const verifiedBuffers = new Map();
   if (tree.length) {
     const hashAlgo = tree[0].oid.length === 40 ? 'sha1' : tree[0].oid.length === 64 ? 'sha256' : null;
     if (hashAlgo) {
@@ -230,7 +231,7 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
         }
         const oid = crypto.createHash(hashAlgo).update(`blob ${buf.length}\0`).update(buf).digest('hex');
         if (oid !== x.oid) changed.push(x.path);
-        else verifiedBlobs.add(x.path);
+        else if (cachedManifestFiles.has(x.path)) verifiedBuffers.set(x.path, buf);
       }
       if (changed.length) return fail('tree-dirty', `bytes differ from ${tag} (line endings or edits): ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}; check the release out with core.autocrlf=false`);
     } else {
@@ -242,20 +243,13 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
       }
       const changed = tree.filter((x, i) => hashes[i] !== x.oid).map((x) => x.path);
       if (changed.length) return fail('tree-dirty', `bytes differ from ${tag} (line endings or edits): ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}; check the release out with core.autocrlf=false`);
-      for (const x of tree) verifiedBlobs.add(x.path);
     }
   }
 
-  // 7. The manifest at the tag (read from disk once step 6 proved the exact blob bytes match the tag).
+  // 7. The manifest at the tag (parsed directly from the hashed buffer verified in step 6, never re-read from disk).
   const readAtTag = (rel) => {
     if (!inTag.has(rel)) return null;
-    if (verifiedBlobs.has(rel)) {
-      try {
-        return fs.readFileSync(path.join(dir, rel), 'utf8');
-      } catch {
-        return null;
-      }
-    }
+    if (verifiedBuffers.has(rel)) return verifiedBuffers.get(rel).toString('utf8');
     return tryGit('show', `${commit}:${rel}`);
   };
   const shown = readAtTag('dodd.pack.yaml');

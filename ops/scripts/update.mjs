@@ -148,15 +148,20 @@ const MCP_SERVER = /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i;
 function firstListenerPidWin(port) {
   const r = run('netstat.exe', ['-ano']);
   if (r.status !== 0) return null;
+  let anyListening = false;
+  let matched = 0;
   for (const line of r.output.split(/\r?\n/)) {
     const parts = line.trim().split(/\s+/);
-    if (parts.length !== 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
-    const colon = parts[1].lastIndexOf(':');
-    if (colon < 0 || Number(parts[1].slice(colon + 1)) !== port) continue;
-    const pid = Number(parts[4]);
-    if (Number.isInteger(pid) && pid > 0) return pid;
+    if (parts.length < 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
+    const pid = Number(parts.at(-1));
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    anyListening = true;
+    if (!matched) {
+      const colon = parts[1].lastIndexOf(':');
+      if (colon >= 0 && Number(parts[1].slice(colon + 1)) === port) matched = pid;
+    }
   }
-  return 0;
+  return anyListening ? matched : null;
 }
 
 /** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, name, cmd, mcp }]. */

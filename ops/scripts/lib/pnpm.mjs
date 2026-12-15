@@ -52,6 +52,8 @@ export function capturePnpmAsync(args, { cwd, env } = {}) {
       : spawn(['pnpm.cmd', ...args.map(winQuote)].join(' '), { cwd, env, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve) => {
     let out = '';
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
     child.stdout?.on('data', (c) => { out += c; });
     child.stderr?.on('data', (c) => { out += c; });
     child.on('error', (err) => resolve({ status: null, output: err.message }));

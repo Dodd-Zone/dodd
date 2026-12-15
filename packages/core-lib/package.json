@@ -12,6 +12,7 @@
     "./dashboard-table": "./src/dashboard-table.ts",
     ".": "./src/index.ts",
     "./fs-atomic": "./src/fs-atomic.ts",
+    "./is-main": "./src/is-main.mjs",
     "./project-identity": "./src/project-identity.ts",
     "./legacy-names": "./src/legacy-names.ts",
     "./workspace": "./src/workspace.ts",

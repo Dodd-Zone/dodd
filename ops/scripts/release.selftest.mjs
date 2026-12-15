@@ -16,6 +16,7 @@ import { scanOutward } from './lib/leak-rules.mjs';
 import { flipLink, prepareVersion, versionInfo, writeState } from './lib/versions.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { sections } from './lib/changelog.mjs';
+import { fetchTags } from './lib/releases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RELEASE = path.join(HERE, 'release.mjs');
@@ -416,6 +417,20 @@ try {
     sh(folder, ['checkout', '-q', '--detach', 'v1.0.0']);
     // Leave no junction behind: the temp folder is removed recursively at the end.
     fs.unlinkSync(link);
+
+    // fetchTags must refuse a checkout with no origin remote even if a local folder named "origin" exists.
+    const noRemote = path.join(P, 'no-remote');
+    const decoyOrigin = path.join(noRemote, 'origin');
+    fs.mkdirSync(decoyOrigin, { recursive: true });
+    sh(decoyOrigin, ['init', '-q', '-b', 'main']);
+    put(path.join(decoyOrigin, 'a.txt'), 'decoy\n');
+    sh(decoyOrigin, ['add', '-A']);
+    sh(decoyOrigin, ['commit', '-q', '-m', 'decoy']);
+    sh(decoyOrigin, ['tag', '-a', '-m', 'v9.9.9', 'v9.9.9']);
+    sh(noRemote, ['init', '-q', '-b', 'main']);
+    const ft = fetchTags(noRemote);
+    check('fetchTags refuses a repo with no origin remote even when a ./origin repo exists',
+      ft.ok === false && ft.error === 'no origin remote' && sh(noRemote, ['tag', '-l']) === '', JSON.stringify(ft));
   }
 
   // ---------- the retired one-shot and bad flags

@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "@dodd/core-lib/is-main";
 import { moduleCandidates, moduleRootsOf, readCoreVersion } from "@dodd/core-lib/pack-commands";
 import { listPackTools, type PackTool } from "@dodd/core-lib/pack-tools";
 import { PROJECT_KEY } from "@dodd/core-lib/project-identity";
@@ -161,8 +162,7 @@ export function runCli(argv: string[], workspaceRoot: string | null): { code: nu
   }
 }
 
-const isMain = !!process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain && process.env.DODD_PACK_GRANT_NO_MAIN !== "1") {
+if (isMainModule(import.meta.url) && process.env.DODD_PACK_GRANT_NO_MAIN !== "1") {
   const result = runCli(process.argv.slice(2), process.env.DODD_HOME ?? null);
   if (result.out) process.stdout.write(result.out);
   if (result.err) process.stderr.write(result.err);

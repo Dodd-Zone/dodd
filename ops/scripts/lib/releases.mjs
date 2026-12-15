@@ -108,6 +108,7 @@ export function releaseTags(dir) {
 
 /** Fetch the release tags and origin's main (the tags' reference) from origin: refs only, safe while the checkout is in use. */
 export function fetchTags(dir) {
+  if (!hasOrigin(dir)) return { ok: false, error: 'no origin remote' };
   // Fast path: fetch tags and origin/main in one git invocation.
   try {
     git(dir, 'fetch', '--quiet', '--tags', 'origin', `+refs/heads/main:${MAIN_REF}`);
@@ -115,7 +116,6 @@ export function fetchTags(dir) {
   } catch {
     /* fall through for exact per-step diagnostics */
   }
-  if (!hasOrigin(dir)) return { ok: false, error: 'no origin remote' };
   try {
     git(dir, 'fetch', '--quiet', '--tags', 'origin');
   } catch (e) {

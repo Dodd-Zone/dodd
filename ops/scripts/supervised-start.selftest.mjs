@@ -194,24 +194,48 @@ try {
   // ---------------------------------------------------------------- tier 2 ----
   if (want("1")) {
     const ws = newWorkspace();
-    const [p1, p2, p3] = await freePorts(3);
-    const lines = [];
-    const withBase = standinRole({ name: "web", kind: "web", port: p1, workspace: ws });
-    const base = withBase.build;
-    withBase.build = (ctx) => ({ ...base(ctx), baseEnv: { ...process.env } });
-    const isolated = standinRole({ name: "mcp", kind: "mcp", port: p2, workspace: ws, env: {} });
-    const slow = { ...standinRole({ name: "slow", kind: "web", port: p3, workspace: ws }), probe: async () => ({ ok: false, detail: "never" }), readyTimeoutMs: 400 };
-    const sup = supervise({ workspace: ws, roles: [withBase, isolated, slow], echo: (role, line) => lines.push(`${role} ${line}`) });
-    process.env.FX_PLANTED_SETTING = "1"; // in the supervisor's own environment too, so only baseEnv decides
-    await sup.start();
-    delete process.env.FX_PLANTED_SETTING;
-    const keys = async (port) => (await (await fetch(`http://127.0.0.1:${port}/env`)).json()).keys;
-    check("baseEnv: a production role starts from the launcher environment", (await keys(p1)).includes("FX_PLANTED_SETTING"));
-    check("no baseEnv: an isolated role keeps the allowlist", !(await keys(p2)).includes("FX_PLANTED_SETTING"));
-    const st = sup.status().roles.slow;
-    check("per-role ready timeout: the slow role is given up after its own 400 ms, not the default 15 s", st.logTail.some((l) => l.includes("not ready within 400ms")), JSON.stringify(st.logTail.slice(-3)));
+    let lines = [];
+    let webKeys = null;
+    let mcpKeys = null;
+    let slowTail = [];
+    // freePorts releases the probe socket before the child binds; under heavy parallel load another
+    // process can grab an ephemeral port in between. Retry up to 3 times if a port collided.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const [p1, p2, p3] = await freePorts(3);
+      lines = [];
+      const withBase = standinRole({ name: "web", kind: "web", port: p1, workspace: ws });
+      const base = withBase.build;
+      withBase.build = (ctx) => ({ ...base(ctx), baseEnv: { ...process.env } });
+      const isolated = standinRole({ name: "mcp", kind: "mcp", port: p2, workspace: ws, env: {} });
+      const slow = { ...standinRole({ name: "slow", kind: "web", port: p3, workspace: ws }), probe: async () => ({ ok: false, detail: "never" }), readyTimeoutMs: 400 };
+      const sup = supervise({ workspace: ws, roles: [withBase, isolated, slow], echo: (role, line) => lines.push(`${role} ${line}`) });
+      process.env.FX_PLANTED_SETTING = "1"; // in the supervisor's own environment too, so only baseEnv decides
+      try {
+        await sup.start();
+      } finally {
+        delete process.env.FX_PLANTED_SETTING;
+      }
+      const roles = sup.status().roles;
+      slowTail = roles.slow?.logTail ?? [];
+      const readEnv = async (port) => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/env`);
+          if (!res.ok) return null;
+          const body = await res.json();
+          return Array.isArray(body?.keys) ? body.keys : null;
+        } catch {
+          return null;
+        }
+      };
+      webKeys = roles.web?.state === "ready" ? await readEnv(p1) : null;
+      mcpKeys = roles.mcp?.state === "ready" ? await readEnv(p2) : null;
+      await sup.stop();
+      if (webKeys && mcpKeys) break;
+    }
+    check("baseEnv: a production role starts from the launcher environment", Array.isArray(webKeys) && webKeys.includes("FX_PLANTED_SETTING"), JSON.stringify(webKeys));
+    check("no baseEnv: an isolated role keeps the allowlist", Array.isArray(mcpKeys) && !mcpKeys.includes("FX_PLANTED_SETTING"), JSON.stringify(mcpKeys));
+    check("per-role ready timeout: the slow role is given up after its own 400 ms, not the default 15 s", slowTail.some((l) => l.includes("not ready within 400ms")), JSON.stringify(slowTail.slice(-3)));
     check("echo: role output reaches the launcher window with the role name", lines.some((l) => /^web \[out\] \[standin:web\] boot pid/.test(l)) && lines.some((l) => l.startsWith("mcp ")));
-    await sup.stop();
 
     // stop --if-running: nothing running is not an error; a running supervisor is stopped and awaited.
     const none = spawnSync(process.execPath, [CLI, "stop", "--ws", ws, "--if-running", "--wait"], { encoding: "utf8", windowsHide: true });

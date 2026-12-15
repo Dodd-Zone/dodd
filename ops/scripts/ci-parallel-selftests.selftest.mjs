@@ -30,7 +30,7 @@ try {
     suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: '5000' }) === 5000 && suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: 'soon' }) === DEFAULT_SUITE_TIMEOUT_MS &&
     suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: '0' }) === DEFAULT_SUITE_TIMEOUT_MS);
   check('DODD_SELFTEST_CONCURRENCY sets the worker bound; invalid values keep the default',
-    suiteConcurrency({}) >= 4 && suiteConcurrency({}) <= 8 &&
+    suiteConcurrency({}) >= 4 && suiteConcurrency({}) <= 6 &&
     suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '3' }) === 3 &&
     suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '0' }) === suiteConcurrency({}) &&
     suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '1.5' }) === suiteConcurrency({}));

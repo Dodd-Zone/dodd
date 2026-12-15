@@ -29,7 +29,7 @@ async function stopDashboardExtensions() {
 
 function stopPackServices() {
   if (!WS) return;
-  if (!fs.existsSync(path.join(WS, 'dodd.config.yaml')) && !fs.existsSync(path.join(WS, 'jarvis.config.yaml'))) return;
+  if (!fs.existsSync(path.join(WS, '.dodd', 'services'))) return;
   const script = path.join(CORE, 'ops', 'scripts', 'pack-services.mjs');
   if (fs.existsSync(script)) {
     try { execFileSync(process.execPath, [script, 'stop', '--ws', WS], { stdio: 'inherit', windowsHide: true }); }
@@ -64,19 +64,20 @@ async function main() {
   console.log(`Stopping the owned Dodd dashboard on port ${PORT} (launcher pid ${proof.root}).`);
   // The stop primitive repeats the receipt, process and listener checks at action.
   if (!terminateOwnedDashboard(proof, inspect)) return refuse();
-  stillListening = listenerPids(PORT).length > 0;
-  for (let i = 0; i < 50 && stillListening; i++) {
-    await sleep(100);
-    stillListening = listenerPids(PORT).length > 0;
-  }
-  if (stillListening && process.platform !== 'win32') {
-    forceOwnedDashboard(proof);
-    stillListening = listenerPids(PORT).length > 0;
-    for (let i = 0; i < 20 && stillListening; i++) {
+  const waitForFree = async (budgetMs) => {
+    const deadline = Date.now() + budgetMs;
+    while (stillListening && Date.now() < deadline) {
       await sleep(100);
       stillListening = listenerPids(PORT).length > 0;
     }
+  };
+  stillListening = listenerPids(PORT).length > 0;
+  await waitForFree(5000);
+  if (stillListening && process.platform !== 'win32') {
+    forceOwnedDashboard(proof);
+    stillListening = listenerPids(PORT).length > 0;
   }
+  if (stillListening) await waitForFree(2000);
   if (stillListening) {
     console.error(`Port ${PORT} is still held after the owned dashboard stop.`);
     return 3;

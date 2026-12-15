@@ -119,6 +119,8 @@ const runAsync = (cmd, args, opts = {}) => new Promise((resolve) => {
     ? spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts })
     : spawn(cmd, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
   let out = '';
+  child.stdout?.setEncoding('utf8');
+  child.stderr?.setEncoding('utf8');
   child.stdout?.on('data', (c) => { out += c; });
   child.stderr?.on('data', (c) => { out += c; });
   child.on('error', () => resolve({ status: null, out: out.trim() }));

@@ -8,7 +8,11 @@ import os from 'node:os';
 
 const raw = process.argv.slice(2);
 const defaultConc = Math.max(4, Math.min(6, os.availableParallelism?.() ?? os.cpus().length));
-let concurrency = Number(process.env.DODD_SCRIPT_CONCURRENCY) || defaultConc;
+const parsePositiveInt = (value) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+let concurrency = parsePositiveInt(process.env.DODD_SCRIPT_CONCURRENCY) ?? defaultConc;
 let reactServer = false;
 const entries = [];
 
@@ -19,7 +23,7 @@ for (let i = 0; i < raw.length; i++) {
   } else if (a === '--std') {
     reactServer = false;
   } else if (a === '--concurrency' && raw[i + 1]) {
-    concurrency = Math.max(1, Number(raw[++i]) || defaultConc);
+    concurrency = parsePositiveInt(raw[++i]) ?? defaultConc;
   } else {
     entries.push({ file: a, reactServer });
   }
@@ -51,6 +55,8 @@ function runOne(entry) {
     });
     let stdout = '';
     let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('error', (err) => {
@@ -66,7 +72,14 @@ async function worker() {
   while (true) {
     const idx = cursor++;
     if (idx >= entries.length) return;
-    results[idx] = await runOne(entries[idx]);
+    const r = await runOne(entries[idx]);
+    results[idx] = r;
+    const ok = r.code === 0 && !r.signal;
+    const header = `${ok ? 'OK  ' : 'FAIL'} ${r.entry.file} (${(r.ms / 1000).toFixed(2)}s${ok ? '' : `, exit=${r.code}${r.signal ? `, signal=${r.signal}` : ''}`})`;
+    const stream = ok ? process.stdout : process.stderr;
+    stream.write(`${header}\n`);
+    if (r.stdout.trim()) stream.write(`${r.stdout.trimEnd()}\n`);
+    if (r.stderr.trim()) process.stderr.write(`${r.stderr.trimEnd()}\n`);
   }
 }
 
@@ -74,12 +87,6 @@ await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, 
 
 const failed = results.filter((r) => r.code !== 0 || r.signal);
 const totalSec = ((Date.now() - started) / 1000).toFixed(2);
-
-for (const r of failed) {
-  console.error(`\nFAIL ${r.entry.file} (exit=${r.code}${r.signal ? `, signal=${r.signal}` : ''}, ${(r.ms / 1000).toFixed(2)}s)`);
-  if (r.stdout.trim()) console.error(r.stdout.trimEnd());
-  if (r.stderr.trim()) console.error(r.stderr.trimEnd());
-}
 
 if (failed.length) {
   console.error(`\nrun-scripts: ${entries.length - failed.length}/${entries.length} passed, ${failed.length} failed (${totalSec}s)`);
