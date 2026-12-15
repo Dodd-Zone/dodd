@@ -12,13 +12,18 @@
 // from, so a change made meanwhile (another tab, a Claude session) comes back
 // as a conflict to resolve instead of being overwritten.
 //
+// The notes draft remembers the saved notes it was typed over (`base`). A save
+// clears only the text it sent, so typing during a slow save stays a draft. When
+// the saved notes move on under a draft (a conflict), nothing saves until the
+// user chooses Keep mine or Take theirs.
+//
 // One frame everywhere: the page frame's Inspector (components/ui/Inspector.tsx:
 // beside the Tasks register above 1240px, a sheet below it, a full page with
 // Back on a phone), with the controls in its footer. Today and a roadmap have
 // no register, so they pass overlay (always the sheet) and keep ?task= in their
 // address (lib/use-detail-param.ts), as Tasks does.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { ApiError, deleteTask, getTask, getTaskSessions, launchCommand, patchTask, type ProjectChoice, type Task, type TaskPatch, type TaskPriorityDef, type TaskStatusDef, type TaskSessionInfo } from "@/lib/tasks-client";
 import { briefOf, categoryOfTask, checklistOf, localDate } from "@dodd/tasks/derive";
 import { Select } from "@/components/primitives/Select";
@@ -46,20 +51,121 @@ import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 function draftKey(id: string) {
   return `dodd.task-draft.${id}`;
 }
-function readDraft(id: string): string | null {
+/** An unsent notes draft kept in this browser: its text and the saved notes it was typed over (null: unknown, an older draft). */
+type Draft = { text: string; base: string | null };
+function readDraft(id: string): Draft | null {
   try {
-    return localStorage.getItem(draftKey(id));
+    const raw = localStorage.getItem(draftKey(id));
+    if (raw === null) return null;
+    try {
+      const d = JSON.parse(raw) as { v?: unknown; text?: unknown; base?: unknown } | null;
+      if (d && typeof d === "object" && d.v === 1 && typeof d.text === "string") return { text: d.text, base: typeof d.base === "string" ? d.base : null };
+    } catch {
+      /* not JSON */
+    }
+    return { text: raw, base: null }; // a plain-text draft from before the base was stored
   } catch {
     return null;
   }
 }
-function writeDraft(id: string, text: string | null) {
+function writeDraft(id: string, draft: Draft | null) {
   try {
-    if (text === null) localStorage.removeItem(draftKey(id));
-    else localStorage.setItem(draftKey(id), text);
+    if (draft === null) localStorage.removeItem(draftKey(id));
+    else localStorage.setItem(draftKey(id), JSON.stringify({ v: 1, ...draft }));
   } catch {
     /* storage unavailable: the textarea still holds the text */
   }
+}
+
+/** Notes as the file stores them: a reply to a notes save carries them as sent, every read without the
+ *  leading newline and with one trailing newline. Compare notes only in this form. */
+function storedNotes(text: string): string {
+  const rest = text.replace(/\r\n/g, "\n").replace(/^\n/, "");
+  return rest && !rest.endsWith("\n") ? `${rest}\n` : rest;
+}
+const sameNotes = (a: string, b: string) => storedNotes(a) === storedNotes(b);
+
+/**
+ * A text field saved on blur. It stays mounted while other fields save, so typing in it is never reset by
+ * another field's save. Untouched (no edit since it got focus, compared in the saved form `normalize`
+ * gives) it follows the saved value even while focused, and leaving it saves nothing, so it can never
+ * write an old value over a newer one. An edit is saved on blur; once that save succeeds the field shows
+ * the saved value. A failed or refused edit stays in the field until it saves or Escape puts back the
+ * saved value; leaving the field again retries it. `onCommit` returns the save, or nothing to refuse.
+ */
+function BlurInput({ value, normalize = (v: string) => v, onCommit, onRevert, onGone, onDraft, inputRef, onKeyDown, ...rest }: {
+  value: string;
+  normalize?: (v: string) => string;
+  onCommit: (v: string) => Promise<boolean> | void;
+  /** The field shows the saved value again (Escape, or left untouched). */
+  onRevert?: () => void;
+  /** The field left the form (a status that hides it, Done): whatever it held is gone. */
+  onGone?: () => void;
+  onDraft?: (v: string) => void;
+  inputRef?: Ref<HTMLInputElement>;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue" | "onChange" | "onBlur" | "onFocus">) {
+  const [draft, setDraftState] = useState(value);
+  const draftRef = useRef(value);
+  const setDraft = (v: string) => {
+    draftRef.current = v;
+    setDraftState(v);
+  };
+  const [saved, setSaved] = useState(0);
+  // The saved value when focus came in (null: not focused), and whether the text is an edit that did not save.
+  const focusValue = useRef<string | null>(null);
+  const failed = useRef(false);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => () => gone.current?.(), []);
+  useEffect(() => {
+    const at = focusValue.current;
+    const typed = normalize(draftRef.current);
+    if (at === null) {
+      if (!failed.current) setDraft(value);
+    } else if (typed === at || typed === value) {
+      focusValue.current = value;
+      setDraft(value);
+    }
+  }, [value, saved]); // eslint-disable-line react-hooks/exhaustive-deps -- normalize is a pure helper
+  return (
+    <input
+      {...rest}
+      ref={inputRef}
+      value={draft}
+      onFocus={() => (focusValue.current = value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onDraft?.(e.target.value);
+      }}
+      onBlur={(e) => {
+        const at = focusValue.current;
+        focusValue.current = null;
+        const v = e.target.value;
+        if (normalize(v) === at && !failed.current) {
+          setDraft(value);
+          return onRevert?.();
+        }
+        const run = onCommit(v);
+        if (!run) failed.current = normalize(v) !== value;
+        else
+          void run.then((ok) => {
+            failed.current = !ok;
+            if (ok) setSaved((n) => n + 1);
+          });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && (draft !== value || failed.current)) {
+          e.preventDefault();
+          failed.current = false;
+          setDraft(value);
+          if (focusValue.current !== null) focusValue.current = value;
+          onRevert?.();
+          return;
+        }
+        onKeyDown?.(e);
+      }}
+    />
+  );
 }
 
 /** A status category as the kit's tag tone (StatusTag). */
@@ -123,13 +229,72 @@ export function TaskDetail({
   const [newProject, setNewProject] = useState<string | null>(null);
   const [task, setTask] = useState<Task | null>(initial);
   const [missing, setMissing] = useState(false);
-  const [body, setBody] = useState(() => readDraft(id) ?? initial?.body ?? "");
-  const [dirty, setDirty] = useState(() => readDraft(id) !== null && readDraft(id) !== initial?.body);
+  // The notes as typed, and the saved notes they were typed over. They differ while a draft is unsent.
+  // A stored draft brings its base, so a conflict shown before a reload is still one after it.
+  const [stored] = useState(() => readDraft(id));
+  const [body, setBodyState] = useState(() => stored?.text ?? initial?.body ?? "");
+  const [base, setBaseState] = useState(() => stored?.base ?? initial?.body ?? "");
+  const bodyRef = useRef(body);
+  const baseRef = useRef(base);
+  const baseKnown = useRef(stored?.base != null);
+  // The stored draft text this editor wrote (or found), and whether it is still on the page: a reply that lands
+  // after the editor closed, or a save of notes another editor of this task stored since, leaves storage alone.
+  const owned = useRef<string | null>(stored?.text ?? null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  /** Set the notes (and their base). `persist` false leaves the stored draft alone: another tab may own it. */
+  const setNotes = useCallback(
+    (text: string, nextBase?: string, persist = true) => {
+      bodyRef.current = text;
+      setBodyState(text);
+      if (nextBase !== undefined) {
+        baseRef.current = nextBase;
+        setBaseState(nextBase);
+      }
+      if (!persist) return;
+      if (!sameNotes(text, baseRef.current)) {
+        if (!alive.current) return; // a closed editor stores no draft
+        writeDraft(id, { text, base: baseRef.current });
+        owned.current = text;
+      } else {
+        // Saved (also by a reply that lands after the editor closed): drop the draft this editor stored, if it is still there.
+        if (readDraft(id)?.text === owned.current) writeDraft(id, null);
+        owned.current = null;
+      }
+    },
+    [id],
+  );
+  const dirty = !sameNotes(body, base);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // An empty title is refused where it was typed; Done waits until it is fixed or put back.
+  const [titleError, setTitleError] = useState(false);
+  const titleBad = useRef(false);
+  const [titleResets, setTitleResets] = useState(0);
+  const flagTitle = (bad: boolean) => {
+    titleBad.current = bad;
+    setTitleError(bad);
+  };
+  // Text fields whose edit did not save, with why: shown beside each until it saves or is put back.
+  const [unsaved, setUnsaved] = useState<Record<string, string>>({});
+  const unsavedRef = useRef(unsaved);
+  const markUnsaved = (k: string, why: string | null) => {
+    const next = { ...unsavedRef.current };
+    if (why === null) delete next[k];
+    else next[k] = why;
+    unsavedRef.current = next;
+    setUnsaved(next);
+  };
   const [copied, setCopied] = useState(false);
   // Read mode first, unless an unsent notes draft is waiting in the form.
   const [editing, setEditing] = useState(dirty);
+  const openedForDraft = useRef(dirty); // the form opened only because a stored draft was waiting
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   // Keyboard focus follows the switch: to the title in the form, back to Edit after Done.
@@ -141,6 +306,31 @@ export function TaskDetail({
   }, [editing]);
   const taskRef = useRef(task);
   taskRef.current = task;
+
+  /**
+   * Show a saved version of the task. Notes without a draft follow it. `sent` marks the reply to our own
+   * notes save: those notes are the new base, and text typed since stays a draft. `rebase` (the first read
+   * from disk) takes an older stored draft, saved without its base, as typed over the file's notes.
+   * Otherwise a draft keeps its base, and saved notes that moved on under it are a conflict to resolve.
+   */
+  const adopt = useCallback(
+    (next: Task, opts: { sent?: string; rebase?: boolean } = {}) => {
+      taskRef.current = next;
+      setTask(next);
+      const typed = bodyRef.current;
+      if (opts.sent !== undefined) setNotes(typed === opts.sent ? next.body : typed, next.body);
+      else if (sameNotes(typed, baseRef.current)) setNotes(next.body, next.body, false);
+      // The draft is already what is saved (its save landed but the reply was lost, or another tab saved the same).
+      else if (sameNotes(typed, next.body)) {
+        setNotes(next.body, next.body);
+        // A leftover draft opened the form; nothing is left to edit, so show the task as usual (unless typing began).
+        const inForm = document.activeElement instanceof HTMLElement && document.activeElement.closest(".tk-detail");
+        if (opts.rebase && openedForDraft.current && !inForm) setEditing(false);
+      } else if (opts.rebase && !baseKnown.current) setNotes(typed, next.body);
+      openedForDraft.current = false;
+    },
+    [setNotes],
+  );
   // The agent and folder of each recorded session, for its copy-only resume command (E1). Unknown until the server has looked.
   const [resumable, setResumable] = useState<Record<string, TaskSessionInfo>>({});
   const sessionKey = (task?.sessions ?? []).join(",");
@@ -160,9 +350,7 @@ export function TaskDetail({
     let cancelled = false;
     getTask(id)
       .then((t) => {
-        if (cancelled) return;
-        setTask(t);
-        if (readDraft(id) === null) setBody(t.body);
+        if (!cancelled) adopt(t, { rebase: true });
       })
       .catch((e) => {
         // 404: no such file; 400: not even a valid task id (a stale or mistyped link).
@@ -171,69 +359,121 @@ export function TaskDetail({
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, adopt]);
 
   // Saves run one after another, each from the `updated` the previous one
   // returned: two quick changes (two labels) never race into a conflict.
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const inflight = useRef(0);
+  const failures = useRef(0); // saves that failed, so Done can tell whether one in its batch did
+  const lastFailure = useRef(""); // why the last save failed, for a text field to show beside itself
   const saveNow = useCallback(
-    async (patch: TaskPatch): Promise<boolean> => {
+    async (patch: TaskPatch, field?: string): Promise<boolean> => {
       const cur = taskRef.current;
       if (!cur) return false;
-      setSaving(true);
-      setError(null);
+      // Notes go out only over the saved notes they were typed on: after a conflict the user chooses first.
+      if (patch.body !== undefined && !sameNotes(baseRef.current, cur.body)) return false;
+      if (!field) setError(null);
       try {
         const next = await patchTask(id, patch, cur.updated);
-        taskRef.current = next;
-        setTask(next);
+        adopt(next, patch.body !== undefined ? { sent: patch.body } : {});
         onChanged();
         return true;
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409 && e.current) {
-          setTask(e.current);
-          setError("This task was changed somewhere else (another tab or a Claude session). It now shows the saved version; make your change again.");
-        } else if (e instanceof ApiError && e.issues.length) {
-          setError(e.issues.map((i) => `${i.field}: ${i.message}`).join("; "));
-        } else {
-          setError((e as Error).message);
+        // A conflict whose saved notes already are the notes sent (a lost reply, or the same text saved elsewhere) is a save.
+        if (e instanceof ApiError && e.status === 409 && e.current && patch.body !== undefined && sameNotes(e.current.body, patch.body)) {
+          adopt(e.current, { sent: patch.body });
+          onChanged();
+          return true;
         }
+        failures.current += 1;
+        let message: string;
+        if (e instanceof ApiError && e.status === 409 && e.current) {
+          adopt(e.current);
+          // A text field keeps the edit and saves it over the other change when you leave it again (last writer wins);
+          // notes keep the draft; everything else shows the saved version.
+          message = field
+            ? `Saved elsewhere meanwhile (another tab or a Claude session). Your edit to ${field} is not saved yet: leave the field again to save it over that change, or press Escape for the saved value.`
+            : patch.body !== undefined
+              ? "This task was changed somewhere else meanwhile (another tab or a Claude session). Your notes are kept here and are not saved yet."
+              : "This task was changed somewhere else meanwhile (another tab or a Claude session). It now shows the saved version; make your change again.";
+        } else if (e instanceof ApiError && e.issues.length) {
+          message = e.issues.map((i) => `${i.field}: ${i.message}`).join("; ");
+        } else {
+          message = (e as Error).message;
+        }
+        lastFailure.current = message;
+        if (!field) setError(message);
         return false;
-      } finally {
-        setSaving(false);
       }
     },
-    [id, onChanged],
+    [id, onChanged, adopt],
   );
 
+  /** Queue a save. `field`: a text field's label, which shows its own failure beside itself. */
   const save = useCallback(
-    (patch: TaskPatch): Promise<boolean> => {
+    (patch: TaskPatch, field?: string): Promise<boolean> => {
       pin();
-      const run = queue.current.then(() => saveNow(patch));
+      inflight.current += 1;
+      setSaving(true);
+      const run = queue.current.then(() => saveNow(patch, field)).finally(() => {
+        inflight.current -= 1;
+        setSaving(inflight.current > 0);
+      });
       queue.current = run;
       return run;
     },
     [saveNow, pin],
   );
 
-  const saveBody = useCallback(async () => {
-    if (!dirty) return;
-    const ok = await save({ body });
-    if (ok) {
-      setDirty(false);
-      writeDraft(id, null);
-    }
-  }, [body, dirty, id, save]);
+  /** Save the notes as typed now (or `text`). False when they did not save (an error or a conflict shows). */
+  const saveBody = useCallback(
+    (text: string = bodyRef.current): Promise<boolean> => (sameNotes(text, baseRef.current) ? Promise.resolve(true) : save({ body: text })),
+    [save],
+  );
 
-  /** Back to read mode, after saving notes still being typed. */
+  /** Back to read mode once every save has landed: one tap, even when it also ends a blur save. */
+  const closing = useRef(false);
   const finishEditing = useCallback(async () => {
-    if (dirty) {
-      const ok = await save({ body });
-      if (!ok) return; // the error shows; stay in the form
-      setDirty(false);
-      writeDraft(id, null);
+    if (closing.current) return;
+    closing.current = true;
+    try {
+      // Any save that fails from here on (those still out, the blur save below) keeps the form open with its error.
+      const failed = failures.current;
+      // Commit the field being typed in (its blur save), then wait for every save that is out.
+      const typing = document.activeElement;
+      if (typing instanceof HTMLElement && typing.matches("input,textarea")) typing.blur();
+      await queue.current;
+      if (titleBad.current) return titleRef.current?.focus();
+      // A save that failed in this batch, or a field edit that did not save earlier, keeps the form open with its
+      // error. Focus goes to the marked field, where leaving it again retries the save.
+      if (failures.current !== failed || Object.keys(unsavedRef.current).length) {
+        return document.querySelector<HTMLElement>(".tk-detail [aria-invalid='true']")?.focus();
+      }
+      // Notes typed while an earlier save was out go now.
+      for (let i = 0; i < 3 && !sameNotes(bodyRef.current, baseRef.current); i++) {
+        if (!(await saveBody())) return;
+      }
+      if (sameNotes(bodyRef.current, baseRef.current)) setEditing(false);
+    } finally {
+      closing.current = false;
     }
-    setEditing(false);
-  }, [body, dirty, id, save]);
+  }, [saveBody]);
+
+  /** A conflict: keep the draft over the newer saved notes (and save it), or drop it for them. Focus stays in the notes. */
+  const keepMine = () => {
+    const cur = taskRef.current;
+    if (!cur) return;
+    setNotes(bodyRef.current, cur.body);
+    notesRef.current?.focus();
+    void saveBody();
+  };
+  const takeTheirs = () => {
+    const cur = taskRef.current;
+    if (cur) setNotes(cur.body, cur.body);
+    setError(null);
+    notesRef.current?.focus();
+  };
 
   if (missing || !task) {
     // D25 (DESIGN.md): a task that is gone says so in the kit's empty block, with the way back.
@@ -284,15 +524,69 @@ export function TaskDetail({
     </label>
   );
 
+  /** Save a text field's edit; a failure stays marked beside the field (Done waits for it) until it saves or is put back. */
+  const commitField = (k: string, label: string, patch: TaskPatch): Promise<boolean> =>
+    save(patch, label).then((ok) => {
+      markUnsaved(k, ok ? null : lastFailure.current);
+      return ok;
+    });
+  const unsavedNote = (k: string) =>
+    unsaved[k] ? (
+      <span className="tk-field-error" id={`tk-unsaved-${k}-${id}`} role="alert">
+        Not saved. {unsaved[k]}
+      </span>
+    ) : null;
+
+  /** A text field of the task, saved on blur; keyed by its name so another field's save never resets it. */
+  const TEXT_LABEL = { estimate: "Estimate", jira: "Jira", waiting_on: "Waiting on", repo: "Repo", branch: "Branch", worktree: "Worktree", pr: "Pull request" } as const;
+  const textField = (k: keyof typeof TEXT_LABEL, placeholder: string, upper = false) => {
+    const norm = (raw: string) => (upper ? raw.trim().toUpperCase() : raw.trim());
+    return (
+      <>
+        <BlurInput
+          key={k}
+          value={task[k] ?? ""}
+          normalize={norm}
+          placeholder={placeholder}
+          aria-invalid={unsaved[k] ? true : undefined}
+          aria-describedby={unsaved[k] ? `tk-unsaved-${k}-${id}` : undefined}
+          onCommit={(raw) => {
+            const v = norm(raw);
+            if (v !== (taskRef.current?.[k] ?? "")) return commitField(k, TEXT_LABEL[k], { [k]: v || null });
+            markUnsaved(k, null);
+            return Promise.resolve(true);
+          }}
+          onRevert={() => markUnsaved(k, null)}
+          onGone={() => markUnsaved(k, null)}
+        />
+        {unsavedNote(k)}
+      </>
+    );
+  };
+
   const statusLabel = statuses.find((s) => s.id === task.status)?.label ?? task.status;
+  // The saved notes moved on under a draft (another tab, a Claude session): nothing saves until the user picks one.
+  const notesConflict = dirty && !sameNotes(base, task.body) && !sameNotes(body, task.body);
+  const [state, stateIcon, stateText] = saving
+    ? (["saving", "refresh", "Saving"] as const)
+    : titleError
+      ? (["invalid", "error", "Title needed"] as const)
+      : notesConflict
+        ? (["invalid", "warning", "Notes conflict"] as const)
+        : dirty
+          ? (["dirty", "warning", "Unsaved notes"] as const)
+          : (["saved", "success", "Saved"] as const);
   const saveState = (
-    <span className="tk-save" data-state={saving ? "saving" : dirty ? "dirty" : "saved"}>
-      <Icon name={saving ? "refresh" : dirty ? "warning" : "success"} size={14} />
-      {saving ? "Saving" : dirty ? "Unsaved notes" : "Saved"}
+    <span className="tk-save" data-state={state}>
+      <Icon name={stateIcon} size={14} />
+      {stateText}
     </span>
   );
+  // One press or tap of Done saves and closes (V60-80). Focus stays put on mousedown: a blur save there would
+  // relabel the footer, shifting Done from under the pointer before the click. Done saves the field itself and
+  // waits for any save that is out, so it is never disabled while saving.
   const editControl = editing ? (
-    <button type="button" className="abtn abtn--primary" disabled={saving} onClick={() => void finishEditing()} title="Back to read mode (saves unsaved notes)">
+    <button type="button" className="abtn abtn--primary" onMouseDown={(e) => e.preventDefault()} onClick={() => void finishEditing()} title="Back to read mode (saves unsaved notes)">
       Done
     </button>
   ) : (
@@ -330,19 +624,53 @@ export function TaskDetail({
   const content = (
     <>
       {editing ? (
-      <input
-        ref={titleRef}
+      <>
+      <BlurInput
+        inputRef={titleRef}
         className="tk-title-input"
-        defaultValue={task.title}
+        value={task.title}
         title={task.title}
-        key={`title:${task.updated}`}
+        key={`title:${titleResets}`}
         aria-label="Title"
-        onBlur={(e) => {
-          const v = e.target.value.trim();
-          if (v && v !== task.title) void save({ title: v });
+        normalize={(raw) => raw.trim()}
+        aria-invalid={titleError || unsaved.title ? true : undefined}
+        aria-describedby={titleError ? `tk-title-error-${id}` : unsaved.title ? `tk-unsaved-title-${id}` : undefined}
+        onCommit={(raw) => {
+          const v = raw.trim();
+          flagTitle(!v);
+          if (!v) return;
+          if (v !== taskRef.current?.title) return commitField("title", "Title", { title: v });
+          markUnsaved("title", null);
+          return Promise.resolve(true);
         }}
+        onRevert={() => {
+          flagTitle(false);
+          markUnsaved("title", null);
+        }}
+        onGone={() => markUnsaved("title", null)}
+        onDraft={(v) => titleBad.current && v.trim() && flagTitle(false)}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
       />
+      {unsavedNote("title")}
+      {titleError ? (
+        <div className="tk-error" id={`tk-title-error-${id}`}>
+          <Icon name="error" size={14} />
+          <span role="alert">A task needs a title. Type one, or put back “{task.title}”.</span>
+          <button
+            type="button"
+            className="abtn"
+            onClick={() => {
+              flagTitle(false);
+              markUnsaved("title", null);
+              setTitleResets((n) => n + 1);
+              requestAnimationFrame(() => titleRef.current?.focus());
+            }}
+          >
+            Put back
+          </button>
+        </div>
+      ) : null}
+      </>
       ) : null}
 
       {error ? <div className="tk-error" role="alert"><Icon name="error" size={14} />{error}</div> : null}
@@ -409,44 +737,9 @@ export function TaskDetail({
             onChange={(v) => void save({ labels: v.length ? v : null })}
           />
         </div>
-        {field(
-          "Estimate",
-          <input
-            defaultValue={task.estimate ?? ""}
-            key={`est:${task.updated}`}
-            placeholder="e.g. 30m, 2h, half-day"
-            onBlur={(e) => {
-              const v = e.target.value.trim();
-              if (v !== (task.estimate ?? "")) void save({ estimate: v || null });
-            }}
-          />,
-        )}
-        {field(
-          "Jira",
-          <input
-            defaultValue={task.jira ?? ""}
-            key={`jira:${task.updated}`}
-            placeholder="optional, e.g. ABC-123"
-            onBlur={(e) => {
-              const v = e.target.value.trim().toUpperCase();
-              if (v !== (task.jira ?? "")) void save({ jira: v || null });
-            }}
-          />,
-        )}
-        {categoryOfTask(task) === "waiting"
-          ? field(
-              "Waiting on",
-              <input
-                defaultValue={task.waiting_on ?? ""}
-                key={`wait:${task.updated}`}
-                placeholder="who or what"
-                onBlur={(e) => {
-                  const v = e.target.value.trim();
-                  if (v !== (task.waiting_on ?? "")) void save({ waiting_on: v || null });
-                }}
-              />,
-            )
-          : null}
+        {field("Estimate", textField("estimate", "e.g. 30m, 2h, half-day"))}
+        {field("Jira", textField("jira", "optional, e.g. ABC-123", true))}
+        {categoryOfTask(task) === "waiting" ? field("Waiting on", textField("waiting_on", "who or what")) : null}
         {(
           [
             ["repo", "Repo", "checkout path or owner/name"],
@@ -457,15 +750,7 @@ export function TaskDetail({
         ).map(([k, label, placeholder]) => (
           <label key={k} className="tk-field">
             <span>{label}</span>
-            <input
-              defaultValue={task[k] ?? ""}
-              key={`${k}:${task.updated}`}
-              placeholder={placeholder}
-              onBlur={(e) => {
-                const v = e.target.value.trim();
-                if (v !== (task[k] ?? "")) void save({ [k]: v || null });
-              }}
-            />
+            {textField(k, placeholder)}
           </label>
         ))}
       </div>
@@ -521,14 +806,10 @@ export function TaskDetail({
               <input
                 type="checkbox"
                 checked={c.done}
-                onChange={async () => {
+                onChange={() => {
                   const next = toggleChecklist(body, i);
-                  setBody(next);
-                  const ok = await save({ body: next });
-                  if (ok) {
-                    setDirty(false);
-                    writeDraft(id, null);
-                  }
+                  setNotes(next);
+                  void saveBody(next);
                 }}
               />
               <span>{c.text}</span>
@@ -542,35 +823,44 @@ export function TaskDetail({
           Notes <span className="tk-dim">(markdown: <code>## Brief</code> for agents, <code>- [ ]</code> for a checklist)</span>
         </div>
         <textarea
+          ref={notesRef}
           value={body}
-          onChange={(e) => {
-            setBody(e.target.value);
-            setDirty(e.target.value !== task.body);
-            writeDraft(id, e.target.value);
-          }}
-          onBlur={() => void saveBody()}
+          onChange={(e) => setNotes(e.target.value)}
+          onBlur={() => !notesConflict && void saveBody()}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
               e.preventDefault();
-              void saveBody();
+              if (!notesConflict) void saveBody();
             }
           }}
           rows={14}
           aria-label="Notes"
         />
+        {notesConflict ? (
+          <div className="tk-error tk-conflict">
+            <Icon name="warning" size={14} />
+            <span className="tk-conflict-text">
+              <span role="alert">These notes were changed somewhere else while you were editing them. Your text is kept above; choose which version to keep.</span>
+              <details>
+                <summary>Show the saved notes</summary>
+                <pre>{task.body || "(empty)"}</pre>
+              </details>
+            </span>
+            <span className="tk-conflict-actions">
+              <button type="button" className="abtn abtn--primary" onClick={keepMine}>Keep mine</button>
+              <button type="button" className="abtn" onClick={takeTheirs}>Take theirs</button>
+            </span>
+          </div>
+        ) : null}
         <div className="tk-notes-bar">
-          <button type="button" className="abtn abtn--primary" disabled={!dirty || saving} onClick={() => void saveBody()}>
+          <button type="button" className="abtn abtn--primary" disabled={!dirty || saving || notesConflict} onClick={() => void saveBody()}>
             Save notes
           </button>
-          {dirty ? (
+          {dirty && !notesConflict ? (
             <button
               type="button"
               className="abtn"
-              onClick={() => {
-                setBody(task.body);
-                setDirty(false);
-                writeDraft(id, null);
-              }}
+              onClick={() => setNotes(task.body, task.body)}
             >
               Discard changes
             </button>
