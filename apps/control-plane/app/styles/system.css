@@ -341,3 +341,11 @@
   .act-search input { min-height: 44px; }
   .act-foot .c-btn { min-height: 44px; }
 }
+
+/* Scheduler off (V60-10): a plain notice above the list, never folded; "Not checked yet" in the
+   Newest release column (V60-43) reads as an absence, not a version; the raw error under Jobs' retry (V60-44). */
+.jsched-off { margin-bottom: 12px; }
+.ds-unchecked { color: var(--fg-3); font-size: 12px; }
+.jerr-detail { margin-top: 6px; font-size: 12px; color: var(--fg-3); }
+.jerr-detail code { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.jobs-page:focus { outline: none; }
