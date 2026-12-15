@@ -483,7 +483,7 @@ a step is its title and status on one row with its task under it, and the contro
 The page uses the shared page frame (frames 0113 and 0117): the heading row with the
 open, overdue and ready counts under the title, then the view tabs (Today, Board, List:
 links, so `?view=` and every filter stay in the address; a fourth, Week, is the weekly plan
-below), quick add, the filter bar and the register. A list row reads status, key, title, then priority, project, labels,
+below) with quick add on one row, then the filter bar and the register: two control rows above the first task, whether or not a task is open. A list row reads status, key, title, then priority, project, labels,
 checklist progress and due date; on a phone the key sits on the first line, the title
 under it and the facts under that. A task opens in the page frame's inspector
 beside the register (`?task=`): a side panel above 1240px, a sheet over the page below
@@ -495,10 +495,17 @@ that, a full page with Back on a phone. The old `?full=1` is ignored.
 | Board | A column per status in the task settings (closed ones show the last 14 days). Drag a card to change its status; grouped, each group is a lane, and dragging a card to another lane moves it to that project, priority or owner. |
 | List | Open, finished or all, in sections when grouped. |
 
-**The filter bar** above every view filters by task scope, project (or "No project"), label,
-owner and text (keys, titles and notes), and groups by project, status (not on
-the board), priority or owner. Rows and cards show a task's key (`CSA-12`) and
+**The filter bar** above every view is one row: the scope chips (Open, Overdue, Ready, with
+counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
+is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
+project"), label, owner, grouping by project, status (not on the board), priority or owner,
+the List's Open, Finished or All, and Clear filters. On a phone one **Add & filter** button opens quick
+add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
 its project's name and color.
+
+The List's Plan / Due column shows while the list pane is 800px wide or more; beside the inspector,
+when it is narrower, the due or late text goes under the title instead. The Board's columns are at least
+200px wide; when they still do not fit, an edge fade and a line of text under the board say it scrolls sideways.
 
 The counts for open, overdue and ready-for-an-agent tasks open the corresponding
 filtered list and keep the current project, label, owner and search filters.
@@ -543,11 +550,12 @@ URL parameters:
 - `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`.
 
 **Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
-counts, over the tasks the filter bar lets through. Columns: Overdue, Today, each later
-day with something on it up to seven days ahead, Later (dated beyond that), Waiting or blocked
+counts, over the tasks the filter bar lets through. A dated grid of at most seven columns
+(Overdue, Today, each later day with something on it up to seven days ahead) is followed by a
+labelled section, **Not on a day**: Later (dated beyond that), Waiting or blocked
 (every waiting or blocked task, dated or not, with its status; it is not work for a day) and
-No dates (open, no deadline, no planned day). Every open task is in exactly one column, so
-they add up to the open count under the title. A task sits on its deadline when it is close,
+No dates (open, no deadline, no planned day). The summary line links each of those counts to its
+column. Every open task is in exactly one column, so they add up to the open count under the title. A task sits on its deadline when it is close,
 else on its planned day (marked "planned day"). Nothing is capped; the page scrolls. A task button opens it in the inspector. A phone gets one
 column.
 

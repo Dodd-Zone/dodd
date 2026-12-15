@@ -64,6 +64,7 @@ const TABS: { id: TasksPageData["view"]; label: string }[] = [
 ];
 
 const GROUPS = new Set<string>(GROUP_OPTIONS.map((g) => g.value));
+type ListScope = "open" | "done" | "all";
 
 /** The three scopes the filter bar offers as one joined control (frame 0152), each with its count; the menu beside it has them all. */
 const QUICK_SCOPES: { scope: TaskScope; label: string; count: "open" | "overdue" | "ai" }[] = [
@@ -131,7 +132,7 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const viewProps = { tasks: shown, today, onOpen: open, selected: data.selected, meta, group };
 
   // The List view's own scope (open, finished, all), unless a work scope from the filter bar already decides.
-  const [listScope, setListScope] = useState<"open" | "done" | "all">("open");
+  const [listScope, setListScope] = useState<ListScope>("open");
   const scoped = Boolean(filter.scope);
   const listRows = useMemo(
     () => (data.view === "list" ? shown.filter((t) => scoped || (listScope === "open" ? isOpen(t) : listScope === "done" ? !isOpen(t) : true)).sort(compareTasks) : []),
@@ -144,7 +145,9 @@ export function TasksView({ data }: { data: TasksPageData }) {
   // On a phone the controls are one row (DESIGN.md: at most one control row before the first record):
   // the views and an "Add & filter" button; quick add, the filters and Task settings open under it.
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const activeFilters = [filter.project || filter.unfiled, filter.label, filter.owner, filter.q, filter.scope, group !== "none"].filter(Boolean).length;
+  // The Filters button counts what is inside the panel; the scope chips and the search box show their own state.
+  const inPanel = [filter.project || filter.unfiled, filter.label, filter.owner, filter.scope && !QUICK_SCOPES.some((s) => s.scope === filter.scope), group !== "none", data.view === "list" && listScope !== "open"].filter(Boolean).length;
+  const activeFilters = inPanel + [filter.q, filter.scope && QUICK_SCOPES.some((s) => s.scope === filter.scope)].filter(Boolean).length;
 
   const heading = (
     <>
@@ -167,29 +170,48 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const settingsLink = (
     <Link href="/tasks/settings" className="tk-settings-link" title="Projects, statuses, priorities and the trash">
       <Icon name="tool" size={14} />
-      Task settings
+      <span className="tk-settings-text">Task settings</span>
     </Link>
   );
 
+  // Two control rows above the first task (V60-48): the view switch with quick add, then the scope, the search and a
+  // counted Filters button. Project, label, owner, grouping and the rest are in the panel the button opens.
+  // On a phone the one "Add & filter" button opens everything under it.
   const controls: ReactNode = (
     <div className="tk-controls" data-open={filtersOpen ? "" : undefined}>
-      {/* Frames 0152 and 0113: the view switch (R3's segmented control), Task settings at the end; on a phone a Filters button. */}
+      {/* Frames 0152 and 0113: the view switch (R3's segmented control), quick add, Task settings at the end. */}
       <div className="tk-toolbar">
         <Segmented label="Task views" value={data.view} options={TABS.map((t) => ({ id: t.id, label: t.label, href: withParams({ view: t.id === "today" ? null : t.id }) }))} />
         <button type="button" className="abtn tk-filters-toggle" aria-expanded={filtersOpen} aria-controls="tk-more" onClick={() => setFiltersOpen((o) => !o)}>
           Add &amp; filter{activeFilters ? <span className="tk-filters-n" aria-label={`${activeFilters} filters on`}>{activeFilters}</span> : null}
         </button>
+        <div className="tk-quick-slot">
+          <QuickAdd projects={data.projects} labels={data.labels} onCreated={(t) => { refresh(); open(t.id); }} />
+        </div>
         <span className="tk-toolbar-settings">{settingsLink}</span>
       </div>
       <div className="tk-more" id="tk-more">
-        <QuickAdd projects={data.projects} labels={data.labels} onCreated={(t) => { refresh(); open(t.id); }} />
-
         <div className="tk-filters" role="search" aria-label="Filter tasks">
           <Segmented
             label="Task scope"
             value={filter.scope}
             options={QUICK_SCOPES.map((s) => ({ id: s.scope, label: s.label, count: unscoped[s.count], href: withParams({ scope: filter.scope === s.scope ? null : s.scope, task: null }) }))}
           />
+          <input
+            type="search"
+            defaultValue={filter.q}
+            key={`q:${filter.q}`}
+            onKeyDown={(e) => e.key === "Enter" && setParam("q", (e.target as HTMLInputElement).value.trim())}
+            onBlur={(e) => e.target.value.trim() !== filter.q && setParam("q", e.target.value.trim())}
+            placeholder="Search keys, titles and notes"
+            aria-label="Search tasks"
+          />
+          <button type="button" className="abtn tk-filters-button" aria-expanded={filtersOpen} aria-controls="tk-filter-panel" onClick={() => setFiltersOpen((o) => !o)}>
+            Filters{inPanel ? <span className="tk-filters-n" aria-label={`${inPanel} filters on`}>{inPanel}</span> : null}
+          </button>
+          {data.view === "list" ? <span className="tk-dim tk-shown">{listRows.length} shown</span> : null}
+        </div>
+        <div className="tk-filter-panel" id="tk-filter-panel" role="group" aria-label="More filters" hidden={!filtersOpen}>
           <Select<TaskScope> aria-label="Task scope" value={filter.scope} options={TASK_SCOPES} onChange={(v) => setParam("scope", v)} />
           <Select
             aria-label="Project"
@@ -217,15 +239,6 @@ export function TasksView({ data }: { data: TasksPageData }) {
             ]}
             onChange={(v) => setParam("owner", v)}
           />
-          <input
-            type="search"
-            defaultValue={filter.q}
-            key={`q:${filter.q}`}
-            onKeyDown={(e) => e.key === "Enter" && setParam("q", (e.target as HTMLInputElement).value.trim())}
-            onBlur={(e) => e.target.value.trim() !== filter.q && setParam("q", e.target.value.trim())}
-            placeholder="Search keys, titles and notes"
-            aria-label="Search tasks"
-          />
           <Select<GroupBy>
             aria-label="Group by"
             value={group}
@@ -233,7 +246,7 @@ export function TasksView({ data }: { data: TasksPageData }) {
             onChange={(v) => setParam("group", v === "none" ? "" : v)}
           />
           {data.view === "list" && !scoped ? (
-            <Select<typeof listScope>
+            <Select<ListScope>
               aria-label="Which tasks"
               value={listScope}
               options={[
@@ -244,7 +257,6 @@ export function TasksView({ data }: { data: TasksPageData }) {
               onChange={setListScope}
             />
           ) : null}
-          {data.view === "list" ? <span className="tk-dim">{listRows.length} shown</span> : null}
           {filtered ? (
             <button type="button" className="abtn" onClick={() => router.replace(withParams({ project: null, [UNFILED_PARAM]: null, label: null, owner: null, q: null, scope: null }), { scroll: false })}>
               Clear filters
