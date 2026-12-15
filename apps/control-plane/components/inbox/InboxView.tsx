@@ -291,13 +291,15 @@ function CapturePanel({ onSaved }: { onSaved: () => void }) {
     const value = text.trim();
     if (!value || busy) return;
     setBusy(true);
+    // Emptied as it is sent: typing on is a new note. A failure puts the note back in front of anything typed since.
+    setText("");
     try {
       const note = await captureToInbox(value, "inbox");
-      setText("");
       setSaved(note.title);
       onSaved();
     } catch (err) {
-      await showNotice((err as Error).message, { title: "Could not save the note" });
+      setText((cur) => (cur.trim() ? `${value} ${cur}` : value));
+      await showNotice(`${(err as Error).message} The note is back in the field: “${value}”`, { title: "Could not save the note" });
     } finally {
       setBusy(false);
     }

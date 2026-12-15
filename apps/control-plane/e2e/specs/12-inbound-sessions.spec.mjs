@@ -38,7 +38,7 @@ flow("inbound.returned", { server: "rw" }, async ({ page, phone, base, go }) => 
   await banner.getByRole("button", { name: "Show them" }).click();
   await page.getByRole("button", { name: "Show all" }).waitFor({ state: "visible" });
   assert.equal(await page.locator("main tr[data-row-key]").count(), 1, "Show them lists only the returned record");
-  await page.getByRole("button", { name: new RegExp(`^Done: ${title}`) }).click();
+  await page.getByRole("button", { name: new RegExp(`^Archive in Dodd: ${title}`) }).click();
   await banner.waitFor({ state: "detached" });
   await page.getByText(other).first().waitFor({ state: "visible" });
   assert.equal(await page.getByRole("button", { name: "Show all" }).count(), 0, "the filter is gone with the banner");
