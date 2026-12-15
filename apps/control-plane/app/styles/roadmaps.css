@@ -45,9 +45,10 @@
 
 /* ---- Segmented Progress Bar ---- */
 .rm-stack { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
-.rm-seg { height: 100%; }
+.rm-seg { height: 100%; display: block; }
 .rm-g-done { background: var(--ok); }
-.rm-g-doing { background: var(--accent); }
+/* Doing is blue, not the green of Done, so the two legend dots never read as one state (V60-28). */
+.rm-g-doing { background: var(--info); }
 .rm-g-waiting { background: var(--warn); }
 .rm-g-blocked { background: var(--danger); }
 .rm-g-todo { background: var(--fg-4); }

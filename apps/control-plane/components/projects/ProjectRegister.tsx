@@ -30,7 +30,7 @@ export function ProjectRegister({ projects, selected, onSelect }: { projects: Pr
             <tr>
               <th scope="col">Project</th>
               <th scope="col">Status</th>
-              <th scope="col">Repositories</th>
+              <th scope="col" className="pj-repos">Repositories</th>
               <th scope="col" className="pj-ws">Workspace</th>
               <th scope="col" className="pj-num">Open</th>
               <th scope="col" className="pj-num">Decisions</th>
@@ -45,7 +45,7 @@ export function ProjectRegister({ projects, selected, onSelect }: { projects: Pr
                   <small className="mr-key">{p.key} · {missionsWord(p)}</small>
                 </td>
                 <td><ProjectStatus status={p.status} /></td>
-                <td className="pj-scope">{scope(p)}</td>
+                <td className="pj-scope pj-repos">{scope(p)}</td>
                 <td className="pj-ws">{p.source === "manifest" ? "Native overview" : "Tasks only"}</td>
                 <td className="pj-num">{p.open}{p.late ? <small className="pj-late"> · {p.late} overdue</small> : null}</td>
                 <td className="pj-num">{p.questions}</td>

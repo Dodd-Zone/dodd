@@ -73,6 +73,13 @@ void (async () => {
     assert.match(html, /2h ago/);
   });
 
+  check("the progress bar is completion only: a roadmap with nothing done is an empty bar (V60-28)", () => {
+    assert.match(html, /<span class="rm-seg rm-g-done" style="width:64%"><\/span>/, "9 of 14 fills 64%");
+    assert.doesNotMatch(html, /rm-g-(doing|waiting|blocked|todo)/, "no other state is drawn in the bar");
+    const untouched = render({ roadmaps: [summary({ slug: "fresh", title: "Fresh", counts: counts(0, 6) })], waiting: [], now: NOW });
+    assert.match(untouched, /<span class="rm-seg rm-g-done" style="width:0%"><\/span>/);
+  });
+
   check("each title links to its roadmap, in the table and on the phone", () => {
     assert.equal(count(/href="\/roadmaps\/core"[^>]*>Public core<\/a>/g), 2);
   });

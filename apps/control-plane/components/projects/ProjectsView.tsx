@@ -45,9 +45,32 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
   const missions = projects.reduce((n, p) => n + p.missions.length, 0);
   const active = projects.filter((p) => p.status === "active").length;
   const chosen = projects.find((p) => p.key === selected);
-  const sub = projects.length
-    ? `${projects.length} project${projects.length === 1 ? "" : "s"} (${active} active) · ${open} open task${open === 1 ? "" : "s"}${unassigned.open ? ` (${unassigned.open} unassigned)` : ""} · ${missions} mission${missions === 1 ? "" : "s"}`
-    : "No projects yet";
+  // One count, the filter Tasks uses (every open task): the total, then the part in projects and the part with none.
+  const total = open + unassigned.open;
+  const sub = projects.length ? (
+    <>
+      {projects.length} project{projects.length === 1 ? "" : "s"} ({active} active) · {total} open · {open} in projects ·{" "}
+      {unassigned.open ? <Link href="/tasks?unfiled=1">{unassigned.open} without a project</Link> : "0 without a project"} · {missions} mission{missions === 1 ? "" : "s"}
+    </>
+  ) : "No projects yet";
+
+  const unassignedSection = (
+    <section className="pj-panel" aria-label="Tasks without a project">
+      <header><h2>Tasks without a project</h2><span>{unassigned.open} open task{unassigned.open === 1 ? "" : "s"} with no project</span></header>
+      {unassigned.tasks.length ? (
+        <ul className="pj-list">
+          {unassigned.tasks.map((t) => (
+            <li key={t.id}>
+              <Link href={`/tasks?task=${encodeURIComponent(t.id)}`}>{t.title}</Link>
+              <span>{t.key} · {t.statusLabel}{t.due ? ` · due ${t.due}` : ""}{t.late ? " · overdue" : ""}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="pj-quiet">Every open task has a project.</p>
+      )}
+    </section>
+  );
 
   return (
     <div className="projects">
@@ -61,7 +84,12 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
       {projects.length ? (
         <RegisterLayout
           label="Projects"
-          list={<ProjectRegister projects={projects} selected={selected} onSelect={(key, el) => { opener.current = el; setSelected(key); }} />}
+          list={(
+            <>
+              <ProjectRegister projects={projects} selected={selected} onSelect={(key, el) => { opener.current = el; setSelected(key); }} />
+              {unassignedSection}
+            </>
+          )}
           inspector={chosen ? (
             <Inspector title={chosen.name} meta={<>{chosen.key} · <ProjectStatus status={chosen.status} /></>} open onClose={close} closeLabel="Back"
               actions={<Link className="pj-open" href={`/projects/${chosen.key}`}>Open project</Link>}>
@@ -104,21 +132,7 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
           A project is a folder in <code>content/projects/&lt;name&gt;/</code> with a <code>project.yaml</code> that gives it a key and a name, or a project added in the task settings.
         </EmptyBlock>
       )}
-      <section className="pj-panel" aria-label="Unassigned open tasks">
-        <header><h2>Unassigned open tasks</h2><span>{unassigned.open} open task{unassigned.open === 1 ? "" : "s"} with no project</span></header>
-        {unassigned.tasks.length ? (
-          <ul className="pj-list">
-            {unassigned.tasks.map((t) => (
-              <li key={t.id}>
-                <Link href={`/tasks?task=${encodeURIComponent(t.id)}`}>{t.title}</Link>
-                <span>{t.key} · {t.statusLabel}{t.due ? ` · due ${t.due}` : ""}{t.late ? " · overdue" : ""}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="pj-quiet">Every open task has a project.</p>
-        )}
-      </section>
+      {projects.length ? null : unassignedSection}
     </div>
   );
 }

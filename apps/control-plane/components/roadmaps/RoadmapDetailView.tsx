@@ -22,6 +22,7 @@ import { missionSlugOf } from "@/lib/mission-checkpoints";
 import { answerBody, answerOutcome, newRequestId } from "@/lib/decision-answer";
 import { TaskChip, safeHref, shortLink } from "./TaskChip";
 import { RoadmapLive, useRoadmapLive } from "./RoadmapLive";
+import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
 
 export interface RoadmapTaskMeta {
@@ -129,18 +130,7 @@ function StreamCard({ s, waiting, onSelect }: { s: ResolvedRoadmapStream; waitin
         <span className="rm-scard-title">{s.title}</span>
         <span className="rm-scard-pct">{s.counts.pct}%</span>
       </div>
-      <div className="rm-stack" role="img" aria-label={`${s.counts.done} of ${s.counts.total} done`}>
-        {STATUS_ORDER.map((st) =>
-          s.counts[st] ? (
-            <span
-              key={st}
-              className={`rm-seg rm-g-${st}`}
-              style={{ flex: s.counts[st] }}
-              title={`${STATUS_META[st].label}: ${s.counts[st]}`}
-            />
-          ) : null,
-        )}
-      </div>
+      <CompletionBar done={s.counts.done} total={s.counts.total} pct={s.counts.pct} />
       <div className="rm-scounts">
         {STATUS_ORDER.map((st) => (
           <span key={st}>
@@ -308,13 +298,7 @@ export function RoadmapDetailView({
           <RoadmapLive state={live} />
         </div>
         {roadmap.counts.total > 0 ? (
-          <div className="rm-stack" role="img" aria-label={`${roadmap.counts.done} of ${roadmap.counts.total} done`}>
-            {SUMMARY_ORDER.map((st) =>
-              roadmap.counts[st] ? (
-                <span key={st} className={`rm-seg rm-g-${st}`} style={{ flex: roadmap.counts[st] }} title={`${STATUS_META[st].label}: ${roadmap.counts[st]}`} />
-              ) : null,
-            )}
-          </div>
+          <CompletionBar done={roadmap.counts.done} total={roadmap.counts.total} pct={roadmap.counts.pct} />
         ) : null}
         <div className="rm-scounts">
           {SUMMARY_ORDER.map((st) => (
