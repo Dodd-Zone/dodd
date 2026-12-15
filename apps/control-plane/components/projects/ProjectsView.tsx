@@ -52,7 +52,7 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
   const sub = projects.length ? (
     <>
       {projects.length} project{projects.length === 1 ? "" : "s"} ({active} active) · {total} open · {open} in projects ·{" "}
-      {unassigned.open ? <Link href="/tasks?unfiled=1">{unassigned.open} without a project</Link> : "0 without a project"}{others ? ` · ${others} under other labels` : null} · {missions} mission{missions === 1 ? "" : "s"}
+      {unassigned.open ? <Link href="/tasks?unfiled=1">{unassigned.open} without a project</Link> : "0 without a project"}{others ? <> · <Link href={otherLabels.length === 1 ? `/tasks?project=${encodeURIComponent(otherLabels[0].label)}` : "#pj-other-labels"}>{others} under other labels</Link></> : null} · {missions} mission{missions === 1 ? "" : "s"}
     </>
   ) : "No projects yet";
 
@@ -75,7 +75,8 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
   );
 
   const otherSection = otherLabels.length ? (
-    <section className="pj-panel" aria-label="Tasks under other labels">
+    // Tasks has no filter for several labels at once: with more than one, the header links here.
+    <section className="pj-panel" id="pj-other-labels" aria-label="Tasks under other labels">
       <header><h2>Tasks under other labels</h2><span>{others} open task{others === 1 ? "" : "s"} whose project is not listed{projects.length ? " above" : ""}</span></header>
       <ul className="pj-list">
         {otherLabels.map((o) => (

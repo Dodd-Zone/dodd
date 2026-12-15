@@ -143,7 +143,9 @@ function renderBody(input: BriefInput, c: Caps): string {
   const waiting = scoped("waiting");
   const blocked = scoped("blocked");
   const questions = selectOpenQuestions(input.decisions);
-  const nothingActive = !overdue.length && !dueToday.length && !doing.length && !planned.length;
+  // A task planned today that is waiting or blocked is not work you can do now, so it does not hide "Up next".
+  const plannedWork = planned.filter((t) => ["open", "active"].includes(categoryOfTask(t)));
+  const nothingActive = !overdue.length && !dueToday.length && !doing.length && !plannedWork.length;
 
   const L: string[] = [`# Dodd brief, ${today}`, ""];
   if (unread.has("tasks")) L.push("## Today", "Tasks unknown: they could not be read.");

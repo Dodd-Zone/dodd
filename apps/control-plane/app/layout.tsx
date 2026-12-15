@@ -11,6 +11,7 @@ import { stagingInfo } from "@/lib/staging";
 import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
 import { workspaceTimeZone } from "@/lib/data/tasks";
 import { WorkspaceClock } from "@/components/shell/WorkspaceClock";
+import { zoneOffsetMinutes } from "@/lib/zone-time";
 
 // Workspace settings, packs and staging state belong to the running workspace,
 // including routes with a client-rendered page body. A build may be reused.
@@ -55,7 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             STAGING
           </div>
         ) : null}
-        <WorkspaceClock timeZone={workspaceTimeZone()}>
+        <WorkspaceClock timeZone={workspaceTimeZone()} offsetMinutes={zoneOffsetMinutes(new Date(), workspaceTimeZone())}>
           <Shell
             signals={signals}
             acronyms={settings.acronyms}

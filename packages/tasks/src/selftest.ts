@@ -607,6 +607,12 @@ try {
     const stated = (label: string) => Number(new RegExp(`(^|; )${label}: ([0-9]+)`, "m").exec(text)?.[2] ?? NaN);
     check("the brief's counts are the scopes' counts", stated("Overdue") === counts.overdue && stated("Due today") === counts.dueToday && stated("In progress") === counts.inProgress && stated("Planned for today") === counts.planned && stated("Ready for an agent") === counts.ready && stated("Waiting") === counts.waiting && stated("Blocked") === counts.blocked, text);
     check("the brief shows a task in two scopes once and says so", /In progress: 2 \(2 listed above\)/.test(text) && text.split("late doing").length === 2, text);
+    {
+      // Only a waiting task is planned today: nothing you can work on is, so the brief still suggests what is next.
+      const quiet = [mk({ title: "planned waiting", status: "waiting", category: "waiting", scheduled: day, waiting_on: "legal" }), mk({ title: "next up" })];
+      const qb = buildBrief({ now: new Date(2026, 11, 6, 12), tasks: quiet, decisions: [], missions: [], jobs: null, paused: null, untracked: null, needsYou: null, source: "test" });
+      check("a waiting task planned today does not hide Up next", qb.includes("Planned for today: 1") && /Up next:\n- .*next up/.test(qb), qb);
+    }
     // A handoff names the next action: the session's presence note, surfaced in the brief.
     const presState = join(busyWs, "presence-state");
     mkdirSync(presState, { recursive: true });

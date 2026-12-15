@@ -82,7 +82,8 @@ export function ActivityFeed({ days: rawDays, area: rawArea, q: rawQ, limit: raw
     <div className="pulse-page act-page">
       <PageHeading title="Activity" sub={`Last ${days === 1 ? "day" : `${days} days`} · ${all.length} event${all.length === 1 ? "" : "s"} · read from .dodd/activity and the job runs`} />
       <div className="jtools">
-        <CompactFilters summary={area.label}>
+        {/* The button names a period other than the default week, then the area: "30 days · All". */}
+        <CompactFilters summary={days === 7 ? area.label : `${days === 1 ? "1 day" : `${days} days`} · ${area.label}`}>
           <div className="jfilters">
             <Segmented label="Period" value={String(days)} options={SPANS.map((d) => ({ id: String(d), label: d === 1 ? "1 day" : `${d} days`, href: href({ days: d }) }))} />
             <Segmented label="Area" value={area.id} options={AREAS.map((a) => ({ id: a.id, label: a.label, count: counts.get(a.id) ?? 0, href: href({ area: a.id }) }))} />

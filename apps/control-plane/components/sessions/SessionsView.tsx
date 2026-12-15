@@ -194,7 +194,7 @@ function AgentTabs({ current, tabs, count }: { current: SessionAgentId; tabs: Se
   if (count != null) {
     return (
       <Select
-        className="ss-scope"
+        className="ss-scope ss-agent-pick"
         aria-label="Agent"
         value={current}
         disabled={shown.length === 1}
@@ -377,6 +377,7 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
       <div className="sessions-shell">
         {heading(`${agent.label} transcripts on this machine`)}
         <AgentTabs current={agent.id} tabs={tabs} />
+        <AgentTabs current={agent.id} tabs={tabs} count={tabs.find((t) => t.id === agent.id)?.count ?? 0} />
         <ErrorBlock title={`${agent.label} sessions could not be loaded`} source={agent.source}>
           {listError}. Sessions are read from {agent.source}; nothing was changed.
         </ErrorBlock>
@@ -417,7 +418,8 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
           }}
           aria-label="Filter sessions; press Enter to search every transcript: your messages, replies and tool calls"
         />
-        {phone ? <AgentTabs current={agent.id} tabs={tabs} count={filtered.length} /> : null}
+        {/* Both agent switches are drawn and CSS shows the one for the width, so a phone never paints the desktop one first. */}
+        <AgentTabs current={agent.id} tabs={tabs} count={filtered.length} />
         <CompactFilters summary={project !== "all" || kind !== "all" ? "On" : undefined}>
           <Select
             aria-label="Project"
@@ -448,7 +450,7 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
             }))}
           />
         </CompactFilters>
-        {phone ? null : <AgentTabs current={agent.id} tabs={tabs} />}
+        <AgentTabs current={agent.id} tabs={tabs} />
         {deep ? (
           <button type="button" className="abtn abtn--small" onClick={clearDeep}>
             Clear search
