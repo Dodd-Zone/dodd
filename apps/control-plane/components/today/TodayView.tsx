@@ -49,8 +49,14 @@ export interface TodayMeta {
   chips?: Record<string, DashboardTaskChip[]>;
 }
 
-/** Leave the first agenda action in reach below the waiting queue on short laptops. */
+/**
+ * Needs you shows its first four rows, two on a short laptop so the first agenda action stays in reach
+ * (1280x720, 1366x768). CSS applies the cut (today.css, same query) so the server's first paint already
+ * has the right count; the script only reads it to unfold a held answer below the cut.
+ */
 const SHORT_DESKTOP = "(min-width: 1024px) and (max-height: 820px)";
+const NEED_ROWS = 4;
+const NEED_ROWS_SHORT = 2;
 /** Rows of an Agents or Dodd group before "Show N more". */
 const CAP_SIDE = 3;
 
@@ -604,27 +610,20 @@ function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: Side
   const groups = tab?.groups ?? [];
   const rows = groups.filter((g) => g.rows.length).flatMap((g) => g.rows.map((r) => ({ r, group: g.id })));
   const calm = groups.find((g) => g.id === "broken" && !g.rows.length);
-  const [limit, setLimit] = useState(4);
-  useEffect(() => {
-    const screen = window.matchMedia(SHORT_DESKTOP);
-    const update = () => setLimit(screen.matches ? 2 : 4);
-    update();
-    screen.addEventListener("change", update);
-    return () => screen.removeEventListener("change", update);
-  }, []);
-  const shown = rows.slice(0, limit);
-  const rest = rows.slice(limit);
+  const rest = rows.slice(NEED_ROWS);
+  const restShort = rows.slice(NEED_ROWS_SHORT);
   // An answer held or being sent from the sheet stays in view with its Undo, even when its row is below the fold.
   const answers = useAnswers();
-  const restBusy = rest.some(({ r }) => {
+  const lastBusy = rows.reduce((at, { r }, i) => {
     const id = decisionIdOf(r.actions);
-    return id ? answers.stateOf(id) !== null : false;
-  });
+    return id && answers.stateOf(id) !== null ? i : at;
+  }, -1);
   // Opened, never closed, from here: Undo puts the buttons back in the same unfolded place.
   const also = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (restBusy && also.current) also.current.open = true;
-  }, [restBusy]);
+    const cut = window.matchMedia(SHORT_DESKTOP).matches ? NEED_ROWS_SHORT : NEED_ROWS;
+    if (lastBusy >= cut && also.current) also.current.open = true;
+  }, [lastBusy]);
   return (
     <section className="s-section td-needs" id="td-need" aria-labelledby="td-need-h">
       <header className="s-section-head">
@@ -637,29 +636,29 @@ function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: Side
           </span>
         ) : null}
       </header>
-      {shown.length ? (
+      {rows.length ? (
         <div className="td-need-list">
-          {shown.map(({ r, group }) => (
+          {rows.map(({ r, group }) => (
             <NeedRow key={r.id} r={r} group={group} onOpen={onOpen} onOpenQuestion={onOpenQuestion} />
           ))}
         </div>
       ) : (
         <p className="td-pi-empty">Nothing waits on you: no question, review or investigation is open.</p>
       )}
-      {rest.length ? (
-        <details className="td-also" ref={also}>
+      {restShort.length ? (
+        // Opening it shows every row above; with four or fewer rows it is only there on a short laptop.
+        <details className="td-also" data-short-only={rest.length ? undefined : ""} ref={also}>
           <summary>
             <span className="td-also-line">
-              Also waiting ({rest.length}): {rest.map(({ r }) => r.title).join(" · ")}
+              <span className="td-also-tall">Also waiting ({rest.length}): {rest.map(({ r }) => r.title).join(" · ")}</span>
+              <span className="td-also-short">Also waiting ({restShort.length}): {restShort.map(({ r }) => r.title).join(" · ")}</span>
             </span>
-            <span className="td-also-open">Also waiting ({rest.length})</span>
+            <span className="td-also-open">
+              <span className="td-also-tall">Also waiting ({rest.length})</span>
+              <span className="td-also-short">Also waiting ({restShort.length})</span>
+            </span>
             <span className="a-link td-also-all">Show all {rows.length}</span>
           </summary>
-          <div className="td-need-list">
-            {rest.map(({ r, group }) => (
-              <NeedRow key={r.id} r={r} group={group} onOpen={onOpen} onOpenQuestion={onOpenQuestion} />
-            ))}
-          </div>
         </details>
       ) : null}
       {calm?.empty ? <p className="td-calm">{calm.empty}</p> : null}

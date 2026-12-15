@@ -62,6 +62,8 @@ export function ProposalCard(p: ProposalCardProps) {
   const [into, setInto] = useState(p.suggestion?.action === "merge" ? (p.suggestion.target ?? "") : "");
   const [doneNote, setDoneNote] = useState(p.suggestion?.action === "done" ? p.suggestion.note : "");
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  /** The action being sent, so only its button says "Working…". */
+  const [acting, setActing] = useState<Action | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   /** Show the exact text and the leak scan's verdict before anything is posted. */
@@ -94,6 +96,7 @@ export function ProposalCard(p: ProposalCardProps) {
       return;
     }
     setState("busy");
+    setActing(action);
     setMessage(null);
     try {
       const r = await fetch("/api/proposals", {
@@ -208,7 +211,7 @@ export function ProposalCard(p: ProposalCardProps) {
                 title={p.repo ? `Preview an issue in ${p.repo}${p.instanceKind === "work" ? " (work install: refused if the leak scan finds anything)" : ""}` : "No core repo: set modules.dodd-improve.config.proposalsRepo"}
                 onClick={() => send("issue")}
               >
-                Preview GitHub issue
+                {state === "busy" && acting === "issue" ? "Working…" : "Preview GitHub issue"}
               </button>
               <span className="ll-source">{p.repo ?? "No repository configured"}</span>
             </span>

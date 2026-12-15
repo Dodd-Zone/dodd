@@ -82,6 +82,18 @@ flow("The agenda names its status change and keeps the waiting queue reachable",
   assert.equal(await needs.locator(".td-need:visible").count(), 2);
   await needs.getByText(`Show all ${total}`).click();
   assert.equal(await needs.locator(".td-need:visible").count(), total);
+  // The cut is CSS, so the server's first paint already has two rows: nothing shifts when the script loads.
+  // Next's inline streaming scripts still run; the app's chunks never load, so this is the paint before hydration.
+  const bare = await page.context().browser().newContext({ viewport: { width: 1280, height: 720 }, colorScheme: "dark" });
+  try {
+    await bare.route("**/_next/static/chunks/**", (r) => r.abort());
+    const first = await bare.newPage();
+    await first.goto(page.url());
+    await first.locator(".td-needs").waitFor();
+    assert.equal(await first.locator(".td-needs .td-need:visible").count(), 2);
+  } finally {
+    await bare.close();
+  }
 });
 
 flow("Whole words filters project context and keeps the query", {}, async ({ page, go }) => {

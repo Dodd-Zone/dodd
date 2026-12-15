@@ -248,7 +248,8 @@ each part; the address does not change.
 same items as before: Broken (job problems; first when there are any, else a calm line
 at the end), questions, review requests, investigations (open or active; one untouched
 for 30 days asks "still active?" with Still active and Close) and rules from modules.
-Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops.
+Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops
+(at most 820px tall). CSS makes the cut, so the server's first paint already has the final count.
 "Also waiting (N)" names the rest and unfolds them ("Show all N"). Below the list, and
 outside it, **Review changes and requests (N)** links to Review with Review's own count (the
 rail's number): it is a different list from Needs you.
@@ -1254,7 +1255,8 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
   on schedule", the reason and how to restore scheduling, and that Run now still works. While it
   is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
   list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
-  brief), since nothing was due to start it.
+  brief), since nothing was due to start it. A switched-on job with no next due time reads "none";
+  "unavailable" means the job has no run state to read.
   The job switch is labelled "Enabled".
 - **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
   fold behind one line with "Show". A strip above the table names the worst switched-on job

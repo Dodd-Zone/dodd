@@ -392,7 +392,8 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
           {describeCron(st?.cron ?? null) ?? st?.cron ?? "—"}
         </span>
         <span className="jx" data-late={(st?.late && firing) || undefined}>
-          <span className="j-fact-label">Next run: </span>{next === "—" ? "unavailable" : next}
+          {/* Without run state there is nothing to read; a tracked job with no next due time has none. */}
+          <span className="j-fact-label">Next run: </span>{next === "—" ? (st ? "none" : "unavailable") : next}
         </span>
         <span className="jr"><RunStrip runs={st?.recent ?? []} size="small" /></span>
         <span className="jt">
