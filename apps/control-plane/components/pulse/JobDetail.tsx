@@ -47,7 +47,7 @@ function when(iso: string): string {
 function AgentSettings({ agent, jobName }: { agent: NonNullable<import("@/lib/types").JobState["agent"]>; jobName: string }) {
   const copy = async () => { await navigator.clipboard.writeText(agent.promptFile); };
   return <section className="jd-sec" aria-label="Agent settings">
-    <h4>Agent settings</h4>
+    <h3>Agent settings</h3>
     <dl className="jd-facts">
       <dt>Provider</dt><dd>{agent.harness}</dd>
       <dt>Model</dt><dd>{agent.model}</dd>
@@ -260,17 +260,17 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
 
         {job.invalid ? (
           <section className="jd-sec">
-            <h4 className="jd-attn">Invalid configuration</h4>
+            <h3 className="jd-attn">Invalid configuration</h3>
             <pre className="err-pre">{job.invalid}</pre>
           </section>
         ) : null}
 
         {attention ? (
           <section className="jd-sec" aria-label="Needs attention">
-            <h4 className="jd-attn">
+            <h3 className="jd-attn">
               <span>Needs attention</span>
               {streak >= 2 ? <span>Failure streak: {streak} runs</span> : late ? <span>Late</span> : null}
-            </h4>
+            </h3>
             {late ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
             {lastRun?.status === "failed" && lastRun.error ? <pre className="err-pre">{lastRun.error}</pre> : null}
             {blocked.length > 0 ? (
@@ -326,7 +326,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
             {st.scheduleError ? <p className="pulse-late">Not scheduled: {st.scheduleError}</p> : null}
             {editing ? (
               <section className="jd-sec" aria-label="Change schedule">
-                <h4>Change schedule</h4>
+                <h3>Change schedule</h3>
                 <ScheduleEditor
                   job={job.id}
                   cron={st.cron}
@@ -373,7 +373,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
             {st.agent && <AgentSettings agent={st.agent} jobName={job.id} />}
 
             <section className="jd-sec" aria-label="Last run">
-              <h4>Last run</h4>
+              <h3>Last run</h3>
               {lastRun ? (
                 <p className="lastrun">
                   <SeverityChip {...runChip(lastRun)} />{" "}
@@ -390,7 +390,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
             </section>
 
             <section className="jd-sec" aria-label="Run history">
-              <h4>Run history</h4>
+              <h3>Run history</h3>
               <RunHistory job={job.id} runs={history.runs} error={history.error} isClaude={isClaude} />
             </section>
           </>

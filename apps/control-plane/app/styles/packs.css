@@ -19,8 +19,8 @@
 .pk-strip dd { margin: 0; font: 400 13px/18px var(--font-mono); }
 .pk-sec { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .pk-sec:last-child { border-bottom: 0; }
-.pk-sec h3 { margin: 0 0 8px; font: 600 14px/20px var(--font-sans); color: var(--fg); }
-.pk-sec h4 { margin: 12px 0 6px; font: 600 13px/18px var(--font-sans); color: var(--fg-2); }
+.pk-sec .pk-sec-h { margin: 0 0 8px; font: 600 14px/20px var(--font-sans); color: var(--fg); }
+.pk-sec .pk-sub-h { margin: 12px 0 6px; font: 600 13px/18px var(--font-sans); color: var(--fg-2); }
 .pk-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 0; }
 .pk-kv .pk-fact { display: contents; }
 .pk-kv dt, .pk-kv dd { padding: 6px 0; border-bottom: 1px solid var(--line); }
