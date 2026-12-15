@@ -10,6 +10,20 @@ import { versionFactsOf, versionHealth } from "@/lib/version-tone";
 
 /** One phrase for "no release check has run" on Status (the Newest release cell and the header line). */
 export const NOT_CHECKED = "Not checked yet";
+export const CHECK_FAILED = "Check failed";
+
+/** What the Newest release cell can say: a checked value, "Not checked yet" (no release check has covered
+ *  this repo), "Check failed" (the last check could not fetch it), or "—" (a folder with no release data). */
+export type NewestState = "known" | "unchecked" | "failed" | "none";
+
+/** The line under the Versions heading: when the newest releases were established, or why none were. */
+export function checkCaption(c: InstallStatus["lastCheck"]): string {
+  const at = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  if (!c) return `Releases not checked yet: Newest release says "${NOT_CHECKED}" until the release-check job has run.`;
+  const failed = c.repos.length ? c.repos.every((r) => r.fetchError) : c.errors.length > 0;
+  if (failed) return `The last release check (${at(c.checkedAt)}) could not fetch any repo: Newest release says "${CHECK_FAILED}".`;
+  return `Newest release is as of the last release check, ${at(c.checkedAt)}${c.repos.some((r) => r.fetchError) ? `; a repo that could not be fetched says "${CHECK_FAILED}"` : ""}.`;
+}
 
 /** How a checkout stands against its release tag, in one wording on Packs, a pack's About and Status. */
 export function releaseTagText(release: { atTag: string | null } | null): string {
@@ -45,22 +59,23 @@ function coreNote(s: InstallStatus, reasons: string[]): string | null {
 /** The core and every pack as one table: the release facts (lib/data/install.ts) joined with the pack state (lib/pack-state.ts) on the folder. */
 export function versionRows(s: InstallStatus, packs: PackStateRow[]): VersionRow[] {
   const core = versionHealth(versionFactsOf(s, "core"));
-  // "Newest release" is a fact only a successful release check of that repo establishes (the installed
-  // version is not a stand-in for it); before one, or after a failed fetch, the cell says so.
-  const checked = (name: string) => {
+  // "Newest release" is what a successful release check of that repo found (its `latest`); the installed
+  // version is never a stand-in for it. Before a check, or when the fetch failed, the cell says so.
+  const newestOf = (name: string, newer: string | null): { newest: string | null; newestState: NewestState } => {
     const r = s.lastCheck?.repos.find((x) => x.name.toLowerCase() === name.toLowerCase());
-    return Boolean(r && !r.fetchError);
+    if (!r) return { newest: null, newestState: "unchecked" };
+    if (r.fetchError) return { newest: null, newestState: "failed" };
+    return { newest: r.latest ?? newer, newestState: "known" };
   };
   const onTag = (atTag: string | null, uncommitted: number) =>
-    s.staging ? "dev clone" : atTag ? `v${atTag}${uncommitted ? `, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : ", no local changes"}` : uncommitted ? `no, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : "no";
+    s.staging ? "dev clone" : atTag ? `v${atTag}${uncommitted ? `, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : ", no local changes"}` : uncommitted ? `${releaseTagText({ atTag: null })}, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : releaseTagText({ atTag: null });
   const rows: VersionRow[] = [
     {
       key: "core",
       name: "dodd-core",
       note: coreNote(s, core.reasons),
       installed: s.version,
-      newest: s.newerRelease ?? s.version,
-      checked: checked("dodd-core"),
+      ...newestOf("dodd-core", s.newerRelease),
       checkout: null,
       state:
         core.tone === "danger"
@@ -88,8 +103,7 @@ export function versionRows(s: InstallStatus, packs: PackStateRow[]): VersionRow
       checkout: st ? p.name : null,
       note: off ? "Turned off on this machine; keeps its settings, caches and history" : st && st.state !== "active" ? st.reasons.map((r) => r.message).join("; ") || null : health.reasons.join(" · ") || null,
       installed: p.version,
-      newest: p.newerRelease ?? p.version,
-      checked: checked(p.name),
+      ...newestOf(p.name, p.newerRelease),
       state: p.newerRelease && (!st || st.state === "active") ? { label: "Update waiting", severity: "attention" } : word,
       onTag: onTag(p.atTag, p.uncommitted),
       pack: st,
@@ -102,7 +116,7 @@ export function versionRows(s: InstallStatus, packs: PackStateRow[]): VersionRow
       note: st.state === "disabled" ? "Turned off on this machine; keeps its settings, caches and history" : st.reasons.map((r) => r.message).join("; ") || null,
       installed: st.version,
       newest: null,
-      checked: true,
+      newestState: "none",
       checkout: short(st.dir),
       state: PACK_WORD[st.state],
       onTag: "not a release checkout",

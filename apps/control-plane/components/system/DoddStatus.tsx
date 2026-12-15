@@ -21,7 +21,7 @@ import type { PackStateRow } from "@/lib/pack-state";
 import { RestartButton, UpdateButton, UpdateFailureBar } from "@/components/library/UpdateButton";
 import { DetailSection, UpdatesSection, type UpdRow } from "@/components/library/UpdatesSection";
 import { VersionRow as VersionRowView, type VersionRowData } from "@/components/system/VersionRow";
-import { NOT_CHECKED, versionRows } from "@/lib/version-rows";
+import { checkCaption, versionRows } from "@/lib/version-rows";
 import { unreleasedEmptyText, unreleasedRows } from "@/lib/unreleased";
 import { CHECK_STALE_MS } from "@/lib/version-tone";
 
@@ -44,14 +44,14 @@ interface VersionNote {
   severity: Severity;
 }
 
-function VersionsTable({ rows, notes, checkedAt }: { rows: VersionRow[]; notes: VersionNote[]; checkedAt: string | null }) {
+function VersionsTable({ rows, notes, caption }: { rows: VersionRow[]; notes: VersionNote[]; caption: string }) {
   return (
     <section className="ds-sec" aria-labelledby="ds-versions">
       <h2 id="ds-versions" className="ds-h">
         Versions <span>· {rows.length}</span>
       </h2>
       <Text role="meta" tone="muted">
-        {checkedAt ? `Newest release is as of the last release check, ${checkedAt.slice(0, 16).replace("T", " ")} UTC.` : `Releases not checked yet: Newest release says "${NOT_CHECKED}" until the release-check job has run.`}
+        {caption}
       </Text>
       <div className="ds-table-wrap">
         <table className="tbl ds-versions">
@@ -263,7 +263,7 @@ export function DoddStatus({ status, error, packs, packsError }: { status?: Inst
         </Text>
       ) : null}
       {packsError ? <ErrorBlock title="The pack state could not be read" source="lib/pack-state.ts">{packsError}</ErrorBlock> : null}
-      <VersionsTable rows={rows} notes={notes} checkedAt={status.lastCheck?.checkedAt ?? null} />
+      <VersionsTable rows={rows} notes={notes} caption={checkCaption(status.lastCheck)} />
       <MigrationsSection status={status} />
       <Stack gap={5}>
         <DetailSection title="Waiting for a release" rows={unreleasedRows(status.lastCheck)} emptyText={unreleasedEmptyText(status.lastCheck)} />

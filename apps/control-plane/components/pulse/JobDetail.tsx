@@ -107,7 +107,8 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
   );
 }
 
-export function JobDetail({ job, onChanged, schedulerOff = false }: { job: JobSummary; onChanged: () => void; schedulerOff?: boolean }) {
+export function JobDetail({ job, onChanged, schedulerOff = false, paused = false }: { job: JobSummary; onChanged: () => void; schedulerOff?: boolean; paused?: boolean }) {
+  const firing = !schedulerOff && !paused; // late needs a scheduler that is dispatching
   const st = job.state;
   const lastRun = st?.lastRun ?? null;
   const isClaude = st?.runner === "claude";
@@ -180,7 +181,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false }: { job: JobSu
   const w = st?.last30d;
   const streak = st?.consecutiveFailures ?? 0;
   const local = !!st && !elsewhere && enabled;
-  const attention = !!st && local && ((st.late && !schedulerOff) || lastRun?.status === "failed" || !!lastRun?.degraded);
+  const attention = !!st && local && ((st.late && firing) || lastRun?.status === "failed" || !!lastRun?.degraded);
   const head = job.invalid ? { severity: "critical" as Severity, label: "Invalid" } : lastRun ? runChip(lastRun) : null;
 
   const actions =
@@ -230,7 +231,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false }: { job: JobSu
           </p>
         ) : (
           <p className="jd-foot-note">
-            {schedulerOff && enabled ? "The scheduler is off, so this job will not run on its schedule. " : ""}
+            {schedulerOff && enabled ? "The scheduler is off, so this job will not run on its schedule. " : paused && enabled ? "Scheduled jobs are paused, so this job will not run on its schedule. " : ""}
             {isClaude ? "Run now runs it once with Claude and asks you to confirm." : "Run now runs it once; the schedule is unchanged."}
           </p>
         )}
@@ -266,9 +267,9 @@ export function JobDetail({ job, onChanged, schedulerOff = false }: { job: JobSu
           <section className="jd-sec" aria-label="Needs attention">
             <h4 className="jd-attn">
               <span>Needs attention</span>
-              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : st?.late && !schedulerOff ? <span>Late</span> : null}
+              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : st?.late && firing ? <span>Late</span> : null}
             </h4>
-            {st?.late && !schedulerOff ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
+            {st?.late && firing ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
             {lastRun?.status === "failed" && lastRun.error ? <pre className="err-pre">{lastRun.error}</pre> : null}
             {blocked.length > 0 ? (
               <p className="pulse-blocked">
@@ -293,7 +294,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false }: { job: JobSu
                 {st.scheduleOverride ? <span className="pulse-dim"> · changed here</span> : null}
               </dd>
               <dt>Next run</dt>
-              <dd className={st.late && !schedulerOff ? "pulse-late" : undefined}>{st.late && !schedulerOff ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff })}</dd>
+              <dd className={st.late && firing ? "pulse-late" : undefined}>{st.late && firing ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff, paused })}</dd>
               <dt>Source</dt>
               <dd>
                 {job.source?.label ?? "Dodd core"}

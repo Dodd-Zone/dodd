@@ -962,13 +962,17 @@ do to their Library tabs. It shows:
   single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
   workspace; see "Keyboard" below). It is on until switched off;
 - modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96) for the core and every pack: a pack by its id
+- **Versions:** one table (Q96), headed "Core or pack", for the core and every pack (a line under
+  the heading says when the newest releases were checked, or that none were): a pack by its id
   (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
   from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
   branch name are told apart), with one line on why its state is what it is, the
-  installed version, the newest release ("Not checked yet" until the release check
-  has fetched that repo, never the installed version standing in), the state (Running, Update waiting, Off, Not compatible, Cannot run,
-  Held), whether it sits on a release tag (prod takes only releases), and for a
+  installed version, the newest release (what the last release check found for that
+  repo: "Not checked yet" until one has, "Check failed" when its fetch failed, never the
+  installed version standing in), the state (Running, Update waiting, Off, Not compatible,
+  Cannot run, Held), whether it sits on a release tag (prod takes only releases; one
+  phrase for it on Status, Packs and a pack's About: "not at a release tag", or "not a
+  release checkout" for a folder with no release data), and for a
   contract pack its "Turn off" / "Turn on". Packs held or outside their
   `requires.core` are listed under the table. The button switches a
   contract pack for this machine (`packOverrides` in `.dodd/machine.yaml`,
@@ -1172,9 +1176,19 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
 - **Header.** The top bar's context line counts the jobs (on, off, elsewhere, needing
   attention) and the 30-day Claude spend; Pause/Resume scheduled jobs and Refresh sit at
   the end of the tools row.
-- **Banners** appear when the scheduler is off, jobs are paused, or
-  `dodd.config.yaml` is broken. A strip above the table names the worst switched-on job
+- **Scheduler off.** When this dashboard's scheduler is not dispatching, a notice above the list
+  is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
+  on schedule", the reason and how to restore scheduling, and that Run now still works. While it
+  is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
+  list and in the job's inspector, and no job is called Late, since nothing was due to start it.
+  The job switch is labelled "Enabled".
+- **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
+  fold behind one line with "Show". A strip above the table names the worst switched-on job
   (late, failed, degraded or invalid) with an "Open it" link.
+- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the time
+  of the attempt, which changes on each failure so it is announced again), a "Try again" button
+  that reads the jobs again and returns focus to the page, and the raw error under a closed
+  "Technical detail".
 - **Tools row.** The text filter (it also matches the group and the source), the
   state as one joined control with counts (All, Needs attention, On, Off,
   Elsewhere), category, runner (Claude or node), and the grouping: by source and group (the default), by state, by

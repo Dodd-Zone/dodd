@@ -9,9 +9,10 @@ import { CHECK_STALE_MS, versionFactsOf, versionHealth, type VersionFacts } from
 import type { InstallStatus, PackRelease, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
 import { unreleasedEmptyText, unreleasedRows } from "../lib/unreleased.ts";
 import { CORE_SOURCE, OTHER_GROUP, groupJobs, sourceForDir } from "../lib/job-groups.ts";
-import { versionRows } from "../lib/version-rows.ts";
+import { checkCaption, releaseTagText, versionRows } from "../lib/version-rows.ts";
+import { healthOf } from "../lib/job-health.ts";
+import type { JobSummary } from "../lib/types.ts";
 import { nextDueLabel } from "../lib/pulse-format.ts";
-import { releaseTagText } from "../lib/version-rows.ts";
 import type { PackStateRow } from "../lib/pack-state.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
@@ -304,16 +305,33 @@ check("Status: two checkouts with one folder name are told apart by the pack id,
   assert.deepEqual(rows.map((r) => r.name), ["github", "worktree-monitoring"]);
   assert.deepEqual(rows.map((r) => r.checkout), ["public-v060", "public-v060"]);
 });
-check("Status: Newest release is 'not checked' before any release check, and after a failed fetch", () => {
-  assert.ok(versionRows(statusOf(null), states).every((r) => !r.checked));
-  const failed = { checkedAt: fresh, errors: [], repos: [rb("dodd-core"), rb("public-v060", { fetchError: "offline" })] };
-  const rows = versionRows(statusOf(failed), states);
-  assert.equal(rows[0].checked, true);
-  assert.deepEqual(rows.slice(1).map((r) => r.checked), [false, false]);
+check("Status: Newest release is 'Not checked yet' before any release check, never the installed version", () => {
+  const rows = versionRows(statusOf(null), states);
+  assert.ok(rows.every((r) => r.newestState === "unchecked" && r.newest === null));
 });
-check("Status: a successful check of that repo makes its newest release a checked fact", () => {
-  const ok = { checkedAt: fresh, errors: [], repos: [rb("dodd-core"), rb("public-v060")] };
-  assert.ok(versionRows(statusOf(ok), states).every((r) => r.checked));
+check("Status: a failed fetch reads 'Check failed' for that repo only", () => {
+  const failed = { checkedAt: fresh, errors: ["offline"], repos: [rb("dodd-core", { latest: "0.60.0" }), rb("public-v060", { fetchError: "offline" })] };
+  const rows = versionRows(statusOf(failed), states);
+  assert.deepEqual(rows.map((r) => r.newestState), ["known", "failed", "failed"]);
+  assert.equal(rows[0].newest, "0.60.0");
+});
+check("Status: after a check, Newest release is the check's latest tag, not the installed version", () => {
+  // The checkout reports 0.3.0 in package.json while the newest tag is older: the cell must say the tag.
+  const ok = { checkedAt: fresh, errors: [], repos: [rb("dodd-core", { latest: "0.60.0" }), rb("public-v060", { latest: "0.2.0" })] };
+  const status = statusOf(ok);
+  const rows = versionRows(status, states);
+  assert.equal(rows[1].installed, "0.3.0");
+  assert.deepEqual(rows.slice(1).map((r) => [r.newestState, r.newest]), [["known", "0.2.0"], ["known", "0.2.0"]]);
+});
+check("Status: the caption names the last check, or why no release is known", () => {
+  assert.match(checkCaption(null), /not checked yet/);
+  assert.match(checkCaption({ checkedAt: fresh, errors: [], repos: [rb("dodd-core")] }), /as of the last release check/);
+  assert.match(checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core", { fetchError: "x" })] }), /could not fetch any repo.*Check failed/);
+  assert.match(checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core"), rb("p", { fetchError: "x" })] }), /Check failed/);
+});
+check("Status: the release-tag column uses the shared phrase", () => {
+  const rows = versionRows(statusOf(null), states);
+  assert.ok(rows.every((r) => /^not at a release tag|^v0\./.test(r.onTag)), JSON.stringify(rows.map((r) => r.onTag)));
 });
 check("Packs and About say the release-tag state in one phrase", () => {
   assert.equal(releaseTagText({ atTag: null }), "not at a release tag");
@@ -330,6 +348,15 @@ check("Jobs: a switched-on job has no next run while the scheduler is off or pau
   assert.equal(nextDueLabel({ ...st, enabled: false }, { off: true }), "off");
   assert.equal(nextDueLabel({ ...st, managedBy: "cron" }, { off: true }), "runs on cron's scheduler");
   assert.equal(nextDueLabel({ ...st, late: true, nextDueAt: new Date(Date.now() - 86400_000).toISOString() }, { off: true }), "not scheduled");
+});
+
+check("Jobs: a job past its grace period is Late only while the scheduler is dispatching", () => {
+  const job = { id: "j", name: "j", invalid: false, state: { managedBy: "jobs", enabled: true, late: true, lastRun: { status: "success" }, consecutiveFailures: 0 } } as unknown as JobSummary;
+  assert.equal(healthOf(job).word, "Late");
+  assert.equal(healthOf(job, true).word, "Late");
+  assert.equal(healthOf(job, false).word, "On");
+  const failed = { ...job, state: { ...job.state, lastRun: { status: "failed" } } } as unknown as JobSummary;
+  assert.equal(healthOf(failed, false).word, "Failed");
 });
 
 console.log(`status-jobs selftest: ${passed} checks ok`);

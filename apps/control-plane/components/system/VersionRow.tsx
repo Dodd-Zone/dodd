@@ -11,7 +11,7 @@ import { Mono } from "@/components/primitives/text";
 import { SeverityChip, type Severity } from "@/components/ui/Chips";
 import { PackSwitch } from "@/components/system/PackSwitch";
 import { shownState } from "@/lib/pack-row";
-import { NOT_CHECKED } from "@/lib/version-rows";
+import { CHECK_FAILED, NOT_CHECKED, type NewestState } from "@/lib/version-rows";
 import type { PackStateRow } from "@/lib/pack-state";
 
 type State = PackStateRow["state"];
@@ -22,9 +22,9 @@ export interface VersionRowData {
   /** One line under the name: why the state is what it is. */
   note: string | null;
   installed: string | null;
+  /** What the last successful release check found; never the installed version. */
   newest: string | null;
-  /** Whether a release check has established `newest`; false reads "Not checked yet", never the installed version. */
-  checked: boolean;
+  newestState: NewestState;
   /** The checkout folder, shown under a pack's id (two checkouts can sit on the same branch name). */
   checkout: string | null;
   state: { label: string; severity: Severity };
@@ -51,7 +51,9 @@ export function VersionRow({ row: r }: { row: VersionRowData }) {
         {note ? <small>{note}</small> : null}
       </td>
       <td><Mono>{r.installed ?? "none"}</Mono></td>
-      <td>{r.checked ? <Mono>{r.newest ?? "—"}</Mono> : <span className="ds-unchecked">{NOT_CHECKED}</span>}</td>
+      <td>
+        {r.newestState === "known" || r.newestState === "none" ? <Mono>{r.newest ?? "—"}</Mono> : <span className="ds-unchecked">{r.newestState === "failed" ? CHECK_FAILED : NOT_CHECKED}</span>}
+      </td>
       <td><SeverityChip severity={state.severity} label={state.label} /></td>
       <td className="ds-col-tag"><Mono>{r.onTag}</Mono></td>
       <td className="ds-col-act">
