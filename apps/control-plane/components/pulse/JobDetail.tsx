@@ -107,7 +107,7 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
   );
 }
 
-export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () => void }) {
+export function JobDetail({ job, onChanged, schedulerOff = false }: { job: JobSummary; onChanged: () => void; schedulerOff?: boolean }) {
   const st = job.state;
   const lastRun = st?.lastRun ?? null;
   const isClaude = st?.runner === "claude";
@@ -180,7 +180,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
   const w = st?.last30d;
   const streak = st?.consecutiveFailures ?? 0;
   const local = !!st && !elsewhere && enabled;
-  const attention = !!st && local && (st.late || lastRun?.status === "failed" || !!lastRun?.degraded);
+  const attention = !!st && local && ((st.late && !schedulerOff) || lastRun?.status === "failed" || !!lastRun?.degraded);
   const head = job.invalid ? { severity: "critical" as Severity, label: "Invalid" } : lastRun ? runChip(lastRun) : null;
 
   const actions =
@@ -197,7 +197,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             title={enabled ? "Switched on: click to switch off" : "Switched off: click to switch on"}
           >
             <span className="knob" />
-            <span>Scheduled on this machine: {enabled ? "On" : "Off"}</span>
+            <span>Enabled: {enabled ? "On" : "Off"}</span>
           </button>
           <span className="jd-foot-btns">
             <button type="button" className="abtn" onClick={() => setEditing(true)} disabled={editing}>
@@ -229,7 +229,10 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             </button>
           </p>
         ) : (
-          <p className="jd-foot-note">{isClaude ? "Runs once with Claude and asks you to confirm." : "Runs once now; the schedule is unchanged."}</p>
+          <p className="jd-foot-note">
+            {schedulerOff && enabled ? "The scheduler is off, so this job will not run on its schedule. " : ""}
+            {isClaude ? "Run now runs it once with Claude and asks you to confirm." : "Run now runs it once; the schedule is unchanged."}
+          </p>
         )}
       </div>
     ) : elsewhere ? (
@@ -263,9 +266,9 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
           <section className="jd-sec" aria-label="Needs attention">
             <h4 className="jd-attn">
               <span>Needs attention</span>
-              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : st?.late ? <span>Late</span> : null}
+              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : st?.late && !schedulerOff ? <span>Late</span> : null}
             </h4>
-            {st?.late ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
+            {st?.late && !schedulerOff ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
             {lastRun?.status === "failed" && lastRun.error ? <pre className="err-pre">{lastRun.error}</pre> : null}
             {blocked.length > 0 ? (
               <p className="pulse-blocked">
@@ -290,7 +293,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
                 {st.scheduleOverride ? <span className="pulse-dim"> · changed here</span> : null}
               </dd>
               <dt>Next run</dt>
-              <dd className={st.late ? "pulse-late" : undefined}>{st.late ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled })}</dd>
+              <dd className={st.late && !schedulerOff ? "pulse-late" : undefined}>{st.late && !schedulerOff ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff })}</dd>
               <dt>Source</dt>
               <dd>
                 {job.source?.label ?? "Dodd core"}

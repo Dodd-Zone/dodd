@@ -273,10 +273,19 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     return (
       <div className="pulse-page">
         <PageHeading title="System" sub="The scheduled jobs: their health, schedule and runs." />
-        <p className="a-banner" data-severity="critical" role="alert">
+        <div className="a-banner" data-severity="critical" role="alert">
           <Icon name="error" />
-          <span>The job list failed to load: {error}</span>
-        </p>
+          <span>
+            The jobs could not be loaded. The dashboard may be restarting or busy; try again in a moment.
+            <details className="jerr-detail">
+              <summary>Technical detail</summary>
+              <code>{error}</code>
+            </details>
+          </span>
+          <button type="button" className="abtn abtn--small" onClick={load} disabled={refreshing}>
+            {refreshing ? "Trying again…" : "Try again"}
+          </button>
+        </div>
       </div>
     );
   if (!jobs)
@@ -374,8 +383,8 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
         <span className="jw" title={st?.cron ?? undefined}>
           {describeCron(st?.cron ?? null) ?? st?.cron ?? "—"}
         </span>
-        <span className="jx" data-late={st?.late || undefined}>
-          {st ? nextDueLabel(st) : "—"}
+        <span className="jx" data-late={(st?.late && !schedulerOff) || undefined}>
+          {st ? nextDueLabel(st, { off: schedulerOff, paused }) : "—"}
         </span>
         <RunStrip runs={st?.recent ?? []} size="small" />
         <span className="jt">
@@ -385,7 +394,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     );
   };
 
-  const notices = [schedulerOff, !schedulerOff && scheduler?.reason === "dispatched-elsewhere", !schedulerOff && scheduler?.state === "standby", paused, !!configError].filter(Boolean).length;
+  const notices = [!schedulerOff && scheduler?.reason === "dispatched-elsewhere", !schedulerOff && scheduler?.state === "standby", paused, !!configError].filter(Boolean).length;
   const activeFilters = [filter.cat, filter.runner, filter.q, grouping !== "source" ? "g" : ""].filter(Boolean).length;
   const counts: Record<string, number> = { "": rows.length, attention: attention.length, on, off, elsewhere };
   const heading = (
@@ -467,17 +476,20 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
 
       {/* The answer to Pause or Resume (an error, or what the pause skipped) is always shown, never folded. */}
       {pauseNote && <p className="pulse-dim" role="status">{pauseNote}</p>}
-      <div className="jnotices" data-open={notesOpen || undefined}>
+      {/* Never folded away: with the scheduler off, "On" and a schedule must not read as jobs that will run. */}
       {schedulerOff && (
-        <p className="a-banner" data-severity="attention" role="status">
+        <p className="a-banner jsched-off" data-severity="attention" role="status">
           <Icon name="warning" />
           <span>
+            <b>Scheduler off · {on === 1 ? "1 enabled job will not run" : `${on} enabled jobs will not run`} on schedule.</b>{" "}
             {scheduler && scheduler.reason !== "DODD_SCHEDULER=0" && scheduler.message
-              ? `The scheduler is not dispatching${scheduler.state !== "disabled" ? ` in this dashboard (${scheduler.state})` : ""}: ${scheduler.message}. Run now still works.`
-              : "The scheduler is off in this dashboard (started with DODD_SCHEDULER=0): switched-on jobs do not run on their schedule here. Run now still works."}
+              ? `The scheduler is not dispatching${scheduler.state !== "disabled" ? ` in this dashboard (${scheduler.state})` : ""}: ${scheduler.message}.`
+              : "This dashboard was started with DODD_SCHEDULER=0; restart it without that setting to schedule jobs again."}{" "}
+            Run now still works.
           </span>
         </p>
       )}
+      <div className="jnotices" data-open={notesOpen || undefined}>
       {!schedulerOff && scheduler?.reason === "dispatched-elsewhere" && (
         <p className="a-banner" role="status">
           <Icon name="info" />
@@ -642,7 +654,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
         )}
         inspector={(id) => {
           const job = rows.find((j) => j.id === id);
-          if (job) return <JobDetail key={job.id} job={job} onChanged={load} />;
+          if (job) return <JobDetail key={job.id} job={job} onChanged={load} schedulerOff={schedulerOff} />;
           return (
             <RegisterInspector recordKey={id} title="Job not found">
               <p className="pulse-dim jd-pad" role="status">

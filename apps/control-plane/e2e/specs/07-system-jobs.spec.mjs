@@ -70,4 +70,26 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   await job("notes-digest").click();
   await detail.getByRole("button", { name: /run now/i }).click();
   await eventually(async () => assert.match((await detail.innerText()).replace(/\s+/g, " "), /LAST RUN\s*success[^·]*· manual/i, "no finished manual run in the detail"), { timeout: 30_000 });
+
+  // V60-10: the e2e servers run with the scheduler off, so Jobs says so above the list (not behind "Show"),
+  // and a switched-on job has no next run.
+  await go("/system");
+  await page.locator(".jrow").first().waitFor();
+  await page.getByText(/Scheduler off · \d+ enabled jobs? will not run/).first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.ok(await page.locator(".jrow .jx", { hasText: "not scheduled" }).count(), "no switched-on job reads 'not scheduled' as its next run");
+  assert.equal(await page.locator(".jrow .jx", { hasText: /^in |overdue|due now|late/ }).count(), 0, "a job still shows a next-run time with the scheduler off");
+
+  // V60-44: a failed read gives a plain message, the detail collapsed, and Try again loads the list.
+  let failing = true;
+  await page.route(/\/api\/jobs(\?.*)?$/, (route) => (failing ? route.fulfill({ status: 500, contentType: "text/plain", body: "boom" }) : route.continue()));
+  await page.goto(`${base}/system`, { waitUntil: "load" });
+  const retry = page.getByRole("button", { name: "Try again" });
+  await retry.waitFor({ timeout: 15_000 });
+  const alert = page.getByRole("alert").filter({ hasText: "could not be loaded" });
+  assert.ok(await alert.count(), "the failure message is not plain words");
+  assert.equal(await alert.locator("details").evaluate((d) => d.open), false, "the raw error is shown open");
+  failing = false;
+  await retry.click();
+  await page.locator(".jrow").first().waitFor({ timeout: 15_000 });
+  await page.unroute(/\/api\/jobs(\?.*)?$/);
 });

@@ -9,6 +9,10 @@ import { CHECK_STALE_MS, versionFactsOf, versionHealth, type VersionFacts } from
 import type { InstallStatus, PackRelease, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
 import { unreleasedEmptyText, unreleasedRows } from "../lib/unreleased.ts";
 import { CORE_SOURCE, OTHER_GROUP, groupJobs, sourceForDir } from "../lib/job-groups.ts";
+import { versionRows } from "../lib/version-rows.ts";
+import { nextDueLabel } from "../lib/pulse-format.ts";
+import { releaseTagText } from "../lib/version-rows.ts";
+import type { PackStateRow } from "../lib/pack-state.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
 let passed = 0;
@@ -282,6 +286,50 @@ check("unreleased: stage work leaves the version dots alone (informational only)
   const withStage = { ...base, lastCheck: { checkedAt: at, errors: [], repos: [rb("dodd-core", { unreleased: branch({ prepared: "0.28.0" }) })] } } as unknown as InstallStatus;
   assert.deepEqual(versionHealth(versionFactsOf(withStage, "core"), NOW), versionHealth(versionFactsOf(without, "core"), NOW));
   assert.equal(versionHealth(versionFactsOf(withStage, "core"), NOW).tone, "ok");
+});
+
+// ---------------------------------------------------------------- V60-09 / V60-43: Status wording
+const packState = (id: string, dir: string): PackStateRow => ({ id, version: "0.3.0", state: "active", reasons: [], modules: [], dir, override: null, switchable: true, switchBlocked: null });
+const packRel = (name: string, dir: string, v: string): PackRelease => ({ name, dir, version: v, newerRelease: null, atTag: v, uncommitted: 0, revision: null });
+const statusOf = (lastCheck: unknown) =>
+  ({
+    version: "0.60.0", newerRelease: null, atTag: "0.60.0", staging: false, layout: "versions", branch: null, ahead: null, uncommitted: 0, instance: null,
+    packs: [packRel("public-v060", "C:/x/github/public-v060", "0.3.0"), packRel("public-v060", "C:/x/worktrees/public-v060", "0.4.0")],
+    lastCheck, lastUpdate: null, lastCliUpgrade: null, lastUpdateSuperseded: false, lastCliUpgradeSuperseded: false,
+  }) as unknown as InstallStatus;
+const states = [packState("github", "C:/x/github/public-v060"), packState("worktree-monitoring", "C:/x/worktrees/public-v060")];
+
+check("Status: two checkouts with one folder name are told apart by the pack id, the checkout kept as detail", () => {
+  const rows = versionRows(statusOf(null), states).filter((r) => r.pack);
+  assert.deepEqual(rows.map((r) => r.name), ["github", "worktree-monitoring"]);
+  assert.deepEqual(rows.map((r) => r.checkout), ["public-v060", "public-v060"]);
+});
+check("Status: Newest release is 'not checked' before any release check, and after a failed fetch", () => {
+  assert.ok(versionRows(statusOf(null), states).every((r) => !r.checked));
+  const failed = { checkedAt: fresh, errors: [], repos: [rb("dodd-core"), rb("public-v060", { fetchError: "offline" })] };
+  const rows = versionRows(statusOf(failed), states);
+  assert.equal(rows[0].checked, true);
+  assert.deepEqual(rows.slice(1).map((r) => r.checked), [false, false]);
+});
+check("Status: a successful check of that repo makes its newest release a checked fact", () => {
+  const ok = { checkedAt: fresh, errors: [], repos: [rb("dodd-core"), rb("public-v060")] };
+  assert.ok(versionRows(statusOf(ok), states).every((r) => r.checked));
+});
+check("Packs and About say the release-tag state in one phrase", () => {
+  assert.equal(releaseTagText({ atTag: null }), "not at a release tag");
+  assert.equal(releaseTagText(null), "not a release checkout");
+});
+
+// ---------------------------------------------------------------- V60-10: next run with the scheduler off
+check("Jobs: a switched-on job has no next run while the scheduler is off or paused", () => {
+  const soon = new Date(Date.now() + 3600_000).toISOString();
+  const st = { enabled: true, managedBy: "jobs", nextDueAt: soon };
+  assert.match(nextDueLabel(st), /^in /);
+  assert.equal(nextDueLabel(st, { off: true }), "not scheduled");
+  assert.equal(nextDueLabel(st, { paused: true }), "paused");
+  assert.equal(nextDueLabel({ ...st, enabled: false }, { off: true }), "off");
+  assert.equal(nextDueLabel({ ...st, managedBy: "cron" }, { off: true }), "runs on cron's scheduler");
+  assert.equal(nextDueLabel({ ...st, late: true, nextDueAt: new Date(Date.now() - 86400_000).toISOString() }, { off: true }), "not scheduled");
 });
 
 console.log(`status-jobs selftest: ${passed} checks ok`);

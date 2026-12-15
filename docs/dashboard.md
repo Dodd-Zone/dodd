@@ -962,10 +962,12 @@ do to their Library tabs. It shows:
   single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
   workspace; see "Keyboard" below). It is on until switched off;
 - modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96) for the core and every pack: the checkout (by its
-  repo name, `dodd-acme` also when it runs from `versions/dodd-acme@<version>`)
-  with one line on why its state is what it is, the installed version, the newest
-  release, the state (Running, Update waiting, Off, Not compatible, Cannot run,
+- **Versions:** one table (Q96) for the core and every pack: a pack by its id
+  (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
+  from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
+  branch name are told apart), with one line on why its state is what it is, the
+  installed version, the newest release ("Not checked yet" until the release check
+  has fetched that repo, never the installed version standing in), the state (Running, Update waiting, Off, Not compatible, Cannot run,
   Held), whether it sits on a release tag (prod takes only releases), and for a
   contract pack its "Turn off" / "Turn on". Packs held or outside their
   `requires.core` are listed under the table. The button switches a
@@ -1211,7 +1213,7 @@ closes the detail; a name with no job shows "Job not found".
     trigger, outcome, duration, cost for Claude), each with its own log on demand
     (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
     recorded for one of those runs);
-  - a footer with the switch "Scheduled on this machine" (writes `jobs.<name>.enabled`;
+  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
     its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
