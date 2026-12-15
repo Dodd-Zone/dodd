@@ -97,7 +97,7 @@ export function RoadmapListView({ roadmaps, waiting, now }: { roadmaps: RoadmapS
   );
 
   const active = counts.active;
-  const waitingAll = sumWaiting(roadmaps.map((r) => r.waiting));
+  const waitingAll = sumWaiting(roadmaps);
   const updated = (r: RoadmapSummary) => ago(r.mtime, now) || "—";
 
   return (

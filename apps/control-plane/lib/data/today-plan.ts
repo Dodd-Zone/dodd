@@ -19,7 +19,7 @@
 // Later. Days with nothing on them are left out; Today always shows.
 
 import type { Task } from "@dodd/tasks";
-import { addDays, categoryOfTask, checklistOf, CLOSE_DAYS, compareFocus, daysBetween, focusStep, isOpen, isReadyForAgent, isScheduledNow } from "@dodd/tasks/derive";
+import { addDays, categoryOfTask, checklistOf, CLOSE_DAYS, compareFocus, daysBetween, focusStep, isOpen, isReadyForAgent } from "@dodd/tasks/derive";
 import { countScope, inScope, scopeHref, type WorkScope } from "@dodd/tasks/selectors";
 import type { AttentionAction } from "@/lib/attention-actions";
 
@@ -89,7 +89,7 @@ export interface WorkPlan {
   open: PlanTask[];
   /** How many tasks the picks above were chosen from (open.length when nothing was cut). */
   openCandidates: number;
-  /** Every open task planned for today or earlier (isScheduledNow), whatever list it sits in; never cut. */
+  /** The `planned` scope (the brief's and Tasks' count): every open task planned for today or earlier, whatever list it sits in; never cut. */
   planned: PlanTask[];
   /** The first tasks of the `ready` scope (ready for an agent), most urgent first: the same set as readyTotal
    *  and links.ready, whichever bucket of the plan a task is shown in. */
@@ -263,7 +263,7 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
   const stuck = [...blocked.map((t) => view(t, "blocked")), ...waiting.map((t) => view(t, "waiting"))];
   const stuckById = new Map(stuck.map((t) => [t.id, t]));
   // From every open task, before the picks are cut to `limit`: a sixth planned task is still planned.
-  const planned = open.filter((t) => isScheduledNow(t, today)).map((t) => plannedTasks.get(t.id) ?? stuckById.get(t.id) ?? view(t, isReadyForAgent(t) ? "agent" : "open"));
+  const planned = open.filter((t) => inScope(t, "planned", today)).map((t) => plannedTasks.get(t.id) ?? stuckById.get(t.id) ?? view(t, isReadyForAgent(t) ? "agent" : "open"));
   return {
     overdue: ov,
     doing: dg,

@@ -47,7 +47,7 @@ export function buildAgenda(plan: WorkPlan): Agenda {
   const all: AgendaGroup[] = [
     { id: "overdue" as const, title: "Overdue", tasks: plan.overdue.filter(not) },
     { id: "doing" as const, title: "In progress", tasks: plan.doing.filter(not) },
-    { id: "open" as const, title: "Can work on", tasks: plan.open.filter(not), ...(capped ? { detail: `top ${plan.open.length} of ${plan.openCandidates}` } : {}) },
+    { id: "open" as const, title: "Can work on", tasks: plan.open.filter(not), ...(capped ? { detail: `top ${plan.open.length} of ${plan.openCandidates}${plan.open.some((t) => t.id === now?.id) ? ", 1 shown as Now" : ""}` } : {}) },
     { id: "stuck" as const, title: "Waiting or blocked", tasks: plan.stuck, folded: true, detail: split },
   ].filter((g) => g.tasks.length);
   const listed = plan.overdue.length + plan.doing.length + plan.open.length + plan.stuck.length;

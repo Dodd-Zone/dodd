@@ -525,7 +525,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
             </div>
           ),
         )
-      ) : (
+      ) : view === "all" && agenda.omitted ? null : (
         <p className="td-pi-empty">{view === "all" ? (agenda.now ? "Nothing else is open." : "No open tasks.") : `No ${agenda.views.find((v) => v.id === view)?.label.toLowerCase()} tasks.`}</p>
       )}
       {view === "all" && agenda.omitted ? (

@@ -16,6 +16,7 @@ void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { RoadmapListView } = await import("../components/roadmaps/RoadmapListView");
   const { waitingRows } = await import("../lib/roadmap-waiting");
+  const { roadmapsBriefLine } = await import("@dodd/roadmaps");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const render = (props: { roadmaps: RoadmapSummary[]; waiting: ReturnType<typeof waitingRows>; now: number }) =>
@@ -85,6 +86,20 @@ void (async () => {
 
   check("the deferred views are not offered", () => {
     assert.doesNotMatch(html, /Timeline|Matrix|Dependenc/);
+  });
+
+  check("a complete or archived roadmap's leftover action counts nowhere across roadmaps: heading, list and brief agree", () => {
+    const leftover = { waiting: { actions: 1, decisions: 0, total: 1 }, waitingCount: 1 };
+    const set = [summary({ slug: "old", title: "Old", status: "complete", ...leftover }), summary({ slug: "gone", title: "Gone", status: "archived", ...leftover }), summary({ slug: "live", title: "Live" })];
+    const rowsDone = waitingRows(set, () => full);
+    const page = render({ roadmaps: set, waiting: rowsDone, now: NOW });
+    assert.deepEqual(rowsDone, []);
+    assert.match(page, /3 roadmaps · 1 active · nothing waiting on you/);
+    assert.equal(roadmapsBriefLine(set), "Roadmaps: 1 active -> /roadmaps");
+    const withLive = [...set, summary({ slug: "now", title: "Now", ...leftover })];
+    assert.equal(waitingRows(withLive, () => ({ waitingOnOwner: [{ kind: "action", title: "Approve" }] }) as unknown as ResolvedRoadmap).length, 1);
+    assert.match(render({ roadmaps: withLive, waiting: [], now: NOW }), /1 action for you/);
+    assert.equal(roadmapsBriefLine(withLive), "Roadmaps: 2 active, 1 waiting on you -> /roadmaps");
   });
 
   check("nothing waiting: the sentence, not an empty list", () => {

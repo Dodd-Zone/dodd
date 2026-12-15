@@ -2,7 +2,7 @@
 // (lib/data/today-side.ts). Both are pure: fixtures only, no workspace.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 import assert from "node:assert/strict";
-import type { Task } from "@dodd/tasks";
+import { buildBrief, type Task } from "@dodd/tasks";
 import { buildWorkPlan, liveByTask } from "../lib/data/today-plan.ts";
 import { buildSide, type SideInput } from "../lib/data/today-side.ts";
 import { filterTasks, groupTasks, tasksPageView, type TaskScope } from "../lib/tasks-view.ts";
@@ -289,7 +289,11 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
     const tasksPage = tasksPageView({ tasks: counted, today: TODAY }, { project: "", label: "", owner: "", q: "" });
     assert.equal(view("all").count, tasksPage.allOpen);
     assert.equal(view("all").count, 13);
-    assert.equal(cAgenda.groups.all.find((g) => g.id === "open")?.detail, "top 5 of 9");
+    // The header the page renders: the five picks are the four rows plus the one Now shows.
+    const canWork = cAgenda.groups.all.find((g) => g.id === "open")!;
+    assert.equal(`${canWork.title} · ${canWork.tasks.length} · ${canWork.detail}`, "Can work on · 4 · top 5 of 9, 1 shown as Now");
+    const withLate = buildAgenda(buildWorkPlan([task({ title: "late", due: "2026-11-01" }), ...counted], TODAY, [])).groups.all.find((g) => g.id === "open")!;
+    assert.equal(`${withLate.title} · ${withLate.tasks.length} · ${withLate.detail}`, "Can work on · 5 · top 5 of 9", "Now is the overdue task, not a pick");
     assert.equal(cAgenda.omitted?.count, 6);
     assert.equal(cAgenda.omitted?.text, "Showing 7 of 13 open tasks. Not listed here: 4 more you can work on beyond the top 5, and 2 ready for an agent or planned for a later day.");
     assert.equal(cAgenda.omitted?.href, scopeHref("open"));
@@ -300,6 +304,23 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
     assert.equal(view("blocked").count, countScope(counted, "waiting", TODAY) + countScope(counted, "blocked", TODAY));
     assert.equal(cAgenda.groups.blocked[0].detail, `${countScope(counted, "waiting", TODAY)} waiting · ${countScope(counted, "blocked", TODAY)} blocked`);
     assert.equal(cAgenda.groups.blocked[0].detail, "1 waiting · 1 blocked");
+  });
+  check("agenda: Planned today, the brief and /tasks?scope=planned count the same tasks, in any open status", () => {
+    const st = (status: string, category: string) => ({ status, category }) as Partial<Task>;
+    const mixed = [
+      task({ title: "todo today", scheduled: TODAY }),
+      task({ title: "doing today", scheduled: TODAY, ...st("doing", "active") }),
+      task({ title: "waiting today", scheduled: TODAY, ...st("waiting", "waiting") }),
+      task({ title: "blocked today", scheduled: TODAY, ...st("blocked", "blocked") }),
+      task({ title: "todo earlier", scheduled: "2026-11-02" }),
+      task({ title: "tomorrow", scheduled: "2026-11-13" }),
+      task({ title: "done today", scheduled: TODAY, ...st("done", "closed") }),
+    ];
+    const agendaCount = buildAgenda(buildWorkPlan(mixed, TODAY, [])).views.find((v) => v.id === "planned")!.count;
+    const brief = buildBrief({ now: new Date(`${TODAY}T12:00:00`), tasks: mixed, decisions: [], missions: [], jobs: [], paused: false, untracked: null, needsYou: [], source: "selftest" });
+    const briefCount = Number(/^Planned for today: (\d+)/m.exec(brief)?.[1]);
+    const listed = filterTasks(mixed, { project: "", label: "", owner: "", q: "", scope: "planned" }, TODAY).length;
+    assert.deepEqual([agendaCount, briefCount, listed], [5, 5, 5], brief);
   });
   check("answers: two or three options of a few words are short; long or many are not", () => {
     assert.ok(isShortAnswer(["yes", "no", "later"]));

@@ -272,12 +272,14 @@ today's reports, the notices sessions sent this week). A group shows its first t
 rows and "Show N more".
 
 **Open agenda** (`lib/data/today-agenda.ts`). The user's open tasks with a switch:
-**All open** (the `open` scope: the same count as Tasks), **Planned today** (every open
-task with a planned day on or before today, never cut to the top picks), **Overdue** and
-**Waiting or blocked** (one filter for both; its group shows the split, "2 waiting · 0
-blocked", from the same `waiting` and `blocked` scopes as the Board's columns), each with
-its count, and "Open Tasks" for the full list. Under the switch, the week in one line (`horizon` in `lib/data/today-plan.ts`:
-overdue, today, later this week, dated after the window) links to the weekly plan,
+**All open** (the `open` scope: the same count as Tasks), **Planned today** (the
+`planned` scope, as in the brief and `/tasks?scope=planned`: every open task, in any
+open status, with a planned day on or before today, never cut to the top picks),
+**Overdue** and **Waiting or blocked** (one filter for both; its group shows the split,
+"2 waiting · 0 blocked", from the same `waiting` and `blocked` scopes as the Board's
+columns), each with its count, and "Open Tasks" for the full list. Under the switch,
+the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, later
+this week, dated after the window) links to the weekly plan,
 which lives on Tasks (Tasks > Week). Under All open:
 - **Now**: the task to start with (the first overdue, else the first started, else the
   first pick), with Start, Reschedule and Skip, and the tasks a Claude session is working
@@ -460,7 +462,9 @@ of total, a bar by status), streams, what waits on you, drift and when it was up
 stream. What waits on you is owner actions plus open questions asked by the roadmap's
 tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for the register, the
 heading, each stream card ("1 decision for you") and the brief; a question belongs to the
-first stream whose step uses its task. A roadmap opens under a heading with a record key line (slug
+first stream whose step uses its task. Across roadmaps (the heading, the list, the brief)
+a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
+and page still show them. A roadmap opens under a heading with a record key line (slug
 and kind) and, on a phone, Back. Under it a summary card shows done, total and
 percent, the status, drift and ready counts, and a stacked progress bar with a
 count for each status. Streams follow as panels with their own header bar. Steps,
@@ -517,7 +521,7 @@ zone sees the same overdue and due-today records on both pages.
 | `due-week` | Open, due from today to 7 days ahead, without waiting and blocked (Today's due this week). |
 | `in-progress` | Every task in the active category, late or due today included. |
 | `waiting`, `blocked` | Open tasks in that category. |
-| `planned` | Open category, planned for today or earlier. |
+| `planned` | Any open task (started, waiting or blocked included) planned for today or earlier. |
 | `ready` | Owner AI, open category, with a `## Brief`. |
 | `overdue-ready` | Overdue and ready. |
 
