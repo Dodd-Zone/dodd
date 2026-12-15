@@ -14,7 +14,7 @@
 // Library link with its slug, a kind) opens the full form. An inbox note from the
 // full form goes through the same /api/inbox call.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { slugify } from "@dodd/tasks/derive";
 import { createItem } from "@/lib/api-client";
@@ -37,6 +37,8 @@ export function CaptureModal() {
   const [mode, setMode] = useState<"dump" | "item">("dump");
   const [text, setText] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
+  // Bumped on every edit of the brain-dump text (and on each open): a save clears the box only if nothing was typed since it was sent.
+  const textRev = useRef(0);
   // The task projects a note can be filed under (optional; the note stays in the Inbox either way).
   const [projects, setProjects] = useState<{ key: string; name: string }[]>([]);
   const [project, setProject] = useState("");
@@ -58,6 +60,7 @@ export function CaptureModal() {
       setSlug(capturePreset.presetSlug || "");
       setTitle("");
       setText("");
+      textRev.current++;
       setSaved(null);
       setProject("");
       setMode(capturePreset.presetSlug || (capturePreset.presetKind && capturePreset.presetKind !== "inbox-item") ? "item" : "dump");
@@ -94,9 +97,10 @@ export function CaptureModal() {
     const value = text.trim();
     if (!value || busy) return;
     setBusy(true);
+    const sent = textRev.current;
     try {
       const note = await captureToInbox(value, "capture", project || undefined);
-      setText("");
+      if (textRev.current === sent) setText("");
       setSaved(note.title);
       fireRefresh();
       router.refresh();
@@ -176,7 +180,7 @@ export function CaptureModal() {
                 rows={4}
                 data-initial-focus
                 value={text}
-                onChange={(e) => { setText(e.target.value); setSaved(null); }}
+                onChange={(e) => { textRev.current++; setText(e.target.value); setSaved(null); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();

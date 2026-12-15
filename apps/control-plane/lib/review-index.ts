@@ -38,6 +38,8 @@ export interface ReviewItem {
   ref?: string;
   /** Where it applies: a project, a source, or this machine. */
   where?: string;
+  /** A visible action for a row that is a notice (the paused items): what following it does. */
+  action?: string;
 }
 
 export interface ReviewIndex {
@@ -126,6 +128,15 @@ const ACTIVATION_WORD: Record<PendingGroup["state"], { word: string; role: Revie
 };
 const KIND_NOUN = { skill: "Skill", check: "Check", view: "App" } as const;
 
+const SETUP_ACTION = "Review initial setup";
+
+/** The Activation tab's badge. While activation is paused the tab has no changed groups to count (the paused notice stands for
+ *  the whole set), so it says why instead of a 0: "setup" before the first approval, "paused" when the approval state is damaged. */
+export function activationTab(needs: Pick<ReviewItem, "kind" | "action">[], count: number | null): number | "setup" | "paused" | null {
+  const notice = needs.find((i) => i.kind === "activation-paused");
+  return notice ? (notice.action === SETUP_ACTION ? "setup" : "paused") : count;
+}
+
 export function buildReviewIndex(input: ReviewInput): ReviewIndex {
   const toItem = (u: ProjectUpdateSummary): ReviewItem => ({
     key: `update:${u.project}:${u.id}`, kind: "update", title: u.reason, ...updateWord(u),
@@ -143,6 +154,7 @@ export function buildReviewIndex(input: ReviewInput): ReviewIndex {
       key: "lessons-paused", kind: "lessons-paused", title: "Lessons paused on this machine",
       word: paused < 0 ? "Lessons paused: the approval state is damaged" : "Lessons paused: not approved on this machine", glyph: "▲", role: "warn",
       detail: "No lesson is given to agents until you approve the current set. Approving again restores lesson delivery.", where: "This machine", when: null, href: "/review/lessons",
+      action: paused < 0 ? "Review and approve again" : SETUP_ACTION,
     });
   }
   const act = input.activation ?? null;
@@ -152,6 +164,7 @@ export function buildReviewIndex(input: ReviewInput): ReviewIndex {
       key: "activation-paused", kind: "activation-paused", title: "Activation paused on this machine",
       word: act.status === "corrupt" ? "Activation paused: the approval state is damaged" : "Activation paused: not approved on this machine", glyph: "▲", role: "warn",
       detail: "Dodd-managed skills, Stop-hook checks and project apps are not delivered until you approve the current set.", where: "This machine", when: null, href: "/review/activation",
+      action: act.status === "corrupt" ? "Review and approve again" : SETUP_ACTION,
     });
   }
   needs.push(...all.filter(({ u }) => isOpen(u)).sort((a, b) => RANK[a.u.status] - RANK[b.u.status] || byNewest(a, b)).map(({ item }) => item));

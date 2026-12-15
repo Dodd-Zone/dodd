@@ -5,9 +5,12 @@
 //
 // Archiving a row hides it from this tab, the tab counts and the nav badge,
 // until the row shows new activity (lib/data/inbound-archive.ts); a row that
-// came back is marked "Returned". An owner-decision row is the same record as
-// its item in Review: the inspector says so and links there, and archiving it
-// here does not resolve the decision. Keys, when focus is not in a text field:
+// came back is marked "Returned". The action is "Archive in Dodd": it changes
+// nothing at the source, and the notice it leaves offers Undo. An owner-decision
+// row is the same record as its item in Review: the inspector says so and links
+// there, and warns that archiving it here takes it out of Review too (until it
+// is restored or shows new activity) without resolving the decision. Keys, when
+// focus is not in a text field:
 //   j / k   move the selection down / up
 //   e       archive the selected row (restore it when showing archived rows)
 //   o, Enter open the selected row's link
@@ -29,6 +32,10 @@ import { Icon } from "@/components/ui/Icon";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { safeExternalHref } from "@/lib/safe-href";
 import { shortcutsOn } from "@/lib/shortcuts";
+
+/** What archiving does, said before it is done (the button's title and the inspector's foot). */
+const ARCHIVE_EFFECT = "Archive in Dodd hides the record here; it returns if it gets new activity. It changes nothing at the source.";
+const ARCHIVE_DECISION = "Archive in Dodd: removes the request from Inbound and Review until restored or new activity. The source is unchanged.";
 
 async function postArchive(source: string, row: InboundRow, archived: boolean): Promise<void> {
   const res = await fetch("/api/inbound/archive", {
@@ -60,6 +67,8 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The last archive, with its Undo (the row as it was, so Undo can restore it after the list re-read).
+  const [undo, setUndo] = useState<InboundRow | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // Where focus goes once an archived row has left the list: the next row (or the one before it), on the same kind of control.
   const pendingFocus = useRef<{ gone: string; next: string[]; control: "done" | "details" } | null>(null);
@@ -89,6 +98,7 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
         const keys = orderedKeys();
         const at = keys.indexOf(row.key);
         await postArchive(tab.id, row, !row.archived);
+        setUndo(row.archived ? null : row);
         if (control && at >= 0) pendingFocus.current = { gone: row.key, next: [...keys.slice(at + 1), ...keys.slice(0, at).reverse()], control };
         router.refresh();
       } catch (e) {
@@ -98,6 +108,23 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
       }
     },
     [tab.id, router, orderedKeys],
+  );
+
+  const undoArchive = useCallback(
+    async (row: InboundRow) => {
+      setBusy(row.key);
+      setError(null);
+      try {
+        await postArchive(tab.id, row, false);
+        setUndo(null);
+        router.refresh();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [tab.id, router],
   );
 
   // After the page re-read the feed: if the archived row left the list, focus moves to the next row's control (it would
@@ -167,7 +194,7 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
   const marked = rows.some((r) => r.decision || r.returned || r.archived);
   const recordColumn: Column<InboundRow> = { header: "Record", cell: (r) => <RecordMarks row={r} />, className: "ib-col-record" };
   const archiveColumn: Column<InboundRow> = {
-    header: "Done",
+    header: "Archive",
     headerHidden: true,
     cell: (r) => (
       <button
@@ -175,30 +202,32 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
         className="ib-archive"
         onClick={() => toggle(r, "done")}
         disabled={busy === r.key}
-        title={r.archived ? "Restore to Inbound" : "Archive (done). It comes back if it changes."}
-        aria-label={r.archived ? `Restore: ${r.title ?? r.key}` : `Done: ${r.title ?? r.key}`}
+        title={r.archived ? "Restore to Inbound" : r.decision ? ARCHIVE_DECISION : ARCHIVE_EFFECT}
+        aria-label={r.archived ? `Restore: ${r.title ?? r.key}` : `Archive in Dodd: ${r.title ?? r.key}`}
       >
         <Icon name="archive" />
-        <span className="ib-archive-label">{busy === r.key ? "…" : r.archived ? "Restore" : "Done"}</span>
+        <span className="ib-archive-label">{busy === r.key ? "…" : r.archived ? "Restore" : "Archive in Dodd"}</span>
       </button>
     ),
     className: "tbl-nowrap ib-col-done",
   };
 
-  // The record's foot (frame 0159): what Done does in one sentence, then the way to the source and Done. A record the source
-  // asked the owner to decide is the same record as the item in Review: the callout says so and links there.
+  // The record's foot (frame 0159): what archiving does in one sentence, then the way to the source and Archive in Dodd. A record
+  // the source asked the owner to decide is the same record as the item in Review: the callout says so, links there, and warns
+  // that archiving takes it out of both queues.
   const inspectorActions = (r: InboundRow) => (
     <div className="ibd-actions">
       {r.decision ? (
         <p className="ib-callout" data-tone="warn">
-          This is the same record as the item in Review. Archiving it here does not resolve the decision.{" "}
+          This is the same record as the item in Review. Archiving it in Dodd removes it from Inbound and Review until you restore it or it
+          gets new activity, and does not resolve the decision.{" "}
           <Link href="/review">Open in Review</Link>
         </p>
       ) : null}
       {r.returned ? <p className="ib-callout" data-tone="accent">Archived earlier. The source shows new activity, so it is back in the register.</p> : null}
       <div className="ibd-actions-foot">
         <p className="ibd-effect">
-          {r.archived ? "Restoring puts the record back in the register." : "Done archives the record; it returns if it gets new activity. It changes nothing at the source."}
+          {r.archived ? `Restoring puts the record back in the register${r.decision ? " and in Review" : ""}.` : ARCHIVE_EFFECT}
         </p>
         <div className="ibd-actions-row">
           {safeExternalHref(r.url) ? (
@@ -207,7 +236,7 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
             </a>
           ) : null}
           <Button variant="primary" size="lg" disabled={busy === r.key} onClick={() => toggle(r, "details")}>
-            {r.archived ? "Restore" : "Done"}
+            {r.archived ? "Restore" : "Archive in Dodd"}
           </Button>
         </div>
       </div>
@@ -240,6 +269,15 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
   return (
     <div ref={box} className="ib-board">
       {error && <p className="ib-error" role="alert">Archive failed: {error}</p>}
+      {undo && (
+        <p className="ib-returned ib-undo" role="status">
+          <Icon name="archive" size={14} />
+          <span>
+            Archived in Dodd · source unchanged{undo.decision ? " · also out of Review until restored or new activity" : ""}: {undo.title ?? undo.key}
+          </span>
+          <button type="button" className="ib-returned-act" disabled={busy === undo.key} onClick={() => void undoArchive(undo)}>Undo</button>
+        </p>
+      )}
       {returnedCount > 0 && (
         <p className="ib-returned" role="status" data-tone="warn">
           <Icon name="warning" size={14} />
@@ -265,7 +303,7 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
         </div>
       )}
       <p className="ib-keys">
-        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>e</kbd> archive · <kbd>o</kbd> open
+        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>e</kbd> archive in Dodd · <kbd>o</kbd> open
       </p>
     </div>
   );
