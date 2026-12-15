@@ -29,7 +29,7 @@ export default async function PackAboutPage({ params }: { params: Promise<{ pack
         <div className="pulse-page pk-hosted">
           <PackHostBar pack={host} current="about" />
           <div className="pk-about-page">
-            <PackAboutBody data={data} />
+            <PackAboutBody data={data} level={2} />
           </div>
         </div>
       </div>

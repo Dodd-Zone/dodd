@@ -36,13 +36,14 @@ function TaskButton({ t, planned, selected, onOpen, statusLabel }: { t: PlanTask
   );
 }
 
-function Column({ id, label, kind, tasks, planned = [], note, selected, onOpen, statusLabels }: { id?: string; label: string; kind: "overdue" | "today" | "day" | "later" | "none" | "stuck"; tasks: PlanTask[]; planned?: string[]; note?: string; selected: string | null; onOpen: (id: string) => void; /** Shown on each task, by status id (the waiting and blocked column). */ statusLabels?: Record<string, string> }) {
+function Column({ id, level = 2, label, kind, tasks, planned = [], note, selected, onOpen, statusLabels }: { id?: string; /** Day columns are h2; the columns under "Not on a day" (itself h2) are h3. */ level?: 2 | 3; label: string; kind: "overdue" | "today" | "day" | "later" | "none" | "stuck"; tasks: PlanTask[]; planned?: string[]; note?: string; selected: string | null; onOpen: (id: string) => void; /** Shown on each task, by status id (the waiting and blocked column). */ statusLabels?: Record<string, string> }) {
+  const Heading = level === 3 ? "h3" : "h2";
   return (
     <section id={id} className="wk-col" data-kind={kind} aria-label={`${label}, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}>
-      <h3 className="wk-col-h">
+      <Heading className="wk-col-h">
         <span>{label}</span>
         <span className="s-count" data-tone={kind === "overdue" && tasks.length ? "danger" : undefined}>{tasks.length}</span>
-      </h3>
+      </Heading>
       {note ? <p className="wk-col-note">{note}</p> : null}
       {tasks.map((t) => (
         <TaskButton key={t.id} t={t} planned={planned.includes(t.id)} selected={selected === t.id} onOpen={onOpen} statusLabel={statusLabels?.[t.status] ?? (statusLabels ? t.status : undefined)} />
@@ -87,10 +88,10 @@ export function WeekPlan({ plan, statuses, selected, onOpen, listHref }: { plan:
         ))}
       </div>
       <section className="wk-apart" aria-label="Not on a day">
-        <h3 className="wk-apart-h">Not on a day</h3>
+        <h2 className="wk-apart-h">Not on a day</h2>
         <div className="wk-grid wk-grid--apart">
-          {h.later.length ? <Column id="wk-later" label="Later" kind="later" tasks={h.later} note={`Dated after ${h.windowEnd.slice(5)}`} selected={selected} onOpen={onOpen} /> : null}
-          {plan.stuck.length ? <Column id="wk-stuck" label="Waiting or blocked" kind="stuck" tasks={plan.stuck} note="Not work for a day until it clears" statusLabels={statusLabels} selected={selected} onOpen={onOpen} /> : null}
+          {h.later.length ? <Column id="wk-later" level={3} label="Later" kind="later" tasks={h.later} note={`Dated after ${h.windowEnd.slice(5)}`} selected={selected} onOpen={onOpen} /> : null}
+          {plan.stuck.length ? <Column id="wk-stuck" level={3} label="Waiting or blocked" kind="stuck" tasks={plan.stuck} note="Not work for a day until it clears" statusLabels={statusLabels} selected={selected} onOpen={onOpen} /> : null}
           <section id="wk-none" className="wk-col" data-kind="none" aria-label={`No dates, ${noDates.length} tasks`}>
             <h3 className="wk-col-h">
               <span>No dates</span>

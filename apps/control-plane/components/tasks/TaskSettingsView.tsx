@@ -254,7 +254,10 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
                   return (
                     <Fragment key={p.key}>
                     <tr data-registered="">
-                      <td data-label="Color"><span className="ts-icon" aria-label={`Color of ${p.name}: ${p.color ?? "none"}`}><ProjectDot color={p.color} /></span></td>
+                      <td data-label="Color">
+                        <span className="ts-icon"><ProjectDot color={p.color} /></span>
+                        <span className="sr-only">{p.color ?? "none"}</span>
+                      </td>
                       <td data-label="Key"><code>{p.key}</code></td>
                       <td data-label="Name">{p.name}</td>
                       <td data-label="Description">{p.description ?? <span className="ts-note">none</span>}</td>

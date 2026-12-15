@@ -705,8 +705,8 @@ export function TaskDetail({
             onChange={(status) => void save({ status })}
           />,
         )}
-        {field(
-          "Who",
+        <div className="tk-field">
+          <span>Who</span>
           <div className="tk-seg" role="radiogroup" aria-label="Who does it">
             {(["me", "ai"] as const).map((o) => (
               <button key={o} type="button" role="radio" aria-checked={task.owner === o} data-on={task.owner === o ? "true" : undefined} onClick={() => task.owner !== o && void save({ owner: o })}>
@@ -714,8 +714,8 @@ export function TaskDetail({
                 {o === "me" ? "Me" : "AI"}
               </button>
             ))}
-          </div>,
-        )}
+          </div>
+        </div>
         {field(
           "Priority",
           <Select

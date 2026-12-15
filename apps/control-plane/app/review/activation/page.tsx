@@ -81,7 +81,7 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
           </ul>
         </section>
       ) : null}
-      <section aria-label="History" className="ac-history-page">
+      <section aria-label="Activation history" className="ac-history-page">
         <h2>History</h2>
         {receipts.length ? (
           <ul className="rv-list" aria-label="Approvals on this machine">
