@@ -55,6 +55,16 @@ flow("phone.filters", phone, async ({ page, go }) => {
   await filters.click();
   const scope = page.getByRole("button", { name: /^Agent: Claude Code/ });
   assert.equal(await scope.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
+  // At 320px the agent label gives way to the search field; its count stays in view.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await eventually(async () => {
+    const search = await page.locator(".sessions-toolbar input[type=search]").boundingBox();
+    const box = await scope.boundingBox();
+    const hint = await scope.locator(".sel-hint").boundingBox();
+    assert.ok(search.width >= 112, `Sessions search is ${search.width}px wide at 320px`);
+    assert.ok(hint && hint.width > 0 && hint.x + hint.width <= Math.min(box.x + box.width, 304), "the agent count is clipped at 320px");
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
   await scope.click();
   await page.getByRole("option", { name: /Codex/ }).click();
   await page.waitForURL("**/sessions/codex");

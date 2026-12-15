@@ -240,9 +240,11 @@ button.sd-stat { padding: 2px 6px; margin: 0 -6px; background: var(--surface-0);
 @media (max-width: 760px) {
   /* The agent switch shows the filtered count. The header already counts untracked sessions. */
   .sessions-shell .sessions-toolbar { gap: 6px; }
-  .sessions-shell .sessions-toolbar input[type="search"] { flex: 1 1 0; min-width: 0; }
+  /* At 320px the search keeps room to type; the agent label shortens first and its count stays. */
+  .sessions-shell .sessions-toolbar input[type="search"] { flex: 1 1 0; min-width: 112px; }
   .ss-notice[data-all] { display: none; }
-  .sessions-toolbar .sel.ss-scope { max-width: 50%; }
+  .sessions-toolbar .sel.ss-scope { flex: 1 1 0; min-width: 0; max-width: max-content; }
+  .sessions-toolbar .sel.ss-scope .sel-hint { flex: none; }
   .sessions-toolbar .sel-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sessions-toolbar .compact-filters .sel { max-width: 100%; }
   .sessions-toolbar .abtn { flex-basis: 100%; min-height: 44px; }
