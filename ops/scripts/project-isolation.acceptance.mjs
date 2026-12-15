@@ -246,7 +246,7 @@ try {
   check("N5", "the confirm dialog shows the destination without its query and the effect", dialog.includes(`${feedBase}/hooks/deploy`) && !dialog.includes("sig=hidden") && dialog.includes("Starts the staging deploy"), dialog);
   check("U9", "nothing was sent before the confirm", hooks.length === 0);
   await shot("confirm");
-  await page.click("[data-confirm=\"project.trigger\"] button.pj-open");
+  await page.click("[data-confirm=\"project.trigger\"] button[data-confirm-send]");
   await sleep(2500);
   check("U9", "the trigger is sent once after the confirm, with the header from the environment", hooks.length === 1 && hooks[0].auth === TOKEN && JSON.parse(hooks[0].body).trigger === "deploy", JSON.stringify(hooks.map((h) => ({ ...h, auth: h.auth ? "set" : "none" }))));
   // P4 (D28): after the owner clicked into the app, a link sends the frame to a page that holds its

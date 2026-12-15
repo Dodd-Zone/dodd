@@ -50,8 +50,8 @@
    The legacy rule goes away with the last converted page. */
 .jv-page {
   padding: var(--frame-pt) var(--frame-px) var(--space-9);
-  max-width: 1720px;
-  margin: 0 auto;
+  max-width: var(--frame-max);
+  margin: 0;
 }
 
 /* The legacy container clips overflow (it hosted fixed-height panes).
@@ -83,7 +83,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
 }
-button { font-family: inherit; }
+button, input, select, textarea { font: inherit; }
 a { color: inherit; text-decoration: none; }
 ::selection { background: var(--accent-soft); color: var(--fg); }
 
@@ -97,31 +97,17 @@ a { color: inherit; text-decoration: none; }
 /* ===== Primitives ===== */
 /* Kind, status and pill tags in the Carbon shape (components.css .c-tag):
    3px corners, a tint fill, no border, a mono 12px word. */
-.kind-chip {
-  display: inline-flex; align-items: center; gap: 6px; height: 20px;
-  padding: 0 6px; border-radius: var(--radius-sm); font: 500 12px/16px var(--font-mono);
-  background: var(--surface-2); color: var(--fg-2); text-transform: lowercase; white-space: nowrap;
-}
+.kind-chip { text-transform: lowercase; }
 .kind-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); flex-shrink: 0; }
 
 /* A mission's status (StatusBadge): active is blue (running work), a draft is
    neutral (todo), on hold amber (waiting), complete emerald (done). */
-.status-badge {
-  display: inline-flex; align-items: center; height: 20px;
-  padding: 0 6px; border-radius: var(--radius-sm); border: 1px solid transparent;
-  background: var(--surface-2); color: var(--fg); font: 500 12px/16px var(--font-mono); white-space: nowrap;
-}
+.status-badge { color: var(--fg); }
 .status-badge.active    { background: var(--info-weak); color: var(--info); }
 .status-badge.draft     { background: var(--surface-2); color: var(--fg); }
 .status-badge.on-hold   { background: var(--warn-weak); color: var(--warn); }
 .status-badge.complete  { background: var(--ok-weak); color: var(--ok); }
 
-.pill {
-  display: inline-flex; align-items: center; min-height: 20px;
-  font: 500 12px/16px var(--font-mono);
-  padding: 0 6px; border-radius: var(--radius-sm); border: 1px solid transparent;
-  background: var(--surface-2); color: var(--fg-2);
-}
 .pill.warn { background: var(--warn-weak); color: var(--warn); }
 .pill.ok { background: var(--ok-weak); color: var(--ok); }
 .pill.danger { background: var(--danger-weak); color: var(--danger); }
@@ -400,8 +386,8 @@ a { color: inherit; text-decoration: none; }
 .btn:hover { background: var(--surface-1); border-color: var(--fg); }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; border-style: dashed; }
-.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
-.btn.primary:hover { background: var(--accent); filter: brightness(1.08); }
+.btn.primary:not(:disabled) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .btn.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
 .btn.danger:hover { background: color-mix(in srgb, var(--danger) 16%, transparent); }
 .btn.tiny { min-height: 32px; padding: 0 11px; font-size: 13px; }
@@ -547,13 +533,13 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .sessions-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex-shrink: 0; }
 .sessions-toolbar input[type="search"] {
   flex: 1; min-width: 240px; max-width: 460px;
-  background: var(--surface-1); border: 1px solid var(--line-strong); color: var(--fg);
+  background: var(--field-ground); border: 1px solid var(--line-strong); color: var(--fg);
   border-radius: var(--radius-full); padding: 7px 14px; font-size: 13px; font-family: inherit;
 }
 .sessions-toolbar input[type="search"]::placeholder { color: var(--fg-3); }
 .sessions-toolbar input[type="search"]:focus { outline: none; border-color: var(--accent); }
 .sessions-toolbar select, .sessions-toolbar .sel {
-  flex-shrink: 0; background: var(--surface-1); border: 1px solid var(--line-strong); color: var(--fg);
+  flex-shrink: 0; background: var(--field-ground); border: 1px solid var(--line-strong); color: var(--fg);
   border-radius: var(--radius-full); padding: 7px 12px; font-size: 13px; font-family: inherit;
 }
 .sessions-count { margin-left: auto; font-size: 12px; color: var(--fg-3); }
@@ -703,7 +689,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
   cursor: pointer; text-transform: capitalize;
 }
 .inv-status-btn:hover { color: var(--fg); background: var(--surface-3); }
-.inv-status-btn.active { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.inv-status-btn.active { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
 .inv-status-btn:disabled { opacity: 0.6; cursor: default; }
 
 .inv-pin-btn {
@@ -715,11 +701,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .inv-pin-btn:disabled { opacity: 0.6; cursor: default; }
 
 .inv-linked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.inv-ticket {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: var(--surface-2); border: 0; border-radius: var(--radius-full);
-  padding: 2px 4px 2px 10px; font-size: 12px; font-family: var(--font-mono); color: var(--fg);
-}
+.inv-ticket { padding-right: 4px; color: var(--fg); }
 .inv-ticket-x {
   background: transparent; border: 0; color: var(--fg-3); cursor: pointer;
   font-size: 14px; line-height: 1; padding: 0 4px;
@@ -727,10 +709,10 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .inv-ticket-x:hover { color: var(--danger); }
 .inv-ticket-x:disabled { opacity: 0.5; cursor: default; }
 .inv-ticket-input {
-  background: transparent; border: 1px dashed var(--line-strong); border-radius: var(--radius-full);
+  background: var(--field-ground); min-height: var(--field-height); border: 1px solid var(--line-strong); border-radius: var(--radius-full);
   color: var(--fg); padding: 3px 10px; font-size: 12px; width: 130px; font-family: var(--font-mono);
 }
-.inv-ticket-input:focus { outline: 0; border-color: var(--accent); border-style: solid; }
+.inv-ticket-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
 
 .inv-triage-note {
   font-size: 12px; color: var(--fg-3); line-height: 1.45;
@@ -741,7 +723,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .inv-body { flex: 1; overflow: auto; padding: 20px 24px 32px; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a badge at the top, and an
    accent edge, so it is never mistaken for prod. */

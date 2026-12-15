@@ -95,8 +95,8 @@ title and context line; the shell draws them in the bar (`TopBar.tsx`, `PageTitl
 A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
 with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 `/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
-destination's name and the h1 stays in the page for screen readers. The context line gives
-way before the title; a cut title shows its whole text as a tooltip. At 1024px and below
+destination's name and the h1 stays in the page for screen readers. The context line wraps
+to two lines. A cut title shows its whole text as a tooltip. At 1024px and below
 search and Quick capture show only their icons.
 
 **Destination tabs.** Under the bar on Work, Knowledge, Activity and System: the
@@ -117,14 +117,15 @@ be read) and the owner with the date. Work's own pages are its chip row.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
-in the same place on every page and the list pattern does not jump sideways between pages.
+in the same place on every page. List pages stay left-aligned and stop growing at
+1720px, including the inspector.
 
 ## Look
 
 The look is Carbon, the v0.50 design system.
 - **Dark only.** There is no light theme; the dashboard ignores the OS setting.
 - **Emerald** marks what is interactive and selected, and fills the one committing
-  action on a screen; **platinum** fills Quick capture (Q89). Coral, amber, emerald and blue mean only blocked,
+  action on a screen. **Platinum** fills Quick capture and the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
   attention, done and active, and always come with an icon and a word, so a status
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
@@ -148,7 +149,7 @@ The look is Carbon, the v0.50 design system.
   (32px, 44px on a phone: primary is emerald for the one action that commits a
   decision or a write, open is platinum for the primary open action, then
   secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
-  `StatusTag` (a square tinted tag with a glyph and a mono word; `tagTone()` maps a
+  `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
   status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
   (a joined control for a page's views or queues) and `FilterChips` (square chips
   with counts), both buttons or links, 44px on a phone; `SegmentedProgress` (1px
@@ -177,7 +178,8 @@ The look is Carbon, the v0.50 design system.
   Pages move onto the blocks slice by slice.
 - **Icons** are an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
-- **Controls.** Form fields are 36px high (44px under 760px) and buttons 38px. Links
+- **Controls.** Single-line fields are 36px high (44px at 760px and below). They
+  share the `--surface-0` background with multiline fields. Links
   use the text color with an accent underline. Dropdowns, dates and times use the
   dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
   `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's
@@ -487,7 +489,7 @@ a step is its title and status on one row with its task under it, and the contro
 The page uses the shared page frame (frames 0113 and 0117): the heading row with the
 open, overdue and ready counts under the title, then the view tabs (Today, Board, List:
 links, so `?view=` and every filter stay in the address; a fourth, Week, is the weekly plan
-below), quick add, the filter bar and the register. A list row reads status, key, title, then priority, project, labels,
+below) with quick add on one row, then the filter bar and the register: two control rows above the first task, whether or not a task is open. A list row reads status, key, title, then priority, project, labels,
 checklist progress and due date; on a phone the key sits on the first line, the title
 under it and the facts under that. A task opens in the page frame's inspector
 beside the register (`?task=`): a side panel above 1240px, a sheet over the page below
@@ -499,10 +501,18 @@ that, a full page with Back on a phone. The old `?full=1` is ignored.
 | Board | A column per status in the task settings (closed ones show the last 14 days). Drag a card to change its status; grouped, each group is a lane, and dragging a card to another lane moves it to that project, priority or owner. |
 | List | Open, finished or all, in sections when grouped. |
 
-**The filter bar** above every view filters by task scope, project (or "No project"), label,
-owner and text (keys, titles and notes), and groups by project, status (not on
-the board), priority or owner. Rows and cards show a task's key (`CSA-12`) and
+**The filter bar** above every view is one row: the scope chips (Open, Overdue, Ready, with
+counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
+is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
+project"), label, owner, grouping by project, status (not on the board), priority or owner,
+the List's Open, Finished or All, and Clear filters. The search is written to the address as you type
+(`?q=`), so a view switch, a task opening or a reload keeps it; the box needs no Enter. Clear filters also resets the List's Finished or All. On a phone one **Add & filter** button opens quick
+add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
 its project's name and color.
+
+The List's Plan / Due column shows while the list pane is 800px wide or more; beside the inspector,
+when it is narrower, the due or late text goes under the title instead. The Board's columns are at least
+200px wide; when they still do not fit, an edge fade and a line of text under the board say it scrolls sideways.
 
 The counts for open, overdue and ready-for-an-agent tasks open the corresponding
 filtered list and keep the current project, label, owner and search filters.
@@ -544,14 +554,16 @@ URL parameters:
 - `?view=today|week|board|list`;
 - `?task=T-0042` opens a task in the inspector;
 - `?scope=` one of the work scopes above (`open`, `overdue`, `overdue-workable`, `due-today`, `due-week`, `in-progress`, `waiting`, `blocked`, `planned`, `ready`, `overdue-ready`) filters the records by task scope;
-- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`.
+- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`;
+- `?show=done|all` is the List's Finished or All tasks (open tasks when it is absent), so a reload or a shared link keeps the list a task was chosen from.
 
 **Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
-counts, over the tasks the filter bar lets through. Columns: Overdue, Today, each later
-day with something on it up to seven days ahead, Later (dated beyond that), Waiting or blocked
+counts, over the tasks the filter bar lets through. A dated grid of at most seven columns
+(Overdue, Today, each later day with something on it up to seven days ahead) is followed by a
+labelled section, **Not on a day**: Later (dated beyond that), Waiting or blocked
 (every waiting or blocked task, dated or not, with its status; it is not work for a day) and
-No dates (open, no deadline, no planned day). Every open task is in exactly one column, so
-they add up to the open count under the title. A task sits on its deadline when it is close,
+No dates (open, no deadline, no planned day). The summary line links each of those counts to its
+column. Every open task is in exactly one column, so they add up to the open count under the title. A task sits on its deadline when it is close,
 else on its planned day (marked "planned day"). Nothing is capped; the page scrolls. A task button opens it in the inspector. A phone gets one
 column.
 

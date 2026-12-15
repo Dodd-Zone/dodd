@@ -167,7 +167,7 @@ function ActionButtons({ actions, primary = true }: { actions: AttentionAction[]
   return (
     <>
       {actions.map((a, i) => {
-        const variant = i === 0 && primary ? "open" : a.tone === "danger" ? "danger" : i > 1 ? "ghost" : undefined;
+        const variant = i === 0 && primary && a.href ? "open" : a.tone === "danger" ? "danger" : i > 1 ? "ghost" : undefined;
         return a.href ? (
           <Link key={a.label} href={a.href} className="s-btn" data-size="sm" data-variant={variant} onClick={(e) => e.stopPropagation()}>
             {a.label}
@@ -539,8 +539,8 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
             </div>
           ),
         )
-      ) : view === "all" && agenda.omitted ? null : (
-        <p className="td-pi-empty">{view === "all" ? (agenda.now ? "Nothing else is open." : "No open tasks.") : `No ${agenda.views.find((v) => v.id === view)?.label.toLowerCase()} tasks.`}</p>
+      ) : view === "all" && (agenda.omitted || !agenda.now) ? null : ( // with no "now" task its card already says nothing is open
+        <p className="td-pi-empty">{view === "all" ? "Nothing else is open." : `No ${agenda.views.find((v) => v.id === view)?.label.toLowerCase()} tasks.`}</p>
       )}
       {view === "all" && agenda.omitted ? (
         <p className="td-weekline" data-omitted={agenda.omitted.count}>

@@ -236,7 +236,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       <section className="ts-sec" aria-labelledby="ts-projects">
         <header>
           <h2 id="ts-projects">Projects</h2>
-          <button type="button" className="abtn abtn--primary" onClick={() => setAdding(true)} disabled={dirty} title={dirty ? "Save or discard your changes first" : undefined}>
+          <button type="button" className="c-btn" onClick={() => setAdding(true)} disabled={dirty} title={dirty ? "Save or discard your changes first" : undefined}>
             <Icon name="plus" size={14} /> Add project
           </button>
         </header>
