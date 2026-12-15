@@ -45,6 +45,8 @@ void (async () => {
     title: `Provider health checks: verify the staging rollback dry-run before the maintenance window opens (${i + 1})`,
     project: ["ATL", "ATL", "LDG", "WEB", undefined][i % 5], status: i % 4 === 3 ? "done" : "todo", ...(i % 6 === 0 ? { due: "2020-01-01" } : {}),
   }, "Notes.\n"));
+  // A free-text label no project claims: the store keeps it as typed, and the Tasks page still counts the task (V60-22).
+  const stray = store.create({ title: "Side work under a label no project claims", project: "side-project", status: "todo" }, "Notes.\n");
   put("content/missions/2026-12-01-hardening/README.md", '---\ntype: mission\nschema_version: 1\nstatus: active\ncreated: "2026-12-01"\npriority: P1\ntags: []\nproject: ATL\n---\n\n# Mission: Deployment hardening\n\n## Objective\n\nHarden.\n');
   // A task-settings-only project (WEB) with a mission and a recorded session of its own.
   put("content/missions/2026-12-02-site/README.md", '---\ntype: mission\nschema_version: 1\nstatus: active\ncreated: "2026-12-02"\npriority: P1\ntags: []\nproject: WEB\n---\n\n# Mission: Relaunch the site\n\n## Objective\n\nShip.\n');
@@ -85,6 +87,15 @@ void (async () => {
     assert.equal(model.unassigned.open, 3, "tasks with no project");
   });
 
+  await check("V60-22: the total is every open task, and its parts (in projects, none, other labels) add up to it", async () => {
+    const { isOpen } = await import("@dodd/tasks/derive");
+    const everyOpen = [...tasks, stray].filter(isOpen).length; // what the Tasks page lists as open
+    assert.equal(model.openTotal, everyOpen);
+    assert.deepEqual(model.otherLabels, [{ label: "side-project", open: 1 }], "a label no project claims is counted, not dropped");
+    const inProjects = model.projects.reduce((n, p) => n + p.open, 0);
+    assert.equal(inProjects + model.unassigned.open + model.otherLabels.reduce((n, o) => n + o.open, 0), model.openTotal);
+  });
+
   await check("U8: a project's detail, and no detail for an unknown key", () => {
     const d = detail("ATL")!;
     assert.equal(d.openTasks.length, 5);
@@ -118,7 +129,7 @@ void (async () => {
 
   await check("the empty workspace has no projects and no failure", () => {
     const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, statusLabels: {}, missions: [], sessions: [], questions: [], today: "2026-12-14" });
-    assert.deepEqual([empty.projects, empty.invalid, empty.unassigned], [[], [], { open: 0, tasks: [] }]);
+    assert.deepEqual([empty.projects, empty.invalid, empty.unassigned, empty.openTotal, empty.otherLabels], [[], [], { open: 0, tasks: [] }, 0, []]);
     assert.equal(empty.detail("ATL"), null);
   });
 

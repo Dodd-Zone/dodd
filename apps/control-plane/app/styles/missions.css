@@ -12,21 +12,7 @@
 
 /* ---- Toolbar: filter, status switch, project (one row); .mbar is the roadmaps pages' row ---- */
 .mbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-.a-field {
-  display: flex;
-  flex: 1 1 240px;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  color: var(--fg-3);
-}
-.a-field input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--fg); font: inherit; font-size: 13px; }
-.a-field input::placeholder { color: var(--fg-3); }
-.a-field:focus-within { border-color: var(--accent); }
+.a-field { flex: 1 1 240px; min-width: 0; }
 .a-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface-1); }
 .a-seg button {
   min-height: 34px;
@@ -44,7 +30,7 @@
 .a-seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); }
 .a-seg button:hover { color: var(--fg); }
 .a-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.mr-project { min-height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); color: var(--fg); font: inherit; font-size: 13px; }
+.mr-project { min-height: var(--field-height); padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--field-ground); color: var(--fg); font: inherit; font-size: 13px; }
 .mr-project:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A Needs-you flag under a mission's title: its rank and severity, linked to Today. */
@@ -94,6 +80,15 @@
 .missions .mr-table .mr-st { width: 120px; }
 .missions .mr-table .mr-num { width: 100px; }
 .missions .mr-table .mr-cp { width: 108px; }
+/* A narrow list hides the Checkpoints and Next step columns and gives the name the room: what is filled in moves under
+   the name as one line (V60-16). It goes by the list's own width, not the window's, because the inspector takes a
+   different share at each window width. Below 1100px a name no longer fits on one line beside the two columns. */
+.missions .rg-list { container: mr-list / inline-size; }
+.mr-compact { display: none; margin-top: 2px; color: var(--fg-2); font: 400 12px/16px var(--font-sans); overflow-wrap: anywhere; }
+@container mr-list (max-width: 1099px) {
+  .missions .mr-table .mr-wide { display: none; }
+  .missions .mr-compact { display: block; }
+}
 .mr-title, .mr-card-title { color: var(--fg); font-weight: 600; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .mr-key { display: block; margin-top: 2px; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
 .mr-flags { display: inline-flex; flex-wrap: wrap; gap: 6px; }
@@ -105,10 +100,9 @@
 .mr-table a { color: var(--fg); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .mr-table a:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .mr-table a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mr-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--fg-2); }
-.mr-status[data-status="active"] { color: var(--info); }
-.mr-status[data-status="complete"] { color: var(--ok); }
-.mr-status[data-status="on-hold"] { color: var(--warn); }
+.mr-status[data-status="active"] { background: var(--info-weak); color: var(--info); }
+.mr-status[data-status="complete"] { background: var(--ok-weak); color: var(--ok); }
+.mr-status[data-status="on-hold"] { background: var(--warn-weak); color: var(--warn); }
 .mr-cards li { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .mr-card-top > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .mr-card-top, .mr-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }

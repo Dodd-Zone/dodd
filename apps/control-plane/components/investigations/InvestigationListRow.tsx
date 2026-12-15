@@ -63,10 +63,10 @@ export function InvestigationListRow({
       </span>
       <span className="inv-cell inv-cell-num" data-label="causes" title="candidate causes" aria-label={`${row.candidateCount} candidate causes`}>{row.candidateCount}</span>
       <span className="inv-cell inv-cell-num" data-label="evidence" title="evidence items" aria-label={`${row.evidenceCount} evidence items`}>{row.evidenceCount}</span>
-      <span className="inv-cell inv-cell-tickets mono">
+      <span className="inv-cell inv-cell-tickets mono" data-label="Tickets">
         {linked.length ? <>{linked[0]}{linked.length > 1 ? ` +${linked.length - 1}` : ""}</> : <span className="soft">none</span>}
       </span>
-      <span className="inv-cell inv-cell-reviewed" data-late={review.late || undefined}>
+      <span className="inv-cell inv-cell-reviewed" data-label="Last reviewed" data-late={review.late || undefined}>
         {review.late && review.text !== "never" ? <span aria-hidden="true">△ </span> : null}
         {review.text}
       </span>

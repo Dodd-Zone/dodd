@@ -204,7 +204,7 @@ export function ProcessModal() {
                   Close
                 </button>
                 {result.gone ? null : (
-                  <Link id="process-open" className="btn primary" href={result.href} onClick={closeProcess}>
+                  <Link id="process-open" className="c-btn c-btn--open" href={result.href} onClick={closeProcess}>
                     {result.what === "task" ? `Open ${result.key}` : "Open the item"}
                   </Link>
                 )}

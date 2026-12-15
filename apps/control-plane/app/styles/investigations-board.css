@@ -21,7 +21,7 @@
   cursor: pointer; transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 .invb-toggle-btn:hover { color: var(--fg); background: var(--surface-3); }
-.invb-toggle-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.invb-toggle-btn[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
 .invb-toggle-btn:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
 
 /* ---------- Board page ---------- */
@@ -165,10 +165,9 @@ a.inv-superseded-target:hover { text-decoration: underline; }
 .inv-cell-title { display: flex; flex-direction: column; gap: 2px; }
 .inv-page .inv-cell-title .inv-row-title { white-space: normal; overflow: visible; text-overflow: clip; }
 .inv-row-key { color: var(--fg-3); font-size: 12px; line-height: 16px; }
-.inv-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--fg-2); }
-.inv-status[data-status="active"] { color: var(--info); }
-.inv-status[data-status="resolved"] { color: var(--ok); }
-.inv-status[data-status="open"] { color: var(--warn); }
+.inv-status[data-status="active"] { color: var(--info); background: var(--info-weak); }
+.inv-status[data-status="resolved"] { color: var(--ok); background: var(--ok-weak); }
+.inv-status[data-status="open"] { color: var(--warn); background: var(--warn-weak); }
 .inv-cell-tickets, .inv-cell-reviewed { font-size: 13px; color: var(--fg-2); white-space: nowrap; }
 .inv-cell-reviewed[data-late] { color: var(--warn); }
 .inv-save { color: var(--fg-3); font-size: 12px; min-width: 64px; }
@@ -184,10 +183,15 @@ a.inv-superseded-target:hover { text-decoration: underline; }
 /* A narrow list pane (laptop and under) cannot hold six columns: a row wraps, counts say what they count. */
 @media (max-width: 1280px) {
   .inv-cols { display: none; }
-  .inv-page .inv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-height: 64px; }
+  /* The row is a button that stacks (a column) by default; the compact form lays its facts side by side and
+     wraps them, so a narrow card never scrolls sideways (V60-17). */
+  .inv-page .inv-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-height: 64px; max-width: 100%; }
   .inv-cell-title { flex: 1 0 100%; }
   .inv-cell-num { text-align: left; }
   .inv-cell-num::after { content: " " attr(data-label); color: var(--fg-3); }
+  /* The ticket and review cells name themselves, so "none" and "never" are never bare. */
+  .inv-cell-tickets, .inv-cell-reviewed { white-space: normal; }
+  .inv-cell-tickets::before, .inv-cell-reviewed::before { content: attr(data-label) " "; color: var(--fg-3); }
 }
 @media (max-width: 900px) {
   .libpage-body > .inv-page { grid-template-columns: minmax(0, 1fr); }

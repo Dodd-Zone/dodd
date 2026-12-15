@@ -50,7 +50,7 @@ try {
     ["a node script echoing a confirm digest", "node -e \"fetch('http://127.0.0.1:3000/api/projects/ATLAS/app/actions',{method:'POST',body:JSON.stringify({confirm:'x'})})\""],
   ]) check(`asks: ${name}`, decide("Bash", { command }).reason.includes("project app's actions"), command);
   check("asks: a fetch tool posting to the action route", asks("mcp__web__fetch", { url: "http://127.0.0.1:3000/api/projects/ATLAS/app/actions", method: "POST" }));
-  check("asks: a browser tool clicking the confirm dialog", asks("mcp__playwright__browser_click", { element: "Send", ref: "[data-confirm=\"project.trigger\"] button.pj-open" }));
+  check("asks: a browser tool clicking the confirm dialog", asks("mcp__playwright__browser_click", { element: "Send", ref: "[data-confirm=\"project.trigger\"] button[data-confirm-send]" }));
   check("asks: a browser tool on the app tab that clicks Send", asks("mcp__t3-code__preview_act", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=app", action: "click", target: "Send" }));
   check("free: a browser tool opening the app tab only", silent("mcp__t3-code__preview_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=app" }));
   // The Access tab's own buttons: a click-through stays an accepted limit, this keeps the same speed bump as Send.
