@@ -141,6 +141,49 @@ export function lineEndingsOnly(before: string, after: string): boolean {
 }
 
 /** Which commands of a check were added or removed between the approved list and the other one (by label and command). */
+type Cmd = { label: string; command: string };
+
+/** What a check's change does to its command list, counted with repeats (a list, not a set), for the summary that leads the
+ *  inspector: a command whose label stays but whose command changed; added and removed commands; a repeat of a command that
+ *  was already there, or one repeat fewer; and whether the commands both lists share now run in another order. */
+export function commandSummary(approved: Cmd[], current: Cmd[]) {
+  const k = (x: Cmd) => `${x.label}\u0000${x.command}`;
+  // Pair equal commands occurrence by occurrence; what is left over on either side is added or removed.
+  const leftover = (from: Cmd[], against: Cmd[]) => {
+    const pool = new Map<string, number>();
+    for (const x of against) pool.set(k(x), (pool.get(k(x)) ?? 0) + 1);
+    const kept: string[] = [];
+    const rest: Cmd[] = [];
+    for (const x of from) {
+      const n = pool.get(k(x)) ?? 0;
+      if (n) { pool.set(k(x), n - 1); kept.push(k(x)); } else rest.push(x);
+    }
+    return { kept, rest };
+  };
+  const cur = leftover(current, approved);
+  const app = leftover(approved, current);
+  let added = cur.rest;
+  let removed = app.rest;
+  const changed: { from: Cmd; to: Cmd }[] = [];
+  for (const to of cur.rest) {
+    const from = removed.find((r) => r.label === to.label);
+    if (!from || added.some((a) => a !== to && a.label === to.label)) continue;
+    changed.push({ from, to });
+    removed = removed.filter((r) => r !== from);
+    added = added.filter((a) => a !== to);
+  }
+  const before = new Set(approved.map(k));
+  const after = new Set(current.map(k));
+  return {
+    changed,
+    added: added.filter((x) => !before.has(k(x))),
+    repeated: added.filter((x) => before.has(k(x))),
+    removed: removed.filter((x) => !after.has(k(x))),
+    unrepeated: removed.filter((x) => after.has(k(x))),
+    reordered: app.kept.join("\n") !== cur.kept.join("\n"),
+  };
+}
+
 export function commandChanges(approved: { label: string; command: string }[], current: { label: string; command: string }[]) {
   const key = (c: { label: string; command: string }) => `${c.label}\u0000${c.command}`;
   const a = new Set(approved.map(key));
