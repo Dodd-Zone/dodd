@@ -79,17 +79,28 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const params = useSearchParams();
   const today = data.today;
 
+  // The search box before Enter or blur: every link and menu below carries it, so switching view
+  // (a link) or a menu never drops what was typed. It follows the address when that changes (Back, Clear filters).
+  const qParam = params.get("q") ?? "";
+  const [qDraft, setQDraft] = useState(qParam);
+  const [qSeen, setQSeen] = useState(qParam);
+  if (qSeen !== qParam) {
+    setQSeen(qParam);
+    setQDraft(qParam);
+  }
+  const draft = qDraft.trim();
+
   const withParams = useCallback(
     (patch: Record<string, string | null>) => {
       const next = new URLSearchParams(params.toString());
-      for (const [k, v] of Object.entries(patch)) {
+      for (const [k, v] of Object.entries({ q: draft, ...patch })) {
         if (v === null || v === "") next.delete(k);
         else next.set(k, v);
       }
       const qs = next.toString();
       return qs ? `${pathname}?${qs}` : pathname;
     },
-    [params, pathname],
+    [params, pathname, draft],
   );
 
   // ?task= opens the inspector: Back closes it, and closing does not leave an entry that reopens it.
@@ -132,7 +143,9 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const viewProps = { tasks: shown, today, onOpen: open, selected: data.selected, meta, group };
 
   // The List view's own scope (open, finished, all), unless a work scope from the filter bar already decides.
-  const [listScope, setListScope] = useState<ListScope>("open");
+  // It is ?show= in the address, so a reload or a shared link keeps the list the task was chosen from.
+  const showParam = params.get("show");
+  const listScope: ListScope = showParam === "done" || showParam === "all" ? showParam : "open";
   const scoped = Boolean(filter.scope);
   const listRows = useMemo(
     () => (data.view === "list" ? shown.filter((t) => scoped || (listScope === "open" ? isOpen(t) : listScope === "done" ? !isOpen(t) : true)).sort(compareTasks) : []),
@@ -199,10 +212,10 @@ export function TasksView({ data }: { data: TasksPageData }) {
           />
           <input
             type="search"
-            defaultValue={filter.q}
-            key={`q:${filter.q}`}
-            onKeyDown={(e) => e.key === "Enter" && setParam("q", (e.target as HTMLInputElement).value.trim())}
-            onBlur={(e) => e.target.value.trim() !== filter.q && setParam("q", e.target.value.trim())}
+            value={qDraft}
+            onChange={(e) => setQDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && setParam("q", draft)}
+            onBlur={() => draft !== filter.q && setParam("q", draft)}
             placeholder="Search keys, titles and notes"
             aria-label="Search tasks"
           />
@@ -254,11 +267,11 @@ export function TasksView({ data }: { data: TasksPageData }) {
                 { value: "done", label: "Finished" },
                 { value: "all", label: "All" },
               ]}
-              onChange={setListScope}
+              onChange={(v) => setParam("show", v === "open" ? "" : v)}
             />
           ) : null}
           {filtered ? (
-            <button type="button" className="abtn" onClick={() => router.replace(withParams({ project: null, [UNFILED_PARAM]: null, label: null, owner: null, q: null, scope: null }), { scroll: false })}>
+            <button type="button" className="abtn" onClick={() => { setQDraft(""); router.replace(withParams({ project: null, [UNFILED_PARAM]: null, label: null, owner: null, q: null, scope: null }), { scroll: false }); }}>
               Clear filters
             </button>
           ) : null}

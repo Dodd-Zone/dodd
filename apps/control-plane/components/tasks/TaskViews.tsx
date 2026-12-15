@@ -220,7 +220,14 @@ function TodayBuckets({ tasks, today, onOpen, selected, meta, hideProject }: Omi
 export function TodayView({ tasks, today, onOpen, selected, meta, group }: ViewProps) {
   const open = useMemo(() => tasks.filter(isOpen), [tasks]);
   if (!open.length) {
-    return <p className="tk-empty tk-empty-big">No open tasks here. Add one above, change the filters, or capture a thought in the brain dump and triage it later.</p>;
+    // The add field is above the list on a desktop and behind "Add & filter" on a phone (tasks.css): say only the one that is true.
+    return (
+      <p className="tk-empty tk-empty-big">
+        No open tasks here.{" "}
+        <span className="tk-wide-only">Add one above, change the filters, or capture a thought in the brain dump and triage it later.</span>
+        <span className="tk-narrow-only">Use Add &amp; filter to add one or change the filters, or capture a thought in the brain dump and triage it later.</span>
+      </p>
+    );
   }
   const clear = !open.some((t) => isOverdue(t, today) || isDueToday(t, today) || categoryOfTask(t) === "active" || isScheduledNow(t, today));
   const props = { today, onOpen, selected, meta };

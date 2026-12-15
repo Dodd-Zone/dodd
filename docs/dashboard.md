@@ -499,7 +499,8 @@ that, a full page with Back on a phone. The old `?full=1` is ignored.
 counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
 is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
 project"), label, owner, grouping by project, status (not on the board), priority or owner,
-the List's Open, Finished or All, and Clear filters. On a phone one **Add & filter** button opens quick
+the List's Open, Finished or All, and Clear filters. A typed search goes with the next navigation
+(a view switch included), not only with Enter. On a phone one **Add & filter** button opens quick
 add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
 its project's name and color.
 
@@ -547,7 +548,8 @@ URL parameters:
 - `?view=today|week|board|list`;
 - `?task=T-0042` opens a task in the inspector;
 - `?scope=` one of the work scopes above (`open`, `overdue`, `overdue-workable`, `due-today`, `due-week`, `in-progress`, `waiting`, `blocked`, `planned`, `ready`, `overdue-ready`) filters the records by task scope;
-- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`.
+- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`;
+- `?show=done|all` is the List's Finished or All tasks (open tasks when it is absent), so a reload or a shared link keeps the list a task was chosen from.
 
 **Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
 counts, over the tasks the filter bar lets through. A dated grid of at most seven columns

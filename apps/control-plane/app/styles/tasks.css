@@ -622,6 +622,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-filters-toggle, .tk-more-settings { display: none; }
 .tk-filters-button { display: inline-flex; align-items: center; }
 .tk-shown { margin-left: auto; white-space: nowrap; }
+.tk-narrow-only { display: none; }
 .tk-toolbar-settings { margin-left: auto; }
 .tk-filters-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: var(--surface-3); font: 500 12px var(--font-mono); }
 .tk-page--register .rg-list { container: tk-list / inline-size; }
@@ -655,6 +656,8 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   /* Open, quick add is the row under the views and the button; the filters follow. */
   .tk-toolbar { flex-wrap: wrap; align-items: center; gap: 8px; }
   .tk-quick-slot { flex: 1 1 100%; order: 3; }
+  .tk-narrow-only { display: inline; }
+  .tk-wide-only { display: none; }
   .tk-toolbar .c-seg { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tk-page--register .rg-toolbar { padding: 8px 16px; }
   .tk-controls[data-open] .tk-filters { flex-wrap: wrap; overflow: visible; }
