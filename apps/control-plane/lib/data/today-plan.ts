@@ -20,7 +20,7 @@
 
 import type { Task } from "@dodd/tasks";
 import { addDays, categoryOfTask, checklistOf, CLOSE_DAYS, compareFocus, daysBetween, focusStep, isOpen, isReadyForAgent } from "@dodd/tasks/derive";
-import { inScope, scopeHref, type WorkScope } from "@dodd/tasks/selectors";
+import { countScope, inScope, scopeHref, type WorkScope } from "@dodd/tasks/selectors";
 import type { AttentionAction } from "@/lib/attention-actions";
 
 export type PlanBucket = "overdue" | "doing" | "soon" | "open" | "agent" | "waiting" | "blocked";
@@ -87,6 +87,10 @@ export interface WorkPlan {
   doing: PlanTask[];
   /** Open, nothing late or started; the top picks (the rest are on Tasks). */
   open: PlanTask[];
+  /** How many tasks the picks above were chosen from (open.length when nothing was cut). */
+  openCandidates: number;
+  /** The `planned` scope (the brief's and Tasks' count): every open task planned for today or earlier, whatever list it sits in; never cut. */
+  planned: PlanTask[];
   /** The first tasks of the `ready` scope (ready for an agent), most urgent first: the same set as readyTotal
    *  and links.ready, whichever bucket of the plan a task is shown in. */
   agent: PlanTask[];
@@ -106,7 +110,7 @@ export interface WorkPlan {
   horizon: Horizon;
   /** Counts for the headline. */
   load: { overdue: number; doing: number; live: number; soon: number; questions: number };
-  /** Open tasks in total, for "the rest in Tasks". */
+  /** Open tasks in total: the `open` scope, the count the Tasks page shows. */
   openTotal: number;
   today: string;
 }
@@ -204,9 +208,10 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
     return out;
   };
   const cat = categoryOfTask;
-  // Not work you can do today, even when overdue: they leave the plan.
-  const blocked = take((t) => cat(t) === "blocked");
-  const waiting = take((t) => cat(t) === "waiting");
+  // Not work you can do today, even when overdue: they leave the plan. The same scopes the Board's columns
+  // and Tasks count, so Today's "blocked" is the Board's.
+  const blocked = take((t) => inScope(t, "blocked", today));
+  const waiting = take((t) => inScope(t, "waiting", today));
   const overdue = take((t) => inScope(t, "overdue-workable", today));
   const doing = take((t) => cat(t) === "active" || ctx.live?.has(t.id) === true);
   take((t) => isReadyForAgent(t)); // shown as ready for an agent, not as open work
@@ -255,13 +260,19 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
   const inProgress = open.filter((t) => inScope(t, "in-progress", today)).map((t) => plannedTasks.get(t.id) ?? view(t, "doing"));
   const scopeLink = (scope: WorkScope) => scopeHref(scope);
   const limit = ctx.openLimit ?? 5;
+  const stuck = [...blocked.map((t) => view(t, "blocked")), ...waiting.map((t) => view(t, "waiting"))];
+  const stuckById = new Map(stuck.map((t) => [t.id, t]));
+  // From every open task, before the picks are cut to `limit`: a sixth planned task is still planned.
+  const planned = open.filter((t) => inScope(t, "planned", today)).map((t) => plannedTasks.get(t.id) ?? stuckById.get(t.id) ?? view(t, isReadyForAgent(t) ? "agent" : "open"));
   return {
     overdue: ov,
     doing: dg,
     open: op.slice(0, limit),
+    openCandidates: op.length,
+    planned,
     agent: readyAll.slice(0, limit).map((t) => plannedTasks.get(t.id) ?? view(t, "agent")),
     readyTotal: readyAll.length,
-    stuck: [...blocked.map((t) => view(t, "blocked")), ...waiting.map((t) => view(t, "waiting"))],
+    stuck,
     live,
     dueThisWeek,
     inProgress,
@@ -269,7 +280,7 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
     focus: ov[0] ?? dg.find((t) => !t.live) ?? op[0] ?? null,
     horizon: { overdue: ov, days, later, windowEnd },
     load: { overdue: ov.length, doing: inProgress.length, live: live.length, soon: dueThisWeek.length, questions: all.filter((t) => t.signal?.kind === "question").length },
-    openTotal: open.length,
+    openTotal: countScope(tasks, "open", today),
     today,
   };
 }

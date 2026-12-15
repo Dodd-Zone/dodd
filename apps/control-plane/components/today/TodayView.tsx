@@ -511,6 +511,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
             <details key={g.id} className="td-group" data-group={g.id}>
               <summary>
                 {g.title} · {g.tasks.length}
+                {g.detail ? <span className="t-meta"> · {g.detail}</span> : null}
               </summary>
               <div className="td-rows">{g.tasks.map(row)}</div>
             </details>
@@ -518,14 +519,23 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
             <div key={g.id} className="td-group" data-group={g.id}>
               <h3 className="td-group-h">
                 {g.title} · {g.tasks.length}
+                {g.detail ? <span className="t-meta"> · {g.detail}</span> : null}
               </h3>
               <div className="td-rows">{g.tasks.map(row)}</div>
             </div>
           ),
         )
-      ) : (
+      ) : view === "all" && agenda.omitted ? null : (
         <p className="td-pi-empty">{view === "all" ? (agenda.now ? "Nothing else is open." : "No open tasks.") : `No ${agenda.views.find((v) => v.id === view)?.label.toLowerCase()} tasks.`}</p>
       )}
+      {view === "all" && agenda.omitted ? (
+        <p className="td-weekline" data-omitted={agenda.omitted.count}>
+          <span>{agenda.omitted.text}</span>
+          <Link className="a-link" href={agenda.omitted.href}>
+            View all {plan.openTotal} open tasks
+          </Link>
+        </p>
+      ) : null}
     </section>
   );
 }

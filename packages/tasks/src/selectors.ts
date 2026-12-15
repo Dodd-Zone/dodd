@@ -58,7 +58,8 @@ export const SCOPE_DEFS: Record<WorkScope, ScopeDef> = {
   "in-progress": { label: "In progress, including late", test: (t) => cat(t) === "active" },
   waiting: { label: "Waiting on someone", test: (t) => cat(t) === "waiting" },
   blocked: { label: "Blocked", test: (t) => cat(t) === "blocked" },
-  planned: { label: "Planned for today or earlier", test: (t, today) => cat(t) === "open" && isScheduledNow(t, today) },
+  // Any open task, started, waiting or blocked included: Today, the brief and /tasks?scope=planned list the same records.
+  planned: { label: "Planned for today or earlier", test: (t, today) => isScheduledNow(t, today) },
   ready: { label: "Ready for an agent", test: (t) => isOpen(t) && isReadyForAgent(t) },
   "overdue-ready": { label: "Overdue and ready for an agent", test: (t, today) => isOverdue(t, today) && isReadyForAgent(t) },
 };
