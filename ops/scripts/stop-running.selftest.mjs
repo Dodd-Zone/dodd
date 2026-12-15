@@ -59,13 +59,14 @@ async function cleanup(child) {
   else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
   await until(() => !alive(child));
 }
-async function stop(ws, port, extra = []) {
-  const args = process.platform === 'win32'
+async function stop(ws, port, extra = [], { ps1 = false } = {}) {
+  const usePs1 = process.platform === 'win32' && ps1;
+  const args = usePs1
     ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', STOP.replace(/mjs$/, 'ps1'), '-Port', String(port), '-Ws', ws]
     : [STOP, '--port', String(port), '--ws', ws, ...extra];
   return await new Promise((resolve, reject) => {
     const env = { ...process.env }; delete env.DODD_HOME; delete env.JARVIS_HOME;
-    const child = spawn(process.platform === 'win32' ? 'powershell.exe' : process.execPath, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(usePs1 ? 'powershell.exe' : process.execPath, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (d) => { output += d; }); child.stderr.on('data', (d) => { output += d; });
     child.on('error', reject); child.on('exit', (status) => resolve({ status, output }));
@@ -141,7 +142,7 @@ try {
     check(`${name} preserves owned listener`, r.status === 2 && await listening(direct.port) && alive(direct.child), r.output);
   }
   writeJsonAtomic(ownerFile(direct.ws), original);
-  let r = await stop(direct.ws, direct.port);
+  let r = await stop(direct.ws, direct.port, [], { ps1: true });
   check('direct blocking launcher fallback stops its owned tree', r.status === 0 && await until(async () => !await listening(direct.port)) && await until(() => !alive(direct.child)), r.output);
 
   const reusedPort = launch([FIXTURE, 'listener', direct.ws, String(direct.port), 'next']);
@@ -159,10 +160,11 @@ try {
 
   const cooperative = await owned('supervised', 'cooperative');
   const roles = Object.values(readJson(path.join(cooperative.ws, '.dodd/run/status.json')).roles).map((role) => role.pid).filter(Boolean);
-  r = await stop(cooperative.ws, cooperative.port);
+  r = await stop(cooperative.ws, cooperative.port, [], { ps1: true });
   check('normal supervisor stop succeeds', r.status === 0 && await until(() => !alive(cooperative.child)), r.output);
   check('cooperative receipt released', !fs.existsSync(ownerFile(cooperative.ws)));
-  check('cooperative web and scheduler exited', roles.every((pid) => !processSnapshot().has(pid)));
+  const coopSnap = processSnapshot();
+  check('cooperative web and scheduler exited', roles.every((pid) => !coopSnap.has(pid)));
 
   const fallback = await owned('supervised', 'fallback');
   const fallbackRoles = Object.values(readJson(path.join(fallback.ws, '.dodd/run/status.json')).roles).map((role) => role.pid).filter(Boolean);
@@ -170,10 +172,11 @@ try {
   r = await stop(fallback.ws, fallback.port);
   await sleep(1000); // beyond the supervisor restart delay
   check('unreachable control falls back without a web restart', r.status === 0 && !await listening(fallback.port) && await until(() => !alive(fallback.child)), r.output);
-  check('fallback web and scheduler exited', fallbackRoles.every((pid) => !processSnapshot().has(pid)));
+  const finalSnap = processSnapshot();
+  check('fallback web and scheduler exited', fallbackRoles.every((pid) => !finalSnap.has(pid)));
   r = await stop(fallback.ws, fallback.port);
   check('free port remains a no-op with stale/missing receipt', r.status === 0, r.output);
-  check('unrelated process and caller survive every stop', alive(sentinel) && await listening(sentinelPort) && processSnapshot().has(process.pid));
+  check('unrelated process and caller survive every stop', alive(sentinel) && await listening(sentinelPort) && finalSnap.has(process.pid));
 
   if (process.platform === 'win32') {
     // A stop that frees a serving port also runs the dashboard extensions' stopEntry (the health

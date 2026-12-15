@@ -70,6 +70,7 @@ import { stateDirOf } from './lib/legacy-names.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
+import { listenerPids } from './lib/dashboard-ownership.mjs';
 import { MAIN_REF, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { gcPlan, liveLeases, prepareVersion, readState, removeVersionDir, samePath, smokeMcp, versionDirName, versionInfo } from './lib/versions.mjs';
@@ -459,7 +460,7 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
   const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
   const ps = [
     `$dirs = @(${dirs.map(psQuote).join(', ')})`,
-    '$all = @{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
+    '$all = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
     `$skip = @{}; $cur = $all[${process.pid}]; while ($cur -and -not $skip.ContainsKey([int]$cur.ProcessId)) { $skip[[int]$cur.ProcessId] = 1; $cur = $all[[int]$cur.ParentProcessId] }`,
     // tsx starts an esbuild service under legacy stdio. Only exempt that helper
     // when its live ancestry reaches a leased launcher in the retained release.
@@ -482,13 +483,20 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
     '}',
     // The health widget pack is not a blocker: it is stopped below, and the dashboard starts it again.
     "$p = @($all.Values | Where-Object { $c = $_.CommandLine; -not $skip.ContainsKey([int]$_.ProcessId) -and $c -and $c -notlike '*dodd-health.ps1*' -and @($dirs | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 -and -not (Test-LeasedStdioHelper $_) } | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" })",
-    "if (Get-NetTCPConnection -LocalPort " + DASH_PORT + " -State Listen -ErrorAction SilentlyContinue) { $p += \"0`tthe dashboard (port " + DASH_PORT + ")`t\" }",
     "$p -join \"`n\"",
   ].join('\n');
   const file = path.join(os.tmpdir(), `dodd-upgrade-${process.pid}.ps1`);
-  fs.writeFileSync(file, ps);
-  const scan = () => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)
-    .map((l) => { const [pid, name, ...rest] = l.split('\t'); const cmd = rest.join('\t'); return { pid: Number(pid), name, mcp: /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i.test(cmd) }; });
+  if (dirs.length) fs.writeFileSync(file, ps);
+  const scan = () => {
+    const rows = dirs.length
+      ? execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)
+        .map((l) => { const [pid, name, ...rest] = l.split('\t'); const cmd = rest.join('\t'); return { pid: Number(pid), name, mcp: /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i.test(cmd) }; })
+      : [];
+    try {
+      if (listenerPids(DASH_PORT).length) rows.push({ pid: 0, name: `the dashboard (port ${DASH_PORT})`, mcp: false });
+    } catch { /* fallback if listener check unavailable */ }
+    return rows;
+  };
   try {
     // In the versions layout a running Dodd MCP server keeps its own release folder: not a blocker.
     let busy = scan().filter((b) => !(VINFO && b.mcp));

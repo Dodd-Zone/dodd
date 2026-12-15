@@ -29,6 +29,7 @@ async function stopDashboardExtensions() {
 
 function stopPackServices() {
   if (!WS) return;
+  if (!fs.existsSync(path.join(WS, 'dodd.config.yaml')) && !fs.existsSync(path.join(WS, 'jarvis.config.yaml'))) return;
   const script = path.join(CORE, 'ops', 'scripts', 'pack-services.mjs');
   if (fs.existsSync(script)) {
     try { execFileSync(process.execPath, [script, 'stop', '--ws', WS], { stdio: 'inherit', windowsHide: true }); }
@@ -42,12 +43,13 @@ async function main() {
   // port nothing listened on is a no-op, even with a live dashboard of the workspace elsewhere.
   const wasServing = listenerPids(PORT).length > 0;
   // Cooperative supervisor stop remains first: jobs finish their graceful stop.
-  if (WS) {
+  if (WS && (wasServing || fs.existsSync(path.join(WS, '.dodd', 'run', 'status.json')) || fs.existsSync(path.join(WS, '.dodd', 'run', 'control-token')))) {
     try {
       execFileSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'service-supervisor.mjs'), 'stop', '--ws', WS, '--port', String(PORT), '--if-running', '--wait'], { stdio: 'ignore', windowsHide: true });
     } catch { /* fallback below requires independent ownership evidence */ }
   }
-  if (!listenerPids(PORT).length) {
+  let stillListening = wasServing ? listenerPids(PORT).length > 0 : false;
+  if (!stillListening) {
     stopPackServices();
     if (wasServing) await stopDashboardExtensions();
     return 0;
@@ -62,10 +64,20 @@ async function main() {
   console.log(`Stopping the owned Dodd dashboard on port ${PORT} (launcher pid ${proof.root}).`);
   // The stop primitive repeats the receipt, process and listener checks at action.
   if (!terminateOwnedDashboard(proof, inspect)) return refuse();
-  for (let i = 0; i < 20 && listenerPids(PORT).length; i++) await sleep(250);
-  if (listenerPids(PORT).length && process.platform !== 'win32') forceOwnedDashboard(proof);
-  for (let i = 0; i < 8 && listenerPids(PORT).length; i++) await sleep(250);
-  if (listenerPids(PORT).length) {
+  stillListening = listenerPids(PORT).length > 0;
+  for (let i = 0; i < 50 && stillListening; i++) {
+    await sleep(100);
+    stillListening = listenerPids(PORT).length > 0;
+  }
+  if (stillListening && process.platform !== 'win32') {
+    forceOwnedDashboard(proof);
+    stillListening = listenerPids(PORT).length > 0;
+    for (let i = 0; i < 20 && stillListening; i++) {
+      await sleep(100);
+      stillListening = listenerPids(PORT).length > 0;
+    }
+  }
+  if (stillListening) {
     console.error(`Port ${PORT} is still held after the owned dashboard stop.`);
     return 3;
   }

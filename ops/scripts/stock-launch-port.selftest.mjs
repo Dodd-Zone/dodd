@@ -68,7 +68,7 @@ function launch(command, argv, ws, env = {}, boundary = true) {
   child.workspace = ws; child.output = ''; child.stdout.on('data', d => { child.output += d; }); child.stderr.on('data', d => { child.output += d; });
   children.push(child); return child;
 }
-const cli = (ws, args, env) => launch(process.execPath, [entry, ...args, '--ws', ws, '--core', core], ws, env);
+const cli = (ws, args, env, boundary = true) => launch(process.execPath, [entry, ...args, '--ws', ws, '--core', core], ws, env, boundary);
 const alive = c => c.exitCode === null && c.signalCode === null;
 function diagnostic(c) {
   const ws = c?.workspace;
@@ -84,11 +84,11 @@ async function ready(ws, port, c = null) {
   check('ownership records the selected workspace and port', record.workspace === ws && record.port === port);
   return record;
 }
-async function stop(ws, port) {
+async function stop(ws, port, { ps1 = false } = {}) {
   const file = path.join(core, 'apps/control-plane/stop-running.mjs');
-  const c = process.platform === 'win32'
+  const c = process.platform === 'win32' && ps1
     ? launch('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file.replace(/mjs$/, 'ps1'), '-Port', String(port), '-Ws', ws], ws)
-    : launch(process.execPath, [file, '--port', String(port), '--ws', ws], ws);
+    : launch(process.execPath, [file, '--port', String(port), '--ws', ws], ws, {}, false);
   return result(c);
 }
 function shim(ws, file, args = [], env = {}, app = false) {
@@ -143,11 +143,11 @@ try {
 
   const a = workspace('workspace A'), b = workspace('workspace B'), pa = await freePort(), pb = await freePort();
   for (const action of ['start', 'open', 'update']) {
-    const plan = await result(cli(a, [action, '--plan', '--json']));
+    const plan = await result(cli(a, [action, '--plan', '--json'], {}, false));
     check(`${action} default plan stays on 38472 without touching it`, plan.status === 0 && JSON.parse(plan.output).port === 38472, plan.output);
   }
   for (const args of [['--port'], ['--port', '0'], ['--port', '65536'], ['--port', 'x'], ['--port', String(pa), '--port', String(pb)]]) {
-    const invalid = await result(cli(a, ['start', ...args, '--plan', '--json']));
+    const invalid = await result(cli(a, ['start', ...args, '--plan', '--json'], {}, false));
     check('invalid or duplicate CLI port refuses before startup', invalid.status === 2 && !fs.existsSync(trace(a)), invalid.output);
   }
   if (selected !== 'staging') {
@@ -209,7 +209,7 @@ try {
   const updateState = readJson(path.join(a, '.dodd/updates/status.json'));
   check('update restarts the same port through actual stock shim', r.status === 0 && readJson(trace(a)).pid !== updatePid && updateState.port === pa && !await listening(pb), JSON.stringify({code:r.status,oldPid:updatePid,next:readJson(trace(a)),state:updateState.state,error:updateState.error}));
 
-  r = await stop(a, pa); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);
+  r = await stop(a, pa, { ps1: true }); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);
   const coldChild = cli(a, ['open', '--port', String(pa)]); await ready(a, pa, coldChild);
   const cold = await result(coldChild);
   check('cold open starts at the selected port', cold.status === 0 && await listening(pa) && !await listening(pb), cold.output);
@@ -258,9 +258,12 @@ try {
   }
   console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {
-  for (const owner of owners) {
-    if (!sameProcess(owner.row, processSnapshot().get(owner.row.pid))) continue;
-    await stop(owner.ws, owner.port);
+  if (owners.length) {
+    const snap = processSnapshot();
+    for (const owner of owners) {
+      if (!sameProcess(owner.row, snap.get(owner.row.pid))) continue;
+      await stop(owner.ws, owner.port);
+    }
   }
   for (const child of children) {
     if (!alive(child)) continue;
