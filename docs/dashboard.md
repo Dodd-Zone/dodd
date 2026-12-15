@@ -609,8 +609,9 @@ A token that is not understood stays in the title and is flagged.
   the notes rendered as markdown, the links, and the comments. **Edit** switches
   to the form; **Done** saves the field being typed in and any unsaved notes,
   waits for saves still out, and goes back in one press. It stays in the form
-  while a save failed, the title is empty or the notes are in conflict. A task
-  with an unsent notes draft opens in the form.
+  when a save it waited for failed, a text field holds an edit that did not save
+  (focus goes to that field), the title is empty or the notes are in conflict.
+  A task with an unsent notes draft opens in the form.
 - Links in read mode: a URL (a PR, a Jira issue, `pr`) opens in a new tab with a
   short label (`widgets#12`, `ABC-123`). A path on this machine (a reference,
   `repo`, `worktree`, a `[label](path)` in the notes) shows its last two segments,
@@ -621,9 +622,14 @@ A token that is not understood stays in the title and is flagged.
 - In the form, every field saves on change, with a version check. If the task changed
   elsewhere, you get the current version and a message instead of an overwrite.
   A text field saves on blur, and only when you edited it: typing in one field is
-  never reset by another field's save, a field you only tab through follows the
-  saved value, and a failed save leaves your text beside its error. An empty
-  title is refused with a message and "Put back" (or Escape) restores the saved one.
+  never reset by another field's save, and a field you only tab through follows
+  the saved value. An edit that did not save (an invalid value, a lost
+  connection, a change saved elsewhere meanwhile) stays in its field, marked "Not
+  saved" with the reason, until it saves or Escape puts back the saved value;
+  leaving the field again retries it. A single field is last writer wins: after a
+  change saved elsewhere, leaving your edited field again saves your value over
+  it. An empty title is refused with a message and "Put back" (or Escape)
+  restores the saved one.
 - Due and "Do it on" use the date picker (Clear and Today are in it).
 - Checklist boxes (`- [ ]`) in the notes toggle and save at once.
 - Notes save on blur, Ctrl S or "Save notes". Unsaved notes survive a reload as a
@@ -631,7 +637,9 @@ A token that is not understood stays in the title and is flagged.
   while a save is out stays unsaved until it is saved too. If the notes were
   changed elsewhere while you had a draft (also while the tab was closed), nothing saves
   until you choose **Keep mine** (your draft replaces them) or **Take theirs**
-  (your draft is dropped); "Show the saved notes" shows the other version.
+  (your draft is dropped); "Show the saved notes" shows the other version. A
+  draft that already matches the saved notes (its save landed but the reply was
+  lost) is no conflict.
 - An AI task with a `## Brief` section gets "Copy launch command".
 - Comments: yours are marked "me"; ones from the MCP server or the API carry the
   agent's name.

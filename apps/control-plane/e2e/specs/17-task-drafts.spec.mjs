@@ -22,7 +22,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
         if (route.request().method() !== "PATCH") return route.continue();
         const answer = await route.fetch();
         await new Promise((r) => setTimeout(r, delay));
-        await route.fulfill({ response: answer });
+        await route.fulfill({ response: answer }).catch(() => {}); // the page reloaded meanwhile: the reply is lost
       });
     }
     await go(`/tasks?view=list&task=${task.id}`);
@@ -175,7 +175,98 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await jira.press("Tab");
     await page.waitForTimeout(500);
     assert.equal((await read(t.id)).jira, "EXT-1", "tabbing through the field wrote its old value over the agent's");
-    assert.ok(await page.getByRole("alert").filter({ hasText: "changed somewhere else (another tab" }).isVisible(), "the conflict message was hidden");
+    // The edited field says truthfully that it did not save, keeps the edit, and saves it over the other change when left again.
+    const estimate = page.getByLabel("Estimate");
+    assert.ok(await page.getByRole("alert").filter({ hasText: "Saved elsewhere meanwhile" }).isVisible(), "the conflict on the edited field is not explained");
+    assert.equal(await estimate.inputValue(), "30m", "the edited field lost its text");
+    await estimate.focus();
+    await write(() => estimate.press("Tab"));
+    await eventually(async () => assert.equal((await read(t.id)).estimate, "30m", "leaving the field again did not save it"));
+  }
+
+  // V60-80, a field whose save failed earlier: Done stays open on it, even after another field saved, until it is put back.
+  {
+    await open();
+    const jira = page.getByLabel("Jira");
+    await jira.fill("ABC123");
+    assert.equal((await write(() => jira.press("Tab"))).status(), 400);
+    const note = page.getByRole("alert").filter({ hasText: "Jira key" });
+    await note.waitFor({ state: "visible" });
+    await page.getByLabel("Estimate").fill("30m");
+    assert.ok((await write(() => page.getByLabel("Estimate").press("Tab"))).ok(), "the Estimate save");
+    await done().click();
+    await eventually(async () => assert.ok(await jira.evaluate((el) => el === document.activeElement), "Done closed over a field whose save failed"));
+    assert.ok(await note.isVisible(), "the failed field lost its error");
+    assert.equal(await jira.inputValue(), "ABC123");
+    await jira.press("Escape");
+    assert.equal(await jira.inputValue(), "");
+    await done().click();
+    await readMode();
+  }
+
+  // V60-11, refocused while its own save is out: the untouched field follows the next saved change and saves nothing.
+  {
+    const t = await open(1_500);
+    const jira = page.getByLabel("Jira");
+    await jira.fill("abc-1");
+    const jiraSaved = patched(t.id);
+    await jira.press("Tab"); // the Jira save is out; Repo has focus
+    await page.keyboard.type("acme/x");
+    await page.keyboard.press("Shift+Tab"); // Repo's save waits behind Jira's; focus is back in Jira
+    await eventually(async () => assert.equal((await read(t.id)).jira, "ABC-1"));
+    const agent = await page.request.patch(`${api}/${t.id}`, { data: { jira: "EXT-2", ifUpdated: (await read(t.id)).updated } });
+    assert.ok(agent.ok(), "the agent's save");
+    await jiraSaved;
+    await eventually(async () => assert.equal(await jira.inputValue(), "EXT-2", "the refocused field did not follow the newer value"));
+    await jira.press("Tab");
+    await page.waitForTimeout(400);
+    assert.equal((await read(t.id)).jira, "EXT-2", "leaving the untouched field wrote its old value over the agent's");
+  }
+
+  // V60-12, a notes save whose reply was lost (a reload): the draft equals the saved notes, so it is no conflict.
+  {
+    const t = await open(2_500);
+    const notes = page.getByLabel("Notes");
+    await notes.fill("alpha");
+    await notes.press("Control+s");
+    await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
+    await go(`/tasks?view=list&task=${t.id}`);
+    await eventually(async () => assert.equal(await state(), "Saved", "notes already saved show as a conflict after a reload"));
+    await done().click();
+    await readMode();
+  }
+
+  // V60-12, away and back during a slow notes save (desktop register): the draft that already saved is no conflict.
+  if (!phone) {
+    const t = await open(2_500);
+    const notes = page.getByLabel("Notes");
+    await notes.fill("alpha");
+    await notes.press("Control+s");
+    await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
+    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
+    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await page.getByLabel("Notes").waitFor();
+    await eventually(async () => assert.equal(await state(), "Saved", "returning to the task shows its saved notes as a conflict"));
+  }
+
+  // V60-12, a late reply to a closed editor leaves the stored draft of the editor open now alone.
+  if (!phone) {
+    const t = await open(2_500);
+    await page.getByLabel("Notes").fill("alpha");
+    const late = patched(t.id);
+    await page.getByLabel("Notes").press("Control+s");
+    await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
+    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
+    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    const notes = page.getByLabel("Notes");
+    await notes.waitFor();
+    await notes.press("Control+End");
+    await notes.pressSequentially(" beta");
+    await late;
+    const key = `dodd.task-draft.${t.id}`;
+    await eventually(async () => assert.ok(String(await page.evaluate((k) => localStorage.getItem(k), key)).includes(" beta"), "the closed editor's late reply removed the open editor's draft"));
+    await page.waitForTimeout(300);
+    assert.ok(String(await page.evaluate((k) => localStorage.getItem(k), key)).includes(" beta"), "the closed editor's late reply removed the open editor's draft");
   }
 
   // V60-80, a batch: when one save of those Done waits for fails, the editor stays open with its error.
@@ -186,7 +277,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await jira.press("Tab");
     await page.keyboard.type("acme/app");
     await done().click();
-    await page.waitForTimeout(2_500);
+    await eventually(async () => assert.ok(await jira.evaluate((el) => el === document.activeElement), "Done closed although a save it waited for failed"));
     assert.ok(await done().isVisible(), "Done closed although a save it waited for failed");
     assert.equal(await jira.inputValue(), "ABC123");
   }

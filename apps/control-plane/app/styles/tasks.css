@@ -236,6 +236,7 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-conflict pre { white-space: pre-wrap; max-height: 12em; overflow: auto; color: var(--fg); font: 12px var(--font-mono); }
 .tk-conflict-actions { display: flex; gap: 8px; }
 .tk-error .abtn { flex: none; white-space: nowrap; }
+.tk-field-error { color: var(--danger); font-size: 12px; line-height: 16px; }
 .tk-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
 .tk-facts dt { color: var(--fg-3); font: 500 12px/20px var(--font-mono); }
 .tk-facts dd { margin: 0; color: var(--fg); font-size: 13px; word-break: break-word; }
