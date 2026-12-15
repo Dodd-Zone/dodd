@@ -46,6 +46,10 @@ const nextConfig = {
   // it's required normally at runtime.
   serverExternalPackages: ["better-sqlite3"],
   reactStrictMode: true,
+  // Opt-in skip for disposable verification builds (e2e / core-only smoke) when `pnpm -r typecheck` runs separately.
+  ...(process.env.DODD_SKIP_BUILD_TYPECHECK === "1"
+    ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } }
+    : {}),
   // The old addresses of the investigation workbench redirect here, in Next's router, before any route
   // (and its loading.tsx) renders: one 307, no streamed shell and no second document. The query string
   // passes through untouched. The Location is relative, so a gateway in front of the dashboard (a

@@ -22,6 +22,7 @@
 // Selftest: node ops/scripts/pack-provenance.selftest.mjs
 
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TRUSTED_SOURCES, parsePackManifest } from '../../../packages/core-lib/src/pack-host.mjs';
@@ -136,7 +137,20 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   if (typeof version !== 'string' || !SEMVER.test(version)) return fail('manifest-mismatch', `version ${JSON.stringify(version)} is not x.y.z`);
 
   // 1. The folder is the top of a checkout (a pack inside a larger repository is not a release of it).
-  const top = tryGit('rev-parse', '--show-toplevel');
+  // Read HEAD in the same rev-parse when not in planned mode (falls back when HEAD is unborn).
+  let top = null;
+  let head = planned ? planned.revision : null;
+  if (!planned) {
+    const both = tryGit('rev-parse', '--show-toplevel', 'HEAD');
+    if (both) {
+      const lines = both.split(/\r?\n/);
+      if (lines.length >= 2) {
+        top = lines[0].trim();
+        head = lines[1].trim();
+      }
+    }
+  }
+  if (!top) top = tryGit('rev-parse', '--show-toplevel');
   if (!top || !same(top, dir)) return fail('not-a-checkout', 'the pack folder is not the top of a Git checkout');
 
   // 2. A trusted origin. The raw URL (config, not `remote get-url`, which applies insteadOf) is never echoed.
@@ -145,18 +159,28 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   const origin = trustedOrigin(url, { sources, exec });
   if (!origin.ok) return fail('untrusted-origin', `origin is ${origin.where}, which is not a trusted source (${Object.values(sources).map((s) => `${s.host}/${s.owner}`).join(', ') || 'none'})`);
 
-  // 3. The tag and its commit.
+  // 3 & 4. Resolve the tag and main refs in one git call.
   const tag = `v${version}`;
-  const commit = tryGit('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
+  const tagRef = `refs/tags/${tag}`;
+  const refMap = new Map();
+  const refOut = tryGit('for-each-ref', '--format=%(refname)%09%(objectname)%09%(*objectname)%09%(objecttype)%09%(*objecttype)', tagRef, ...MAIN_REFS);
+  if (refOut) {
+    for (const line of refOut.split(/\r?\n/)) {
+      if (!line) continue;
+      const [refname, oid, peeled, type, peeledType] = line.split('\t');
+      const commitOid = type === 'commit' ? oid : (type === 'tag' && peeledType === 'commit' ? peeled : null);
+      if (commitOid) refMap.set(refname, commitOid);
+    }
+  }
+  const commit = refMap.get(tagRef) ?? null;
   if (!commit) return fail('tag-missing', `tag ${tag} does not exist in the checkout`);
 
   // 4. On origin's main.
-  const main = MAIN_REFS.find((r) => tryGit('rev-parse', '--verify', '--quiet', `${r}^{commit}`) !== null);
+  const main = MAIN_REFS.find((r) => refMap.has(r));
   if (!main) return fail('tag-not-on-main', `origin's main has not been fetched, so ${tag} cannot be checked: fetch origin main`);
-  if (tryGit('merge-base', '--is-ancestor', commit, main) === null) return fail('tag-not-on-main', `${tag} is not on origin's main (a release tag must point at a commit on main)`);
+  if (commit !== refMap.get(main) && tryGit('merge-base', '--is-ancestor', commit, main) === null) return fail('tag-not-on-main', `${tag} is not on origin's main (a release tag must point at a commit on main)`);
 
   // 5. HEAD (the planned revision, for a planned copy) is the tag.
-  const head = planned ? planned.revision : tryGit('rev-parse', 'HEAD');
   if (head !== commit) return fail('head-not-at-tag', `the checkout is at ${head ? head.slice(0, 12) : 'no commit'}, not at ${tag} (${commit.slice(0, 12)})`);
 
   // 6. The folder holds exactly the tag's files and bytes. (a) The index lists the tag's paths and no other.
@@ -171,8 +195,13 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
       const [mode, type, oid] = meta.split(' ');
       return { mode, type, oid, path: p };
     });
-    tracked = zlist(git(['ls-files', '-z', '--cached']));
-    others = zlist(git(['ls-files', '-z', '--others', '--directory', '--no-empty-directory']));
+    const listed = zlist(git(['ls-files', '-z', '-t', '--cached', '--others', '--directory', '--no-empty-directory']));
+    tracked = [];
+    others = [];
+    for (const entry of listed) {
+      if (entry.startsWith('? ')) others.push(entry.slice(2));
+      else tracked.push(entry.slice(2));
+    }
   } catch {
     return fail('tree-dirty', `cannot list the files of the folder or of ${tag}`);
   }
@@ -183,19 +212,47 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   ];
   if (extra.length) return fail('tree-dirty', `the folder has files that are not in ${tag}: ${extra.slice(0, 5).join(', ')}${extra.length > 5 ? ` and ${extra.length - 5} more` : ''}`);
   tree = tree.filter((x) => x.type === 'blob' && x.mode !== '120000');
+  const cachedManifestFiles = new Set(['dodd.pack.yaml', 'package.json']);
+  const verifiedBuffers = new Map();
   if (tree.length) {
-    let hashes;
-    try {
-      hashes = String(git(['hash-object', '--no-filters', '--stdin-paths'], tree.map((x) => x.path).join('\n') + '\n')).split(/\r?\n/).filter(Boolean);
-    } catch {
-      return fail('tree-dirty', `a file of ${tag} is missing from the folder or cannot be read`);
+    const hashAlgo = tree[0].oid.length === 40 ? 'sha1' : tree[0].oid.length === 64 ? 'sha256' : null;
+    if (hashAlgo) {
+      const changed = [];
+      for (const x of tree) {
+        const full = path.join(dir, x.path);
+        let st;
+        let buf;
+        try {
+          st = fs.lstatSync(full);
+          if (!st.isFile()) return fail('tree-dirty', `a file of ${tag} is missing from the folder or cannot be read`);
+          buf = fs.readFileSync(full);
+        } catch {
+          return fail('tree-dirty', `a file of ${tag} is missing from the folder or cannot be read`);
+        }
+        const oid = crypto.createHash(hashAlgo).update(`blob ${buf.length}\0`).update(buf).digest('hex');
+        if (oid !== x.oid) changed.push(x.path);
+        else if (cachedManifestFiles.has(x.path)) verifiedBuffers.set(x.path, buf);
+      }
+      if (changed.length) return fail('tree-dirty', `bytes differ from ${tag} (line endings or edits): ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}; check the release out with core.autocrlf=false`);
+    } else {
+      let hashes;
+      try {
+        hashes = String(git(['hash-object', '--no-filters', '--stdin-paths'], tree.map((x) => x.path).join('\n') + '\n')).split(/\r?\n/).filter(Boolean);
+      } catch {
+        return fail('tree-dirty', `a file of ${tag} is missing from the folder or cannot be read`);
+      }
+      const changed = tree.filter((x, i) => hashes[i] !== x.oid).map((x) => x.path);
+      if (changed.length) return fail('tree-dirty', `bytes differ from ${tag} (line endings or edits): ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}; check the release out with core.autocrlf=false`);
     }
-    const changed = tree.filter((x, i) => hashes[i] !== x.oid).map((x) => x.path);
-    if (changed.length) return fail('tree-dirty', `bytes differ from ${tag} (line endings or edits): ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}; check the release out with core.autocrlf=false`);
   }
 
-  // 7. The manifest at the tag.
-  const shown = tryGit('show', `${commit}:dodd.pack.yaml`);
+  // 7. The manifest at the tag (parsed directly from the hashed buffer verified in step 6, never re-read from disk).
+  const readAtTag = (rel) => {
+    if (!inTag.has(rel)) return null;
+    if (verifiedBuffers.has(rel)) return verifiedBuffers.get(rel).toString('utf8');
+    return tryGit('show', `${commit}:${rel}`);
+  };
+  const shown = readAtTag('dodd.pack.yaml');
   if (shown === null) return fail('manifest-mismatch', `${tag} has no dodd.pack.yaml`);
   const parsed = parsePackManifest(shown);
   if (!parsed.ok) return fail('manifest-mismatch', `dodd.pack.yaml at ${tag} is not a valid dodd.pack/1 manifest: ${parsed.errors.slice(0, 2).map((e) => `${e.path}: ${e.message}`).join('; ')}`);
@@ -205,7 +262,9 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   if (m.artifact) return fail('manifest-mismatch', `dodd.pack.yaml at ${tag} has an artifact key, which an installed identity can never match: remove it`);
   let pkg = null;
   try {
-    pkg = JSON.parse(String(git(['show', `${commit}:package.json`])));
+    const pkgText = readAtTag('package.json');
+    if (pkgText === null) throw new Error('missing');
+    pkg = JSON.parse(pkgText);
   } catch {
     return fail('manifest-mismatch', `${tag} has no readable package.json`);
   }

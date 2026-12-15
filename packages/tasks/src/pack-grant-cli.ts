@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "@dodd/core-lib/is-main";
 import { moduleCandidates, moduleRootsOf, readCoreVersion } from "@dodd/core-lib/pack-commands";
 import { listPackTools, type PackTool } from "@dodd/core-lib/pack-tools";
 import { PROJECT_KEY } from "@dodd/core-lib/project-identity";
@@ -149,14 +150,21 @@ export function run(argv: string[], workspaceRoot: string, out: (s: string) => v
   return 0;
 }
 
-const home = process.env.DODD_HOME?.trim();
-if (process.env.DODD_PACK_GRANT_NO_MAIN !== "1") {
+export function runCli(argv: string[], workspaceRoot: string | null): { code: number; out: string; err: string } {
+  const lines: string[] = [];
   try {
-    if (!home) throw new UsageError(USAGE);
-    process.exitCode = run(process.argv.slice(2), resolve(home), (s) => console.log(s));
+    if (!workspaceRoot?.trim()) throw new UsageError(USAGE);
+    const code = run(argv, resolve(workspaceRoot.trim()), (s) => lines.push(s));
+    return { code, out: lines.length ? `${lines.join("\n")}\n` : "", err: "" };
   } catch (e) {
     const code = e instanceof InstalledGrantStoreError ? `grant store ${e.code}${e.code === "conflict" ? ": it changed since the preview; preview again" : ""}` : (e as Error).message;
-    console.error(`dodd pack-grant: ${code}`);
-    process.exitCode = e instanceof UsageError ? 2 : 1;
+    return { code: e instanceof UsageError ? 2 : 1, out: lines.length ? `${lines.join("\n")}\n` : "", err: `dodd pack-grant: ${code}\n` };
   }
+}
+
+if (isMainModule(import.meta.url) && process.env.DODD_PACK_GRANT_NO_MAIN !== "1") {
+  const result = runCli(process.argv.slice(2), process.env.DODD_HOME ?? null);
+  if (result.out) process.stdout.write(result.out);
+  if (result.err) process.stderr.write(result.err);
+  process.exitCode = result.code;
 }

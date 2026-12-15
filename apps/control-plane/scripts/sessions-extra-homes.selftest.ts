@@ -140,6 +140,8 @@ async function main() {
 
     console.log("session data: extra Claude and Codex homes passed");
   } finally {
+    const { closeContentWatchers } = await import("../lib/content-watch");
+    closeContentWatchers();
     const { getJobsService } = await import("../lib/jobs");
     getJobsService().close();
     for (const [key, value] of Object.entries(old)) {

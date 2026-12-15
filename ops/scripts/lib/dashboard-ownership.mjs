@@ -22,7 +22,7 @@ export const sameProcess = (a, b) => !!a && !!b && validPid(a.pid) && a.pid === 
 export function processSnapshot() {
   const rows = new Map();
   if (process.platform === 'win32') {
-    const json = powershell("Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $null -ne $_.CreationDate } | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; ppid=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); born=[double]($_.CreationDate.ToUniversalTime().Ticks) } } | ConvertTo-Json -Compress");
+    const json = powershell("Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop | Where-Object { $null -ne $_.CreationDate } | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; ppid=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); born=[double]($_.CreationDate.ToUniversalTime().Ticks) } } | ConvertTo-Json -Compress");
     for (const row of [].concat(JSON.parse(json))) rows.set(row.pid, row);
   } else if (process.platform === 'linux') {
     const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
@@ -47,12 +47,36 @@ export function processSnapshot() {
   return rows;
 }
 
+/** Parse `netstat.exe -ano` output for TCP listeners on `port` (handles multi-word localized states). */
+export function parseNetstatListeners(text, port) {
+  const pids = new Set();
+  let anyListening = false;
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    // TCP listening rows have >= 5 tokens (localized states can be two words) with foreign address 0.0.0.0:0 or [::]:0.
+    if (parts.length < 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
+    const pid = Number(parts.at(-1));
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    anyListening = true;
+    const colon = parts[1].lastIndexOf(':');
+    if (colon < 0 || Number(parts[1].slice(colon + 1)) !== port) continue;
+    pids.add(pid);
+  }
+  return { pids: [...pids], anyListening };
+}
+
 /** All listeners matter (including separate IPv4/IPv6 owners). */
 export function listenerPids(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid dashboard port');
   if (process.platform === 'win32') {
-    const json = powershell(`@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq ${port} } | Select-Object -ExpandProperty OwningProcess -Unique) | ConvertTo-Json -Compress`);
-    return json ? [].concat(JSON.parse(json)).map(Number) : [];
+    try {
+      const parsed = parseNetstatListeners(run('netstat.exe', ['-ano']), port);
+      if (!parsed.anyListening) throw new Error('netstat reported no TCP listeners');
+      return parsed.pids;
+    } catch {
+      const json = powershell(`@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq ${port} } | Select-Object -ExpandProperty OwningProcess -Unique) | ConvertTo-Json -Compress`);
+      return json ? [].concat(JSON.parse(json)).map(Number) : [];
+    }
   }
   try {
     return [...new Set(run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']).split(/\s+/).map(Number).filter(validPid))];
@@ -140,7 +164,10 @@ export function proveDashboardOwner({ record, workspace, port, listeners, rows, 
 export function inspectDashboardOwner(workspace, port) {
   const ws = canonical(workspace);
   const record = readJson(ownerFile(ws));
-  return proveDashboardOwner({ record, workspace: ws, port, listeners: listenerPids(port), rows: processSnapshot() });
+  if (!ownerRecord(record, ws, port)) return null;
+  const listeners = listenerPids(port);
+  if (!listeners.length) return null;
+  return proveDashboardOwner({ record, workspace: ws, port, listeners, rows: processSnapshot() });
 }
 
 /** Refuse a changed receipt, listener or root immediately at the action boundary. */

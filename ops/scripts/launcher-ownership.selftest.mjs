@@ -70,17 +70,20 @@ async function cleanup(child) {
   // Only known fixture identities. Capture before killing a launcher so detached
   // supervisor roles are cleaned even if their parent exits first.
   if (alive(child)) capture(child);
-  for (const row of child.targets ?? []) {
-    if (!sameProcess(row, processSnapshot().get(row.pid))) continue;
+  const targets = child.targets ?? [];
+  if (!targets.length) return;
+  const current = processSnapshot();
+  for (const row of targets) {
+    if (!sameProcess(row, current.get(row.pid))) continue;
     if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(row.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
     else { try { process.kill(row.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; } }
   }
   await until(() => !alive(child), 5000);
 }
 async function result(child) { await until(() => !alive(child)); return { status: child.exitCode, output: child.output }; }
-async function stop(ws, port) {
+async function stop(ws, port, { ps1 = false } = {}) {
   const file = path.join(CORE, 'apps/control-plane/stop-running.mjs');
-  const argv = process.platform === 'win32'
+  const argv = process.platform === 'win32' && ps1
     ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file.replace(/mjs$/, 'ps1'), '-Port', String(port), '-Ws', ws]
     : [process.execPath, file, '--port', String(port), '--ws', ws];
   const env = { ...process.env }; delete env.DODD_HOME; delete env.JARVIS_HOME;
@@ -142,13 +145,14 @@ try {
     write(gateB, 'go'); const lost = await result(second);
     check('failed contender cleanup preserves winner and listener', lost.status !== null && lost.status !== 0 && readJson(ownerFile(fx.ws))?.nonce === receipt.nonce && await listening(fx.port), lost.output);
     // Missing metadata for an existing live owner cannot authorize takeover.
-    const onlySelf = () => new Map([[process.pid, processSnapshot().get(process.pid)]]);
+    const selfRow = processSnapshot().get(process.pid);
+    const onlySelf = () => new Map([[process.pid, selfRow]]);
     const unknown = registerDashboardOwner(fx.ws, fx.port, { snapshot: onlySelf }); unknown();
     check('unobservable live claimant is preserved', !unknown.claimed && readJson(ownerFile(fx.ws))?.nonce === receipt.nonce);
-    const invalidMetadata = () => new Map([[process.pid, processSnapshot().get(process.pid)], [receipt.owner.pid, { pid: receipt.owner.pid, birth: null, born: null }]]);
+    const invalidMetadata = () => new Map([[process.pid, selfRow], [receipt.owner.pid, { pid: receipt.owner.pid, birth: null, born: null }]]);
     const invalid = registerDashboardOwner(fx.ws, fx.port, { snapshot: invalidMetadata }); invalid();
     check('invalid metadata cannot displace a live claimant', !invalid.claimed && readJson(ownerFile(fx.ws))?.nonce === receipt.nonce);
-    let r = await stop(fx.ws, fx.port);
+    let r = await stop(fx.ws, fx.port, { ps1: true });
     check('winning receipt still stops its own listener', r.status === 0 && !await listening(fx.port), r.output);
     await until(() => !alive(first));
     writeJsonAtomic(ownerFile(fx.ws), receipt); // known dead owner, same recycled port
@@ -184,7 +188,9 @@ try {
   }
 
   if (!selected || selected === 'metadata') {
-    for (const metadata of ['available', 'missing', 'failed']) for (const mode of ['direct', 'supervised']) {
+    const cases = [];
+    for (const metadata of ['available', 'missing', 'failed']) for (const mode of ['direct', 'supervised']) cases.push([metadata, mode]);
+    await Promise.all(cases.map(async ([metadata, mode]) => {
       const fx = await fixture(`${metadata}-${mode}`), child = start(fx, mode, metadata);
       await ready(fx, child);
       if (mode === 'supervised') check('actual entry uses the cooperative supervisor', await until(() => readJson(path.join(fx.ws, '.dodd/run/status.json'))?.roles?.web?.state === 'ready'), child.output);
@@ -202,7 +208,7 @@ try {
         const r = await stop(fx.ws, fx.port);
         check(`${metadata} ${mode} entry stops through its supported path`, r.status === 0 && !await listening(fx.port), r.output);
       } else await cleanup(child);
-    }
+    }));
   }
 
   if (!selected || selected === 'coordinator') {

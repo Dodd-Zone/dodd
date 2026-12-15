@@ -41,8 +41,26 @@ export function bumpContentGeneration(): void {
   state().lastChangeAt = Date.now();
 }
 
+/** Close every active watcher and clear memoized scans (used before tearing down watched roots). */
+export function closeContentWatchers(): void {
+  const s = state();
+  for (const w of s.roots.values()) {
+    try { w?.close(); } catch { /* already closed */ }
+  }
+  s.roots.clear();
+  memo.clear();
+  s.lastChangeAt = Date.now();
+}
+
 function onEvent(root: string, type: string, filename: string | Buffer | null) {
   const s = state();
+  if (!fs.existsSync(root)) {
+    const w = s.roots.get(root);
+    try { w?.close(); } catch { /* already closed */ }
+    s.roots.delete(root);
+    s.lastChangeAt = Date.now();
+    return;
+  }
   if (type === "rename" || !filename) {
     s.lastChangeAt = Date.now();
     return;

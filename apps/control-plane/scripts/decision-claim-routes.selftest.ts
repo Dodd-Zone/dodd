@@ -170,6 +170,6 @@ async function main() {
     console.log("PASS dashboard answers racing three reader processes leave exactly one record each");
   } finally {
     fs.linkSync = link; syncBuiltinESMExports();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }

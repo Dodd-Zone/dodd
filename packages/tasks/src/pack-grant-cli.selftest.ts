@@ -11,15 +11,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openInstalledTaskGrantStore } from "./installed-grants.ts";
+import { runCli } from "./pack-grant-cli.ts";
 
 const core = fileURLToPath(new URL("../../../", import.meta.url));
 const ws = mkdtempSync(join(tmpdir(), "dodd pack grant "));
 const env: NodeJS.ProcessEnv = { ...process.env, DODD_NO_BROWSER: "1" };
 delete env.DODD_HOME;
-const doddAt = (root: string, ...args: string[]) => {
+const spawnDoddAt = (root: string, ...args: string[]) => {
   const r = spawnSync(process.execPath, [join(core, "ops", "scripts", "dodd.mjs"), "pack-grant", "--ws", root, ...args], { env, encoding: "utf8", windowsHide: true });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
+const spawnDodd = (...args: string[]) => spawnDoddAt(ws, ...args);
+const doddAt = (root: string, ...args: string[]) => runCli(args, root);
 const dodd = (...args: string[]) => doddAt(ws, ...args);
 const other = mkdtempSync(join(tmpdir(), "dodd pack grant other "));
 const grantFile = join(ws, ".dodd", "pack-grants.json");
@@ -56,13 +59,13 @@ try {
   };
   const bytes = () => (existsSync(grantFile) ? readFileSync(grantFile) : null);
 
-  assert.deepEqual(list().packs[0].tools.map((t: { name: string; grant: string }) => [t.name, t.grant]).sort(), [["fx_calm", "none"], ["fx_echo", "none"], ["wt_land", "none"], ["fx_wipe", "none"]].sort());
-  const preview = dodd("tool", "fx", "fx_echo");
+  assert.deepEqual(JSON.parse(spawnDodd("list", "--json").out).packs[0].tools.map((t: { name: string; grant: string }) => [t.name, t.grant]).sort(), [["fx_calm", "none"], ["fx_echo", "none"], ["wt_land", "none"], ["fx_wipe", "none"]].sort());
+  const preview = spawnDodd("tool", "fx", "fx_echo");
   assert.equal(preview.code, 0);
   assert.match(preview.out, /preview: expose MCP tool fx_echo of fx 1\.0\.0[\s\S]*needs the pack's task\.get grant \(not granted yet\)[\s\S]*Nothing written/);
   assert.match(preview.out, /\n  dodd pack-grant --ws "[^"]+" tool fx fx_echo --yes --confirm [0-9a-f]{24}\n$/, "the command stands on its own line, with nothing after the token");
   assert.equal(existsSync(grantFile), false, "a preview writes nothing");
-  assert.equal(dodd("tool", "fx", "fx_echo", "--yes").code, 2, "--yes needs the preview's token");
+  assert.equal(spawnDodd("tool", "fx", "fx_echo", "--yes").code, 2, "--yes needs the preview's token");
   assert.equal(dodd("tool", "fx", "fx_echo", "--yes", "--confirm", "0".repeat(24)).code, 1, "a wrong token is refused");
   assert.equal(existsSync(grantFile), false, "a refused apply writes nothing");
   assert.ok(preview.out.includes(`  dodd pack-grant --ws "${ws}" tool fx fx_echo --yes --confirm `), "the apply command names its workspace");
@@ -76,7 +79,7 @@ try {
   assert.notEqual(tokenOf(doddAt(other, "tool", "fx", "fx_echo").out), tokenA, "each workspace previews its own token");
   assert.equal(doddAt(other, "tool", "fx", "fx_echo", "--yes", "--confirm", tokenA).code, 1, "a token from another workspace is refused");
   assert.equal(existsSync(join(other, ".dodd", "pack-grants.json")), false);
-  assert.equal(confirm("tool", "fx", "fx_echo").code, 0, "the shown token applies");
+  assert.equal(spawnDodd("tool", "fx", "fx_echo", "--yes", "--confirm", tokenA).code, 0, "the shown token applies");
   assert.equal(grantOf("fx_echo"), "current");
   assert.equal(grantOf("fx_wipe"), "none", "one tool's grant leaves the others ungranted");
   assert.match(dodd("tool", "fx", "fx_wipe").out, /a DESTRUCTIVE tool/);

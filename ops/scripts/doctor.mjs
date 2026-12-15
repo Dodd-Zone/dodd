@@ -20,12 +20,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
-import { capturePnpm } from './lib/pnpm.mjs';
+import { capturePnpmAsync } from './lib/pnpm.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { listSessionFolders } from '../../packages/lessons/src/session-roots.mjs';
 import { projectKey } from '../../packages/lessons/src/memory.mjs';
@@ -114,6 +114,18 @@ const run = (cmd, args, opts = {}) => {
   const r = args.length ? spawnSync(cmd, args, { encoding: 'utf8', ...opts }) : spawnSync(cmd, { encoding: 'utf8', ...opts });
   return { status: r.error ? null : r.status, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 };
+const runAsync = (cmd, args, opts = {}) => new Promise((resolve) => {
+  const child = args.length
+    ? spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts })
+    : spawn(cmd, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  let out = '';
+  child.stdout?.setEncoding('utf8');
+  child.stderr?.setEncoding('utf8');
+  child.stdout?.on('data', (c) => { out += c; });
+  child.stderr?.on('data', (c) => { out += c; });
+  child.on('error', () => resolve({ status: null, out: out.trim() }));
+  child.on('close', (code) => resolve({ status: code, out: out.trim() }));
+});
 const git = (...a) => {
   try {
     return execFileSync('git', a, { cwd: CORE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -133,6 +145,12 @@ if (!exists(WS, 'content')) {
 // ------------------------------------------------------------------ 1. tools
 section = 'Tools';
 {
+  const [g, p, c] = await Promise.all([
+    runAsync('git', ['--version']),
+    capturePnpmAsync(['--version'], { cwd: CORE }),
+    // One command string: on Windows claude may be a .cmd shim, which needs the shell.
+    runAsync('claude --version', [], { shell: true }),
+  ]);
   const floor = nodeFloor();
   ({ ok, warn, bad })[floor.level]('node', floor.text);
   // The scheduler lease needs built-in node:sqlite; without it the dashboard refuses to dispatch scheduled jobs.
@@ -140,13 +158,9 @@ section = 'Tools';
     if (loadSqlite()) ok('node:sqlite', 'built in (scheduler lease)');
     else warn('node:sqlite', 'missing: the dashboard will not dispatch scheduled jobs; use Node 24 or newer (docs/jobs.md, "One scheduler per workspace")');
   }
-  const g = run('git', ['--version']);
   (g.status === 0 ? ok : bad)('git', g.status === 0 ? g.out.replace(/^git version /, '') : 'not found');
-  const p = capturePnpm(['--version'], { cwd: CORE });
   if (p.status === 0 && /^\d+\./.test(lastLine(p.output))) ok('pnpm', lastLine(p.output));
   else bad('pnpm', `does not run (${lastLine(p.output) || 'no output'}); docs/setup.md`);
-  // One command string: on Windows claude may be a .cmd shim, which needs the shell.
-  const c = run('claude --version', [], { shell: true });
   if (c.status === 0) ok('claude', lastLine(c.out));
   else skip('claude', 'the claude CLI is not on PATH here');
 }
@@ -906,23 +920,29 @@ section = 'Dashboard';
   let portError = false;
   try { selectedPort = selectedDashboardPort(argv, process.env, ROLE); } catch { portError = true; }
   const dashPort = dashboardPort(ROLE, WS, selectedPort);
-  const r = portError
-    ? { result: 'fail', detail: 'invalid --port or DODD_DASHBOARD_PORT (a whole number from 1 to 65535)' }
-    : await checkDashboard({ port: dashPort, ws: WS, fetch, staging: ROLE === 'staging', samePath });
+  const mcpPort = ROLE !== 'staging' ? parseMcpPort(process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT) : null;
+  const [r, mcpHealth, bridge] = await Promise.all([
+    portError
+      ? Promise.resolve({ result: 'fail', detail: 'invalid --port or DODD_DASHBOARD_PORT (a whole number from 1 to 65535)' })
+      : checkDashboard({ port: dashPort, ws: WS, fetch, staging: ROLE === 'staging', samePath }),
+    ROLE !== 'staging' && isManagedMcpPort(mcpPort)
+      ? checkMcpHealth({ port: mcpPort, ws: WS, fetch, samePath })
+      : Promise.resolve(null),
+    ROLE !== 'staging'
+      ? checkMcpBridge({ env: { ...process.env, ...bridgeCredentials } })
+      : Promise.resolve(null),
+  ]);
   (r.result === 'ok' ? ok : r.result === 'fail' ? bad : skip)('running', r.detail);
   if (r.result === 'ok') {
     const h = await checkSchedulerHealth({ port: dashPort, fetch });
     ({ ok, info, warn, skip })[h.result]('scheduler', h.detail);
   }
   if (ROLE !== 'staging') {
-    const mcpPort = parseMcpPort(process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT);
     if (isManagedMcpPort(mcpPort)) {
-      const m = await checkMcpHealth({ port: mcpPort, ws: WS, fetch, samePath });
-      (m.result === 'ok' ? ok : m.result === 'fail' ? bad : skip)('MCP HTTP', m.detail);
+      (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail);
     } else {
       bad('MCP HTTP', 'invalid DODD_MCP_PORT');
     }
-    const bridge = await checkMcpBridge({ env: { ...process.env, ...bridgeCredentials } });
     (bridge.result === 'ok' ? ok : bridge.result === 'fail' ? bad : skip)('MCP bridge', bridge.detail);
   }
 }

@@ -4,7 +4,7 @@
 // pnpm's Node entry point works either way, so it is used whenever it exists.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 function entryPoint() {
   const candidates = [];
@@ -40,4 +40,23 @@ export function capturePnpm(args, { cwd, env } = {}) {
     : spawnFallback(args, { cwd, env, encoding: 'utf8' });
   if (r.error) return { status: null, output: r.error.message };
   return { status: r.status ?? 1, output: `${r.stdout || ''}${r.stderr || ''}` };
+}
+
+/** Async version of capturePnpm so callers can overlap pnpm probes with other subprocesses. */
+export function capturePnpmAsync(args, { cwd, env } = {}) {
+  const entry = entryPoint();
+  const child = entry
+    ? spawn(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    : process.platform !== 'win32'
+      ? spawn('pnpm', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn(['pnpm.cmd', ...args.map(winQuote)].join(' '), { cwd, env, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  return new Promise((resolve) => {
+    let out = '';
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', (c) => { out += c; });
+    child.stderr?.on('data', (c) => { out += c; });
+    child.on('error', (err) => resolve({ status: null, output: err.message }));
+    child.on('close', (code) => resolve({ status: code ?? 1, output: out }));
+  });
 }
