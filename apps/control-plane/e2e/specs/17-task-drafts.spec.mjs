@@ -103,14 +103,92 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     assert.equal((await read(t.id)).body.trim(), "theirs", "a save after the conflict overwrote the other tab's notes");
     assert.ok(await done().isVisible(), "Done closed the editor over an unresolved conflict");
     if (phone) {
-      await alert.getByRole("button", { name: "Take theirs" }).click();
+      await page.getByRole("button", { name: "Take theirs" }).click();
       assert.equal((await notes.inputValue()).trim(), "theirs");
     } else {
-      await write(() => alert.getByRole("button", { name: "Keep mine" }).click());
+      await write(() => page.getByRole("button", { name: "Keep mine" }).click());
       assert.equal((await read(t.id)).body.trim(), "mine");
     }
+    assert.ok(await notes.evaluate((el) => el === document.activeElement), "the choice dropped focus to the page");
     await done().click();
     await readMode();
+  }
+
+  // V60-12, after a reload: a conflict shown before it is still shown, and Done still saves nothing.
+  {
+    const t = await open();
+    const notes = page.getByLabel("Notes");
+    await notes.fill("mine");
+    const other = await page.request.patch(`${api}/${t.id}`, { data: { body: "theirs", ifUpdated: t.updated } });
+    assert.ok(other.ok(), "the other tab's save");
+    assert.equal((await write(() => notes.press("Control+s"))).status(), 409);
+    await go(`/tasks?view=list&task=${t.id}`);
+    await page.getByLabel("Notes").waitFor();
+    assert.equal(await page.getByLabel("Notes").inputValue(), "mine", "the draft did not survive the reload");
+    await page.getByRole("alert").filter({ hasText: "changed somewhere else while you were editing" }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail("the conflict was forgotten after a reload"));
+    await done().click();
+    await page.waitForTimeout(500);
+    assert.equal((await read(t.id)).body.trim(), "theirs", "Done after a reload overwrote the other tab's notes");
+    await page.getByRole("button", { name: "Take theirs" }).click();
+  }
+
+  // V60-12, one tab: a field save's reply carries the notes as the file stores them; that is no conflict.
+  {
+    const t = await open(800);
+    const notes = page.getByLabel("Notes");
+    await notes.fill("hello");
+    await write(() => notes.press("Control+s"));
+    await page.getByLabel("Estimate").fill("30m");
+    const fieldSave = patched(t.id);
+    await page.getByLabel("Estimate").press("Tab");
+    await notes.press("Control+End");
+    await notes.pressSequentially(" world");
+    await fieldSave;
+    await page.waitForTimeout(200);
+    assert.equal(await page.getByText("changed somewhere else while you were editing").count(), 0, "a field save showed a notes conflict that is not one");
+    assert.equal(await state(), "Unsaved notes");
+    await done().click();
+    await readMode();
+    assert.equal((await read(t.id)).body, "\nhello world\n", "the notes typed during the field save were not saved");
+  }
+
+  // V60-11, a failed save: the field keeps the typed text beside the error.
+  {
+    await open();
+    const jira = page.getByLabel("Jira");
+    await jira.fill("ABC123");
+    assert.equal((await write(() => jira.press("Tab"))).status(), 400);
+    await page.getByRole("alert").filter({ hasText: "Jira key" }).waitFor({ state: "visible" });
+    await page.waitForTimeout(200);
+    assert.equal(await jira.inputValue(), "ABC123", "a failed save emptied the field");
+  }
+
+  // V60-12, fields: tabbing through an untouched field after a conflict never writes its old value over a newer one.
+  {
+    const t = await open();
+    const agent = await page.request.patch(`${api}/${t.id}`, { data: { jira: "EXT-1", ifUpdated: t.updated } });
+    assert.ok(agent.ok(), "the agent's save");
+    await page.getByLabel("Estimate").fill("30m");
+    assert.equal((await write(() => page.getByLabel("Estimate").press("Tab"))).status(), 409);
+    const jira = page.getByLabel("Jira");
+    await eventually(async () => assert.equal(await jira.inputValue(), "EXT-1", "the focused field still shows the old value"));
+    await jira.press("Tab");
+    await page.waitForTimeout(500);
+    assert.equal((await read(t.id)).jira, "EXT-1", "tabbing through the field wrote its old value over the agent's");
+    assert.ok(await page.getByRole("alert").filter({ hasText: "changed somewhere else (another tab" }).isVisible(), "the conflict message was hidden");
+  }
+
+  // V60-80, a batch: when one save of those Done waits for fails, the editor stays open with its error.
+  {
+    await open(800);
+    const jira = page.getByLabel("Jira");
+    await jira.fill("ABC123");
+    await jira.press("Tab");
+    await page.keyboard.type("acme/app");
+    await done().click();
+    await page.waitForTimeout(2_500);
+    assert.ok(await done().isVisible(), "Done closed although a save it waited for failed");
+    assert.equal(await jira.inputValue(), "ABC123");
   }
 
   // V60-80: one tap on Done, straight from dirty notes, saves them and closes the editor.
@@ -137,6 +215,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     assert.equal(await title.inputValue(), "   ", "the empty title was silently replaced");
     await page.getByRole("button", { name: "Put back" }).click();
     assert.equal(await page.getByLabel("Title").inputValue(), t.title);
+    await eventually(async () => assert.ok(await page.getByLabel("Title").evaluate((el) => el === document.activeElement), "Put back dropped focus to the page"));
     await done().click();
     await readMode();
     assert.equal((await read(t.id)).title, t.title);

@@ -51,56 +51,94 @@ import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 function draftKey(id: string) {
   return `dodd.task-draft.${id}`;
 }
-function readDraft(id: string): string | null {
+/** An unsent notes draft kept in this browser: its text and the saved notes it was typed over (null: unknown, an older draft). */
+type Draft = { text: string; base: string | null };
+function readDraft(id: string): Draft | null {
   try {
-    return localStorage.getItem(draftKey(id));
+    const raw = localStorage.getItem(draftKey(id));
+    if (raw === null) return null;
+    try {
+      const d = JSON.parse(raw) as Partial<Draft> | null;
+      if (d && typeof d === "object" && typeof d.text === "string") return { text: d.text, base: typeof d.base === "string" ? d.base : null };
+    } catch {
+      /* a draft from before the base was stored: plain text */
+    }
+    return { text: raw, base: null };
   } catch {
     return null;
   }
 }
-function writeDraft(id: string, text: string | null) {
+function writeDraft(id: string, draft: Draft | null) {
   try {
-    if (text === null) localStorage.removeItem(draftKey(id));
-    else localStorage.setItem(draftKey(id), text);
+    if (draft === null) localStorage.removeItem(draftKey(id));
+    else localStorage.setItem(draftKey(id), JSON.stringify(draft));
   } catch {
     /* storage unavailable: the textarea still holds the text */
   }
 }
 
+/** Notes as the file stores them: a reply to a notes save carries them as sent, every read without the
+ *  leading newline and with one trailing newline. Compare notes only in this form. */
+function storedNotes(text: string): string {
+  const rest = text.replace(/\r\n/g, "\n").replace(/^\n/, "");
+  return rest && !rest.endsWith("\n") ? `${rest}\n` : rest;
+}
+const sameNotes = (a: string, b: string) => storedNotes(a) === storedNotes(b);
+
 /**
  * A text field saved on blur. It stays mounted while other fields save, so typing in it is never reset by
- * another field's save, and it shows the saved value again once its own save settles (or whenever the
- * saved value changes while you are not in it). `onCommit` returns the save, or nothing to keep the text
- * as typed (a refused value stays visible). Escape puts back the saved value.
+ * another field's save. Untouched (no edit since it got focus) it follows the saved value even while
+ * focused, and leaving it saves nothing, so it can never write an old value over a newer one. An edit is
+ * saved on blur; once that save succeeds the field shows the saved value, and a failed save leaves the
+ * text beside its error. `onCommit` returns the save, or nothing to keep the text as typed (a refused
+ * value stays visible). Escape puts back the saved value.
  */
-function BlurInput({ value, onCommit, onRevert, inputRef, onKeyDown, ...rest }: {
+function BlurInput({ value, onCommit, onRevert, onDraft, inputRef, onKeyDown, ...rest }: {
   value: string;
-  onCommit: (v: string) => Promise<unknown> | void;
+  onCommit: (v: string) => Promise<boolean> | void;
   onRevert?: () => void;
+  onDraft?: (v: string) => void;
   inputRef?: Ref<HTMLInputElement>;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue" | "onChange" | "onBlur" | "onFocus">) {
-  const [draft, setDraft] = useState(value);
-  const [settled, setSettled] = useState(0);
-  const active = useRef(false);
+  const [draft, setDraftState] = useState(value);
+  const draftRef = useRef(value);
+  const setDraft = (v: string) => {
+    draftRef.current = v;
+    setDraftState(v);
+  };
+  const [saved, setSaved] = useState(0);
+  // The saved value when focus came in (null: not focused).
+  const focusValue = useRef<string | null>(null);
   useEffect(() => {
-    if (!active.current) setDraft(value);
-  }, [value, settled]);
+    const at = focusValue.current;
+    if (at === null) setDraft(value);
+    else if (draftRef.current === at) {
+      focusValue.current = value;
+      setDraft(value);
+    }
+  }, [value, saved]);
   return (
     <input
       {...rest}
       ref={inputRef}
       value={draft}
-      onFocus={() => (active.current = true)}
-      onChange={(e) => setDraft(e.target.value)}
+      onFocus={() => (focusValue.current = value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onDraft?.(e.target.value);
+      }}
       onBlur={(e) => {
-        active.current = false;
+        const at = focusValue.current;
+        focusValue.current = null;
+        if (e.target.value === at) return setDraft(value);
         const run = onCommit(e.target.value);
-        if (run) void run.then(() => setSettled((n) => n + 1));
+        if (run) void run.then((ok) => ok && setSaved((n) => n + 1));
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape" && draft !== value) {
           e.preventDefault();
           setDraft(value);
+          if (focusValue.current !== null) focusValue.current = value;
           onRevert?.();
           return;
         }
@@ -172,23 +210,28 @@ export function TaskDetail({
   const [task, setTask] = useState<Task | null>(initial);
   const [missing, setMissing] = useState(false);
   // The notes as typed, and the saved notes they were typed over. They differ while a draft is unsent.
-  const [body, setBodyState] = useState(() => readDraft(id) ?? initial?.body ?? "");
-  const [base, setBaseState] = useState(() => initial?.body ?? "");
+  // A stored draft brings its base, so a conflict shown before a reload is still one after it.
+  const [stored] = useState(() => readDraft(id));
+  const [body, setBodyState] = useState(() => stored?.text ?? initial?.body ?? "");
+  const [base, setBaseState] = useState(() => stored?.base ?? initial?.body ?? "");
   const bodyRef = useRef(body);
   const baseRef = useRef(base);
+  const baseKnown = useRef(stored?.base != null);
+  /** Set the notes (and their base). `persist` false leaves the stored draft alone: another tab may own it. */
   const setNotes = useCallback(
-    (text: string, nextBase?: string) => {
+    (text: string, nextBase?: string, persist = true) => {
       bodyRef.current = text;
       setBodyState(text);
       if (nextBase !== undefined) {
         baseRef.current = nextBase;
         setBaseState(nextBase);
       }
-      writeDraft(id, text === baseRef.current ? null : text);
+      if (persist) writeDraft(id, sameNotes(text, baseRef.current) ? null : { text, base: baseRef.current });
     },
     [id],
   );
-  const dirty = body !== base;
+  const dirty = !sameNotes(body, base);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // An empty title is refused where it was typed; Done waits until it is fixed or put back.
@@ -217,8 +260,8 @@ export function TaskDetail({
   /**
    * Show a saved version of the task. Notes without a draft follow it. `sent` marks the reply to our own
    * notes save: those notes are the new base, and text typed since stays a draft. `rebase` (the first read
-   * from disk) takes a stored draft as typed over the file's notes. Otherwise a draft keeps its base, and
-   * saved notes that moved on under it are a conflict for the user to resolve.
+   * from disk) takes an older stored draft, saved without its base, as typed over the file's notes.
+   * Otherwise a draft keeps its base, and saved notes that moved on under it are a conflict to resolve.
    */
   const adopt = useCallback(
     (next: Task, opts: { sent?: string; rebase?: boolean } = {}) => {
@@ -226,8 +269,8 @@ export function TaskDetail({
       setTask(next);
       const typed = bodyRef.current;
       if (opts.sent !== undefined) setNotes(typed === opts.sent ? next.body : typed, next.body);
-      else if (typed === baseRef.current) setNotes(next.body, next.body);
-      else if (opts.rebase) setNotes(typed, next.body);
+      else if (sameNotes(typed, baseRef.current)) setNotes(next.body, next.body, false);
+      else if (opts.rebase && !baseKnown.current) setNotes(typed, next.body);
     },
     [setNotes],
   );
@@ -265,12 +308,13 @@ export function TaskDetail({
   // returned: two quick changes (two labels) never race into a conflict.
   const queue = useRef<Promise<boolean>>(Promise.resolve(true));
   const inflight = useRef(0);
+  const failures = useRef(0); // saves that failed, so Done can tell whether one in its batch did
   const saveNow = useCallback(
     async (patch: TaskPatch): Promise<boolean> => {
       const cur = taskRef.current;
       if (!cur) return false;
       // Notes go out only over the saved notes they were typed on: after a conflict the user chooses first.
-      if (patch.body !== undefined && baseRef.current !== cur.body) return false;
+      if (patch.body !== undefined && !sameNotes(baseRef.current, cur.body)) return false;
       setError(null);
       try {
         const next = await patchTask(id, patch, cur.updated);
@@ -278,6 +322,7 @@ export function TaskDetail({
         onChanged();
         return true;
       } catch (e) {
+        failures.current += 1;
         if (e instanceof ApiError && e.status === 409 && e.current) {
           adopt(e.current);
           setError("This task was changed somewhere else (another tab or a Claude session). It now shows the saved version; make your change again.");
@@ -309,7 +354,7 @@ export function TaskDetail({
 
   /** Save the notes as typed now (or `text`). False when they did not save (an error or a conflict shows). */
   const saveBody = useCallback(
-    (text: string = bodyRef.current): Promise<boolean> => (text === baseRef.current ? Promise.resolve(true) : save({ body: text })),
+    (text: string = bodyRef.current): Promise<boolean> => (sameNotes(text, baseRef.current) ? Promise.resolve(true) : save({ body: text })),
     [save],
   );
 
@@ -319,33 +364,37 @@ export function TaskDetail({
     if (closing.current) return;
     closing.current = true;
     try {
+      // Any save that fails from here on (those still out, the blur save below) keeps the form open with its error.
+      const failed = failures.current;
       // Commit the field being typed in (its blur save), then wait for every save that is out.
       const typing = document.activeElement;
       if (typing instanceof HTMLElement && typing.matches("input,textarea")) typing.blur();
-      const pending = inflight.current > 0;
-      if (!(await queue.current) && pending) return; // that save failed: its error shows; stay in the form
+      await queue.current;
+      if (failures.current !== failed) return;
       if (titleBad.current) return titleRef.current?.focus();
       // Notes typed while an earlier save was out go now.
-      for (let i = 0; i < 3 && bodyRef.current !== baseRef.current; i++) {
+      for (let i = 0; i < 3 && !sameNotes(bodyRef.current, baseRef.current); i++) {
         if (!(await saveBody())) return;
       }
-      if (bodyRef.current === baseRef.current) setEditing(false);
+      if (sameNotes(bodyRef.current, baseRef.current)) setEditing(false);
     } finally {
       closing.current = false;
     }
   }, [saveBody]);
 
-  /** A conflict: keep the draft over the newer saved notes (and save it), or drop it for them. */
+  /** A conflict: keep the draft over the newer saved notes (and save it), or drop it for them. Focus stays in the notes. */
   const keepMine = () => {
     const cur = taskRef.current;
     if (!cur) return;
     setNotes(bodyRef.current, cur.body);
+    notesRef.current?.focus();
     void saveBody();
   };
   const takeTheirs = () => {
     const cur = taskRef.current;
     if (cur) setNotes(cur.body, cur.body);
     setError(null);
+    notesRef.current?.focus();
   };
 
   if (missing || !task) {
@@ -412,7 +461,7 @@ export function TaskDetail({
 
   const statusLabel = statuses.find((s) => s.id === task.status)?.label ?? task.status;
   // The saved notes moved on under a draft (another tab, a Claude session): nothing saves until the user picks one.
-  const notesConflict = dirty && base !== task.body;
+  const notesConflict = dirty && !sameNotes(base, task.body);
   const [state, stateIcon, stateText] = saving
     ? (["saving", "refresh", "Saving"] as const)
     : titleError
@@ -486,18 +535,20 @@ export function TaskDetail({
           if (v && v !== task.title) return save({ title: v });
         }}
         onRevert={() => flagTitle(false)}
+        onDraft={(v) => titleBad.current && v.trim() && flagTitle(false)}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
       />
       {titleError ? (
-        <div className="tk-error" role="alert" id={`tk-title-error-${id}`}>
+        <div className="tk-error" id={`tk-title-error-${id}`}>
           <Icon name="error" size={14} />
-          <span>A task needs a title. Type one, or put back “{task.title}”.</span>
+          <span role="alert">A task needs a title. Type one, or put back “{task.title}”.</span>
           <button
             type="button"
             className="abtn"
             onClick={() => {
               flagTitle(false);
               setTitleResets((n) => n + 1);
+              requestAnimationFrame(() => titleRef.current?.focus());
             }}
           >
             Put back
@@ -657,6 +708,7 @@ export function TaskDetail({
           Notes <span className="tk-dim">(markdown: <code>## Brief</code> for agents, <code>- [ ]</code> for a checklist)</span>
         </div>
         <textarea
+          ref={notesRef}
           value={body}
           onChange={(e) => setNotes(e.target.value)}
           onBlur={() => !notesConflict && void saveBody()}
@@ -670,10 +722,10 @@ export function TaskDetail({
           aria-label="Notes"
         />
         {notesConflict ? (
-          <div className="tk-error tk-conflict" role="alert">
+          <div className="tk-error tk-conflict">
             <Icon name="warning" size={14} />
             <span className="tk-conflict-text">
-              These notes were changed somewhere else while you were editing them. Your text is kept above; choose which version to keep.
+              <span role="alert">These notes were changed somewhere else while you were editing them. Your text is kept above; choose which version to keep.</span>
               <details>
                 <summary>Show the saved notes</summary>
                 <pre>{task.body || "(empty)"}</pre>

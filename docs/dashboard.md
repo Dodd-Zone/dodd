@@ -620,14 +620,16 @@ A token that is not understood stays in the title and is flagged.
   the task has them (docs/tasks-and-mcp.md); the form edits the first four.
 - In the form, every field saves on change, with a version check. If the task changed
   elsewhere, you get the current version and a message instead of an overwrite.
-  A text field saves on blur; typing in one field is never reset by another
-  field's save. An empty title is refused with a message and "Put back" (or
-  Escape) restores the saved one.
+  A text field saves on blur, and only when you edited it: typing in one field is
+  never reset by another field's save, a field you only tab through follows the
+  saved value, and a failed save leaves your text beside its error. An empty
+  title is refused with a message and "Put back" (or Escape) restores the saved one.
 - Due and "Do it on" use the date picker (Clear and Today are in it).
 - Checklist boxes (`- [ ]`) in the notes toggle and save at once.
 - Notes save on blur, Ctrl S or "Save notes". Unsaved notes survive a reload as a
-  local draft. Text typed while a save is out stays unsaved until it is saved
-  too. If the notes were changed elsewhere while you had a draft, nothing saves
+  local draft, together with the saved notes they were typed over. Text typed
+  while a save is out stays unsaved until it is saved too. If the notes were
+  changed elsewhere while you had a draft (also while the tab was closed), nothing saves
   until you choose **Keep mine** (your draft replaces them) or **Take theirs**
   (your draft is dropped); "Show the saved notes" shows the other version.
 - An AI task with a `## Brief` section gets "Copy launch command".
