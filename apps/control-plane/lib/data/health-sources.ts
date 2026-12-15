@@ -18,6 +18,7 @@ export async function toHealthSources(read: () => Promise<{ tabs: SourceTab[]; s
         rows: src?.rows ?? [],
         freshness: describeFreshness(src),
         error: src?.error ?? (src && !src.rows.length ? src.hint : undefined) ?? null,
+        detail: src?.error ? src.detail ?? null : null,
       };
     });
   } catch {

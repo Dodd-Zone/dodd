@@ -5,7 +5,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export interface SourceSwitchTab { id: string; label: string; count: number }
+/** `count` is text: a number, "N+" for a partial read, or "could not read" (countLabel in lib/data/inbound.ts). */
+export interface SourceSwitchTab { id: string; label: string; count: string }
 
 export function SourceSwitch({ tabs, current, tone, children }: { tabs: SourceSwitchTab[]; current: string; tone?: "warn"; children?: ReactNode }) {
   return (

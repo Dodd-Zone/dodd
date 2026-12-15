@@ -237,8 +237,8 @@ function cls<T>(c: Column<T>): string | undefined {
 /** External link for a table's title column. Inbound rows all point at
  *  something outside the app (Jira, GitHub, Slack, Meet), so this is the
  *  default title cell rather than a special case. */
-export function TableLink({ href, children }: { href?: string; children: ReactNode }) {
-  const text = typeof children === "string" ? children : undefined;
+export function TableLink({ href, title, children }: { href?: string; title?: string; children: ReactNode }) {
+  const text = title ?? (typeof children === "string" ? children : undefined);
   if (!href) {
     return (
       <span className="tbl-link" title={text}>

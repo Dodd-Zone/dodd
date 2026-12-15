@@ -3,6 +3,8 @@
 // About and its pages as one switch. It shows the module sources it lists, drawn as
 // on System, or the snapshot the pack wrote. A pack that is turned off or
 // unavailable says so in the same frame; an unknown pack or page is this segment's 404.
+// The source tables' filter links carry `?tab=<source>&filter=<id>`; the page reads them
+// (the first value of each wins, as on Inbound).
 
 import { notFound } from "next/navigation";
 import { HealthSources } from "@/components/pulse/PulseView";
@@ -19,8 +21,12 @@ import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
-export default async function PackPage({ params }: { params: Promise<{ pack: string; page: string }> }) {
+type Query = Record<string, string | string[] | undefined>;
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+export default async function PackPage({ params, searchParams }: { params: Promise<{ pack: string; page: string }>; searchParams?: Promise<Query> }) {
   const { pack: packId, page: pageId } = await params;
+  const query = (await searchParams) ?? {};
   const pack = listPacks().find((p) => p.id === packId);
   if (!pack) {
     const row = packStates(ROOT, WORKSPACE_ROOT).find((p) => p.id === packId);
@@ -46,10 +52,12 @@ export default async function PackPage({ params }: { params: Promise<{ pack: str
 
   return (
     <div className="sys">
-      <PageHeading title={pack.label} sub={`${page.label}${page.description ? ` · ${page.description}` : ""}`} back={{ href: "/packs", label: "Packs" }} />
+      {/* The switch below names the page, so the top bar says what it holds; on a phone that line moves into the page, where it wraps in full. */}
+      <PageHeading title={pack.label} sub={<span className="pk-page-sub" title={page.description}>{page.description ?? page.label}</span>} back={{ href: "/packs", label: "Packs" }} />
       <div className="sys-body">
         <div className="pulse-page pk-hosted">
           <PackHostBar pack={pack} current={page.id} />
+          {page.description ? <p className="pk-desc">{page.description}</p> : null}
           <div className="pk-content">
             {snapshot ? (
               snapshot.status === "ready"
@@ -57,7 +65,7 @@ export default async function PackPage({ params }: { params: Promise<{ pack: str
                 : snapshot.status === "error"
                   ? <ErrorBlock title={`${page.label} could not be read`} source={pack.label}>{snapshot.message}</ErrorBlock>
                   : <EmptyBlock title="This package has not produced a snapshot yet">The page fills in when the package writes one.</EmptyBlock>
-            ) : health.length ? <HealthSources health={health} /> : <EmptyBlock title="No source of this page is installed">None of this page&apos;s sources ({page.sources.join(", ")}) are declared by an installed module.</EmptyBlock>}
+            ) : health.length ? <HealthSources health={health} query={{ tab: first(query.tab), filter: first(query.filter) }} /> : <EmptyBlock title="No source of this page is installed">None of this page&apos;s sources ({page.sources.join(", ")}) are declared by an installed module.</EmptyBlock>}
           </div>
         </div>
       </div>

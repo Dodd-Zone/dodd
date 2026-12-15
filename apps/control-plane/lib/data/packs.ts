@@ -114,6 +114,16 @@ export function listPacks(): PackInfo[] {
   return [...byDir.values()];
 }
 
+/** The pack page that lists a source: its records are there, never on an Inbound tab. Null when no
+ *  installed pack page lists it; never throws (a broken pack is read as no page). */
+export function packPageOfSource(source: string): PackPage | null {
+  try {
+    return listPacks().flatMap((p) => p.pages).find((p) => p.sources.includes(source)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** For the rail: each pack with its pages (About first). */
 export function packNav(): { id: string; label: string; pages: { id: string; label: string; href: string }[] }[] {
   try {

@@ -11,12 +11,13 @@ import { Chip } from "@/components/primitives/section";
 import { Button } from "@/components/ui/Button";
 import { ago } from "@/lib/format/display";
 
-/** One cell. Technical text (a `mono` column) keeps its full value in the tooltip. */
+/** One cell. Technical text (a `mono` column) keeps its full value in the tooltip; a cell's own `title`
+ *  (the whole value behind a shortened one) replaces it. */
 export function Cell({ cell, mono }: { cell: DashboardCell; mono?: boolean }) {
-  if (cell.kind === "link") return <TableLink href={cell.href}>{cell.text}</TableLink>;
-  if (cell.kind === "chip") return <Chip tone={cell.tone} quiet={cell.quiet} icon={cell.icon}>{cell.text}</Chip>;
-  if (cell.kind === "age") return <span suppressHydrationWarning>{ago(cell.text)}</span>;
-  return mono ? <span className="dashboard-mono" title={cell.text}>{cell.text}</span> : <span>{cell.text}</span>;
+  if (cell.kind === "link") return <TableLink href={cell.href} title={cell.title}>{cell.text}</TableLink>;
+  if (cell.kind === "chip") return <Chip tone={cell.tone} quiet={cell.quiet} icon={cell.icon} title={cell.title}>{cell.text}</Chip>;
+  if (cell.kind === "age") return <span suppressHydrationWarning title={cell.title}>{ago(cell.text)}</span>;
+  return mono ? <span className="dashboard-mono" title={cell.title ?? cell.text}>{cell.text}</span> : <span title={cell.title}>{cell.text}</span>;
 }
 
 /** A command to copy. The page shows it and copies it; it never runs it. */
