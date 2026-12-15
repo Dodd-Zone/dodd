@@ -723,7 +723,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .inv-body { flex: 1; overflow: auto; padding: 20px 24px 32px; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a badge at the top, and an
    accent edge, so it is never mistaken for prod. */

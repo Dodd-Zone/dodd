@@ -52,7 +52,10 @@ export function TaskComments({ taskId }: { taskId: string }) {
     }
   }
 
+  // The composer is a sibling of the list, not inside it: it sticks to the foot of the scrolling panel
+  // (tasks.css), so Comment is in view at any zoom instead of below a long note (V60-77).
   return (
+    <>
     <section className="tc" aria-label="Comments">
       <div className="tk-field-label">
         Comments {comments?.length ? <span className="tk-dim">{comments.length}</span> : null}
@@ -83,6 +86,8 @@ export function TaskComments({ taskId }: { taskId: string }) {
         </ol>
       )}
       <div ref={endRef} />
+    </section>
+    <div className="tc-composer">
       <div className="tc-compose">
         <textarea
           value={text}
@@ -107,6 +112,7 @@ export function TaskComments({ taskId }: { taskId: string }) {
           {error}
         </p>
       ) : null}
-    </section>
+    </div>
+    </>
   );
 }
