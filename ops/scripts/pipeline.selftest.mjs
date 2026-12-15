@@ -33,7 +33,42 @@ const check = (name, cond, detail = '') => {
   else failed += 1;
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${detail})` : ''}`);
 };
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-pipeline-'));
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  // Run the four independent sections concurrently in child processes.
+  const self = fileURLToPath(import.meta.url);
+  const parts = ['1', '2', '3', '4', '5'];
+  const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (code) => resolve({ p, code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const last = lines.at(-1) ?? '';
+    const m = /^(\d+)\/(\d+) pipeline checks passed$/.exec(last);
+    if (m) {
+      totalPassed += Number(m[1]);
+      totalFailed += Number(m[2]) - Number(m[1]);
+      lines.pop();
+    } else if (r.code !== 0) {
+      totalFailed += 1;
+    }
+    if (lines.length) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`${totalPassed}/${totalPassed + totalFailed} pipeline checks passed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), `dodd-pipeline-${partArg}-`));
+const yaml = yamlLib(CORE);
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const repo = (dir, version) => {
   fs.mkdirSync(dir, { recursive: true });
@@ -53,6 +88,7 @@ const release = (dir, version) => {
 };
 
 try {
+  if (want('1')) {
   // ---------- gh accounts (DODD_GH_ACCOUNTS) and remote parsing ----------
   {
     resetGhTokens();
@@ -365,7 +401,6 @@ try {
     const rewritten = toDev(fs.readFileSync(path.join(st, '.claude', 'settings.json'), 'utf8'));
     check('prod core paths become dev core paths', rewritten.includes('/org/dev/dodd-core') && !/\/org\/dodd-core/.test(rewritten), rewritten);
   }
-  const yaml = yamlLib(CORE);
   const cfg = stagingConfig('# mine\ninstance:\n  name: work\n  kind: work\njobs:\n  a:\n    enabled: true\n', yaml, { prodName: 'dodd' });
   const parsed = yaml.parse(cfg);
   check('the staging config: its own name, marked staging, scheduler paused, the rest kept', parsed.instance.name === 'work-staging' && parsed.instance.kind === 'work' && parsed.instance.staging === true && parsed.scheduler.paused === true && parsed.jobs.a.enabled === true && cfg.includes('# mine'), cfg);
@@ -459,6 +494,8 @@ try {
     check('the old copy is intact and nothing half-built is left', fs.readFileSync(path.join(RL.stagingWs, 'only-on-staging.txt'), 'utf8') === 'old copy' && fs.existsSync(path.join(RL.stagingWs, MARKER)) && !fs.existsSync(`${RL.stagingWs}.new`));
   }
 
+  }
+  if (want('2')) {
   // ---------- managed pack roots: setup reports drift, refresh and replacement keep the prior staging ----------
   {
     const org = path.join(TMP, 'root-drift');
@@ -744,7 +781,12 @@ try {
     check('a pack whose provider file is missing is reported, with the fix', incomplete.status === 1 && /is incomplete: dist\/provider\.cjs is missing/.test(out(incomplete)) && /--artifact fixture-artifact=<folder>/.test(out(incomplete)), out(incomplete));
   }
 
+  }
+  if (want('3')) {
   // ---------- releases ----------
+  const org = path.join(TMP, 'org');
+  const ws = path.join(org, 'dodd');
+  fs.mkdirSync(path.join(ws, 'content'), { recursive: true });
   const core = path.join(org, 'dodd-core');
   const pack = path.join(org, 'packages', 'dodd-acme');
   repo(core, '0.1.0');
@@ -1100,6 +1142,8 @@ try {
     check('malformed receipt data is ignored by the dashboard reader', readCliUpgrade(state) === null);
   }
 
+  }
+  if (want('4')) {
   // ---------- a versions-layout upgrade: the receipt's "after" is the new release folder ----------
   // upgrade.mjs installs each moving repo in a new release folder and moves its junction there.
   // Its receipt must name that folder: with the folder it started from, "after" shows the old
@@ -1324,6 +1368,8 @@ try {
     check('so it matches the installed code, read through the junctions, and supersedes an older failed update', cliSupersedesUpdate({ state: 'failed', at: '2020-01-01T00:00:00.000Z' }, cli, installedNow), JSON.stringify(installedNow));
   }
 
+  }
+  if (want('5')) {
   // ---------- upgrade.mjs --check: upgrade steps of the core and of a pack ----------
   {
     const uCore = path.join(TMP, 'steps-org', 'dodd-core');
@@ -1514,6 +1560,7 @@ try {
     git(rCore, 'switch', '-q', 'main');
     const mistagged = blockersNow();
     check('a target whose package.json differs from its tag is refused', mistagged.blockers?.some((b) => /package\.json says version "1\.1\.0", not 1\.2\.0/.test(b)), JSON.stringify(mistagged));
+  }
   }
 } finally {
   fs.rmSync(TMP, { recursive: true, force: true });

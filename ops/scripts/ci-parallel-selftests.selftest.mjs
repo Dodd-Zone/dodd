@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_SUITE_TIMEOUT_MS, runSuites, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
+import { DEFAULT_SUITE_TIMEOUT_MS, runSuites, suiteConcurrency, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
 import { isPidAlive } from './pack-services.mjs';
 
 let passed = 0;
@@ -29,6 +29,11 @@ try {
   check('DODD_SELFTEST_TIMEOUT_MS sets the limit; a non-number or zero keeps the default',
     suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: '5000' }) === 5000 && suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: 'soon' }) === DEFAULT_SUITE_TIMEOUT_MS &&
     suiteTimeoutMs({ DODD_SELFTEST_TIMEOUT_MS: '0' }) === DEFAULT_SUITE_TIMEOUT_MS);
+  check('DODD_SELFTEST_CONCURRENCY sets the worker bound; invalid values keep the default',
+    suiteConcurrency({}) >= 4 && suiteConcurrency({}) <= 8 &&
+    suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '3' }) === 3 &&
+    suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '0' }) === suiteConcurrency({}) &&
+    suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '1.5' }) === suiteConcurrency({}));
 
   const ok = put('ok.mjs', "console.log('ok suite passed');\n");
   const bad = put('bad.mjs', "console.log('bad suite failed');\nprocess.exit(3);\n");
@@ -68,6 +73,29 @@ try {
   }
   check('the hung suite\'s own child is killed with it (the whole tree)', grand > 0 && gone, `pid ${grand}`);
   if (!gone) try { process.kill(grand, 'SIGKILL'); } catch { /* gone */ }
+
+  // Bounded pool respects concurrency and preserves result order.
+  const activeFile = path.join(TMP, 'active.log');
+  const step = put('step.mjs', [
+    "import fs from 'node:fs';",
+    `const log = ${JSON.stringify(activeFile)};`,
+    "const id = process.argv[2];",
+    "fs.appendFileSync(log, `+${id}\\n`);",
+    "setTimeout(() => { fs.appendFileSync(log, `-${id}\\n`); }, 120);",
+  ].join('\n') + '\n');
+  const bounded = await runSuites(
+    ['s0', 's1', 's2', 's3'].map((id) => ({ name: id, cwd: TMP, args: [step, id] })),
+    { timeoutMs: 10_000, concurrency: 2, stdio: 'ignore', log: () => {}, error: () => {} },
+  );
+  let cur = 0;
+  let peak = 0;
+  for (const line of fs.readFileSync(activeFile, 'utf8').trim().split(/\r?\n/)) {
+    cur += line.startsWith('+') ? 1 : -1;
+    if (cur > peak) peak = cur;
+  }
+  check('bounded pool caps concurrency and preserves input result order',
+    peak <= 2 && bounded.map((r) => r.name).join(',') === 's0,s1,s2,s3' && bounded.every((r) => r.ok),
+    `peak=${peak} order=${bounded.map((r) => r.name).join(',')}`);
 } finally {
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`warning: could not remove ${TMP}: ${e.code}`); }
 }
