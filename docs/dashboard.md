@@ -625,8 +625,11 @@ date shows it as written, marked "not a real date".
 **Task detail.**
 - A task opens in **read mode**: the title, status, priority, project, due date,
   the notes rendered as markdown, the links, and the comments. **Edit** switches
-  to the form; **Done** saves any unsaved notes and goes back. A task with an
-  unsent notes draft opens in the form.
+  to the form; **Done** saves the field being typed in and any unsaved notes,
+  waits for saves still out, and goes back in one press. It stays in the form
+  when a save it waited for failed, a text field holds an edit that did not save
+  (focus goes to that field), the title is empty or the notes are in conflict.
+  A task with an unsent notes draft opens in the form.
 - Links in read mode: a URL (a PR, a Jira issue, `pr`) opens in a new tab with a
   short label (`widgets#12`, `ABC-123`). A path on this machine (a reference,
   `repo`, `worktree`, a `[label](path)` in the notes) shows its last two segments,
@@ -636,10 +639,26 @@ date shows it as written, marked "not a real date".
   the task has them (docs/tasks-and-mcp.md); the form edits the first four.
 - In the form, every field saves on change, with a version check. If the task changed
   elsewhere, you get the current version and a message instead of an overwrite.
+  A text field saves on blur, and only when you edited it: typing in one field is
+  never reset by another field's save, and a field you only tab through follows
+  the saved value. An edit that did not save (an invalid value, a lost
+  connection, a change saved elsewhere meanwhile) stays in its field, marked "Not
+  saved" with the reason, until it saves or Escape puts back the saved value;
+  leaving the field again retries it. A field the form stops showing (Waiting on,
+  once the status is no longer waiting) drops its unsaved edit. A single field is last writer wins: after a
+  change saved elsewhere, leaving your edited field again saves your value over
+  it. An empty title is refused with a message and "Put back" (or Escape)
+  restores the saved one.
 - Due and "Do it on" use the date picker (Clear and Today are in it).
 - Checklist boxes (`- [ ]`) in the notes toggle and save at once.
 - Notes save on blur, Ctrl S or "Save notes". Unsaved notes survive a reload as a
-  local draft.
+  local draft, together with the saved notes they were typed over. Text typed
+  while a save is out stays unsaved until it is saved too. If the notes were
+  changed elsewhere while you had a draft (also while the tab was closed), nothing saves
+  until you choose **Keep mine** (your draft replaces them) or **Take theirs**
+  (your draft is dropped); "Show the saved notes" shows the other version. A
+  draft that already matches the saved notes (its save landed but the reply was
+  lost) is no conflict: it is dropped, and the task opens in read mode.
 - An AI task with a `## Brief` section gets "Copy launch command".
 - Comments: yours are marked "me"; ones from the MCP server or the API carry the
   agent's name.
@@ -982,11 +1001,17 @@ do to their Library tabs. It shows:
   single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
   workspace; see "Keyboard" below). It is on until switched off;
 - modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96) for the core and every pack: the checkout (by its
-  repo name, `dodd-acme` also when it runs from `versions/dodd-acme@<version>`)
-  with one line on why its state is what it is, the installed version, the newest
-  release, the state (Running, Update waiting, Off, Not compatible, Cannot run,
-  Held), whether it sits on a release tag (prod takes only releases), and for a
+- **Versions:** one table (Q96), headed "Core or pack", for the core and every pack (a line under
+  the heading says when the newest releases were checked, or that none were): a pack by its id
+  (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
+  from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
+  branch name are told apart), with one line on why its state is what it is, the
+  installed version, the newest release (what the last release check found for that
+  repo: "Not checked yet" until one has, "Check failed" when its fetch failed, never the
+  installed version standing in), the state (Running, Update waiting, Off, Not compatible,
+  Cannot run, Held), whether it sits on a release tag (prod takes only releases; one
+  phrase for it on Status, Packs and a pack's About: "not at a release tag", or "not a
+  release checkout" for a folder with no release data), and for a
   contract pack its "Turn off" / "Turn on". Packs held or outside their
   `requires.core` are listed under the table. The button switches a
   contract pack for this machine (`packOverrides` in `.dodd/machine.yaml`,
@@ -1190,9 +1215,20 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
 - **Header.** The top bar's context line counts the jobs (on, off, elsewhere, needing
   attention) and the 30-day Claude spend; Pause/Resume scheduled jobs and Refresh sit at
   the end of the tools row.
-- **Banners** appear when the scheduler is off, jobs are paused, or
-  `dodd.config.yaml` is broken. A strip above the table names the worst switched-on job
+- **Scheduler off.** When this dashboard's scheduler is not dispatching, a notice above the list
+  is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
+  on schedule", the reason and how to restore scheduling, and that Run now still works. While it
+  is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
+  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
+  brief), since nothing was due to start it.
+  The job switch is labelled "Enabled".
+- **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
+  fold behind one line with "Show". A strip above the table names the worst switched-on job
   (late, failed, degraded or invalid) with an "Open it" link.
+- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the attempt
+  number and time, which change on each failure so it is announced again), a "Try again" button
+  that reads the jobs again and returns focus to the page, and the raw error under a closed
+  "Technical detail".
 - **Tools row.** The text filter (it also matches the group and the source), the
   state as one joined control with counts (All, Needs attention, On, Off,
   Elsewhere), category, runner (Claude or node), and the grouping: by source and group (the default), by state, by
@@ -1231,7 +1267,7 @@ closes the detail; a name with no job shows "Job not found".
     trigger, outcome, duration, cost for Claude), each with its own log on demand
     (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
     recorded for one of those runs);
-  - a footer with the switch "Scheduled on this machine" (writes `jobs.<name>.enabled`;
+  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
     its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
@@ -1357,7 +1393,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | `expectSingleFrame` | A dialog is drawn once, with no second bordered box filling it. |
 | `expectPersisted` | A write is still there after a reload. |
 
-**The 16 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
+**The 17 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
 768x1024 and 1024x768):
 
 | # | Case | Covers |
@@ -1378,6 +1414,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 14 | `empty` | Every main route in the empty workspace, and capture |
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
+| 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays

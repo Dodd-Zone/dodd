@@ -30,13 +30,14 @@
 // Data: GET /api/jobs, whose rows carry the @dodd/jobs JobWithState
 // (late, recent runs and the 30-day window are computed there).
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getJobs, getJobsPaused, getWorkspaceConfigStatus, setJobsPaused } from "@/lib/api-client";
 import { Select } from "@/components/primitives/Select";
 import type { JobSummary, JobState } from "@/lib/types";
 import { JobDetail } from "@/components/pulse/JobDetail";
-import { RunStrip, SeverityChip, type Severity } from "@/components/ui/Chips";
+import { RunStrip, SeverityChip } from "@/components/ui/Chips";
+import { healthOf } from "@/lib/job-health";
 import { Icon } from "@/components/ui/Icon";
 import { describeCron } from "@/lib/format/display";
 import { formatCost, nextDueLabel } from "@/lib/pulse-format";
@@ -97,24 +98,6 @@ const STATE_FILTERS = [
   { value: "elsewhere", label: "Elsewhere" },
 ];
 
-type Health = { word: string; severity: Severity; rank: number };
-
-/** A job's state as a severity chip, ranked so the worst sorts first. */
-function healthOf(j: JobSummary): Health {
-  const st = j.state;
-  if (j.invalid) return { word: "Invalid", severity: "critical", rank: 0 };
-  if (!st) return { word: "No state", severity: "notice", rank: 6 };
-  const lr = st.lastRun;
-  const local = st.managedBy === "jobs" && st.enabled;
-  if (lr?.status === "running") return { word: "Running", severity: "notice", rank: 4 };
-  if (local && st.late) return { word: "Late", severity: "critical", rank: 1 };
-  if (local && lr?.status === "failed") return { word: (st.consecutiveFailures ?? 0) >= 3 ? "Failing" : "Failed", severity: "critical", rank: 2 };
-  if (local && lr?.degraded) return { word: "Degraded", severity: "attention", rank: 3 };
-  if (!lr) return { word: "Never run", severity: "notice", rank: 7 };
-  if (!local) return { word: st.managedBy !== "jobs" ? "Runs elsewhere" : "Off", severity: "notice", rank: 8 };
-  return { word: "On", severity: "success", rank: 5 };
-}
-
 /** What the job does, in one line: its display.summary, else the first sentence of its description. */
 export function jobSummary(st: JobState | null | undefined): string | null {
   if (st?.display.summary) return st.display.summary;
@@ -130,8 +113,8 @@ function blockedTools(st: JobState | null): string[] {
 }
 
 /** One sentence for the banner: what is wrong with this job. */
-function sentenceOf(j: JobSummary): string {
-  const h = healthOf(j);
+function sentenceOf(j: JobSummary, firing: boolean): string {
+  const h = healthOf(j, firing);
   const streak = j.state?.consecutiveFailures ?? 0;
   if (h.word === "Failing") return `has failed ${streak} runs in a row.`;
   if (h.word === "Failed") return "failed on its last run.";
@@ -170,6 +153,12 @@ export function HealthSources({ health }: { health: PulseHealthSource[] }) {
 export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
   const [jobs, setJobs] = useState<JobSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // When the last load failed (shown in the alert, so a second failure is announced again), and the page
+  // container that takes focus once "Try again" works (the button that had it is gone).
+  const [failedAt, setFailedAt] = useState<string | null>(null);
+  const attempts = useRef(0);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const focusAfterRetry = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -217,6 +206,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
 
   const load = useCallback(async () => {
     setRefreshing(true);
+    attempts.current += 1;
     try {
       const [data, cfg, p] = await Promise.all([getJobs(), getWorkspaceConfigStatus().catch(() => null), getJobsPaused().catch(() => null)]);
       setJobs(data);
@@ -229,6 +219,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
       setError(null);
     } catch (e) {
       setError((e as Error).message);
+      setFailedAt(`attempt ${attempts.current}, ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
     } finally {
       setRefreshing(false);
     }
@@ -237,16 +228,24 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (jobs && focusAfterRetry.current) {
+      focusAfterRetry.current = false;
+      pageRef.current?.focus();
+    }
+  }, [jobs]);
 
+  // Late needs a scheduler that is dispatching: with it off or paused nothing was due to start a run.
+  const firing = !schedulerOff && !paused;
   const rows = useMemo(() => {
     const defined = (jobs ?? []).filter((j) => !j.orphan);
     return defined.sort((a, b) => {
       const g = GROUP_ORDER.indexOf(groupOf(a)) - GROUP_ORDER.indexOf(groupOf(b));
       if (g) return g;
-      const h = healthOf(a).rank - healthOf(b).rank;
+      const h = healthOf(a, firing).rank - healthOf(b, firing).rank;
       return h || a.name.localeCompare(b.name);
     });
-  }, [jobs]);
+  }, [jobs, firing]);
 
   const togglePause = async () => {
     setPauseBusy(true);
@@ -273,10 +272,27 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     return (
       <div className="pulse-page">
         <PageHeading title="System" sub="The scheduled jobs: their health, schedule and runs." />
-        <p className="a-banner" data-severity="critical" role="alert">
+        <div className="a-banner" data-severity="critical" role="alert">
           <Icon name="error" />
-          <span>The job list failed to load: {error}</span>
-        </p>
+          <span>
+            The jobs could not be loaded{failedAt ? ` (${failedAt})` : ""}. The dashboard may be restarting or busy; try again in a moment.
+            <details className="jerr-detail">
+              <summary>Technical detail</summary>
+              <code>{error}</code>
+            </details>
+          </span>
+          <button
+            type="button"
+            className="abtn abtn--small"
+            onClick={() => {
+              focusAfterRetry.current = true;
+              void load();
+            }}
+            disabled={refreshing}
+          >
+            {refreshing ? "Trying again…" : "Try again"}
+          </button>
+        </div>
       </div>
     );
   if (!jobs)
@@ -295,7 +311,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     );
 
   const orphans = jobs.filter((j) => j.orphan);
-  const attention = rows.filter((j) => (groupOf(j) === "Scheduled here" && healthOf(j).rank <= 3) || j.invalid);
+  const attention = rows.filter((j) => (groupOf(j) === "Scheduled here" && healthOf(j, firing).rank <= 3) || j.invalid);
   const on = rows.filter((j) => groupOf(j) === "Scheduled here").length;
   const off = rows.filter((j) => groupOf(j) === "Switched off").length;
   const elsewhere = rows.filter((j) => groupOf(j) === "Runs elsewhere").length;
@@ -345,7 +361,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
   };
 
   const jobRow = (j: JobSummary, reg: RegisterApi) => {
-    const h = healthOf(j);
+    const h = healthOf(j, firing);
     const st = j.state;
     const blocked = blockedTools(st);
     const w = st?.last30d;
@@ -374,8 +390,8 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
         <span className="jw" title={st?.cron ?? undefined}>
           {describeCron(st?.cron ?? null) ?? st?.cron ?? "—"}
         </span>
-        <span className="jx" data-late={st?.late || undefined}>
-          {st ? nextDueLabel(st) : "—"}
+        <span className="jx" data-late={(st?.late && firing) || undefined}>
+          {st ? nextDueLabel(st, { off: schedulerOff, paused }) : "—"}
         </span>
         <RunStrip runs={st?.recent ?? []} size="small" />
         <span className="jt">
@@ -385,7 +401,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
     );
   };
 
-  const notices = [schedulerOff, !schedulerOff && scheduler?.reason === "dispatched-elsewhere", !schedulerOff && scheduler?.state === "standby", paused, !!configError].filter(Boolean).length;
+  const notices = [!schedulerOff && scheduler?.reason === "dispatched-elsewhere", !schedulerOff && scheduler?.state === "standby", paused, !!configError].filter(Boolean).length;
   const activeFilters = [filter.cat, filter.runner, filter.q, grouping !== "source" ? "g" : ""].filter(Boolean).length;
   const counts: Record<string, number> = { "": rows.length, attention: attention.length, on, off, elsewhere };
   const heading = (
@@ -396,7 +412,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
   );
 
   return (
-    <div className="pulse-page jobs-page">
+    <div className="pulse-page jobs-page" ref={pageRef} tabIndex={-1} role="region" aria-label="System jobs">
       {heading}
       <div className="jtools" data-more={moreOpen || undefined}>
         <div className="jfilters" role="search" aria-label="Filter jobs">
@@ -467,17 +483,20 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
 
       {/* The answer to Pause or Resume (an error, or what the pause skipped) is always shown, never folded. */}
       {pauseNote && <p className="pulse-dim" role="status">{pauseNote}</p>}
-      <div className="jnotices" data-open={notesOpen || undefined}>
+      {/* Never folded away: with the scheduler off, "On" and a schedule must not read as jobs that will run. */}
       {schedulerOff && (
-        <p className="a-banner" data-severity="attention" role="status">
+        <p className="a-banner jsched-off" data-severity="attention" role="alert">
           <Icon name="warning" />
           <span>
+            <b>Scheduler off · {on === 1 ? "1 enabled job will not run" : `${on} enabled jobs will not run`} on schedule.</b>{" "}
             {scheduler && scheduler.reason !== "DODD_SCHEDULER=0" && scheduler.message
-              ? `The scheduler is not dispatching${scheduler.state !== "disabled" ? ` in this dashboard (${scheduler.state})` : ""}: ${scheduler.message}. Run now still works.`
-              : "The scheduler is off in this dashboard (started with DODD_SCHEDULER=0): switched-on jobs do not run on their schedule here. Run now still works."}
+              ? `The scheduler is not dispatching${scheduler.state !== "disabled" ? ` in this dashboard (${scheduler.state})` : ""}: ${scheduler.message}.`
+              : "This dashboard was started with DODD_SCHEDULER=0; restart it without that setting to schedule jobs again."}{" "}
+            Run now still works.
           </span>
         </p>
       )}
+      <div className="jnotices" data-open={notesOpen || undefined}>
       {!schedulerOff && scheduler?.reason === "dispatched-elsewhere" && (
         <p className="a-banner" role="status">
           <Icon name="info" />
@@ -525,9 +544,9 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
       ) : null}
 
       {worst ? (
-        <p className="jattn" data-severity={healthOf(worst).severity === "attention" ? "attention" : "critical"} role="status">
+        <p className="jattn" data-severity={healthOf(worst, firing).severity === "attention" ? "attention" : "critical"} role="status">
           <span>
-            <b>{worst.state?.display.name || worst.name}</b> {sentenceOf(worst)}
+            <b>{worst.state?.display.name || worst.name}</b> {sentenceOf(worst, firing)}
             {attention.length > 1 ? ` ${attention.length - 1} more job${attention.length === 2 ? "" : "s"} need${attention.length === 2 ? "s" : ""} attention.` : ""}
           </span>
           <span className="jattn-acts">
@@ -642,7 +661,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
         )}
         inspector={(id) => {
           const job = rows.find((j) => j.id === id);
-          if (job) return <JobDetail key={job.id} job={job} onChanged={load} />;
+          if (job) return <JobDetail key={job.id} job={job} onChanged={load} schedulerOff={schedulerOff} paused={paused} />;
           return (
             <RegisterInspector recordKey={id} title="Job not found">
               <p className="pulse-dim jd-pad" role="status">

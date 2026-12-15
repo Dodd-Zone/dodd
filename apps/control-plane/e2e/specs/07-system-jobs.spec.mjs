@@ -70,4 +70,49 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   await job("notes-digest").click();
   await detail.getByRole("button", { name: /run now/i }).click();
   await eventually(async () => assert.match((await detail.innerText()).replace(/\s+/g, " "), /LAST RUN\s*success[^·]*· manual/i, "no finished manual run in the detail"), { timeout: 30_000 });
+
+  // V60-10: the e2e servers run with the scheduler off, so Jobs says so above the list (not behind "Show"),
+  // and a switched-on job has no next run.
+  await go("/system");
+  await page.locator(".jrow").first().waitFor();
+  await page.getByText(/Scheduler off · \d+ enabled jobs? will not run/).first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.ok(await page.locator(".jrow .jx", { hasText: "not scheduled" }).count(), "no switched-on job reads 'not scheduled' as its next run");
+  assert.equal(await page.locator(".jrow .jx", { hasText: /^in |overdue|due now|late/ }).count(), 0, "a job still shows a next-run time with the scheduler off");
+
+  // A job past its grace period is not "Late" while the scheduler is off: nothing was due to start it.
+  const JOBS = /\/api\/jobs(\?.*)?$/;
+  await page.route(JOBS, async (route) => {
+    const res = await route.fetch();
+    const rows = await res.json();
+    const one = rows.find((j) => j.state?.enabled && j.state.managedBy === "jobs");
+    if (one) one.state.late = true;
+    await route.fulfill({ response: res, json: rows });
+  });
+  await page.goto(`${base}/system`, { waitUntil: "load" });
+  await page.locator(".jrow").first().waitFor();
+  assert.equal(await page.locator(".jrow", { hasText: /\bLate\b/ }).count(), 0, "an overdue job reads Late with the scheduler off");
+  assert.equal(await page.locator(".jrow .jx[data-late]").count(), 0, "an overdue job is marked late with the scheduler off");
+  assert.equal(await page.getByText("is late: its run has not started").count(), 0, "the attention strip says a job is late with the scheduler off");
+  await page.unroute(JOBS);
+
+  // V60-44: a failed read gives a plain message, the detail collapsed, and Try again loads the list.
+  let failing = true;
+  await page.route(JOBS, (route) => (failing ? route.fulfill({ status: 500, contentType: "text/plain", body: "boom" }) : route.continue()));
+  await page.goto(`${base}/system`, { waitUntil: "load" });
+  const retry = page.getByRole("button", { name: "Try again" });
+  await retry.waitFor({ timeout: 15_000 });
+  const alert = page.getByRole("alert").filter({ hasText: "could not be loaded" });
+  assert.ok(await alert.count(), "the failure message is not plain words");
+  assert.equal(await alert.locator("details").evaluate((d) => d.open), false, "the raw error is shown open");
+  // A second failure changes the alert (the time of the attempt), so it is announced again.
+  const before = await alert.innerText();
+  await new Promise((r) => setTimeout(r, 1100));
+  await retry.click();
+  await eventually(async () => assert.notEqual(await alert.innerText(), before, "a second failure left the alert unchanged"));
+  failing = false;
+  await retry.click();
+  await page.locator(".jrow").first().waitFor({ timeout: 15_000 });
+  // The button that had focus is gone: focus moves to the page, not the body.
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "System jobs", "focus was lost after Try again"));
+  await page.unroute(JOBS);
 });
