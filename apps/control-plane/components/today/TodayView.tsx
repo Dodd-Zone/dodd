@@ -597,7 +597,10 @@ function NeedRow({ r, group, onOpen, onOpenQuestion }: { r: SideRow; group: stri
   );
 }
 
-function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | undefined; onOpen: (id: string) => void; onOpenQuestion: (id: string) => void; /** Agents and Dodd, folded. */ children: ReactNode }) {
+/** The Review queue's own count (the rail's number): null when it could not be counted, partial when it is "at least". */
+type ReviewQueue = { count: number | null; partial: boolean } | null;
+
+function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: SideTab | undefined; review: ReviewQueue; onOpen: (id: string) => void; onOpenQuestion: (id: string) => void; /** Agents and Dodd, folded. */ children: ReactNode }) {
   const groups = tab?.groups ?? [];
   const rows = groups.filter((g) => g.rows.length).flatMap((g) => g.rows.map((r) => ({ r, group: g.id })));
   const calm = groups.find((g) => g.id === "broken" && !g.rows.length);
@@ -633,10 +636,6 @@ function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | un
             {rows.length} waiting
           </span>
         ) : null}
-        <span className="p-spacer" />
-        <Link className="a-link t-meta" href="/review">
-          Open Review queue →
-        </Link>
       </header>
       {shown.length ? (
         <div className="td-need-list">
@@ -664,6 +663,12 @@ function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | un
         </details>
       ) : null}
       {calm?.empty ? <p className="td-calm">{calm.empty}</p> : null}
+      {/* Review is a different list (approvals and decision requests), so its link sits outside this one, named, with its own count. */}
+      <p className="td-review-link">
+        <Link className="a-link t-meta" href="/review">
+          Review changes and requests{review?.count != null ? ` (${review.count}${review.partial ? "+" : ""})` : ""} →
+        </Link>
+      </p>
       <div className="td-folds">{children}</div>
     </section>
   );
@@ -824,6 +829,7 @@ function TodayBody({
   side,
   meta,
   note,
+  review = null,
   continuity,
   workspace,
   children,
@@ -832,6 +838,7 @@ function TodayBody({
   side: SideTab[];
   meta: TodayMeta;
   note?: { text: string; tone: "warn" | "muted" } | null;
+  review?: ReviewQueue;
   continuity: ReactNode;
   workspace: ReactNode;
   children: ReactNode;
@@ -890,7 +897,7 @@ function TodayBody({
       {/* DOM order is the reading and Tab order: Needs you, the agenda, then sessions and the workspace. A wide screen places the last two in a right column (today.css). */}
       <div className="td-cols">
         <div className="td-main">
-          <NeedsYou tab={need} onOpen={openTask} onOpenQuestion={openQuestion}>
+          <NeedsYou tab={need} review={review} onOpen={openTask} onOpenQuestion={openQuestion}>
             <MoreTabs tabs={others} onOpen={openTask} />
           </NeedsYou>
           {plan ? (
@@ -925,6 +932,8 @@ export function TodayView(props: {
   meta: TodayMeta;
   /** What could not be read. */
   note?: { text: string; tone: "warn" | "muted" } | null;
+  /** The Review queue's count, for the link to it under Needs you. */
+  review?: ReviewQueue;
   /** How many rail entries have a number key (kept for the shell's keys). */
   pageKeys: number;
   /** Session continuity, rendered on the server (it reads the harnesses' sessions). */

@@ -284,7 +284,7 @@ async function checkInbound(workspace, get, origin) {
   assert.match(await page("/inbound?tab=broken"), /Synthetic sibling read failed/);
   const archived = await post("/api/inbound/archive", { source: "github", key: REVIEW_KEY, archived: true, activityAt: REVIEW_AT });
   assert.equal(archived.status, 200);
-  assert.deepEqual(await archived.json(), { ok: true, source: "github", key: REVIEW_KEY, archived: true });
+  assert.deepEqual(await archived.json(), { ok: true, source: "github", key: REVIEW_KEY, archived: true, previous: null }, "a first archive replaced no entry (Undo sends previous back)");
   const archiveFile = path.join(workspace, ".dodd", "inbound", "archive.json");
   const archive = fs.readFileSync(archiveFile, "utf8");
   assert.equal(JSON.parse(archive)[`github:${REVIEW_KEY}`].activityAt, REVIEW_AT);

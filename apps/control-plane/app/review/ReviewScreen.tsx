@@ -12,7 +12,7 @@ import React from "react";
 import Link from "next/link";
 import { PageHeading, RegisterLayout } from "@/components/ui/PageFrame";
 import { PartialBlock } from "@/components/ui/StateBlocks";
-import { FILTER_OF, HISTORY_LIMIT, filterCounts, type ReviewFilter, type ReviewIndex, type ReviewItem } from "@/lib/review-index";
+import { FILTER_OF, HISTORY_LIMIT, activationTab, filterCounts, type ReviewFilter, type ReviewIndex, type ReviewItem } from "@/lib/review-index";
 import { joinMessages } from "@/lib/page-format";
 import { ReviewList } from "./ReviewList";
 import { ReviewTabs } from "./ReviewTabs";
@@ -54,7 +54,7 @@ export function ReviewScreen({ tab, index, kind = null, item = null, activation 
   const all = tab === "needs" ? index.needs : index.history;
   const shown = kind ? all.filter((i) => FILTER_OF[i.kind] === kind) : all;
   const base: Record<string, string> = tab === "history" ? { tab: "history" } : {};
-  const activationCount = activation ?? index.needs.filter((i) => i.kind === "activation").length;
+  const activationCount = activationTab(index.needs, activation ?? index.needs.filter((i) => i.kind === "activation").length);
   const open = tab === "history" && item ? index.history.find((i) => i.key === item) ?? null : null;
   const sub = tab === "needs"
     ? `${index.needs.length} need${index.needs.length === 1 ? "s" : ""} a decision${incomplete ? " · read in part" : ""}`

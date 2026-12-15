@@ -45,7 +45,7 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
         title="Review"
         sub={<>Activation{waiting != null ? ` · ${waiting} group${waiting === 1 ? "" : "s"} wait${waiting === 1 ? "s" : ""}` : ""} · approval applies on this machine</>}
       />
-      <ReviewTabs current="activation" counts={{ needs: index?.needs.length ?? null, activation: waiting, history: index?.history.length ?? null }} />
+      <ReviewTabs current="activation" counts={{ needs: index?.needs.length ?? null, activation: view?.status === "none" ? "setup" : view?.status === "corrupt" ? "paused" : waiting, history: index?.history.length ?? null }} />
     </>
   );
   if (!view) {
