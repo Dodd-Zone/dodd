@@ -19,7 +19,9 @@ const controlRows = () => {
     if (last && r.top < last.bottom - 1) last.bottom = Math.max(last.bottom, r.bottom);
     else rows.push({ top: r.top, bottom: r.bottom });
   }
-  return { rows: rows.length, bottom: Math.round(rows.at(-1)?.bottom ?? 0) };
+  // The controls block ends where its last row does: no space is reserved under it.
+  const block = document.querySelector(".tk-controls").getBoundingClientRect().bottom;
+  return { rows: rows.length, bottom: Math.round(rows.at(-1)?.bottom ?? 0), slack: Math.round(block - (rows.at(-1)?.bottom ?? 0)) };
 };
 
 flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go }) => {
@@ -35,6 +37,7 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
       await go(at(true));
       const opened = await page.evaluate(controlRows);
       assert.ok(closed.rows === 2 && opened.rows === 2, `${view} at ${width}: ${closed.rows} control rows, ${opened.rows} with a task open`);
+      assert.ok(closed.slack <= 2 && opened.slack <= 2, `${view} at ${width}: ${Math.max(closed.slack, opened.slack)}px of empty space under the control rows`);
       assert.equal(opened.bottom, closed.bottom, `${view} at ${width}: opening a task moved the first task`);
       if (view === "board") {
         const cue = await page.evaluate(() => {
@@ -70,9 +73,12 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
       const button = page.getByRole("button", { name: /^Comment$/ });
       await button.waitFor();
       const inside = await button.evaluate((el) => {
-        const body = el.closest(".c-inspector-body, .rg-ins-body").getBoundingClientRect();
+        const scroller = el.closest(".c-inspector-body, .rg-ins-body");
+        const body = scroller.getBoundingClientRect();
         const r = el.getBoundingClientRect();
-        return r.top >= body.top - 1 && r.bottom <= body.bottom + 1;
+        // In view, and (when the panel scrolls) the composer sits on the panel's foot with no note text showing under it.
+        const foot = el.closest(".tc-composer").getBoundingClientRect().bottom;
+        return r.top >= body.top - 1 && r.bottom <= body.bottom + 1 && (scroller.scrollHeight <= scroller.clientHeight || Math.abs(foot - body.bottom) <= 2);
       });
       assert.ok(inside, `${view}: the Comment button is cut off by the panel`);
     }

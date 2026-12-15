@@ -17,9 +17,8 @@
 .tk-toolbar { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .tk-toolbar .tk-settings-link { margin-left: auto; }
 .tk-quick-slot { flex: 1 1 220px; min-width: 0; }
-/* Beside an inspector the row is tight: Task settings keeps its icon and its tooltip, and quick add gets the room. */
-.tk-controls { container: tk-controls / inline-size; }
-@container tk-controls (max-width: 700px) {
+/* Beside an inspector the row is tight: below 1600px Task settings keeps its icon and its tooltip, and quick add gets the room. */
+@media (min-width: 761px) and (max-width: 1599px) {
   .tk-toolbar-settings .tk-settings-link { min-width: 32px; justify-content: center; }
   .tk-toolbar-settings .tk-settings-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -302,8 +301,9 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tc-when { font-size: 12px; color: var(--fg-faint); }
 .tc-session { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-left: auto; }
 .tc-item .tx { font-size: 13px; }
-.tc-composer { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 0; background: var(--tk-sticky, var(--surface-0)); }
-.c-inspector { --tk-sticky: var(--surface-1); }
+/* A sticky box stops short of the scroller's own padding, so the panel's bottom padding (--tk-inset) is added back. */
+.tc-composer { position: sticky; bottom: calc(-1 * var(--tk-inset, 0px)); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 calc(8px + var(--tk-inset, 0px)); background: var(--tk-sticky, var(--surface-0)); }
+.c-inspector { --tk-sticky: var(--surface-1); --tk-inset: 14px; }
 .rg-inspector { --tk-sticky: var(--surface-0); }
 .rg-inspector[data-mode="sheet"] { --tk-sticky: var(--surface-1); }
 .tc-compose { display: flex; gap: 8px; align-items: flex-end; }
