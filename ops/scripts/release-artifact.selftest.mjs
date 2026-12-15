@@ -1,0 +1,270 @@
+#!/usr/bin/env node
+// Self-test for lib/release-artifact.mjs and build-artifact.mjs, on fixture trees in a
+// temp folder: no network, no pnpm, no Next build. It checks the manifest is complete
+// (the tarball extracted and re-verified against it), the link and prune lists, tamper
+// detection, Windows and POSIX path handling, and that the tarball is byte-identical
+// across two independently built trees and across two CLI runs on a fixture git repo.
+//
+//   node ops/scripts/release-artifact.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  CORE_REPO, MANIFEST_FILE, RECEIPT_FILE, assembleArtifact, corePruneRules, createLink, createManifest, fileMode, globMatch,
+  isSafeRelPath, linkDestination, manifestJson, readTar, relPosix, removeTree, validateManifest, verifyTree, writeEntries,
+} from './lib/release-artifact.mjs';
+import { buildEnvProblems, parseArgs } from './build-artifact.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT = path.join(HERE, 'build-artifact.mjs');
+const WIN = process.platform === 'win32';
+let passed = 0;
+let failed = 0;
+function check(name, ok, detail) {
+  if (ok) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
+  }
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const throws = (fn, re) => {
+  try {
+    fn();
+    return false;
+  } catch (e) {
+    return re.test(e.message);
+  }
+};
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-artifact-selftest-'));
+const LONG = `node_modules/${'a'.repeat(60)}/${'b'.repeat(60)}/${'c'.repeat(90)}.js`; // fits ustar's prefix + name
+const LONGER = `node_modules/${'d'.repeat(120)}/${'e'.repeat(120)}/f.js`; // needs a PAX record
+const FILES = {
+  'package.json': '{"name":"fixture","version":"1.2.3"}\n',
+  'README.md': 'fixture\n',
+  'docs/café.md': 'non-ASCII name\n',
+  'ops/run.sh': '#!/bin/sh\necho hi\n',
+  'ops/tool.mjs': 'export const x = 1;\n',
+  '.github/workflows/ci.yml': 'on: push\n',
+  '.github/pull_request_template.md': '## Summary\n',
+  'apps/control-plane/e2e/run.mjs': 'e2e\n',
+  'apps/control-plane/.next/BUILD_ID': 'fixture-build-1\n',
+  'apps/control-plane/.next/cache/webpack/0.pack': 'cache\n',
+  'apps/control-plane/.next/server/app/page.js': 'page\n',
+  'apps/control-plane/node_modules/@next/swc-linux-x64-musl/swc.node': 'nested swc\n',
+  'node_modules/@next/swc-win32-x64-msvc/swc.node': 'swc win\n',
+  'node_modules/@next/swc-linux-x64-gnu/swc.node': 'swc linux\n',
+  'node_modules/@next/swc-darwin-arm64/swc.node': 'swc mac\n',
+  'node_modules/@next/env/package.json': '{}\n',
+  'node_modules/.modules.yaml': 'nodeLinker: hoisted\n',
+  'node_modules/.pnpm/lock.yaml': 'lockfileVersion: 9\n',
+  'node_modules/better-sqlite3/build/Release/better_sqlite3.node': 'native\n',
+  'packages/core-lib/package.json': '{"name":"@dodd/core-lib"}\n',
+  'packages/core-lib/src/index.mjs': 'export {};\n',
+  [LONG]: 'long\n',
+  [LONGER]: 'longer\n',
+};
+const LINKS = [{ path: 'node_modules/@dodd/core-lib', target: '../../packages/core-lib', type: 'dir' }];
+const RELEASE = {
+  kind: 'core', name: 'dodd-core', repo: CORE_REPO, version: '1.2.3', commit: 'ab'.repeat(20), sourceDateEpoch: 1700000000,
+  platform: 'linux', arch: 'x64', node: { version: 'v24.0.0', abi: '137' },
+};
+const ARTIFACT = 'dodd-core-1.2.3-linux-x64.tar.gz';
+
+/** Write the fixture; `reverse` creates files in the other order with other mtimes, so only content should matter. */
+function makeTree(dir, { reverse = false } = {}) {
+  const names = Object.keys(FILES);
+  for (const rel of reverse ? names.reverse() : names) {
+    const abs = path.join(dir, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, FILES[rel]);
+    if (!WIN) fs.chmodSync(abs, rel.endsWith('.sh') && !reverse ? 0o755 : 0o644); // the shebang marks run.sh either way
+    const t = reverse ? 1500000000 : 1600000000 + names.indexOf(rel);
+    fs.utimesSync(abs, t, t);
+  }
+  for (const l of LINKS) createLink(dir, l);
+  return dir;
+}
+
+try {
+  // ---------------------------------------------------------------- paths and rules
+  check('relPosix: Windows paths', relPosix('C:\\org\\core', 'C:\\org\\core\\node_modules\\@dodd\\x', path.win32) === 'node_modules/@dodd/x');
+  check('relPosix: POSIX paths', relPosix('/org/core', '/org/core/node_modules/@dodd/x', path.posix) === 'node_modules/@dodd/x');
+  check('safe paths accepted', ['a', 'a/b.js', '.next/x', 'docs/café.md'].every(isSafeRelPath));
+  check('unsafe paths refused', ['', '/a', 'C:/a', 'c:\\a', 'a\\b', '../a', 'a/../b', './a', 'a//b', 'a/'].every((p) => !isSafeRelPath(p)));
+  check('a link resolves inside the tree', linkDestination(LINKS[0]) === 'packages/core-lib');
+  check('a link leaving the tree is refused', linkDestination({ path: 'node_modules/x', target: '../../outside' }) === null
+    && linkDestination({ path: 'node_modules/x', target: 'C:\\outside' }) === null && linkDestination({ path: 'x', target: '/abs' }) === null);
+  check('globMatch: ** matches zero or more folders', globMatch('**/node_modules/@next/swc-*', 'node_modules/@next/swc-linux-x64-gnu')
+    && globMatch('**/node_modules/@next/swc-*', 'apps/a/node_modules/@next/swc-x') && !globMatch('**/node_modules/@next/swc-*', 'node_modules/@next/env')
+    && !globMatch('.github/workflows', '.github/workflows-old') && globMatch('.github/workflows', '.github/workflows'));
+  check('fileMode: execute bit or shebang gives 0755', fileMode(0o100755, Buffer.from('x')) === '0755'
+    && fileMode(0o100666, Buffer.from('#!/bin/sh')) === '0755' && fileMode(0o100666, Buffer.from('ab')) === '0644');
+
+  // ---------------------------------------------------------------- two builds, one result
+  const runs = [];
+  for (const [i, reverse] of [[1, false], [2, true]]) {
+    const root = makeTree(path.join(tmp, `tree${i}`), { reverse });
+    runs.push({ root, ...(await assembleArtifact({ root, outDir: path.join(tmp, `out${i}`), release: RELEASE, prune: corePruneRules({ platform: 'linux', arch: 'x64' }), buildIdFile: 'apps/control-plane/.next/BUILD_ID' })) });
+  }
+  const [a, b] = runs;
+  const bytesA = fs.readFileSync(a.tarball);
+  check('the tarball is byte-identical across two builds', bytesA.equals(fs.readFileSync(b.tarball)) && a.sha256 === b.sha256);
+  check('the manifest asset is byte-identical too', fs.readFileSync(a.manifestFile).equals(fs.readFileSync(b.manifestFile)));
+  check('the outputs are named for the platform', path.basename(a.tarball) === ARTIFACT
+    && path.basename(a.manifestFile) === 'dodd-core-1.2.3-linux-x64.dodd-release.json' && path.basename(a.sumsFile) === `${ARTIFACT}.sha256`);
+  check('the .sha256 file is a SHA256SUMS line for the tarball', fs.readFileSync(a.sumsFile, 'utf8') === `${sha(bytesA)}  ${ARTIFACT}\n`);
+  check('the gzip header has mtime 0 and OS byte 255', bytesA.readUInt32LE(4) === 0 && bytesA[9] === 255);
+
+  const m = a.manifest;
+  check('the manifest is valid', validateManifest(m).length === 0, validateManifest(m));
+  check('the manifest names the release', m.schema === 'dodd.release/1' && m.tag === 'v1.2.3' && m.commit === RELEASE.commit
+    && m.platform === 'linux' && m.arch === 'x64' && m.node.abi === '137' && m.buildId === 'fixture-build-1' && m.artifact === ARTIFACT);
+  const pruned = new Set(['.github/workflows/ci.yml', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/.next/cache/webpack/0.pack', 'node_modules/.modules.yaml', 'node_modules/.pnpm/lock.yaml']);
+  const shipped = Object.keys(FILES).filter((p) => !pruned.has(p) && !p.includes('/@next/swc-')).sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
+  check('manifest completeness: exactly the shipped files', eq(m.files.map((f) => f.path), shipped), m.files.map((f) => f.path));
+  check('every file entry has its size and SHA-256', m.files.every((f) => f.size === Buffer.byteLength(FILES[f.path]) && f.sha256 === sha(Buffer.from(FILES[f.path]))));
+  check('modes: the script is 0755, the rest 0644', m.files.every((f) => f.mode === (f.path === 'ops/run.sh' ? '0755' : '0644')));
+  check('the link list holds the workspace link', eq(m.links, LINKS), m.links);
+  check('the prune list names every pruned path by rule', eq(m.pruned, [
+    { rule: 'workflows', paths: ['.github/workflows'] },
+    { rule: 'e2e', paths: ['apps/control-plane/e2e'] },
+    { rule: 'next-cache', paths: ['apps/control-plane/.next/cache'] },
+    { rule: 'pnpm-state', paths: ['node_modules/.modules.yaml', 'node_modules/.pnpm'] },
+    { rule: 'next-swc', paths: ['apps/control-plane/node_modules/@next/swc-linux-x64-musl', 'node_modules/@next/swc-darwin-arm64', 'node_modules/@next/swc-linux-x64-gnu', 'node_modules/@next/swc-win32-x64-msvc'] },
+  ]), m.pruned);
+  check('native lists the native binary only', eq(m.native, ['node_modules/better-sqlite3/build/Release/better_sqlite3.node']));
+  check('pruned paths are gone from the tree', !fs.existsSync(path.join(a.root, '.github', 'workflows')) && !fs.existsSync(path.join(a.root, 'node_modules', '@next', 'swc-linux-x64-gnu'))
+    && fs.existsSync(path.join(a.root, '.github', 'pull_request_template.md')));
+  check('the tree carries its manifest', fs.readFileSync(path.join(a.root, MANIFEST_FILE), 'utf8') === manifestJson(m));
+
+  const entries = readTar(zlib.gunzipSync(bytesA));
+  check('tar entries: the files plus the manifest, sorted, files only', eq(entries.map((e) => e.path), [...shipped, MANIFEST_FILE].sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y))))
+    && entries.every((e) => e.type === 'file'), entries.map((e) => `${e.type} ${e.path}`));
+  check('tar headers: fixed mtime, uid/gid 0, no user name', entries.every((e) => e.mtime === RELEASE.sourceDateEpoch && e.uid === 0 && e.gid === 0 && e.uname === ''));
+  check('tar modes match the manifest', entries.filter((e) => e.path !== MANIFEST_FILE).every((e) => e.mode === parseInt(m.files.find((f) => f.path === e.path).mode, 8)));
+  check('long and non-ASCII paths survive (ustar prefix and PAX)', [LONG, LONGER, 'docs/café.md'].every((p) => entries.find((e) => e.path === p)?.data.toString() === FILES[p]));
+  check('the manifest inside the tarball is the asset', entries.find((e) => e.path === MANIFEST_FILE).data.equals(fs.readFileSync(a.manifestFile)));
+
+  // ---------------------------------------------------------------- extract and verify
+  const x = path.join(tmp, 'extracted');
+  writeEntries(x, entries);
+  for (const l of m.links) createLink(x, l);
+  let v = verifyTree(x, m);
+  check('the extracted tree with its links verifies', v.ok, v);
+  fs.writeFileSync(path.join(x, RECEIPT_FILE), '{}\n');
+  check('the receipt beside the manifest is not an extra file', verifyTree(x, m).ok);
+  const at = (rel) => path.join(x, ...rel.split('/'));
+  fs.writeFileSync(at('README.md'), 'tampered\n');
+  v = verifyTree(x, m);
+  check('a changed file is caught', !v.ok && eq(v.changed, [{ path: 'README.md', why: 'content' }]), v);
+  fs.writeFileSync(at('README.md'), FILES['README.md']);
+  fs.rmSync(at('ops/tool.mjs'));
+  fs.writeFileSync(at('ops/extra.mjs'), 'x\n');
+  v = verifyTree(x, m);
+  check('a missing and an extra file are caught', !v.ok && eq(v.missing, ['ops/tool.mjs']) && eq(v.extra, ['ops/extra.mjs']), v);
+  fs.writeFileSync(at('ops/tool.mjs'), FILES['ops/tool.mjs']);
+  fs.rmSync(at('ops/extra.mjs'));
+  removeTree(at(LINKS[0].path));
+  v = verifyTree(x, m);
+  check('a missing link is caught (and removing it left its target alone)', !v.ok && eq(v.links.missing, [LINKS[0].path]) && fs.existsSync(at('packages/core-lib/src/index.mjs')), v);
+  createLink(x, LINKS[0]);
+  fs.writeFileSync(at(m.native[0]), 'replaced by ensure-native\n');
+  v = verifyTree(x, m);
+  check('a replaced native binary fails unless allowed', !v.ok && eq(v.nativeChanged, m.native) && verifyTree(x, m, { allowNative: true }).ok, v);
+  fs.writeFileSync(at(m.native[0]), FILES[m.native[0]]);
+  if (!WIN) {
+    fs.chmodSync(at('ops/tool.mjs'), 0o755);
+    v = verifyTree(x, m);
+    check('a changed mode is caught off Windows', !v.ok && eq(v.changed, [{ path: 'ops/tool.mjs', why: 'mode' }]), v);
+    fs.chmodSync(at('ops/tool.mjs'), 0o644);
+  }
+  check('the restored tree verifies again', verifyTree(x, m).ok);
+  check('a hostile archive path is refused', throws(() => writeEntries(path.join(tmp, 'evil'), [{ path: '../evil.txt', type: 'file', data: Buffer.from('x'), mode: 0o644 }]), /unsafe path/));
+
+  // ---------------------------------------------------------------- --keep-swc, refusals, validation
+  const keep = makeTree(path.join(tmp, 'keep'));
+  const k = await assembleArtifact({ root: keep, outDir: path.join(tmp, 'out-keep'), release: RELEASE, prune: corePruneRules({ platform: 'linux', arch: 'x64', keepSwc: true }) });
+  check('--keep-swc keeps the target platform compiler only', eq(k.manifest.pruned.find((p) => p.rule === 'next-swc').paths, ['node_modules/@next/swc-darwin-arm64', 'node_modules/@next/swc-win32-x64-msvc'])
+    && k.manifest.files.some((f) => f.path === 'node_modules/@next/swc-linux-x64-gnu/swc.node') && k.manifest.buildId === null);
+
+  const out = makeTree(path.join(tmp, 'outside-link'));
+  fs.mkdirSync(path.join(tmp, 'elsewhere'));
+  fs.symlinkSync(path.join(tmp, 'elsewhere'), path.join(out, 'node_modules', 'escape'), WIN ? 'junction' : 'dir');
+  let refused = null;
+  try {
+    await assembleArtifact({ root: out, outDir: path.join(tmp, 'out-bad'), release: RELEASE });
+  } catch (e) {
+    refused = e.message;
+  }
+  check('a link leaving the tree refuses the build', /node_modules\/escape \(points outside the tree\)/.test(refused || ''), refused);
+  check('no artifact is written after a refusal', !fs.existsSync(path.join(tmp, 'out-bad', ARTIFACT)));
+
+  const bad = (patch) => validateManifest({ ...structuredClone(m), ...patch });
+  check('validate: wrong tag', bad({ tag: 'v9.9.9' }).some((e) => /tag/.test(e)));
+  check('validate: unsorted files', bad({ files: [...m.files].reverse() }).some((e) => /sorted/.test(e)));
+  check('validate: unsafe file path', bad({ files: [{ ...m.files[0], path: '../x' }], totals: { files: 1, bytes: m.files[0].size }, native: [] }).some((e) => /unsafe/.test(e)));
+  check('validate: a link over a file', bad({ links: [{ path: 'ops', target: 'packages', type: 'dir' }] }).some((e) => /overlaps/.test(e)));
+  check('validate: totals', bad({ totals: { files: 1, bytes: 1 } }).some((e) => /totals/.test(e)));
+  check('validate: a core needs a platform', bad({ platform: null, arch: null, artifact: 'dodd-core-1.2.3.tar.gz' }).some((e) => /core artifact/.test(e)));
+  const pack = createManifest({ kind: 'pack', name: 'dodd-pack-demo', repo: 'Dodd-Zone/dodd-pack-demo', version: '0.3.0', commit: 'cd'.repeat(20), sourceDateEpoch: 1 }, { files: m.files.slice(0, 2) });
+  check('a platform-neutral pack manifest is valid', validateManifest(pack).length === 0 && pack.artifact === 'dodd-pack-demo-0.3.0.tar.gz', validateManifest(pack));
+  check('a manifest from the future (extra keys) still validates', bad({ signatures: [] }).length === 0);
+  check('verifyTree reports an invalid manifest instead of checking', verifyTree(x, { ...m, schema: 'dodd.release/2' }).invalid.length === 1);
+
+  check('NEXT_PUBLIC_* refuses the build', buildEnvProblems({ NEXT_PUBLIC_X: '1' }).length === 1 && buildEnvProblems({ PATH: 'x' }).length === 0);
+  check('parseArgs: --tag is required', throws(() => parseArgs(['--out', 'o']), /--tag/));
+  check('parseArgs: --no-install needs --no-build', throws(() => parseArgs(['--tag', 'v1.0.0', '--out', 'o', '--no-install']), /--no-build/));
+
+  // ---------------------------------------------------------------- the CLI on a fixture git repo
+  const repo = path.join(tmp, 'repo');
+  const g = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=selftest@example.com', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], {
+    cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' },
+  }).trim();
+  const repoFiles = { 'package.json': '{"version":"1.2.3"}\n', 'ops/x.sh': '#!/bin/sh\n', '.github/workflows/ci.yml': 'on: push\n', 'apps/control-plane/e2e/a.mjs': 'e2e\n', 'README.md': 'repo\n' };
+  for (const [rel, text] of Object.entries(repoFiles)) {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), text);
+  }
+  g('init', '-q', '-b', 'main');
+  g('add', '-A');
+  g('update-index', '--chmod=+x', 'ops/x.sh');
+  g('commit', '-q', '-m', 'fixture');
+  g('tag', 'v1.2.3');
+  g('tag', 'v9.9.9');
+  const commit = g('rev-parse', 'HEAD');
+  const cli = (...args) => spawnSync(process.execPath, [SCRIPT, '--repo', repo, ...args], { encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('NEXT_PUBLIC_'))) });
+  const name = `dodd-core-1.2.3-${process.platform}-${process.arch}.tar.gz`;
+  const work = path.join(tmp, 'cli-work');
+  const r1 = cli('--tag', 'v1.2.3', '--out', path.join(tmp, 'cli1'), '--no-install', '--no-build', '--work', work);
+  const r2 = cli('--tag', 'v1.2.3', '--out', path.join(tmp, 'cli2'), '--no-install', '--no-build');
+  check('the CLI builds a tree-only artifact', r1.status === 0 && r2.status === 0, `${r1.stdout}${r1.stderr}${r2.stderr}`);
+  const t1 = fs.readFileSync(path.join(tmp, 'cli1', name));
+  check('two CLI runs give byte-identical tarballs', t1.equals(fs.readFileSync(path.join(tmp, 'cli2', name))));
+  check('the CLI prints the SHA256SUMS line', r1.stdout.includes(`${sha(t1)}  ${name}`));
+  check('the CLI deletes its work folder', !fs.existsSync(work));
+  const cm = JSON.parse(fs.readFileSync(path.join(tmp, 'cli1', name.replace('.tar.gz', '.dodd-release.json')), 'utf8'));
+  check('the CLI manifest: tag commit, commit time, this platform and Node', cm.commit === commit && cm.sourceDateEpoch === Date.parse('2026-01-02T03:04:05Z') / 1000
+    && cm.platform === process.platform && cm.arch === process.arch && cm.node.abi === process.versions.modules && validateManifest(cm).length === 0);
+  check('the CLI export drops workflows and e2e, keeps the rest', eq(cm.files.map((f) => f.path), ['README.md', 'ops/x.sh', 'package.json'])
+    && eq(cm.pruned.map((p) => p.rule), ['workflows', 'e2e']) && cm.files.find((f) => f.path === 'ops/x.sh').mode === '0755');
+  let r = cli('--tag', 'v9.9.9', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');
+  check('a tag whose package.json disagrees is refused', r.status === 1 && /package\.json at v9\.9\.9 says 1\.2\.3/.test(r.stderr), r.stderr);
+  r = cli('--tag', 'v4.0.0', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');
+  check('a missing tag is refused', r.status === 1 && /no tag v4\.0\.0/.test(r.stderr), r.stderr);
+  r = spawnSync(process.execPath, [SCRIPT, '--repo', repo, '--tag', 'v1.2.3', '--out', path.join(tmp, 'cli3')], { encoding: 'utf8', env: { ...process.env, NEXT_PUBLIC_SITE: 'x' } });
+  check('the CLI refuses with NEXT_PUBLIC_* set', r.status === 1 && /NEXT_PUBLIC_SITE/.test(r.stderr), r.stderr);
+  r = cli('--tag', 'v1.2.3', '--out', path.join(tmp, 'cli3'), '--dry-run');
+  check('--dry-run names the artifact and writes nothing', r.status === 0 && r.stdout.includes(name) && !fs.existsSync(path.join(tmp, 'cli3')), r.stdout + r.stderr);
+} finally {
+  removeTree(tmp);
+}
+
+console.log(`\nrelease-artifact selftest: ${passed}/${passed + failed} passed`);
+process.exit(failed ? 1 : 0);

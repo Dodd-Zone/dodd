@@ -746,6 +746,105 @@ The generated PR shows a portable finish command. If you selected an account
 explicitly, use the continuation printed locally by `--prepare` or supply the
 account override when running `--finish`.
 
+## Release artifacts
+
+A release artifact is the core ready to run on one platform, without git, pnpm or a
+build on the user's machine: the tag's files, the production `node_modules` and the
+built dashboard (`.next`), in one tarball with a manifest of every file. Releases are
+built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified). Nothing
+installs from artifacts yet: the runtime mode, the release workflow and the update
+path that read them come in later releases.
+
+**Build one** on the platform it is for: it always builds for the machine it runs on
+(the install and the native binaries are per OS, so there is no cross-build):
+
+```bash
+node ops/scripts/build-artifact.mjs --tag v0.61.0 --out <dir>
+```
+
+It works from the tag in `--repo` (default: this checkout), never from the working
+tree, and refuses when `package.json` at the tag carries another version or a
+`NEXT_PUBLIC_*` variable is set (Next would bake it into the build). In a temp work
+folder (`--work`, deleted afterwards unless `--keep-work`) it:
+
+1. exports the tag (`git archive`) into a build tree, installs it
+   (`pnpm install --frozen-lockfile`, hoisted linker) and runs `next build`
+   (`--skip-typecheck` when CI has already typechecked);
+2. exports the tag again into the ship tree, installs production dependencies only
+   (`--prod`, hoisted: a flat `node_modules` whose only links are the `@dodd/*`
+   workspace packages), runs `ensure-native`, and copies the build's `.next` without
+   `cache/`;
+3. prunes, writes `dodd-release.json` into the tree and packs it.
+
+Into `--out` it writes the tarball `dodd-core-<version>-<platform>-<arch>.tar.gz`,
+the same manifest as `dodd-core-<version>-<platform>-<arch>.dodd-release.json` (one
+per platform, since each lists its own files) and `<tarball>.sha256`, a
+`SHA256SUMS` line; it prints that line last. `--no-install --no-build` makes a
+tree-only artifact (the self-test uses it); `--dry-run` only names the artifact.
+
+**What is pruned** (`corePruneRules` in `lib/release-artifact.mjs`, the one place to
+change it):
+
+| Rule | Paths | Why |
+| --- | --- | --- |
+| `workflows` | `.github/workflows` | CI only |
+| `e2e` | `apps/control-plane/e2e` | browser tests |
+| `next-cache` | `apps/control-plane/.next/cache` | build cache |
+| `pnpm-state` | `node_modules/.modules.yaml`, `node_modules/.pnpm` | pnpm's install state: the build machine's store and folder paths and a timestamp; nothing reads it at run time |
+| `next-swc` | `**/node_modules/@next/swc-*` | the Next compiler (about 140 MB): needed only to build or for `next dev`. `--keep-swc` keeps the one for this platform. |
+
+**The tarball is reproducible.** Two builds of the same tree with the same Node give
+the same bytes: entries sorted by path (byte order), files only (no folder or link
+entries), every mtime the tag commit's time, modes `0644` or `0755` (an execute bit,
+or a `#!` first line on Windows), uid and gid 0 with no user names, ustar headers
+with a PAX `path` record for long or non-ASCII paths, and gzip level 9 with mtime 0
+and the OS byte set to 255. `release-artifact.selftest.mjs` builds two fixture trees
+written in different orders with different mtimes, and runs the CLI twice on a
+fixture repo, and compares the bytes.
+
+Reproducible means "the same tree packs to the same bytes", not "two builds give the
+same tree": `next build` picks a new `BUILD_ID` each time, and
+`.next/required-server-files.json` holds the build folder's absolute path. So publish
+only artifacts built by the release workflow, never one built on a personal machine.
+
+**Links are not in the tarball.** The manifest lists them, and the installer creates
+each one (a junction for a folder on Windows, a relative symlink elsewhere;
+`createLink`). A build refuses a link that is broken or points outside the tree.
+
+### The manifest, `dodd-release.json` (schema `dodd.release/1`)
+
+| Key | Value |
+| --- | --- |
+| `schema` | `"dodd.release/1"` |
+| `kind` | `"core"` or `"pack"` |
+| `name` | the artifact's base name: `dodd-core`, or `dodd-pack-<id>` |
+| `repo` | `owner/name` of the source repository, `Dodd-Zone/dodd` for the core |
+| `version`, `tag`, `commit` | `X.Y.Z`, `vX.Y.Z` and the tag's full commit SHA |
+| `sourceDateEpoch` | the commit time in seconds; every tar entry's mtime |
+| `platform`, `arch` | Node's `process.platform` and `process.arch` of the build, or both `null` for a platform-neutral pack |
+| `node` | `{ version, abi }` of the Node that built it (`process.versions.modules`), or `null` for a pack |
+| `buildId` | the dashboard's Next `BUILD_ID`, or `null` |
+| `artifact` | the tarball's file name, `<name>-<version>[-<platform>-<arch>].tar.gz` |
+| `links` | `[{ path, target, type }]`: `target` relative to the link's folder, `type` `dir` or `file` |
+| `native` | the files a native-module repair (`ensure-native`) may replace: every `*.node` file |
+| `pruned` | `[{ rule, paths }]`: what each prune rule removed |
+| `files` | `[{ path, mode, size, sha256 }]`, sorted by path; `mode` is `"0644"` or `"0755"` |
+| `totals` | `{ files, bytes }` over `files` |
+
+Paths are relative with forward slashes and no `.`, `..` or drive. `files` holds every
+file of the tree except `dodd-release.json` itself and the installer's receipt
+`.dodd-release-receipt.json`. Readers ignore keys they do not know; a change that
+breaks a reader bumps the schema to `dodd.release/2`. The same file is used by pack
+artifacts (`kind: "pack"`).
+
+**Checking a tree against it.** `verifyTree(dir, manifest)` in
+`lib/release-artifact.mjs` re-hashes every file, offline, and reports missing, extra
+and changed files (content, and mode off Windows), and missing, wrong or extra
+links. A changed file listed in `native` is reported apart and passes only with
+`allowNative` (the installer records such a repair in its receipt).
+`validateManifest` checks the schema alone. The library also reads tar
+(`readTar`, `writeEntries`), so nothing depends on a system `tar`.
+
 ## Publishing to a release repo
 
 The core's repository holds its whole history. To let someone install and update
