@@ -20,6 +20,7 @@ import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { listPacks, type PackInfo } from "@/lib/data/packs";
 import { contributions } from "@/lib/data/contributions";
 import { packReleases } from "@/lib/data/install";
+import { releaseTagText } from "@/lib/version-rows";
 import { jobsWithState } from "@/lib/jobs";
 import { packStates, isPackOff, type PackStateRow } from "@/lib/pack-state";
 import { describeCron, ago } from "@/lib/format/display";
@@ -75,7 +76,7 @@ export function releaseLine(release: { newer: string | null; atTag: string | nul
   if (release?.newer) return { severity: "attention", text: `${release.newer} is out` };
   if (release?.uncommitted) return { severity: "attention", text: `${release.uncommitted} uncommitted change${release.uncommitted === 1 ? "" : "s"}` };
   if (release?.atTag) return { severity: "success", text: `at release v${release.atTag}` };
-  return { severity: "notice", text: release ? "not at a release" : "no release tag" };
+  return { severity: "notice", text: releaseTagText(release) };
 }
 
 /** The pack's state as the register and About show it: Running, Off, Not compatible, Unavailable. */
