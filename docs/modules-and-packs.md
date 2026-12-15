@@ -269,7 +269,11 @@ It exports `version = 1` and `createDashboardProvider(context)`. Context contain
 `workspace`, `cacheDir` and the module's effective `config`.
 
 The returned object implements async `readSource(id)` and synchronous `cachedSource(id)`.
-Results have `rows` and `cached`, plus optional timestamps, errors and hints. Cached reads
+Results have `rows` and `cached`, plus optional timestamps, errors and hints. Beside a plain
+`error` a result may carry `detail`, the raw message behind it (a tool's output, at most 4,000
+characters kept): Inbound and the System and pack-page source sections show it as text in a
+collapsed Details fold under the error. A source with an `error` never shows a bare count on its
+Inbound tab: "could not read" when it has no rows, "N+" when it has some. Cached reads
 must avoid network calls. An optional `attention(id, source)` callback returns a notice,
 a list of notices, or null. The host supplies the notice ID and source. Each notice in a
 list carries its own `key` (letters, digits, `. _ : -`), which the host appends to the
