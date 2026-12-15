@@ -12,7 +12,7 @@
 // is what is saved.
 
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
@@ -79,15 +79,16 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const params = useSearchParams();
   const today = data.today;
 
-  // The search box before Enter or blur: every link and menu below carries it, so switching view
-  // (a link) or a menu never drops what was typed. It follows the address when that changes (Back, Clear filters).
+  // The search box is written to the address as you type (replaceState: no entry, no fetch; the filtering is in the
+  // browser), so a view switch, a menu, a row opening a task or a reload all see what is typed, and the box and the
+  // list never disagree. Every link below also carries the draft, in case the address is a keystroke behind. The box
+  // follows the address when it changes while the box is not focused (Back, Clear filters).
   const qParam = params.get("q") ?? "";
   const [qDraft, setQDraft] = useState(qParam);
-  const [qSeen, setQSeen] = useState(qParam);
-  if (qSeen !== qParam) {
-    setQSeen(qParam);
-    setQDraft(qParam);
-  }
+  const qInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (document.activeElement !== qInput.current) setQDraft(qParam);
+  }, [qParam]);
   const draft = qDraft.trim();
 
   const withParams = useCallback(
@@ -147,6 +148,8 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const showParam = params.get("show");
   const listScope: ListScope = showParam === "done" || showParam === "all" ? showParam : "open";
   const scoped = Boolean(filter.scope);
+  // Clear filters resets the List's Finished or All too, so the Filters count and the button agree.
+  const clearable = filtered || (data.view === "list" && !scoped && listScope !== "open");
   const listRows = useMemo(
     () => (data.view === "list" ? shown.filter((t) => scoped || (listScope === "open" ? isOpen(t) : listScope === "done" ? !isOpen(t) : true)).sort(compareTasks) : []),
     [data.view, shown, scoped, listScope],
@@ -212,10 +215,12 @@ export function TasksView({ data }: { data: TasksPageData }) {
           />
           <input
             type="search"
+            ref={qInput}
             value={qDraft}
-            onChange={(e) => setQDraft(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && setParam("q", draft)}
-            onBlur={() => draft !== filter.q && setParam("q", draft)}
+            onChange={(e) => {
+              setQDraft(e.target.value);
+              window.history.replaceState(null, "", withParams({ q: e.target.value.trim() }));
+            }}
             placeholder="Search keys, titles and notes"
             aria-label="Search tasks"
           />
@@ -270,8 +275,8 @@ export function TasksView({ data }: { data: TasksPageData }) {
               onChange={(v) => setParam("show", v === "open" ? "" : v)}
             />
           ) : null}
-          {filtered ? (
-            <button type="button" className="abtn" onClick={() => { setQDraft(""); router.replace(withParams({ project: null, [UNFILED_PARAM]: null, label: null, owner: null, q: null, scope: null }), { scroll: false }); }}>
+          {clearable ? (
+            <button type="button" className="abtn" onClick={() => { setQDraft(""); router.replace(withParams({ project: null, [UNFILED_PARAM]: null, label: null, owner: null, q: null, scope: null, show: null }), { scroll: false }); }}>
               Clear filters
             </button>
           ) : null}

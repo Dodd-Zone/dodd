@@ -21,7 +21,9 @@ const controlRows = () => {
   }
   // The controls block ends where its last row does: no space is reserved under it.
   const block = document.querySelector(".tk-controls").getBoundingClientRect().bottom;
-  return { rows: rows.length, bottom: Math.round(rows.at(-1)?.bottom ?? 0), slack: Math.round(block - (rows.at(-1)?.bottom ?? 0)) };
+  // Where the page's first item starts (Today's first group, Week's first column, the board, the List's first row).
+  const first = document.querySelector(".tk-group, .wk-col, .tk-board, tr.rg-row")?.getBoundingClientRect().top ?? -1;
+  return { rows: rows.length, bottom: Math.round(rows.at(-1)?.bottom ?? 0), slack: Math.round(block - (rows.at(-1)?.bottom ?? 0)), first: Math.round(first) };
 };
 
 flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go }) => {
@@ -38,6 +40,8 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
       const opened = await page.evaluate(controlRows);
       assert.ok(closed.rows === 2 && opened.rows === 2, `${view} at ${width}: ${closed.rows} control rows, ${opened.rows} with a task open`);
       assert.ok(closed.slack <= 2 && opened.slack <= 2, `${view} at ${width}: ${Math.max(closed.slack, opened.slack)}px of empty space under the control rows`);
+      assert.ok(closed.first > 0, `${view} at ${width}: no first item found`);
+      assert.equal(opened.first, closed.first, `${view} at ${width}: the first item moved from ${closed.first} to ${opened.first} when a task opened`);
       assert.equal(opened.bottom, closed.bottom, `${view} at ${width}: opening a task moved the first task`);
       if (view === "board") {
         const cue = await page.evaluate(() => {

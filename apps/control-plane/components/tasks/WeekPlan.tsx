@@ -70,13 +70,16 @@ export function WeekPlan({ plan, statuses, selected, onOpen, listHref }: { plan:
   ].filter((x) => x.n);
   return (
     <div className="wk" data-testid="week-plan">
+      {/* Two lines on purpose, one each: the line count must not depend on the pane's width, or opening a task (a narrower pane) moves the plan under it. */}
       <p className="wk-sum">
         <Icon name="today" size={14} />
-        <span>
-          Weekly plan to {h.windowEnd.slice(5)}: {placed} {placed === 1 ? "task" : "tasks"} on a day, by deadline then by planned day
-          {apart.length ? <>. Not on a day: {apart.map((x, i) => <span key={x.id}>{i ? ", " : ""}<a className="tk-link" href={`#${x.id}`}>{x.n} {x.text}</a></span>)}</> : null}
-        </span>
+        <span>Weekly plan to {h.windowEnd.slice(5)}: {placed} {placed === 1 ? "task" : "tasks"} on a day, by deadline then by planned day</span>
       </p>
+      {apart.length ? (
+        <p className="wk-sum wk-sum--apart">
+          <span>Not on a day: {apart.map((x, i) => <span key={x.id}>{i ? ", " : ""}<a className="tk-link" href={`#${x.id}`}>{x.n} {x.text}</a></span>)}</span>
+        </p>
+      ) : null}
       <div className="wk-grid">
         {h.overdue.length ? <Column label="Overdue" kind="overdue" tasks={h.overdue} selected={selected} onOpen={onOpen} /> : null}
         {h.days.map((d) => (

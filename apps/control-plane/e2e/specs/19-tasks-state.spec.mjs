@@ -26,7 +26,23 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
     assert.equal(await search.inputValue(), "Orbit", "the search was cleared on the second switch");
   }
 
-  // V60-81: a Finished list survives a reload, with a task chosen from it.
+  // V60-81: opening a task with the search typed (no Enter, no blur first) keeps it in the address, the box and the list.
+  {
+    await go("/tasks?view=list");
+    if (phone) await openFilters();
+    await search.fill("Orbit");
+    const shown = await page.locator("tr.rg-row[data-register-row]").count();
+    assert.ok(shown > 0);
+    await page.locator("tr.rg-row[data-register-row] a.tk-row-id").first().click();
+    await eventually(() => assert.match(page.url(), /task=/));
+    assert.match(page.url(), /q=Orbit/, "opening a task dropped the typed search from the address");
+    if (!phone) {
+      assert.equal(await search.inputValue(), "Orbit");
+      assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), shown, "the list changed when the task opened");
+    }
+  }
+
+  // V60-81: a Finished list survives a reload, with a task chosen from it; Clear filters brings the open list back.
   {
     await go("/tasks?view=list");
     await openFilters();
@@ -39,6 +55,11 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
     const id = await page.locator("tr.rg-row[data-register-row]").first().getAttribute("data-register-row");
     await go(`/tasks?view=list&show=done&task=${id}`);
     assert.deepEqual(await rows(), before, "a reload put the finished list back to open tasks");
+    if (!phone) { // on a phone the open task is a page of its own, over the filters
+      await page.getByRole("button", { name: /^Filters/ }).click();
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await eventually(() => assert.doesNotMatch(page.url(), /show=/, "Clear filters kept the finished list"));
+    }
   }
 });
 

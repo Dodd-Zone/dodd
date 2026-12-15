@@ -499,8 +499,8 @@ that, a full page with Back on a phone. The old `?full=1` is ignored.
 counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
 is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
 project"), label, owner, grouping by project, status (not on the board), priority or owner,
-the List's Open, Finished or All, and Clear filters. A typed search goes with the next navigation
-(a view switch included), not only with Enter. On a phone one **Add & filter** button opens quick
+the List's Open, Finished or All, and Clear filters. The search is written to the address as you type
+(`?q=`), so a view switch, a task opening or a reload keeps it; the box needs no Enter. Clear filters also resets the List's Finished or All. On a phone one **Add & filter** button opens quick
 add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
 its project's name and color.
 
