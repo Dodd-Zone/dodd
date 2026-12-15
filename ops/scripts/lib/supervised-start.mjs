@@ -141,7 +141,7 @@ const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"]; // SIGHUP: a closed Window
  * so a stop that arrives while web is starting stops it at once and no deferred
  * role is started after it.
  */
-export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port, dist = coreDist(coreRoot), echo, roles = null, supervisorOptions = {}, create = createSupervisor, signals = process, pollMs = 2000, mcp: mcpOption }) {
+export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port, dist = coreRoot ? coreDist(coreRoot) : "source", echo, roles = null, supervisorOptions = {}, create = createSupervisor, signals = process, pollMs = 2000, mcp: mcpOption }) {
   const blocked = supervisedStartBlocked(dashboardEnv);
   if (blocked) return { mode: "fallback", reason: blocked };
   const workspace = path.resolve(dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME);
