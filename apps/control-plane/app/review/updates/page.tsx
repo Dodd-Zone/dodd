@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { getReviewIndex } from "@/lib/data/review";
+import { activationTab } from "@/lib/review-index";
 import { ReviewTabs } from "../ReviewTabs";
 import { createProjectContextService, ProjectContextError } from "@dodd/project-context";
 import { WORKSPACE_ROOT } from "@/lib/config";
@@ -45,7 +46,7 @@ export default async function UpdateReviewPage({ searchParams }: { searchParams:
   const index = await getReviewIndex().catch(() => null);
   return <section aria-label="Knowledge update review" className={`jv-page rv-page rv-update${model && workstation ? " rv-wide" : ""}`}>
     <PageHeading title="Review" sub={`Knowledge update${model ? ` · ${model.project} · ${model.id.slice(0, 8)}${workstation ? " · workstation" : ""}` : ""}`} back={{ href: "/review", label: "Review" }} />
-    <ReviewTabs current="needs" counts={{ needs: index?.needs.length ?? null, activation: index ? index.needs.filter((i) => i.kind === "activation").length : null, history: index?.history.length ?? null }} />
+    <ReviewTabs current="needs" counts={{ needs: index?.needs.length ?? null, activation: index ? activationTab(index.needs, index.needs.filter((i) => i.kind === "activation").length) : null, history: index?.history.length ?? null }} />
     <nav aria-label="Where this update belongs" className="rv-crumbs">
       <Link className="rv-back" href="/review">← Needs decision</Link>
       {project ? <Link href={`/library/project-context?${new URLSearchParams({ project })}`}>Project context</Link> : null}

@@ -12,6 +12,7 @@ import { ApproveCurrentLessons } from "@/components/library/LessonApproval";
 import { PendingLesson } from "@/components/library/PendingLesson";
 import { getLessonsState, type LessonsState } from "@/lib/data/lessons";
 import { getReviewIndex } from "@/lib/data/review";
+import { activationTab } from "@/lib/review-index";
 import { lessonSourceRefs } from "@/lib/data/source-paths";
 import type { PendingReview } from "@dodd/lessons";
 import { ReviewTabs } from "../ReviewTabs";
@@ -44,7 +45,7 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
   const list = data?.approvals ?? [];
   const activation = data?.activation;
   const selected = list.find((p) => p.id === want) ?? list[0] ?? null;
-  const counts = { needs: index?.needs.length ?? null, activation: index ? index.needs.filter((i) => i.kind === "activation").length : null, history: index?.history.length ?? null };
+  const counts = { needs: index?.needs.length ?? null, activation: index ? activationTab(index.needs, index.needs.filter((i) => i.kind === "activation").length) : null, history: index?.history.length ?? null };
   return (
     <section aria-label="Lesson approval" className="jv-page rv-page rl-page" data-open={want && selected?.id === want ? "" : undefined}>
       <PageHeading

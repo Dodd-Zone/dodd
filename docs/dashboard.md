@@ -247,7 +247,9 @@ same items as before: Broken (job problems; first when there are any, else a cal
 at the end), questions, review requests, investigations (open or active; one untouched
 for 30 days asks "still active?" with Still active and Close) and rules from modules.
 Each row has a kind tag, its title and reason, and its buttons. The first four show;
-"Also waiting (N)" names the rest and unfolds them. "Open Review queue" links to Review.
+"Also waiting (N)" names the rest and unfolds them ("Show all N"). Below the list, and
+outside it, **Review changes and requests (N)** links to Review with Review's own count (the
+rail's number): it is a different list from Needs you.
 
 **Answering a question** (owner decision Q91, `lib/today-answer.ts`). A short question
 (one to three options of at most four words each) keeps its answers as buttons. A tap
@@ -876,14 +878,18 @@ or is partial, and a source that did not load, is named in one line under the co
 failure replaces its register with an error block. The toolbar has a search box (it filters the
 open source's titles and keys), the source's own filters (one joined control with counts) and an **Archived** switch.
 Each row has **Details**, which opens the record in the inspector beside the register
-(a sheet at 1240px and under, a full page with Back on a phone), and **Done**. On a phone each row
-is a card with its title in full.
+(a sheet at 1240px and under, a full page with Back on a phone), and **Archive in Dodd** (labelled on a
+phone too). On a phone each row is a card with its title in full.
 
-Archiving a row means it is done. It returns if the item gets new activity, and for
+Archiving a row means it is done in Dodd; it changes nothing at the source. A notice above the
+register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
+the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
 three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
 The archive lives in `.dodd/inbound/archive.json`. A row whose source marked it as an
 owner decision shows **Owner decision**; it is the same record as the item in Review.
-Its inspector links to Review, and archiving it here does not resolve the decision.
+Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
+until it is restored or shows new activity, without resolving the decision; the archive notice
+says so again, and Undo puts it back in both.
 Opening a record never writes anything. There is no read or unread state and no
 content digest: Inbound shows what the source reports now.
 
@@ -1173,13 +1179,15 @@ paused on this machine" when lessons are held back with no approval (however man
 there are; it links to the Lessons page, where "Approve current lessons" is the way
 back); one item "Activation paused on this machine" while there is no usable approval
 state for skills, checks and apps (second, after the lessons one; it links to
-`/review/activation`); knowledge updates that are interrupted, then blocked (their base changed),
+`/review/activation`). Each paused item has a visible action, **Review initial setup** (or
+**Review and approve again** when the approval state is damaged), and while activation is paused
+the Activation tab reads **Setup** (or **Paused**) instead of a count of 0; knowledge updates that are interrupted, then blocked (their base changed),
 then pending ones, newest first; then lesson changes waiting for approval; then one item per
 skill, Stop-hook check or project app waiting for approval (`/review/activation`); then
 decision requests from Inbound providers (for example a pull request awaiting your
 review), newest first. A decision request is the same item as its Inbound row: its
 list key is `inbound:<source>:<row key>`, it links to that source's Inbound tab, and
-archiving the row there ("Done") clears it from Review until the row shows new
+archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
 activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
 Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
 for the feed. A source that fails, or a feed that does not answer in time, is named above
@@ -1618,7 +1626,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /inbound` | The Inbound feed. |
-| `POST /inbound/archive` | Archive or restore a row. |
+| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /investigations`, `GET /investigations/:slug` | Investigations. |
 | `POST /investigations/:slug/triage` | Set `status`, `pinned`, `linked`, `lastReviewed`. |

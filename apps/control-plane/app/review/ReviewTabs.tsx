@@ -7,7 +7,10 @@ import Link from "next/link";
 
 export type ReviewTabId = "needs" | "activation" | "history";
 
-export function ReviewTabs({ current, counts }: { current: ReviewTabId; counts: { needs?: number | null; activation?: number | null; history?: number | null } }) {
+/** A tab's badge: a count, or for Activation while it is paused, the step it waits for (lib/review-index.ts activationTab). */
+const BADGE_WORD = { setup: "Setup", paused: "Paused" } as const;
+
+export function ReviewTabs({ current, counts }: { current: ReviewTabId; counts: { needs?: number | null; activation?: number | "setup" | "paused" | null; history?: number | null } }) {
   const tabs: { id: ReviewTabId; label: string; href: string }[] = [
     { id: "needs", label: "Needs decision", href: "/review" },
     { id: "activation", label: "Activation", href: "/review/activation" },
@@ -18,7 +21,11 @@ export function ReviewTabs({ current, counts }: { current: ReviewTabId; counts: 
       {tabs.map((t) => (
         <Link key={t.id} href={t.href} className="c-tab" aria-current={t.id === current ? "page" : undefined}>
           <span>{t.label}</span>
-          {counts[t.id] != null ? <span className="c-tab-badge">{counts[t.id]}</span> : null}
+          {(() => {
+            const c = counts[t.id];
+            if (c == null) return null;
+            return typeof c === "number" ? <span className="c-tab-badge">{c}</span> : <span className="c-tab-badge" data-tone="warn"><span className="sr-only">· </span>{BADGE_WORD[c]}</span>;
+          })()}
         </Link>
       ))}
       <span className="c-tab rv-tab-later" title="The Later queue arrives with the decision engine.">
