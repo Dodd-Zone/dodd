@@ -52,10 +52,12 @@ export function artifactCoreRows(core, { node = { version: process.version, abi:
     return rows;
   }
   const extra = res.extra.filter((p) => !isRuntimeFile(p, m.native));
+  const extraDirs = (res.extraDirs ?? []).filter((d) => !isRuntimeFile(`${d}/`, m.native));
   const problems = [
     [res.changed.map((c) => c.path), 'changed'],
     [res.missing, 'missing'],
     [extra, 'not in the release'],
+    [extraDirs, 'empty folder(s) not in the release'],
     [res.links.missing, 'link(s) missing'],
     [res.links.wrong, 'link(s) pointing elsewhere'],
     [res.links.extra, 'link(s) not in the release'],

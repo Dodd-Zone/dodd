@@ -282,11 +282,13 @@ try {
   // Changed, extra and missing files and a missing link fail, each named.
   put('package.json', '{"name":"fixture","version":"9.9.9"}\n');
   put('ops/added.mjs', 'export {};\n');
+  fs.mkdirSync(path.join(art, 'ops', 'empty-added'), { recursive: true });
+  fs.mkdirSync(path.join(art, 'apps/control-plane/.next/cache/images'), { recursive: true });
   fs.rmSync(path.join(art, 'apps/control-plane/.next/BUILD_ID'));
   fs.rmSync(path.join(art, 'node_modules/@dodd/core-lib'), { recursive: false, force: true });
   a = artRows();
   assert.equal(a.integrity.result, 'fail');
-  for (const re of [/1 changed \(package\.json\)/, /1 missing \(apps\/control-plane\/\.next\/BUILD_ID\)/, /1 not in the release \(ops\/added\.mjs\)/, /1 link\(s\) missing \(node_modules\/@dodd\/core-lib\)/, /reinstall this release/]) assert.match(a.integrity.detail, re);
+  for (const re of [/1 changed \(package\.json\)/, /1 missing \(apps\/control-plane\/\.next\/BUILD_ID\)/, /1 not in the release \(ops\/added\.mjs\)/, /2 empty folder\(s\) not in the release \(node_modules\/@dodd, ops\/empty-added\)/, /1 link\(s\) missing \(node_modules\/@dodd\/core-lib\)/, /reinstall this release/]) assert.match(a.integrity.detail, re);
   // Another platform's artifact, and an unreadable manifest.
   assert.equal(artRows({ host: 'plan9-x64' }).platform?.result, 'fail');
   fs.writeFileSync(path.join(art, 'dodd-release.json'), '{ not json');

@@ -129,7 +129,7 @@ It checks:
   manifest instead of git, offline: `release artifact` (`info`: name, version,
   platform, tag and commit), `platform` (`FAIL` when it was built for another
   platform), `integrity` (`ok` when every file and link matches; `FAIL` naming the
-  changed, missing and extra files and links, with "reinstall this release"), and
+  changed, missing and extra files, empty folders and links, with "reinstall this release"), and
   `native modules` (`info` when `ensure-native` replaced a native binary for this
   Node's ABI; `WARN` when one differs although the ABI is the build's). What the
   running dashboard writes into the folder (`.next/cache/`, `.next/trace`, the aside
