@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { dateInZone, dayGroup, groupByDay, stampInZone, validZone, zoneLabel } from "../lib/zone-time";
+import { dateInZone, dayGroup, groupByDay, rememberZoneOffset, stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
 import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
 import { shortDateTime } from "../lib/format/fixed-date";
 import { dueLabel, localDate, parseDay, parseQuickAdd, type Task } from "../lib/tasks-client";
@@ -45,6 +45,8 @@ void (async () => {
     assert.deepEqual(parseQuickAdd("x due:2027-2-3", "2026-12-15").badDates, ["due:2027-2-3: use YYYY-MM-DD"]);
     assert.deepEqual(parseQuickAdd("x due:2027-13-01", "2026-12-15").badDates, ["due:2027-13-01: no month 13: use 01 to 12"]);
     assert.equal(parseQuickAdd("Leap day due:2028-02-29", "2026-12-15").due, "2028-02-29");
+    assert.equal(parseQuickAdd("Compact due:20270203", "2026-12-15").due, "2027-02-03", "the compact form of a full date");
+    assert.deepEqual(parseQuickAdd("x due:20270230", "2026-12-15").badDates, ["due:20270230: not a real date: February 2027 has no day 30"]);
     assert.equal(parseQuickAdd("x on:2027-04-30", "2026-12-15").scheduled, "2027-04-30");
     assert.deepEqual(parseQuickAdd("x on:04-31", "2026-12-15").badDates, ["on:04-31: not a real date: April has no day 31"]);
     assert.equal(parseDay("02-29", "2026-12-15"), "2028-02-29", "the next 29 February, not one that does not exist");
@@ -133,6 +135,15 @@ void (async () => {
     assert.equal(stampInZone(at, "Etc/Unknown"), stampInZone(at, undefined));
     assert.equal(dateInZone(at, "Not/AZone"), dateInZone(at, undefined));
     assert.ok(zoneLabel(at, "garbage"));
+    // ...unless the server sent its offset for that zone: then the browser counts at the server's offset.
+    assert.equal(zoneOffsetMinutes(new Date(at), "Asia/Yerevan"), 240);
+    assert.equal(zoneOffsetMinutes(new Date(at), "America/St_Johns"), -210);
+    rememberZoneOffset("Not/Known", 240);
+    assert.equal(stampInZone("2026-12-14T21:30:00Z", "Not/Known"), "2026-12-15 01:30");
+    assert.equal(dateInZone("2026-12-14T21:30:00Z", "Not/Known"), "2026-12-15");
+    assert.equal(zoneLabel(at, "Not/Known"), "GMT+4");
+    rememberZoneOffset("Asia/Yerevan", 0);
+    assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30", "a zone the runtime knows ignores the offset");
     assert.ok(shortDateTime(new Date(at), "garbage"));
     // The server: Node reports TZ=garbage as Etc/Unknown and keeps local time in UTC; the workspace zone says UTC.
     const home = mkdtempSync(join(tmpdir(), "dodd-zone-"));

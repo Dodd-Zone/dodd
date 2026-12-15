@@ -340,7 +340,7 @@ async function checkPackPage(workspace, page, get) {
     exports.createDashboardProvider = () => ({ readSource: async () => read(), cachedSource: read });
   `, [{ id: "queue", label: "Queue", sources: ["hosted"] }]);
   const at = "2026-01-03T00:00:00Z";
-  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({
+  const hostedRows = {
     cached: false,
     rows: [{ key: "alpha", type: "item", age_iso: at }, { key: "beta", type: "item", age_iso: at }],
     table: {
@@ -354,7 +354,8 @@ async function checkPackPage(workspace, page, get) {
         beta: { group: "g", sort: at, filters: [""], cells: [[{ text: "Beta" }], [{ text: "…/trees/beta" }]] },
       },
     },
-  }));
+  };
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify(hostedRows));
   writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HOSTED_PACK]);
   await delay(2100);
   const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
@@ -385,5 +386,20 @@ async function checkPackPage(workspace, page, get) {
   const failed = await page(route);
   assert.ok(failed.includes("Hosted rows could not be read."));
   assert.match(failed, /<details class="ib-detail"><summary>Details<\/summary><pre>tool exit 4: &lt;b&gt;sign in&lt;\/b&gt; first<\/pre><\/details>/, "the detail is folded and escaped");
+
+  // A read that failed part-way: the error and its detail above the rows it returned, on the pack page and on Inbound.
+  const partialRead = { error: "Only some rows could be read.", detail: "page 2: timed out" };
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ ...hostedRows, rows: hostedRows.rows.slice(0, 1), ...partialRead }));
+  const partial = await page(route);
+  assert.ok(partial.includes(partialRead.error) && partial.includes(partialRead.detail), "a partly failed source shows its error and detail on the pack page");
+  assert.ok(partial.indexOf(partialRead.detail) < partial.indexOf('data-row-key="alpha"'), "above the rows it returned");
+  const github = path.join(path.dirname(dir), GITHUB_PACK);
+  const githubRows = JSON.parse(fs.readFileSync(path.join(github, "rows.json"), "utf8"));
+  fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify({ ...githubRows, ...partialRead }));
+  const inbound = await page("/inbound?tab=github");
+  assert.match(inbound, /github could not be read in full: Only some rows could be read\./, "Inbound warns about a partial read");
+  assert.ok(inbound.includes(partialRead.detail) && inbound.indexOf(partialRead.detail) < inbound.indexOf(`data-row-key="${REVIEW_KEY}"`), "with its detail above the rows it returned");
+  assert.match(inbound, />github<span class="ib-seg-count">2\+<\/span>/, "and its tab says there may be more");
+  fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify(githubRows));
   console.log("PASS pack page filters, cell titles, source detail and the old Inbound address");
 }

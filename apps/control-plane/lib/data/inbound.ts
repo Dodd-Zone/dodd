@@ -301,7 +301,8 @@ export function visibleCount(s: SourceResult | undefined): number {
 export function countLabel(s: SourceResult | undefined): string {
   const n = visibleCount(s);
   if (!s?.error) return String(n);
-  return s.rows.length ? `${n}+` : "could not read";
+  // "0+" would say nothing: a failed read whose rows are all archived reads like one that returned none.
+  return n ? `${n}+` : "could not read";
 }
 
 // ============ Helpers ============
@@ -471,6 +472,11 @@ export async function buildPulseSources(): Promise<{ tabs: SourceTab[]; sources:
  *  not on an Inbound tab or System. */
 function onPackPages(): Set<string> {
   return new Set(contributions().pages.flatMap((p) => p.decl.sources));
+}
+
+/** Whether a module page (contributes.pages) lists the source, so it is not an Inbound tab. */
+export function listedOnPage(id: string): boolean {
+  return onPackPages().has(id);
 }
 
 /** The sources a pack page lists, in its order, read like System's. */

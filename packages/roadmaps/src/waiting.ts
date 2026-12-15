@@ -29,9 +29,19 @@ export function countsAsWaiting(r: Pick<RoadmapSummary, "status">): boolean {
   return r.status !== "complete" && r.status !== "archived";
 }
 
-/** What waits on the owner across roadmaps: the sum over the ones countsAsWaiting keeps. */
-export function sumWaiting(summaries: readonly Pick<RoadmapSummary, "status" | "waiting">[]): WaitingTally {
-  return summaries.filter(countsAsWaiting).reduce((a, { waiting: b }) => ({ actions: a.actions + b.actions, decisions: a.decisions + b.decisions, total: a.total + b.total }), { actions: 0, decisions: 0, total: 0 });
+/** What waits on the owner across roadmaps: the sum over the ones countsAsWaiting keeps. A question asked by a
+ *  task that two roadmaps use counts once. */
+export function sumWaiting(summaries: readonly Pick<RoadmapSummary, "status" | "waiting" | "waitingDecisionIds">[]): WaitingTally {
+  const seen = new Set<string>();
+  const t: WaitingTally = { actions: 0, decisions: 0, total: 0 };
+  for (const { waiting, waitingDecisionIds: ids = [] } of summaries.filter(countsAsWaiting)) {
+    const repeats = ids.filter((id) => seen.has(id)).length;
+    for (const id of ids) seen.add(id);
+    t.actions += waiting.actions;
+    t.decisions += waiting.decisions - repeats;
+  }
+  t.total = t.actions + t.decisions;
+  return t;
 }
 
 const n = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;

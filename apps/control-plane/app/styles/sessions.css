@@ -32,6 +32,8 @@
 .ss-foot { margin: 0; padding: 10px 14px; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
 .ss-notice { margin: 0; }
 .ss-agents { margin-left: auto; }
+/* The phone's agent select and the desktop switch are both rendered; the width picks one before any script runs. */
+@media (min-width: 761px) { .sessions-shell .ss-agent-pick { display: none; } }
 /* With the session open beside the list, Model, Length and Cost drop. */
 .sessions-list[data-detail] { --sscols: minmax(150px, 1fr) 56px 92px 104px 104px; }
 .sessions-list[data-detail] :is(.ss-cols, .ss-row) { gap: 8px 14px; }
@@ -86,6 +88,7 @@
   .sd-head, .sd-tabs, .sd-stats { padding-left: 16px; padding-right: 16px; }
   .sd-body { padding: 14px 16px 24px; }
   .sd .ss-track { margin: 12px 16px 0; }
+  .sd-token-breakdown { margin-left: 16px; margin-right: 16px; }
 }
 .sd-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--fg-3); }
 .sd-proj { font-family: var(--font-mono); color: var(--fg-2); }
@@ -98,6 +101,7 @@
   background: var(--surface-2); border: 1px solid transparent; color: var(--fg-3); font-size: 12px;
 }
 button.sd-stat { cursor: pointer; }
+.sd-token-breakdown { margin: 8px 22px 0; font-family: var(--font-mono); font-size: 12px; color: var(--fg-2); }
 button.sd-stat:hover { border-color: var(--line-strong); }
 .sd-stat-value { font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--fg); }
 .sd-stat[data-tone="danger"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
@@ -243,6 +247,7 @@ button.sd-stat { padding: 2px 6px; margin: 0 -6px; background: var(--surface-0);
   /* At 320px the search keeps room to type; the agent label shortens first and its count stays. */
   .sessions-shell .sessions-toolbar input[type="search"] { flex: 1 1 0; min-width: 112px; }
   .ss-notice[data-all] { display: none; }
+  .sessions-shell .ss-agents { display: none; }
   .sessions-toolbar .sel.ss-scope { flex: 1 1 0; min-width: 0; max-width: max-content; }
   .sessions-toolbar .sel.ss-scope .sel-hint { flex: none; }
   .sessions-toolbar .sel-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -62,16 +62,16 @@ export function workspaceToday(): string {
 /** The workspace machine's IANA time zone: the zone workspaceToday() counts in. The root layout hands it to the
  *  browser (components/shell/WorkspaceClock.tsx) for the same day and for capture and session times. */
 export function workspaceTimeZone(): string {
+  // The process's zone does not change while it runs (nothing here sets TZ): resolve and check it once.
+  if (resolvedZone) return resolvedZone;
   // An unreadable TZ ("garbage", "UTC+4") makes Node report "Etc/Unknown" and keep local time in UTC: say so,
   // once per process, so the owner can see why the dashboard's day is UTC's.
-  const zone = validZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-  if (!zone && !warnedZone) {
-    warnedZone = true;
-    log.warn("the time zone cannot be read (check TZ); counting days and times in UTC", { TZ: process.env.TZ ?? null, reported: Intl.DateTimeFormat().resolvedOptions().timeZone });
-  }
-  return zone ?? "UTC";
+  const reported = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = validZone(reported);
+  if (!zone) log.warn("the time zone cannot be read (check TZ); counting days and times in UTC", { TZ: process.env.TZ ?? null, reported });
+  return (resolvedZone = zone ?? "UTC");
 }
-let warnedZone = false;
+let resolvedZone: string | undefined;
 
 /** Projects to offer: the settings' projects, then names only on tasks (see @dodd/tasks projectChoices). */
 export function projectChoices(tasks: Task[]) {

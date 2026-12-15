@@ -35,7 +35,7 @@ import { navigating } from "@/components/shell/navigating";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
 import { KIND_ICON, LibraryRegister } from "@/components/library/LibraryRegister";
-import { shortcutsOn } from "@/lib/shortcuts";
+import { isTypingTarget, pageKeyAllowed } from "@/lib/shortcuts";
 
 const SEARCH_DEBOUNCE_MS = 180;
 
@@ -212,13 +212,11 @@ export function LibraryShell({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) {
-        if (e.key === "Escape") (t as HTMLInputElement).blur();
+      if (isTypingTarget(e.target)) {
+        if (e.key === "Escape") (e.target as HTMLElement).blur();
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key.length === 1 && !shortcutsOn()) return; // j, k, r, / and m can be switched off; Escape stays
+      if (!pageKeyAllowed(e)) return; // j, k, r, / and m can be switched off; Escape stays
       switch (e.key) {
         case "j":
           e.preventDefault();

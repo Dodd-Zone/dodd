@@ -171,7 +171,7 @@ function Conversation({ messages, speaker }: { messages: SessionMessage[]; speak
   );
 }
 
-function Stat({ label, value, tone, title, onClick }: { label: string; value: ReactNode; tone?: "danger" | "warn"; title?: string; onClick?: () => void }) {
+function Stat({ label, value, tone, title, onClick, expanded, controls }: { label: string; value: ReactNode; tone?: "danger" | "warn"; title?: string; onClick?: () => void; expanded?: boolean; controls?: string }) {
   const body = (
     <>
       <span className="sd-stat-value">{value}</span>
@@ -179,7 +179,7 @@ function Stat({ label, value, tone, title, onClick }: { label: string; value: Re
     </>
   );
   return onClick ? (
-    <button type="button" className="sd-stat" data-tone={tone} title={title} onClick={onClick}>
+    <button type="button" className="sd-stat" data-tone={tone} title={title} onClick={onClick} aria-expanded={expanded} aria-controls={controls}>
       {body}
     </button>
   ) : (
@@ -211,6 +211,8 @@ export function SessionDetailPane({
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("conversation");
   const [openTool, setOpenTool] = useState<string | null>(null);
+  // The token breakdown opens under the stats on a click, a tap or Enter, not only as a hover tooltip.
+  const [tokensOpen, setTokensOpen] = useState(false);
   const tabBase = useId();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
@@ -266,6 +268,8 @@ export function SessionDetailPane({
 
   const tokens = detail.tokens || {};
   const tokensTotal = (tokens.input || 0) + (tokens.output || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0);
+  // Every part the total adds up, cache writes included.
+  const tokenBreakdown = `Input ${formatTokens(tokens.input)}, output ${formatTokens(tokens.output)}, cache read ${formatTokens(tokens.cacheRead)}, cache write ${formatTokens(tokens.cacheWrite)}`;
   const topics = (detail.topics || []).slice(0, 12);
   const summary = detail.toolSummary || [];
   // Absent when the agent's transcripts do not record refused calls (Codex).
@@ -333,10 +337,14 @@ export function SessionDetailPane({
         <Stat
           label={`tokens · ${formatTokens(tokens.output)} out`}
           value={formatTokens(tokensTotal)}
-          title={`Input ${formatTokens(tokens.input)}, output ${formatTokens(tokens.output)}, cache read ${formatTokens(tokens.cacheRead)}`}
+          title={tokenBreakdown}
+          onClick={() => setTokensOpen((v) => !v)}
+          expanded={tokensOpen}
+          controls={`${tabBase}-tokens`}
         />
         {detail.compactionCount ? <Stat label="compactions" value={detail.compactionCount} /> : null}
       </div>
+      {tokensOpen ? <p className="sd-token-breakdown" id={`${tabBase}-tokens`}>{tokenBreakdown}</p> : null}
 
       <div className="sd-tabs">
         <div className="sd-tablist" role="tablist" aria-label="Session views" onKeyDown={onTabKey}>
@@ -366,7 +374,7 @@ export function SessionDetailPane({
         ) : null}
       </div>
 
-      <div className="sd-body" role="tabpanel" id={`${tabBase}-panel`} aria-labelledby={`${tabBase}-tab-${tab}`}>
+      <div className="sd-body" role="tabpanel" tabIndex={0} id={`${tabBase}-panel`} aria-labelledby={`${tabBase}-tab-${tab}`}>
         {tab === "conversation" ? (
           <Conversation messages={messages} speaker={agent.speaker} />
         ) : (
