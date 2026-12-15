@@ -12,6 +12,9 @@ export interface DashboardCell {
   quiet?: boolean;
   /** A chip's icon; without it a toned chip shows its tone's icon. */
   icon?: DashboardIcon;
+  /** The tooltip: the full value of a cell that shows a shortened one (a path's last folders).
+   *  Without it a `mono` text cell and a link show their own text. */
+  title?: string;
 }
 
 /**

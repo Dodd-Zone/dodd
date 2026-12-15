@@ -8,6 +8,8 @@ const cell = z.object({
   href: safeHref.optional(),
   tone: z.enum(["ok", "warn", "danger"]).optional(), quiet: z.boolean().optional(),
   icon: z.enum(DASHBOARD_ICONS).optional(),
+  /** The cell's tooltip, for a value the cell shortens (a whole path behind its last folders). */
+  title: z.string().max(500).optional(),
 }).strict();
 
 /** Size caps for a row's detail: an inspector is a reading surface, not a log viewer. */

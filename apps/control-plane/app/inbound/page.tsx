@@ -18,6 +18,8 @@ import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
 import { Icon } from "@/components/ui/Icon";
 import { pageMeta } from "@/lib/page-titles";
+import { packPageOfSource } from "@/lib/data/packs";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,16 @@ export default async function InboundPage({
 
   const filter = one("filter") || "";
 
+  // A source a pack page lists is never an Inbound tab: an old address such as /inbound?tab=worktrees
+  // opens that page with its filter, instead of falling back to the default tab.
+  const asked = one("tab");
+  const hosted = asked ? packPageOfSource(asked) : null;
+  if (asked && hosted) {
+    const query = new URLSearchParams({ tab: asked });
+    if (filter) query.set("filter", filter);
+    redirect(`${hosted.href}?${query}`);
+  }
+
   let feed: InboundFeed | null = null;
   let error: string | null = null;
   try {
@@ -55,6 +67,8 @@ export default async function InboundPage({
   // with any source (open or not) is one line under the toolbar.
   const failed = note?.tone === "danger";
   const lines = feed ? problemLines(feed, tabs, tab?.id) : [];
+  // An unknown tab still opens the default (saved links stay valid), but says so rather than passing for the asked one.
+  if (asked && tab && tab.id !== asked) lines.unshift({ tone: "warn", text: `No installed source is called “${asked.slice(0, 60)}”; showing ${tab.label}.` });
 
   // The heading's one line: what is waiting, across every source.
   const live = feed ? tabs.flatMap((s) => feed.sources[s.id]?.rows ?? []).filter((r) => !r.archived) : [];
