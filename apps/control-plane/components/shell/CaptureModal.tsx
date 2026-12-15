@@ -14,7 +14,7 @@
 // Library link with its slug, a kind) opens the full form. An inbox note from the
 // full form goes through the same /api/inbox call.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { slugify } from "@dodd/tasks/derive";
 import { createItem } from "@/lib/api-client";
@@ -37,8 +37,6 @@ export function CaptureModal() {
   const [mode, setMode] = useState<"dump" | "item">("dump");
   const [text, setText] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
-  // Bumped on every edit of the brain-dump text (and on each open): a save clears the box only if nothing was typed since it was sent.
-  const textRev = useRef(0);
   // The task projects a note can be filed under (optional; the note stays in the Inbox either way).
   const [projects, setProjects] = useState<{ key: string; name: string }[]>([]);
   const [project, setProject] = useState("");
@@ -60,7 +58,6 @@ export function CaptureModal() {
       setSlug(capturePreset.presetSlug || "");
       setTitle("");
       setText("");
-      textRev.current++;
       setSaved(null);
       setProject("");
       setMode(capturePreset.presetSlug || (capturePreset.presetKind && capturePreset.presetKind !== "inbox-item") ? "item" : "dump");
@@ -97,15 +94,17 @@ export function CaptureModal() {
     const value = text.trim();
     if (!value || busy) return;
     setBusy(true);
-    const sent = textRev.current;
+    // The box empties as the note is sent, so whatever is typed next is a new note (never the sent text again).
+    // A failed save puts the note back in front of anything typed since, and the notice quotes it.
+    setText("");
     try {
       const note = await captureToInbox(value, "capture", project || undefined);
-      if (textRev.current === sent) setText("");
       setSaved(note.title);
       fireRefresh();
       router.refresh();
     } catch (err) {
-      void showNotice((err as Error).message, { title: "Not saved" });
+      setText((cur) => (cur.trim() ? `${value}\n${cur}` : value));
+      void showNotice(`${(err as Error).message} The note is back in the box: “${value}”`, { title: "Not saved" });
     } finally {
       setBusy(false);
     }
@@ -180,7 +179,7 @@ export function CaptureModal() {
                 rows={4}
                 data-initial-focus
                 value={text}
-                onChange={(e) => { textRev.current++; setText(e.target.value); setSaved(null); }}
+                onChange={(e) => { setText(e.target.value); setSaved(null); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();

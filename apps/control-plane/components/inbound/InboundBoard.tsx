@@ -37,13 +37,18 @@ import { shortcutsOn } from "@/lib/shortcuts";
 const ARCHIVE_EFFECT = "Archive in Dodd hides the record here; it returns if it gets new activity. It changes nothing at the source.";
 const ARCHIVE_DECISION = "Archive in Dodd: removes the request from Inbound and Review until restored or new activity. The source is unchanged.";
 
-async function postArchive(source: string, row: InboundRow, archived: boolean): Promise<void> {
+/** The archive entry a change replaced (lib/data/inbound-archive.ts), kept for Undo. */
+type ArchiveEntry = { archivedAt: string; activityAt: string | null } | null;
+
+async function postArchive(source: string, row: InboundRow, archived: boolean, previous: ArchiveEntry = null): Promise<ArchiveEntry> {
   const res = await fetch("/api/inbound/archive", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ source, key: row.key, archived, activityAt: row.age_iso ?? null }),
+    body: JSON.stringify({ source, key: row.key, archived, activityAt: row.age_iso ?? null, ...(previous ? { previous } : {}) }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || `HTTP ${res.status}`);
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(answer?.error || `HTTP ${res.status}`);
+  return answer?.previous ?? null;
 }
 
 /** The words a row's host-side state adds to the provider's own cells. */
@@ -67,8 +72,9 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The last archive, with its Undo (the row as it was, so Undo can restore it after the list re-read).
-  const [undo, setUndo] = useState<InboundRow | null>(null);
+  // The last archive, with its Undo: the row as it was and the archive entry it replaced (a returned row's earlier archive),
+  // so Undo puts back exactly what was there.
+  const [undo, setUndo] = useState<{ row: InboundRow; previous: ArchiveEntry } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // Where focus goes once an archived row has left the list: the next row (or the one before it), on the same kind of control.
   const pendingFocus = useRef<{ gone: string; next: string[]; control: "done" | "details" } | null>(null);
@@ -97,8 +103,9 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
       try {
         const keys = orderedKeys();
         const at = keys.indexOf(row.key);
-        await postArchive(tab.id, row, !row.archived);
-        setUndo(row.archived ? null : row);
+        const previous = await postArchive(tab.id, row, !row.archived);
+        // Restoring a row ends its own Undo only; another row's archive keeps its notice.
+        setUndo((u) => (row.archived ? (u?.row.key === row.key ? null : u) : { row, previous }));
         if (control && at >= 0) pendingFocus.current = { gone: row.key, next: [...keys.slice(at + 1), ...keys.slice(0, at).reverse()], control };
         router.refresh();
       } catch (e) {
@@ -111,11 +118,11 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
   );
 
   const undoArchive = useCallback(
-    async (row: InboundRow) => {
+    async ({ row, previous }: { row: InboundRow; previous: ArchiveEntry }) => {
       setBusy(row.key);
       setError(null);
       try {
-        await postArchive(tab.id, row, false);
+        await postArchive(tab.id, row, false, previous);
         setUndo(null);
         router.refresh();
       } catch (e) {
@@ -273,9 +280,9 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
         <p className="ib-returned ib-undo" role="status">
           <Icon name="archive" size={14} />
           <span>
-            Archived in Dodd · source unchanged{undo.decision ? " · also out of Review until restored or new activity" : ""}: {undo.title ?? undo.key}
+            Archived in Dodd · source unchanged{undo.row.decision ? " · also out of Review until restored or new activity" : ""}: {undo.row.title ?? undo.row.key}
           </span>
-          <button type="button" className="ib-returned-act" disabled={busy === undo.key} onClick={() => void undoArchive(undo)}>Undo</button>
+          <button type="button" className="ib-returned-act" disabled={busy === undo.row.key} onClick={() => void undoArchive(undo)}>Undo</button>
         </p>
       )}
       {returnedCount > 0 && (
