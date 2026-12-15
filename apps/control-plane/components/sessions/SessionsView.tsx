@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { getSessions, getSessionDetail } from "@/lib/api-client";
+import { createLatest } from "@/lib/latest-request";
 import type { SessionListRow, SessionDetail } from "@/lib/types";
 import { projectBase, rowLabel } from "@/lib/page-format";
 import { formatCost } from "@/lib/pulse-format";
@@ -221,6 +222,16 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Only the newest transcript search may show its answer (a slow earlier one is dropped).
+  const deepLatest = useRef(createLatest());
+  useEffect(() => {
+    const latest = deepLatest.current;
+    return () => latest.cancel();
+  }, [agent.id]);
+  const clearDeep = useCallback(() => {
+    deepLatest.current.cancel();
+    setDeep(null);
+  }, []);
 
   const loadList = useCallback(async () => {
     try {
@@ -245,12 +256,13 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
   const runDeepSearch = useCallback(async (query: string) => {
     const q = query.trim();
     if (q.length < 2) return;
+    const isCurrent = deepLatest.current.begin();
     setDeep({ query: q, rows: null, error: null });
     try {
       const rows = await getSessions({ agent: agent.id, filter: q, limit: 50 });
-      setDeep({ query: q, rows: Array.isArray(rows) ? rows : [], error: null });
+      if (isCurrent()) setDeep({ query: q, rows: Array.isArray(rows) ? rows : [], error: null });
     } catch (e) {
-      setDeep({ query: q, rows: [], error: (e as Error).message });
+      if (isCurrent()) setDeep({ query: q, rows: [], error: (e as Error).message });
     }
   }, [agent.id]);
 
@@ -381,11 +393,11 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
           value={search}
           onChange={(e) => {
             onSearchChange(e.target.value);
-            if (!e.target.value) setDeep(null);
+            if (!e.target.value) clearDeep();
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") runDeepSearch(search);
-            if (e.key === "Escape" && deep) setDeep(null);
+            if (e.key === "Escape" && deep) clearDeep();
           }}
           aria-label="Filter sessions; press Enter to search every transcript: your messages, replies and tool calls"
         />
@@ -419,7 +431,7 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
         />
         <AgentTabs current={agent.id} tabs={tabs} />
         {deep ? (
-          <button type="button" className="abtn abtn--small" onClick={() => setDeep(null)}>
+          <button type="button" className="abtn abtn--small" onClick={clearDeep}>
             Clear search
           </button>
         ) : null}
