@@ -144,16 +144,34 @@ function plan() {
 // A Dodd MCP server: <checkout>/services/mcp/bin/dodd-mcp.mjs, started by a Claude session.
 const MCP_SERVER = /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i;
 
+/** Fast Windows TCP listener lookup via netstat -ano (avoids loading NetTCPIP in PowerShell). */
+function firstListenerPidWin(port) {
+  const r = run('netstat.exe', ['-ano']);
+  if (r.status !== 0) return null;
+  for (const line of r.output.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length !== 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
+    const colon = parts[1].lastIndexOf(':');
+    if (colon < 0 || Number(parts[1].slice(colon + 1)) !== port) continue;
+    const pid = Number(parts[4]);
+    if (Number.isInteger(pid) && pid > 0) return pid;
+  }
+  return 0;
+}
+
 /** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, name, cmd, mcp }]. */
 function holders(dirs) {
   if (!win) return [];
+  const listenerPid = firstListenerPidWin(PORT);
   const ps = [
     `$dirs = @(${dirs.map((d) => `'${d.replace(/'/g, "''")}'`).join(', ')})`,
-    '$all = @{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
+    '$all = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
     // This updater and the shells that started it.
     `$skip = @{}; $cur = $all[${process.pid}]; while ($cur -and -not $skip.ContainsKey([int]$cur.ProcessId)) { $skip[[int]$cur.ProcessId] = 1; $cur = $all[[int]$cur.ParentProcessId] }`,
     // The dashboard: the listener on the port, up through node/pnpm/cmd to its window, and everything under that.
-    `$l = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1`,
+    listenerPid !== null
+      ? `$l = ${listenerPid ? `@{ OwningProcess = ${listenerPid} }` : '$null'}`
+      : `$l = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1`,
     'if ($l) {',
     '  $top = $all[[int]$l.OwningProcess]',
     "  while ($top) { $p = $all[[int]$top.ParentProcessId]; if ($p -and $p.CreationDate -le $top.CreationDate -and @('node.exe','pnpm.exe','cmd.exe') -contains $p.Name) { $top = $p } else { break } }",
@@ -228,9 +246,10 @@ function stopDashboard() {
     const r = run(process.execPath, adapterArgs('stop'));
     return r.status === 0 ? { ok: true } : { ok: false, why: 'launch adapter refused stop' };
   }
-  if (!win) {
+  const stopMjs = path.join(CORE, 'apps', 'control-plane', 'stop-running.mjs');
+  if (!win || fs.existsSync(stopMjs)) {
     // The standalone coordinator need not inherit a workspace environment.
-    const r = run(process.execPath, [path.join(CORE, 'apps', 'control-plane', 'stop-running.mjs'), '--port', String(PORT), '--ws', WS]);
+    const r = run(process.execPath, [stopMjs, '--port', String(PORT), '--ws', WS]);
     log(r.output.trim());
     runPackServices('stop');
     return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.mjs exited ${r.status}` };

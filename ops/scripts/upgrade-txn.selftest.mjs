@@ -25,7 +25,40 @@ const check = (name, cond, detail = '') => {
   else failed += 1;
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${String(detail).slice(0, 1500)})` : ''}`);
 };
-const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-upgrade-txn-')));
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const parts = ['1', '2', '3'];
+  const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (code) => resolve({ p, code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const last = lines.at(-1) ?? '';
+    const m = /^upgrade-txn selftest: (\d+)\/(\d+) passed/.exec(last);
+    if (m) {
+      totalPassed += Number(m[1]);
+      totalFailed += Number(m[2]) - Number(m[1]);
+      lines.pop();
+    } else if (r.code !== 0) {
+      totalFailed += 1;
+    }
+    if (lines.length) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`upgrade-txn selftest: ${totalPassed}/${totalPassed + totalFailed} passed (${process.platform}/${process.arch})`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
+
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `dodd-upgrade-txn-${partArg}-`)));
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
 const env = { ...process.env, DODD_NO_BROWSER: '1' };
@@ -99,18 +132,21 @@ try {
   const port = await freePort();
 
   // ---------- the versions layout ----------
+  if (want('1') || want('2')) {
+  const initCore = want('1') ? '1.0.0' : '1.3.0';
+  const initPack = want('1') ? '0.1.0' : '0.4.0';
   const org = path.join(TMP, 'org');
   const V = path.join(org, 'versions');
   const coreSrc = path.join(TMP, 'src', 'dodd-core');
   const packSrc = path.join(TMP, 'src', 'p');
   coreFixture(coreSrc);
   initRepo(coreSrc);
-  release(coreSrc, '1.0.0');
+  release(coreSrc, initCore);
   put(packSrc, 'modules/pm/dodd.module.yaml', 'name: pm\n');
   initRepo(packSrc);
-  release(packSrc, '0.1.0', { 'dodd.pack.yaml': manifest('0.1.0') });
+  release(packSrc, initPack, { 'dodd.pack.yaml': manifest(initPack) });
   const repos = {};
-  for (const [name, link, version] of [['dodd-core', path.join(org, 'dodd-core'), '1.0.0'], ['p', path.join(org, 'packages', 'p'), '0.1.0']]) {
+  for (const [name, link, version] of [['dodd-core', path.join(org, 'dodd-core'), initCore], ['p', path.join(org, 'packages', 'p'), initPack]]) {
     const store = path.join(V, `${name}.git`);
     git(TMP, 'clone', '-q', '--bare', path.join(TMP, 'src', name), store);
     repos[name] = { link, store, current: version, previous: null };
@@ -123,8 +159,8 @@ try {
     return dir;
   };
   const prepareCore = (version) => ready(prepareVersion(V, { name: 'dodd-core', store: repos['dodd-core'].store }, version));
-  flipLink(repos['dodd-core'].link, prepareCore('1.0.0'));
-  flipLink(repos.p.link, prepareVersion(V, { name: 'p', store: repos.p.store }, '0.1.0'));
+  flipLink(repos['dodd-core'].link, prepareCore(initCore));
+  flipLink(repos.p.link, prepareVersion(V, { name: 'p', store: repos.p.store }, initPack));
   const ws = path.join(org, 'dodd');
   put(ws, 'content/.keep', '');
   put(ws, 'dodd.config.yaml', 'moduleRoots:\n  - ../packages/p/modules\n');
@@ -133,6 +169,8 @@ try {
   const plan = () => { const r = up(['--check', '--json']); return r.status === 0 ? JSON.parse(r.stdout) : { error: tail(r) }; };
   const at = (name, version) => samePath(repos[name].link, path.join(V, `${name}@${version}`));
   const current = () => { try { return JSON.parse(fs.readFileSync(path.join(ws, '.dodd', 'updates', 'selections', 'current.json'), 'utf8')); } catch { return null; } };
+
+  if (want('1')) {
 
   // T2: the to-core's gate holds a planned pack (its platform): refused in prepare, nothing switched.
   release(packSrc, '0.2.0', { 'dodd.pack.yaml': manifest('0.2.0', { platforms: [process.platform === 'win32' ? 'linux' : 'win32'] }) });
@@ -229,13 +267,16 @@ try {
   const off = gate.status === 0 ? JSON.parse(gate.stdout).packs.find((p) => p.id === 'fixture-pack') : null;
   check('a pack the owner turned off stays off: its override is untouched and the new core\'s gate keeps it disabled',
     fs.readFileSync(path.join(ws, '.dodd', 'machine.yaml')).equals(machine) && off?.held && (off.state === 'disabled' || off.reasons.includes('disabled')), gate.stdout + gate.stderr);
+  }
 
+  if (want('2')) {
   // The lock follows its pins: the owner writes it (dodd packs lock), a pack-only update re-pins the pack in
   // the same transaction, and a rollback puts the bytes back. The pack's store names a dodd-zone repository
   // (what provenance trusts) and fetches from the local source through insteadOf: no network.
-  fs.rmSync(path.join(ws, '.dodd', 'machine.yaml'));
+  fs.rmSync(path.join(ws, '.dodd', 'machine.yaml'), { force: true });
   git(TMP, '--git-dir', repos.p.store, 'config', 'remote.origin.url', 'https://github.com/dodd-zone/p.git');
   git(TMP, '--git-dir', repos.p.store, 'config', `url.${packSrc.replace(/\\/g, '/')}.insteadOf`, 'https://github.com/dodd-zone/p.git');
+  if (partArg === '2') git(repos.p.link, 'fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/dodd/release-check/main');
   const lockFile = path.join(ws, 'dodd.packs.lock.json');
   const packsCli = (args) => spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'packs.mjs'), ...args, '--ws', ws, '--json'], { encoding: 'utf8', env });
   const pinOf = () => { try { return JSON.parse(fs.readFileSync(lockFile, 'utf8')).packs['fixture-pack']; } catch { return null; } };
@@ -399,8 +440,11 @@ try {
   } finally {
     driver.kill();
   }
+  }
+  }
 
   // ---------- a single checkout (D24) ----------
+  if (want('3')) {
   const sCore = path.join(TMP, 'single', 'dodd-core');
   const sWs = path.join(TMP, 'single', 'ws');
   coreFixture(sCore);
@@ -431,6 +475,7 @@ try {
   const sOk = sUp(['--yes', '--expected-plan', s2.planId]);
   check('D24: a single checkout fast-forwards to the release and commits the transaction',
     sOk.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.2.0^{commit}') && last(sWs).state === 'committed', tail(sOk));
+  }
 } finally {
   // Links into this checkout first, without following them, then the rest.
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }

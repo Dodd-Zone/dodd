@@ -153,11 +153,13 @@ export async function main(input) {
       } else {
         if (args.length) throw new Error('invalid-start-arguments');
         const windows = process.platform === 'win32';
-        const stop = path.join(app, 'stop-running.' + (windows ? 'ps1' : 'mjs'));
+        const stopMjs = path.join(app, 'stop-running.mjs');
+        const stopPs1 = path.join(app, 'stop-running.ps1');
+        const stop = windows ? (fs.existsSync(stopMjs) ? stopMjs : stopPs1) : stopMjs;
         need('dashboard-stopper', fs.existsSync(stop));
         need('dashboard-preparation', fs.existsSync(script('start-dashboard')));
         execute = () => {
-          const status = windows ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
+          const status = stop.endsWith('.ps1') ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
             : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
           return status || runNode(script('start-dashboard'), ['--port', String(port)], env);
         };
