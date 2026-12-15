@@ -17,7 +17,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "selftest": "node --import tsx src/selftest.ts && node --import tsx src/actions.selftest.ts && node --import tsx src/decision-write.selftest.ts && node --import tsx src/task-handoff.selftest.ts && node --import tsx src/installed-grants.selftest.ts && node --import tsx src/installed-tool-grants.selftest.ts && node --import tsx src/pack-grant-cli.selftest.ts && node --import tsx src/numbered-answers.selftest.ts && node --import tsx src/task-claims.selftest.ts && node --import tsx src/task-delivery.selftest.ts && node --import tsx src/decision-outcomes.selftest.ts",
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts",
     "brief:busy": "node --import tsx src/brief-busy.ts"
   },
   "dependencies": {
