@@ -295,8 +295,8 @@ jobs:
         if: contains(env.CI_GROUPS, 'dashboard')
       - run: pnpm --filter @dodd/control-plane build
         if: contains(env.CI_GROUPS, 'dashboard')
-      # Core-only (v0.50 4.2): its own build and production server, with no pack, against old worktree residue.
-      - run: node ops/scripts/core-only-smoke.mjs
+      # Core-only (v0.50 4.2): production server with no pack, against old worktree residue; reuses the build just made above.
+      - run: node ops/scripts/core-only-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 20
       - run: node ops/scripts/jira-markdown.selftest.mjs
