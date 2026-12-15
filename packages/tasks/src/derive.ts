@@ -41,8 +41,9 @@ export function dateProblem(s: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return "use YYYY-MM-DD";
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // Years below 1000 are typos ("0026-12-15"), and the dashboard's local Date arithmetic reads 0-99 as 1900-1999.
+  if (y < 1000) return `no year ${m[1]}: use a four-digit year from 1000`;
   if (mo < 1 || mo > 12) return `no month ${m[2]}: use 01 to 12`;
-  // setUTCFullYear, not Date.UTC, which reads years 0-99 as 1900-1999.
   const t = new Date(0);
   t.setUTCFullYear(y, mo - 1, d);
   if (d < 1 || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return `not a real date: ${MONTH_NAMES[mo - 1]} ${m[1]} has no day ${m[3]}`;

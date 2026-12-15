@@ -121,7 +121,8 @@ try {
   }
   check("29 February in a leap year and month ends are real dates, kept as typed", ["2028-02-29", "2000-02-29", "2027-02-28", "2027-04-30", "2027-12-31"].every((d) => isCalendarDate(d) && TaskFieldsSchema.safeParse({ title: "x", due: d }).data?.due === d));
   check("29 February outside a leap year is not (1900 is not one, 2000 is)", !isCalendarDate("2027-02-29") && !isCalendarDate("1900-02-29") && !isCalendarDate("2027-13-01") && !isCalendarDate("2027-1-01"));
-  check("years 0001-0099 are real years, not 1901-1999", isCalendarDate("0001-01-01") && isCalendarDate("0004-02-29") && !isCalendarDate("0003-02-29"));
+  check("a year below 1000 is refused as a typo, with its own message", !isCalendarDate("0026-12-15") && !isCalendarDate("0001-01-01") && !isCalendarDate("0999-12-31") && isCalendarDate("1000-01-01")
+    && TaskFieldsSchema.safeParse({ title: "x", due: "0026-12-15" }).error?.issues[0]?.message === "no year 0026: use a four-digit year from 1000");
   check("each kind of bad date gets its own message", (() => {
     const message = (due: string) => TaskFieldsSchema.safeParse({ title: "x", due }).error?.issues.map((i) => i.message).join(" | ");
     return message("20270203") === "use YYYY-MM-DD" && message("") === "use YYYY-MM-DD" && message("2027-2-3") === "use YYYY-MM-DD"

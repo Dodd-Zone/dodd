@@ -166,8 +166,9 @@ All five work fields are optional: a task without them loads and saves as before
 
 **Dates must exist.** `due` and `scheduled` are checked on every write (the dashboard API, the MCP
 `task_create` and `task_update` tools, Quick add): a value that is not a calendar day is refused with a
-message saying why, "use YYYY-MM-DD" (`20270203`, `2027-2-3`), "no month 13: use 01 to 12", or "not a
-real date: February 2027 has no day 30". Core 0.60 and earlier saved such a date and showed it as the day it
+message saying why: "use YYYY-MM-DD" (`20270203`, `2027-2-3`), "no year 0026: use a four-digit year
+from 1000", "no month 13: use 01 to 12" or "not a real date: February 2027 has no day 30". Core 0.60 and
+earlier saved such a date and showed it as the day it
 rolled over to (30 February as 2 March). A task file that already holds one still loads, its date shown as
 written; a patch that does not set `due` or `scheduled` still saves, and one that does must give a real date
 (or `null` to clear it).

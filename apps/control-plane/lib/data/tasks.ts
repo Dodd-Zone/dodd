@@ -24,6 +24,9 @@ import { SESSION_TOPS } from "@dodd/lessons/session-roots";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
 import { dateInZone, validZone } from "@/lib/zone-time";
+import { makeLogger } from "@/lib/logger";
+
+const log = makeLogger("tasks");
 
 export { labelChoices } from "@dodd/tasks";
 
@@ -59,9 +62,16 @@ export function workspaceToday(): string {
 /** The workspace machine's IANA time zone: the zone workspaceToday() counts in. The root layout hands it to the
  *  browser (components/shell/WorkspaceClock.tsx) for the same day and for capture and session times. */
 export function workspaceTimeZone(): string {
-  // An unreadable TZ ("garbage", "UTC+4") makes Node report "Etc/Unknown" and keep local time in UTC: say so.
-  return validZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "UTC";
+  // An unreadable TZ ("garbage", "UTC+4") makes Node report "Etc/Unknown" and keep local time in UTC: say so,
+  // once per process, so the owner can see why the dashboard's day is UTC's.
+  const zone = validZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (!zone && !warnedZone) {
+    warnedZone = true;
+    log.warn("the time zone cannot be read (check TZ); counting days and times in UTC", { TZ: process.env.TZ ?? null, reported: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  }
+  return zone ?? "UTC";
 }
+let warnedZone = false;
 
 /** Projects to offer: the settings' projects, then names only on tasks (see @dodd/tasks projectChoices). */
 export function projectChoices(tasks: Task[]) {

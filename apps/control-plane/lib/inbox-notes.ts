@@ -44,15 +44,15 @@ export const noteKey = (id: string) => id.replace(/^inbox\//, "").replace(/\.md$
  *  (or the day before) and make the server and the browser disagree. */
 export const noteStamp = (iso: string, timeZone?: string) => (INSTANT.test(iso) ? stampInZone(iso, timeZone) : "") || asWritten(iso);
 
-/** The same, naming its zone when it has one: "2026-12-12 13:12 GMT+4". */
+/** The same, naming its zone: "2026-12-12 13:12 GMT+4", or "2026-12-12 (no zone)" for one shown as written. */
 export const noteStampZoned = (iso: string, timeZone?: string) => {
   const stamp = INSTANT.test(iso) ? stampInZone(iso, timeZone) : "";
-  return stamp ? `${stamp} ${zoneLabel(iso, timeZone)}` : asWritten(iso);
+  return stamp ? `${stamp} ${zoneLabel(iso, timeZone)}` : /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${asWritten(iso)} (no zone)` : iso;
 };
 
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
-/** "2026-12-12T09:12:30" -> "2026-12-12 09:12"; "2026-12-12" and anything else unchanged. */
-const asWritten = (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? s.slice(0, 16).replace("T", " ") : s;
+const INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+/** "2026-12-12T09:12:30" or "2026-12-12 09:12:30" -> "2026-12-12 09:12"; "2026-12-12" and anything else unchanged. */
+const asWritten = (s: string) => /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s) ? s.slice(0, 16).replace("T", " ") : s;
 
 /** The part of a note's text after its title (a capture "name: rest" keeps the name as the title), on one line, cut at 140. */
 export function noteExcerpt(n: Pick<InboxNoteRow, "title" | "text">): string {

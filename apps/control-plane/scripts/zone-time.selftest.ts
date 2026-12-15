@@ -88,7 +88,10 @@ void (async () => {
     // midnight showed 04:00, or the day before west of UTC).
     assert.equal(noteStamp("2026-12-12", "Asia/Yerevan"), "2026-12-12");
     assert.equal(noteStamp("2026-12-12", "America/Los_Angeles"), "2026-12-12");
-    assert.equal(noteStampZoned("2026-12-12", "Asia/Yerevan"), "2026-12-12");
+    assert.equal(noteStampZoned("2026-12-12", "Asia/Yerevan"), "2026-12-12 (no zone)");
+    assert.equal(noteStampZoned("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12 (no zone)");
+    assert.equal(noteStamp("2026-12-12 09:12:00Z", "Asia/Yerevan"), "2026-12-12 13:12", "a space instead of T is still an instant");
+    assert.equal(noteStamp("2026-12-12 09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:00+02:00", "Asia/Yerevan"), "2026-12-12 11:12");
     // Task Created/Updated: the same text on the server and in a browser elsewhere (hydration error #418).
@@ -137,6 +140,8 @@ void (async () => {
       const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "-e", "import('./lib/data/tasks.ts').then((m) => console.log(m.workspaceTimeZone(), m.workspaceToday()))"], { env: { ...process.env, TZ: "garbage", DODD_HOME: home }, encoding: "utf8", windowsHide: true });
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout.trim(), `UTC ${new Date().toISOString().slice(0, 10)}`);
+      // Both calls fell back; the owner is told once (a logger warning on stderr).
+      assert.equal(run.stderr.match(/time zone cannot be read/g)?.length ?? 0, 1, run.stderr);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
