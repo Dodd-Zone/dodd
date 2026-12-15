@@ -5,7 +5,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Task } from "./schema.ts";
+import { TaskFieldsSchema, type Task } from "./schema.ts";
 import { stateDirOf } from "./activity.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import { busyBriefInput, seedBusyWorkspace } from "./brief-fixture.ts";
@@ -30,6 +30,7 @@ import {
   focusStep,
   addDays,
   daysBetween,
+  isCalendarDate,
   isDueToday,
   isOverdue,
   isReadyForAgent,
@@ -112,6 +113,22 @@ try {
   }
   check("invalid input is rejected with field messages", invalid instanceof TaskValidationError && invalid.issues.some((i) => i.field === "due") && invalid.issues.some((i) => i.field === "owner"), String(invalid?.message));
   check("unknown fields are rejected", (() => { try { store.create({ title: "x", colour: "red" }); return false; } catch (e) { return e instanceof TaskValidationError; } })());
+  // V60-46: Date.parse rolled 30 February over to 2 March, so the task kept a date it then showed as another.
+  for (const day of ["2027-02-29", "2027-02-30", "2027-04-31", "2026-06-31"]) {
+    const rejected = (() => { try { store.create({ title: "x", due: day }); return null; } catch (e) { return e; } })();
+    check(`a day the calendar lacks (${day}) is rejected with a message`, rejected instanceof TaskValidationError && rejected.issues.some((i) => i.field === "due" && /not a real date/.test(i.message)), String(rejected));
+    check(`an edit to ${day} is rejected too`, (() => { try { store.update("T-0001", { scheduled: day }); return false; } catch (e) { return e instanceof TaskValidationError; } })());
+  }
+  check("29 February in a leap year and month ends are real dates, kept as typed", ["2028-02-29", "2000-02-29", "2027-02-28", "2027-04-30", "2027-12-31"].every((d) => isCalendarDate(d) && TaskFieldsSchema.safeParse({ title: "x", due: d }).data?.due === d));
+  check("29 February outside a leap year is not (1900 is not one, 2000 is)", !isCalendarDate("2027-02-29") && !isCalendarDate("1900-02-29") && !isCalendarDate("2027-13-01") && !isCalendarDate("2027-1-01"));
+  check("a year below 1000 is refused as a typo, with its own message", !isCalendarDate("0026-12-15") && !isCalendarDate("0001-01-01") && !isCalendarDate("0999-12-31") && isCalendarDate("1000-01-01")
+    && TaskFieldsSchema.safeParse({ title: "x", due: "0026-12-15" }).error?.issues[0]?.message === "no year 0026: use a four-digit year from 1000");
+  check("each kind of bad date gets its own message", (() => {
+    const message = (due: string) => TaskFieldsSchema.safeParse({ title: "x", due }).error?.issues.map((i) => i.message).join(" | ");
+    return message("20270203") === "use YYYY-MM-DD" && message("") === "use YYYY-MM-DD" && message("2027-2-3") === "use YYYY-MM-DD"
+      && message("2027-13-01") === "no month 13: use 01 to 12" && message("2027-00-10") === "no month 00: use 01 to 12"
+      && message("2027-02-30") === "not a real date: February 2027 has no day 30" && message("2027-04-00") === "not a real date: April 2027 has no day 00";
+  })());
   check("a rejected create does not use up an id", store.create({ title: "Second" }).id === "T-0002");
 
   // --- read back ---

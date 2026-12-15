@@ -9,6 +9,8 @@ import { resolveNav } from "@/lib/nav";
 import { packNav } from "@/lib/data/packs";
 import { stagingInfo } from "@/lib/staging";
 import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
+import { workspaceTimeZone } from "@/lib/data/tasks";
+import { WorkspaceClock } from "@/components/shell/WorkspaceClock";
 
 // Workspace settings, packs and staging state belong to the running workspace,
 // including routes with a client-rendered page body. A build may be reused.
@@ -53,18 +55,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             STAGING
           </div>
         ) : null}
-        <Shell
-          signals={signals}
-          acronyms={settings.acronyms}
-          contentView={contentViewOf(content.model)}
-          contentError={content.error}
-          nav={nav.destinations}
-          navError={nav.problem}
-          packs={packNav()}
-          owner={settings.identity.name}
-        >
-          {children}
-        </Shell>
+        <WorkspaceClock timeZone={workspaceTimeZone()}>
+          <Shell
+            signals={signals}
+            acronyms={settings.acronyms}
+            contentView={contentViewOf(content.model)}
+            contentError={content.error}
+            nav={nav.destinations}
+            navError={nav.problem}
+            packs={packNav()}
+            owner={settings.identity.name}
+          >
+            {children}
+          </Shell>
+        </WorkspaceClock>
       </body>
     </html>
   );
