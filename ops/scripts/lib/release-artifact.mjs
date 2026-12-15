@@ -36,9 +36,12 @@ export function relPosix(root, p, impl = path) {
   return impl.relative(root, p).split(impl.sep).join('/');
 }
 
-/** A manifest path: relative, forward slashes, no empty, `.` or `..` segment, no drive or NUL. */
+/**
+ * A manifest path: relative, forward slashes, no empty, `.` or `..` segment, no NUL and no
+ * `:` anywhere (a drive, or an NTFS alternate data stream such as `a.js:hidden`).
+ */
 export function isSafeRelPath(p) {
-  if (typeof p !== 'string' || !p || /[\\\0]/.test(p) || p.startsWith('/') || /^[A-Za-z]:/.test(p)) return false;
+  if (typeof p !== 'string' || !p || /[\\\0:]/.test(p) || p.startsWith('/')) return false;
   return p.split('/').every((s) => s && s !== '.' && s !== '..');
 }
 
@@ -516,6 +519,8 @@ export function readTar(buf, { maxEntryBytes = TAR_LIMITS.maxEntryBytes, maxTota
     if (flag === 'x') {
       if (pax) fail('two PAX headers in a row');
       pax = parsePax(data, at + 512);
+      // The ustar size field says where the entry ends; a PAX size could make another tool disagree.
+      if ('size' in pax) fail('a PAX size record is not supported');
       continue;
     }
     if (flag === 'g') continue;
@@ -547,7 +552,7 @@ export function writeEntries(root, entries) {
   };
   for (const e of entries) {
     if (!isSafeRelPath(e.path)) throw new Error(`unsafe path in archive: ${JSON.stringify(e.path)}`);
-    if (e.path === RECEIPT_FILE) throw new Error(`the archive carries ${RECEIPT_FILE}, which only the installer writes`);
+    if (e.path.toLowerCase() === RECEIPT_FILE.toLowerCase()) throw new Error(`the archive carries ${RECEIPT_FILE}, which only the installer writes`);
     if (e.type !== 'dir' && e.type !== 'file') throw new Error(`${e.path}: ${e.type} entries are not supported`);
     const parts = e.path.split('/');
     for (let i = 1; i < parts.length; i++) claim(parts.slice(0, i).join('/'), 'dir');
@@ -577,14 +582,19 @@ export function textNeedles(forbidden) {
   }));
 }
 
-/** A scanner for assembleArtifact: text files (no NUL in their first 8 KB) that contain a needle. */
+/**
+ * A scanner for assembleArtifact: files whose raw bytes contain a needle, as UTF-8/ASCII or
+ * as UTF-16LE. Every file is searched, binaries too: a natively built module embeds its
+ * build path.
+ */
 function localPathScanner(needles) {
   const hits = [];
+  const all = needles.flatMap((n) => [n, { label: n.label, bytes: Buffer.from(n.bytes.toString('utf8'), 'utf16le') }]);
   return {
     hits,
     inspect(buf, rel) {
-      if (!needles.length || buf.subarray(0, 8192).includes(0)) return;
-      const found = needles.find((n) => buf.includes(n.bytes));
+      if (!all.length) return;
+      const found = all.find((n) => buf.includes(n.bytes));
       if (found) hits.push({ path: rel, label: found.label });
     },
   };
@@ -594,7 +604,7 @@ function localPathScanner(needles) {
  * Turn a built tree into the release: prune, scan, describe every file, write
  * `dodd-release.json` into the tree, then into `outDir` the tarball, the manifest as
  * `<stem>.dodd-release.json` (one per platform) and `<tarball>.sha256` (SHA256SUMS lines
- * for both). Refuses a link that is broken or leaves the tree, and a text file holding
+ * for both). Refuses a link that is broken or leaves the tree, and a file (any bytes) holding
  * any `forbidden` value ([{ label, values }], the build machine's paths), before writing.
  */
 export async function assembleArtifact({ root, outDir, release, prune = [], buildIdFile = null, forbidden = [] }) {

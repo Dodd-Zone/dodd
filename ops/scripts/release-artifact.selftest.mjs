@@ -282,6 +282,7 @@ try {
   check('tar: a PAX length past its record throws', tarThrows(paxOf('99 path=b\n'), /bad PAX record/));
   check('tar: a zero or negative PAX length throws', tarThrows(paxOf('0 path=b\n'), /bad PAX record/) && tarThrows(paxOf('-5 path=b\n'), /bad PAX record/));
   check('tar: a PAX record without its newline throws', tarThrows(paxOf('10 path=bb'), /bad PAX record/));
+  check('tar: a PAX size record is refused', tarThrows(paxOf('11 size=99\n'), /PAX size/));
   check('tar: a good PAX path is used', readTar(paxOf('10 path=b\n'))[0]?.path === 'b');
 
   const fresh = (n) => path.join(tmp, `extract-${n}`);
@@ -298,6 +299,9 @@ try {
     && throws(() => writeEntries(fresh('case2'), [fileEntry('Dir/x'), fileEntry('dir/y')]), /only in case/));
   check('writeEntries refuses a file that is also a folder', throws(() => writeEntries(fresh('fd'), [fileEntry('a'), fileEntry('a/b')]), /duplicate/));
   check('writeEntries refuses an archive that carries the receipt', throws(() => writeEntries(fresh('rcpt'), [fileEntry(RECEIPT_FILE)]), /only the installer/));
+  check('a colon anywhere is unsafe (NTFS alternate data streams)', !isSafeRelPath('pkg/index.js:payload') && !isSafeRelPath('a:b/c')
+    && throws(() => writeEntries(fresh('ads'), [fileEntry('pkg/index.js:payload')]), /unsafe path/));
+  check('writeEntries refuses the receipt name in any case', throws(() => writeEntries(fresh('rcpt2'), [fileEntry('.DODD-release-receipt.json')]), /only the installer/));
   check('writeEntries writes nothing when it refuses', !fs.existsSync(fresh('dup')) && !fs.existsSync(fresh('case')));
   if (!WIN) {
     writeEntries(fresh('modes'), [fileEntry('suid', 'x', 0o4777), fileEntry('private', 'x', 0o600)]);
@@ -317,6 +321,9 @@ try {
   const fakeHome = ['C:', 'Users', 'builder'].join('\\');
   const leaky = makeTree(path.join(tmp, 'leaky'));
   fs.writeFileSync(path.join(leaky, 'apps', 'control-plane', '.next', 'server', 'app', 'route.js'), `const p = ${JSON.stringify(`${fakeHome}\\work\\page.tsx`)};\n`);
+  // A native module built on this machine embeds its build path among NUL bytes; a UTF-16 file spells it in two-byte units.
+  fs.writeFileSync(path.join(leaky, 'node_modules', 'better-sqlite3', 'build', 'Release', 'local.node'), Buffer.concat([Buffer.alloc(64), Buffer.from(`${fakeHome}\\src\\x.pdb`), Buffer.alloc(64)]));
+  fs.writeFileSync(path.join(leaky, 'docs', 'utf16.txt'), Buffer.from(`${fakeHome}\\notes`, 'utf16le'));
   fs.writeFileSync(path.join(leaky, 'ops', 'note.txt'), `${fakeHome.toLowerCase().replace(/\\/g, '/')}/x\n`);
   let leak = null;
   try {
@@ -324,7 +331,7 @@ try {
   } catch (e) {
     leak = e.message;
   }
-  check('a shipped file with the home folder refuses the build', /2 shipped file\(s\) contain this machine's home folder/.test(leak || '') && /route\.js/.test(leak) && !leak.includes(fakeHome), leak);
+  check('a shipped file with the home folder refuses the build', /4 shipped file\(s\) contain this machine's home folder/.test(leak || '') && /route\.js/.test(leak) && /local\.node/.test(leak) && /utf16\.txt/.test(leak) && !leak.includes(fakeHome), leak);
   check('nothing is written after a local-path refusal', !fs.existsSync(path.join(tmp, 'out-leaky', ARTIFACT)));
   check('localPaths: none in CI or with --allow-local-paths', localPaths({ env: { CI: 'true' }, work: 'w' }).length === 0 && localPaths({ env: {}, allow: true, work: 'w' }).length === 0);
   const posixHome = ['', 'home', 'bob'].join('/');
@@ -377,9 +384,9 @@ try {
   let r = cli('--tag', 'v1.3.0', '--out', path.join(tmp, 'cli-leak'), '--no-install', '--no-build');
   check('the CLI refuses an artifact holding the home folder', r.status === 1 && /home folder/.test(r.stderr) && /paths\.txt/.test(r.stderr) && !r.stderr.includes(os.homedir()), r.stderr);
   r = cli('--tag', 'v1.3.0', '--out', path.join(tmp, 'cli-leak'), '--no-install', '--no-build', '--allow-local-paths');
-  check('--allow-local-paths builds it anyway (local tests only)', r.status === 0, r.stderr);
+  check('--allow-local-paths builds it anyway (local tests only), and says the scan was skipped', r.status === 0 && r.stdout.includes('local-path scan skipped (--allow-local-paths)'), r.stdout + r.stderr);
   r = spawnSync(process.execPath, [SCRIPT, '--repo', repo, '--tag', 'v1.3.0', '--out', path.join(tmp, 'cli-ci'), '--no-install', '--no-build'], { encoding: 'utf8', env: { ...baseEnv, CI: 'true' } });
-  check('CI=true skips the scan', r.status === 0, r.stderr);
+  check('CI=true skips the scan, and says so', r.status === 0 && r.stdout.includes('local-path scan skipped (CI=true)'), r.stdout + r.stderr);
   r = cli('--tag', 'v9.9.9', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');
   check('a tag whose package.json disagrees is refused', r.status === 1 && /package\.json at v9\.9\.9 says 1\.2\.3/.test(r.stderr), r.stderr);
   r = cli('--tag', 'v4.0.0', '--out', path.join(tmp, 'cli3'), '--no-install', '--no-build');

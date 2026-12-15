@@ -815,13 +815,15 @@ same tree": `next build` picks a new `BUILD_ID` each time.
 hundreds of files of `.next` (`required-server-files.json`, every page and route
 bundle's `resolvedPagePath`, the client reference manifests). On a release runner
 that is a neutral runner path; on a personal machine it holds the user name. So
-before packing, the builder reads every shipped text file (no NUL byte in its first
-8 KB) and refuses when one contains this machine's home folder, the user name as a
+before packing, the builder searches every shipped file's raw bytes, binaries
+included (a native module built on the machine embeds its build path), as UTF-8 and as
+UTF-16LE, and refuses when one contains this machine's home folder, the user name as a
 folder (`/<user>/` or `\<user>\`) or the work folder, in any of the spellings a
 bundle uses (either slash, JSON-escaped backslashes, lower case). It names the files
 and the kind of path, never the path itself. The check is skipped when `CI=true`
 (the release workflow) and with `--allow-local-paths`, which is for testing an
-artifact locally: never publish one built that way.
+artifact locally (the build prints a line saying it was skipped): never publish one
+built that way.
 
 **Links are not in the tarball.** The manifest lists them, and the installer creates
 each one (a junction for a folder on Windows, a relative symlink elsewhere;
@@ -829,14 +831,16 @@ each one (a junction for a folder on Windows, a relative symlink elsewhere;
 
 **Installing from a tarball** (the fetch and versions-layout steps of later releases)
 goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
-attestation) before reading a byte of it; `readTar` it, which throws on anything
-malformed (a size that is not octal, an entry past the end of the data or over the
-limits in `TAR_LIMITS`, a bad PAX record, a missing end-of-archive marker);
-`writeEntries` into a new, empty folder, which first refuses unsafe, duplicate and
-case-only-different paths and a payload named `.dodd-release-receipt.json`; then
-`createLink` each manifest link. Last, check that the manifest asset hashes to its
-`SHA256SUMS` line and equals the `dodd-release.json` inside the tarball byte for
-byte, then `verifyTree`.
+attestation) before reading a byte of it; gunzip it with zlib's `maxOutputLength` set
+(gunzip runs before `readTar`'s limits can apply); `readTar` it, which throws on
+anything malformed (a size that is not octal, an entry past the end of the data or
+over the limits in `TAR_LIMITS`, a bad PAX record or a PAX `size` record, a missing
+end-of-archive marker); `writeEntries` into a new, empty folder, which first refuses
+unsafe (`..`, drive, `:`), duplicate and case-only-different paths and a payload
+named `.dodd-release-receipt.json` in any case. Then check that the manifest asset
+hashes to its `SHA256SUMS` line and equals the `dodd-release.json` inside the
+tarball byte for byte, before trusting its links: only then `createLink` each
+manifest link, and last `verifyTree`.
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
 
@@ -858,7 +862,8 @@ byte, then `verifyTree`.
 | `files` | `[{ path, mode, size, sha256 }]`, sorted by path; `mode` is `"0644"` or `"0755"` |
 | `totals` | `{ files, bytes }` over `files` |
 
-Paths are relative with forward slashes and no `.`, `..` or drive. `files` holds every
+Paths are relative with forward slashes and no `.`, `..`, drive or `:` (on Windows a
+`:` would name an NTFS alternate data stream). `files` holds every
 file of the tree except `dodd-release.json` itself and the installer's receipt
 `.dodd-release-receipt.json`. Readers ignore keys they do not know; a change that
 breaks a reader bumps the schema to `dodd.release/2`. The same file is used by pack
