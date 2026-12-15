@@ -30,7 +30,7 @@ import { LabelInput, ProjectPicker } from "@/components/tasks/Pickers";
 import { ProjectModal } from "@/components/tasks/ProjectModal";
 import { PathList } from "@/components/tasks/PathList";
 import { TaskRead } from "@/components/tasks/TaskRead";
-import { useWorkspaceToday } from "@/components/shell/WorkspaceClock";
+import { useWorkspaceToday, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { Inspector } from "@/components/ui/Inspector";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
@@ -265,6 +265,7 @@ export function TaskDetail({
   }
 
   const today = useWorkspaceToday();
+  const zone = useWorkspaceZone();
   const cl = checklistOf(body);
   const brief = briefOf(body);
   const checklistItems: { text: string; done: boolean }[] = [];
@@ -599,13 +600,13 @@ export function TaskDetail({
         <dt>File</dt>
         <dd><code>content/{task.path}</code></dd>
         <dt>Created</dt>
-        <dd>{task.created ? shortDateTime(new Date(task.created)) : "unknown"}</dd>
+        <dd>{task.created ? shortDateTime(new Date(task.created), zone) : "unknown"}</dd>
         <dt>Updated</dt>
-        <dd>{task.updated ? shortDateTime(new Date(task.updated)) : "unknown"}</dd>
+        <dd>{task.updated ? shortDateTime(new Date(task.updated), zone) : "unknown"}</dd>
         {task.done_at ? (
           <>
             <dt>Closed</dt>
-            <dd>{shortDateTime(new Date(task.done_at))}</dd>
+            <dd>{shortDateTime(new Date(task.done_at), zone)}</dd>
           </>
         ) : null}
         {task.sessions?.length ? (

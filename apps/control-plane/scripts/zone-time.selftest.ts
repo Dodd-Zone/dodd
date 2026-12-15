@@ -10,6 +10,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { dateInZone, dayGroup, groupByDay, stampInZone } from "../lib/zone-time";
 import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
+import { shortDateTime } from "../lib/format/fixed-date";
 import { dueLabel, localDate, parseDay, parseQuickAdd, type Task } from "../lib/tasks-client";
 
 void (async () => {
@@ -76,6 +77,8 @@ void (async () => {
     assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16 GMT+4");
     assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "UTC"), "2026-12-15 14:16 UTC");
     assert.equal(noteStamp("not a time", "UTC"), "not a time");
+    // Task Created/Updated: the same text on the server and in a browser elsewhere (hydration error #418).
+    assert.equal(shortDateTime(new Date("2026-12-15T20:30:00Z"), "Asia/Yerevan"), "16 Dec 2026, 00:30");
   });
 
   check("day groups name real dates: Today, Yesterday, weekdays, then months (V60-68)", () => {
