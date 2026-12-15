@@ -1193,13 +1193,14 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
   is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
   on schedule", the reason and how to restore scheduling, and that Run now still works. While it
   is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
-  list and in the job's inspector, and no job is called Late, since nothing was due to start it.
+  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
+  brief), since nothing was due to start it.
   The job switch is labelled "Enabled".
 - **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
   fold behind one line with "Show". A strip above the table names the worst switched-on job
   (late, failed, degraded or invalid) with an "Open it" link.
-- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the time
-  of the attempt, which changes on each failure so it is announced again), a "Try again" button
+- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the attempt
+  number and time, which change on each failure so it is announced again), a "Try again" button
   that reads the jobs again and returns focus to the page, and the raw error under a closed
   "Technical detail".
 - **Tools row.** The text filter (it also matches the group and the source), the

@@ -12,6 +12,8 @@ import { roadmapsBriefLine } from "@dodd/roadmaps";
 import { loadNeedsYou } from "@/lib/data/needs-you";
 import { loadRoadmaps } from "@/lib/data/roadmaps";
 import { allJobsPaused } from "@/lib/jobs";
+import { jobIsLate } from "@/lib/job-health";
+import { schedulerRunning } from "@/lib/scheduler-state";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +50,7 @@ export async function GET(req: Request) {
             name: j.name,
             enabled: j.managedBy === "jobs" && j.enabled,
             failing: j.consecutiveFailures,
-            late: j.late,
+            late: jobIsLate(j, schedulerRunning() && paused !== true),
             lastStatus: j.lastRun?.status ?? null,
           }))
         : null,

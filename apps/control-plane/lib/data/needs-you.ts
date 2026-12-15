@@ -16,6 +16,7 @@ import { releasesWaiting } from "@/lib/data/install";
 import { taskStore } from "@/lib/data/tasks";
 import { untrackedSessions } from "@/lib/data/sessions";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
+import { allJobsPaused } from "@/lib/jobs";
 import { timed } from "@/lib/perf";
 
 /** A supervised scheduler that is not dispatching is named by its fixed public
@@ -54,6 +55,13 @@ export async function loadNeedsYou() {
     untrackedSessions: untracked.status === "fulfilled" ? untracked.value : undefined,
     decisions: questions.status === "fulfilled" ? questions.value : undefined,
     schedulerRunning: schedulerRunning(),
+    jobsPaused: (() => {
+      try {
+        return allJobsPaused();
+      } catch {
+        return false;
+      }
+    })(),
     schedulerOffReason: offReason(schedulerState()),
     releases: releases.status === "fulfilled" ? releases.value : undefined,
     lessons:

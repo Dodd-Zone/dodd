@@ -156,6 +156,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
   // When the last load failed (shown in the alert, so a second failure is announced again), and the page
   // container that takes focus once "Try again" works (the button that had it is gone).
   const [failedAt, setFailedAt] = useState<string | null>(null);
+  const attempts = useRef(0);
   const pageRef = useRef<HTMLDivElement>(null);
   const focusAfterRetry = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -205,6 +206,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
 
   const load = useCallback(async () => {
     setRefreshing(true);
+    attempts.current += 1;
     try {
       const [data, cfg, p] = await Promise.all([getJobs(), getWorkspaceConfigStatus().catch(() => null), getJobsPaused().catch(() => null)]);
       setJobs(data);
@@ -217,7 +219,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
       setError(null);
     } catch (e) {
       setError((e as Error).message);
-      setFailedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+      setFailedAt(`attempt ${attempts.current}, ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
     } finally {
       setRefreshing(false);
     }
@@ -273,7 +275,7 @@ export function PulseView({ health = [] }: { health?: PulseHealthSource[] }) {
         <div className="a-banner" data-severity="critical" role="alert">
           <Icon name="error" />
           <span>
-            The jobs could not be loaded{failedAt ? ` (tried at ${failedAt})` : ""}. The dashboard may be restarting or busy; try again in a moment.
+            The jobs could not be loaded{failedAt ? ` (${failedAt})` : ""}. The dashboard may be restarting or busy; try again in a moment.
             <details className="jerr-detail">
               <summary>Technical detail</summary>
               <code>{error}</code>

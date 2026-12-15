@@ -327,11 +327,23 @@ check("Status: the caption names the last check, or why no release is known", ()
   assert.match(checkCaption(null), /not checked yet/);
   assert.match(checkCaption({ checkedAt: fresh, errors: [], repos: [rb("dodd-core")] }), /as of the last release check/);
   assert.match(checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core", { fetchError: "x" })] }), /could not fetch any repo.*Check failed/);
-  assert.match(checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core"), rb("p", { fetchError: "x" })] }), /Check failed/);
+  const mixed = checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core"), rb("p", { fetchError: "x" })] });
+  assert.match(mixed, /Check failed/);
+  assert.doesNotMatch(mixed, /could not fetch any repo/, "one failed repo is not 'every fetch failed'");
 });
-check("Status: the release-tag column uses the shared phrase", () => {
-  const rows = versionRows(statusOf(null), states);
-  assert.ok(rows.every((r) => /^not at a release tag|^v0\./.test(r.onTag)), JSON.stringify(rows.map((r) => r.onTag)));
+check("Status: the release-tag column says 'not at a release tag' for a checkout off its tag, and the tag when at one", () => {
+  const off = (uncommitted: number) => {
+    const status = statusOf(null) as unknown as { atTag: string | null; uncommitted: number; packs: PackRelease[] };
+    status.atTag = null;
+    status.uncommitted = uncommitted;
+    status.packs = [{ ...packRel("public-v060", "C:/x/github/public-v060", "0.3.0"), atTag: null, uncommitted }];
+    return versionRows(status as unknown as InstallStatus, states.slice(0, 1)).map((r) => r.onTag);
+  };
+  assert.deepEqual(off(0), ["not at a release tag", "not at a release tag"]);
+  assert.deepEqual(off(2), ["not at a release tag, 2 local changes", "not at a release tag, 2 local changes"]);
+  assert.deepEqual(off(1)[0], "not at a release tag, 1 local change");
+  // At a tag (the base fixtures): the tag and whether the tree is clean.
+  assert.deepEqual(versionRows(statusOf(null), states).map((r) => r.onTag), ["v0.60.0, no local changes", "v0.3.0, no local changes", "v0.4.0, no local changes"]);
 });
 check("Packs and About say the release-tag state in one phrase", () => {
   assert.equal(releaseTagText({ atTag: null }), "not at a release tag");

@@ -18,6 +18,7 @@ import { Icon } from "@/components/ui/Icon";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { describeCron } from "@/lib/format/display";
 import { ScheduleEditor } from "@/components/pulse/ScheduleEditor";
+import { jobIsLate } from "@/lib/job-health";
 import { formatCost, formatDuration, formatTokens, nextDueLabel, relativeTime } from "@/lib/pulse-format";
 
 // Completed, failed, interrupted, refused and missed work kept apart (plan 2.5),
@@ -108,8 +109,9 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
 }
 
 export function JobDetail({ job, onChanged, schedulerOff = false, paused = false }: { job: JobSummary; onChanged: () => void; schedulerOff?: boolean; paused?: boolean }) {
-  const firing = !schedulerOff && !paused; // late needs a scheduler that is dispatching
   const st = job.state;
+  const firing = !schedulerOff && !paused; // late needs a scheduler that is dispatching
+  const late = !!st && jobIsLate(st, firing);
   const lastRun = st?.lastRun ?? null;
   const isClaude = st?.runner === "claude";
   const elsewhere = st ? st.managedBy !== "jobs" : false;
@@ -181,7 +183,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
   const w = st?.last30d;
   const streak = st?.consecutiveFailures ?? 0;
   const local = !!st && !elsewhere && enabled;
-  const attention = !!st && local && ((st.late && firing) || lastRun?.status === "failed" || !!lastRun?.degraded);
+  const attention = !!st && local && (late || lastRun?.status === "failed" || !!lastRun?.degraded);
   const head = job.invalid ? { severity: "critical" as Severity, label: "Invalid" } : lastRun ? runChip(lastRun) : null;
 
   const actions =
@@ -267,9 +269,9 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
           <section className="jd-sec" aria-label="Needs attention">
             <h4 className="jd-attn">
               <span>Needs attention</span>
-              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : st?.late && firing ? <span>Late</span> : null}
+              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : late ? <span>Late</span> : null}
             </h4>
-            {st?.late && firing ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
+            {late ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
             {lastRun?.status === "failed" && lastRun.error ? <pre className="err-pre">{lastRun.error}</pre> : null}
             {blocked.length > 0 ? (
               <p className="pulse-blocked">
@@ -294,7 +296,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
                 {st.scheduleOverride ? <span className="pulse-dim"> · changed here</span> : null}
               </dd>
               <dt>Next run</dt>
-              <dd className={st.late && firing ? "pulse-late" : undefined}>{st.late && firing ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff, paused })}</dd>
+              <dd className={late ? "pulse-late" : undefined}>{late ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff, paused })}</dd>
               <dt>Source</dt>
               <dd>
                 {job.source?.label ?? "Dodd core"}

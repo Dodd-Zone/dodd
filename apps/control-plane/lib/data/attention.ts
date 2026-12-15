@@ -10,6 +10,7 @@ import type { AttentionRule } from "@/lib/overview-registry";
 import { ago, displayTitle, plainText } from "@/lib/format/display";
 import { investigationHref } from "@/lib/investigation-routes";
 import { randomUUID } from "node:crypto";
+import { jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
@@ -100,6 +101,8 @@ export interface AttentionInput {
   schedulerRunning?: boolean;
   /** Why it is off, as the scheduler lease state reports it (default DODD_SCHEDULER=0). */
   schedulerOffReason?: string | null;
+  /** scheduler.paused: scheduled fires are skipped, so nothing is late. */
+  jobsPaused?: boolean;
   /** The learning loop (docs/lessons.md): candidates waiting, lessons with errors, lessons that recurred after they were injected. */
   lessons?: { pending: number; approvals?: number; /** lessons held back with no approval on this machine; -1: the approval state is damaged */ paused?: number; errors: number; /** session logs or reports the last intake could not read (they stay retryable) */ intakeErrors?: number; recurredAfterInjection: { id: string; title: string; times: number }[] };
   /** Releases of the core and packs newer than this install (release-check fetches the tags). */
@@ -174,7 +177,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
     // Late: past its fire plus the job's grace with no run started (the
     // scheduler's 15-minute sweep normally recovers a missed fire well inside
     // the grace, so reaching this means the recovery did not happen either).
-    if (job.late && !schedulerOff) {
+    if (jobIsLate(job, !schedulerOff && !input.jobsPaused)) {
       items.push({
         id: `job:${job.name}:late`,
         severity: "attention",
