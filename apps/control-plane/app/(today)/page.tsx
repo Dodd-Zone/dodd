@@ -232,8 +232,11 @@ export default async function TodayPage() {
   const reportsState = stateOf("Reports", reports, (v) => v.length === 0);
   const activityState = stateOf("Activity", activity, (v) => v.length === 0);
 
+  // The rail's Review number (the same cached read), so the link under Needs you and the rail agree.
+  const review = await getShellSignals().then((s) => ({ count: s.reviewItems, partial: s.reviewPartial }), () => null);
+
   return (
-    <TodayView plan={plan} side={side} meta={meta} note={note} continuity={<SessionContinuity data={buildContinuity(recent.sessions)} unreadable={recent.unreadable} />} workspace={<Suspense fallback={<WorkspaceLoading />}><WorkspaceBlock /></Suspense>} pageKeys={resolveNav(getWorkspaceSettings().navPages).pages.filter((p) => p.num).length}>
+    <TodayView plan={plan} side={side} meta={meta} note={note} review={review} continuity={<SessionContinuity data={buildContinuity(recent.sessions)} unreadable={recent.unreadable} />} workspace={<Suspense fallback={<WorkspaceLoading />}><WorkspaceBlock /></Suspense>} pageKeys={resolveNav(getWorkspaceSettings().navPages).pages.filter((p) => p.num).length}>
       <SourceGrid problems={contrib.problems.overview}>
         {listPacks().flatMap(pack => pack.pages.filter(page => page.today).map(page => (
           <div key={page.href} className="src-cell">

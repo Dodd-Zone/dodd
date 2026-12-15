@@ -94,14 +94,17 @@ export function CaptureModal() {
     const value = text.trim();
     if (!value || busy) return;
     setBusy(true);
+    // The box empties as the note is sent, so whatever is typed next is a new note (never the sent text again).
+    // A failed save puts the note back in front of anything typed since, and the notice quotes it.
+    setText("");
     try {
       const note = await captureToInbox(value, "capture", project || undefined);
-      setText("");
       setSaved(note.title);
       fireRefresh();
       router.refresh();
     } catch (err) {
-      void showNotice((err as Error).message, { title: "Not saved" });
+      setText((cur) => (cur.trim() ? `${value}\n${cur}` : value));
+      void showNotice(`${(err as Error).message} The note is back in the box: “${value}”`, { title: "Not saved" });
     } finally {
       setBusy(false);
     }
