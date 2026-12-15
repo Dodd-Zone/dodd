@@ -268,6 +268,15 @@
 .ac-history ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; color: var(--fg-2); overflow-wrap: anywhere; }
 .ac-actions { display: flex; flex-direction: column; gap: 10px; }
 .ac-actions p { margin: 0; color: var(--fg-2); }
+/* A check's change, first in the body: the added and removed commands in full, then a link to both lists. */
+.ac-summary { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.ac-summary h3 { margin: 0 0 4px; font: 600 13px/18px var(--font-sans); color: var(--fg); }
+.ac-summary ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.ac-summary li { padding: 6px 8px; border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: var(--radius-tile); min-width: 0; }
+.ac-summary-part[data-part="removed"] li { border-left-color: var(--danger); }
+.ac-summary code { font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; word-break: break-all; }
+.ac-summary-was { display: block; color: var(--fg-3); font: 400 12px/18px var(--font-mono); }
+.ac-summary-link { align-self: flex-start; color: var(--fg); font: 500 13px/20px var(--font-sans); text-underline-offset: 3px; }
 .ac-message { overflow-wrap: anywhere; }
 .ac-current { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-1); }
 .ac-current h2, .ac-current h3, .ac-held h2, .ac-history-page h2 { margin: 0; }

@@ -41,7 +41,34 @@ export function PendingLesson({ review, evidence, disabled }: { review: PendingR
 
       <div className="ll-pending-grid">
         <div className="ll-pending-main">
-          {p.changed.length ? (
+          {p.changed.length && !p.approved ? (
+            // Nothing was approved to compare with: say so once, and give the proposed values the width.
+            <section className="ll-panel" aria-label={`Proposed, ${p.id}`}>
+              <h4>
+                Proposed <span>No approved version</span>
+              </h4>
+              <table className="ll-diff" data-fresh="">
+                <thead>
+                  <tr>
+                    <th scope="col">Field</th>
+                    <th scope="col">Proposed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {p.changed.map((f) => (
+                    <tr key={f}>
+                      <th scope="row">
+                        <code>{f}</code>
+                      </th>
+                      <td data-side="Proposed">
+                        <pre>{field(p.current, f) ?? (p.errors.length ? "(does not validate)" : "(not set)")}</pre>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ) : p.changed.length ? (
             <section className="ll-panel" aria-label={`Approved against proposed, ${p.id}`}>
               <h4>
                 Approved against proposed <span>{liveNow}</span>

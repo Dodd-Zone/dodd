@@ -71,7 +71,7 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-policy ul { margin: 0; padding-left: 18px; color: var(--fg-2); font: 400 13px/20px var(--font-sans); }
 
 /* One pending change: header, a two-column body (the comparison and evidence; how it is delivered), the approval. */
-.ll-pending { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-1); min-width: 0; scroll-margin-top: 16px; }
+.ll-pending { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-1); min-width: 0; scroll-margin-top: 16px; }
 .ll-pending-head { display: flex; flex-direction: column; gap: 4px; }
 .ll-pending-key { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--fg-3); font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
 .ll-pending-key code { color: var(--technical); font: inherit; }
@@ -90,6 +90,8 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-diff th, .ll-diff td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .ll-diff thead th { color: var(--fg-3); font: 500 12px/16px var(--font-mono); }
 .ll-diff tbody th { width: 12%; font-weight: 400; }
+/* A new lesson: field and proposed value only, the value taking the width. */
+.ll-diff[data-fresh] tbody th { width: 9rem; }
 .ll-diff tr:last-child > * { border-bottom: 0; }
 .ll-diff pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 12px/18px var(--font-mono); }
 .ll-pending-alert { margin: 0; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius-tile); background: var(--danger-weak); overflow-wrap: anywhere; }
@@ -101,7 +103,9 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-approve-scope { margin: 0; color: var(--fg-2); font: 400 13px/18px var(--font-sans); }
 .ll-approve-msg { margin: 0; color: var(--fg-2); font: 400 13px/18px var(--font-sans); overflow-wrap: anywhere; }
 
-@media (max-width: 1240px) {
+/* Side by side only when the change's own pane is wide (not the window: beside the queue the pane is narrow at 1280-1536),
+   else Live now goes below the comparison so the comparison keeps the width. */
+@container (max-width: 960px) {
   .ll-pending-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
@@ -111,6 +115,7 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
   .ll-diff tr { padding: 6px 0; border-bottom: 1px solid var(--line); }
   .ll-diff th, .ll-diff td { border-bottom: 0; padding: 2px 4px; }
   .ll-diff td::before { content: attr(data-side); display: block; color: var(--fg-3); font-size: 12px; }
+  .ll-diff[data-fresh] td::before { content: none; } /* one column: the panel heading already says Proposed */
   /* D4: the action surface stays in reach and never covers content. */
   .ll-approve { position: sticky; bottom: 0; z-index: 1; align-items: stretch; margin: 0 -12px -12px; padding: 12px; background: var(--surface-1); }
   .ll-approve-check { min-height: 44px; }
