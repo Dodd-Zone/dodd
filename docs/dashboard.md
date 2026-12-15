@@ -1382,6 +1382,16 @@ Safari, Firefox, swipe gestures, loading skeletons and `error.tsx`, the horizont
 cut words without a scroll cue (B16, B17, B18), Claude-job Run now (it costs tokens), and visual
 fidelity to the design.
 
+## Tab titles and icon
+
+Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
+then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+`scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
+`/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
+Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
+it names a record only while that record is open.
+
 ## Keyboard
 
 The first Tab focuses “Skip to main content.” In the palette, Tab moves from the

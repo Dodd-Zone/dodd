@@ -37,6 +37,7 @@ import type { SideGroup, SideRow, SideTab } from "@/lib/data/today-side";
 import { buildAgenda, type AgendaView } from "@/lib/data/today-agenda";
 import { answersOf, decisionIdOf, isShortAnswer } from "@/lib/today-answer";
 import { AnswerProvider, AnswerStatus, useAnswers } from "@/components/today/AnswerUndo";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 
 export interface TodayMeta {
   projects: ProjectChoice[];
@@ -816,6 +817,7 @@ function TodayBody({
 
   return (
     <div className="today">
+      <RecordTitle />
       <PageHeading
         title="Today"
         sub={

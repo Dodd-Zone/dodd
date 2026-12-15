@@ -3,6 +3,7 @@
 // redirects here, with its ?days= and ?area=.
 
 import { ActivityFeed } from "@/components/system/ActivityFeed";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -16,3 +17,5 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     </div>
   );
 }
+
+export const metadata = pageMeta("/activity");

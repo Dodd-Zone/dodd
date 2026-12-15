@@ -16,6 +16,7 @@ import { HealthTab, KnowledgeTab, NextPreview, contentCheckCount, knowledgeCheck
 import { getContentHealth, getNextSteps, STALE_DAYS } from "@/lib/data/content-health";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
 import { legacyHealthTarget } from "@/lib/legacy-health-tabs";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -64,3 +65,5 @@ export default async function ContentHealthPage({ searchParams }: { searchParams
     </Stack>
   );
 }
+
+export const metadata = pageMeta("/library/health");

@@ -10,6 +10,7 @@ import { DoddStatus, statusLine } from "@/components/system/DoddStatus";
 import { getInstallStatus } from "@/lib/data/install";
 import { packStates } from "@/lib/pack-state";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { pageMeta } from "@/lib/page-titles";
 
 function readPackStates(): { rows: ReturnType<typeof packStates>; error?: string } {
   try {
@@ -36,3 +37,5 @@ export default async function StatusPage() {
     </div>
   );
 }
+
+export const metadata = pageMeta("/status");

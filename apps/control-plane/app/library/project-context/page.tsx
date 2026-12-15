@@ -13,6 +13,7 @@ import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { ReturnFocus } from "./ReturnFocus";
 import styles from "./project-context.module.css";
 import { WordToggle } from "./WordToggle";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -177,3 +178,5 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
     </>}
   </section>;
 }
+
+export const metadata = pageMeta("/library/project-context");

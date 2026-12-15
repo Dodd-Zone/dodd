@@ -33,6 +33,7 @@ import { SkippedNotes } from "@/components/inbox/SkippedNotes";
 import { GROUP_OPTIONS, NO_PROJECT_OPTION, TASK_SCOPES, tasksPageView, type GroupBy, type TaskMeta, type TaskScope } from "@/lib/tasks-view";
 import { ProjectDot } from "@/components/tasks/Pickers";
 import { useDetailParam } from "@/lib/use-detail-param";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 
 export interface TasksPageData {
   view: "today" | "week" | "board" | "list";
@@ -146,6 +147,8 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const activeFilters = [filter.project || filter.unfiled, filter.label, filter.owner, filter.q, filter.scope, group !== "none"].filter(Boolean).length;
 
   const heading = (
+    <>
+    <RecordTitle />
     <PageHeading
       title="Tasks"
       sub={
@@ -158,6 +161,7 @@ export function TasksView({ data }: { data: TasksPageData }) {
         </>
       }
     />
+    </>
   );
 
   const settingsLink = (

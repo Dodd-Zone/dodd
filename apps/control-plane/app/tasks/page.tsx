@@ -13,6 +13,7 @@ import { TasksView, type TasksPageData } from "@/components/tasks/TasksView";
 import { DEFAULT_SETTINGS } from "@dodd/tasks";
 import { labelChoices, projectChoices, taskStore, inboxNotesChecked, workspaceToday } from "@/lib/data/tasks";
 import { taskChipsFor } from "@/lib/data/task-chips";
+import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -53,4 +54,8 @@ export default async function TasksPage({
     data = { view, selected: null, tasks: [], taskChips: {}, projects: [], labels: [], statuses: DEFAULT_SETTINGS.statuses, priorities: DEFAULT_SETTINGS.priorities, settingsError: null, identityError: null, inboxCount: 0, inboxSkipped: [], error: (e as Error).message, today: workspaceToday() };
   }
   return <TasksView data={data} />;
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<TitleQuery> }) {
+  return pageMeta("/tasks", await searchParams);
 }

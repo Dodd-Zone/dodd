@@ -25,6 +25,7 @@ import { contentRef } from "@/lib/data/source-paths";
 import { ago } from "@/lib/format/display";
 import { matchesProposalSource, proposalSourceFilter } from "@/lib/proposal-source-filter";
 import type { ProposalItem } from "@dodd/lessons";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -221,3 +222,5 @@ export default async function ProposalsPage({ searchParams }: { searchParams: Pr
     </Stack>
   );
 }
+
+export const metadata = pageMeta("/library/proposals");

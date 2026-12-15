@@ -17,6 +17,7 @@ import { redirect } from "next/navigation";
 import { ActivationSplit } from "./ActivationSplit";
 import { RoleTag } from "../RoleTag";
 import { ApproveCurrentSet } from "./ApproveCurrentSet";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -125,3 +126,5 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
     </section>
   );
 }
+
+export const metadata = pageMeta("/review/activation");

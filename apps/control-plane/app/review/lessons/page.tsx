@@ -18,6 +18,7 @@ import { ReviewTabs } from "../ReviewTabs";
 import { LessonHash } from "./LessonHash";
 import { RoleTag } from "../RoleTag";
 import type { ReviewRole } from "@/lib/review-state";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -100,3 +101,5 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
     </section>
   );
 }
+
+export const metadata = pageMeta("/review/lessons");
