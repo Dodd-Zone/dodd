@@ -24,10 +24,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { core: { type: "string" }, keep: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { core: { type: "string" }, keep: { type: "boolean", default: false }, "reuse-build": { type: "boolean", default: false } } });
 const CORE = path.resolve(values.core ?? fileURLToPath(new URL("../../", import.meta.url)));
 const APP = path.join(CORE, "apps", "control-plane");
-const DIST = ".next-core-only";
+const REUSE_DIST = values["reuse-build"] && fs.existsSync(path.join(APP, ".next", "BUILD_ID"));
+const DIST = REUSE_DIST ? ".next" : ".next-core-only";
 const RESERVED = new Set([38472, 38473]);
 const BUILD_TIMEOUT_MS = 15 * 60_000;
 /** Branches only the old scan cache names: a page that shows one rendered that cache, whatever its wording. */
@@ -109,7 +110,7 @@ async function main() {
   residueWorkspace(ws);
   const env = {
     ...process.env, DODD_HOME: ws, DODD_DIST_DIR: DIST, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1",
-    NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production",
+    DODD_SKIP_BUILD_TYPECHECK: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production",
   };
   const nextBin = path.join(APP, "node_modules", "next", "dist", "bin", "next");
   let server = null;
@@ -118,9 +119,13 @@ async function main() {
   const tsconfig = path.join(APP, "tsconfig.json");
   const tsconfigBefore = fs.readFileSync(tsconfig);
   try {
-    console.log(`core-only: building into ${DIST} (core ${CORE})`);
-    const built = spawnSync(process.execPath, [nextBin, "build"], { cwd: APP, env, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: BUILD_TIMEOUT_MS });
-    if (built.error || built.status !== 0) throw new Error(`next build failed${built.error ? ` (${built.error.message})` : ""}:\n${((built.stdout ?? "") + (built.stderr ?? "")).slice(-3000)}`);
+    if (REUSE_DIST) {
+      console.log(`core-only: reusing existing ${DIST} build (core ${CORE})`);
+    } else {
+      console.log(`core-only: building into ${DIST} (core ${CORE})`);
+      const built = spawnSync(process.execPath, [nextBin, "build"], { cwd: APP, env, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: BUILD_TIMEOUT_MS });
+      if (built.error || built.status !== 0) throw new Error(`next build failed${built.error ? ` (${built.error.message})` : ""}:\n${((built.stdout ?? "") + (built.stderr ?? "")).slice(-3000)}`);
+    }
     // Whatever a Today row would say: the built server code must not read the old scan cache.
     const readers = codeNaming(path.join(APP, DIST, "server"), "wt-scan.json");
     if (readers.length) failures.push(`the built server code still names wt-scan.json: ${readers.slice(0, 5).join(", ")}`);
@@ -138,22 +143,31 @@ async function main() {
         /* not up yet */
       }
       if (Date.now() > deadline) throw new Error(`the dashboard did not start on ${port}:\n${log.slice(-2000)}`);
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 100));
     }
     const routes = [...pageRoutes(path.join(APP, "app")), "/api/brief"];
-    for (const route of routes) {
-      let status = 0;
-      let text = "";
-      try {
-        const res = await fetch(base + route, { signal: AbortSignal.timeout(60_000) });
-        status = res.status;
-        text = await res.text();
-      } catch (e) {
-        text = String(e);
+    const routeResults = new Array(routes.length);
+    let nextIdx = 0;
+    await Promise.all(Array.from({ length: Math.min(6, routes.length) }, async () => {
+      for (;;) {
+        const i = nextIdx++;
+        if (i >= routes.length) break;
+        const route = routes[i];
+        let status = 0;
+        let text = "";
+        try {
+          const res = await fetch(base + route, { signal: AbortSignal.timeout(60_000) });
+          status = res.status;
+          text = await res.text();
+        } catch (e) {
+          text = String(e);
+        }
+        const hits = BANNED.filter((b) => b.re.test(text)).map((b) => b.why);
+        for (const branch of SCAN_ONLY_BRANCHES) if (text.includes(branch)) hits.push(`a branch only the old scan cache names (${branch})`);
+        routeResults[i] = { route, status, hits, ok: status === 200 && !hits.length };
       }
-      const hits = BANNED.filter((b) => b.re.test(text)).map((b) => b.why);
-      for (const branch of SCAN_ONLY_BRANCHES) if (text.includes(branch)) hits.push(`a branch only the old scan cache names (${branch})`);
-      const ok = status === 200 && !hits.length;
+    }));
+    for (const { route, status, hits, ok } of routeResults) {
       if (!ok) failures.push(`${route}: ${status}${hits.length ? `, shows ${hits.join("; ")}` : ""}`);
       console.log(`${ok ? "ok  " : "FAIL"} ${route} ${status}${hits.length ? ` (${hits.join("; ")})` : ""}`);
     }
@@ -164,10 +178,10 @@ async function main() {
       server.kill();
       if (process.platform === "win32" && server.pid) spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     }
-    fs.writeFileSync(tsconfig, tsconfigBefore);
+    if (!REUSE_DIST) fs.writeFileSync(tsconfig, tsconfigBefore);
     if (!values.keep) {
       fs.rmSync(ws, { recursive: true, force: true });
-      fs.rmSync(path.join(APP, DIST), { recursive: true, force: true });
+      if (!REUSE_DIST) fs.rmSync(path.join(APP, DIST), { recursive: true, force: true });
     }
   }
   if (failures.length) {

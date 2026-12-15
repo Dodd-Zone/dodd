@@ -22,7 +22,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { buildDashboard, dashboardEnv, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
+import playwright from "playwright-core";
+import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "..");
@@ -36,12 +37,28 @@ const { values } = parseArgs({
     "skip-build": { type: "boolean", default: false }, only: { type: "string" }, "serve-only": { type: "boolean", default: false },
     examples: { type: "boolean", default: false },
     keep: { type: "boolean", default: false }, out: { type: "string" }, browser: { type: "string" },
-    // Spec files at once: three on a laptop, two on a small runner (each file drives its own Chrome).
-    concurrency: { type: "string", default: String(Math.min(3, Math.max(2, os.cpus().length - 1))) },
+    // Spec files at once: up to six on a laptop with pooled servers and browsers, fewer on small runners.
+    concurrency: { type: "string", default: String(Math.min(6, Math.max(2, os.cpus().length - 1))) },
   },
 });
 
-const specs = fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs") && (!values.only || f.includes(values.only))).sort();
+// Longest specs first (LPT) so the heaviest suites start at t=0 instead of sitting at the tail.
+const PRIORITY_SPECS = [
+  "16-shell.spec.mjs",
+  "01-shell-nav.spec.mjs",
+  "15-layout-sweep.spec.mjs",
+  "11-library.spec.mjs",
+  "06-review.spec.mjs",
+  "05-today-decide.spec.mjs",
+  "00-assertions-selftest.spec.mjs",
+  "02-capture-triage.spec.mjs",
+  "08-settings.spec.mjs",
+  "07-system-jobs.spec.mjs",
+];
+const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
+const specs = fs.readdirSync(path.join(HERE, "specs"))
+  .filter((f) => f.endsWith(".spec.mjs") && (!values.only || f.includes(values.only)))
+  .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 if (!specs.length) {
   console.error(`e2e: no spec file matches "${values.only}"`);
   process.exit(2);
@@ -64,10 +81,15 @@ fs.mkdirSync(out, { recursive: true });
 const tsconfig = path.join(APP, "tsconfig.json");
 const tsconfigBefore = fs.readFileSync(tsconfig);
 const servers = [];
+let browserServers = [];
 let cleaned = false;
 const cleanup = (ok) => {
   if (cleaned) return;
   cleaned = true;
+  for (const bs of browserServers) {
+    try { bs.process()?.kill(); } catch { /* already gone */ }
+  }
+  browserServers = [];
   for (const s of servers) s.stop();
   fs.writeFileSync(tsconfig, tsconfigBefore); // `next build` rewrites it
   if (values.keep) return console.log(`e2e: kept ${runDir}`);
@@ -107,26 +129,55 @@ try {
   if (values["skip-build"] && !fs.existsSync(path.join(APP, DIST, "BUILD_ID"))) throw new Error(`--skip-build needs an earlier build: ${DIST} has none`);
   console.log("e2e: generating workspaces");
   const defs = [[values.examples ? "examples" : "full", "ro", "read-only specs"], ["full", "rw", "write specs"], ["empty", "empty", "the empty workspace"]];
+  const usePools = !values["serve-only"] && !values.examples && specs.length > 1;
   // Finish the examples before starting the other generators. A seed failure
   // must stop the run before another child can race cleanup.
   const made = [];
+  let rw2 = null;
   if (values.examples) {
     for (const [kind, name] of defs) made.push(await generate(kind, name));
-  } else {
-    made.push(...await Promise.all(defs.map(([kind, name]) => generate(kind, name))));
-  }
-  if (!values["skip-build"]) {
-    // Built against the empty workspace, never a live one (the caller's DODD_HOME is dropped).
+    if (!values["skip-build"]) {
+      console.log(`e2e: building into ${DIST}`);
+      await buildDashboardAsync({ app: APP, env: dashboardEnv({ home: made[2].ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1" } }) });
+    }
+  } else if (!values["skip-build"]) {
+    // Generate the empty workspace first (fast), then build against it while ro, rw (and rw2) generate in parallel.
+    const emptyWs = await generate("empty", "empty");
     console.log(`e2e: building into ${DIST}`);
-    buildDashboard({ app: APP, env: dashboardEnv({ home: made[2].ws, dist: DIST }) });
+    const [roWs, rwWs, rw2Ws] = await Promise.all([
+      generate("full", "ro"),
+      generate("full", "rw"),
+      usePools ? generate("full", "rw2") : Promise.resolve(null),
+      buildDashboardAsync({ app: APP, env: dashboardEnv({ home: emptyWs.ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1" } }) }),
+    ]);
+    made.push(roWs, rwWs, emptyWs);
+    rw2 = rw2Ws;
+  } else {
+    const all = await Promise.all([
+      ...defs.map(([kind, name]) => generate(kind, name)),
+      ...(usePools ? [generate("full", "rw2")] : []),
+    ]);
+    made.push(...all.slice(0, 3));
+    rw2 = all[3] ?? null;
   }
   const bases = {};
-  for (const [i, [, name]] of defs.entries()) {
-    for (const d of Object.values(made[i].extra).filter((v) => v !== "0")) fs.mkdirSync(d, { recursive: true });
-    const s = await startDashboard({ app: APP, env: dashboardEnv({ home: made[i].ws, dist: DIST, extra: made[i].extra }), logFile: path.join(out, `server-${name}.log`) });
+  for (const m of [...made, ...(rw2 ? [rw2] : [])]) {
+    for (const d of Object.values(m.extra).filter((v) => v !== "0")) fs.mkdirSync(d, { recursive: true });
+  }
+  const serverSpecs = defs.map(([, name], i) => ({ name, m: made[i] }));
+  if (usePools) {
+    serverSpecs.push({ name: "ro2", m: made[0] });
+    if (Number(values.concurrency) >= 6) serverSpecs.push({ name: "ro3", m: made[0] });
+    if (rw2) serverSpecs.push({ name: "rw2", m: rw2 });
+  }
+  const bootServers = Promise.all(serverSpecs.map(async ({ name, m }) => {
+    const s = await startDashboard({ app: APP, env: dashboardEnv({ home: m.ws, dist: DIST, extra: m.extra }), logFile: path.join(out, `server-${name}.log`) });
     servers.push(s);
     bases[name] = s.base;
-  }
+  }));
+  const browserCount = values["serve-only"] ? 0 : (usePools && Number(values.concurrency) >= 6 ? 3 : usePools && Number(values.concurrency) >= 4 ? 2 : 1);
+  const bootBrowsers = Promise.all(Array.from({ length: browserCount }, () => launchBrowserServer(playwright, values.browser)));
+  [, browserServers] = await Promise.all([bootServers, bootBrowsers]);
   console.log(`e2e: serving ro ${bases.ro}, rw ${bases.rw}, empty ${bases.empty}`);
   if (values["serve-only"]) {
     console.log("e2e: workspaces " + JSON.stringify(Object.fromEntries(defs.map(([, name], i) => [name, made[i].ws]))));
@@ -135,10 +186,55 @@ try {
   }
   // E2E_RW_WS: the write workspace, for a spec that must shape state no page can (a restore request).
   const env = { ...process.env, E2E_RO: bases.ro, E2E_RW: bases.rw, E2E_EMPTY: bases.empty, E2E_RW_WS: made[1].ws, E2E_OUT: out };
+  const roPool = [bases.ro, bases.ro2, bases.ro3].filter(Boolean);
+  if (roPool.length > 1) env.E2E_RO_POOL = JSON.stringify(roPool);
+  if (bases.rw2) env.E2E_RW_ALT = bases.rw2;
   if (values.browser) env.E2E_BROWSER = values.browser;
+  if (browserServers.length) {
+    env.E2E_BROWSER_WS = browserServers[0].wsEndpoint();
+    env.E2E_BROWSER_WS_POOL = JSON.stringify(browserServers.map((b) => b.wsEndpoint()));
+  }
   const files = specs.map((f) => path.join("e2e", "specs", f));
-  // Async, not spawnSync: the servers' output pipes need the event loop to drain.
-  const status = await new Promise((resolve) => spawn(process.execPath, ["--test", `--test-concurrency=${values.concurrency}`, ...files], { cwd: APP, env, stdio: "inherit", windowsHide: true }).on("exit", (c) => resolve(c ?? 1)));
+  // Run files in LPT order through a bounded pool (`node --test ...files` sorts alphabetically and leaves
+  // the slowest specs at the tail). Aggregate counts and print each spec's output cleanly as it finishes.
+  const workers = Math.min(Math.max(1, Number(values.concurrency) || 1), files.length);
+  const testStart = Date.now();
+  let nextIdx = 0;
+  let status = 0;
+  let totalTests = 0;
+  let totalPass = 0;
+  let totalFail = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    for (;;) {
+      const i = nextIdx++;
+      if (i >= files.length) break;
+      const file = files[i];
+      const specEnv = browserServers.length
+        ? { ...env, E2E_BROWSER_WS: browserServers[i % browserServers.length].wsEndpoint(), E2E_BROWSER_WS_POOL: JSON.stringify([browserServers[i % browserServers.length].wsEndpoint()]) }
+        : env;
+      const res = await new Promise((resolve) => {
+        const child = spawn(process.execPath, ["--test", file], { cwd: APP, env: specEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+        let outText = "";
+        let errText = "";
+        child.stdout.on("data", (d) => { outText += d; });
+        child.stderr.on("data", (d) => { errText += d; });
+        child.on("exit", (c) => resolve({ code: c ?? 1, outText, errText }));
+      });
+      if (res.code !== 0) status = res.code;
+      const mTests = /tests (\d+)/.exec(res.outText);
+      const mPass = /pass (\d+)/.exec(res.outText);
+      const mFail = /fail (\d+)/.exec(res.outText);
+      if (mTests) totalTests += Number(mTests[1]);
+      if (mPass) totalPass += Number(mPass[1]);
+      if (mFail) totalFail += Number(mFail[1]);
+      if (res.outText) process.stdout.write(res.outText);
+      if (res.errText) process.stderr.write(res.errText);
+    }
+  }));
+  const elapsedMs = Date.now() - testStart;
+  console.log(`ℹ tests ${totalTests}\nℹ pass ${totalPass}\nℹ fail ${totalFail}\nℹ duration_ms ${elapsedMs.toFixed(1)}`);
+  await Promise.all(browserServers.map((b) => b.close().catch(() => {})));
+  browserServers = [];
   cleanup(status === 0);
   process.exit(status);
 } catch (e) {
