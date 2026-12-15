@@ -61,7 +61,7 @@ export function PendingLesson({ review, evidence, disabled }: { review: PendingR
                         <code>{f}</code>
                       </th>
                       <td data-side="Proposed">
-                        <pre>{field(p.current, f) ?? (p.errors.length ? "(does not validate)" : "(deleted)")}</pre>
+                        <pre>{field(p.current, f) ?? (p.errors.length ? "(does not validate)" : "(not set)")}</pre>
                       </td>
                     </tr>
                   ))}

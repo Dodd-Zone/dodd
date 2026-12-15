@@ -838,7 +838,7 @@ date and time on the workspace's clock (the zone is in the row's tooltip and the
 - A row opens the note in the inspector (`?note=<id>`): a side panel above 1240px
   (the first note is open until another is chosen; the list and the inspector share the height
   left under the capture and search rows, each scrolling on its own, so the note's buttons stay
-  on screen), a sheet below that, and a full
+  on screen; on a window too short for that the register keeps 360px and the page scrolls), a sheet below that, and a full
   page with Back on a phone. A link to a note that has since been archived or deleted
   says so instead of opening nothing. Opening a note changes nothing. A note that
   cannot be read (a hand-written title with an unquoted colon, say) is skipped on its
@@ -1151,8 +1151,10 @@ the list on a desktop until you choose another, each with a state word and glyph
 selected one (`?group=<key>&state=<state>`) beside it, as a sheet below 1240px and a full page
 with Back on a phone. The inspector shows **every** file: a new or removed file in full, a
 changed one as a line diff, an unchanged one as a row with its hash (a check: the approved and the
-current command list side by side, after a summary that leads the body: "1 added · <name>" and
-each added or removed command in full, with a link to the full comparison in execution order), both digests, the group's history and the line "Approval
+current command list side by side, after a summary that leads the body: each command that changed
+in place ("1 changed · <name>", old and new), was added, repeated or removed, in full, and "Order
+changed" when the shared commands run in another order, with a link to the full comparison in
+execution order; the lists are compared with repeats counted), both digests, the group's history and the line "Approval
 applies on this machine". **Approve revision**, **Approve removal** or **Approve restore** stays
 disabled, with the reason beside it, until every file is on the page and the box "I reviewed
 all N files" is ticked; the click sends both digests, and a group that changed after the page

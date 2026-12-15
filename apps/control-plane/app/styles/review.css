@@ -279,6 +279,7 @@
 .ac-summary li { padding: 6px 8px; border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: var(--radius-tile); min-width: 0; }
 .ac-summary-part[data-part="removed"] li { border-left-color: var(--danger); }
 .ac-summary code { font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; word-break: break-all; }
+.ac-summary-was { display: block; color: var(--fg-3); font: 400 12px/18px var(--font-mono); }
 .ac-summary-link { align-self: flex-start; color: var(--fg); font: 500 13px/20px var(--font-sans); text-underline-offset: 3px; }
 .ac-message { overflow-wrap: anywhere; }
 .ac-current { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-1); }

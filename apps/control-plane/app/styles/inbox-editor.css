@@ -66,12 +66,12 @@
 .ib-page { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--space-9); }
 .ib-page .pf-register { margin-top: 0; }
 /* Desktop: the page fills the canvas under the top bar, capture and search keep their height, and the register takes the rest.
-   The list scrolls on its own; the inspector is exactly that tall, its body scrolls and its buttons stay in view (V60-24). */
+   The list scrolls on its own; the inspector is exactly that tall, its body scrolls and its buttons stay in view (V60-24).
+   On a short or zoomed window the register keeps 360px and the page scrolls to it, rather than shrinking to nothing. */
 @media (min-width: 1241px) {
-  .page-container:has(> .ib-page) { overflow: hidden; }
   .ib-page { height: 100%; box-sizing: border-box; padding-bottom: 16px; }
   .ib-page > * { flex: none; }
-  .ib-page > .pf-register { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .ib-page > .pf-register { flex: 1 1 auto; min-height: 360px; grid-template-rows: minmax(0, 1fr); }
   .ib-page > .pf-register > .pf-register-list { min-height: 0; max-height: 100%; overflow: auto; }
   .ib-page > .pf-register[data-inspector] > .c-inspector { position: static; height: 100%; max-height: 100%; box-sizing: border-box; }
 }

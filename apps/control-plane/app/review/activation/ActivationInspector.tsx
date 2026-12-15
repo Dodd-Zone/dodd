@@ -18,7 +18,7 @@ import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { RoleTag } from "../RoleTag";
 import { LineDiff } from "@/components/ui/LineDiff";
 import type { ApprovedGroup } from "@/lib/data/activation";
-import { KIND_WORD, STATE_WORD, approvalOf, commandChanges, errorMessage, groupName, lineEndingsOnly, markHidden, reviewCount, shortDigest } from "@/lib/activation-view";
+import { KIND_WORD, STATE_WORD, approvalOf, commandChanges, commandSummary, errorMessage, groupName, lineEndingsOnly, markHidden, reviewCount, shortDigest } from "@/lib/activation-view";
 
 /** A warning line when text holds characters a browser would not show (direction changes, zero-width marks, controls). */
 function HiddenWarning({ where, found }: { where: string; found: string[] }) {
@@ -55,29 +55,39 @@ function Members({ g }: { g: PendingGroup }) {
   );
 }
 
-/** What a check's change adds and removes, first: the names in the heading and each command in full. */
+/** What a check's change does, first: each changed, added, repeated or removed command by name and in full, and whether the
+ *  order changed. Counted as lists, so a reordered list or a repeated command still says what it is (V60-06). */
 function CommandSummary({ g }: { g: PendingGroup }) {
   const c = g.commands ?? { approved: [], current: [] };
-  const diff = commandChanges(c.approved, c.current);
-  const added = c.current.filter((x) => diff.added.has(diff.key(x)));
-  const removed = c.approved.filter((x) => diff.removed.has(diff.key(x)));
-  if (!added.length && !removed.length) return null;
+  const s = commandSummary(c.approved, c.current);
   const verb = g.state === "restore" ? "would be " : "";
-  const part = (items: typeof added, word: "added" | "removed") =>
+  type Line = { label: string; command: string; was?: string };
+  const part = (items: Line[], word: string, tone: "added" | "removed") =>
     items.length ? (
-      <div className="ac-summary-part" data-part={word}>
+      <div key={word} className="ac-summary-part" data-part={tone}>
         <h3>{items.length} {verb}{word} · {items.map((x) => markHidden(x.label).text).join(", ")}</h3>
         <ul>
           {items.map((x, i) => (
-            <li key={`${x.label}-${i}`}><code>{markHidden(x.command).text}</code></li>
+            <li key={`${x.label}-${i}`}>
+              {x.was != null ? <span className="ac-summary-was">was <code>{markHidden(x.was).text}</code></span> : null}
+              <code>{markHidden(x.command).text}</code>
+            </li>
           ))}
         </ul>
       </div>
     ) : null;
+  const parts = [
+    part(s.changed.map(({ from, to }) => ({ label: to.label, command: to.command, was: from.command })), "changed", "added"),
+    part(s.added, "added", "added"),
+    part(s.repeated, "repeated", "added"),
+    part(s.removed, "removed", "removed"),
+    part(s.unrepeated, "removed (a repeat)", "removed"),
+  ].filter(Boolean);
+  if (!parts.length && !s.reordered) return null;
   return (
     <section className="ac-summary" aria-label="What changed">
-      {part(added, "added")}
-      {part(removed, "removed")}
+      {parts}
+      {s.reordered ? <h3>Order changed · the commands {verb ? "would " : ""}run in a new order</h3> : null}
       <a className="ac-summary-link" href="#ac-command-lists">Full comparison, in execution order ↓</a>
     </section>
   );
