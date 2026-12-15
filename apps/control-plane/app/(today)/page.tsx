@@ -47,6 +47,7 @@ import { WorkspaceLoading, WorkspaceSummary, type WorkspaceData } from "@/compon
 import { loadProjects } from "@/lib/data/projects";
 import { getShellSignals } from "@/lib/data/server";
 import { inboxNotesChecked } from "@/lib/data/tasks";
+import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -369,4 +370,8 @@ function ActivityCard({ state }: { state: AsyncState<Awaited<ReturnType<typeof a
       )}
     </SourceCard>
   );
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<TitleQuery> }) {
+  return pageMeta("/", await searchParams);
 }

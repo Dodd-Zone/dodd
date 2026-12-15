@@ -968,6 +968,9 @@ do to their Library tabs. It shows:
   or local edits;
 - the workspace migrations not yet done, with the command for each
   (`migrate.mjs --json`);
+- **Keyboard:** the "Single-key shortcuts" switch, which turns `n`, `1`-`6`, `j`, `k` and the other
+  single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
+  workspace; see "Keyboard" below). It is on until switched off;
 - modules skipped because their `requires.core` does not fit this core;
 - **Versions:** one table (Q96) for the core and every pack: the checkout (by its
   repo name, `dodd-acme` also when it runs from `versions/dodd-acme@<version>`)
@@ -1393,19 +1396,32 @@ Safari, Firefox, swipe gestures, loading skeletons and `error.tsx`, the horizont
 cut words without a scroll cue (B16, B17, B18), Claude-job Run now (it costs tokens), and visual
 fidelity to the design.
 
+## Tab titles and icon
+
+Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
+then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+`scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
+`/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
+Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
+it names a record only while that record is open. A record's name or an id taken from the address is cut at
+40 characters, and the error pages are titled "This page could not be shown · Dodd" and "Something went wrong · Dodd".
+
 ## Keyboard
 
 The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
 search field to the results, arrow keys move the selection and Enter opens it.
 Escape closes a dialog and returns focus to its opener when it remains on the page.
-Letter and number shortcuts work outside text fields and dialogs.
+Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
+"Single-key shortcuts" switch on System > Status turns every one of them off in that browser (the
+choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
 
 | Key | Where | Action |
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Quick capture (the brain dump) |
 | `1`-`6` | global | Go to the nth rail destination (Today 1, Work 2, Review 3, Knowledge 4, Activity 5, System 6) |
-| `j` / `k` | Today | Next / previous stop |
+| `j` / `k` | Today | Next / previous stop, while focus is inside the open agenda (Tab to a row first) |
 | Enter | Today | Run the selected stop's primary action |
 | `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
 | `/` | Library | Focus search |

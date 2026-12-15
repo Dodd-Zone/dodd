@@ -7,6 +7,7 @@ import { Text } from "@/components/primitives/text";
 import { ready, empty } from "@/components/primitives/async";
 import { NextTab, settle } from "@/components/library/health-sections";
 import { getNextSteps } from "@/lib/data/content-health";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -21,3 +22,5 @@ export default async function NextStepsPage() {
     </Stack>
   );
 }
+
+export const metadata = pageMeta("/library/next");

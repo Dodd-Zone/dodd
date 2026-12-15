@@ -42,6 +42,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { RegisterSplit, type RowProps } from "@/components/register/RegisterSplit";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/ui/StateBlocks";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 import { agentPath, sessionAgent, type SessionAgent, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
 
 const SEARCH_DEBOUNCE_MS = 220;
@@ -357,7 +358,12 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
     ];
   }, [filtered, deep]);
 
-  const heading = (sub: string) => <PageHeading title="Activity" sub={sub} />;
+  const heading = (sub: string) => (
+    <>
+      <RecordTitle />
+      <PageHeading title="Activity" sub={sub} />
+    </>
+  );
   if (listError && !sessions) {
     return (
       <div className="sessions-shell">

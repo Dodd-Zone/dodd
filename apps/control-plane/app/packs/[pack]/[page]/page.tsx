@@ -15,6 +15,7 @@ import { packStates } from "@/lib/pack-state";
 import { readPackSnapshot, snapshotDocument } from "@/lib/data/pack-snapshot";
 import { buildPackSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
+import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -62,4 +63,11 @@ export default async function PackPage({ params }: { params: Promise<{ pack: str
       </div>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ pack: string; page: string }> }) {
+  const { pack, page } = await params;
+  const host = listPacks().find((p) => p.id === pack);
+  const known = host ? host.pages.some((p) => p.id === page) : packStates(ROOT, WORKSPACE_ROOT).some((p) => p.id === pack);
+  return known ? pageMeta(`/packs/${encodeURIComponent(pack)}/${encodeURIComponent(page)}`) : { title: NOT_FOUND_TITLES.packPage };
 }

@@ -1,6 +1,7 @@
 import { getReviewIndex } from "@/lib/data/review";
 import { FILTER_ORDER, type ReviewFilter } from "@/lib/review-index";
 import { ReviewScreen } from "./ReviewScreen";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -13,3 +14,5 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const index = await getReviewIndex();
   return <ReviewScreen tab={tab} index={index} kind={kind} item={one(params.item) ?? null} />;
 }
+
+export const metadata = pageMeta("/review");

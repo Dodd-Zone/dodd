@@ -38,6 +38,7 @@ import { redirect } from "next/navigation";
 import { getLibraryData } from "@/lib/data/server";
 import { inboxHref } from "@/lib/inbox-notes";
 import { LibraryShell } from "@/components/library/LibraryShell";
+import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -80,4 +81,8 @@ export default async function LibraryPage({
   // One instant for the relative ages ("3m ago") and day groups, so the
   // browser renders the same strings the server sent (see LibraryShell).
   return <LibraryShell data={data} job={job} tag={tag} kind={kind} selectedId={selected} now={Date.now()} />;
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<TitleQuery> }) {
+  return pageMeta("/library", await searchParams);
 }

@@ -21,6 +21,7 @@ import { keepCards as keep, showOpenGround } from "@/lib/missions-filter";
 import { DueBadge } from "@/components/ui/Badges";
 import type { MissionCard, MissionFlag, MissionsData } from "@/lib/data/missions";
 import { INVESTIGATIONS_PATH } from "@/lib/investigation-routes";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 
 const STATUSES = [
   { id: "active", label: "Active" },
@@ -173,6 +174,7 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
 
   return (
     <div className="missions">
+      <RecordTitle />
       <div className="missions-head">
         <PageHeading
           title="Missions"

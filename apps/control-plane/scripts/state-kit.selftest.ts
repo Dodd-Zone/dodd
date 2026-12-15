@@ -136,7 +136,7 @@ check("error.tsx: the block with Try again and a way out, digest only", () => {
   named(m, "h1");
   assert.match(m, /role="alert"/);
   assert.match(m, /<h1[^>]*>This page could not be shown<\/h1>/);
-  assert.match(m, /<title>Dodd: this page could not be shown<\/title>/);
+  assert.match(m, /<title>This page could not be shown · Dodd<\/title>/);
   assert.match(m, /<button[^>]*>[\s\S]*Try again<\/span><\/button>/);
   assert.match(m, /<a class="c-btn c-btn--secondary" href="\/">Go to Today<\/a>/);
   assert.match(m, /<code>d1g3st<\/code>/);
@@ -146,7 +146,7 @@ check("error.tsx: the block with Try again and a way out, digest only", () => {
 
 check("global-error.tsx: brings its own html and body, same block", () => {
   const m = html(h(GlobalError, { error: new Error("boom: /home/x") }));
-  assert.match(m, /^<html lang="en"><head><title>Dodd: something went wrong<\/title><\/head><body>/);
+  assert.match(m, /^<html lang="en"><head><title>Something went wrong · Dodd<\/title><\/head><body>/);
   named(m, "h1");
   assert.match(m, /role="alert"/);
   assert.match(m, /<a href="\/" class="c-btn c-btn--secondary">Reload from Today<\/a>/);

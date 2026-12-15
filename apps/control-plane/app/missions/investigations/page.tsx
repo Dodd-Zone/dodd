@@ -7,6 +7,7 @@
 import { InvestigationsView } from "@/components/investigations/InvestigationsView";
 import { PageHeading, PageTabs } from "@/components/ui/PageFrame";
 import { INVESTIGATIONS_PATH } from "@/lib/investigation-routes";
+import { pageMeta } from "@/lib/page-titles";
 
 export default function MissionInvestigationsPage() {
   return (
@@ -32,3 +33,5 @@ export default function MissionInvestigationsPage() {
     </div>
   );
 }
+
+export const metadata = pageMeta("/missions/investigations");

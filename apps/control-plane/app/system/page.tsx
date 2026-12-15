@@ -8,6 +8,7 @@ import { PulseView } from "@/components/pulse/PulseView";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
 import { systemTabRedirect } from "@/lib/legacy-system-tabs";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -27,3 +28,5 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     </div>
   );
 }
+
+export const metadata = pageMeta("/system");
