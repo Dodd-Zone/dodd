@@ -67,15 +67,29 @@ export function isReturned(store: ArchiveStore, source: string, key: string, age
   return Number.isFinite(at) && Number.isFinite(was) && at > was && now - at < RETURNED_DAYS * 24 * 3600 * 1000;
 }
 
-export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null): ArchiveStore {
+/** An entry as the archive stores it, or null: what Undo may write back. */
+export function asArchiveEntry(v: unknown): ArchiveEntry | null {
+  if (!v || typeof v !== "object") return null;
+  const e = v as Record<string, unknown>;
+  if (typeof e.archivedAt !== "string" || !Number.isFinite(Date.parse(e.archivedAt))) return null;
+  if (e.activityAt !== null && typeof e.activityAt !== "string") return null;
+  return { archivedAt: e.archivedAt, activityAt: e.activityAt };
+}
+
+/** Archive or restore one row; returns the entry it replaced (null when there was none), so an Undo can put it back.
+ *  Restoring with `previous` writes that entry back (a row that had returned after new activity returns again)
+ *  instead of deleting it. */
+export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null, previous: ArchiveEntry | null = null): ArchiveEntry | null {
   const store = readArchive();
   const id = archiveKey(source, key);
+  const before = store[id] ?? null;
   if (archived) store[id] = { archivedAt: new Date().toISOString(), activityAt };
+  else if (previous) store[id] = previous;
   else delete store[id];
   const cutoff = Date.now() - KEEP_MS;
   for (const [k, e] of Object.entries(store)) {
     if (Date.parse(e.archivedAt) < cutoff) delete store[k];
   }
   writeFileAtomic(FILE, JSON.stringify(store, null, 2) + "\n");
-  return store;
+  return before;
 }

@@ -118,6 +118,7 @@ const suites = [
   { name: 'control-plane single-key shortcuts selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/shortcuts.selftest.ts'] },
   { name: 'control-plane Carbon components selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/components.selftest.ts'] },
   { name: 'control-plane Today continuity selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/today-continuity.selftest.ts'] },
+  { name: 'control-plane task read selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/tasks-views.selftest.ts'] },
   { name: 'control-plane final UI fixes selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/final-ui-fixes.selftest.ts'] },
   '../../packages/core-lib/src/pack-contributions.selftest.mjs',
   { name: 'control-plane mission register selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/mission-register.selftest.ts'] },

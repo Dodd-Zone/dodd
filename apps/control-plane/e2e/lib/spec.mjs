@@ -26,6 +26,7 @@ export const VIEWPORTS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   tablet: { viewport: { width: 768, height: 1024 }, hasTouch: true },
   laptop: { viewport: { width: 1024, height: 768 } },
+  low: { viewport: { width: 1280, height: 720 } },
 };
 
 const SERVERS = { ro: "E2E_RO", rw: "E2E_RW", empty: "E2E_EMPTY" };
@@ -62,7 +63,7 @@ const slug = (s) => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice
 /**
  * One test per viewport. The body gets { page, kind, phone, base, go, shot, bug, t }.
  * Options: server "ro" (shared, read only; default), "rw" (writes: use entities of your own) or
- * "empty"; kinds (default phone and desktop; "tablet" is 768x1024, "laptop" 1024x768); parallel (run
+ * "empty"; kinds (default phone and desktop; "tablet" is 768x1024, "laptop" 1024x768, "low" 1280x720); parallel (run
  * the viewports at the same time, for a long sweep).
  */
 export function flow(name, opts, body) {
