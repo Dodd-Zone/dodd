@@ -4,15 +4,16 @@
 //     finds it off, and turning it on again clears it; blocked storage never throws;
 //   - a plain key may act only when the shortcuts are on, nothing handled it, no modifier is held and the
 //     focus is not in a field (the "never while typing" rule); the switch turns every one of them off;
-//   - j and k act only while focus is inside the agenda;
+//   - j and k act only while focus is inside the agenda, and move from the row that has focus;
 //   - every place that handles a single key goes through the switch: the shell (n, 1-6), Today (j, k), the
-//     Inbound board (j, k, e, o) and the Library (j, k, r, /, m); Escape keeps working in the last two.
+//     Inbound board (j, k, e, o) and the Library (j, k, r, /, m); Enter and Escape are not single-character
+//     shortcuts and keep working in the last two.
 // Run: node --import tsx scripts/shortcuts.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { focusWithin, isTypingTarget, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, type KeyStorage } from "../lib/shortcuts";
+import { focusWithin, isTypingTarget, setShortcutsOn, SHORTCUTS_KEY, shortcutsOn, singleKeyAllowed, stepRow, type KeyStorage } from "../lib/shortcuts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -58,6 +59,18 @@ check("blocked storage does not throw and the choice holds for the page", () => 
   assert.equal(shortcutsOn(blocked), true);
 });
 
+check("storage that reads but will not write: turning the switch off still turns the shortcuts off", () => {
+  const readOnly: KeyStorage = { getItem: () => null, setItem() { throw new Error("full"); }, removeItem() { throw new Error("full"); } };
+  assert.equal(shortcutsOn(readOnly), true);
+  setShortcutsOn(false, readOnly);
+  assert.equal(shortcutsOn(readOnly), false, "the choice the storage refused still holds");
+  setShortcutsOn(true, readOnly);
+  assert.equal(shortcutsOn(readOnly), true);
+  const storage = memoryStorage();
+  setShortcutsOn(false, storage);
+  assert.equal(shortcutsOn(readOnly), true, "another storage is not affected");
+});
+
 check("a plain key acts only outside fields, with no modifier, when nothing handled it and the switch is on", () => {
   const storage = memoryStorage();
   const body = { tagName: "BODY" };
@@ -84,17 +97,28 @@ check("j and k act only while focus is inside the agenda", () => {
   assert.equal(focusWithin(null, inside), false, "no agenda mounted");
 });
 
+check("j and k move from the row that has focus, not from a stale selection", () => {
+  assert.equal(stepRow(0, -1, 1, 8), 1, "Tab to row 0, j");
+  assert.equal(stepRow(4, -1, 1, 8), 5, "Tab to row 4, j (not row 0)");
+  assert.equal(stepRow(4, 0, -1, 8), 3, "k from the focused row");
+  assert.equal(stepRow(-1, 2, 1, 8), 3, "focus not on a row: from the last selection");
+  assert.equal(stepRow(-1, -1, 1, 8), 0, "nothing yet: the first row");
+  assert.equal(stepRow(7, 7, 1, 8), 7, "stays in range at the end");
+  assert.equal(stepRow(0, 0, -1, 8), 0, "stays in range at the start");
+});
+
 const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 check("every single-key handler goes through the switch", () => {
   const shell = src("components/shell/Shell.tsx");
-  assert.match(shell, /if \(!singleKeyAllowed\(e\)\) return;\s*\n\s*if \(e\.key === "n"\)/, "shell: n and 1-6");
+  assert.match(shell, /singleKeyAllowed\(e\)[\s\S]{0,200}e\.key === "n"/, "shell: n and 1-6");
   const today = src("components/today/TodayView.tsx");
   assert.match(today, /!singleKeyAllowed\(e\)/, "today: switch");
-  assert.match(today, /!focusWithin\(agendaRef\.current, document\.activeElement\)/, "today: j and k need focus in the agenda");
-  assert.match(today, /<section ref=\{agendaRef\} className="s-section td-agenda"/, "today: the agenda is the focus region");
-  assert.match(src("components/inbound/InboundBoard.tsx"), /e\.key !== "Escape" && !shortcutsOn\(\)/, "inbound: j, k, e, o");
-  assert.match(src("components/library/LibraryShell.tsx"), /e\.key !== "Escape" && !shortcutsOn\(\)/, "library: j, k, r, /, m");
+  assert.match(today, /focusWithin\(\s*agendaRef\.current,\s*document\.activeElement\s*\)/, "today: j and k need focus in the agenda");
+  assert.match(today, /<section\s+ref=\{agendaRef\}\s+className="s-section td-agenda"/, "today: the agenda is the focus region");
+  // Only a single-character key is gated: Enter (opens a row) and Escape keep working with the switch off.
+  assert.match(src("components/inbound/InboundBoard.tsx"), /e\.key\.length === 1\s*&&\s*!shortcutsOn\(\)/, "inbound: j, k, e, o");
+  assert.match(src("components/library/LibraryShell.tsx"), /e\.key\.length === 1\s*&&\s*!shortcutsOn\(\)/, "library: j, k, r, /, m");
 });
 
 check("the switch is on the System status page", () => {

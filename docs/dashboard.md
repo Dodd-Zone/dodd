@@ -958,6 +958,9 @@ do to their Library tabs. It shows:
   or local edits;
 - the workspace migrations not yet done, with the command for each
   (`migrate.mjs --json`);
+- **Keyboard:** the "Single-key shortcuts" switch, which turns `n`, `1`-`6`, `j`, `k` and the other
+  single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
+  workspace; see "Keyboard" below). It is on until switched off;
 - modules skipped because their `requires.core` does not fit this core;
 - **Versions:** one table (Q96) for the core and every pack: the checkout (by its
   repo name, `dodd-acme` also when it runs from `versions/dodd-acme@<version>`)

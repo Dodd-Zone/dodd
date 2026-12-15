@@ -122,7 +122,7 @@ export function InboundBoard({ tab, rows, filter }: { tab: SourceTab; rows: Inbo
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key !== "Escape" && !shortcutsOn()) return; // j, k, e and o can be switched off
+      if (e.key.length === 1 && !shortcutsOn()) return; // j, k, e and o can be switched off; Enter and Escape stay
       const keys = orderedKeys();
       const at = selected ? keys.indexOf(selected) : -1;
       if (e.key === "j" || e.key === "k") {

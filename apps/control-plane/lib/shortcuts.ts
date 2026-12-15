@@ -21,26 +21,33 @@ function browserStorage(): KeyStorage | null {
   }
 }
 
-let blockedValue: boolean | null = null;
+// A choice the storage would not keep (blocked, full, a private window) holds for the page: it is the answer
+// from then on, even when the storage still reads, until a write succeeds again.
+const NO_STORAGE = {};
+const held = new WeakMap<object, boolean>();
 
 /** Whether the single-key shortcuts are on. */
 export function shortcutsOn(storage: KeyStorage | null = browserStorage()): boolean {
-  if (!storage) return blockedValue ?? true;
+  const kept = held.get(storage ?? NO_STORAGE);
+  if (kept !== undefined) return kept;
+  if (!storage) return true;
   try {
     return storage.getItem(SHORTCUTS_KEY) !== "off";
   } catch {
-    return blockedValue ?? true;
+    return true;
   }
 }
 
 /** Turn the single-key shortcuts on or off for this browser. */
 export function setShortcutsOn(on: boolean, storage: KeyStorage | null = browserStorage()): void {
-  blockedValue = on;
+  const owner = storage ?? NO_STORAGE;
   try {
-    if (on) storage?.removeItem(SHORTCUTS_KEY);
-    else storage?.setItem(SHORTCUTS_KEY, "off");
+    if (!storage) throw new Error("no storage");
+    if (on) storage.removeItem(SHORTCUTS_KEY);
+    else storage.setItem(SHORTCUTS_KEY, "off");
+    held.delete(owner);
   } catch {
-    /* private window or blocked storage: the choice holds until the page is closed */
+    held.set(owner, on);
   }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(SHORTCUTS_EVENT));
 }
@@ -69,6 +76,15 @@ export function singleKeyAllowed(e: KeyLike, storage: KeyStorage | null = browse
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (isTypingTarget(e.target)) return false;
   return shortcutsOn(storage);
+}
+
+/**
+ * The agenda row a j or k press moves from: the row that has focus, else the last one the keys selected.
+ * Returns the row to move to, kept inside `count` rows.
+ */
+export function stepRow(focused: number, selected: number, delta: 1 | -1, count: number): number {
+  const from = focused >= 0 ? focused : selected;
+  return Math.max(0, Math.min(count - 1, from + delta));
 }
 
 /** Whether the focus is inside `region` (the agenda keys j and k act only there). */

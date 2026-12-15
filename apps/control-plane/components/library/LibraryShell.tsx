@@ -218,7 +218,7 @@ export function LibraryShell({
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key !== "Escape" && !shortcutsOn()) return; // j, k, r, / and m can be switched off
+      if (e.key.length === 1 && !shortcutsOn()) return; // j, k, r, / and m can be switched off; Escape stays
       switch (e.key) {
         case "j":
           e.preventDefault();

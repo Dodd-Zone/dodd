@@ -38,7 +38,7 @@ import { buildAgenda, type AgendaView } from "@/lib/data/today-agenda";
 import { answersOf, decisionIdOf, isShortAnswer } from "@/lib/today-answer";
 import { AnswerProvider, AnswerStatus, useAnswers } from "@/components/today/AnswerUndo";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { focusWithin, singleKeyAllowed } from "@/lib/shortcuts";
+import { focusWithin, singleKeyAllowed, stepRow } from "@/lib/shortcuts";
 
 export interface TodayMeta {
   projects: ProjectChoice[];
@@ -441,8 +441,10 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
       if (!focusWithin(agendaRef.current, document.activeElement)) return;
       if (e.key === "j" || e.key === "k") {
         e.preventDefault();
+        // From the row that has focus (a Tab or a click moves focus without touching `sel`).
+        const focused = rows.current.slice(0, flat.length).findIndex((r) => !!r && r.contains(document.activeElement));
         setSel((s) => {
-          const n = Math.max(0, Math.min(flat.length - 1, s + (e.key === "j" ? 1 : -1)));
+          const n = stepRow(focused, s, e.key === "j" ? 1 : -1, flat.length);
           rows.current[n]?.focus();
           return n;
         });
