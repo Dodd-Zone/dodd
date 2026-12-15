@@ -123,7 +123,7 @@ export function SessionTracking({
       ) : (
         <div className="ss-track-row">
           <span className="ss-track-label">Untracked</span>
-          <span className="hint">No task or mission log records this session.</span>
+          <span className="hint">Not in any task or session log.</span>
         </div>
       )}
 
