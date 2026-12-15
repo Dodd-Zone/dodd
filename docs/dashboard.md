@@ -1388,7 +1388,9 @@ Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts
 then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
 ("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
-`/favicon.ico` redirects to it.
+`/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
+Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
+it names a record only while that record is open.
 
 ## Keyboard
 
