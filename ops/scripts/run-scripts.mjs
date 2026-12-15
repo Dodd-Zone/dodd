@@ -89,7 +89,7 @@ const failed = results.filter((r) => r.code !== 0 || r.signal);
 const totalSec = ((Date.now() - started) / 1000).toFixed(2);
 
 if (failed.length) {
-  console.error(`\nrun-scripts: ${entries.length - failed.length}/${entries.length} passed, ${failed.length} failed (${totalSec}s)`);
+  console.error(`\nrun-scripts: ${entries.length - failed.length}/${entries.length} passed, ${failed.length} failed (${totalSec}s): ${failed.map((r) => r.entry.file).join(', ')}`);
   process.exit(1);
 }
 
