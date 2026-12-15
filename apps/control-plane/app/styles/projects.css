@@ -193,10 +193,18 @@ p.pj-cap-note { color: var(--warn); }
    (under 1440px) the repositories, which the inspector lists anyway, so Decisions and Details stay in view (V60-23). */
 @media (min-width: 1241px) and (max-width: 1439px) {
   .pf-register[data-inspector] .pj-table .pj-repos { display: none; }
-  /* The overdue note drops under the count, and the name column may be narrower, so the five columns fit the card at every width in the range. */
-  .pf-register[data-inspector] .pj-table .pj-num small { display: block; }
-  .pf-register[data-inspector] .pj-table .pj-late-dot { display: none; }
+  /* The name column may be narrower, so the five columns fit the card at every width in the range. */
   .pf-register[data-inspector] .pj-table td:first-child { min-width: 150px; }
+}
+/* Where the inspector is a sheet (761 to 1240px) the table has the whole page, and still not room for the repositories too. */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .pj-table .pj-repos { display: none; }
+  .pj-table td:first-child { min-width: 150px; }
+}
+/* Below 1440px the overdue note drops under the count (the Open column stays narrow), with or without the inspector. */
+@media (min-width: 761px) and (max-width: 1439px) {
+  .pj-table .pj-num small { display: block; }
+  .pj-table .pj-late-dot { display: none; }
 }
 
 @media (min-width: 1241px) {

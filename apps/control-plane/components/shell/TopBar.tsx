@@ -73,9 +73,9 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
 /** useLayoutEffect in the browser; the server runs no effects. */
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** A title cut short by the bar's width carries its whole text as a tooltip. */
-function useTruncatedTitle(text: string) {
-  const ref = useRef<HTMLHeadingElement>(null);
+/** A title or context line cut short by the bar's width carries its whole text as a tooltip. */
+function useTruncatedTitle<T extends HTMLElement>(text: string) {
+  const ref = useRef<T>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -102,7 +102,8 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
   const nav = ctx?.nav ?? [];
   const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
   const shown = isTabPath(dest, pathname) ? dest!.label : title;
-  const titleRef = useTruncatedTitle(typeof shown === "string" ? shown : "");
+  const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
+  const subRef = useTruncatedTitle<HTMLParagraphElement>("");
   const heading = (
     <div className="pf-head">
       {back ? (
@@ -113,7 +114,7 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
       ) : null}
       <h1 className="pf-title" ref={titleRef}>{shown}</h1>
       {sub ? (
-        <p className="pf-sub">
+        <p className="pf-sub" ref={subRef}>
           <span>{sub}</span>
         </p>
       ) : null}

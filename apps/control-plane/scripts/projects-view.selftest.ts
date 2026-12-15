@@ -52,6 +52,8 @@ void (async () => {
     assert.match(other, /14 open · 11 in projects/);
     assert.match(other, /1 under other labels/);
     assert.match(other, /aria-label="Tasks under other labels"/);
+    assert.match(other, /not listed above/);
+    assert.match(render(model({ projects: [], openTotal: 1, otherLabels: [{ label: "side", open: 1 }] })), /whose project is not listed<\/span>/, "no projects listed, so nothing above");
     assert.match(other, /href="\/tasks\?project=side%20project"/);
     assert.doesNotMatch(html, /other labels/, "no other labels, no part and no panel");
   });
@@ -82,6 +84,7 @@ void (async () => {
     assert.match(html, /<th scope="col" class="pj-repos">Repositories<\/th>/);
     const css = readFileSync(new URL("../app/styles/projects.css", import.meta.url), "utf8");
     assert.match(css, /@media \(min-width: 1241px\) and \(max-width: 1439px\) \{\s*\.pf-register\[data-inspector\] \.pj-table \.pj-repos \{ display: none; \}/);
+    assert.match(css, /@media \(min-width: 761px\) and \(max-width: 1439px\) \{\s*\.pj-table \.pj-num small \{ display: block; \}\s*\.pj-table \.pj-late-dot \{ display: none; \}/, "the overdue note drops under the count below 1440px, with or without the inspector");
   });
 
   console.log(`\nprojects view selftest: ${passed} passed, ${failed.length} failed`);

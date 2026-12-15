@@ -76,7 +76,7 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
 
   const otherSection = otherLabels.length ? (
     <section className="pj-panel" aria-label="Tasks under other labels">
-      <header><h2>Tasks under other labels</h2><span>{others} open task{others === 1 ? "" : "s"} whose project is not listed above</span></header>
+      <header><h2>Tasks under other labels</h2><span>{others} open task{others === 1 ? "" : "s"} whose project is not listed{projects.length ? " above" : ""}</span></header>
       <ul className="pj-list">
         {otherLabels.map((o) => (
           <li key={o.label}>
