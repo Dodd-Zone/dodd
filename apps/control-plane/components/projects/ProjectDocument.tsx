@@ -185,7 +185,7 @@ export function ProjectDocument({ projectKey, tab, src, mode, label, artifact }:
           <p>This leaves this machine and cannot be taken back.</p>
           <div className="pj-dialog-actions">
             <button type="button" className="pj-more" onClick={() => { reply(pending.id, { ok: false, code: "declined" }); setPending(null); }}>Cancel</button>
-            <button type="button" className="c-btn c-btn--primary" autoFocus onClick={() => { const p = pending; setPending(null); void call(p.id, p.action, p.input, p.digest); }}>Send</button>
+            <button type="button" data-confirm-send className="c-btn c-btn--primary" autoFocus onClick={() => { const p = pending; setPending(null); void call(p.id, p.action, p.input, p.digest); }}>Send</button>
           </div>
         </div>
       ) : null}

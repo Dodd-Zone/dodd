@@ -185,9 +185,12 @@ button.sd-stat:hover { border-color: var(--line-strong); }
 .sd-event-facts { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
 .sd-divider[data-tone="warn"] { color: var(--warn); }
 .tx-path { border-bottom: 1px dotted var(--fg-4); cursor: help; }
-.ss-track-mission { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.ss-track a.pill { text-decoration: none; }
-.ss-track a.pill:hover { border-color: var(--accent); color: var(--accent); }
+.ss-track-mission { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ss-track a.pill {
+  display: block; min-width: 0; max-width: 100%; line-height: 20px;
+  overflow: hidden; text-overflow: ellipsis; text-decoration: none;
+}
+.ss-track a.pill:hover { background: var(--accent-weak); color: var(--accent); }
 
 /* =============================================================
    Atlas / Coral overrides (design bundle: screens.css, "sessions"). The
