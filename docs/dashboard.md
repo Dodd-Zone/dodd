@@ -640,7 +640,7 @@ A token that is not understood stays in the title and is flagged.
   connection, a change saved elsewhere meanwhile) stays in its field, marked "Not
   saved" with the reason, until it saves or Escape puts back the saved value;
   leaving the field again retries it. A field the form stops showing (Waiting on,
-  once the status is no longer waiting) drops its unsaved edit. A single field is last writer wins: after a
+  once the status is no longer waiting) drops its unsaved edit and says so. A single field is last writer wins: after a
   change saved elsewhere, leaving your edited field again saves your value over
   it. An empty title is refused with a message and "Put back" (or Escape)
   restores the saved one.

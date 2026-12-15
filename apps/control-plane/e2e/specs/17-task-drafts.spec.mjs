@@ -288,6 +288,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await page.getByRole("button", { name: /^Status:/ }).click();
     await write(() => page.getByRole("option", { name: /^To do/ }).click());
     await waitingOn.waitFor({ state: "detached" });
+    await page.getByRole("alert").filter({ hasText: "edit did not save and was dropped" }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail("the dropped Waiting on edit was dropped silently"));
     await done().click();
     await readMode().catch(() => assert.fail("Done stays open on a field that is no longer in the form"));
     assert.equal((await read(t.id)).status, "todo");
@@ -333,6 +334,48 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await go(`/tasks?view=list&task=${t.id}`);
     await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the leftover draft was not dropped"));
     await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 }).catch(() => assert.fail("a leftover draft equal to the saved notes opened the form"));
+  }
+
+  // V60-12, a plain-text draft from v0.60.0 equal to the saved notes: dropped on load, so it never overwrites newer notes.
+  {
+    const t = await open();
+    const key = `dodd.task-draft.${t.id}`;
+    await page.evaluate((k) => localStorage.setItem(k, "start"), key);
+    await go(`/tasks?view=list&task=${t.id}`);
+    await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 });
+    await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the old-format draft equal to the saved notes stayed in storage"));
+    assert.ok((await page.request.patch(`${api}/${t.id}`, { data: { body: "agent notes", ifUpdated: (await read(t.id)).updated } })).ok(), "the agent's save");
+    await go(`/tasks?view=list&task=${t.id}`);
+    await eventually(async () => {
+      assert.equal(await page.locator("textarea[aria-label=Notes]").count(), 0, "the stale draft reopened the form over the agent's notes");
+      assert.equal(await state(), "Saved");
+    });
+    assert.equal((await read(t.id)).body.trim(), "agent notes");
+  }
+
+  // V60-80, the same notes queued twice (Ctrl+S, then leaving the task during the slow save): only one save goes out.
+  if (!phone) {
+    const t = await open(1_500);
+    let sent = 0;
+    page.on("request", (r) => {
+      if (r.method() === "PATCH" && r.url().endsWith(`/api/tasks/${t.id}`)) sent++;
+    });
+    const notes = page.getByLabel("Notes");
+    await notes.fill("alpha");
+    const first = patched(t.id);
+    await notes.press("Control+s");
+    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click(); // the blur queues the same notes again
+    await first;
+    await page.waitForTimeout(2_000); // a second save would have gone out by now
+    assert.equal(sent, 1, "notes that were already saved were saved again");
+    // Reopened, the task edits and closes with one Done.
+    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
+    await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).click();
+    await page.getByLabel("Estimate").fill("1h");
+    await done().click();
+    await readMode().catch(() => assert.fail("Done needed a second press after the duplicate save"));
+    assert.equal((await read(t.id)).estimate, "1h");
   }
 
   // V60-80, a batch: when one save of those Done waits for fails, the editor stays open with its error.
