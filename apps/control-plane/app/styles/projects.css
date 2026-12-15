@@ -187,8 +187,12 @@ p.pj-cap-note { color: var(--warn); }
    (under 1440px) the repositories, which the inspector lists anyway, so Decisions and Details stay in view (V60-23). */
 @media (min-width: 1241px) and (max-width: 1439px) {
   .pf-register[data-inspector] .pj-table .pj-repos { display: none; }
+  /* The overdue note drops under the count, and the name column may be narrower, so the five columns fit the card at every width in the range. */
+  .pf-register[data-inspector] .pj-table .pj-num small { display: block; }
+  .pf-register[data-inspector] .pj-table .pj-late-dot { display: none; }
+  .pf-register[data-inspector] .pj-table td:first-child { min-width: 150px; }
 }
-.pj-table .pj-num small { display: block; }
+
 @media (min-width: 1241px) {
   .pf-register[data-inspector] .pj-table .pj-ws { display: none; }
 }

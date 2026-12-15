@@ -58,7 +58,8 @@ void (async () => {
     assert.match(m, /<small class="mr-compact">Next: Verify the health checks<\/small>/);
     assert.equal(count(/class="mr-compact"/g), 1, "the second mission has neither, so no empty line");
     const css = readFileSync(new URL("../app/styles/missions.css", import.meta.url), "utf8");
-    assert.match(css, /@media \(min-width: 761px\) and \(max-width: 1440px\) \{\s*\.missions \.mr-table \.mr-wide \{ display: none; \}/);
+    assert.match(css, /\.missions \.rg-list \{ container: mr-list \/ inline-size; \}/, "the list is the container");
+    assert.match(css, /@container mr-list \(max-width: 1099px\) \{\s*\.missions \.mr-table \.mr-wide \{ display: none; \}/);
     const withCp = renderToStaticMarkup(h(MissionRegister, { label: "Missions", noun: "mission", cards: [card({ checkpoints: { done: 3, total: 5 } as MissionCard["checkpoints"] })], empty: "none" }));
     assert.match(withCp, /<small class="mr-compact">3 of 5 checkpoints<\/small>/);
   });

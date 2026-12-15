@@ -22,7 +22,7 @@ void (async () => {
   });
   const line = (id: string) => ({ id, key: id, title: `Task ${id}`, status: "open", statusLabel: "To do", late: false, updated: "2026-12-15" });
   const model = (over: Partial<ProjectsModel> = {}): ProjectsModel => ({
-    projects: [card({}), card({ key: "ORB", name: "Orbit", open: 5 })], invalid: [], unassigned: { open: 2, tasks: [line("T-1"), line("T-2")] }, ...over,
+    projects: [card({}), card({ key: "ORB", name: "Orbit", open: 5 })], invalid: [], unassigned: { open: 2, tasks: [line("T-1"), line("T-2")] }, openTotal: 13, otherLabels: [], ...over,
   });
 
   let passed = 0;
@@ -47,8 +47,17 @@ void (async () => {
     assert.doesNotMatch(html, /\(2 unassigned\)|11 open/);
   });
 
+  check("tasks under a label no project claims are a part of the total, named in the header and listed (V60-22)", () => {
+    const other = render(model({ openTotal: 14, otherLabels: [{ label: "side project", open: 1 }] }));
+    assert.match(other, /14 open · 11 in projects/);
+    assert.match(other, /1 under other labels/);
+    assert.match(other, /aria-label="Tasks under other labels"/);
+    assert.match(other, /href="\/tasks\?project=side%20project"/);
+    assert.doesNotMatch(html, /other labels/, "no other labels, no part and no panel");
+  });
+
   check("with nothing outside a project the count is not a link", () => {
-    const none = render(model({ unassigned: { open: 0, tasks: [] } }));
+    const none = render(model({ unassigned: { open: 0, tasks: [] }, openTotal: 11 }));
     assert.match(none, /11 open · 11 in projects/);
     assert.match(none, /0 without a project/);
     assert.doesNotMatch(none, /unfiled=1/);

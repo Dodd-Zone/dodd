@@ -79,6 +79,10 @@ export interface ProjectsModel {
   /** Manifests that did not validate, named by file. */
   invalid: { file: string }[];
   unassigned: { open: number; tasks: ProjectTaskLine[] };
+  /** Every open task, the number the Tasks page shows: the projects' open tasks, the unassigned ones and the others below. */
+  openTotal: number;
+  /** Open tasks whose stored project label no listed project claims (the store keeps a free-text label as it is): counted here, never dropped. */
+  otherLabels: { label: string; open: number }[];
 }
 
 export interface ProjectInput {
@@ -160,8 +164,16 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
 
   const projects = keys.map(card).sort((a, b) => Number(a.status === "archived") - Number(b.status === "archived") || a.name.localeCompare(b.name));
   const loose = tasks.filter((t) => !projectOf(t.project) && isOpen(t)).sort(compareTasks);
+  const listed = new Set(keys);
+  const strays = new Map<string, number>();
+  for (const t of tasks) {
+    const key = projectOf(t.project);
+    if (key && !listed.has(key) && isOpen(t)) strays.set(key, (strays.get(key) ?? 0) + 1);
+  }
   return {
     projects,
+    openTotal: tasks.filter(isOpen).length,
+    otherLabels: [...strays].map(([label, open]) => ({ label, open })).sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)),
     invalid: input.invalid.map(({ file }) => ({ file })),
     unassigned: { open: loose.length, tasks: loose.slice(0, 5).map(line) },
     detail(key) {

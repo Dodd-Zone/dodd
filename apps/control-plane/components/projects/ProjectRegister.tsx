@@ -47,7 +47,7 @@ export function ProjectRegister({ projects, selected, onSelect }: { projects: Pr
                 <td><ProjectStatus status={p.status} /></td>
                 <td className="pj-scope pj-repos">{scope(p)}</td>
                 <td className="pj-ws">{p.source === "manifest" ? "Native overview" : "Tasks only"}</td>
-                <td className="pj-num">{p.open}{p.late ? <small className="pj-late"> · {p.late} overdue</small> : null}</td>
+                <td className="pj-num">{p.open}{p.late ? <small className="pj-late"><span className="pj-late-dot" aria-hidden="true"> · </span>{p.late} overdue</small> : null}</td>
                 <td className="pj-num">{p.questions}</td>
                 <td>
                   <button type="button" className="pj-more" aria-expanded={p.key === selected} aria-label={`Details: ${p.name}`} onClick={(e) => onSelect(p.key, e.currentTarget)}>

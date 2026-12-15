@@ -40,17 +40,19 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
       </div>
     );
   }
-  const { projects, invalid, unassigned } = model;
+  const { projects, invalid, unassigned, openTotal, otherLabels } = model;
+  const others = otherLabels.reduce((n, o) => n + o.open, 0);
   const open = projects.reduce((n, p) => n + p.open, 0);
   const missions = projects.reduce((n, p) => n + p.missions.length, 0);
   const active = projects.filter((p) => p.status === "active").length;
   const chosen = projects.find((p) => p.key === selected);
-  // One count, the filter Tasks uses (every open task): the total, then the part in projects and the part with none.
-  const total = open + unassigned.open;
+  // One count, the set Tasks lists (every open task): the total, then the part in projects, the part with no project
+  // and the part under labels no project claims, so the parts always add up.
+  const total = openTotal;
   const sub = projects.length ? (
     <>
       {projects.length} project{projects.length === 1 ? "" : "s"} ({active} active) · {total} open · {open} in projects ·{" "}
-      {unassigned.open ? <Link href="/tasks?unfiled=1">{unassigned.open} without a project</Link> : "0 without a project"} · {missions} mission{missions === 1 ? "" : "s"}
+      {unassigned.open ? <Link href="/tasks?unfiled=1">{unassigned.open} without a project</Link> : "0 without a project"}{others ? ` · ${others} under other labels` : null} · {missions} mission{missions === 1 ? "" : "s"}
     </>
   ) : "No projects yet";
 
@@ -72,6 +74,20 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
     </section>
   );
 
+  const otherSection = otherLabels.length ? (
+    <section className="pj-panel" aria-label="Tasks under other labels">
+      <header><h2>Tasks under other labels</h2><span>{others} open task{others === 1 ? "" : "s"} whose project is not listed above</span></header>
+      <ul className="pj-list">
+        {otherLabels.map((o) => (
+          <li key={o.label}>
+            <Link href={`/tasks?project=${encodeURIComponent(o.label)}`}>{o.label}</Link>
+            <span>{o.open} open</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
+
   return (
     <div className="projects">
       <PageHeading title="Projects" sub={sub} />
@@ -88,6 +104,7 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
             <>
               <ProjectRegister projects={projects} selected={selected} onSelect={(key, el) => { opener.current = el; setSelected(key); }} />
               {unassignedSection}
+              {otherSection}
             </>
           )}
           inspector={chosen ? (
@@ -132,7 +149,7 @@ export function ProjectsView({ model, glance = {}, error }: { model: ProjectsMod
           A project is a folder in <code>content/projects/&lt;name&gt;/</code> with a <code>project.yaml</code> that gives it a key and a name, or a project added in the task settings.
         </EmptyBlock>
       )}
-      {projects.length ? null : unassignedSection}
+      {projects.length ? null : <>{unassignedSection}{otherSection}</>}
     </div>
   );
 }
