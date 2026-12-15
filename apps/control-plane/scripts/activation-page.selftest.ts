@@ -167,6 +167,36 @@ void (async () => {
     assert.ok(body.includes('aria-label="Approved"') && body.includes('aria-label="Current"') && body.includes("pnpm -r test:e2e") && body.includes("long command long command"), "both lists, each command in full");
   });
 
+  await check("a check leads with what was added, before the full lists (V60-06)", () => {
+    const body = html(h(GroupBody, { g: byKey("check:PROJ1/main", "change") }));
+    const summary = body.indexOf('aria-label="What changed"');
+    assert.ok(summary >= 0 && body.includes("1 added · verify.deep"), "the summary names the added command");
+    assert.ok(summary < body.indexOf("Dodd keeps") && summary < body.indexOf('aria-label="Approved"'), "the summary comes first in the body");
+    assert.ok(body.slice(summary, body.indexOf('aria-label="Approved"')).includes("pnpm -r test:e2e"), "the summary shows the added command in full");
+    assert.ok(body.includes('href="#ac-command-lists"') && body.includes('id="ac-command-lists"'), "it links to both lists in execution order");
+  });
+
+  await check("a reordered, repeated or edited command list still leads with what changed (V60-06)", () => {
+    const base = byKey("check:PROJ1/main", "change");
+    const q = { label: "verify.quick", command: "pnpm -r typecheck" };
+    const f = { label: "verify.full", command: "pnpm -r test" };
+    const body = (approved: typeof q[], current: typeof q[]) => {
+      const out = html(h(GroupBody, { g: { ...base, commands: { approved, current } } }));
+      const at = out.indexOf('aria-label="What changed"');
+      return at >= 0 && at < out.indexOf("Dodd keeps") ? out.slice(at, out.indexOf('id="ac-command-lists"')) : "";
+    };
+    const reordered = body([q, f], [f, q]);
+    assert.ok(reordered.includes("Order changed") && reordered.includes('href="#ac-command-lists"'), "a reorder alone is named, with the link to both lists");
+    assert.ok(!/ added| removed/.test(reordered), "a reorder adds and removes nothing");
+    const repeated = body([q, f], [q, f, q]);
+    assert.ok(repeated.includes("1 repeated · verify.quick") && !repeated.includes("Order changed"), "a repeated command is named as a repeat");
+    assert.ok(body([q, q, f], [q, f]).includes("1 removed (a repeat) · verify.quick"), "one repeat fewer is named");
+    const edited = body([q, f], [q, { label: "verify.full", command: "pnpm -r test --bail" }]);
+    assert.ok(edited.includes("1 changed · verify.full") && edited.includes("pnpm -r test --bail") && edited.includes("was"), "a command edited in place is one change, old and new");
+    assert.ok(!/\d added|\d removed/.test(edited), "not an addition plus a removal");
+    assert.equal(body([q, f], [q, f]), "", "identical lists: no summary");
+  });
+
   await check("a restore shows the diff to the earlier revision and its own approval", () => {
     const g = byKey("skill:agents/skill-4", "restore");
     const a = view.approvalOf(g);
