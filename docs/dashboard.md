@@ -626,7 +626,8 @@ A token that is not understood stays in the title and is flagged.
   the saved value. An edit that did not save (an invalid value, a lost
   connection, a change saved elsewhere meanwhile) stays in its field, marked "Not
   saved" with the reason, until it saves or Escape puts back the saved value;
-  leaving the field again retries it. A single field is last writer wins: after a
+  leaving the field again retries it. A field the form stops showing (Waiting on,
+  once the status is no longer waiting) drops its unsaved edit. A single field is last writer wins: after a
   change saved elsewhere, leaving your edited field again saves your value over
   it. An empty title is refused with a message and "Put back" (or Escape)
   restores the saved one.
@@ -639,7 +640,7 @@ A token that is not understood stays in the title and is flagged.
   until you choose **Keep mine** (your draft replaces them) or **Take theirs**
   (your draft is dropped); "Show the saved notes" shows the other version. A
   draft that already matches the saved notes (its save landed but the reply was
-  lost) is no conflict.
+  lost) is no conflict: it is dropped, and the task opens in read mode.
 - An AI task with a `## Brief` section gets "Copy launch command".
 - Comments: yours are marked "me"; ones from the MCP server or the API carry the
   agent's name.

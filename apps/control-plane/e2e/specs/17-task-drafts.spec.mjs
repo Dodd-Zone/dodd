@@ -13,8 +13,8 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
   const api = `${base}/api/tasks`;
   const read = async (id) => (await page.request.get(`${api}/${id}`)).json();
   /** A task of this test's own (the rw server is shared), opened in the editor, its saves held back `delay` ms. */
-  const open = async (delay = 0) => {
-    const res = await page.request.post(api, { data: { title: `E2E drafts ${kind} ${++n} ${Date.now() % 100000}`, body: "start" } });
+  const open = async (delay = 0, extra = {}) => {
+    const res = await page.request.post(api, { data: { title: `E2E drafts ${kind} ${++n} ${Date.now() % 100000}`, body: "start", ...extra } });
     assert.ok(res.ok(), `creating a task: ${res.status()}`);
     const task = await res.json();
     if (delay) {
@@ -232,8 +232,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
     await go(`/tasks?view=list&task=${t.id}`);
     await eventually(async () => assert.equal(await state(), "Saved", "notes already saved show as a conflict after a reload"));
-    await done().click();
-    await readMode();
+    await readMode().catch(() => assert.fail("notes already saved reopened the form after a reload"));
   }
 
   // V60-12, away and back during a slow notes save (desktop register): the draft that already saved is no conflict.
@@ -245,7 +244,7 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
     await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
     await page.locator(".tk-row", { hasText: t.title }).first().click();
-    await page.getByLabel("Notes").waitFor();
+    await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
     await eventually(async () => assert.equal(await state(), "Saved", "returning to the task shows its saved notes as a conflict"));
   }
 
@@ -258,6 +257,10 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
     await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
     await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
+    await eventually(async () => assert.equal(await state(), "Saved"));
+    const edit = page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ });
+    if (await edit.isVisible()) await edit.click(); // the draft already saved: the task opens in read mode
     const notes = page.getByLabel("Notes");
     await notes.waitFor();
     await notes.press("Control+End");
@@ -267,6 +270,69 @@ flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, ph
     await eventually(async () => assert.ok(String(await page.evaluate((k) => localStorage.getItem(k), key)).includes(" beta"), "the closed editor's late reply removed the open editor's draft"));
     await page.waitForTimeout(300);
     assert.ok(String(await page.evaluate((k) => localStorage.getItem(k), key)).includes(" beta"), "the closed editor's late reply removed the open editor's draft");
+  }
+
+  // V60-80, a marked field that leaves the form: Waiting on fails to save, the status leaves waiting, and Done still closes.
+  {
+    const t = await open(0, { status: "waiting" });
+    let dropNext = true;
+    await page.route(`**/api/tasks/${t.id}`, (route) => {
+      if (route.request().method() !== "PATCH" || !dropNext) return route.fallback();
+      dropNext = false;
+      return route.abort(); // a dropped connection
+    });
+    const waitingOn = page.getByLabel("Waiting on");
+    await waitingOn.fill("the vendor");
+    await waitingOn.press("Tab");
+    await page.getByRole("alert").filter({ hasText: "Not saved" }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: /^Status:/ }).click();
+    await write(() => page.getByRole("option", { name: /^To do/ }).click());
+    await waitingOn.waitFor({ state: "detached" });
+    await done().click();
+    await readMode().catch(() => assert.fail("Done stays open on a field that is no longer in the form"));
+    assert.equal((await read(t.id)).status, "todo");
+  }
+
+  // V60-12, notes left by switching tasks during a slow save: once saved, no stored draft is left to show a false conflict.
+  if (!phone) {
+    const t = await open(2_500);
+    await page.getByLabel("Notes").fill("alpha");
+    const late = patched(t.id);
+    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click(); // the blur saves; this editor closes
+    await late;
+    const key = `dodd.task-draft.${t.id}`;
+    await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the saved draft stayed in storage after its editor closed"));
+    const now = await read(t.id);
+    assert.ok((await page.request.patch(`${api}/${t.id}`, { data: { body: "agent notes", ifUpdated: now.updated } })).ok(), "the agent's save");
+    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
+    await eventually(async () => {
+      assert.equal(await page.locator("textarea[aria-label=Notes]").count(), 0, "a leftover draft reopened the form");
+      assert.equal(await state(), "Saved");
+    });
+  }
+
+  // V60-12, a notes conflict whose saved notes are the text sent counts as saved: no error, and one Done closes.
+  {
+    const t = await open();
+    const notes = page.getByLabel("Notes");
+    await notes.fill("same text");
+    assert.ok((await page.request.patch(`${api}/${t.id}`, { data: { body: "same text", ifUpdated: t.updated } })).ok(), "the other tab's save");
+    assert.equal((await write(() => notes.press("Control+s"))).status(), 409);
+    await eventually(async () => assert.equal(await state(), "Saved"));
+    assert.equal(await page.getByText("not saved yet").count(), 0, "notes that are saved are reported as not saved");
+    await done().click();
+    await readMode().catch(() => assert.fail("Done did not close after a conflict that saved the same notes"));
+  }
+
+  // V60-12, a leftover stored draft equal to the saved notes: the task opens as usual and the draft is dropped.
+  {
+    const t = await open();
+    const key = `dodd.task-draft.${t.id}`;
+    await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, text: "start", base: "older notes" })), key);
+    await go(`/tasks?view=list&task=${t.id}`);
+    await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the leftover draft was not dropped"));
+    await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 }).catch(() => assert.fail("a leftover draft equal to the saved notes opened the form"));
   }
 
   // V60-80, a batch: when one save of those Done waits for fails, the editor stays open with its error.
