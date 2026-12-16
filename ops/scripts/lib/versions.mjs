@@ -31,6 +31,8 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
 import { REPAIRABLE_NATIVE } from './doctor-artifact.mjs';
+import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
+import { readLock } from '../../../packages/core-lib/src/locks.mjs';
 
 export const VERSIONS = 'versions';
 const STATE = 'state.json';
@@ -365,7 +367,6 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
  * offline (verifyCached). Returns { dir, reused, receipt }.
  */
 export async function prepareArtifactVersion(root, { name, artifact = name, repo }, version, { from = null, cacheOnly = false, expect = {}, fetchOpts = {}, ...opts } = {}) {
-  const { fetchRelease, verifyCached } = await import('./release-fetch.mjs');
   const cacheDir = path.join(root, CACHE);
   const got = cacheOnly
     ? await verifyCached({ cacheDir, name: artifact, version, expect, ...('platform' in fetchOpts && { platform: fetchOpts.platform, arch: fetchOpts.arch }) })
@@ -386,7 +387,8 @@ export function cacheGcPlan(root, { keep = [] } = {}) {
   const out = [];
   for (const e of fs.existsSync(cache) ? fs.readdirSync(cache, { withFileTypes: true }) : []) {
     const m = /^(.+?)-(\d+\.\d+\.\d+)(?:-[a-z0-9]+-[a-z0-9]+)?$/.exec(e.name);
-    if (e.isDirectory() && m && !wanted.includes(m[2]) && !fs.existsSync(path.join(cache, e.name, '.fetch.lock'))) out.push(path.join(cache, e.name));
+    // A fetch that holds its lock (lib/release-fetch.mjs lockFileFor) is never cleaned up under it.
+    if (e.isDirectory() && m && !wanted.includes(m[2]) && !readLock(lockFileFor(cache, e.name))) out.push(path.join(cache, e.name));
   }
   return out;
 }

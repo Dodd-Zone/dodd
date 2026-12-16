@@ -718,6 +718,23 @@ the release commit it cannot fast-forward: the script says to bring `main` into
 exits 1, the tag and GitHub release done. `--bundle <dir>` also writes a bundle
 for a PC without the remote ("Without the remote").
 
+**What publishing the release triggers.** Creating the GitHub release publishes it,
+and that starts `.github/workflows/release-artifacts.yml` ("The release workflow"
+below): it builds, checks and smokes the release artifacts on Windows, Linux and
+macOS, then attests them and uploads them, their manifests and `SHA256SUMS` to the
+release, about 10 to 30 minutes later. `--finish` itself is unchanged and does not
+wait for it; it publishes the release only after `main` holds the tag's commit, so
+the workflow's on-`main` check passes. Any token starts it, a person's or a GitHub
+App installation's (`gh release create` as `--finish` runs it), except a workflow's
+own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
+it. Check the run under Actions > release-artifacts. When it fails the release has no
+assets (git installs are not affected):
+- **A runner or network flake:** **Re-run failed jobs** on that run, within 7 days
+  (the passed platforms' files are kept that long).
+- **A failure in the workflow or the scripts themselves:** a re-run uses the tag
+  commit's files, and a manual run never publishes, so fix it in a PR and release
+  the next patch version.
+
 The finish timing summary reports the CI wait on the merge commit and the
 publication phase, from tagging through the GitHub release, any configured
 snapshot publication, stage synchronization and the optional bundle. A finish
@@ -751,10 +768,10 @@ account override when running `--finish`.
 A release artifact is the core ready to run on one platform, without git, pnpm or a
 build on the user's machine: the tag's files, the production `node_modules` and the
 built dashboard (`.next`), in one tarball with a manifest of every file. Releases are
-built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified). Nothing
-installs from artifacts yet: the runtime mode, the release workflow and the update
-path that read them come in later releases. Downloading and verifying one already
-works ("Upgrading", [Release artifacts from GitHub](#release-artifacts-from-github)).
+built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified) by the
+release workflow (below). Nothing installs from artifacts yet: the update path that
+reads them comes in a later release. Downloading and verifying one already works
+("Upgrading", [Release artifacts from GitHub](#release-artifacts-from-github)).
 
 **Build one** on the platform it is for: it always builds for the machine it runs on
 (the install and the native binaries are per OS, so there is no cross-build):
@@ -843,6 +860,85 @@ named `.dodd-release-receipt.json` in any case. Then check that the manifest ass
 hashes to its `SHA256SUMS` line and equals the `dodd-release.json` inside the
 tarball byte for byte, before trusting its links: only then `createLink` each
 manifest link, and last `verifyTree`.
+
+**Check a built artifact** the way an install will read it (the order above, without
+the attestation):
+
+```bash
+node ops/scripts/artifact-check.mjs --tag v0.61.0 --tarball <dir>/dodd-core-0.61.0-win32-x64.tar.gz --into <new folder>
+node <new folder>/ops/scripts/core-only-smoke.mjs --core <new folder>
+```
+
+`artifact-check.mjs` checks the tarball and the manifest asset against their
+`SHA256SUMS` lines (`--sums <file>`, default the `<tarball>.sha256` beside it),
+extracts into the new folder, and checks that the `dodd-release.json` inside is the
+asset, is for `--tag` (its `tag` and `version`) and was built for this platform. Then
+it creates the links, runs `verifyTree` with the manifest pinned, and last runs the
+MCP smoke (`smokeMcp`) against a throwaway copy of the artifact's
+`templates/workspace` (`--no-mcp` skips it). It leaves the folder for
+`core-only-smoke.mjs --core`, which starts it and checks health, every page and
+doctor's integrity row (docs/setup.md).
+
+### The release workflow
+
+`.github/workflows/release-artifacts.yml` makes the artifacts of every core release.
+
+- **When:** a GitHub release is published (`release.mjs --finish` creates it;
+  "Releasing" above).
+- **Tag** (one job): settles the tag and its commit for every other job. A release's
+  tag must still be at the release event's commit and must be on `main`
+  (`refs/remotes/origin/main`, named in full so a tag called `origin/main` cannot
+  stand in for it), or nothing is built. Each build refuses to start when the tag now
+  resolves to another commit, and Sums refuses a manifest whose `tag` or `commit`
+  differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
+  mix in a platform built from an unchecked commit.
+- **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
+  `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
+  commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
+  extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
+  its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
+  gated on `MACOS_CI`: hosted runners are free on this public repo, and
+  `darwin-arm64` is a release platform.
+- **Sums:** when every platform passed, one job downloads each platform's files by
+  name into a folder of their own. It refuses any other file, and a `.sha256` that
+  lists anything but that platform's tarball and manifest. It checks them, and combines
+  the six lines into `SHA256SUMS`. A failed platform means no assets at all.
+- **Publish** (release only): checks it holds exactly the six assets and
+  `SHA256SUMS`, and that they match. It attests every asset listed in `SHA256SUMS`
+  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads the
+  six by name with `gh release upload --clobber`, so a re-run replaces a partial
+  upload, and `SHA256SUMS` last.
+- **Verify a downloaded asset** against the attestation, pinned to this workflow and
+  the tag, and to hosted runners:
+
+  ```bash
+  gh attestation verify dodd-core-0.61.0-win32-x64.tar.gz --repo Dodd-Zone/dodd \
+    --signer-workflow Dodd-Zone/dodd/.github/workflows/release-artifacts.yml \
+    --source-ref refs/tags/v0.61.0 --deny-self-hosted-runners
+  ```
+
+  `--repo` alone also accepts an attestation made by any other workflow or ref of the
+  repository.
+- **Dry run:** a pull request that changes the workflow, `build-artifact.mjs`,
+  `artifact-check.mjs`, `lib/release-artifact.mjs` or `core-only-smoke.mjs` runs it
+  as a check; any branch can run it by hand: Actions > release-artifacts > Run
+  workflow, or `gh workflow run release-artifacts.yml --repo Dodd-Zone/dodd --ref
+  <branch> [-f tag=v<X.Y.Z>]`. Tag, Build and Sums run as above, with artifact names
+  starting `dryrun-`; Publish is skipped. A given `tag` that is not on `main` gets a
+  warning. With no `tag`, it builds the run's own commit under a tag
+  `v<package.json version>` made in each runner and never pushed. A tag from before
+  this workflow cannot pass: its own smoke has no `--core`.
+- **Permissions:** the workflow grants nothing by default. Tag, Build and Sums can
+  only read; Publish alone has `contents: write`, `id-token: write` (the signing
+  certificate) and `attestations: write`, and checks out no code. Actions are pinned
+  by commit SHA, with the version in a comment, and use no caches. No secrets: the
+  job token does it all. The organization's and repository's Actions settings must
+  not cap the token below these job-level permissions. When they restrict which
+  actions may run, they must allow `actions/*` and `pnpm/action-setup`.
+- **Who can make a release tag:** anyone who can push a `v*` tag and publish a
+  release could start a release run. The on-`main` and same-commit checks limit the
+  damage. A tag ruleset on the repository closes it: for `v*` tags, it blocks
+  creation, update (a force-move) and deletion for everyone but release maintainers.
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
 
@@ -1225,10 +1321,17 @@ failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
    At the limit the message says when it resets, and suggests `gh auth login`,
    `GH_TOKEN` or `--from`. A 5xx from the API is retried once.
 2. **Take the artifact's cache folder,** `<org>/versions/cache/<artifact>/` (the
-   tarball's name without `.tar.gz`): an exclusive lock file, `.fetch.lock`, for the
-   whole run (another run is refused with `busy`; the lock of a process that no longer
-   runs is taken over), and the old `receipt.json` is deleted. A receipt exists only
-   while the files beside it passed every check of the run that wrote it.
+   tarball's name without `.tar.gz`), under one lock per artifact for the whole run:
+   `<org>/versions/cache/.locks/<artifact>.lock`, taken with the core's lock module
+   (`packages/core-lib/src/locks.mjs`: exactly one winner by hard link, takeover of a
+   stale lock one taker at a time through `<lock>.takeover`, released locks and
+   tombstones in `.locks/old/`, pruned after 7 days). Another run is refused with
+   `busy`, naming the file to delete if no fetch runs. A lock is stale when its process
+   no longer runs, or when it cannot be read and is older than a minute (a writer that
+   died); a live lock has no age limit, since a download may take longer than any. Then
+   the old `receipt.json` is deleted: a receipt exists only while the files beside it
+   passed every check of the run that wrote it. A file-system error anywhere (a cache
+   path that is a file, no permission) is refused with code `io`, never raw.
 3. **The tag is on main:** the tag's commit (an annotated tag is peeled), then the
    compare API against the fully qualified branch, `refs/heads/main...<commit>`, so a
    tag named `main` cannot stand in for it: the status must be `behind` or `identical`
@@ -1257,9 +1360,12 @@ failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
    folder (where Windows would look first, so a planted `gh.exe` could receive the token
    and answer "verified") or through an empty or relative entry; on Windows only
    `gh.exe` counts. The token lookup uses the same path. Only "gh cannot
-   do the check" is `not-checked` and lets the fetch go on: gh not installed, too old
-   for `--source-ref`, or no token. Anything else that is not verified stops it: gh
-   rejects the tarball, finds no attestation, times out or overflows its output.
+   do the check" is `not-checked` and lets the fetch go on: gh not found on `PATH` or
+   could not be run, too old (its `attestation verify --help` succeeds without
+   `--source-ref`, or reports an unknown command or flag), or no token. Anything else
+   that is not verified stops it: `--help` failing for another reason (a configuration
+   error, say), gh rejecting the tarball, finding no attestation, timing out or
+   overflowing its output.
    **Without an attestation, only the release's own `SHA256SUMS` ties the bytes to the
    repository** (anyone who can upload release assets can replace both); the CLI says
    so when the result is `not-checked`.
