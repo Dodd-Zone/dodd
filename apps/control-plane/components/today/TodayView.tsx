@@ -516,7 +516,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
       </header>
       <p className="td-weekline">
         <span>This week, to {shortDate(h.windowEnd)}:</span>
-        <span data-tone={h.overdue.length ? "danger" : undefined}>{h.overdue.length} overdue</span>
+        <span data-tone={h.overdue.length ? "warn" : undefined}>{h.overdue.length} overdue</span>
         <span>{todayCount} today</span>
         <span>{ahead} later this week</span>
         {h.later.length ? <span>{h.later.length} dated after</span> : null}

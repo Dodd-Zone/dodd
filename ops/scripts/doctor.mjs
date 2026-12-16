@@ -292,14 +292,17 @@ let cfg = null;
   if (QUICK) skip('job definitions', '--quick');
   else if (depsError) skip('job definitions', NO_DEPS);
   else {
-    const v = capturePnpm(['--filter', '@dodd/job-config', 'validate'], { cwd: CORE, env: { ...process.env, DODD_HOME: WS } });
+    // The package's validate script, run directly: a release artifact has no pnpm. (This called an
+    // unimported capturePnpm before, so every full run crashed.)
+    const r = run(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts'], { cwd: path.join(CORE, 'packages', 'job-config'), env: { ...process.env, DODD_HOME: WS } });
+    const v = { status: r.status, output: r.out };
     if (v.status === 0) {
       ok('job definitions', lastLine(v.output));
       // validate prints "warning: ..." for a packOverrides entry whose pack is gone (not a config error).
       for (const l of v.output.split(/\r?\n/)) if (l.startsWith('warning: ')) warn('pack override', l.slice('warning: '.length));
     } else {
       const errs = v.output.split(/\r?\n/).filter((l) => /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
-      bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (pnpm --filter @dodd/job-config validate)`);
+      bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
   }
   // Dodd's own work lives in content/meta/ since core 0.5.0 (templates/workspace/content/meta/).

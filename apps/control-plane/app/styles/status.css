@@ -35,7 +35,7 @@
 .badge { justify-content: center; flex: none; }
 .badge .i { flex: none; }
 .badge-due { min-width: 92px; }
-.badge-due[data-tone="late"] { --c: var(--danger); --t: var(--danger-weak); }
+.badge-due[data-tone="late"] { --c: var(--warn); --t: var(--warn-weak); }
 .badge-due[data-tone="today"] { --c: var(--warn); --t: var(--warn-weak); }
 .badge-due[data-tone="soon"] { --c: var(--fg); }
 .badge-due[data-tone="planned"] { --c: var(--fg-2); }

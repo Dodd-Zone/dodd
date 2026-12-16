@@ -120,6 +120,16 @@ try {
   const hoistedWeb = nextWebCommand(artDash, dashboardEnvironment({}, 4000, 'artifact'), 4000, 'artifact');
   check('artifact: next start from the dashboard folder itself', hoistedWeb.cwd === artDash && hoistedWeb.args[1] === 'start' && hoistedWeb.command === process.execPath, hoistedWeb);
   check('artifact: the hoisted Next in the core root is found', hoistedWeb.args[0] === path.join(hoisted, 'dist', 'bin', 'next'), hoistedWeb.args[0]);
+  // The core reached through an alias: a junction (the versions layout's link), and a resolver that keeps the
+  // alias spelling the way Node does on a mapped (subst) drive. Both sides are compared as real paths.
+  const alias = path.join(tmp, 'artifact alias');
+  fs.symlinkSync(artifact, alias, 'junction');
+  const viaAlias = throwsMsg(() => nextBin(path.join(alias, 'apps', 'control-plane'), 'artifact'));
+  check('artifact through a junction: its Next is found', viaAlias === null, viaAlias);
+  const aliasSpelling = (from, id) => path.join(alias, 'node_modules', 'next', 'dist', 'bin', 'next');
+  const viaSubst = throwsMsg(() => nextBin(path.join(alias, 'apps', 'control-plane'), 'artifact', { resolve: aliasSpelling }));
+  check('artifact: a resolver that keeps the alias spelling (a subst drive) is not refused', viaSubst === null, viaSubst);
+  check('artifact: the alias still cannot reach a Next outside the core', /outside this release artifact/.test(throwsMsg(() => nextBin(path.join(alias, 'apps', 'control-plane'), 'artifact', { resolve: () => path.join(parent, 'node_modules', 'next', 'dist', 'bin', 'next') })) ?? ''));
   check('source: Next stays the dashboard-local one', nextWebCommand(path.join(source, 'apps', 'control-plane'), {}, 38472).args[0] === path.join(source, 'apps', 'control-plane', 'node_modules', 'next', 'dist', 'bin', 'next'));
   check('artifact: no private project mirror on a selected port', !fs.readdirSync(artDash).some((n) => n.startsWith('.next-launch-')), fs.readdirSync(artDash));
 

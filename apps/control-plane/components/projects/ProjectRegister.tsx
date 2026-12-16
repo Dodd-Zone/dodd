@@ -5,16 +5,18 @@
 // Pinned by scripts/project-hub.selftest.ts.
 
 import Link from "next/link";
+import { StatusTag, type TagTone } from "@/components/ui/StatusTag";
 import type { ProjectCard } from "@/lib/projects-model";
 
-/** A status is a glyph and a word, never colour alone. */
-const GLYPH: Record<string, string> = { active: "◐", paused: "■", archived: "○" };
+/** One status vocabulary (DS13): active is the doing tone, paused waits, archived is off. */
+const TONE: Record<string, TagTone> = { active: "doing", paused: "waiting", archived: "off" };
 
 export function ProjectStatus({ status }: { status: string }) {
+  const word = status ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown";
   return (
-    <span className="mr-status" data-status={status}>
-      <span aria-hidden="true">{GLYPH[status] ?? "·"}</span> {status}
-    </span>
+    <StatusTag tone={TONE[status] ?? "todo"}>
+      {word}
+    </StatusTag>
   );
 }
 

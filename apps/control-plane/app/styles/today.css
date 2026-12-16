@@ -119,6 +119,7 @@
 .td-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .td-weekline { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-5); color: var(--fg-3); font: var(--text-mono)/16px var(--font-mono); }
 .td-weekline [data-tone="danger"] { color: var(--danger); }
+.td-weekline [data-tone="warn"] { color: var(--warn); }
 .td-now { margin: 0 0 var(--space-5); padding: var(--space-5) var(--space-6); border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--surface-0); }
 .td-now-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .td-now-tag { background: var(--accent-weak); color: var(--accent); }
@@ -285,9 +286,10 @@ a.srow2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; b
 /* Phone (0151): jump chips, rows in one column, every button a 44px target. */
 @media (max-width: 760px) {
   .td-jump { display: flex; gap: var(--space-3); overflow-x: auto; margin: 0 0 var(--space-6); padding-bottom: 2px; }
-  .td-jump a { flex: none; display: inline-flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-5); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); color: var(--fg); font: 500 var(--text-meta) var(--font-mono); text-decoration: none; }
+  .td-jump a { flex: none; display: inline-flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-5); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); color: var(--fg); font: 500 var(--text-meta) var(--font-sans); text-decoration: none; }
   .td-jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .td-jump b { color: var(--fg-3); font-weight: 500; }
+  /* Inter labels, mono counts (DS3, v0.61 N11). */
+  .td-jump b { color: var(--fg-3); font-weight: 500; font-family: var(--font-mono); }
   .td-need { grid-template-columns: minmax(0, 1fr); }
   .td-need-acts { justify-content: stretch; max-width: none; }
   .td-need-acts > .s-btn, .td-need-acts > .td-answered { flex: 1 1 auto; justify-content: center; }

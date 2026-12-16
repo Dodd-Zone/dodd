@@ -62,8 +62,8 @@ async function runScript(fx, script, args, opts = {}) {
   return runAsync([path.join(scripts, script), ...args], { env: fx.env, ...opts });
 }
 
-async function doctorReport(fx, args = []) {
-  const result = await runScript(fx, 'doctor.mjs', ['--ws', fx.ws, '--quick', '--json', ...args]);
+async function doctorReport(fx, args = [], { quick = true } = {}) {
+  const result = await runScript(fx, 'doctor.mjs', ['--ws', fx.ws, ...(quick ? ['--quick'] : []), '--json', ...args]);
   const report = JSON.parse(result.stdout);
   assert.equal(result.status, report.counts.fail ? 1 : 0, result.stderr);
   const find = (section, check) => report.rows.find((row) => row.section === section && row.check === check);
@@ -131,6 +131,12 @@ try {
   ]);
 
   const clean = cleanRep.find;
+
+  // The full run (no --quick) reaches the slow checks, the job definitions among them: it must
+  // finish with a report (a full run once crashed on an unimported helper there).
+  const full = await doctorReport(makeFixture('full'), [], { quick: false });
+  assert.equal(full.find('Config', 'job definitions')?.result, 'ok', JSON.stringify(full.find('Config', 'job definitions')));
+  assert.match(full.find('Config', 'job definitions').detail, /job definition\(s\) valid/);
   assert.equal(node24?.result, 'ok');
   assert.equal(node22?.result, 'warn', 'Node 22 is a warning, not a failure');
   assert.match(node22.detail, /Node 24 or newer/);
@@ -275,6 +281,10 @@ try {
   assert.equal(a.platform, undefined);
   // The launcher's quick check: a valid manifest for this platform with the release's build.
   assert.equal(artifactStartProblem(art), null);
+  const artAlias = path.join(tmp, 'artifact alias');
+  fs.symlinkSync(art, artAlias, 'junction');
+  assert.equal(artifactStartProblem(artAlias), null, 'the start check passes through a link to the core');
+  fs.unlinkSync(artAlias);
   assert.match(artifactStartProblem(art, { host: 'plan9-x64' }), /built for .*, this machine is plan9-x64/);
   // What the running core writes is not a change: Next's runtime cache and trace, ensure-native's aside copy.
   put('apps/control-plane/.next/cache/fetch-cache/x', 'runtime\n');
