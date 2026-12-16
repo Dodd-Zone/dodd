@@ -164,7 +164,9 @@ In order, it:
 4. Records the org in `~/.dodd/installs.json`. The `dodd` command from npm uses it
    to find the core when you run it outside the org folder. A file setup cannot
    read, or one of another schema, is left alone and setup stops before writing
-   anything.
+   anything. Another dodd run holding the record's lock stops setup at this step,
+   after the workspace is made; run setup again when it is done. Orgs are matched
+   and stored by their real path.
 5. Offers the catalog packs (`--packs github,widget`, or `none`). A pack installs
    with `dodd packs install`, which needs the versions layout and git. setup adds
    the pack's `moduleRoots` line and its `CLAUDE.fragment.md` import. For a core

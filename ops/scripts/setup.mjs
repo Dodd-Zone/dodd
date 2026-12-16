@@ -26,6 +26,7 @@ import { versionInfo } from './lib/versions.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
 /** Owner decision Q4: the org folder when --org is not given (the npm CLI uses the same). */
@@ -66,6 +67,9 @@ export function layoutPaths({ platform = process.platform, home, core, org = nul
   const key = (x) => (platform === 'win32' ? x.toLowerCase() : x);
   if (key(p.dirname(wsDir)) !== key(orgDir)) {
     throw new SetupError('workspace-outside-org', `${wsDir} must be a folder directly in the org folder ${orgDir}: its start and open scripts find the core at ../dodd-core`);
+  }
+  if (platform === 'win32' && /[. ]$/.test(p.basename(wsDir))) {
+    throw new SetupError('workspace-reserved', `${wsDir}: Windows drops a trailing dot or space from a folder name, so pick a name without one`);
   }
   if (RESERVED.includes(key(p.basename(wsDir)))) {
     throw new SetupError('workspace-reserved', `${wsDir} is the org's ${p.basename(wsDir)} folder, not a place for a workspace: pick another name with --ws <org>/<name>`);
@@ -155,19 +159,28 @@ export function readInstalls(file) {
   return rec;
 }
 
-/** Take `file` as a lock (the CLI's rule: exclusive create, holding the pid; a dead owner's lock is taken over). */
-function acquireLock(file) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try { fs.writeFileSync(file, `${process.pid}\n`, { flag: 'wx' }); return () => fs.rmSync(file, { force: true }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    let pid = 0;
-    try { pid = Number(fs.readFileSync(file, 'utf8').trim()); } catch { /* removed meanwhile */ }
-    let alive = !Number.isInteger(pid) || pid <= 0;
-    if (!alive) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; } }
-    if (alive) throw new SetupError('installs-busy', `${file} is in use by another dodd run (process ${pid || 'unknown'}); wait for it, or delete ${file} if none runs.`);
-    fs.rmSync(file, { force: true });
+// The lock on installs.json is the core's lock file (packages/core-lib/src/locks.mjs), taken exactly as the
+// npm CLI takes it (Dodd-Zone/dodd-cli src/lock.mjs, on a byte-identical copy of locks.mjs), so both sides
+// share one protocol: the record is { pid, startedAt, by }, and a holder is stale when it is unreadable
+// past locks.mjs's grace, its process is gone, or it started more than LOCK_STALE_MS ago (a reused pid).
+/** installs.json's lock is held for moments: older than this, it is stale even when its pid runs. */
+export const LOCK_STALE_MS = 35 * 60 * 1000;
+const pidAlive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/** The CLI's holderGone, with the same age rule. */
+export function holderGone(holder, { staleMs = LOCK_STALE_MS, now = Date.now() } = {}) {
+  if (holder.unreadable) return true; // takeLock keeps a young unreadable lock held
+  if (!pidAlive(holder.pid)) return true;
+  const started = Date.parse(holder.startedAt ?? '');
+  return staleMs > 0 && Number.isFinite(started) && now - started > staleMs;
+}
+
+/** Take `file`; returns the function that releases it. Another live dodd run holding it stops setup (installs-busy). */
+export function acquireLock(file, { staleMs = LOCK_STALE_MS } = {}) {
+  const taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-setup' }, { isStale: (h) => holderGone(h, { staleMs }) });
+  if (!taken.ok) {
+    throw new SetupError('installs-busy', `${file} is in use by another dodd run (process ${taken.holder?.pid || 'unknown'}, ${taken.why}); wait for it, or delete ${file} if none runs.`);
   }
-  throw new SetupError('installs-busy', `could not lock ${file}.`);
+  return () => { releaseLock(file); pruneTombstones(path.dirname(file)); };
 }
 
 /** Add or refresh this org in ~/.dodd/installs.json (the npm CLI's forwarder reads it); it becomes the default. */
@@ -175,10 +188,11 @@ export function recordInstall(file, { org, ws, kind, version }, now = new Date()
   const release = acquireLock(`${file}.lock`);
   try {
     const rec = readInstalls(file);
-    const mine = (i) => typeof i?.org === 'string' && pathKey(path.resolve(i.org)) === pathKey(path.resolve(org));
+    org = realish(org);
+    const mine = (i) => sameOrg(i?.org, org);
     const old = rec.installs.find(mine) ?? {};
     rec.installs = rec.installs.filter((i) => !mine(i));
-    rec.installs.push({ ...old, org, workspace: ws, kind, version, at: now.toISOString() });
+    rec.installs.push({ ...old, org, workspace: realish(ws), kind, version, at: now.toISOString() });
     rec.default = org;
     writeAtomic(file, `${JSON.stringify(rec, null, 2)}\n`);
     return rec;
@@ -186,7 +200,9 @@ export function recordInstall(file, { org, ws, kind, version }, now = new Date()
 }
 
 /** Whether `org` is in the record already. */
-const recorded = (rec, org) => rec.installs.some((i) => typeof i?.org === 'string' && pathKey(path.resolve(i.org)) === pathKey(path.resolve(org)));
+const recorded = (rec, org) => rec.installs.some((i) => sameOrg(i?.org, org));
+/** One org, by real path (a junction or an 8.3 name is the same org), without case on Windows. */
+const sameOrg = (a, b) => typeof a === 'string' && pathKey(realish(a)) === pathKey(realish(b));
 
 /** Add `entry` to moduleRoots in the workspace config, keeping its comments. */
 export function addModuleRoot(core, ws, entry) {
@@ -269,9 +285,16 @@ export async function setup(o, io) {
   const linkStat = fs.lstatSync(L.coreLink, { throwIfNoEntry: false });
   if (within(L.org, coreReal)) throw new SetupError('org-in-core', `${L.org} is this core's folder or inside it; the org folder holds the core as dodd-core, beside the workspace. Pick another with --org <folder>.`);
   if (within(coreReal, L.org) && !(linkStat && samePath(L.coreLink, core))) {
-    throw new SetupError('org-contains-core', `This core (${coreReal}) is inside ${L.org} but is not its dodd-core: move the clone to ${L.coreLink}, or pick another folder with --org <folder>.`);
+    const release = within(coreReal, path.join(L.org, 'versions'));
+    throw new SetupError('org-contains-core', release
+      ? `This core is a release folder in ${path.join(L.org, 'versions')}, but ${L.coreLink} does not link to it: run setup through ${L.coreLink}, or reinstall with npx @dodd-zone/dodd@latest setup --org ${L.org}.`
+      : `This core (${coreReal}) is inside ${L.org} but is not its dodd-core: move the clone to ${L.coreLink}, or pick another folder with --org <folder>.`);
   }
   if (within(L.ws, coreReal)) throw new SetupError('workspace-in-core', `${L.ws} is inside this core; pick another with --ws <org>/<name>.`);
+  // By real path too: a link named like a workspace may lead into versions/ or packages/.
+  for (const name of RESERVED.slice(1)) {
+    if (within(L.ws, path.join(L.org, name))) throw new SetupError('workspace-reserved', `${L.ws} leads into the org's ${name} folder; pick another with --ws <org>/<name>.`);
+  }
   const orgState = classifyOrg(L.org);
   if (orgState === 'other') {
     const msg = `${L.org} exists and is not a Dodd org folder.`;

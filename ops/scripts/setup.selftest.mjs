@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
-import { GITIGNORE, INSTALLS_SCHEMA, SetupError, addModuleRoot, fillTemplate, layoutPaths, parseArgs, readInstalls, recordInstall, setup } from './setup.mjs';
+import { GITIGNORE, INSTALLS_SCHEMA, SetupError, acquireLock, addModuleRoot, holderGone, fillTemplate, layoutPaths, parseArgs, readInstalls, recordInstall, setup } from './setup.mjs';
 
 const core = fileURLToPath(new URL('../../', import.meta.url));
 const entry = path.join(core, 'ops', 'scripts', 'dodd.mjs');
@@ -18,6 +18,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-setup-'));
 const yaml = yamlLib(core);
 const lf = (s) => s.replace(/\r\n/g, '\n');
 const read = (...p) => fs.readFileSync(path.join(...p), 'utf8');
+/** The record stores real paths (macOS's /var is /private/var). */
+const R = (p) => fs.realpathSync.native(p);
 let n = 0;
 const step = (name) => { n++; console.log(`ok ${n} - ${name}`); };
 // Harness homes and the workspace from this shell must never leak into a test run.
@@ -112,9 +114,9 @@ async function main() {
   assert.deepEqual(await launchStrategy(ws, path.join(org, 'dodd-core')), { name: 'standard' }, 'the stock launchers pass the fingerprint check');
   const installs = JSON.parse(read(home, '.dodd', 'installs.json'));
   assert.equal(installs.schema, INSTALLS_SCHEMA);
-  assert.equal(installs.default, org);
+  assert.equal(installs.default, R(org));
   assert.equal(installs.installs.length, 1);
-  assert.deepEqual({ ...installs.installs[0], at: null }, { org, workspace: ws, kind: fs.existsSync(path.join(core, '.git')) ? 'git' : 'source', version: JSON.parse(read(core, 'package.json')).version, at: null });
+  assert.deepEqual({ ...installs.installs[0], at: null }, { org: R(org), workspace: R(ws), kind: fs.existsSync(path.join(core, '.git')) ? 'git' : 'source', version: JSON.parse(read(core, 'package.json')).version, at: null });
   assert.match(first.text, /DODD_NO_BROWSER is set, so nothing was started/);
   assert.equal(first.calls.length, 0, 'no packs, sync or start under --yes without --packs/--sync and DODD_NO_BROWSER');
   step('--yes makes the org, the workspace and the install record; launchers pass launch-strategy');
@@ -155,8 +157,8 @@ async function main() {
   assert.equal(JSON.parse(read(ws2, '.claude/settings.json')).extraKnownMarketplaces.dodd.source.path, path.join(org2, 'dodd-core').split(path.sep).join('/'));
   assert.equal(read(ws2, 'dodd.config.yaml'), 'identity:\n  name: Keep Me\n');
   const rec = JSON.parse(read(home, '.dodd', 'installs.json'));
-  assert.equal(rec.default, org2);
-  assert.deepEqual(rec.installs.map((i) => i.org), [org, org2], 'other orgs stay recorded');
+  assert.equal(rec.default, R(org2));
+  assert.deepEqual(rec.installs.map((i) => i.org), [R(org), R(org2)], 'other orgs stay recorded');
   step('the marketplace placeholder is filled in an existing workspace; other installs stay');
 
   // 8. Refusals: a non-Dodd default folder under --yes, another core in the org, a cancelled prompt.
@@ -295,19 +297,102 @@ async function main() {
   assert.ok(!fs.existsSync(org13), 'nothing written when the record is refused');
   assert.equal(read(home13, '.dodd', 'installs.json'), v2);
   // Odd entries are kept and skipped; the entry's other fields and the CLI's path keys are kept.
-  fs.writeFileSync(broken, JSON.stringify({ schema: INSTALLS_SCHEMA, default: null, installs: [null, 7, { org: 'Y', kind: 'artifact', channel: 'beta' }] }));
-  const y = path.resolve('Y');
+  const y = path.join(R(tmp), 'Y');
+  fs.writeFileSync(broken, JSON.stringify({ schema: INSTALLS_SCHEMA, default: null, installs: [null, 7, { org: y, kind: 'artifact', channel: 'beta' }] }));
   const kept = recordInstall(broken, { org: path.join(y, '.', 'sub', '..'), ws: path.join(y, 'dodd'), kind: 'git', version: '1.0.0' });
   assert.deepEqual(kept.installs.slice(0, 2), [null, 7]);
   assert.equal(kept.installs.length, 3, 'Y and its spelling Y/./sub/.. are one org');
   assert.equal(kept.installs[2].channel, 'beta', 'the entry keeps fields setup does not own');
-  // The CLI's lock: a live owner makes setup stop; a dead owner's lock is taken over.
-  fs.writeFileSync(broken + '.lock', `${process.pid}\n`);
-  assert.throws(() => recordInstall(broken, { org: 'Z', ws: 'Z/dodd', kind: 'git', version: '1' }), (e) => e.code === 'installs-busy');
-  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
-  fs.writeFileSync(broken + '.lock', `${dead}\n`);
-  assert.equal(recordInstall(broken, { org: 'Z', ws: 'Z/dodd', kind: 'git', version: '1' }).default, 'Z');
-  assert.ok(!fs.existsSync(broken + '.lock'));
+  // A junction to an org is the same org: one entry, the real path as the default.
+  const orgJ = path.join(tmp, 'org j');
+  fs.mkdirSync(orgJ);
+  fs.symlinkSync(orgJ, path.join(tmp, 'org j link'), 'junction');
+  recordInstall(broken, { org: orgJ, ws: path.join(orgJ, 'dodd'), kind: 'git', version: '1' });
+  const viaLink = recordInstall(broken, { org: path.join(tmp, 'org j link'), ws: path.join(tmp, 'org j link', 'dodd'), kind: 'git', version: '1' });
+  assert.equal(viaLink.installs.filter((i) => i?.org === R(orgJ)).length, 1, 'a junction does not add a second entry');
+  assert.equal(viaLink.default, R(orgJ));
+  // The core's lock file (locks.mjs), taken as the CLI takes it: a live holder makes setup stop;
+  // a dead holder's lock, one older than 35 minutes (a reused pid), or an unreadable one past its grace is taken over.
+  const z = path.join(R(tmp), 'Z');
+  const lockFile = broken + '.lock';
+  const lockRec = (pid) => JSON.stringify({ pid, startedAt: new Date().toISOString(), by: 'dodd-cli' });
+  const record = () => recordInstall(broken, { org: z, ws: path.join(z, 'dodd'), kind: 'git', version: '1' });
+  const setAge = (f, ms) => { const t = new Date(Date.now() - ms); fs.utimesSync(f, t, t); };
+  fs.writeFileSync(lockFile, lockRec(process.pid));
+  assert.throws(record, (e) => e.code === 'installs-busy', 'a live holder');
+  assert.equal(JSON.parse(read(lockFile)).pid, process.pid, 'a live lock is never moved or deleted');
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, startedAt: new Date(Date.now() - 40 * 60 * 1000).toISOString(), by: 'dodd-cli' }));
+  assert.equal(record().default, z, 'a lock started 40 minutes ago is stale even with a live pid');
+  const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+  fs.writeFileSync(lockFile, lockRec(dead));
+  assert.equal(record().default, z, 'a dead holder is taken over');
+  fs.writeFileSync(lockFile, 'torn');
+  assert.throws(record, (e) => e.code === 'installs-busy', 'an unreadable lock in its grace is being written');
+  setAge(lockFile, 2 * 60 * 1000);
+  fs.writeFileSync(lockFile + '.takeover', '1\n');
+  setAge(lockFile + '.takeover', 60 * 1000);
+  assert.equal(record().default, z, 'an unreadable lock past its grace is taken over; a crashed taker\'s guard is cleared');
+  assert.ok(!fs.existsSync(lockFile) && !fs.existsSync(lockFile + '.takeover'), 'no lock or guard left');
+  // The record the CLI reads, and its staleness rule: no startedAt with a live pid is held.
+  const release = acquireLock(lockFile);
+  const held = JSON.parse(read(lockFile));
+  assert.deepEqual(Object.keys(held).sort(), ['by', 'pid', 'startedAt']);
+  assert.equal(held.by, 'dodd-setup');
+  assert.equal(held.pid, process.pid);
+  release();
+  assert.ok(!fs.existsSync(lockFile), 'released');
+  assert.equal(holderGone({ pid: process.pid }), false);
+  assert.equal(holderGone({ pid: process.pid, startedAt: new Date(Date.now() - 36 * 60 * 1000).toISOString() }), true);
+  assert.equal(holderGone({ pid: dead, startedAt: new Date().toISOString() }), true);
+  assert.equal(holderGone({ unreadable: true }), true);
+  // Six processes on one dead owner's lock (the CLI's race): never two holders at once, and each gets it in turn.
+  const holder = path.join(tmp, 'holder.mjs');
+  const dlock = path.join(tmp, 'dead-race', 'installs.json.lock');
+  fs.mkdirSync(path.dirname(dlock));
+  fs.writeFileSync(dlock, JSON.stringify({ pid: dead, startedAt: new Date().toISOString() }));
+  fs.writeFileSync(holder, `import fs from 'node:fs';
+import { acquireLock } from ${JSON.stringify(new URL('./setup.mjs', import.meta.url).href)};
+const [lock, mark] = process.argv.slice(2);
+const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+for (let i = 0; i < 2000; i++) {
+  let release;
+  try { release = acquireLock(lock); } catch (e) { if (e.code !== 'installs-busy') { process.stderr.write(String(e.code || e.message)); process.exit(1); } wait(3); continue; }
+  try { fs.writeFileSync(mark, String(process.pid), { flag: 'wx' }); } catch { process.stderr.write('two holders'); process.exit(2); }
+  wait(20);
+  fs.rmSync(mark);
+  release();
+  process.exit(0);
+}
+process.stderr.write('never got the lock'); process.exit(3);\n`);
+  const holders = await Promise.all(Array.from({ length: 6 }, () => new Promise((resolve) => {
+    const c = spawn(process.execPath, [holder, dlock, path.join(tmp, 'dead-race', 'held')], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code, err }));
+  })));
+  assert.deepEqual(holders.filter((h) => h.code !== 0).map((h) => h.err), [], 'one holder at a time, and every process got the lock');
+  assert.ok(!fs.existsSync(dlock) && !fs.existsSync(dlock + '.takeover'));
+  // 24 processes x 30 tries at once (Windows answers EPERM on a create that races a delete): each records or reports busy, never a raw error, and the record stays whole.
+  const racer = path.join(tmp, 'racer.mjs');
+  fs.writeFileSync(racer, `import { recordInstall } from ${JSON.stringify(new URL('./setup.mjs', import.meta.url).href)};
+const [file, org] = process.argv.slice(2);
+let ok = 0;
+for (let i = 0; i < 30; i++) {
+  try { recordInstall(file, { org, ws: org + '/dodd', kind: 'git', version: '1' }); ok++; }
+  catch (e) { if (e.code !== 'installs-busy') { process.stderr.write(String(e.code || e.message)); process.exit(1); } }
+}
+process.exit(ok ? 0 : 3);\n`);
+  const raceFile = path.join(tmp, 'race', 'installs.json');
+  const runs = await Promise.all(Array.from({ length: 24 }, (_, i) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [racer, raceFile, path.join(R(tmp), `race-${i}`)], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code, err }));
+  })));
+  assert.deepEqual(runs.filter((r) => r.code !== 0 && r.code !== 3).map((r) => r.err), [], 'no raw lock errors in a race');
+  const raced = JSON.parse(read(raceFile));
+  assert.equal(raced.installs.length, runs.filter((r) => r.code === 0).length, 'every org that recorded is there once');
+  assert.ok(raced.installs.length >= 1 && !fs.existsSync(raceFile + '.lock'));
   assert.equal(readInstalls(path.join(tmp, 'none', 'installs.json')).installs.length, 0, 'a missing record is empty');
   step('Node 24 and platform gates; a broken installs.json is refused untouched; odd entries, other fields and the lock');
 
@@ -322,7 +407,7 @@ async function main() {
   assert.ok(!fs.existsSync(org7));
   const ok = cli('--yes', '--org', org7, '--no-git');
   assert.equal(ok.status, 0, ok.stderr + ok.stdout);
-  assert.equal(JSON.parse(read(home7, '.dodd', 'installs.json')).default, org7, 'installs.json under the temp HOME');
+  assert.equal(JSON.parse(read(home7, '.dodd', 'installs.json')).default, R(org7), 'installs.json under the temp HOME');
   assert.ok(!fs.existsSync(path.join(org7, 'dodd', '.git')), '--no-git');
   assert.equal(fs.realpathSync(path.join(org7, 'dodd-core')).toLowerCase(), fs.realpathSync(core).toLowerCase(), 'the core it runs from, not DODD_CORE');
   const outside = cli('--yes', '--org', org7, '--ws', path.join(tmp, 'elsewhere'));
@@ -350,6 +435,16 @@ async function main() {
     }
   }
   await assert.rejects(runSetup(['--yes', '--org', org15, '--ws', path.join(org15, 'dodd-core')], { home: home15 }), (e) => e.code === 'workspace-reserved');
+  for (const name of ['versions.', 'dodd-core ', 'work.']) {
+    assert.throws(() => layoutPaths({ platform: 'win32', home: 'C:\\h', core: 'C:\\c', org: 'C:\\o', ws: `C:\\o\\${name}` }), (e) => e.code === 'workspace-reserved', name);
+  }
+  fs.mkdirSync(path.join(org15, 'versions'));
+  fs.symlinkSync(path.join(org15, 'versions'), path.join(org15, 'vlink'), 'junction');
+  await assert.rejects(runSetup(['--yes', '--org', org15, '--ws', path.join(org15, 'vlink')], { home: home15 }), (e) => e.code === 'workspace-reserved');
+  assert.deepEqual(fs.readdirSync(path.join(org15, 'versions')), [], 'nothing written into versions/ through a link');
+  const orgR = path.join(tmp, 'org release');
+  const relCore = fakeCore(path.join(orgR, 'versions', 'dodd-core@1.0.0'));
+  await assert.rejects(runSetup(['--yes', '--org', orgR], { home: home15, core: relCore }), (e) => e.code === 'org-contains-core' && /release folder/.test(e.message) && !/move the clone/.test(e.message));
   // The org is never the core or inside it, and holds the core only as dodd-core.
   const clone = fakeCore(path.join(tmp, 'clones', 'dodd'));
   await assert.rejects(runSetup(['--yes', '--org', clone], { home: home15, core: clone }), (e) => e.code === 'org-in-core');
