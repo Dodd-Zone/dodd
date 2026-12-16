@@ -189,33 +189,92 @@ workspace by hand, or whenever the dashboard or the `dodd:*` skills look wrong.
 
 ## Updating
 
-**Core:** upgrade to a release ([shipping.md](shipping.md), "Upgrading"):
+**Core and packs:**
 
 ```bash
-cd <core>
-node ops/scripts/upgrade.mjs --check
-node ops/scripts/upgrade.mjs --ws <workspace>
+dodd update                 # the newest release; restarts the dashboard
+dodd update --check         # the plan and what blocks it, as JSON; changes nothing
+dodd rollback               # what going back would move; changes nothing
+dodd rollback --yes         # go back to what you had before the last update
 ```
 
-With single checkouts, run it from a plain terminal with Claude and the dashboard
-closed. It refuses otherwise, because they run code from the core. It fast-forwards
-to the release, installs, runs the workspace migrations, runs `doctor.mjs` and
-prints what to do by hand.
+`dodd update` is the same as Update now on the Status page. It runs the core's
+`update.mjs`, which runs `upgrade.mjs` in phases ([shipping.md](shipping.md#the-update-transaction-v052)):
+it installs the new releases beside the running ones while the dashboard keeps
+running, stops the dashboard only for the switch and the migrations, and starts it
+again. Where the core's release comes from depends on how it was installed:
 
-In the versions layout (`node ops/scripts/versions.mjs adopt --ws <workspace>`, once),
-only the dashboard has to be stopped: each release is installed in its own folder,
-open Claude sessions keep the release they started with, and new sessions get the new
-one ([shipping.md](shipping.md), "Updating without closing sessions").
+- **An installed release** (`npx @dodd-zone/dodd@latest setup`): the newest GitHub
+  Release that carries this platform's artifact, checked like at install (its tag on
+  `main`, `SHA256SUMS`, the attestation when `gh` is installed;
+  [shipping.md](shipping.md#release-artifacts-from-github)). Nothing is built. The
+  core's update needs Node and the platform's tools to stop the dashboard
+  (PowerShell on Windows), not pnpm or git.
+- **A clone:** the newest release tag fetched from `origin`, then `pnpm install`.
+
+**Packs** update the git way in this release, with either kind of core: each pack
+moves to its newest release tag whose range fits the core. **That needs git.**
+Without git, `dodd update` does not see the packs and leaves them as they are, with
+no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
+when it is missing, the update fails while preparing, before anything is switched.
+
+`dodd rollback` runs `versions.mjs rollback` for the workspace `dodd` resolved, and
+needs no tools beyond Node. It puts back the previous committed selection: the core
+and pack releases and the pack lock as they were before the last update. Without
+`--yes` it only shows what it would move. Migrations stay applied unless you add
+`--revert-migrations`. A `--ws` is refused (`invalid-rollback-arguments`): `dodd`
+finds `<org>/dodd` on its own; for a workspace with another name, run it from the
+workspace folder or set `DODD_HOME`. It refuses
+while the dashboard runs, so stop the dashboard first (Ctrl+C in the window that runs
+it), and run `dodd start` afterwards. For a dashboard on another port, pass
+`--port <number>` (or set `DODD_DASHBOARD_PORT`), so it checks that port. When the
+switch fails part-way, it puts the links back as they were; if that fails too, it
+says what is left to do (`upgrade.mjs --recover`, or the links to fix by hand). When
+the old release folder was already removed, it is
+extracted again from `versions/cache/`, offline, but only when the cached files still
+hash to what the update recorded. Rollback needs the versions layout, which every
+installed release has; a clone gets it once with
+`node ops/scripts/versions.mjs adopt --ws <workspace>`.
+
+**Another version, offline, or a clone moving to releases.** `dodd update` always
+takes the newest release from GitHub. For anything else, stop the dashboard and run
+`upgrade.mjs` from the core yourself, then `dodd start`:
+
+```bash
+node <core>/ops/scripts/upgrade.mjs --check --ws <workspace>    # what an update would do; changes nothing but the fetch
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to 0.61.0
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --from <folder or bundle>
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --dist artifact
+```
+
+- `--to <version>` picks a release other than the newest.
+- `--from <folder or bundle>` installs from files copied over: for an installed release, a
+  folder with the platform's tarball, its `.dodd-release.json` and `SHA256SUMS`; for
+  a clone, a bundle ([shipping.md](shipping.md#without-the-remote)).
+- `--dist artifact` moves a clone in the versions layout to installed releases at
+  its next release. The git folder stays as the previous release, so `dodd rollback`
+  goes back to it. A clone that is not moved keeps updating from git as before.
+
+With single checkouts (a clone without the versions layout), run `upgrade.mjs` from a
+plain terminal with Claude and the dashboard closed. It refuses otherwise, because
+they run code from the core. It fast-forwards to the release, installs, runs the
+workspace migrations, runs `doctor.mjs` and prints what to do by hand.
+
+In the versions layout, only the dashboard has to be stopped: each release is
+installed in its own folder, open Claude sessions keep the release they started
+with, and new sessions get the new one ([shipping.md](shipping.md), "Updating without
+closing sessions").
 
 **Workspace only:** `node ops/scripts/migrate.mjs --ws <workspace>` shows which
 workspace migrations this core has that the workspace lacks; `--apply` applies
 them ([shipping.md](shipping.md), "Workspace migrations").
 
-Then restart the dashboard. On Windows that is running `start.bat` again: it
-stops the running dashboard first and does the install steps on every start.
+Then restart the dashboard (`dodd start`). In a clone on Windows, running `start.bat`
+again does the same: it stops the running dashboard first and does the install steps
+on every start.
 
-**Pack:** `git pull` in the pack, then `pnpm install` if it has a
-`package.json`. Restart the dashboard.
+**Pack (a single checkout, added by hand as in [setup.md](setup.md#4-optional-a-pack)):** `git pull` in the pack, then
+`pnpm install` if it has a `package.json`. Restart the dashboard.
 
 **MCP server:** nothing to do. Claude Code starts a fresh server for each session,
 from the current code. In the versions layout a session that was already open keeps
