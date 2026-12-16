@@ -87,9 +87,12 @@ assert.deepEqual(JSON.parse(updated.stdout), { bridge: false, ordinary: true });
 const echo = "console.log(JSON.stringify(process.argv.slice(2)));\n";
 write(path.join(artifactCore, 'ops/scripts/update.mjs'), echo);
 write(path.join(artifactCore, 'ops/scripts/versions.mjs'), echo);
+// PATH holds only the stub stop tools: no pnpm and no git (a Node-only install from a release artifact).
+const bareEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
 const viaCli = (...a) => spawnSync(process.execPath, [entry, ...a, '--core', artifactCore, '--ws', updateWs], {
-  cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin + path.delimiter + (process.env.PATH ?? process.env.Path ?? '') },
+  cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin },
 });
+assert.equal(spawnSync('git', ['--version'], { env: { ...bareEnv, PATH: probeBin } }).status === 0, false, 'the bare PATH has no git');
 const artifactPlan = JSON.parse(viaCli('update', '--plan', '--json').stdout);
 assert.equal(artifactPlan.status, 'ready', JSON.stringify(artifactPlan));
 assert.ok(!artifactPlan.prerequisites.some(p => ['pnpm', 'git'].includes(p.name)), 'an artifact core updates without pnpm or git');
