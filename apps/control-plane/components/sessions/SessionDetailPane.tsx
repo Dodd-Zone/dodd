@@ -59,7 +59,7 @@ function CallList({ calls }: { calls: SessionToolCall[] }) {
   );
 }
 
-const CONTENT_TOP = /^(missions|meta|intel|labs|vault|inbox|projects|decisions|learnings|ops-runs|tasks)\/.+\.md$/i;
+const CONTENT_TOP = /^(missions|vault|inbox|projects|decisions|learnings|ops-runs|tasks)\/.+\.md$/i;
 
 /** [label](path) in a transcript: a markdown file under content/ opens in the
  *  Library; anything else shows its label, with the path as the tooltip. */

@@ -94,7 +94,7 @@ export interface ProjectInput {
   projectOf: ProjectKeyOf;
   statusLabels: Readonly<Record<string, string>>;
   missions: readonly { slug: string; id: string; title: string; status: string | null; project?: string; mtime: number }[];
-  /** Recorded session logs, each under the mission or initiative folder it was filed in. */
+  /** Recorded session logs, each under the mission folder it was filed in. */
   sessions: readonly { id: string; title: string; mission: string; mtime: number }[];
   questions: readonly { id: string; question: string; taskId?: string | null }[];
   today: string;
@@ -124,7 +124,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
   const missionsOf = (key: string): ProjectMission[] => {
     const link = rows.get(key)?.link?.replace(/^\/|\/$/g, "") ?? "";
     return input.missions
-      .filter((m) => (m.project && projectOf(m.project) === key) || link === `missions/${m.slug}` || link === `meta/initiatives/${m.slug}`)
+      .filter((m) => (m.project && projectOf(m.project) === key) || link === `missions/${m.slug}`)
       .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}` }));
   };
 

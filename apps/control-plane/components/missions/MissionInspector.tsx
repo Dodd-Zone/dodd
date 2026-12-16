@@ -61,8 +61,8 @@ export function inspectorParts(inspect: MissionInspect, closeHref: string): { ti
       title: "Mission not found",
       meta: inspect.slug,
       children: (
-        <EmptyBlock title={`No mission or initiative called ${inspect.slug}`} actions={<Link className="a-link" href={closeHref}>Back to the register</Link>}>
-          The address names a mission that is not in <code>content/missions/</code> or <code>content/meta/initiatives/</code>.
+        <EmptyBlock title={`No mission called ${inspect.slug}`} actions={<Link className="a-link" href={closeHref}>Back to the register</Link>}>
+          The address names a mission that is not in <code>content/missions/</code>.
         </EmptyBlock>
       ),
     };
@@ -185,27 +185,6 @@ export function MissionInspector({ inspect, closeHref }: { inspect: MissionInspe
   return (
     <RegisterInspector recordKey={card?.project ?? (card ? "MISSION" : undefined)} tag={card ? <MissionStatus status={card.status} /> : undefined} title={title} meta={meta} actions={actions} closeLabel="Close the mission">
       <div className="mi-body">{children}</div>
-    </RegisterInspector>
-  );
-}
-
-/** An investigation has no checkpoints here: its facts and the way to its workbench. */
-export function InvestigationInspector({ card }: { card: MissionCard }) {
-  return (
-    <RegisterInspector
-      recordKey="INVESTIGATION"
-      tag={<MissionStatus status={card.status} />}
-      title={card.title}
-      meta={keyLine(card)}
-      actions={<Link className="s-btn" data-variant="open" href={card.href}>Open in workbench</Link>}
-      actionNote="Triage, notes and evidence live on the workbench."
-    >
-      <InspectorFacts items={[{ label: "Project", value: card.project }, { label: "Open tasks", value: String(card.tasks.length) }, { label: "Next step", value: card.next }]} />
-      {card.flags.length ? (
-        <InspectorSection label="Needs you">
-          <p className="mr-flags">{card.flags.map((f) => <Flag key={f.rank} f={f} />)}</p>
-        </InspectorSection>
-      ) : null}
     </RegisterInspector>
   );
 }

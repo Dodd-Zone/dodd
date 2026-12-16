@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Slugs that pass /^[a-zA-Z0-9._-]+$/ but name the parent folder instead of a child.
-// A status change on "missions/.." used to rewrite content/README.md, and
-// "meta/initiatives/.." rewrote content/meta/README.md.
+// A status change on "missions/.." used to rewrite content/README.md.
 
 async function main() {
   const workspace = mkdtempSync(join(tmpdir(), "dodd-slug-safety-"));
@@ -26,11 +25,8 @@ async function main() {
     const targets = [
       write("README.md", doc("Content root")),
       write("missions/README.md", doc("Missions index")),
-      write("meta/README.md", doc("Meta root")),
-      write("meta/initiatives/README.md", doc("Initiatives index")),
     ];
     const realMission = write("missions/real-mission/README.md", doc("Real mission"));
-    const realInitiative = write("meta/initiatives/real-initiative/README.md", doc("Real initiative"));
     const before = targets.map((file) => readFileSync(file));
 
     const { POST } = await import("../app/api/missions/move/route");
@@ -47,11 +43,9 @@ async function main() {
     });
 
     for (const slug of ["..", ".", "...", "../missions", "real-mission/..", "a/b", "a\\b"]) {
-      for (const kind of [undefined, "mission", "initiative"]) {
-        const response = await move({ slug, toStatus, ...(kind ? { kind } : {}) });
-        assert.ok(response.status >= 400 && response.status < 500, `${kind ?? "default"} ${JSON.stringify(slug)} must be refused, got ${response.status}`);
-        unchanged(`${kind ?? "default"} ${JSON.stringify(slug)}`);
-      }
+      const response = await move({ slug, toStatus });
+      assert.ok(response.status >= 400 && response.status < 500, `${JSON.stringify(slug)} must be refused, got ${response.status}`);
+      unchanged(JSON.stringify(slug));
     }
     assert.equal((await move({ slug: "missing-mission", toStatus })).status, 404);
     unchanged("missing mission");
@@ -60,9 +54,6 @@ async function main() {
     const ok = await move({ slug: "real-mission", toStatus });
     assert.equal(ok.status, 200);
     assert.match(readFileSync(realMission, "utf8"), new RegExp(`status: ${toStatus}`));
-    const okInitiative = await move({ slug: "real-initiative", toStatus, kind: "initiative" });
-    assert.equal(okInitiative.status, 200);
-    assert.match(readFileSync(realInitiative, "utf8"), new RegExp(`status: ${toStatus}`));
     unchanged("real children");
     const dotted = write("missions/v0.5-notes/README.md", doc("Dotted"));
     assert.equal((await move({ slug: "v0.5-notes", toStatus })).status, 200);
@@ -85,7 +76,7 @@ async function main() {
     assert.ok(kinds.length > 0);
     for (const kind of kinds) {
       for (const slug of ["..", "."]) {
-        assert.throws(() => scaffoldItem(kind, { slug, title: "x", intelDomain: "x" }), undefined, `${kind} ${slug}`);
+        assert.throws(() => scaffoldItem(kind, { slug, title: "x", domain: "x" }), undefined, `${kind} ${slug}`);
       }
     }
     assert.equal(existsSync(join(workspace, "README.md")), false, "no scaffold wrote outside content/");

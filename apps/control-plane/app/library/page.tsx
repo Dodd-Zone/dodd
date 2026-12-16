@@ -27,7 +27,7 @@
 // 4. NOTHING SAID WHAT A ROW WAS. Kind was a 3px colour bar across twelve
 //    kinds, so a report, a session, a mission and an ops-job rendered
 //    identically; and kind was filterable only by leaving your view for a
-//    dedicated one (Labs, Vault, Intel...), which meant "missions touched
+//    dedicated one (Vault, Projects...), which meant "missions touched
 //    this week" was unaskable. Kind is now stated on the row and filterable
 //    as a facet that composes with the view — see issue #10.
 //

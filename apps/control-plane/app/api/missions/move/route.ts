@@ -26,22 +26,16 @@ function pinDates(data: Record<string, unknown>): void {
 // status lives in README frontmatter, so a status change is a frontmatter edit — the
 // folder never moves. `fromStatus` is accepted for the client's confirm UX but the
 // current status is read authoritatively from frontmatter.
-// `kind: "initiative"` does the same for a meta initiative
-// (content/meta/initiatives/<slug>/README.md); without it the slug is a mission.
 export async function POST(req: Request) {
-  let body: { slug?: string; toStatus?: string; kind?: string } = {};
+  let body: { slug?: string; toStatus?: string } = {};
   try {
     body = (await req.json()) || {};
   } catch {
     body = {};
   }
   const { slug, toStatus } = body;
-  if (body.kind !== undefined && body.kind !== "mission" && body.kind !== "initiative") {
-    return NextResponse.json({ error: "kind must be mission or initiative" }, { status: 400 });
-  }
-  const initiative = body.kind === "initiative";
-  const folder = initiative ? `meta/initiatives/${slug}` : `missions/${slug}`;
-  const noun = initiative ? "initiative" : "mission";
+  const folder = `missions/${slug}`;
+  const noun = "mission";
   if (!slug || !toStatus) {
     return NextResponse.json({ error: "missing slug / toStatus" }, { status: 400 });
   }
@@ -51,7 +45,7 @@ export async function POST(req: Request) {
   }
   // The old regex accepted "." and "..", which resolve to missions/ or the content root itself.
   // directChild also requires the slug to resolve to a direct child folder of its parent.
-  const slugDir = directChild(path.join(CONTENT_ROOT, ...(initiative ? ["meta", "initiatives"] : ["missions"])), slug);
+  const slugDir = directChild(path.join(CONTENT_ROOT, "missions"), slug);
   if (!slugDir) {
     return NextResponse.json({ error: "invalid slug" }, { status: 400 });
   }

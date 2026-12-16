@@ -103,34 +103,17 @@ export type RenderExtras =
   | RenderExtrasMission
   | RenderExtrasSession;
 
-// Sessions live under one of four roots (@dodd/lessons/session-roots): a
-// mission's or an initiative's sessions/, meta/sessions/ and meta/reviews/. The
-// parent of a session is derived from its path with parseSessionPath, never
-// from the classifier's `mission` field, which only mission sessions carry.
+// Sessions live under their mission's sessions/ (@dodd/lessons/session-roots).
+// The parent of a session is derived from its path with parseSessionPath.
 
 const MISSION_HOME = (slug: string): SessionParent => ({ kind: "mission", slug, home: `missions/${slug}`, sessions: `missions/${slug}/sessions` });
-const INITIATIVE_HOME = (slug: string): SessionParent => ({
-  kind: "initiative",
-  slug,
-  home: `meta/initiatives/${slug}`,
-  sessions: `meta/initiatives/${slug}/sessions`,
-});
-/** The two parents the meta index (meta/README.md) holds: meta sessions and reviews. */
-const META_PARENTS: SessionParent[] = [
-  { kind: "meta", slug: "meta", home: "meta", sessions: "meta/sessions" },
-  { kind: "review", slug: "meta", home: "meta", sessions: "meta/reviews" },
-];
 
-/** The document a session folder opens on: summary.md; for a review without
- *  one, its report.md. Null when the folder holds neither. */
-function sessionMainFile(parent: SessionParent, absDir: string): string | null {
-  if (fs.existsSync(path.join(absDir, "summary.md"))) return "summary.md";
-  if (parent.kind === "review" && fs.existsSync(path.join(absDir, "report.md"))) return "report.md";
-  return null;
+/** The document a session folder opens on: summary.md. Null when the folder has none. */
+function sessionMainFile(absDir: string): string | null {
+  return fs.existsSync(path.join(absDir, "summary.md")) ? "summary.md" : null;
 }
 
-/** The README a session's parent is read from: the mission's or initiative's
- *  README, or the meta index for meta sessions and reviews. */
+/** The README a session's parent is read from: the mission's README. */
 function parentReadme(parent: SessionParent): string {
   return `${parent.home}/README.md`;
 }
@@ -159,7 +142,7 @@ function sessionsOf(parents: SessionParent[]): MissionSession[] {
     for (const entry of fs.readdirSync(sessionsDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       if (entry.name.startsWith("_")) continue;
-      const main = sessionMainFile(parent, path.join(sessionsDir, entry.name));
+      const main = sessionMainFile(path.join(sessionsDir, entry.name));
       if (!main) continue;
       const rel = `${parent.sessions}/${entry.name}`;
       const mainPath = path.join(sessionsDir, entry.name, main);
@@ -190,22 +173,12 @@ export function missionSessions(missionSlug: string): MissionSession[] {
   return sessionsOf([MISSION_HOME(missionSlug)]);
 }
 
-export function initiativeSessions(initiativeSlug: string): MissionSession[] {
-  return sessionsOf([INITIATIVE_HOME(initiativeSlug)]);
-}
-
-/** Meta sessions and reviews together: what the meta index (meta/README.md) lists. */
-export function metaSessions(): MissionSession[] {
-  return sessionsOf(META_PARENTS);
-}
-
 /** Parent, older/newer and sibling files of the session `id` is in (any file in
  *  the folder), or null when the path is not inside a session folder. */
 export function sessionContext(id: string): SessionContext | null {
   const at = parseSessionPath(id);
   if (!at) return null;
-  // Meta sessions and reviews page through each other, like the meta index lists them.
-  const all = sessionsOf(at.parent.kind === "meta" || at.parent.kind === "review" ? META_PARENTS : [at.parent]);
+  const all = sessionsOf([at.parent]);
   const idx = all.findIndex((s) => s.id.startsWith(`${at.rel}/`));
   const parentReadmePath = parentReadme(at.parent);
   let parent: SessionContextParent | null = null;
@@ -405,11 +378,11 @@ function sourceRefs(id: string): SourceRef[] | undefined {
   });
 }
 
-/** Items under vault/ and intel/ (lessons included) whose `sources:` point at `id`. */
+/** Items under vault/ (lessons included) whose `sources:` point at `id`. */
 function citedBy(id: string, idx: LinkIndex): BacklinkItem[] {
   const out: BacklinkItem[] = [];
   for (const it of idx.itemsById.values()) {
-    if (it.id === id || !/^(vault|intel)\//.test(it.id)) continue;
+    if (it.id === id || !/^vault\//.test(it.id)) continue;
     const abs = safeResolveItem(it.id);
     const doc = abs ? readDoc(abs) : null;
     const hit = parseSources(doc?.data?.sources).some((e) => (e.kind === "path" && e.value === id) || (e.kind === "link" && resolveWikiLink(e.value)?.id === id));
@@ -442,15 +415,8 @@ export function buildRenderExtras(id: string): RenderExtras {
   if (classification.kind === "mission") {
     return { ...base, sessions: missionSessions(classification.slug as string) };
   }
-  if (classification.kind === "initiative") {
-    return { ...base, sessions: initiativeSessions(classification.slug as string) };
-  }
-  // The meta index lists Dodd's own sessions and reviews, as a mission lists its sessions.
-  if (classification.kind === "doc" && classification.area === "meta-index") {
-    return { ...base, sessions: metaSessions() };
-  }
-  if (classification.kind === "session" || classification.kind === "review") {
-    // The parent comes from the path, so a meta session (no `mission` field) works too.
+  if (classification.kind === "session") {
+    // The parent comes from the path.
     const ctx = sessionContext(id);
     return ctx ? { ...base, ...ctx } : base;
   }

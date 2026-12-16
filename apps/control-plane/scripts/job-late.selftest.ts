@@ -8,7 +8,7 @@ import { jobIsLate } from "../lib/job-health.ts";
 
 const job = { name: "digest", managedBy: "jobs", enabled: true, cron: "0 7 * * *", late: true, nextDueAt: new Date(Date.now() - 3 * 86400_000).toISOString(), consecutiveFailures: 0, lastRun: { status: "success" } } as unknown as JobWithState;
 const lateItems = (over: { schedulerRunning?: boolean; jobsPaused?: boolean }) =>
-  buildAttention({ jobs: [job], reports: [], inbound: null, ci: null, investigations: [], rules: [], ...over }).filter((i) => i.id === "job:digest:late");
+  buildAttention({ jobs: [job], reports: [], inbound: null, ci: null, rules: [], ...over }).filter((i) => i.id === "job:digest:late");
 
 assert.equal(jobIsLate(job, true), true);
 assert.equal(jobIsLate(job, false), false, "not late when the scheduler is off or paused");

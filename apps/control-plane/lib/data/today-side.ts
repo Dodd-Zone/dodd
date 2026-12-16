@@ -2,8 +2,7 @@
 // drive it with fixtures; app/(today)/page.tsx feeds it what it has already loaded.
 //
 //   Needs you: someone is blocked on you, or something broke. Questions,
-//              review requests, failing jobs, open investigations, and any
-//              rule a module declares.
+//              review requests, failing jobs, and any rule a module declares.
 //   Agents:    work to hand off or watch: AI tasks running, ready with a brief.
 //   Dodd:      maintenance: a release ready or waiting, cleanup, the learning
 //              loop, reports and notices (FYI, folded).
@@ -17,7 +16,6 @@ import type { AttentionItem } from "@/lib/data/attention";
 import type { PlanTask } from "@/lib/data/today-plan";
 import type { IconName } from "@/components/ui/Icon";
 import { scopeHref } from "@dodd/tasks/selectors";
-import { investigationHref } from "@/lib/investigation-routes";
 
 export type SideTone = "danger" | "warn" | "accent" | "ok" | "none";
 
@@ -60,7 +58,6 @@ export interface SideTab {
 
 export interface SideInput {
   attention: AttentionItem[];
-  investigations: { slug: string; title: string; date: string; status: string; lastReviewed: string | null }[];
   agentRunning: PlanTask[];
   /** The first tasks of the `ready` scope (WorkPlan.agent). */
   agentReady: PlanTask[];
@@ -86,9 +83,6 @@ const short = (iso: string | undefined, today: string): string | undefined => {
   if (days < 365) return `${Math.round(days / 30)}mo`;
   return `${Math.round(days / 365)}y`;
 };
-
-/** An investigation untouched this long asks whether it is still active. */
-const STALE_DAYS = 30;
 
 const link = (label: string, href: string): AttentionAction => ({ label, href });
 
@@ -117,7 +111,7 @@ export function buildSide(input: SideInput): SideTab[] {
   const fyi: SideRow[] = [];
 
   for (const a of input.attention) {
-    if (a.source === "tasks" || a.source === "investigations") continue; // the plan owns tasks; investigations are built below
+    if (a.source === "tasks") continue; // the plan owns tasks
     if (a.source === "question") {
       decide.push(rowOf(a, today, "accent", "info", { always: true, sub: a.reason.replace(/^asked by (T-\d+)/, "asked by task $1"), task: /^asked by (T-\d+)/.exec(a.reason)?.[1] }));
     } else if (a.source === "jobs") {
@@ -139,33 +133,6 @@ export function buildSide(input: SideInput): SideTab[] {
       other.push(rowOf(a, today, a.severity === "critical" ? "danger" : a.severity === "attention" ? "warn" : "none", "info"));
     }
   }
-
-  // ---- investigations: open or active; old ones ask to be confirmed ----
-  const inv: SideRow[] = input.investigations
-    .filter((i) => i.status === "open" || i.status === "active")
-    .sort((a, b) => (b.lastReviewed ?? b.date).localeCompare(a.lastReviewed ?? a.date))
-    .map((i) => {
-      const seen = (i.lastReviewed ?? i.date).slice(0, 10);
-      const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${seen}T00:00:00Z`)) / 86_400_000);
-      const stale = Number.isFinite(days) && days > STALE_DAYS;
-      const url = `/api/investigations/${encodeURIComponent(i.slug)}/triage`;
-      const href = investigationHref(i.slug);
-      return {
-        id: `inv:${i.slug}`,
-        tone: stale ? ("none" as const) : ("warn" as const),
-        icon: stale ? ("clock" as const) : ("search" as const),
-        title: i.title,
-        sub: stale ? `${i.status} since ${seen}, still active?` : `${i.status} · opened ${i.date.slice(0, 10)}`,
-        age: short(i.date, today),
-        actions: stale
-          ? [
-              { label: "Still active", post: { url, body: { lastReviewed: today } } },
-              { label: "Close", post: { url, body: { status: "resolved" } }, confirm: `Close "${i.title}"? Its status becomes resolved.` },
-              link("Open", href),
-            ]
-          : [link("Open", href)],
-      };
-    });
 
   // ---- Dodd extras ----
   const release: SideRow[] = [];
@@ -215,7 +182,6 @@ export function buildSide(input: SideInput): SideTab[] {
     { id: "broken", title: "Broken", rows: broken, empty: input.jobs ? `Nothing is broken: ${input.jobs.on} jobs on, no failing runs.` : "Job health could not be read." },
     { id: "decide", title: "Decide", why: "someone is waiting for the answer", rows: decide },
     { id: "review", title: "Review", rows: review },
-    { id: "investigations", title: "Investigations", why: inv.some((r) => r.icon === "clock") ? "old ones ask you to confirm" : undefined, rows: inv },
     { id: "other", title: "From modules", rows: other },
   ].filter((g) => g.rows.length || g.id === "broken");
   // Broken goes first only when something is; an empty Broken is the calm last line.

@@ -148,10 +148,8 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
   const kind = item?.kind;
   const status = (fm.status as string) || item?.status || null;
   const isReport = kind === "report";
-  // An initiative (meta/initiatives/) has a mission's statuses and status changer.
-  const isMission = kind === "mission" || kind === "initiative";
-  // A review's report.md sits in a session folder too (meta/reviews/<s>/).
-  const isSession = kind === "session" || kind === "review";
+  const isMission = kind === "mission";
+  const isSession = kind === "session";
   const reviewed = item?.reviewed ?? fm.reviewed === true;
   const extras = render.extras as ReaderExtras | undefined;
   const parent = extras?.parent;
@@ -180,7 +178,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
     });
     if (!ok) return;
     try {
-      const result = await moveMission(item.slug, status, toStatus, kind === "initiative" ? "initiative" : undefined);
+      const result = await moveMission(item.slug, status, toStatus);
       onMutated();
       onOpen(result.newId);
     } catch (err) {
@@ -384,16 +382,15 @@ function Extras({
   if (!extras) return null;
   const blocks: React.ReactNode[] = [];
 
-  // A mission's or initiative's sessions; for the meta index (meta/README.md),
-  // Dodd's own sessions and reviews. Only those carry `sessions`.
-  if (kind === "mission" || kind === "initiative" || (kind === "doc" && extras.sessions)) {
+  // A mission's sessions. Only missions carry `sessions`.
+  if (kind === "mission") {
     const sessions = extras.sessions || [];
     blocks.push(
       <div className="extras" key="sessions">
         <h3>Sessions ({sessions.length})</h3>
         {sessions.length === 0 ? (
           <p className="placeholder" style={{ textAlign: "left", padding: "8px 0" }}>
-            No sessions logged yet for this {kind === "doc" ? "area" : kind === "initiative" ? "initiative" : "mission"}.
+            No sessions logged yet for this mission.
           </p>
         ) : (
           <ul className="sessions-list">
@@ -421,7 +418,7 @@ function Extras({
 
   // Session folder files and backlinks live in the MetaPanel; what stays under
   // the document is what you read next (a mission's sessions, older/newer).
-  if (kind === "session" || kind === "review") {
+  if (kind === "session") {
     const navParts: React.ReactNode[] = [];
     if (extras.prev)
       navParts.push(

@@ -27,8 +27,7 @@ import { timed } from "@/lib/perf";
 //  - Session folders. A session without summary.md is not an item at all
 //    (the classifier keys sessions on summary.md), which is exactly the case
 //    this page has to find, so the session folders are listed from disk
-//    (@dodd/lessons/session-roots: missions, meta initiatives, meta sessions
-//    and reviews).
+//    (@dodd/lessons/session-roots).
 //  - The wiki-link name index. Resolving against the renderer's own index
 //    (lib/links.ts) is what keeps "broken" here identical to the links the
 //    Reader draws as broken. Rebuilding the keys locally would drift.
@@ -41,8 +40,6 @@ export const STALE_DAYS = 14;
  *  log, so their absence is not a gap. A folder with only a local checkpoint.md
  *  (the pre-compaction save) is listed as missing summary.md. */
 const SESSION_FILES = ["summary.md"] as const;
-/** An improvement review (meta/reviews/<s>/) is complete with its report. */
-const REVIEW_FILES = ["report.md"] as const;
 
 export interface BrokenLink {
   /** Item id of the document holding the link. */
@@ -64,8 +61,7 @@ export interface MissionStatusProblem {
 }
 
 export interface SessionGap {
-  /** The session's parent, as a label: the mission or initiative slug, "meta",
-   *  or "meta reviews" (@dodd/lessons/session-roots parentLabel). */
+  /** The session's parent, as a label: the mission slug (@dodd/lessons/session-roots parentLabel). */
   mission: string;
   session: string;
   /** Logical id to open: summary.md, else the first document, else the parent README. */
@@ -113,10 +109,9 @@ export interface NextStep {
 }
 
 export interface MissionSteps {
-  /** The mission or initiative slug, or "meta" for Dodd's own sessions (the
-   *  project a task made from one of its steps gets). */
+  /** The mission slug (the project a task made from one of its steps gets). */
   mission: string;
-  /** The group's folder, content-relative: missions/<m>, meta/initiatives/<i>, or meta. */
+  /** The group's folder, content-relative: missions/<m>. */
   home: string;
   missionId: string | null;
   title: string;
@@ -259,7 +254,7 @@ function missionProblems(missions: Item[], allowed: string[]): MissionStatusProb
 function sessionGaps(): { rows: SessionGap[]; total: number } {
   const rows: SessionGap[] = [];
   let total = 0;
-  // Every session root (missions, meta initiatives, meta sessions, reviews).
+  // Every mission's sessions.
   // Templates ("_" folders) are skipped there; dot folders here, as before.
   for (const s of listSessionFolders(CONTENT_ROOT)) {
     if (s.name.startsWith(".") || s.parent.slug.startsWith(".")) continue;
@@ -272,8 +267,7 @@ function sessionGaps(): { rows: SessionGap[]; total: number } {
     } catch {
       continue;
     }
-    const expected: readonly string[] = s.parent.kind === "review" ? REVIEW_FILES : SESSION_FILES;
-    const missing = expected.filter((f) => !files.includes(f));
+    const missing = SESSION_FILES.filter((f) => !files.includes(f));
     if (!missing.length) continue;
     const prefix = `${s.rel}/`;
     const first = files.includes("summary.md") ? "summary.md" : files.sort()[0];
@@ -309,8 +303,7 @@ async function contentHealth(): Promise<HealthReport> {
   const items = await getItems();
   const now = Date.now();
   const allowed = contentModel().statuses;
-  // Initiatives (meta/initiatives/) carry the same statuses, so they are checked too.
-  const missions = items.filter((it) => it.kind === "mission" || it.kind === "initiative");
+  const missions = items.filter((it) => it.kind === "mission");
   const links = brokenLinks(items);
   const sessions = sessionGaps();
   return {
@@ -372,9 +365,8 @@ export const getNextSteps = cache(async (): Promise<NextStepsReport> =>
 
 async function nextSteps(): Promise<NextStepsReport> {
   const items = await getItems();
-  // Grouped by the parent's folder (missions/<m>, meta/initiatives/<i>, meta),
-  // so a mission and an initiative of the same name stay apart. A session's
-  // parent comes from its path; `mission` stays the bare slug.
+  // Grouped by the parent's folder (missions/<m>). A session's parent comes
+  // from its path; `mission` stays the bare slug.
   const groups = new Map<string, MissionSteps>();
   const group = (home: string, mission: string) => {
     let g = groups.get(home);
@@ -384,13 +376,9 @@ async function nextSteps(): Promise<NextStepsReport> {
     }
     return g;
   };
-  const heads = new Set(["mission", "initiative"]);
   /** The group an item belongs to and whether it is the group's own README. */
   const placeOf = (it: Item): { home: string; mission: string; head: boolean } | null => {
-    if (heads.has(it.kind) && it.slug) {
-      return { home: it.kind === "initiative" ? `meta/initiatives/${it.slug}` : `missions/${it.slug}`, mission: it.slug, head: true };
-    }
-    if (it.kind === "doc" && it.area === "meta-index") return { home: "meta", mission: "meta", head: true };
+    if (it.kind === "mission" && it.slug) return { home: `missions/${it.slug}`, mission: it.slug, head: true };
     if (it.kind === "session") {
       const at = parseSessionPath(it.id);
       if (at) return { home: at.parent.home, mission: at.parent.slug, head: false };

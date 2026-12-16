@@ -4,11 +4,9 @@ import type { Report } from "@/lib/scan";
 import type { InboundFeed } from "@/lib/data/inbound";
 import { contributions } from "@/lib/data/contributions";
 import { packPageOfSource } from "@/lib/data/packs";
-import type { InvestigationRow } from "@/lib/investigations";
 import type { JobWithState } from "@dodd/jobs";
 import type { AttentionRule } from "@/lib/overview-registry";
 import { ago, displayTitle, plainText } from "@/lib/format/display";
-import { investigationHref } from "@/lib/investigation-routes";
 import { randomUUID } from "node:crypto";
 import { jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
@@ -88,7 +86,6 @@ export interface AttentionInput {
   jobs: JobWithState[];
   reports: Report[];
   inbound: InboundFeed | null;
-  investigations: InvestigationRow[];
   /** Rules installed modules declare (contributes.attention); the core's own rules are below. */
   rules: AttentionRule[];
   /** Personal tasks (content/tasks/). Optional so callers without them still work. */
@@ -223,26 +220,6 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         source: "jobs",
       });
     }
-  }
-
-  // --- Open incidents -------------------------------------------------
-  // `active` means someone is working it now; `open` means it is filed and
-  // waiting. Neither is "critical" — critical is reserved for something
-  // that broke on its own since the last look.
-  for (const inv of input.investigations) {
-    if (inv.triage.status !== "open" && inv.triage.status !== "active") continue;
-    items.push({
-      id: `inv:${inv.slug}`,
-      severity: inv.triage.status === "active" ? "attention" : "notice",
-      // Investigation READMEs carry a markdown symptom paragraph and,
-      // when they have no H1, a slug for a title. Both need cleaning
-      // before they become a one-line label.
-      title: displayTitle({ title: inv.title, slug: inv.slug }),
-      reason: inv.symptom ? plainText(inv.symptom, 96) : `investigation ${inv.triage.status}`,
-      href: investigationHref(inv.slug),
-      when: inv.mtime ? new Date(inv.mtime).toISOString() : undefined,
-      source: "investigations",
-    });
   }
 
   // --- Releases ---------------------------------------------------------

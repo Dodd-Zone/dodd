@@ -411,7 +411,7 @@ export interface InboundFeed {
  *  The shell's Inbound nav badge is the only thing outside the Inbound
  *  page itself that wants this number, and it is rendered by the root
  *  layout — so on every route. Routing that through buildInboundFeed()
- *  made Library, Pulse, Sessions and Investigations all block on a `gh`
+ *  made Library, Pulse and Sessions all block on a `gh`
  *  spawn they have no use for: measured at 3.06s for /library on a cold
  *  gh cache versus 0.69s warm.
  *

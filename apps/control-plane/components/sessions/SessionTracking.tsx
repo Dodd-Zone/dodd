@@ -16,9 +16,6 @@ import { Select } from "@/components/primitives/Select";
 function logParent(folder: string, id: string): { readme: string; noun: string; label: string } {
   const m = /^missions\/([^/]+)\//.exec(folder);
   if (m) return { readme: `missions/${m[1]}/README.md`, noun: "mission", label: `mission ${m[1]}` };
-  const i = /^meta\/initiatives\/([^/]+)\//.exec(folder);
-  if (i) return { readme: `meta/initiatives/${i[1]}/README.md`, noun: "initiative", label: `initiative ${i[1]}` };
-  if (folder.startsWith("meta/")) return { readme: "meta/README.md", noun: "meta index", label: "meta" };
   return { readme: `missions/${id}/README.md`, noun: "mission", label: `mission ${id}` };
 }
 
@@ -95,8 +92,7 @@ export function SessionTracking({
               {t.id} {t.title}
             </a>
           ))}
-          {/* The session log this session is recorded in, and its mission (or
-              initiative, or the meta index for Dodd's own sessions and reviews). */}
+          {/* The session log this session is recorded in, and its mission. */}
           {tracking.missions.map((m) => {
             const folder = m.path ?? `missions/${m.id}/sessions/${m.detail}`;
             const parent = logParent(folder, m.id);

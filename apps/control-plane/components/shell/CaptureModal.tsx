@@ -1,7 +1,7 @@
 "use client";
 
 // Capture-new-item modal. Contract hooks preserved verbatim from index.html:
-//   #capture / #capture-kind / #capture-intel-row / #capture-slug /
+//   #capture / #capture-kind / #capture-domain-row / #capture-slug /
 //   #capture-title-input / #capture-hint / #capture-submit / #capture-cancel /
 //   #capture-close
 // On success: POST /api/items/create, fire the page refresh, then deep-link to
@@ -30,7 +30,7 @@ export function CaptureModal() {
   const { captureOpen, capturePreset, closeCapture, fireRefresh } = useShellUI();
   const router = useRouter();
   const [kind, setKind] = useState("inbox-item");
-  const [intelDomain, setIntelDomain] = useState("tech");
+  const [domainPick, setDomainChoice] = useState("");
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,7 @@ export function CaptureModal() {
       const kinds = contentView().captureKinds;
       const preferred = capturePreset.presetKind || "inbox-item";
       setKind(kinds.includes(preferred) ? preferred : "");
-      setIntelDomain("tech");
+      setDomainChoice("");
       setSlug(capturePreset.presetSlug || "");
       setTitle("");
       setText("");
@@ -83,7 +83,7 @@ export function CaptureModal() {
 
   const view = contentView();
   const domains = view.captureDomains[kind];
-  const domain = domains?.includes(intelDomain) ? intelDomain : domains?.[0];
+  const domain = domains?.includes(domainPick) ? domainPick : domains?.[0];
   // An inbox note is a dated brain-dump note named from its title (/api/inbox), so it has no slug of its own.
   const isInbox = kind === "inbox-item";
   const fileSlug = slug.trim() || (title.trim() ? slugify(title, 48, "note") : "");
@@ -133,7 +133,7 @@ export function CaptureModal() {
         kind,
         slug: fileSlug,
         title: title.trim() || undefined,
-        ...(domains ? { intelDomain: domain } : {}),
+        ...(domains ? { domain } : {}),
       };
       const result = await createItem(payload);
       closeCapture();
@@ -264,14 +264,14 @@ export function CaptureModal() {
             />
           </label>
           {domains && (
-            <label id="capture-intel-row">
+            <label id="capture-domain-row">
               {kindLabel(kind)} domain
               <Select
-                id="capture-intel-domain"
+                id="capture-domain"
                 aria-label={`${kindLabel(kind)} domain`}
                 value={domain}
                 options={domains.map((d) => ({ value: d, label: d }))}
-                onChange={setIntelDomain}
+                onChange={setDomainChoice}
               />
             </label>
           )}

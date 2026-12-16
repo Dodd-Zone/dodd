@@ -43,7 +43,7 @@ export interface ProcessDraft {
 /** An inbox note can be filed as any capturable kind except another inbox note. */
 const processKinds = () => contentView().captureKinds.filter((k) => k !== "inbox-item");
 
-export const draftFor = (note: Pick<InboxNoteRow, "title">): ProcessDraft => ({ kind: TASK, title: note.title, slug: "", domain: "tech" });
+export const draftFor = (note: Pick<InboxNoteRow, "title">): ProcessDraft => ({ kind: TASK, title: note.title, slug: "", domain: "" });
 
 export const canSubmit = (d: ProcessDraft) => d.kind !== TASK || d.title.trim() !== "";
 export const submitLabel = (d: ProcessDraft, busy: boolean) => (busy ? "Working…" : d.kind === TASK ? "Create task" : "File item");
@@ -57,7 +57,7 @@ export async function processNote(noteId: string, d: ProcessDraft): Promise<Proc
   }
   const domains = contentView().captureDomains[d.kind];
   const domain = domains?.includes(d.domain) ? d.domain : domains?.[0];
-  const r = await moveInbox({ id: noteId, toKind: d.kind, toSlug: d.slug.trim() || undefined, ...(domains ? { toIntelDomain: domain } : {}) });
+  const r = await moveInbox({ id: noteId, toKind: d.kind, toSlug: d.slug.trim() || undefined, ...(domains ? { toDomain: domain } : {}) });
   return { what: "item", key: r.id, id: r.id, title: kindLabel(d.kind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false };
 }
 
