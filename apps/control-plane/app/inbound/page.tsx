@@ -14,6 +14,8 @@ import { SourceSwitch } from "@/components/inbound/SourceSwitch";
 import { findTab, type SourceTab } from "@/components/inbound/sources";
 import { countLabel, listedOnPage, type InboundFeed } from "@/lib/data/inbound";
 import { SourceDetail } from "@/components/inbound/SourceDetail";
+import { plainProblem } from "@/lib/format/plain-problem";
+import { sourceFailure } from "@/lib/format/source-failure";
 import { describeFreshness } from "@/lib/format/freshness";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
@@ -24,10 +26,18 @@ import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-// GitHub leads when it is installed, because it is the only source whose rows
-// are unambiguously waiting on the user; otherwise the first registered source.
-// Addressable via ?tab= so a source is linkable.
+// GitHub leads when it is installed and has records, because it is the only source whose rows
+// are unambiguously waiting on the user; otherwise the first source with records, so the first
+// view is not an error while records wait in another tab (design review N9); then GitHub, then
+// the first registered source. Addressable via ?tab= so a source is linkable.
 const PREFERRED_TAB = "github";
+
+function defaultTab(feed: InboundFeed, tabs: SourceTab[]): SourceTab | undefined {
+  const hasRows = (t: SourceTab | undefined) => Boolean(t && feed.sources[t.id]?.rows.some((r) => !r.archived));
+  const preferred = findTab(tabs, PREFERRED_TAB);
+  if (hasRows(preferred)) return preferred;
+  return tabs.find(hasRows) ?? preferred ?? tabs[0];
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -62,13 +72,14 @@ export default async function InboundPage({
     error = e instanceof Error ? e.message : String(e);
   }
   const tabs = feed?.tabs ?? [];
-  const tab: SourceTab | undefined = findTab(tabs, one("tab")) ?? findTab(tabs, PREFERRED_TAB) ?? tabs[0];
+  const tab: SourceTab | undefined = findTab(tabs, one("tab")) ?? (feed ? defaultTab(feed, tabs) : undefined);
   const note = feed && tab ? freshnessNote(feed, tab.id) : null;
   // The open source's own failure is shown in full in place of its register; a problem
   // with any source (open or not) is one line under the toolbar.
   const failed = note?.tone === "danger";
   // A source that failed part-way still shows what it returned, under a warning that says so.
   const partial = failed && Boolean(feed && tab && feed.sources[tab.id]?.rows.length);
+  const failure = feed && tab && failed ? sourceFailure(tab.label, feed.sources[tab.id]) : { lead: "", unread: true };
   const lines = feed ? problemLines(feed, tabs, tab?.id) : [];
   // An unknown tab still opens the default (saved links stay valid), but says so rather than passing for the asked one.
   // A source that a module page outside any pack lists is installed, but no dashboard page shows it.
@@ -116,16 +127,16 @@ export default async function InboundPage({
             {lines.length > 0 && <ProblemLine lines={lines} />}
 
             {failed && note && !partial ? (
-              <ErrorBlock title={`${tab.label} could not be read`} source={tab.label}>
-                {note.text}
-                <SourceDetail detail={feed.sources[tab.id]?.detail} />
+              <ErrorBlock title={failure.unread ? `${tab.label} could not be read` : `${tab.label} is out of date`} source={tab.label}>
+                {failure.lead}
+                <SourceDetail detail={failure.detail} />
               </ErrorBlock>
             ) : (
               <>
                 {partial && note ? (
                   <div className="ib-partial">
-                    <ProblemLine lines={[{ tone: "warn", text: `${tab.label} could not be read in full: ${note.text}. Below are the records it returned.` }]} />
-                    <SourceDetail detail={feed.sources[tab.id]?.detail} />
+                    <ProblemLine lines={[{ tone: "warn", text: failure.unread ? `${tab.label} could not be read in full: ${noStop(failure.lead)}. Below are the records it returned.` : `${tab.label} is out of date. ${failure.lead}` }]} />
+                    <SourceDetail detail={failure.detail} />
                   </div>
                 ) : null}
                 <InboundBoard key={tab.id} tab={tab} rows={feed.sources[tab.id]?.rows ?? []} filter={filter} />
@@ -138,16 +149,24 @@ export default async function InboundPage({
   );
 }
 
+/** The plain sentences in one line; the raw text behind them (a tool's or a validator's own words) in one Details fold under it. */
 function ProblemLine({ lines }: { lines: Note[] }) {
+  const detail = lines.map((l) => l.detail).filter(Boolean).join("\n\n");
   return (
-    <p className="ib-line" role="status" data-tone={lines.some((l) => l.tone === "danger") ? "danger" : "warn"}>
-      <Icon name="warning" size={14} />
-      <span>{lines.map((l) => l.text).join(" ")}</span>
-    </p>
+    <div className="ib-problems">
+      <p className="ib-line" role="status" data-tone={lines.some((l) => l.tone === "danger") ? "danger" : "warn"}>
+        <Icon name="warning" size={14} />
+        <span>{lines.map((l) => l.text).join(" ")}</span>
+      </p>
+      <SourceDetail detail={detail} />
+    </div>
   );
 }
 
-interface Note { text: string; tone: "muted" | "warn" | "danger"; title?: string }
+interface Note { text: string; tone: "muted" | "warn" | "danger"; title?: string; detail?: string }
+
+const noStop = (s: string) => s.replace(/[.!?]$/, "");
+
 
 /** Where a source's rows came from and when. Each source is cached independently, so this is per source. */
 function freshnessNote(feed: InboundFeed, id: string): Note | null {
@@ -169,9 +188,15 @@ function problemLines(feed: InboundFeed, tabs: SourceTab[], skip?: string): Note
     if (s.id === skip) continue;
     const n = freshnessNote(feed, s.id);
     if (!n || n.tone === "muted") continue;
-    out.push({ tone: n.tone, text: n.tone === "danger" ? `${s.label} could not be read: ${n.text}.` : `${s.label} is not up to date: ${n.text}.` });
+    if (n.tone === "danger") {
+      const f = sourceFailure(s.label, feed.sources[s.id]);
+      out.push({ tone: "danger", text: f.unread ? `${s.label} could not be read: ${noStop(f.lead)}.` : `${s.label} is out of date. ${f.lead}`, detail: f.detail });
+    } else out.push({ tone: n.tone, text: `${s.label} is not up to date: ${n.text}.` });
   }
-  for (const p of feed.problems) out.push({ tone: "danger", text: `${p}.` });
+  for (const p of feed.problems) {
+    const f = plainProblem(p, "A module's Inbound declaration is not loaded.");
+    out.push({ tone: "danger", text: `${noStop(f.lead)}.`, detail: f.detail });
+  }
   return out;
 }
 

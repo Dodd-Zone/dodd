@@ -10,6 +10,7 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { Select } from "@/components/primitives/Select";
 import { CompactFilters } from "@/components/ui/CompactFilters";
 import { InvestigationInspector, MissionInspector } from "@/components/missions/MissionInspector";
 import { INV_PREFIX, MissionRegister, rowId } from "@/components/missions/MissionRegister";
@@ -127,7 +128,7 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
     <>
       <label className="a-field">
         <Icon name="search" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={phone ? "Filter…" : `Filter ${all.length} missions, initiatives and investigations…`} aria-label="Filter missions, initiatives and investigations" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={phone ? "Filter…" : `Filter ${all.length} records…`} aria-label="Filter missions, initiatives and investigations" />
       </label>
       <Link className="mr-investigations-link" href={INVESTIGATIONS_PATH}>Investigations</Link>
       <CompactFilters summary={project || (!q && status !== "active") ? "On" : undefined}>
@@ -139,14 +140,13 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
           ))}
         </div>
         {projects.length ? (
-          <select className="mr-project" aria-label="Filter by project" value={project} onChange={(e) => setProject(e.target.value)}>
-            <option value="">All projects</option>
-            {projects.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
+          <Select
+            className="mr-project"
+            aria-label="Project"
+            value={project}
+            onChange={setProject}
+            options={[{ value: "", label: "All projects" }, ...projects.map((k) => ({ value: k, label: k }))]}
+          />
         ) : null}
       </CompactFilters>
     </>

@@ -59,7 +59,8 @@ check("the 38 swept addresses each have a title of their own", () => {
 check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/tasks"), "Tasks · Dodd");
   assert.equal(tab("/review/activation"), "Review · Activation · Dodd");
-  assert.equal(tab("/status"), "System · Status · Dodd");
+  assert.equal(tab("/status"), "System · Dodd status · Dodd");
+  assert.equal(tab("/library/next"), "Knowledge · Next steps · Dodd");
   assert.equal(tab("/tasks?view=week"), "Tasks · Week · Dodd");
   assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Tasks · Dodd");
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");

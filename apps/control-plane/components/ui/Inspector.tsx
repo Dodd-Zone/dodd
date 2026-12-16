@@ -61,7 +61,7 @@ export function Inspector({
     return () => q.removeEventListener("change", on);
   }, []);
   const modal = overlay || narrow;
-  const ref = useModalFocus<HTMLDivElement>(open, onClose, { inline: !modal });
+  const ref = useModalFocus<HTMLDivElement>(open, onClose, { inline: !modal, inertPage: true });
   if (!open) return null;
   // A dialog is not a complementary landmark: the sheet is a div, the panel beside the list is the aside.
   const Tag = (modal ? "div" : "aside") as "div";
@@ -78,14 +78,15 @@ export function Inspector({
       aria-modal={modal ? true : undefined}
       aria-labelledby={titleId}
     >
+      {/* ✕ at the right of the head, as in the register inspectors (DS 3.8; design review N12). */}
       <header className="c-inspector-head">
-        <button type="button" className="c-inspector-close" onClick={onClose} aria-label={closeLabel}>
-          <Icon name="x" />
-        </button>
         <div className="c-inspector-titles">
           <h2 id={titleId}>{title}</h2>
           {meta ? <p className="c-inspector-meta">{meta}</p> : null}
         </div>
+        <button type="button" className="c-inspector-close" onClick={onClose} aria-label={closeLabel} data-initial-focus={modal || undefined}>
+          <Icon name="x" />
+        </button>
       </header>
       <div className="c-inspector-body">{children}</div>
       {actions ? <footer className="c-inspector-actions">{actions}</footer> : null}

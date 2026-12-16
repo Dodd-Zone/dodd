@@ -102,6 +102,15 @@ export function shortDay(day: string, today: string): string {
   return `${d} ${MONTHS[m - 1]}${day.slice(0, 4) !== today.slice(0, 4) ? ` ${y}` : ""}`;
 }
 
+/** "08:14" today, else "6 Dec, 19:40": an instant on a zone's clock, the one format Sessions uses for a time (its list and
+ *  its detail pane alike; design review S7). "" for a missing or unreadable instant. */
+export function whenInZone(at: Date | string | number | null | undefined, timeZone?: string): string {
+  const stamp = at == null || at === "" ? "" : stampInZone(at, timeZone);
+  if (!stamp) return "";
+  const today = dateInZone(new Date(), timeZone);
+  return stamp.slice(0, 10) === today ? stamp.slice(11) : `${shortDay(stamp.slice(0, 10), today)}, ${stamp.slice(11)}`;
+}
+
 /** A list group for the day an item belongs to, counted in the workspace's days: "Today · 15 Dec",
  *  "Yesterday · 14 Dec", "Sat 13 Dec" within a week (or ahead of today), then the month ("November", "December 2025"). The key
  *  sorts newest first as a string. */

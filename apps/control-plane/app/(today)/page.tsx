@@ -241,7 +241,7 @@ export default async function TodayPage() {
         {listPacks().flatMap(pack => pack.pages.filter(page => page.today).map(page => (
           <div key={page.href} className="src-cell">
             <SourceCard icon="file" title={page.label} link={{ label: pack.label, href: page.href }}
-              state={readPackSnapshot(page.module, page.id)} emptyText="This package has not produced a snapshot yet.">
+              state={readPackSnapshot(page.module, page.id)} emptyText="This pack has not produced a snapshot yet.">
               {snapshot => <SourceRow title={snapshot.summary || page.label} href={page.href} />}
             </SourceCard>
           </div>

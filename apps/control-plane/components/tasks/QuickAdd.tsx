@@ -73,7 +73,7 @@ export function QuickAdd({
               if (e.key === "Enter") void submit();
               if (e.key === "Escape") (e.target as HTMLInputElement).blur();
             }}
-            placeholder="Add a task…  #label @project !p1 due:fri on:mon ai"
+            placeholder="Add a task…  #label @project due:fri"
             aria-label="Add a task. Shortcuts: #label, @project, !p1 to !p3, due:date, on:date, ai"
             disabled={busy}
           />

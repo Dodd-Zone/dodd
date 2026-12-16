@@ -66,12 +66,13 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
 flow("tasks.state.empty", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, phone, go }) => {
   await go("/tasks");
   const text = await page.locator(".tk-empty-big").innerText();
-  assert.match(text, /No open tasks here/);
+  // No tasks at all and no filter: "No tasks yet", not a sentence about filters (design review N8).
+  assert.match(text, /^No tasks yet./);
   if (phone) {
     assert.doesNotMatch(text, /above/, "the phone empty state points to a field that is not there");
     assert.match(text, /Add & filter/);
   } else {
-    assert.match(text, /Add one above/);
+    assert.match(text, /Add one in the field above/);
   }
   await go("/");
   const today = await page.locator("main").innerText();

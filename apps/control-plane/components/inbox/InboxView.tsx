@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { Inspector } from "@/components/ui/Inspector";
 import { PageHeading, RegisterLayout } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
+import { HowThisWorks } from "@/components/ui/HowThisWorks";
 import { noteExcerpt, noteKey, noteStamp, noteStampZoned, type InboxNoteRow, type ProcessedNote } from "@/lib/inbox-notes";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 
@@ -180,10 +181,14 @@ export function InboxView({
         title="Inbox"
         sub={
           <>
-            {total === 0 ? "Nothing waiting." : `${total} captured note${total === 1 ? "" : "s"} waiting to be processed.`} Items from outside arrive in <Link href="/inbound">Inbound</Link>, which is separate.
+            {total === 0 ? "Nothing waiting" : `${total} note${total === 1 ? "" : "s"}`} · <Link href="/inbound">Inbound</Link> is separate
           </>
         }
       />
+      <HowThisWorks>
+        Captured notes wait here until you process them into a task or another item, or delete them. Items from outside arrive in{" "}
+        <Link href="/inbound">Inbound</Link>, which is separate.
+      </HowThisWorks>
       {error ? (
         <ErrorBlock title="The Inbox could not be read" source="content/inbox/" className="ib-state">
           {error}
