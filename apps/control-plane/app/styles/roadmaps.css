@@ -133,12 +133,8 @@
 .rm-item:hover { background: var(--surface-2); }
 .rm-item[data-status="done"] .rm-item-title { color: var(--fg-3); }
 
+/* A step's status is the kit StatusTag (its tone from the tone map, v0.61 S4). */
 .rm-pill { justify-self: start; }
-.rm-p-done, .rm-p-ready { background: var(--ok-weak); color: var(--ok); }
-.rm-p-doing { background: var(--info-weak); color: var(--info); }
-.rm-p-waiting { background: var(--warn-weak); color: var(--warn); }
-.rm-p-blocked { background: var(--danger-weak); color: var(--danger); }
-.rm-p-todo { background: var(--surface-2); color: var(--fg-3); }
 
 .rm-item-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .rm-you { color: var(--warn); background: var(--warn-weak); }
@@ -147,16 +143,14 @@
 .rm-drift { display: flex; align-items: center; gap: 4px; color: var(--danger); font-size: 13px; margin-top: 2px; }
 .rm-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; }
 
+/* A linked task: its key, then its status as the kit StatusTag; no outline (DS12, v0.61 S4). */
 .rm-chip {
-  display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 12px;
-  border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 8px;
-  color: var(--fg); background: var(--surface-2); cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; font: 500 12px/16px var(--font-mono);
+  border: 0; border-radius: var(--radius-sm); padding: 2px 4px;
+  color: var(--fg); background: transparent; cursor: pointer; white-space: nowrap;
 }
-.rm-chip:hover { border-color: var(--accent); }
+.rm-chip:hover .rm-chip-key { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .rm-chip--missing { color: var(--danger); }
-.rm-chip-st { color: var(--fg-3); }
-.rm-chip-st.rm-st-done, .rm-chip-st.rm-st-dropped { color: var(--ok); }
-.rm-chip-st.rm-st-doing { color: var(--accent); }
 
 .rm-empty { color: var(--fg-3); font-size: 13px; margin: 8px 0 0; }
 
@@ -210,7 +204,8 @@
 .rl-wrap { overflow-x: auto; margin: 14px 0 4px; border: 1px solid var(--line); border-radius: var(--radius-tile); }
 .rl-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rl-table { width: 100%; border-collapse: collapse; }
-.rl-table th { padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface-1); text-align: left; font: 600 12px var(--font-display); color: var(--fg-2); white-space: nowrap; }
+/* The shared table header (.tbl th): mono 12, --fg-3 (DS 3.6, v0.61 N3). */
+.rl-table th { padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface-1); text-align: left; font: 500 12px/16px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
 .rl-table td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .rl-table tr:last-child td { border-bottom: 0; }
 .rl-table td:first-child { min-width: 240px; }

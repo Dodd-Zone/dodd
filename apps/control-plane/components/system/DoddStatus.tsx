@@ -52,7 +52,7 @@ function VersionsTable({ rows, notes, caption }: { rows: VersionRow[]; notes: Ve
       <h2 id="ds-versions" className="ds-h">
         Versions <span>· {rows.length}</span>
       </h2>
-      <Text role="meta" tone="muted">
+      <Text role="meta" tone="muted" as="p" className="ds-caption">
         {caption}
       </Text>
       <div className="ds-table-wrap">
