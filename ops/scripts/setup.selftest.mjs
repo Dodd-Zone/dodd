@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
-import { GITIGNORE, INSTALLS_SCHEMA, SetupError, addModuleRoot, fillTemplate, layoutPaths, parseArgs, recordInstall, setup } from './setup.mjs';
+import { GITIGNORE, INSTALLS_SCHEMA, SetupError, addModuleRoot, fillTemplate, layoutPaths, parseArgs, readInstalls, recordInstall, setup } from './setup.mjs';
 
 const core = fileURLToPath(new URL('../../', import.meta.url));
 const entry = path.join(core, 'ops', 'scripts', 'dodd.mjs');
@@ -28,11 +28,11 @@ const cleanEnv = (extra = {}) => {
 };
 
 /** setup() with scripted answers and a recording runner. */
-async function runSetup(argv, { home, answers = [], env = cleanEnv(), runner, gitAvailable = false, inLayout } = {}) {
+async function runSetup(argv, { home, answers = [], env = cleanEnv(), runner, gitAvailable = false, inLayout, core: from = core } = {}) {
   const lines = [];
   const calls = [];
   const asked = [];
-  const code = await setup(parseArgs(['--core', core, ...argv]), {
+  const code = await setup(parseArgs(['--core', from, ...argv]), {
     out: (s) => lines.push(s), env, home, gitAvailable, inLayout,
     ask: async (q, def) => { asked.push(q); return answers.length ? answers.shift() : def; },
     run: (file, args, opts) => { calls.push({ script: path.basename(file), args }); return runner ? runner(file, args, opts) : { status: 1, stdout: '', stderr: '' }; },
@@ -40,6 +40,22 @@ async function runSetup(argv, { home, answers = [], env = cleanEnv(), runner, gi
   return { code, lines, calls, asked, text: lines.join('\n') };
 }
 const unlinkCore = (org) => { const l = path.join(org, 'dodd-core'); if (fs.lstatSync(l, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(l); };
+/** Remove every link under `dir` without following it (junctions included). */
+function unlinkAll(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const at = path.join(dir, e.name);
+    if (fs.lstatSync(at).isSymbolicLink()) fs.unlinkSync(at);
+    else if (e.isDirectory()) unlinkAll(at);
+  }
+}
+/** A minimal core (what setup reads) at `dir`, so refusal tests never point at a real folder. */
+function fakeCore(dir) {
+  fs.cpSync(path.join(core, 'templates', 'workspace'), path.join(dir, 'templates', 'workspace'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'packages', 'core-lib', 'src'), { recursive: true });
+  fs.copyFileSync(path.join(core, 'packages/core-lib/src/pack-catalog.json'), path.join(dir, 'packages/core-lib/src/pack-catalog.json'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"fixture","version":"0.0.0"}\n');
+  return dir;
+}
 
 async function main() {
   // 1. Paths for both path styles, whatever this host is.
@@ -129,7 +145,7 @@ async function main() {
   step('a re-run adds missing files and never overwrites an existing one');
 
   // 7. A hand-copied workspace with the marketplace placeholder gets the path filled, nothing else.
-  const org2 = path.join(tmp, 'org two');
+  const org2 = path.join(tmp, "org two $& $$ $'");
   const ws2 = path.join(org2, 'dodd');
   fs.mkdirSync(path.join(ws2, '.claude'), { recursive: true });
   fs.copyFileSync(path.join(core, 'templates/workspace/.claude/settings.json'), path.join(ws2, '.claude/settings.json'));
@@ -235,6 +251,14 @@ async function main() {
   assert.doesNotMatch(read(org9, 'dodd', 'CLAUDE.md'), /dodd-pack-widget/, 'no fragment, no import');
   const packsAgain = await runSetup(['--org', org9, '--sync', 'none', '--no-git', '--packs', 'github'], { home: home6, gitAvailable: true, inLayout: true, runner: () => assert.fail('an installed pack is not installed again') });
   assert.match(packsAgain.text, /github is already installed/);
+  fs.mkdirSync(path.join(org9, 'packages', 'dodd-pack-github', 'modules'));
+  const cfg9 = path.join(org9, 'dodd', 'dodd.config.yaml');
+  fs.writeFileSync(cfg9, read(cfg9).replace('  - ../packages/dodd-pack-github/modules\n', ''));
+  fs.writeFileSync(path.join(org9, 'dodd', 'CLAUDE.md'), read(org9, 'dodd', 'CLAUDE.md').replace('@../packages/dodd-pack-github/CLAUDE.fragment.md', ''));
+  const rewire = await runSetup(['--org', org9, '--sync', 'none', '--no-git', '--packs', 'github'], { home: home6, gitAvailable: true, inLayout: true, runner: () => assert.fail('no reinstall') });
+  assert.match(rewire.text, /added \.\.\/packages\/dodd-pack-github\/modules to moduleRoots/);
+  assert.ok(yaml.parse(read(cfg9)).moduleRoots.includes('../packages/dodd-pack-github/modules'));
+  assert.match(read(org9, 'dodd', 'CLAUDE.md'), /^@\.\.\/packages\/dodd-pack-github\/CLAUDE\.fragment\.md$/m, 'the import comes back on a re-run');
   step('packs: manual outside the layout, installed through packs.mjs inside it, unknown ids refused, moduleRoots keeps comments');
 
   // 12. Start: DODD_NO_BROWSER prints; without it, setup runs `dodd open` (a stub here: nothing starts).
@@ -255,14 +279,42 @@ async function main() {
   await assert.rejects(setup(parseArgs(['--yes']), { home: home6, platform: 'aix', out() {} }), (e) => e.code === 'unsupported-platform');
   const broken = path.join(tmp, 'broken', 'installs.json');
   fs.mkdirSync(path.dirname(broken));
-  fs.writeFileSync(broken, '{not json');
-  assert.equal(recordInstall(broken, { org: 'X', ws: 'X/dodd', kind: 'artifact', version: '1.0.0' }).installs.length, 1);
-  step('Node 24 and platform gates; an unreadable installs.json starts over');
+  const v2 = JSON.stringify({ schema: 'dodd.installs/2', default: 'A', installs: [{ org: 'A' }, { org: 'B' }] });
+  for (const text of ['{not json', '{"schema":"dodd.installs/1"}', v2, '']) {
+    fs.writeFileSync(broken, text);
+    assert.throws(() => recordInstall(broken, { org: 'X', ws: 'X/dodd', kind: 'artifact', version: '1.0.0' }), (e) => e.code === 'installs-unreadable', text);
+    assert.equal(read(broken), text, 'a refused record is left as it was');
+    assert.ok(!fs.existsSync(broken + '.lock'), 'the lock is released');
+  }
+  // Setup refuses it before writing anything.
+  const home13 = path.join(tmp, 'home thirteen');
+  fs.mkdirSync(path.join(home13, '.dodd'), { recursive: true });
+  fs.writeFileSync(path.join(home13, '.dodd', 'installs.json'), v2);
+  const org13 = path.join(tmp, 'org thirteen');
+  await assert.rejects(runSetup(['--yes', '--org', org13], { home: home13 }), (e) => e.code === 'installs-unreadable');
+  assert.ok(!fs.existsSync(org13), 'nothing written when the record is refused');
+  assert.equal(read(home13, '.dodd', 'installs.json'), v2);
+  // Odd entries are kept and skipped; the entry's other fields and the CLI's path keys are kept.
+  fs.writeFileSync(broken, JSON.stringify({ schema: INSTALLS_SCHEMA, default: null, installs: [null, 7, { org: 'Y', kind: 'artifact', channel: 'beta' }] }));
+  const y = path.resolve('Y');
+  const kept = recordInstall(broken, { org: path.join(y, '.', 'sub', '..'), ws: path.join(y, 'dodd'), kind: 'git', version: '1.0.0' });
+  assert.deepEqual(kept.installs.slice(0, 2), [null, 7]);
+  assert.equal(kept.installs.length, 3, 'Y and its spelling Y/./sub/.. are one org');
+  assert.equal(kept.installs[2].channel, 'beta', 'the entry keeps fields setup does not own');
+  // The CLI's lock: a live owner makes setup stop; a dead owner's lock is taken over.
+  fs.writeFileSync(broken + '.lock', `${process.pid}\n`);
+  assert.throws(() => recordInstall(broken, { org: 'Z', ws: 'Z/dodd', kind: 'git', version: '1' }), (e) => e.code === 'installs-busy');
+  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  fs.writeFileSync(broken + '.lock', `${dead}\n`);
+  assert.equal(recordInstall(broken, { org: 'Z', ws: 'Z/dodd', kind: 'git', version: '1' }).default, 'Z');
+  assert.ok(!fs.existsSync(broken + '.lock'));
+  assert.equal(readInstalls(path.join(tmp, 'none', 'installs.json')).installs.length, 0, 'a missing record is empty');
+  step('Node 24 and platform gates; a broken installs.json is refused untouched; odd entries, other fields and the lock');
 
   // 14. Through dodd.mjs, with a temp HOME/USERPROFILE: the real entry point, non-interactive rules.
   const home7 = path.join(tmp, 'home seven');
   const org7 = path.join(tmp, 'org seven');
-  const env7 = cleanEnv({ HOME: home7, USERPROFILE: home7 });
+  const env7 = cleanEnv({ HOME: home7, USERPROFILE: home7, DODD_CORE: path.join(tmp, 'some other core') });
   const cli = (...a) => spawnSync(process.execPath, [entry, 'setup', ...a], { env: env7, encoding: 'utf8', input: '' });
   const noTty = cli('--org', org7);
   assert.equal(noTty.status, 2, noTty.stderr);
@@ -272,10 +324,74 @@ async function main() {
   assert.equal(ok.status, 0, ok.stderr + ok.stdout);
   assert.equal(JSON.parse(read(home7, '.dodd', 'installs.json')).default, org7, 'installs.json under the temp HOME');
   assert.ok(!fs.existsSync(path.join(org7, 'dodd', '.git')), '--no-git');
+  assert.equal(fs.realpathSync(path.join(org7, 'dodd-core')).toLowerCase(), fs.realpathSync(core).toLowerCase(), 'the core it runs from, not DODD_CORE');
   const outside = cli('--yes', '--org', org7, '--ws', path.join(tmp, 'elsewhere'));
   assert.equal(outside.status, 2);
   assert.match(outside.stderr, /directly in the org folder/);
-  step('dodd.mjs setup: --yes end to end, no terminal without --yes, --ws outside the org refused');
+  step('dodd.mjs setup: --yes end to end, DODD_CORE ignored, no terminal without --yes, --ws outside the org refused');
+
+  // 15. Council round 1: user text with replacement patterns, reserved and core folders, unproven orgs.
+  for (const name of ["Jo$'", 'x$&y', 'a$$b', '$1 $`']) {
+    assert.equal(yaml.parse(fillTemplate('dodd.config.yaml', read(core, 'templates/workspace/dodd.config.yaml'), { name })).identity.name, name);
+    const at = `C:/o/${name}/dodd-core`;
+    assert.equal(JSON.parse(fillTemplate('.claude/settings.json', read(core, 'templates/workspace/.claude/settings.json'), { marketplace: at })).extraKnownMarketplaces.dodd.source.path, at);
+  }
+  const home15 = path.join(tmp, 'home fifteen');
+  const org15 = path.join(tmp, "org $' fifteen");
+  const named15 = await runSetup(['--yes', '--org', org15, '--name', "Jo$'s $& $$"], { home: home15 });
+  assert.equal(named15.code, 0, named15.text);
+  assert.equal(yaml.parse(read(org15, 'dodd', 'dodd.config.yaml')).identity.name, "Jo$'s $& $$");
+  assert.equal(JSON.parse(read(org15, 'dodd', '.claude/settings.json')).extraKnownMarketplaces.dodd.source.path, path.join(org15, 'dodd-core').split(path.sep).join('/'));
+  for (const platform of ['win32', 'linux']) {
+    const P = platform === 'win32' ? path.win32 : path.posix;
+    const o15 = P.resolve(platform === 'win32' ? 'C:\\o' : '/o');
+    for (const name of ['dodd-core', 'versions', platform === 'win32' ? 'Packages' : 'packages']) {
+      assert.throws(() => layoutPaths({ platform, home: o15, core: P.join(o15, 'c'), org: o15, ws: P.join(o15, name) }), (e) => e.code === 'workspace-reserved', name);
+    }
+  }
+  await assert.rejects(runSetup(['--yes', '--org', org15, '--ws', path.join(org15, 'dodd-core')], { home: home15 }), (e) => e.code === 'workspace-reserved');
+  // The org is never the core or inside it, and holds the core only as dodd-core.
+  const clone = fakeCore(path.join(tmp, 'clones', 'dodd'));
+  await assert.rejects(runSetup(['--yes', '--org', clone], { home: home15, core: clone }), (e) => e.code === 'org-in-core');
+  await assert.rejects(runSetup(['--yes', '--org', path.join(clone, 'inner')], { home: home15, core: clone }), (e) => e.code === 'org-in-core');
+  assert.ok(!fs.existsSync(path.join(clone, 'inner')) && !fs.existsSync(path.join(clone, 'dodd-core')), 'nothing written into the core');
+  await assert.rejects(runSetup(['--yes', '--org', path.dirname(clone)], { home: home15, core: clone }), (e) => e.code === 'org-contains-core');
+  const homeClone = path.join(tmp, 'home clone');
+  const atDefault = fakeCore(path.join(homeClone, 'dodd'));
+  await assert.rejects(runSetup([], { home: homeClone, core: atDefault, answers: [true] }), (e) => e.code === 'org-in-core', 'a clone at ~/dodd is not its own org');
+  // A clone named dodd-core is no proof of an org: --yes needs --org, a prompt asks; a layout or a record proves it.
+  const dl = fakeCore(path.join(tmp, 'downloads', 'dodd-core'));
+  await assert.rejects(runSetup(['--yes'], { home: home15, core: dl }), (e) => e.code === 'org-unproven');
+  await assert.rejects(runSetup([], { home: home15, core: dl, answers: [false] }), (e) => e.code === 'cancelled');
+  assert.deepEqual(fs.readdirSync(path.dirname(dl)), ['dodd-core'], 'nothing written next to the clone');
+  const asked15 = await runSetup(['--no-git'], { home: home15, core: dl, answers: [true] });
+  assert.equal(asked15.code, 0, asked15.text);
+  assert.match(asked15.asked[0], /not a recorded Dodd org/);
+  const again15 = await runSetup(['--yes'], { home: home15, core: dl });
+  assert.equal(again15.code, 0, 'a recorded org needs no --org');
+  const laid = fakeCore(path.join(tmp, 'laid', 'dodd-core'));
+  fs.mkdirSync(path.join(tmp, 'laid', 'versions'));
+  fs.writeFileSync(path.join(tmp, 'laid', 'versions', 'state.json'), '{"repos":{}}');
+  assert.equal((await runSetup(['--yes'], { home: path.join(tmp, 'home laid'), core: laid })).code, 0, 'a versions layout proves the org');
+  // A file as --org, and a broken core link.
+  fs.writeFileSync(path.join(tmp, 'a file'), 'x');
+  await assert.rejects(runSetup(['--yes', '--org', path.join(tmp, 'a file')], { home: home15 }), (e) => e.code === 'org-not-folder');
+  const gone = path.join(tmp, 'gone core');
+  fs.mkdirSync(gone);
+  const orgBroken = path.join(tmp, 'org broken');
+  fs.mkdirSync(orgBroken);
+  fs.symlinkSync(gone, path.join(orgBroken, 'dodd-core'), 'junction');
+  fs.rmSync(gone, { recursive: true });
+  await assert.rejects(runSetup(['--yes', '--org', orgBroken], { home: home15 }), (e) => e.code === 'org-broken-core-link');
+  // Antigravity counts as installed only with antigravity/ or config/ in its home (as agy-sync decides).
+  const homeAgy = path.join(tmp, 'home agy');
+  fs.mkdirSync(path.join(homeAgy, '.gemini'), { recursive: true });
+  const noAgy = await runSetup(['--yes', '--org', org15], { home: homeAgy, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
+  assert.ok(!noAgy.calls.some((c) => c.script === 'agy-sync.mjs'), 'a bare ~/.gemini is not Antigravity');
+  fs.mkdirSync(path.join(homeAgy, '.gemini', 'antigravity'));
+  const agy = await runSetup(['--yes', '--org', org15], { home: homeAgy, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
+  assert.ok(agy.calls.some((c) => c.script === 'agy-sync.mjs'));
+  step('round 1: $-patterns in names and paths, reserved/core folders, unproven orgs, file org, broken link, Antigravity detection');
   console.log(`setup selftest: ${n} groups passed`);
 }
 
@@ -283,6 +399,6 @@ try {
   await main();
 } finally {
   // Remove the core links first, without following them, then the temp tree.
-  for (const d of fs.readdirSync(tmp)) unlinkCore(path.join(tmp, d));
+  unlinkAll(tmp);
   fs.rmSync(tmp, { recursive: true, force: true });
 }

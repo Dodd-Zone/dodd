@@ -63,20 +63,21 @@ never overwrites your files. [docs/setup.md](docs/setup.md) has the details.
 
 ### From source
 
-Contributors work from a clone. Put it in an org folder as `dodd-core`, then run
-`setup` from the clone:
+Contributors work from a clone. Make an org folder, clone into it as `dodd-core`,
+then run `setup` from the clone and name the org:
 
 ```bash
+mkdir dodd && cd dodd
 git clone https://github.com/Dodd-Zone/dodd.git dodd-core
 cd dodd-core
-node ops/scripts/dodd.mjs setup
+node ops/scripts/dodd.mjs setup --org ..
 ```
 
 A source install also needs Git and pnpm 9.15.0. The
 [setup prerequisites](docs/setup.md#1-prerequisites) explain how to install them.
 The workspace's `start.bat` (or `start.sh`) installs the dependencies and runs
-the dashboard in development mode. If the clone lives somewhere else, `setup` offers to link
-it into the org folder as `dodd-core`.
+the dashboard in development mode. If the clone lives somewhere else, `setup --org <folder>`
+offers to link it into that org folder as `dodd-core`.
 
 Whether a job runs is decided by `dodd.config.yaml` (`jobs.<name>.enabled`) or
 the switch on System > Jobs. Every Claude job the core ships is off by default, because they

@@ -38,7 +38,11 @@ const MARKETPLACE_PLACEHOLDER = '<absolute path to your dodd core checkout>';
 const HARNESSES = {
   'claude-code': { script: 'claude-sync', apply: ['--yes'], homes: (env, home) => [env.CLAUDE_CONFIG_DIR, path.join(home, '.claude')] },
   codex: { script: 'codex-sync', apply: [], homes: (env, home) => [env.CODEX_HOME, path.join(home, '.codex')] },
-  antigravity: { script: 'agy-sync', apply: [], homes: (env, home) => [env.AGY_HOME, env.ANTIGRAVITY_HOME, env.GEMINI_HOME, path.join(home, '.gemini')] },
+  // As agy-sync decides: Antigravity is installed when its home has antigravity/ or config/.
+  antigravity: { script: 'agy-sync', apply: [], homes: (env, home) => {
+    const dir = env.AGY_HOME || env.ANTIGRAVITY_HOME || env.GEMINI_HOME || path.join(home, '.gemini');
+    return [path.join(dir, 'antigravity'), path.join(dir, 'config')];
+  } },
 };
 const USER_FILES = new Set(['dodd.config.yaml', 'CLAUDE.md', 'README.md', '.gitignore']);
 export const GITIGNORE = ['.env', '.env.*', '.dodd/', '.claude/settings.local.json', '**/_local/'];
@@ -63,9 +67,15 @@ export function layoutPaths({ platform = process.platform, home, core, org = nul
   if (key(p.dirname(wsDir)) !== key(orgDir)) {
     throw new SetupError('workspace-outside-org', `${wsDir} must be a folder directly in the org folder ${orgDir}: its start and open scripts find the core at ../dodd-core`);
   }
+  if (RESERVED.includes(key(p.basename(wsDir)))) {
+    throw new SetupError('workspace-reserved', `${wsDir} is the org's ${p.basename(wsDir)} folder, not a place for a workspace: pick another name with --ws <org>/<name>`);
+  }
   const coreLink = p.join(orgDir, 'dodd-core');
   return { org: orgDir, ws: wsDir, coreLink, marketplace: coreLink.split(p.sep).join('/'), installs: p.join(home, '.dodd', 'installs.json') };
 }
+
+/** Org folder names that are never a workspace. */
+const RESERVED = ['dodd-core', 'versions', 'packages'];
 
 /** What a folder is: missing, empty, org (it has a core or a versions layout) or other. */
 export function classifyOrg(dir) {
@@ -78,13 +88,26 @@ export function classifyOrg(dir) {
 
 const lf = (text) => text.replace(/\r\n/g, '\n');
 const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
-const samePath = (a, b) => { const k = (x) => (process.platform === 'win32' ? real(x).toLowerCase() : real(x)); return k(a) === k(b); };
+const pathKey = (x) => (process.platform === 'win32' ? x.toLowerCase() : x);
+const samePath = (a, b) => pathKey(real(a)) === pathKey(real(b));
+/** The real path of `p`, through its nearest existing parent when it does not exist yet. */
+function realish(p) {
+  p = path.resolve(p);
+  const parent = path.dirname(p);
+  if (fs.lstatSync(p, { throwIfNoEntry: false }) || parent === p) return real(p);
+  return path.join(realish(parent), path.basename(p));
+}
+/** `child` is `parent` or inside it, by real paths. */
+export function within(child, parent) {
+  const rel = path.relative(pathKey(realish(parent)), pathKey(realish(child)));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
 
 /** A template file's text for this workspace. Launchers stay byte-for-byte the template's (CRLF for .bat). */
 export function fillTemplate(rel, text, { marketplace, name }) {
   text = lf(text);
-  if (rel === '.claude/settings.json') text = text.replace(JSON.stringify(MARKETPLACE_PLACEHOLDER), JSON.stringify(marketplace));
-  if (rel === 'dodd.config.yaml' && name) text = text.replace(/^( {2}name:) Your Name$/m, `$1 ${JSON.stringify(name)}`);
+  if (rel === '.claude/settings.json') text = text.replace(JSON.stringify(MARKETPLACE_PLACEHOLDER), () => JSON.stringify(marketplace));
+  if (rel === 'dodd.config.yaml' && name) text = text.replace(/^( {2}name:) Your Name$/m, (_, key) => `${key} ${JSON.stringify(name)}`);
   return rel.endsWith('.bat') || rel.endsWith('.cmd') ? text.replace(/\n/g, '\r\n') : text;
 }
 
@@ -115,19 +138,55 @@ function writeAtomic(file, text, mode) {
   fs.renameSync(tmp, file);
 }
 
-/** Add or refresh this org in ~/.dodd/installs.json (the npm CLI's forwarder reads it); it becomes the default. */
-export function recordInstall(file, { org, ws, kind, version }, now = new Date()) {
+/**
+ * ~/.dodd/installs.json, shared with the npm CLI (its src/org.mjs keeps the same rules): an empty
+ * record only when the file is missing; a SetupError, with the file left alone, when it cannot be
+ * read or parsed or is another schema.
+ */
+export function readInstalls(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { schema: INSTALLS_SCHEMA, default: null, installs: [] };
+    throw new SetupError('installs-unreadable', `cannot read ${file} (${e.code || e.message}); nothing was changed.`);
+  }
   let rec;
-  try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
-  if (rec?.schema !== INSTALLS_SCHEMA || !Array.isArray(rec.installs)) rec = { schema: INSTALLS_SCHEMA, default: null, installs: [] };
-  const key = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
-  const old = rec.installs.find((i) => key(i.org ?? '') === key(org)) ?? {};
-  rec.installs = rec.installs.filter((i) => key(i.org ?? '') !== key(org));
-  rec.installs.push({ ...old, org, workspace: ws, kind, version, at: now.toISOString() });
-  rec.default = org;
-  writeAtomic(file, `${JSON.stringify(rec, null, 2)}\n`);
+  try { rec = JSON.parse(text); } catch { throw new SetupError('installs-unreadable', `${file} is not valid JSON; fix or move it, then run setup again.`); }
+  if (rec?.schema !== INSTALLS_SCHEMA || !Array.isArray(rec.installs)) throw new SetupError('installs-unreadable', `${file} is not a ${INSTALLS_SCHEMA} record; fix or move it, then run setup again.`);
   return rec;
 }
+
+/** Take `file` as a lock (the CLI's rule: exclusive create, holding the pid; a dead owner's lock is taken over). */
+function acquireLock(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { fs.writeFileSync(file, `${process.pid}\n`, { flag: 'wx' }); return () => fs.rmSync(file, { force: true }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    let pid = 0;
+    try { pid = Number(fs.readFileSync(file, 'utf8').trim()); } catch { /* removed meanwhile */ }
+    let alive = !Number.isInteger(pid) || pid <= 0;
+    if (!alive) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; } }
+    if (alive) throw new SetupError('installs-busy', `${file} is in use by another dodd run (process ${pid || 'unknown'}); wait for it, or delete ${file} if none runs.`);
+    fs.rmSync(file, { force: true });
+  }
+  throw new SetupError('installs-busy', `could not lock ${file}.`);
+}
+
+/** Add or refresh this org in ~/.dodd/installs.json (the npm CLI's forwarder reads it); it becomes the default. */
+export function recordInstall(file, { org, ws, kind, version }, now = new Date()) {
+  const release = acquireLock(`${file}.lock`);
+  try {
+    const rec = readInstalls(file);
+    const mine = (i) => typeof i?.org === 'string' && pathKey(path.resolve(i.org)) === pathKey(path.resolve(org));
+    const old = rec.installs.find(mine) ?? {};
+    rec.installs = rec.installs.filter((i) => !mine(i));
+    rec.installs.push({ ...old, org, workspace: ws, kind, version, at: now.toISOString() });
+    rec.default = org;
+    writeAtomic(file, `${JSON.stringify(rec, null, 2)}\n`);
+    return rec;
+  } finally { release(); }
+}
+
+/** Whether `org` is in the record already. */
+const recorded = (rec, org) => rec.installs.some((i) => typeof i?.org === 'string' && pathKey(path.resolve(i.org)) === pathKey(path.resolve(org)));
 
 /** Add `entry` to moduleRoots in the workspace config, keeping its comments. */
 export function addModuleRoot(core, ws, entry) {
@@ -202,19 +261,37 @@ export async function setup(o, io) {
 
   // 2. The org folder and the core in it.
   const L = layoutPaths({ platform, home, core, org: o.org, ws: o.ws });
+  // A broken record is refused before anything is written (the CLI's forwarder trusts it).
+  const installs = readInstalls(L.installs);
+  if (fs.statSync(L.org, { throwIfNoEntry: false })?.isDirectory() === false) throw new SetupError('org-not-folder', `${L.org} is a file, not a folder: pick another with --org <folder>.`);
+  // The org holds the core only as <org>/dodd-core (or that link's release folder in versions/).
+  const coreReal = real(core);
+  const linkStat = fs.lstatSync(L.coreLink, { throwIfNoEntry: false });
+  if (within(L.org, coreReal)) throw new SetupError('org-in-core', `${L.org} is this core's folder or inside it; the org folder holds the core as dodd-core, beside the workspace. Pick another with --org <folder>.`);
+  if (within(coreReal, L.org) && !(linkStat && samePath(L.coreLink, core))) {
+    throw new SetupError('org-contains-core', `This core (${coreReal}) is inside ${L.org} but is not its dodd-core: move the clone to ${L.coreLink}, or pick another folder with --org <folder>.`);
+  }
+  if (within(L.ws, coreReal)) throw new SetupError('workspace-in-core', `${L.ws} is inside this core; pick another with --ws <org>/<name>.`);
   const orgState = classifyOrg(L.org);
   if (orgState === 'other') {
     const msg = `${L.org} exists and is not a Dodd org folder.`;
     const ok = o.yes ? !!o.org : await io.ask(`${msg} Set Dodd up in it anyway?`, false);
     if (!ok) throw new SetupError('org-not-dodd', `${msg} Pick another folder with --org <folder>${o.yes ? ', or name this one with --org to use it' : ''}.`);
   }
+  // Holding this core is no proof of an org: a clone at ~/Downloads/dodd-core would make ~/Downloads one.
+  if (orgState === 'org' && !o.org && !recorded(installs, L.org) && !fs.existsSync(path.join(L.org, 'versions', 'state.json'))) {
+    const msg = `${L.org} holds this core but is not a recorded Dodd org.`;
+    if (o.yes) throw new SetupError('org-unproven', `${msg} Name it with --org to use it (the workspace goes in ${L.ws}), or pick another folder.`);
+    if (!(await io.ask(`${msg} Use it as the org folder (the workspace goes in ${L.ws})?`, true))) throw new SetupError('cancelled', 'Setup cancelled; pick the org folder with --org <folder>.');
+  }
   fs.mkdirSync(L.org, { recursive: true });
-  const linkStat = fs.lstatSync(L.coreLink, { throwIfNoEntry: false });
   if (!linkStat) {
     // A clone elsewhere: <org>/dodd-core links to it, so the stock launchers find it.
     if (!(await yesNo(`Link ${L.coreLink} to this core (${core})?`, true))) throw new SetupError('cancelled', 'Setup cancelled: the workspace needs the core at ../dodd-core.');
     fs.symlinkSync(core, L.coreLink, platform === 'win32' ? 'junction' : 'dir');
     out(`Linked ${L.coreLink} -> ${core}`);
+  } else if (!fs.existsSync(L.coreLink)) {
+    throw new SetupError('org-broken-core-link', `${L.coreLink} links to a folder that no longer exists: remove the link, then run setup again.`);
   } else if (!samePath(L.coreLink, core)) {
     throw new SetupError('org-has-other-core', `${L.coreLink} is another core than this one (${core}). Run that core's setup, or pick another folder with --org.`);
   }
@@ -243,7 +320,7 @@ export async function setup(o, io) {
     const what = [create.length && `create ${create.length} file(s)`, placeholder && 'fill the core path in .claude/settings.json'].filter(Boolean).join(' and ');
     if (!(await yesNo(`${wsState === 'workspace' ? 'Update the workspace' : 'Create the workspace'} ${L.ws}: ${what}?`, true))) throw new SetupError('cancelled', 'Setup cancelled; nothing was written to the workspace.');
     for (const f of create) writeAtomic(path.join(L.ws, ...f.rel.split('/')), f.text, f.rel.endsWith('.sh') ? 0o755 : undefined);
-    if (placeholder) writeAtomic(settings, fs.readFileSync(settings, 'utf8').replace(JSON.stringify(MARKETPLACE_PLACEHOLDER), JSON.stringify(L.marketplace)));
+    if (placeholder) writeAtomic(settings, fs.readFileSync(settings, 'utf8').replace(JSON.stringify(MARKETPLACE_PLACEHOLDER), () => JSON.stringify(L.marketplace)));
     out(`Workspace ${L.ws}: ${create.length} file(s) created${placeholder ? ', core path filled in .claude/settings.json' : ''}.`);
   } else out(`Workspace ${L.ws}: already complete.`);
   if (kept.length) out(`Kept your version of: ${kept.map((f) => f.rel).join(', ')}`);
@@ -278,7 +355,7 @@ export async function setup(o, io) {
 
 async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog }) {
   const free = Object.entries(catalog).filter(([, e]) => !fs.existsSync(path.join(L.org, 'packages', e.repo)));
-  if (!free.length || (o.packs && !o.packs.length) || (o.yes && !o.packs)) return;
+  if ((o.packs && !o.packs.length) || (o.yes && !o.packs) || (!o.packs && !free.length)) return;
   if (!(io.inLayout ?? versionInfo(core)) || !gitAvailable) {
     out(`Packs: ${!gitAvailable ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
     return;
@@ -296,12 +373,17 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
     const entry = catalog[id];
     const source = TRUSTED_SOURCES[entry?.source];
     if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); continue; }
-    if (fs.existsSync(path.join(L.org, 'packages', entry.repo))) { out(`Packs: ${id} is already installed.`); continue; }
-    const url = `https://${source.host}/${source.owner}/${entry.repo}.git`;
-    const r = run(path.join(core, 'ops', 'scripts', 'packs.mjs'), ['install', id, '--ws', L.ws, '--core', L.coreLink, '--url', url, '--yes'], { env: childEnv, capture: true });
-    out(r.stdout.trimEnd());
-    if (r.status !== 0) { out(`Packs: ${id} was not installed: ${r.stderr.trim()}`); continue; }
-    const root = r.stdout.match(/moduleRoots[^\n]*\n\s+- (\S+)/)?.[1];
+    const dir = path.join(L.org, 'packages', entry.repo);
+    let root = null;
+    if (fs.existsSync(dir)) out(`Packs: ${id} is already installed.`);
+    else {
+      const url = `https://${source.host}/${source.owner}/${entry.repo}.git`;
+      const r = run(path.join(core, 'ops', 'scripts', 'packs.mjs'), ['install', id, '--ws', L.ws, '--core', L.coreLink, '--url', url, '--yes'], { env: childEnv, capture: true });
+      out(r.stdout.trimEnd());
+      if (r.status !== 0) { out(`Packs: ${id} was not installed: ${r.stderr.trim()}`); continue; }
+      root = r.stdout.match(/moduleRoots[^\n]*\n\s+- (\S+)/)?.[1] ?? null;
+    }
+    if (!root && fs.existsSync(path.join(dir, 'modules'))) root = `../packages/${entry.repo}/modules`;
     if (root && addModuleRoot(core, L.ws, root)) out(`Packs: added ${root} to moduleRoots.`);
     const fragment = path.join(L.org, 'packages', entry.repo, 'CLAUDE.fragment.md');
     const md = path.join(L.ws, 'CLAUDE.md');

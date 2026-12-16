@@ -83,7 +83,8 @@ export async function main(input) {
     if (!report.action) throw new Error('unsupported-action');
     if (options.help) { console.log(help); return 0; }
     const tools = hostTools(process.platform, process.arch);
-    const core = installPath(options.core || process.env.DODD_CORE || self);
+    // setup sets up the core it runs from (or an explicit --core), never a DODD_CORE left in the shell.
+    const core = installPath(options.core || (action === 'setup' ? null : process.env.DODD_CORE) || self);
     const ws = workspace(core, options.ws);
     const args = [...options.args];
     const env = { ...process.env, DODD_CORE: core, ...(ws && { DODD_HOME: ws }) };

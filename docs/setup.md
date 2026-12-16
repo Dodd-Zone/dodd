@@ -141,9 +141,15 @@ In order, it:
    - else `~/dodd`.
 
    It asks before using a folder that exists and is not a Dodd org. With `--yes`,
-   it uses such a folder only when `--org` names it. When the core is a clone
-   somewhere else, setup offers to link `<org>/dodd-core` to it.
-3. Creates the workspace `<org>/dodd` (or `--ws <org>/<name>`) from
+   it uses such a folder only when `--org` names it. A folder that only holds this
+   core's clone counts as an org once it has a versions layout or is in
+   `~/.dodd/installs.json`; otherwise setup asks, and `--yes` needs `--org`. The
+   org is never the core itself or inside it, and holds the core only as
+   `dodd-core`. When the core is a clone somewhere else, setup offers to link
+   `<org>/dodd-core` to it. setup sets up the core it runs from, or `--core`; it
+   ignores `DODD_CORE` and `DODD_HOME`.
+3. Creates the workspace `<org>/dodd` (or `--ws <org>/<name>`; never `dodd-core`,
+   `versions` or `packages`) from
    `templates/workspace/`:
    - `.claude/settings.json` gets the absolute marketplace path of
      `<org>/dodd-core`;
@@ -156,14 +162,17 @@ In order, it:
    template. If git is installed, setup offers `git init` for the workspace
    (`--git` / `--no-git`).
 4. Records the org in `~/.dodd/installs.json`. The `dodd` command from npm uses it
-   to find the core when you run it outside the org folder.
+   to find the core when you run it outside the org folder. A file setup cannot
+   read, or one of another schema, is left alone and setup stops before writing
+   anything.
 5. Offers the catalog packs (`--packs github,widget`, or `none`). A pack installs
    with `dodd packs install`, which needs the versions layout and git. setup adds
    the pack's `moduleRoots` line and its `CLAUDE.fragment.md` import. For a core
    outside the layout, it points you to the manual steps in §4.
 6. Connects each harness it finds: Claude Code (`~/.claude` or
    `CLAUDE_CONFIG_DIR`), Codex (`~/.codex` or `CODEX_HOME`) and Antigravity
-   (`~/.gemini`). It runs `claude-sync`, `codex-sync` or `agy-sync` with
+   (`antigravity/` or `config/` in `~/.gemini`, or in `AGY_HOME`,
+   `ANTIGRAVITY_HOME` or `GEMINI_HOME`). It runs `claude-sync`, `codex-sync` or `agy-sync` with
    `--dry-run`, shows the changes and applies them only after your yes. `--sync
    claude-code,codex` picks the harnesses (`all`, `none`). With `--yes`, setup
    changes harness config only for the harnesses `--sync` names. §6 and §7
