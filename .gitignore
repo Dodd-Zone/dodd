@@ -35,3 +35,6 @@ apps/control-plane/screenshots/
 Thumbs.db
 .DS_Store
 __pycache__/
+
+# A release artifact's manifest (build-artifact.mjs); in a git checkout it is a stray file
+/dodd-release.json

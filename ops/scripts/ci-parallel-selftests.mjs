@@ -43,6 +43,7 @@ const suites = [
   'versions.selftest.mjs',
   'release-artifact.selftest.mjs',
   'release-fetch.selftest.mjs',
+  'start-dashboard.selftest.mjs',
   'packs.selftest.mjs',
   'supervised-mcp-role.selftest.mjs',
   'changelog-fragments.selftest.mjs',
