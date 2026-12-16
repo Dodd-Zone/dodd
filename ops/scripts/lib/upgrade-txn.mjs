@@ -18,7 +18,7 @@ import { activeIds, checkPacks } from './pack-check.mjs';
 import { revertMigrationRun } from './migrations.mjs';
 import { readRun } from './migration-runs.mjs';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';
-import { readState, samePath, versionDirName } from './versions.mjs';
+import { artifactOf, folderKind, folderRevision, readState, samePath, versionDirName } from './versions.mjs';
 import { inspectDashboardOwner } from './dashboard-ownership.mjs';
 
 const coded = (code, message) => Object.assign(new Error(message), { code });
@@ -40,15 +40,19 @@ export function fromRepos({ core, packs, root = null, state = null, packIds = ne
     if (root && !reg) continue;
     const dir = root ? path.join(root, versionDirName(r.name, r.current)) : r.dir;
     if (root && !samePath(reg.link, dir)) throw coded('layout-mismatch', `${r.name}: its link ${reg.link} does not point at ${dir}`);
-    out.push({ name: r.name, role, packId: role === 'pack' ? packIds.get(r.dir) ?? null : null, link: root ? reg.link : null, dir, version: r.current, revision: git(dir, 'rev-parse', 'HEAD') });
+    const artifact = root ? artifactOf(dir) : null;
+    out.push({ name: r.name, role, packId: role === 'pack' ? packIds.get(r.dir) ?? null : null, link: root ? reg.link : null, dir, version: r.current, revision: root ? folderRevision(dir) : git(dir, 'rev-parse', 'HEAD'), ...(artifact && { artifact }) });
   }
   return out;
 }
 
-/** The *to* repos: each moving repo ({ name, target, revision, prepared }) at its release. */
+/** The *to* repos: each moving repo ({ name, target, revision, prepared }) at its release; an artifact one with its digest. */
 export const toRepos = (from, moves) => from.map((r) => {
   const m = moves.find((x) => x.name === r.name && x.target);
-  return m ? { ...r, version: m.target, revision: m.revision, dir: m.prepared ?? r.dir } : r;
+  if (!m) return r;
+  const { artifact: _was, ...rest } = r;
+  const artifact = m.prepared ? artifactOf(m.prepared) : null;
+  return { ...rest, version: m.target, revision: m.revision, dir: m.prepared ?? r.dir, ...(artifact && { artifact }) };
 });
 
 const coreOf = (repos) => repos.find((r) => r.role === 'core');
@@ -111,7 +115,7 @@ export async function prepare({ ws, root, planId, from, moves, consents, ownerPi
   if (!b.ok) throw coded(b.code, b.message);
   const { txn } = b;
   try {
-    for (const m of moves) if (root && m.target) m.prepared = install(m);
+    for (const m of moves) if (root && m.target) m.prepared = await install(m);
     const to = toRepos(from, moves);
     const toCore = coreOf(to);
     const coreMoves = toCore && toCore.revision !== coreOf(from)?.revision;
@@ -172,7 +176,7 @@ export function selectionDirs(ws) {
   return out;
 }
 
-/** state.json's repos after the switch: each moving repo's current, previous and history. */
+/** state.json's repos after the switch: each moving repo's kind, current, previous and history. */
 export function stateAfter(root, from, to, extra = {}) {
   const repos = structuredClone(readState(root)?.repos ?? {});
   for (const t of to) {
@@ -182,6 +186,10 @@ export function stateAfter(root, from, to, extra = {}) {
     r.history = [...(r.history || []), { at: new Date().toISOString(), from: f.version, to: t.version, ...extra }];
     r.previous = f.version;
     r.current = t.version;
+    // A repo can change kind at an update (git -> artifact); the folder it leaves stays as previous,
+    // and so does its store, so a rollback to it is an ordinary switch back.
+    const kind = folderKind(t.dir);
+    if (kind) r.kind = kind;
   }
   return repos;
 }

@@ -5,11 +5,14 @@
 //   <org>/dodd-core          -> junction to versions/dodd-core@0.26.0   (the path everything names)
 //   <org>/packages/dodd-acme   -> junction to versions/dodd-acme@0.8.0
 //   <org>/versions/
-//     state.json             each repo: its link, its store, current and previous version
+//     state.json             each repo: its kind (git | artifact), link, store, current and previous version
+//     cache/                 downloaded release artifacts (lib/release-fetch.mjs); GC keeps current and previous
 //     dodd-core.git/          bare clone: every core version is a detached worktree of it
 //     dodd-core@0.25.0/       the previous release, kept while anything may still run from it
 //     dodd-core@0.26.0/       the current release
 //     dodd-core@0.24.0-legacy the single checkout from before the layout (kept for `undo`)
+//     dodd-core@0.61.0/       a release artifact (kind artifact): dodd-release.json, .dodd-release-receipt.json, no .git
+//                            (Dodd-Zone/dodd-cli installs the first one the same way)
 //     leases/<pid>.json       a running Dodd MCP server's version folder (written by services/mcp)
 //
 // An update installs the new release into a new folder while everything keeps running,
@@ -26,6 +29,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
+import { REPAIRABLE_NATIVE, isRuntimeFile } from './doctor-artifact.mjs';
+import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
+import { pruneTombstones, readLock, releaseLock, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 
 export const VERSIONS = 'versions';
 const STATE = 'state.json';
@@ -209,13 +216,210 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
     log(`${path.basename(dir)}: already prepared`);
     return dir;
   }
-  if (fs.existsSync(dir)) removeVersionDir(repo.store, dir);
+  if (fs.existsSync(dir)) {
+    // Only a git prepare that failed is removed here: never a release artifact (it may be the previous
+    // release, after a rollback from git) and never a folder state.json names as current or previous.
+    const named = readState(root)?.repos?.[repo.name];
+    if (folderKind(dir) === 'artifact') throw coded('exists', `${dir} is the release artifact of ${version}: it is not replaced by a git checkout (to go forward on release artifacts, update with --dist artifact)`);
+    if (named && [named.current, named.previous].includes(version)) throw coded('exists', `${dir} is ${repo.name}'s ${named.current === version ? 'current' : 'previous'} release, but has no finished install: leaving it alone`);
+    removeVersionDir(repo.store, dir);
+  }
   git(['--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
   log(`${path.basename(dir)}: checked out v${version}`);
   install(dir);
   fs.mkdirSync(path.dirname(marker), { recursive: true });
   fs.writeFileSync(marker, new Date().toISOString() + '\n');
   return dir;
+}
+
+// ------------------------------------------------------------------ release artifacts
+
+/** The installer's receipt schema, the same as the bootstrap CLI's (Dodd-Zone/dodd-cli src/install.mjs). */
+export const INSTALL_RECEIPT_SCHEMA = 'dodd.install-receipt/1';
+/** Downloaded artifacts: versions/cache/<name>-<version>-<platform>-<arch>/ (lib/release-fetch.mjs). */
+export const CACHE = 'cache';
+/** One artifact install at a time per versions folder; the bootstrap CLI takes the same file. */
+export const INSTALL_LOCK = '.install.lock';
+const coded = (code, message) => Object.assign(new Error(message), { code });
+
+/** What a version folder holds: 'git' (a worktree), 'artifact' (an installed release artifact), or null. */
+export function folderKind(dir) {
+  if (fs.existsSync(path.join(dir, '.git'))) return 'git';
+  if (fs.existsSync(path.join(dir, RECEIPT_FILE)) && fs.existsSync(path.join(dir, MANIFEST_FILE))) return 'artifact';
+  return null;
+}
+
+/** An artifact folder's install receipt, or null. */
+export function readReceipt(dir) {
+  try {
+    const r = JSON.parse(fs.readFileSync(path.join(dir, RECEIPT_FILE), 'utf8'));
+    return r?.schema === INSTALL_RECEIPT_SCHEMA ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For the update journal and its saved selections: an artifact folder's { name, sha256 } (the artifact
+ * name and its tarball digest, from the receipt), the anchor a rollback re-checks the cache against; else null.
+ */
+export function artifactOf(dir) {
+  const r = folderKind(dir) === 'artifact' ? readReceipt(dir) : null;
+  return r && typeof r.name === 'string' && /^[0-9a-f]{64}$/.test(r.assets?.tarball?.sha256 ?? '') ? { name: r.name, sha256: r.assets.tarball.sha256 } : null;
+}
+
+/** The commit a version folder holds: its HEAD, or for an artifact the commit its manifest names. */
+export function folderRevision(dir) {
+  if (folderKind(dir) === 'artifact') return readManifest(dir).commit;
+  return git(['rev-parse', 'HEAD'], { cwd: dir });
+}
+
+/** Run the release's own ensure-native (it replaces better-sqlite3's binary only on another Node ABI). */
+function runEnsureNative(dir, log) {
+  const script = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
+  if (!fs.existsSync(script)) return;
+  const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', windowsHide: true });
+  for (const line of `${r.stdout ?? ''}${r.stderr ?? ''}`.split(/\r?\n/).filter(Boolean)) log(line);
+  if (r.status !== 0) throw coded('native', `ensure-native failed in ${dir}`);
+}
+
+/** A manifest link inside `tmp`, right once `tmp` is renamed to `final`: a junction aimed at `final` on Windows, else relative. */
+function createLinkFor(tmp, final, link) {
+  const dest = linkDestination(link);
+  if (!dest) throw coded('verify', `link ${link.path} leaves the release folder`);
+  const abs = path.join(tmp, ...link.path.split('/'));
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  if (win && link.type === 'dir') fs.symlinkSync(path.join(final, ...dest.split('/')), abs, 'junction');
+  else fs.symlinkSync(link.target, abs, link.type);
+}
+
+/**
+ * Why a verifyTree result is not the release, as lines. `natives` ({ dir, repaired }): a changed native file
+ * passes only when the receipt's `repaired` names its digest (null: the caller judges native files itself).
+ */
+const treeProblems = (v, { links = true, natives = null } = {}) => [
+  ...(v.invalid ?? []),
+  ...(natives ? v.nativeChanged.filter((f) => natives.repaired?.[f] !== sha256File(path.join(natives.dir, ...f.split('/')))).map((f) => `${f} changed (native)`) : []), ...(['ok', 'not-checked'].includes(v.manifestFile) ? [] : [`${MANIFEST_FILE} ${v.manifestFile}`]),
+  ...v.missing.map((p) => `${p} missing`), ...v.extra.map((p) => `${p} not in the release`), ...v.extraDirs.map((p) => `${p}/ not in the release`),
+  ...v.changed.map((c) => `${c.path} changed (${c.why})`),
+  ...(links ? [...v.links.missing, ...v.links.wrong, ...v.links.extra].map((p) => `link ${p}`) : []),
+];
+
+/**
+ * Install a verified release artifact (`got`: what fetchRelease or verifyCached returns) as
+ * versions/<name>@<version>. An installed folder is reused only when its receipt names the same
+ * tarball and the tree still verifies. Otherwise: extract into a temporary sibling, create the
+ * manifest's links, run ensure-native, check every file against the manifest (a changed native
+ * binary passes only when it is better-sqlite3's, and its digest goes into the receipt's
+ * `repaired`), write the receipt, and rename the folder into place: the rename is the commit
+ * point, so a crash leaves either no folder or a complete one. The links are checked after it.
+ * The caller holds versions/.install.lock (prepareArtifactVersion takes it).
+ * `hooks` (tests): afterExtract(tmp), beforeRename(tmp). Returns { dir, reused, receipt }.
+ */
+export function installArtifact(root, name, got, { log = () => {}, ensureNative = runEnsureNative, installedBy = 'dodd-core upgrade', hooks = {}, now = () => new Date() } = {}) {
+  const { version } = got.receipt;
+  const dir = path.join(root, versionDirName(name, version));
+  const manifestSha256 = got.receipt.assets.manifest.sha256;
+  if (fs.existsSync(dir)) {
+    // The git release folder of the same version (it may be the previous release): there is nothing to remove.
+    if (folderKind(dir) === 'git') throw coded('exists', `${dir} is the git release folder of ${version}; a release artifact of the same version cannot be installed beside it (the move to release artifacts happens at the next release)`);
+    const old = readReceipt(dir);
+    if (!old) throw coded('unfinished', `${dir} exists without an install receipt, so no installer finished it: remove it and run again`);
+    if (old.assets?.tarball?.sha256 !== got.receipt.assets.tarball.sha256 || old.manifestSha256 !== manifestSha256) throw coded('exists', `${dir} holds another build of ${version}; leaving it alone`);
+    // Checked against the manifest digest this run verified, not the folder's own receipt; a recorded repair
+    // counts only for better-sqlite3's binary, and what the running core wrote into its folder is no change.
+    const repaired = old.repaired?.[REPAIRABLE_NATIVE] ? { [REPAIRABLE_NATIVE]: old.repaired[REPAIRABLE_NATIVE] } : {};
+    const v = verifyTree(dir, got.manifest, { manifestSha256, repaired });
+    v.extra = v.extra.filter((f) => !isRuntimeFile(f, got.manifest.native));
+    v.extraDirs = v.extraDirs.filter((d) => !isRuntimeFile(`${d}/`, got.manifest.native));
+    const bad = treeProblems(v, { natives: { dir, repaired } });
+    if (bad.length) throw coded('verify', `${dir} no longer matches its release (${bad.slice(0, 3).join(', ')}): remove it and run again`);
+    log(`${path.basename(dir)}: already installed, and it verifies`);
+    return { dir, reused: true, receipt: old };
+  }
+  // Leftovers of interrupted installs: the caller holds versions/.install.lock, so none is in use.
+  const prefix = `.${versionDirName(name, version)}.extract-`;
+  for (const n of fs.readdirSync(root)) if (n.startsWith(prefix)) rmTree(path.join(root, n));
+  const tmp = path.join(root, `${prefix}${process.pid}`);
+  let receipt;
+  try {
+    writeEntries(tmp, got.entries);
+    for (const l of got.manifest.links) createLinkFor(tmp, dir, l);
+    log(`${path.basename(dir)}: extracted ${got.entries.length} files and ${got.manifest.links.length} links`);
+    hooks.afterExtract?.(tmp);
+    ensureNative(tmp, log);
+    // The links point at the final folder, which does not exist yet: they are checked after the rename.
+    const v = verifyTree(tmp, got.manifest, { manifestSha256 });
+    const repaired = {};
+    const refused = [];
+    for (const p of v.nativeChanged) {
+      if (p === REPAIRABLE_NATIVE) repaired[p] = sha256File(path.join(tmp, ...p.split('/')));
+      else refused.push(`${p} changed`);
+    }
+    const bad = [...treeProblems(v, { links: false }), ...refused];
+    if (bad.length) throw coded('verify', `the extracted ${path.basename(dir)} does not match its release (${bad.slice(0, 3).join(', ')})`);
+    receipt = {
+      ...got.receipt, schema: INSTALL_RECEIPT_SCHEMA, fetchReceipt: got.receipt.schema, kind: 'artifact', installedBy,
+      manifestSha256, repaired, installedAt: now().toISOString(),
+    };
+    fs.writeFileSync(path.join(tmp, RECEIPT_FILE), `${JSON.stringify(receipt, null, 2)}\n`);
+    hooks.beforeRename?.(tmp);
+    fs.renameSync(tmp, dir); // the commit point
+  } catch (e) {
+    if (fs.existsSync(tmp)) rmTree(tmp);
+    throw e;
+  }
+  const links = treeProblems(verifyTree(dir, got.manifest, { manifestSha256, repaired: receipt.repaired }), { natives: { dir, repaired: receipt.repaired } });
+  if (links.length) {
+    rmTree(dir); // ours, renamed a moment ago, and nothing has run from it
+    throw coded('verify', `${path.basename(dir)} does not verify after the install (${links.slice(0, 3).join(', ')})`);
+  }
+  log(`${path.basename(dir)}: every file matches dodd-release.json; receipt written`);
+  return { dir, reused: false, receipt };
+}
+
+/**
+ * The artifact counterpart of prepareVersion: fetch and verify release `version` (lib/release-fetch.mjs:
+ * GitHub, or `from`, a folder of downloaded files) into versions/cache/, then installArtifact. `expect`
+ * ({ commit, sha256 }) is what the plan recorded: a release that differs is refused. When the folder
+ * was removed (GC) but its release is still in the cache, `cacheOnly` installs it from there,
+ * offline (verifyCached). One install at a time per versions folder: versions/.install.lock, the
+ * lock the bootstrap CLI's installer takes (the core's locks.mjs protocol, { pid, startedAt, by },
+ * stale once its process is gone). Returns { dir, reused, receipt }.
+ */
+export async function prepareArtifactVersion(root, { name, artifact = name, repo }, version, { from = null, cacheOnly = false, expect = {}, fetchOpts = {}, ...opts } = {}) {
+  const lock = path.join(root, INSTALL_LOCK);
+  const taken = takeLock(lock, { pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-core' }, { isStale: (h) => h.unreadable || !alive(h.pid) });
+  if (!taken.ok) throw coded('busy', `another install runs in ${root} (process ${taken.holder?.pid ?? 'unknown'}, ${taken.why}); wait for it, or delete ${lock} if none runs`);
+  try {
+    const cacheDir = path.join(root, CACHE);
+    const got = cacheOnly
+      ? await verifyCached({ cacheDir, name: artifact, version, expect, ...('platform' in fetchOpts && { platform: fetchOpts.platform, arch: fetchOpts.arch }) })
+      : await fetchRelease({ repo, name: artifact, tag: `v${version}`, from, cacheDir, ...fetchOpts });
+    if (expect.commit && got.receipt.commit !== expect.commit) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is commit ${got.receipt.commit}, not the planned ${expect.commit}`);
+    if (expect.sha256 && got.receipt.assets.tarball.sha256 !== expect.sha256) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is not the build that was planned`);
+    return installArtifact(root, name, got, opts);
+  } finally {
+    releaseLock(lock);
+    pruneTombstones(root);
+  }
+}
+
+/**
+ * Cached artifacts nothing needs: versions/cache/<artifact>-<version>[-<platform>-<arch>] folders whose
+ * version is not a current or previous version (or `keep`, [{ name, version }]) of a repo. Returns [dir].
+ */
+export function cacheGcPlan(root, { keep = [] } = {}) {
+  const cache = path.join(root, CACHE);
+  const state = readState(root);
+  const wanted = [...Object.values(state?.repos ?? {}).flatMap((r) => [r.current, r.previous]), ...keep.map((k) => k.version)].filter(Boolean);
+  const out = [];
+  for (const e of fs.existsSync(cache) ? fs.readdirSync(cache, { withFileTypes: true }) : []) {
+    const m = /^(.+?)-(\d+\.\d+\.\d+)(?:-[a-z0-9]+-[a-z0-9]+)?$/.exec(e.name);
+    // A fetch that holds its lock (lib/release-fetch.mjs lockFileFor) is never cleaned up under it.
+    if (e.isDirectory() && m && !wanted.includes(m[2]) && !readLock(lockFileFor(cache, e.name))) out.push(path.join(cache, e.name));
+  }
+  return out;
 }
 
 /** Native files a running process keeps locked: a probe for "in use" before deleting. */
@@ -244,10 +448,13 @@ function lockedFiles(dir) {
  * Remove a version folder, only when nothing uses it. Returns { removed, why }.
  * Order: rename the folder aside (fails with EBUSY when a process has its cwd inside),
  * then delete its native files (fail with EPERM while loaded or running); on any
- * failure it is renamed back untouched. Only then is the rest deleted and the worktree pruned.
+ * failure it is renamed back untouched. Only then is the rest deleted and, for a git
+ * worktree, the store's worktree list pruned. An artifact folder has no store to prune: its
+ * links are deleted as links, never followed.
  */
 export function removeVersionDir(store, dir) {
   if (!fs.existsSync(dir)) return { removed: true, why: 'already gone' };
+  const worktree = folderKind(dir) === 'git';
   const aside = path.join(path.dirname(dir), `.gc-${path.basename(dir)}-${process.pid}`);
   try {
     fs.renameSync(dir, aside);
@@ -264,7 +471,7 @@ export function removeVersionDir(store, dir) {
     }
   }
   rmTree(aside);
-  if (store && fs.existsSync(store)) {
+  if (worktree && store && fs.existsSync(store)) {
     try {
       git(['--git-dir', store, 'worktree', 'prune']);
     } catch {
@@ -276,15 +483,25 @@ export function removeVersionDir(store, dir) {
 
 /** Delete a tree without following junctions out of it (pnpm's node_modules links point into it, or into the store). */
 function rmTree(dir) {
+  if (fs.lstatSync(dir).isSymbolicLink()) return removeLink(dir);
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isSymbolicLink()) {
-      if (win) fs.rmdirSync(p);
-      else fs.unlinkSync(p);
-    } else if (e.isDirectory()) rmTree(p);
+    if (e.isSymbolicLink()) removeLink(p);
+    else if (e.isDirectory()) rmTree(p);
     else fs.rmSync(p, { force: true });
   }
   fs.rmdirSync(dir);
+}
+
+/** Remove a link itself: a junction or folder symlink with rmdir on Windows, a file symlink (or any link elsewhere) with unlink. */
+function removeLink(p) {
+  if (!win) return fs.unlinkSync(p);
+  try {
+    fs.rmdirSync(p);
+  } catch (e) {
+    if (!['ENOTDIR', 'ENOENT', 'EINVAL'].includes(e.code)) throw e;
+    fs.unlinkSync(p);
+  }
 }
 
 // ------------------------------------------------------------------ the plan for GC

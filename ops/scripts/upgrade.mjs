@@ -42,6 +42,13 @@
 // release folders nothing uses are removed (current, previous and leased ones are kept);
 // versions.mjs rollback --yes points the junctions back.
 //
+// Release artifacts (docs/shipping.md, "Release artifacts"): a core installed from one (dodd setup, or
+// the bootstrap CLI) updates from GitHub Releases that carry this platform's artifact, and its new
+// release goes into versions/<name>@<version> as a verified artifact (lib/versions.mjs
+// prepareArtifactVersion: no git, no pnpm install). --dist artifact moves a git core of the versions
+// layout to release artifacts at its next release; the git folder stays as the previous release.
+// --from <folder> is then a folder of downloaded release files instead of a bundle.
+//
 // The update transaction (v0.52 E+F contract 4.3; lib/upgrade-txn.mjs): an apply is one journaled
 // transaction under <workspace>/.dodd/updates/txn/<id>/, so a failure or a crash always leaves one
 // consistent selection (core and pack links, dodd.packs.lock.json, state.json, migrated files).
@@ -71,9 +78,10 @@ import { runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
-import { MAIN_REF, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
+import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
-import { gcPlan, liveLeases, prepareVersion, readState, removeVersionDir, samePath, smokeMcp, versionDirName, versionInfo } from './lib/versions.mjs';
+import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeVersionDir, samePath, smokeMcp, versionDirName, versionInfo } from './lib/versions.mjs';
+import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
@@ -91,7 +99,8 @@ const opts = (n) => argv.flatMap((a, i) => (a === n && argv[i + 1] !== undefined
 const ALLOW_STOPPED = [...new Set(opts('--allow-stopped'))].sort();
 const PHASE = opt('--phase');
 // Tests only: DODD_UPGRADE_FAULT=<point> ends this process at one of update-transaction.mjs's fault
-// points (before:<step>, after:<step>, gap:<repo>, rollback:migrations), as a crash would.
+// points (before:<step>, after:<step>, gap:<repo>, rollback:migrations; artifact:extracted and
+// artifact:receipt inside a release artifact's install), as a crash would.
 const fault = (point) => {
   if (point !== process.env.DODD_UPGRADE_FAULT) return;
   console.error(`upgrade: fault injected at ${point}`);
@@ -111,8 +120,14 @@ const fail = (msg) => {
   else console.error(`upgrade: ${msg}`);
   process.exit(2);
 };
-// A release artifact has no git history to upgrade from; updating one comes with the artifact update path.
-if (coreDist(CORE) === 'artifact') fail('this core is a release artifact, which upgrade.mjs cannot update yet: install the newer release\'s artifact instead (docs/shipping.md, "Release artifacts")');
+// The release source (lib/releases.mjs): a core installed from a release artifact updates from
+// release artifacts; --dist artifact moves a git core of the versions layout to them at its next
+// release (the git folder it leaves stays as previous, so versions.mjs rollback goes back to it).
+const ARTIFACT_CORE = coreDist(CORE) === 'artifact';
+if (opt('--dist') && !['git', 'artifact'].includes(opt('--dist'))) fail(`unknown --dist ${opt('--dist')} (git or artifact)`);
+if (ARTIFACT_CORE && opt('--dist') === 'git') fail('this core is a release artifact: it updates from release artifacts only (versions.mjs rollback goes back to a git release folder you had)');
+const DIST = ARTIFACT_CORE || opt('--dist') === 'artifact' ? 'artifact' : 'git';
+if (DIST === 'artifact' && !VINFO) fail('release artifacts install only into the versions layout: run versions.mjs adopt first');
 const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8' }).trim();
 const out = [];
 const say = (line = '') => { if (!JSON_OUT) console.log(line); out.push(line); };
@@ -210,7 +225,11 @@ function doctorWith(toCore) {
 /** Release folders nothing uses any more: current, previous, legacy and leased ones stay. Only after a commit. */
 function gcNow(root) {
   if (!root) return;
-  for (const r of gcPlan(root, { named: selectionDirs(WS) }).remove) say(`Old release folder ${path.basename(r.dir)}: ${removeVersionDir(r.store, r.dir).why}`);
+  const named = selectionDirs(WS);
+  for (const r of gcPlan(root, { named }).remove) say(`Old release folder ${path.basename(r.dir)}: ${removeVersionDir(r.store, r.dir).why}`);
+  // Cached artifacts of the current and previous releases stay: a rollback re-extracts a removed folder from them.
+  const keep = named.map((n) => parseVersionDir(n.dir)).filter(Boolean);
+  for (const dir of cacheGcPlan(root, { keep })) say(`Old cached artifact ${path.basename(dir)}: ${removeVersionDir(null, dir).why}`);
 }
 /** Commit with the dashboard stopped; a failure has rolled back when this fails. */
 async function commitTxn(txn) {
@@ -277,8 +296,15 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
 
 // ------------------------------------------------------------------ fetch and choose
 
-const bundle = opt('--from');
-if (bundle) {
+// --from: a git bundle (release.mjs --bundle) for the git source; a folder of downloaded release files
+// (the tarball, its .dodd-release.json and SHA256SUMS) for the artifact source.
+const bundle = DIST === 'git' ? opt('--from') : null;
+const artifactsFrom = DIST === 'artifact' && opt('--from') ? path.resolve(opt('--from')) : null;
+let coreState;
+if (DIST === 'artifact') {
+  coreState = await artifactRepoState(CORE, { name: VINFO.name, from: artifactsFrom, want: opt('--to')?.replace(/^v/, '') ?? null });
+  if (coreState.fetchError) fail(`could not list the release artifacts: ${coreState.fetchError}`);
+} else if (bundle) {
   if (!fs.existsSync(bundle)) fail(`no bundle at ${bundle}`);
   git('bundle', 'verify', '--quiet', path.resolve(bundle));
   // A tag counts as a release only on main (S-15): a bundle made since then carries main too.
@@ -291,7 +317,7 @@ if (bundle) {
   const f = fetchTags(CORE);
   if (!f.ok) fail(`could not fetch the releases from origin: ${f.error}`);
 }
-const coreState = repoState(CORE);
+coreState ??= repoState(CORE);
 const tags = coreState.tags;
 const target = opt('--to') ? opt('--to').replace(/^v/, '') : tags[tags.length - 1];
 if (!target) fail(coreState.rejected.length ? `no release tags on main found (${coreState.rejected[0].reason})` : 'no release tags found');
@@ -300,6 +326,9 @@ if (!tags.includes(target)) {
   fail(bad ? `v${target} is not a release: ${bad.reason}` : `no release v${target} (known: ${tags.join(', ') || 'none'})${coreState.rejected.length ? `; not on main, so not releases: ${coreState.rejected.map((r) => `v${r.version}`).join(', ')}` : ''}`);
 }
 const coreMoves = compareVersions(target, current) > 0;
+if (DIST === 'artifact' && coreMoves && !coreState.commits[target]) fail(`release ${target} could not be checked to be on main${coreState.rejected.find((r) => r.version === target) ? ` (${coreState.rejected.find((r) => r.version === target).reason})` : ''}`);
+// An artifact core has no git: its manifest names its commit.
+const coreHead = ARTIFACT_CORE ? readManifest(CORE).commit : undefined;
 
 // Every problem has a stable code (4.2); `blockers` stays their text for the dashboard.
 const problems = [];
@@ -356,7 +385,8 @@ let unprotected = [];
 if (!problems.length && (coreMoves || packMoves.length)) {
   try {
     selection = upgradeRevisions(
-      { name: VINFO?.name ?? 'core', dir: CORE, current, target: coreMoves ? target : null },
+      { name: VINFO?.name ?? 'core', dir: CORE, current, target: coreMoves ? target : null, head: coreHead,
+        ...(DIST === 'artifact' && coreMoves && { dist: 'artifact', revision: coreState.commits[target] }) },
       packs, VINFO && { root: VINFO.root, repos: VSTATE.repos },
     );
     if (WS) {
@@ -370,7 +400,8 @@ if (!problems.length && (coreMoves || packMoves.length)) {
       for (const id of ranges.stopped) if (!packRows.some((r) => r.id === id)) packRows.push({ id, name: id, dir: null, current: null, target: null, choice: 'stopped', reason: `held on core v${target} (--allow-stopped)` });
     }
     // The to-core validates the transaction (packs.mjs check): a core before v0.52 cannot.
-    if (coreMoves) {
+    // (Release artifacts exist from v0.61 on, and prepare refuses a to-core without packs.mjs anyway.)
+    if (coreMoves && DIST === 'git') {
       const where = selection.core.install ? ['--git-dir', selection.core.install.store] : [];
       try { execFileSync('git', ['-C', CORE, ...where, 'cat-file', '-e', `${selection.core.revision}:ops/scripts/packs.mjs`], { stdio: 'ignore' }); } catch {
         problem('to-core-unsupported', `core v${target} has no packs.mjs check, so it cannot validate an update transaction; update to v0.52 or later`);
@@ -405,6 +436,8 @@ if (JSON_OUT && flag('--check')) {
     }).concat(packRows.filter((r) => !r.dir).map(({ id, name, current, target: t, choice, reason }) => ({ id, name, current, target: t, choice, reason }))),
     upToDate: !coreMoves && !packMoves.length,
     layout: LAYOUT,
+    // Where the core's releases come from (lib/releases.mjs releaseSource), and what it is now.
+    dist: { current: ARTIFACT_CORE ? 'artifact' : 'git', source: DIST, ...(DIST === 'artifact' && { from: artifactsFrom ? 'folder' : 'github', rejected: coreState.rejected }) },
     blockers: messages(),
     problems,
     consents: { stopped: stoppedIds },
@@ -430,10 +463,12 @@ if (!coreMoves && !packMoves.length) {
   receiptState = 'up-to-date';
   process.exit(0);
 }
-const between = coreMoves ? sectionsBetween(git('show', `v${target}:CHANGELOG.md`), current, target) : [];
+// A release artifact's changelog is read from its folder once it is installed (below, after prepare).
+const between = coreMoves && DIST === 'git' ? sectionsBetween(git('show', `v${target}:CHANGELOG.md`), current, target) : [];
 // What needs a person, per release of the core and of each pack: changelog/<v>.md's
 // "## Upgrade steps" at the target tag, else the CHANGELOG's "### Upgrade notes".
-const notes = coreMoves ? upgradeNotesBetween(CORE, current, target, { name: 'core', sections: between }) : [];
+const notes = coreMoves && DIST === 'git' ? upgradeNotesBetween(CORE, current, target, { name: 'core', sections: between }) : [];
+if (coreMoves && DIST === 'artifact') say(`\nCore ${target} comes as a release artifact${ARTIFACT_CORE ? '' : ' (this install moves from git to release artifacts; its git folder stays as the previous release)'}: its changelog and upgrade steps are shown once it is downloaded and checked.`);
 say('');
 for (const s of between) say(`## ${s.heading}\n\n${s.body}\n`);
 for (const p of packMoves) {
@@ -543,8 +578,20 @@ try {
     ws: WS, root: VINFO?.root ?? null, planId: selection.id, from, moves, consents: { stopped: stoppedIds },
     ownerPid: Number(opt('--owner-pid')) || process.pid, lockBytes, yaml: yamlLib(CORE),
     // 1. install each moving repo's release in its own folder, while everything keeps running
-    install: (m) => {
+    install: async (m) => {
       say(`\nInstalling ${m.name} ${m.target} in ${path.join(VINFO.root, versionDirName(m.name, m.target))} (nothing running is touched):`);
+      if (m.dist === 'artifact') {
+        // Download (or read --from) and verify into versions/cache, extract, links, ensure-native, verify, receipt, rename.
+        const r = await prepareArtifactVersion(VINFO.root, { name: m.name, repo: CORE_REPO }, m.target, {
+          from: artifactsFrom, expect: { commit: m.revision }, log: (line) => say(`  ${line}`),
+          hooks: { afterExtract: () => fault('artifact:extracted'), beforeRename: () => fault('artifact:receipt') },
+        });
+        say(`  verified: SHA-256 ok, on main: ${r.receipt.onMain}, attestation: ${r.receipt.attestation?.result ?? 'not-checked'}`);
+        const fromFolder = upgradeNotesFromFolder(r.dir, current, m.target, { name: 'core' });
+        for (const s of fromFolder.sections) say(`## ${s.heading}\n\n${s.body}\n`);
+        notes.unshift(...fromFolder.notes);
+        return r.dir;
+      }
       return prepareVersion(VINFO.root, { name: m.name, store: m.install.store }, m.target, { revision: m.revision, install: installDeps, log: (line) => say(`  ${line}`) });
     },
     smoke: (dir) => {

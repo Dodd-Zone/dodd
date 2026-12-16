@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // release-check: fetch the release tags of the core and the workspace's packs, and
 // write what this install could update to (.dodd/cache/updates/release-check.json).
+// A core installed from a release artifact lists GitHub Releases with this platform's
+// artifact instead (one API page; the newest one above it checked to be on main).
 // It also fetches each repo's release branch (stage, else the default branch) and
 // records what that branch has that no release has yet: the merged PRs waiting
 // for a release, and a release prepared but not finished.
@@ -19,7 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stateDirOf } from "../../../../ops/scripts/lib/legacy-names.mjs";
 import { yamlLib } from "../../../../ops/scripts/lib/migrations.mjs";
-import { compareUrl, fetchReleaseBranch, fetchTags, packRepos, repoState, unreleasedChanges } from "../../../../ops/scripts/lib/releases.mjs";
+import { artifactRepoState, compareUrl, fetchReleaseBranch, fetchTags, packRepos, releaseSource, repoState, unreleasedChanges } from "../../../../ops/scripts/lib/releases.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const WS = process.env.DODD_HOME || process.env.JARVIS_HOME;
@@ -37,11 +39,23 @@ function onBranch(dir, latest) {
 }
 
 const repos = [{ kind: "core", name: "dodd-core", dir: CORE }, ...packRepos(WS, yamlLib(CORE)).map((p) => ({ kind: "pack", ...p }))];
-const results = repos.map((r) => {
+const results = [];
+for (const r of repos) {
+  // A core installed from a release artifact has no tags or branch to fetch: its releases are the
+  // GitHub Releases that carry this platform's artifact (lib/releases.mjs releaseSource).
+  if (r.kind === "core" && releaseSource(r.dir) === "artifact") {
+    const st = await artifactRepoState(r.dir, { name: r.name });
+    results.push({ kind: r.kind, name: r.name, source: "artifact", current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: st.fetchError, unreleased: null, unreleasedError: null });
+    continue;
+  }
+  results.push(gitResult(r));
+}
+
+function gitResult(r) {
   const f = fetchTags(r.dir);
   const st = repoState(r.dir, { name: r.name });
-  return { kind: r.kind, name: r.name, current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: f.ok ? null : f.error, ...onBranch(r.dir, st.latest) };
-});
+  return { kind: r.kind, name: r.name, source: "git", current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: f.ok ? null : f.error, ...onBranch(r.dir, st.latest) };
+}
 
 const out = path.join(stateDirOf(WS), "cache", "updates", "release-check.json");
 fs.mkdirSync(path.dirname(out), { recursive: true });

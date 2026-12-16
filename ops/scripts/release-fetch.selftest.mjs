@@ -17,7 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CORE_REPO, MANIFEST_FILE, assembleArtifact, manifestJson, removeTree, tarHeaders, writeTarGz } from './lib/release-artifact.mjs';
 import {
-  FETCH_LIMITS, RECEIPT_NAME, findGh, lockFileFor, RELEASE_WORKFLOW, TRUSTED_OWNER, assetNames, attestationArgs, fetchRelease, ghAttest, parseSums, resolveToken,
+  FETCH_LIMITS, RECEIPT_NAME, findGh, lockFileFor, RELEASE_WORKFLOW, TRUSTED_OWNER, assetNames, attestationArgs, fetchRelease, ghAttest, listReleases, parseSums, resolveToken,
 } from './lib/release-fetch.mjs';
 import { parseArgs } from './fetch-release.mjs';
 
@@ -766,6 +766,48 @@ try {
     const tok = [];
     resolveToken({ env: { PATH: real }, run: (cmd) => (tok.push(cmd), { status: 1, stdout: '' }) });
     check('gh: resolveToken spawns the absolute path too', tok[0] === path.join(real, exe));
+  }
+
+  // ---------------------------------------------------------------- listReleases (the artifact release source)
+  {
+    const commitOf = (v) => crypto.createHash('sha1').update(v).digest('hex');
+    const onMain = new Set(['9.8.7', '9.8.0']);
+    const rel = (v, { names = assetNames({ name: NAME, version: v, platform: 'linux', arch: 'x64' }), ...extra } = {}) => ({
+      tag_name: `v${v}`, draft: false, prerelease: false, ...extra,
+      assets: [names.tarball, names.manifest, 'SHA256SUMS'].map((n) => ({ name: n, size: 10, state: 'uploaded', browser_download_url: `${WEB}/${REPO}/releases/download/v${v}/${encodeURIComponent(n)}` })),
+    });
+    const seenUrls = [];
+    reset({
+      api: (req, res) => {
+        seenUrls.push(req.url);
+        const base = `/repos/${REPO}`;
+        if (req.url === `${base}/releases?per_page=100`) {
+          return json(res, 200, [rel('10.0.0', { draft: true }), rel('9.9.2', { prerelease: true }), rel('9.9.1', { names: assetNames({ name: NAME, version: '9.9.1', platform: 'darwin', arch: 'arm64' }) }),
+            rel('9.9.0'), rel('9.8.7'), rel('9.8.0')]);
+        }
+        const tag = /\/git\/ref\/tags\/v([\d.]+)$/.exec(req.url);
+        if (tag) return json(res, 200, { object: { type: 'commit', sha: commitOf(tag[1]) } });
+        const cmp = /\/compare\/refs\/heads\/main\.\.\.([0-9a-f]{40})\?per_page=1$/.exec(req.url);
+        if (cmp) {
+          const v = [...onMain, '9.9.0'].find((x) => commitOf(x) === cmp[1]);
+          return json(res, 200, onMain.has(v) ? { status: 'behind', merge_base_commit: { sha: cmp[1] } } : { status: 'ahead', merge_base_commit: { sha: 'f'.repeat(40) } });
+        }
+        json(res, 404, {});
+      },
+    });
+    const list = (over = {}) => listReleases({ repo: REPO, name: NAME, platform: 'linux', arch: 'x64', token: null, api: API, web: WEB, current: '9.8.0', ...over });
+    const l = await list();
+    check('listReleases: drafts, prereleases and other platforms are not releases; a tag off main is rejected and the next one is offered',
+      l.releases.map((r) => `${r.version}:${r.commit ? 'c' : '-'}`).join() === '9.8.7:c,9.8.0:-' && l.rejected.map((r) => r.version).join() === '9.9.0' && /not on/.test(l.rejected[0].reason)
+      && l.releases[0].commit === commitOf('9.8.7'), l);
+    seenUrls.length = 0;
+    const w = await list({ want: '9.8.7' });
+    check('listReleases: want checks only that release on main', w.releases[0]?.version === '9.8.7' && !seenUrls.some((u) => u.includes(commitOf('9.9.0'))), seenUrls);
+    const none = await list({ current: '9.9.0' });
+    check('listReleases: nothing above current: no on-main checks, nothing offered', none.releases.every((r) => !r.commit) && none.rejected.length === 0, none);
+    check('listReleases: only Dodd-Zone repositories', await rejects(() => list({ repo: 'someone/dodd' }), 'untrusted'));
+    reset({ api: (req, res) => json(res, 403, {}, { 'x-ratelimit-remaining': '0' }) });
+    check('listReleases: the rate-limit message names the ways out', await rejects(() => list(), 'rate-limit', /--from <folder>/));
   }
 
   // ---------------------------------------------------------------- a second origin on an API redirect
