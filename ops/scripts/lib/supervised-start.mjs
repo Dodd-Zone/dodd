@@ -31,7 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { LOOPBACK_HOST, createSupervisor } from "./service-supervisor.mjs";
 import { mcpRole, packServiceRole, probeWebHealth, schedulerRole } from "./service-roles.mjs";
-import { isManagedMcpPort, parseMcpPort, runsMcpServer } from "../../../packages/core-lib/src/mcp-ports.mjs";
+import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "../../../packages/core-lib/src/mcp-ports.mjs";
 import { discoverServices } from "../pack-services.mjs";
 import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
 import { dashboardEnvironment } from './launch-port.mjs';
@@ -56,9 +56,9 @@ export function productionMcpPlan({ env, coreRoot, workspace, port, exists = fs.
   if (env.DODD_MCP_HTTP === "0") return { run: false, quiet: true, reason: "DODD_MCP_HTTP=0" };
   // An install moved with `dodd start --port <n>` brings its own MCP port (dodd.mjs derives it); other ports do not run one.
   if (!runsMcpServer(port, env)) return { run: false, quiet: true, reason: `port ${port} is not the prod dashboard (${DASHBOARD_PORT}) or an install moved with dodd start --port; the shared MCP server stays with it` };
-  const raw = env.DODD_MCP_PORT?.trim();
-  const mcpPort = parseMcpPort(raw);
-  if (!isManagedMcpPort(mcpPort)) return { run: false, reason: `invalid DODD_MCP_PORT (${raw})` };
+  // The port doctor and `dodd start --plan` report: an inherited port bound to another dashboard never binds here.
+  const mcpPort = mcpPortFor(env, port);
+  if (mcpPort === null || !isManagedMcpPort(mcpPort) || mcpPort === port) return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
   if (!exists(path.join(workspace, "content"))) return { run: false, reason: "workspace has no content/ folder" };
   if (!exists(path.join(coreRoot, "services", "mcp", "bin", "dodd-mcp.mjs"))) return { run: false, reason: "the MCP server script is missing" };
   return { run: true, port: mcpPort };

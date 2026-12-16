@@ -6,3 +6,4 @@ export function derivedMcpPort(dashboardPort: number): number | null;
 export function runsMcpServer(dashboardPort: number, env: NodeJS.ProcessEnv): boolean;
 export function mcpPortFor(env: NodeJS.ProcessEnv, dashboardPort?: number): number | null;
 export function mcpEnvironmentFor(env: NodeJS.ProcessEnv, dashboardPort: number): NodeJS.ProcessEnv;
+export function plannedMcpPort(env: NodeJS.ProcessEnv, dashboardPort: number): number | null;

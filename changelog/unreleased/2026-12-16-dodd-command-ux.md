@@ -17,14 +17,17 @@ summary: "dodd stop, a printed dodd update outcome, no leftover window after an 
 - **Windows:** after `dodd update` the dashboard restarts in a minimised window that closes when the
   dashboard stops. Before, `start.bat` reopened itself under `cmd /k`, and each update left an
   empty console window behind. On every platform the restart's output goes to
-  `<ws>/.dodd/updates/<time>-restart.log`, named when the start fails.
+  `<ws>/.dodd/updates/<time>-restart-<n>.log`, one file per attempt (a slow first attempt keeps its
+  file open; the next never writes to it), named when the start fails; the newest 10 are kept.
 - `stop-running.mjs` leaves this workspace's pack services running while its dashboard listens on
   another port, as it already did its dashboard extensions.
 - **A second install on another port gets its own MCP port:** `dodd start|open|update --port <n>`
   sets `DODD_MCP_PORT` to `<n> + 2` (or keeps one set explicitly, outside 38472–38475) and binds it
   to that dashboard with `DODD_MCP_PORT_FOR`, and that install's supervisor runs the MCP server
   there. A port bound to another install's dashboard (inherited from its environment) is ignored.
-  With none (`<n> + 2` on 38472–38475 or out of range), the plan and doctor say `none`.
+  With none (`<n> + 2` on 38472–38475 or out of range), the plan and doctor say `none`. The
+  launchers, doctor and the plan all use the same planning (`plannedMcpPort`); the default install binds
+  `DODD_MCP_PORT_FOR=38472` too; ports are decimal only.
   `dodd doctor --port <n>` probes the same port instead of the default install's 38474. A staging
   copy or a test dashboard on another port still runs none.
 - **Pack installs on a fresh org:** `dodd packs install <id> --yes` (and so `setup --packs`) failed with

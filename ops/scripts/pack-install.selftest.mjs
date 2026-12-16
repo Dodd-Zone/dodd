@@ -21,6 +21,7 @@ import net from 'node:net';
 import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
 import http from 'node:http';
 import { dashboardBlocks, main as packsMain } from './packs.mjs';
+import { registerDashboardOwner } from './lib/dashboard-ownership.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '..', '..');
@@ -250,8 +251,15 @@ try {
   // A second install of this org moved to another port (its launcher's claim) blocks it, whatever port was probed.
   const moved = await dashboardBlocks({ port: standPort, org: org3, claimed: () => ({ ws: ws3, port: 48472 }) });
   check('a dashboard of this org claimed on another port blocks it', /the dashboard of .* listens on port 48472: stop it first/.test(moved ?? ''), moved);
+  // A live claim of this org's workspace on the probed port itself, before anything listens (a startup build).
+  const releaseClaim = registerDashboardOwner(ws3, standPort);
+  try {
+    const building = await dashboardBlocks({ port: standPort, org: org3 });
+    check('a live claim on the probed port blocks it before anything listens', releaseClaim.claimed && new RegExp(`listens on port ${standPort}: stop it first`).test(building ?? ''), building);
+  } finally { releaseClaim(); }
+  check('a released claim no longer blocks it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
   const errs = [];
-  for (const bad of ['0', 'abc', '70000']) {
+  for (const bad of ['0', 'abc', '70000', '0xBB82']) {
     const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });
     check(`packs --port ${bad} is refused before anything runs`, code === 2 && /a port number from 1 to 65535/.test(errs.at(-1) ?? ''), errs.at(-1));
   }

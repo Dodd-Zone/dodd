@@ -347,8 +347,9 @@ ports apart (48472 and 48572, say), so neither's MCP port is the other's dashboa
 65535 outside 38472–38475; on 38472–38475 that install runs no MCP server. With no
 `DODD_MCP_PORT`, an install whose port plus 2 would leave that range or land on
 38472–38475 (`--port 38473`, say) runs none either: the start plan and `dodd doctor` say
-`none`. `dodd start` records which dashboard the port belongs to (`DODD_MCP_PORT_FOR`),
-so a start of install B from a shell or dashboard of install A ignores A's MCP port.
+`none`. `dodd start` records which dashboard the port belongs to (`DODD_MCP_PORT_FOR`, also
+38472 for the default install), so a start of install B from a shell or dashboard of
+install A ignores A's MCP port. `DODD_MCP_PORT` takes a decimal port only.
 `dodd doctor --port <n>` probes the same pair.
 
 `dodd stop` (`node <core>/ops/scripts/dodd.mjs stop --ws <workspace> [--port <n>]`)
@@ -374,8 +375,8 @@ such as a standalone remote-access pack retain their own stop behavior. See
 The window stays open after the dashboard stops or fails, so its last lines stay
 readable. After `dodd update` restarts the dashboard, it runs in a minimised window
 that closes when the dashboard stops, and its output (the launcher's checks,
-`ensure-native`, the dashboard) goes to `.dodd/updates/<time>-restart.log` instead,
-which the update names when the start fails. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
+`ensure-native`, the dashboard) goes to `.dodd/updates/<time>-restart-<n>.log` instead,
+one file per attempt, which the update names when the start fails (the newest 10 are kept). When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
 with `ignore-scripts=true` never gets its native binary), the script runs pnpm's
 Node entry point instead.
 

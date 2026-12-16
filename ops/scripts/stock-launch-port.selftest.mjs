@@ -257,7 +257,7 @@ try {
   if (process.platform === 'win32') {
     // The restart's output goes to the update's restart log: cmd's redirection, escaped so the START broker passes it on.
     const restarts = fs.readFileSync(broker(a), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'broker' && e.args?.includes('.\\start.bat'));
-    check('the update restart redirects its output to the restart log', restarts.some((e) => e.args.some((x) => /^1\^>\^>"\.dodd\\updates\\.*-restart\.log"$/.test(x)) && e.args.includes('2^>^&1')), JSON.stringify(restarts.at(-1)?.args));
+    check('the update restart redirects its output to the restart log', restarts.some((e) => e.args.some((x) => /^1\^>\^>"\.dodd\\updates\\.*-restart-\d+\.log"$/.test(x)) && e.args.includes('2^>^&1')), JSON.stringify(restarts.at(-1)?.args));
   }
 
   r = await stop(a, pa, { ps1: true }); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);

@@ -13,7 +13,7 @@ import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bri
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { conflictingDashboardPort, inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
-import { mcpEnvironmentFor, mcpPortFor, runsMcpServer } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { mcpEnvironmentFor, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
 const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/action-registry.json', import.meta.url), 'utf8'));
@@ -133,7 +133,7 @@ export async function main(input) {
           const next = mcpEnvironmentFor(e, port);
           for (const k of ['DODD_MCP_PORT', 'DODD_MCP_PORT_FOR']) { if (k in next) e[k] = next[k]; else delete e[k]; }
         }
-        if (action !== 'stop') report.mcpPort = runsMcpServer(port, env) ? mcpPortFor(env, port) : 'none';
+        if (action !== 'stop') report.mcpPort = plannedMcpPort(env, port) ?? 'none';
       }
       const app = path.join(core, 'apps/control-plane');
       if (strategy.name === 'staging') {

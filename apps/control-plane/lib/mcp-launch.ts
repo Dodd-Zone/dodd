@@ -13,7 +13,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
-import { isManagedMcpPort, parseMcpPort, runsMcpServer } from "@dodd/core-lib/mcp-ports";
+import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "@dodd/core-lib/mcp-ports";
 
 export { DEFAULT_MCP_PORT } from "@dodd/core-lib/mcp-ports";
 
@@ -47,10 +47,10 @@ export function mcpPlan(input: McpPlanInput): McpPlan {
   if (!runsMcpServer(port, env)) {
     return { run: false, reason: `port ${port} is not the prod dashboard (${PROD_PORT}) or an install moved with dodd start --port; the staging copy does not start it` };
   }
-  const rawPort = env.DODD_MCP_PORT?.trim();
-  const mcpPort = parseMcpPort(rawPort);
-  if (!isManagedMcpPort(mcpPort)) {
-    return { run: false, reason: `invalid DODD_MCP_PORT (${rawPort})` };
+  // The port doctor and `dodd start --plan` report: an inherited port bound to another dashboard never binds here.
+  const mcpPort = mcpPortFor(env, port);
+  if (mcpPort === null || !isManagedMcpPort(mcpPort) || mcpPort === port) {
+    return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
   }
   const exists = input.exists ?? fs.existsSync;
   if (!workspace || !exists(path.join(workspace, "content"))) {

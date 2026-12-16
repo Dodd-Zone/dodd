@@ -211,8 +211,10 @@ state (updated, up to date, rolled back, failed), what moved from which version 
 which, the core folder now in use, the log, and how to roll back. The same outcome is
 in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
 the restarted dashboard runs in a minimised window that closes when it stops. Its
-startup output goes to `<workspace>/.dodd/updates/<time>-restart.log` (every platform),
-which the outcome names. When the rollback after a failed start is refused (another
+startup output goes to `<workspace>/.dodd/updates/<time>-restart-<n>.log`, one file per
+attempt (`-restart-previous-<n>.log` for the start after a rollback), on every platform; the
+outcome names the last one. The file keeps the dashboard's output for as long as it runs;
+each update keeps the newest 10 of them. When the rollback after a failed start is refused (another
 installer holds `versions/.install.lock`) or stops part-way, nothing is started and the
 outcome names `upgrade.mjs --recover`; when it leaves only files a migration changed, the
 previous release starts and the outcome names `--recover --keep-changes` too. A finalize

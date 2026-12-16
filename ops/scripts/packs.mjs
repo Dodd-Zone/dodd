@@ -351,7 +351,8 @@ function fold(p) {
  * does not: a second install beside a running one can install its packs.
  */
 export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch, claimed = claimedDashboard }) {
-  // A dashboard of a workspace in this org on another port (a second install moved with --port): its launcher's claim.
+  // A dashboard of a workspace in this org on any port (a second install moved with --port, or one still building
+  // before it listens): its launcher's claim.
   const elsewhere = claimed(org, port);
   if (elsewhere) return `the dashboard of ${elsewhere.ws} listens on port ${elsewhere.port}: stop it first (it runs from the pack folders); nothing changed`;
   const busy = await new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
@@ -367,8 +368,9 @@ export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch,
   return `the dashboard of ${served} listens on port ${port}: stop it first (it runs from the pack folders); nothing changed`;
 }
 
-/** The first workspace folder of `org` whose live launcher claim names a port other than `port`: { ws, port }, or null. */
-function claimedDashboard(org, port) {
+/** The first workspace folder of `org` with a live launcher claim, on any port (one still building before it listens
+ *  included): { ws, port }, or null. */
+export function claimedDashboard(org) {
   let entries = [];
   try { entries = fs.readdirSync(org, { withFileTypes: true }); } catch { return null; }
   for (const e of entries) {
@@ -376,7 +378,8 @@ function claimedDashboard(org, port) {
     const ws = path.join(org, e.name);
     if (!['dodd.config.yaml', 'jarvis.config.yaml'].some((c) => fs.existsSync(path.join(ws, c)))) continue;
     let other = null;
-    try { other = conflictingDashboardPort(ws, port); } catch { /* no claim to read */ }
+    // Port 0 is never a claim's own port, so any live claim is named.
+    try { other = conflictingDashboardPort(ws, 0); } catch { /* no claim to read */ }
     if (other !== null) return { ws, port: other };
   }
   return null;

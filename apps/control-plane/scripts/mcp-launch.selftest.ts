@@ -54,6 +54,13 @@ async function main() {
   assert.equal(moved.run, true);
   if (moved.run) assert.deepEqual([moved.port, moved.dashboardUrl], [48474, "http://127.0.0.1:48472"]);
   assert.equal(mcpPlan({ ...base, port: 48472, env: {} }).run, false, "a test dashboard on another port without the derived port");
+  // What doctor and --plan report is what binds (mcpPortFor), for a launch that bypasses dodd.mjs too.
+  const inherited = mcpPlan({ ...base, env: { DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" } });
+  assert.ok(inherited.run && inherited.port === DEFAULT_MCP_PORT, "38472 with install B's environment binds 38474");
+  for (const env of [{ DODD_MCP_PORT_FOR: "48472" }, { DODD_MCP_PORT: " ", DODD_MCP_PORT_FOR: "48472" }]) {
+    const bound = mcpPlan({ ...base, port: 48472, env });
+    assert.ok(bound.run && bound.port === 48474 && bound.args.includes("48474"), `a moved 48472 binds 48474 (${JSON.stringify(env)})`);
+  }
   assert.equal(mcpPlan({ ...base, port: 48472, env: { DODD_MCP_PORT: "48474" } }).run, false, "an MCP port not bound to this dashboard");
 
   for (const [label, input, pattern] of [

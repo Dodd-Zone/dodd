@@ -19,7 +19,7 @@ import { mcpRole, standinRole, writeFixtureWorkspace } from "./lib/service-roles
 import { DASHBOARD_PORT, mcpServiceFor, productionMcpPlan, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
 import { isPidAlive } from "./pack-services.mjs";
 import { buildHealthReport } from "../../packages/core-lib/src/service-health.mjs";
-import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
+import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, parseMcpPort, plannedMcpPort, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FAST = { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 };
@@ -68,6 +68,10 @@ try {
   check("an install moved to 48472 owns its MCP server on 48474", JSON.stringify(plan({ DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" }, { port: 48472 })) === JSON.stringify({ run: true, port: 48474 }));
   check("an explicit MCP port bound to the moved dashboard wins", plan({ DODD_MCP_PORT: "40000", DODD_MCP_PORT_FOR: "48472" }, { port: 48472 }).port === 40000);
   check("an unbound or another dashboard's MCP port runs none", plan({ DODD_MCP_PORT: "40000" }, { port: 48472 }).run === false && plan({ DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" }, { port: 48572 }).run === false && plan({ DODD_MCP_PORT: "38474" }, { port: 38473 }).run === false);
+  // What doctor and --plan report is what binds (mcpPortFor), for a launch that bypasses dodd.mjs too.
+  check("38472 with install B's inherited environment binds 38474, not B's 48474", plan({ DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" }).port === 38474);
+  check("a moved 48472 with only its binding, or an empty DODD_MCP_PORT, binds 48474, not the default 38474",
+    plan({ DODD_MCP_PORT_FOR: "48472" }, { port: 48472 }).port === 48474 && plan({ DODD_MCP_PORT: " ", DODD_MCP_PORT_FOR: "48472" }, { port: 48472 }).port === 48474);
   check("a bound explicit port on 38472-38475 runs none", plan({ DODD_MCP_PORT: "38474", DODD_MCP_PORT_FOR: "48472" }, { port: 48472 }).run === false);
   check("derivedMcpPort: +2, never onto the default install's ports or out of range",
     derivedMcpPort(38472) === 38474 && derivedMcpPort(48472) === 48474 && derivedMcpPort(38473) === null && derivedMcpPort(38470) === null && derivedMcpPort(65534) === null && derivedMcpPort(1000) === null);
@@ -78,10 +82,18 @@ try {
   const moved = mcpEnvironmentFor({ DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472", OTHER: "kept" }, 48572);
   const home = mcpEnvironmentFor({ DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" }, 38472);
   const none = mcpEnvironmentFor({ DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" }, 38473);
-  check("mcpEnvironmentFor: install B started from install A's environment gets its own port; 38472 drops A's; none removes it",
-    moved.DODD_MCP_PORT === "48574" && moved.DODD_MCP_PORT_FOR === "48572" && moved.OTHER === "kept" && !("DODD_MCP_PORT" in home) && !("DODD_MCP_PORT_FOR" in home)
+  check("mcpEnvironmentFor: install B started from install A's environment gets its own port; 38472 drops A's and binds itself; none removes it",
+    moved.DODD_MCP_PORT === "48574" && moved.DODD_MCP_PORT_FOR === "48572" && moved.OTHER === "kept" && !("DODD_MCP_PORT" in home) && home.DODD_MCP_PORT_FOR === "38472"
     && !("DODD_MCP_PORT" in none) && none.DODD_MCP_PORT_FOR === "38473" && runsMcpServer(38473, none) === false);
-  check("mcpEnvironmentFor keeps the default install's own explicit port", mcpEnvironmentFor({ DODD_MCP_PORT: "41234" }, 38472).DODD_MCP_PORT === "41234");
+  const prodEnv = mcpEnvironmentFor({ DODD_MCP_PORT: "41234" }, 38472);
+  check("mcpEnvironmentFor keeps the default install's own explicit port, bound to 38472", prodEnv.DODD_MCP_PORT === "41234" && prodEnv.DODD_MCP_PORT_FOR === "38472");
+  check("a shell the default install started does not pass its explicit port to dodd start --port 48000", mcpPortFor(prodEnv, 48000) === 48002 && plannedMcpPort(prodEnv, 48000) === 48002);
+  check("plannedMcpPort, what doctor and --plan report: none for a reserved or the dashboard's own port, an explicit one bound",
+    plannedMcpPort({ DODD_MCP_PORT: "38474" }, 48000) === null && plannedMcpPort({ DODD_MCP_PORT: "48000" }, 48000) === null && plannedMcpPort({ DODD_MCP_PORT: "40000" }, 48000) === 40000
+    && plannedMcpPort({}, 38472) === 38474 && plannedMcpPort({ DODD_MCP_PORT: "38472" }, 38472) === null && plannedMcpPort({}, 38473) === null);
+  check("ports are decimal only", Number.isNaN(parseMcpPort("0xBB82")) && Number.isNaN(parseMcpPort("1e4")) && Number.isNaN(parseMcpPort("+40000")) && parseMcpPort(" 40000 ") === 40000
+    && plan({ DODD_MCP_PORT: "0xBB82" }).run === false);
+  check("the dashboard's own port is never its MCP port", plan({ DODD_MCP_PORT: "38472" }).run === false);
   check("runsMcpServer: 38472 always; a moved port only bound and outside 38472-38475",
     runsMcpServer(38472, {}) && runsMcpServer(48472, { DODD_MCP_PORT: " 48474 ", DODD_MCP_PORT_FOR: "48472" }) && !runsMcpServer(48472, { DODD_MCP_PORT: "48474" }) && !runsMcpServer(48472, {}));
   check("an invalid DODD_MCP_PORT is refused with its reason", /invalid DODD_MCP_PORT/.test(plan({ DODD_MCP_PORT: "80" }).reason ?? "") && !plan({ DODD_MCP_PORT: "80" }).quiet);

@@ -2,8 +2,11 @@ export const DEFAULT_MCP_PORT = 38474;
 const DEFAULT_BRIDGE_PORT = 38475;
 const PROD_DASHBOARD_PORT = 38472;
 
+/** A decimal port; anything else (0xBB82, 1e4, +80) is NaN, which isManagedMcpPort refuses. */
 export function parseMcpPort(raw) {
-  return Number(raw?.trim() || DEFAULT_MCP_PORT);
+  const value = raw?.trim();
+  if (!value) return DEFAULT_MCP_PORT;
+  return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
 export function isManagedMcpPort(port) {
@@ -57,17 +60,26 @@ export function runsMcpServer(dashboardPort, env) {
   return port !== null && isManagedMcpPort(port) && !RESERVED(port) && port !== dashboardPort;
 }
 
+/** The MCP port a dashboard on `dashboardPort` runs, as `dodd start` would plan it from `env`, or null for none. */
+export function plannedMcpPort(env, dashboardPort) {
+  const planned = mcpEnvironmentFor(env, dashboardPort);
+  if (!runsMcpServer(dashboardPort, planned)) return null;
+  const port = mcpPortFor(planned, dashboardPort);
+  return port !== null && isManagedMcpPort(port) && port !== dashboardPort ? port : null;
+}
+
 /**
  * The environment `dodd start|open|update --port <n>` passes on: DODD_MCP_PORT bound to <n> with
- * DODD_MCP_PORT_FOR (derived unless set explicitly; removed when none can be), and for the default port
- * a value inherited from a moved install dropped.
+ * DODD_MCP_PORT_FOR (derived unless set explicitly; removed when none can be). The default port binds too
+ * (DODD_MCP_PORT_FOR=38472), after dropping a value inherited from a moved install, so a shell it starts
+ * never passes its explicit port on to another install as that install's own.
  */
 export function mcpEnvironmentFor(env, dashboardPort) {
   const next = { ...env };
   const bound = env.DODD_MCP_PORT_FOR?.trim();
   if (dashboardPort === PROD_DASHBOARD_PORT) {
     if (bound && bound !== String(PROD_DASHBOARD_PORT)) delete next.DODD_MCP_PORT;
-    delete next.DODD_MCP_PORT_FOR;
+    next.DODD_MCP_PORT_FOR = String(PROD_DASHBOARD_PORT);
     return next;
   }
   const port = mcpPortFor(env, dashboardPort);

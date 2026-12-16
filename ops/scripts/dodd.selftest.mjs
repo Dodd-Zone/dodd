@@ -277,15 +277,17 @@ write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
     if (mode) {
       const journal = ${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn/journal.json'))};
       fs.mkdirSync(journal.slice(0, -'/journal.json'.length), { recursive: true });
-      fs.writeFileSync(journal, JSON.stringify({ state: mode }));
+      fs.writeFileSync(journal, mode === 'unreadable' ? '{ not json' : JSON.stringify({ state: mode === 'verified-ebusy' ? 'verified' : mode }));
+      if (mode === 'verified-ebusy') console.error('upgrade: EBUSY: resource busy or locked, rename versions/state.json');
       if (mode === 'verified') console.error('upgrade: another install, update or rollback runs in <versions> (process 1, dodd-cli, live): wait for it, or delete <versions>/.install.lock if none runs. Nothing was moved; transaction fixture-txn is still verified: run node ops/scripts/upgrade.mjs --recover --ws "<ws>" --yes once the other installer has finished');
       if (mode === 'rolling-back') console.error('upgrade: fixture crash during the rollback');
+      if (mode === 'unreadable') console.error('upgrade: EBUSY: resource busy or locked, rename journal.json');
       if (mode === 'rollback-incomplete') {
         flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
         console.log('Transaction fixture-txn: rollback-incomplete.');
         console.log('changed since the migration ran, so left alone: notes.md');
       }
-      process.exit(mode === 'verified' ? 2 : 1);
+      process.exit(mode.startsWith('verified') ? 2 : 1);
     }
     flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
   }
@@ -423,6 +425,16 @@ assert.equal(fr.r.status, 1, fr.r.stderr);
 assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0']);
 assert.match(fr.status.error, /its rollback did not finish \(fixture crash during the rollback; transaction fixture-txn is rolling-back\): the dashboard was not started\. Run node ".*" --recover/);
 assert.doesNotMatch(fr.status.error, /other installer/);
+// unreadable: the journal cannot be read after a failed rollback; fail closed, as for rolling-back.
+fr = failedRollback('unreadable');
+assert.equal(fr.r.status, 1, fr.r.stderr);
+assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0'], 'nothing starts when the journal cannot be read');
+assert.match(fr.status.error, /its rollback did not finish \(EBUSY: resource busy or locked, rename journal\.json; transaction fixture-txn is unreadable\): the dashboard was not started\. Run node ".*" --recover/);
+// A refused rollback whose reason only says busy (EBUSY) is not #40's lock refusal: no "other installer".
+fr = failedRollback('verified-ebusy');
+assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0']);
+assert.match(fr.status.error, /its rollback was refused \(EBUSY: resource busy or locked, rename versions\/state\.json\): nothing was rolled back and the dashboard was not started\. Run node /);
+assert.doesNotMatch(fr.status.error, /other installer/);
 // rollback-incomplete: the links are back, so the previous release starts (as before); --keep-changes is named.
 fr = failedRollback('rollback-incomplete');
 assert.equal(fr.r.status, 1, fr.r.stderr);
@@ -455,5 +467,40 @@ write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: pe
 assert.equal((await launchStrategy(ws, root)).name, 'staging');
 assert.deepEqual(hostTools('linux', 'x64').stop, ['lsof', 'ps']);
 assert.throws(() => hostTools('freebsd', 'x64'), /unsupported-platform/);
+
+// Windows, the real START path: a restart whose first attempt is still starting when the next one begins.
+// Each attempt's cmd holds its own log open as long as its dashboard runs, so attempt 2 must not touch
+// attempt 1's file (it failed with EBUSY before). A short wait (DODD_UPDATE_START_WAIT_MS, tests only) puts the
+// slow fake start.bat past the retry boundary; its first copy listens after 6 s and the update succeeds.
+if (process.platform === 'win32') {
+  const slowWs = path.join(tmp, 'slow workspace');
+  const slowCore = path.join(tmp, 'slow core');
+  const fake = path.join(tmp, 'slow-dashboard.mjs');
+  write(path.join(slowWs, 'content', '.keep'), '');
+  write(path.join(slowCore, 'apps/control-plane/stop-running.mjs'), 'process.exitCode = 0;\n');
+  write(fake, [
+    "import net from 'node:net';",
+    "const port = Number(process.argv[process.argv.indexOf('--port') + 1]);",
+    "console.log('slow fixture dashboard starting on ' + port);",
+    "setTimeout(() => { const srv = net.createServer((c) => c.end()); srv.once('error', () => process.exit(0));",
+    "  srv.listen(port, '127.0.0.1', () => setTimeout(() => srv.close(() => process.exit(0)), 4000)); }, 6000);", ''].join('\n'));
+  write(path.join(slowWs, 'start.bat'), `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n`);
+  const probe2 = net.createServer();
+  await new Promise(resolve => probe2.listen(0, '127.0.0.1', resolve));
+  const slowPort = probe2.address().port;
+  await new Promise(resolve => probe2.close(resolve));
+  const slow = spawnSync(process.execPath, [path.join(root, 'ops/scripts/update.mjs'), '--ws', slowWs, '--core', slowCore, '--port', String(slowPort), '--restart-only'],
+    { cwd: tmp, encoding: 'utf8', timeout: 90000, env: { ...process.env, DODD_UPDATE_START_WAIT_MS: '2500', DODD_HOME: '' } });
+  const logs = fs.readdirSync(path.join(slowWs, '.dodd/updates')).filter((n) => /-restart-\d+\.log$/.test(n)).sort();
+  assert.equal(slow.status, 0, slow.stdout + slow.stderr);
+  assert.match(slow.stdout, /Restarted the dashboard on port \d+\./);
+  const names = logs.map((n) => n.replace(/^.*-(restart-\d+\.log)$/, '$1'));
+  assert.ok(names.length >= 2 && names.every((n, i) => n === `restart-${i + 1}.log`), `one log per attempt, a retry included: ${names}`);
+  for (const n of logs) assert.match(fs.readFileSync(path.join(slowWs, '.dodd/updates', n), 'utf8'), /slow fixture dashboard starting/, n);
+  assert.ok(slow.stdout.includes(`dashboard output: ${path.join(slowWs, '.dodd/updates', logs.at(-1))}`), 'the outcome names the last attempt\'s log');
+  // Let both fixture dashboards (and their minimised windows) finish before the temp folder goes.
+  for (let i = 0; i < 60 && fs.readdirSync(path.join(slowWs, '.dodd/updates')).length && await new Promise(r => { const c = net.connect(slowPort, '127.0.0.1'); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); }); i++) await new Promise(r => setTimeout(r, 250));
+  await new Promise(r => setTimeout(r, 7000));
+}
 
 console.log('dodd action selftest: plans, launchers, adapters, staging, updater build and credential isolation, and Windows console transport passed');
