@@ -487,7 +487,7 @@ try {
   for (const e of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, e));
   let report = null;
   try { report = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8')); } catch { /* reported below */ }
-  for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache']) {
+  for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache', 'a-lock', 'a-changed', 'a-retry']) {
     const row = report?.rows?.find((x) => x.id === id);
     check(`release artifacts ${id}: ${row?.title ?? 'missing'}`, row?.ok === true, row ? JSON.stringify(row.checks.filter((c) => !c.ok).concat(row.error ? [row.error] : [])) : tail(r));
   }

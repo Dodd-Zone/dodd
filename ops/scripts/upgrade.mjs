@@ -80,7 +80,7 @@ import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
-import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeVersionDir, samePath, smokeMcp, versionDirName, versionInfo } from './lib/versions.mjs';
+import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
@@ -100,11 +100,21 @@ const ALLOW_STOPPED = [...new Set(opts('--allow-stopped'))].sort();
 const PHASE = opt('--phase');
 // Tests only: DODD_UPGRADE_FAULT=<point> ends this process at one of update-transaction.mjs's fault
 // points (before:<step>, after:<step>, gap:<repo>, rollback:migrations; artifact:extracted and
-// artifact:receipt inside a release artifact's install), as a crash would.
+// artifact:receipt inside a release artifact's install), as a crash would. artifact:rename-busy is no
+// crash: the artifact's commit rename fails twice with EBUSY, as Windows does while a scanner reads the folder.
 const fault = (point) => {
   if (point !== process.env.DODD_UPGRADE_FAULT) return;
   console.error(`upgrade: fault injected at ${point}`);
   process.exit(70);
+};
+/** The rename-busy fault: the first two commit renames fail with EBUSY (retried by lib/versions.mjs). */
+const renameBusy = () => {
+  let n = 0;
+  return () => {
+    if (process.env.DODD_UPGRADE_FAULT !== 'artifact:rename-busy' || n++ >= 2) return;
+    console.error('upgrade: fault injected: EBUSY at the commit rename');
+    throw Object.assign(new Error('EBUSY: resource busy or locked (injected)'), { code: 'EBUSY' });
+  };
 };
 if (PHASE && !['prepare', 'commit', 'finalize', 'rollback'].includes(PHASE)) {
   console.error(`upgrade: unknown --phase ${PHASE} (prepare, commit, finalize or rollback)`);
@@ -127,6 +137,8 @@ const ARTIFACT_CORE = coreDist(CORE) === 'artifact';
 if (opt('--dist') && !['git', 'artifact'].includes(opt('--dist'))) fail(`unknown --dist ${opt('--dist')} (git or artifact)`);
 if (ARTIFACT_CORE && opt('--dist') === 'git') fail('this core is a release artifact: it updates from release artifacts only (versions.mjs rollback goes back to a git release folder you had)');
 const DIST = ARTIFACT_CORE || opt('--dist') === 'artifact' ? 'artifact' : 'git';
+// adopt moves git checkouts at a release tag: an artifact core outside the layout is reinstalled instead.
+if (ARTIFACT_CORE && !VINFO) fail(`this core is a release artifact outside the versions layout (no versions/state.json names ${CORE}), so it cannot update in place, and versions.mjs adopt takes only git checkouts: reinstall it. Move ${CORE} aside, then run npx @dodd-zone/dodd@latest setup --org "${path.dirname(CORE)}" (it installs the newest release into the versions layout and links ${path.basename(CORE)} to it); your workspace stays as it is`);
 if (DIST === 'artifact' && !VINFO) fail('release artifacts install only into the versions layout: run versions.mjs adopt first');
 const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8' }).trim();
 const out = [];
@@ -225,11 +237,24 @@ function doctorWith(toCore) {
 /** Release folders nothing uses any more: current, previous, legacy and leased ones stay. Only after a commit. */
 function gcNow(root) {
   if (!root) return;
-  const named = selectionDirs(WS);
-  for (const r of gcPlan(root, { named }).remove) say(`Old release folder ${path.basename(r.dir)}: ${removeVersionDir(r.store, r.dir).why}`);
-  // Cached artifacts of the current and previous releases stay: a rollback re-extracts a removed folder from them.
-  const keep = named.map((n) => parseVersionDir(n.dir)).filter(Boolean);
-  for (const dir of cacheGcPlan(root, { keep })) say(`Old cached artifact ${path.basename(dir)}: ${removeVersionDir(null, dir).why}`);
+  // Under versions/.install.lock: no dodd setup reuses or installs a folder while it goes. Skipped while one runs.
+  let release;
+  try { release = takeInstallLock(root); } catch (e) { return say(`Old release folders kept for now: ${e.message}`); }
+  try {
+    const named = selectionDirs(WS);
+    for (const r of gcPlan(root, { named }).remove) say(`Old release folder ${path.basename(r.dir)}: ${removeVersionDir(r.store, r.dir).why}`);
+    // Cached artifacts of the current and previous releases stay: a rollback re-extracts a removed folder from them.
+    const keep = named.map((n) => parseVersionDir(n.dir)).filter(Boolean);
+    for (const dir of cacheGcPlan(root, { keep })) say(`Old cached artifact ${path.basename(dir)}: ${removeVersionDir(null, dir).why}`);
+    const left = removeExtractLeftovers(root);
+    for (const f of left.removed) say(`Removed ${path.basename(f)}, left by an interrupted install`);
+    for (const k of left.kept) say(`Kept ${path.basename(k.path)}, left by an interrupted install: still in use (${k.why})`);
+  } catch (e) {
+    // After the commit: clean-up that fails is reported, never a failed update. versions.mjs gc --yes tries again.
+    say(`Old release folders: clean-up stopped (${e.message}); versions.mjs gc --yes tries again`);
+  } finally {
+    release();
+  }
 }
 /** Commit with the dashboard stopped; a failure has rolled back when this fails. */
 async function commitTxn(txn) {
@@ -245,7 +270,8 @@ async function commitTxn(txn) {
     return j;
   } catch (e) {
     const back = e.rolledBack;
-    fail(`${e.message}. ${back?.state === 'rolled-back' ? 'Rolled back: the previous release set is back in place.'
+    fail(`${e.message}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
+      : back?.state === 'rolled-back' ? 'Rolled back: the previous release set is back in place.'
       : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
         : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes.`}`);
   }
@@ -286,7 +312,13 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     finalize(t.txn, { gc: () => gcNow(t.txn.root) });
     say(`Transaction ${t.txn.id} committed.`);
   } else {
-    const j = rollbackTxn(t.txn, { restoreSingle, fault });
+    let j;
+    try {
+      j = rollbackTxn(t.txn, { restoreSingle, fault });
+    } catch (e) {
+      if (e.code !== 'busy') throw e;
+      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes once the other installer has finished`);
+    }
     say(`Transaction ${t.txn.id}: ${j.state}.`);
     if (j.result?.message) say(j.result.message);
     if (j.state !== 'rolled-back' && j.state !== 'abandoned') process.exit(1);
@@ -429,7 +461,9 @@ const warnings = [
 
 if (JSON_OUT && flag('--check')) {
   console.log(JSON.stringify({
-    core: { dir: CORE, current, latest: tags[tags.length - 1], target: coreMoves ? target : null },
+    // notes: where the core's changelog and upgrade steps come from: the release tag (in-plan), or the
+    // artifact itself, so they are shown only after it is downloaded (after-download); null when it stays.
+    core: { dir: CORE, current, latest: tags[tags.length - 1], target: coreMoves ? target : null, notes: !coreMoves ? null : DIST === 'artifact' ? 'after-download' : 'in-plan' },
     packs: packs.map((p) => {
       const row = packRows.find((r) => r.dir === p.dir);
       return { name: p.name, dir: p.dir, current: p.current, latest: p.latest, target: p.target, fetchError: p.fetchError, ...(row && { id: row.id, choice: row.choice, reason: row.reason }) };
@@ -477,7 +511,8 @@ for (const p of packMoves) {
   notes.push(...upgradeNotesBetween(p.dir, p.current, p.target, { name: p.name, sections: packSections }));
 }
 if (flag('--check')) {
-  say(notes.length ? `Upgrade notes in: ${notes.map((n) => n.label).join(', ')}.` : 'No upgrade notes.');
+  if (coreMoves && DIST === 'artifact') say('Core upgrade notes: not known yet. A release artifact carries its changelog and upgrade steps inside; the update shows them once it has downloaded and checked it, before anything switches.');
+  say(notes.length ? `Upgrade notes in: ${notes.map((n) => n.label).join(', ')}.` : coreMoves && DIST === 'artifact' ? 'No pack upgrade notes.' : 'No upgrade notes.');
   if (problems.length) say(`Upgrade blockers:\n- ${messages().join('\n- ')}`);
   if (process.platform === 'win32') say('Windows process holders are checked during the upgrade.');
   if (!problems.length) say('Run without --check to upgrade.');
@@ -584,7 +619,7 @@ try {
         // Download (or read --from) and verify into versions/cache, extract, links, ensure-native, verify, receipt, rename.
         const r = await prepareArtifactVersion(VINFO.root, { name: m.name, repo: CORE_REPO }, m.target, {
           from: artifactsFrom, expect: { commit: m.revision }, log: (line) => say(`  ${line}`),
-          hooks: { afterExtract: () => fault('artifact:extracted'), beforeRename: () => fault('artifact:receipt') },
+          hooks: { afterExtract: () => fault('artifact:extracted'), beforeRename: () => fault('artifact:receipt'), rename: renameBusy() },
         });
         say(`  verified: SHA-256 ok, on main: ${r.receipt.onMain}, attestation: ${r.receipt.attestation?.result ?? 'not-checked'}`);
         const fromFolder = upgradeNotesFromFolder(r.dir, current, m.target, { name: 'core' });

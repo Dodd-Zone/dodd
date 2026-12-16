@@ -127,6 +127,13 @@ try {
   check('I4: a failure after the rename puts the folder back at its path; no link, no state entry, journal rolled-back',
     p4.ok && p4.version === '1.2.0' && !i4.ok && /rolled back \(rolled-back\)/.test(i4.message) && !isLink(fx) && fs.existsSync(path.join(fx, 'modules', 'fx-beta')) &&
     !fs.existsSync(path.join(V, 'dodd-pack-fx@0.9.0-legacy')) && !readState(V).repos['dodd-pack-fx'] && !pendingTransaction(ws), JSON.stringify(i4));
+  // versions/.install.lock held by a live process (the bootstrap CLI's dodd setup): the move refuses and moves nothing.
+  const installLock = path.join(V, '.install.lock');
+  fs.writeFileSync(installLock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
+  const held = await applyMove(planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog }), opts);
+  check('install refuses while dodd setup holds versions/.install.lock; nothing moved, no transaction begun',
+    !held.ok && held.code === 'busy' && !isLink(fx) && !readState(V).repos['dodd-pack-fx'] && !pendingTransaction(ws), JSON.stringify(held));
+  fs.rmSync(installLock);
   const ok = await applyMove(planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog }), opts);
   const release12 = path.join(V, 'dodd-pack-fx@1.2.0');
   check('install replaces the non-Git copy with the release behind a link; the copy is kept as -legacy',
