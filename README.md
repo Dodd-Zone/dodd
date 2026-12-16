@@ -23,9 +23,9 @@
 
 <br><br>
 
-<img src="docs/assets/screens/today.jpg" width="100%" alt="The Dōdd dashboard's Today page with sample data: questions from agent sessions waiting for an answer, the open agenda, and recent sessions with a button to copy each one's resume command.">
+<img src="docs/assets/screens/today.jpg" width="100%" alt="The Dōdd dashboard's Today page with sample data: questions from agent sessions waiting for an answer, with yes, no and option buttons, and the open agenda below.">
 
-<sub>Today, with sample data: questions waiting for you, the open agenda and sessions to resume.</sub>
+<sub>Today, with sample data: questions waiting for you and the open agenda.</sub>
 
 </div>
 
@@ -85,7 +85,7 @@ separate **workspace** folder, and **packs** add optional features.
 <td width="33%" valign="top">
 <img src="docs/assets/icons/layers.svg" width="40" alt=""><br>
 <b>Optional packs</b><br>
-<sub>GitHub, Worktrees, Agent integration, Workspace automation and a Windows health widget.</sub>
+<sub>GitHub, Worktrees, Agent integration, Workspace Automation and the Windows Health Widget.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/lock.svg" width="40" alt=""><br>
@@ -200,15 +200,16 @@ The install receipt then records the on-`main` check as `not-checked-offline` an
 
 The install and the update check every release they take. To check one yourself, download the
 platform's files and `SHA256SUMS`, check the sums, then the attestation (with the
-[GitHub CLI](https://cli.github.com), signed in):
+[GitHub CLI](https://cli.github.com), signed in). Put the release's version in place of `X.Y.Z`, for
+example `0.61.0` from the [latest release](https://github.com/Dodd-Zone/dodd/releases/latest):
 
 ```bash
-gh release download v0.61.0 --repo Dodd-Zone/dodd \
-  --pattern 'dodd-core-0.61.0-win32-x64.*' --pattern SHA256SUMS
+gh release download vX.Y.Z --repo Dodd-Zone/dodd \
+  --pattern 'dodd-core-X.Y.Z-win32-x64.*' --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify dodd-core-0.61.0-win32-x64.tar.gz --repo Dodd-Zone/dodd \
+gh attestation verify dodd-core-X.Y.Z-win32-x64.tar.gz --repo Dodd-Zone/dodd \
   --signer-workflow Dodd-Zone/dodd/.github/workflows/release-artifacts.yml \
-  --source-ref refs/tags/v0.61.0 --deny-self-hosted-runners
+  --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
 ```
 
 `sha256sum` comes with Git for Windows' Bash; on a Mac, use
@@ -321,15 +322,16 @@ what each mark rests on, is in [docs/setup.md](docs/setup.md#platform-and-harnes
 
 ## Packs
 
-Packs are optional. `setup` offers them, or add one later with `dodd packs install <id>`.
+Packs are optional. `setup` offers them. To add one later, stop the dashboard and run
+`dodd packs install <id> --yes` (without `--yes` it only previews).
 
 | Pack | What it adds | |
 | --- | --- | --- |
 | [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and assigned issues in Inbound and Today | `github` |
 | [Worktrees](https://github.com/Dodd-Zone/dodd-pack-worktree-monitoring) | `dodd wt` and a register of every worktree | `worktree-monitoring` |
 | [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | `dodd sync` for Claude Code, Codex and Antigravity, and Dōdd's Git checks | `agent-integration` |
-| [Workspace automation](https://github.com/Dodd-Zone/dodd-pack-workspace-automation) | Scheduled commits of the workspace's content | `workspace-automation` |
-| [Health widget](https://github.com/Dodd-Zone/dodd-pack-widget) | An always-on-top Windows bar of what needs you | `widget` |
+| [Workspace Automation](https://github.com/Dodd-Zone/dodd-pack-workspace-automation) | Scheduled commits of the workspace's content | `workspace-automation` |
+| [Health Widget](https://github.com/Dodd-Zone/dodd-pack-widget) | An always-on-top Windows bar of what needs you | `widget` |
 
 <details>
 <summary><b>Checks</b> (for contributors)</summary>
