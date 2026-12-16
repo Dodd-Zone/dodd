@@ -317,7 +317,13 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   check('artifact install: the receipt has the CLI\'s fields (schema, fetchReceipt, repaired, onMain offline)', rc.schema === 'dodd.install-receipt/1' && rc.fetchReceipt === 'dodd.release-receipt/1' && JSON.stringify(rc.repaired) === '{}' && rc.onMain === 'not-checked-offline' && rc.commit === commitOf('1.0.0'));
   check('artifact install: folderRevision and artifactOf read the manifest and receipt', folderRevision(d100) === commitOf('1.0.0') && artifactOf(d100)?.sha256 === rc.assets.tarball.sha256);
   check('artifact install: an installed folder that verifies is reused', (await prep('1.0.0')).reused === true);
-  let e = await refused(() => prep('1.0.0', { expect: { commit: commitOf('other') } }));
+  // The bootstrap CLI's installer holds versions/.install.lock (a live process): no install beside it.
+  const cliLock = path.join(AV, '.install.lock');
+  fs.writeFileSync(cliLock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
+  let e = await refused(() => prep('1.0.0'));
+  check('artifact install: refused while another installer holds versions/.install.lock', e?.code === 'busy' && fs.existsSync(cliLock), e?.message);
+  fs.rmSync(cliLock);
+  e = await refused(() => prep('1.0.0', { expect: { commit: commitOf('other') } }));
   check('artifact install: a release whose commit is not the planned one is refused', e?.code === 'plan-changed', e?.message);
 
   // ensure-native: better-sqlite3's binary may change, and the receipt records it; any other native file may not.

@@ -32,7 +32,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
 import { REPAIRABLE_NATIVE } from './doctor-artifact.mjs';
 import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
-import { readLock } from '../../../packages/core-lib/src/locks.mjs';
+import { pruneTombstones, readLock, releaseLock, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 
 export const VERSIONS = 'versions';
 const STATE = 'state.json';
@@ -231,6 +231,8 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
 export const INSTALL_RECEIPT_SCHEMA = 'dodd.install-receipt/1';
 /** Downloaded artifacts: versions/cache/<name>-<version>-<platform>-<arch>/ (lib/release-fetch.mjs). */
 export const CACHE = 'cache';
+/** One artifact install at a time per versions folder; the bootstrap CLI takes the same file. */
+export const INSTALL_LOCK = '.install.lock';
 const coded = (code, message) => Object.assign(new Error(message), { code });
 
 /** What a version folder holds: 'git' (a worktree), 'artifact' (an installed release artifact), or null. */
@@ -364,16 +366,26 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
  * GitHub, or `from`, a folder of downloaded files) into versions/cache/, then installArtifact. `expect`
  * ({ commit, sha256 }) is what the plan recorded: a release that differs is refused. When the folder
  * was removed (GC) but its release is still in the cache, `cacheOnly` installs it from there,
- * offline (verifyCached). Returns { dir, reused, receipt }.
+ * offline (verifyCached). One install at a time per versions folder: versions/.install.lock, the
+ * lock the bootstrap CLI's installer takes (the core's locks.mjs protocol, { pid, startedAt, by },
+ * stale once its process is gone). Returns { dir, reused, receipt }.
  */
 export async function prepareArtifactVersion(root, { name, artifact = name, repo }, version, { from = null, cacheOnly = false, expect = {}, fetchOpts = {}, ...opts } = {}) {
-  const cacheDir = path.join(root, CACHE);
-  const got = cacheOnly
-    ? await verifyCached({ cacheDir, name: artifact, version, expect, ...('platform' in fetchOpts && { platform: fetchOpts.platform, arch: fetchOpts.arch }) })
-    : await fetchRelease({ repo, name: artifact, tag: `v${version}`, from, cacheDir, ...fetchOpts });
-  if (expect.commit && got.receipt.commit !== expect.commit) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is commit ${got.receipt.commit}, not the planned ${expect.commit}`);
-  if (expect.sha256 && got.receipt.assets.tarball.sha256 !== expect.sha256) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is not the build that was planned`);
-  return installArtifact(root, name, got, opts);
+  const lock = path.join(root, INSTALL_LOCK);
+  const taken = takeLock(lock, { pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-core' }, { isStale: (h) => h.unreadable || !alive(h.pid) });
+  if (!taken.ok) throw coded('busy', `another install runs in ${root} (process ${taken.holder?.pid ?? 'unknown'}, ${taken.why}); wait for it, or delete ${lock} if none runs`);
+  try {
+    const cacheDir = path.join(root, CACHE);
+    const got = cacheOnly
+      ? await verifyCached({ cacheDir, name: artifact, version, expect, ...('platform' in fetchOpts && { platform: fetchOpts.platform, arch: fetchOpts.arch }) })
+      : await fetchRelease({ repo, name: artifact, tag: `v${version}`, from, cacheDir, ...fetchOpts });
+    if (expect.commit && got.receipt.commit !== expect.commit) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is commit ${got.receipt.commit}, not the planned ${expect.commit}`);
+    if (expect.sha256 && got.receipt.assets.tarball.sha256 !== expect.sha256) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is not the build that was planned`);
+    return installArtifact(root, name, got, opts);
+  } finally {
+    releaseLock(lock);
+    pruneTombstones(root);
+  }
 }
 
 /**
