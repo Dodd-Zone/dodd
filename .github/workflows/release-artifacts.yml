@@ -1,30 +1,33 @@
 name: release-artifacts
 
 # Builds, checks and publishes the core's release artifacts (docs/shipping.md,
-# "Release artifacts" and "Releasing").
+# "Release artifacts" and "The release workflow").
 #
 # release: published, which `release.mjs --finish` triggers when it makes the GitHub
-# release: for each platform (win32-x64, linux-x64, darwin-arm64; Node 24) build the
-# artifact from the release tag (build-artifact.mjs), then check it the way an install
-# reads it: SHA256SUMS lines, extract into another folder, links, every file against the
-# manifest, the MCP smoke (artifact-check.mjs), then start the extracted artifact and
-# check health, every page and doctor's integrity row (its own core-only-smoke.mjs
-# --core). A failed check on any platform means no asset is uploaded. Then attest the
-# tarballs (Sigstore build provenance) and upload them, their manifests and one combined
-# SHA256SUMS to the release.
+# release. `tag` settles the tag once (a release tag must be on main). Then, for each
+# platform (win32-x64, linux-x64, darwin-arm64; Node 24), `build` builds the artifact
+# from the tag (build-artifact.mjs) and checks it the way an install reads it:
+# SHA256SUMS lines, extract into another folder, the tag, links, every file against the
+# manifest, the MCP smoke (artifact-check.mjs). It then starts the extracted artifact
+# and checks health, every page and doctor's integrity row (its own core-only-smoke.mjs
+# --core). `sums` takes exactly the expected files from each platform and combines
+# SHA256SUMS. `publish` checks that it has exactly those seven files, attests the six
+# assets (Sigstore build provenance) and uploads them to the release, SHA256SUMS last.
+# A failure anywhere means no upload.
 #
-# workflow_dispatch and pull_request: a dry run of the same build and checks, with no
-# attestation and no upload (the `publish` job runs only on release). With `tag` empty
-# (always, for a pull request) it builds the run's own commit, tagged locally (never
-# pushed) as v<package.json version>, so a branch's scripts are tried before a release.
-# A pull request runs it only when it changes this file or the scripts it runs; a
-# manual run: Actions > release-artifacts > Run workflow, or
-# `gh workflow run release-artifacts.yml --ref <branch>`.
+# workflow_dispatch and pull_request: a dry run of the same jobs but `publish` (no
+# attestation, no upload; artifact names start with dryrun-). With `tag` empty (always,
+# for a pull request) it builds the run's own commit, tagged in each runner only as
+# v<package.json version>, so a branch's scripts are tried before a release. A given
+# tag that is not on main gets a warning. A pull request runs it only when it changes
+# this file or the scripts it runs; a manual run: Actions > release-artifacts > Run
+# workflow, or `gh workflow run release-artifacts.yml --ref <branch>`.
 #
-# Permissions: the build jobs, which run pnpm install and next build, can only read.
-# Only `publish` can write to the release and mint the attestation's OIDC token, and it
-# runs no code from the repository. Actions are pinned by commit SHA. No secrets.
-# Workflow values reach the shell through env:, never interpolated into run:.
+# Permissions: every job but `publish` can only read (`build` runs pnpm install and
+# next build). Only `publish` can write to the release and mint the attestation's OIDC
+# token, and it runs no code from the repository. Actions are pinned by commit SHA, with
+# no caches. No secrets. Workflow values reach the shell through env:, never
+# interpolated into run:.
 on:
   release:
     types: [published]
@@ -49,8 +52,76 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which tag, once for every job. A release (or a given tag) must exist; a release tag
+  # must be on main (docs/shipping.md, "Releasing", S-15). The remote branch is named in
+  # full: with every tag fetched, a tag called `origin/main` would shadow a bare name.
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      local: ${{ steps.tag.outputs.local }}
+      prefix: ${{ steps.tag.outputs.prefix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Which tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          local=false
+          if [ "$EVENT" = release ]; then
+            tag="$RELEASE_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="v$(node -p "require('./package.json').version")"
+            local=true
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a release tag: $tag"
+            exit 1
+          fi
+          if [ "$local" = true ]; then
+            echo "dry run of $(git rev-parse --short HEAD), to be tagged $tag in each runner only"
+          else
+            if ! git rev-parse --verify --quiet "refs/tags/$tag^{commit}" > /dev/null; then
+              echo "::error::no tag $tag"
+              exit 1
+            fi
+            if ! git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null; then
+              echo "::error::origin/main was not fetched: cannot check that $tag is on main"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" refs/remotes/origin/main; then
+              if [ "$EVENT" = release ]; then
+                echo "::error::$tag is not on main: no artifacts for it"
+                exit 1
+              fi
+              echo "::warning::$tag is not on main: a release of it would get no artifacts"
+            fi
+          fi
+          prefix=dryrun-
+          if [ "$EVENT" = release ]; then prefix=; fi
+          {
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+            echo "local=$local"
+            echo "prefix=$prefix"
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.platform }})
+    needs: tag
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +142,9 @@ jobs:
     env:
       DODD_NO_BROWSER: '1'
       NEXT_TELEMETRY_DISABLED: '1'
+      TAG: ${{ needs.tag.outputs.tag }}
+      VERSION: ${{ needs.tag.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
       # The whole history and the tags: build-artifact.mjs exports the tag with git archive.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,57 +156,34 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Which tag
-        id: tag
-        env:
-          EVENT: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = release ]; then
-            tag="$RELEASE_TAG"
-          elif [ -n "$INPUT_TAG" ]; then
-            tag="$INPUT_TAG"
-          else
-            tag="v$(node -p "require('./package.json').version")"
-            git tag -f "$tag" HEAD
-            echo "dry run of $(git rev-parse --short HEAD), tagged $tag in this runner only"
-          fi
-          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "not a release tag: $tag" >&2
-            exit 1
-          fi
-          # A release tag must be on main (docs/shipping.md, "Releasing", S-15).
-          if [ "$EVENT" = release ] && ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" origin/main; then
-            echo "$tag is not on main: no artifacts for it" >&2
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Tag this commit in this runner only (dry run)
+        if: needs.tag.outputs.local == 'true'
+        run: git tag -f "$TAG" HEAD
       - name: Build the artifact
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
         run: node ops/scripts/build-artifact.mjs --tag "$TAG" --out "$RUNNER_TEMP/dist" --skip-typecheck
-      - name: Check it as an install reads it (sums, extract, links, files, MCP smoke)
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          PLATFORM: ${{ matrix.platform }}
-        run: node ops/scripts/artifact-check.mjs --tarball "$RUNNER_TEMP/dist/dodd-core-${TAG#v}-$PLATFORM.tar.gz" --into "$RUNNER_TEMP/core"
+      - name: Check it as an install reads it (sums, extract, tag, links, files, MCP smoke)
+        run: node ops/scripts/artifact-check.mjs --tag "$TAG" --tarball "$RUNNER_TEMP/dist/dodd-core-$VERSION-$PLATFORM.tar.gz" --into "$RUNNER_TEMP/core"
       - name: Start it and check health, pages and doctor (its own core-only-smoke)
         timeout-minutes: 15
         run: node "$RUNNER_TEMP/core/ops/scripts/core-only-smoke.mjs" --core "$RUNNER_TEMP/core"
+      # Exactly this platform's three files; `sums` refuses anything else.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dodd-core-${{ matrix.platform }}
-          path: ${{ runner.temp }}/dist/
+          name: ${{ needs.tag.outputs.prefix }}dodd-core-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/dist/dodd-core-${{ needs.tag.outputs.version }}-${{ matrix.platform }}.tar.gz
+            ${{ runner.temp }}/dist/dodd-core-${{ needs.tag.outputs.version }}-${{ matrix.platform }}.dodd-release.json
+            ${{ runner.temp }}/dist/dodd-core-${{ needs.tag.outputs.version }}-${{ matrix.platform }}.tar.gz.sha256
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
 
-  # SHA256SUMS for every asset, re-hashed after the hand-over between jobs. Read-only,
-  # so the dry run makes it too.
+  # Each platform's artifact by its exact name, into its own folder: it must hold exactly
+  # that platform's three files, and its .sha256 exactly the tarball's and manifest's lines.
+  # Their lines make SHA256SUMS, re-checked after the hand-over. Read-only, so the dry run
+  # makes it too.
   sums:
-    needs: build
+    needs: [tag, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -140,52 +191,101 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: dodd-core-*
-          path: dist
-          merge-multiple: true
-      - name: Combine and check SHA256SUMS
-        working-directory: dist
+          name: ${{ needs.tag.outputs.prefix }}dodd-core-win32-x64
+          path: in/win32-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.tag.outputs.prefix }}dodd-core-linux-x64
+          path: in/linux-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.tag.outputs.prefix }}dodd-core-darwin-arm64
+          path: in/darwin-arm64
+      - name: Take the expected files and combine SHA256SUMS
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
         run: |
           set -euo pipefail
-          cat ./*.sha256 | sort -k 2 > SHA256SUMS
-          rm ./*.sha256
-          test "$(wc -l < SHA256SUMS)" -eq 6
+          mkdir out
+          : > out/lines
+          for p in win32-x64 linux-x64 darwin-arm64; do
+            stem="dodd-core-$VERSION-$p"
+            want="$(printf '%s\n' "$stem.dodd-release.json" "$stem.tar.gz" "$stem.tar.gz.sha256" | LC_ALL=C sort)"
+            got="$(ls -A "in/$p" | LC_ALL=C sort)"
+            if [ "$got" != "$want" ]; then
+              echo "::error::the $p artifact holds other files than $stem.{tar.gz,dodd-release.json,tar.gz.sha256}: $(echo $got)"
+              exit 1
+            fi
+            names="$(awk '{ print $2 }' "in/$p/$stem.tar.gz.sha256" | LC_ALL=C sort)"
+            if [ "$names" != "$(printf '%s\n' "$stem.dodd-release.json" "$stem.tar.gz" | LC_ALL=C sort)" ]; then
+              echo "::error::$stem.tar.gz.sha256 must have exactly the lines of $stem.tar.gz and $stem.dodd-release.json"
+              exit 1
+            fi
+            (cd "in/$p" && sha256sum --check --strict "$stem.tar.gz.sha256")
+            cp "in/$p/$stem.tar.gz" "in/$p/$stem.dodd-release.json" out/
+            cat "in/$p/$stem.tar.gz.sha256" >> out/lines
+          done
+          LC_ALL=C sort -k 2 out/lines > out/SHA256SUMS
+          rm out/lines
+          cd out
           sha256sum --check --strict SHA256SUMS
           ls -l
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-assets
-          path: dist/
+          name: ${{ needs.tag.outputs.prefix }}release-assets
+          path: out/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
 
-  # Release only: attest the tarballs and upload the assets. No checkout: this job, the
-  # only one that can write, runs no code from the repository.
+  # Release only: exactly the seven expected files, checked again; attest the six assets
+  # listed in SHA256SUMS and upload them by name, SHA256SUMS last. No checkout: this job,
+  # the only one that can write, runs no code from the repository.
   publish:
     if: github.event_name == 'release'
-    needs: sums
+    needs: [tag, sums]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
       attestations: write
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+      VERSION: ${{ needs.tag.outputs.version }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
           path: dist
-      - name: Check SHA256SUMS
+      - name: Exactly the expected files, matching SHA256SUMS
         working-directory: dist
-        run: sha256sum --check --strict SHA256SUMS
+        run: |
+          set -euo pipefail
+          want="$(for p in win32-x64 linux-x64 darwin-arm64; do printf '%s\n' "dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json"; done | LC_ALL=C sort)"
+          if [ "$(ls -A | LC_ALL=C sort)" != "$(printf '%s\nSHA256SUMS\n' "$want" | LC_ALL=C sort)" ]; then
+            echo "::error::unexpected release files: $(ls -A | tr '\n' ' ')"
+            exit 1
+          fi
+          if [ "$(awk '{ print $2 }' SHA256SUMS | LC_ALL=C sort)" != "$want" ]; then
+            echo "::error::SHA256SUMS does not list exactly the six assets"
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/*.tar.gz
+          subject-checksums: dist/SHA256SUMS
       # --clobber: a re-run replaces the assets of an earlier, failed or partial run.
       - name: Upload to the release
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/*.tar.gz dist/*.dodd-release.json dist/SHA256SUMS --repo "$REPO" --clobber
+        run: |
+          set -euo pipefail
+          files=()
+          for p in win32-x64 linux-x64 darwin-arm64; do
+            files+=("dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json")
+          done
+          gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+          gh release upload "$TAG" SHA256SUMS --repo "$REPO" --clobber

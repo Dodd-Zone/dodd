@@ -3,7 +3,7 @@
 // (docs/shipping.md, "Release artifacts"). The release workflow runs it on each OS right
 // after build-artifact.mjs; a maintainer can run it on a local build.
 //
-//   node ops/scripts/artifact-check.mjs --tarball <dodd-core-X.Y.Z-<platform>-<arch>.tar.gz>
+//   node ops/scripts/artifact-check.mjs --tag v<X.Y.Z> --tarball <dodd-core-X.Y.Z-<platform>-<arch>.tar.gz>
 //        --into <new folder> [--sums <SHA256SUMS file>] [--no-mcp]
 //
 // In order, stopping at the first failure:
@@ -11,8 +11,8 @@
 //      their lines in --sums (default `<tarball>.sha256`, what build-artifact.mjs writes);
 //   2. gunzip (output capped) and readTar, then writeEntries into --into, which must be new
 //      or empty;
-//   3. the extracted dodd-release.json equals the manifest asset byte for byte, is valid, and
-//      was built for this platform and arch;
+//   3. the extracted dodd-release.json equals the manifest asset byte for byte, is valid, is
+//      for --tag (its tag and version) and was built for this platform and arch;
 //   4. createLink for each of the manifest's links, then verifyTree (every file, mode and
 //      link; the manifest file pinned by the asset's digest);
 //   5. unless --no-mcp, the MCP smoke: the extracted core's Dodd MCP server, started against
@@ -62,7 +62,7 @@ function gunzipCapped(file) {
  * Steps 1-4: verify, extract and check one artifact. Returns { manifest, verify }.
  * Throws a Refusal naming the first problem.
  */
-export function extractArtifact({ tarball, into, sums = `${tarball}.sha256`, platform = process.platform, arch = process.arch, log = () => {} }) {
+export function extractArtifact({ tag, tarball, into, sums = `${tarball}.sha256`, platform = process.platform, arch = process.arch, log = () => {} }) {
   const name = path.basename(tarball);
   if (!name.endsWith('.tar.gz')) refuse(`${name} is not a .tar.gz`);
   const assetName = manifestAssetName(name);
@@ -97,6 +97,7 @@ export function extractArtifact({ tarball, into, sums = `${tarball}.sha256`, pla
   const invalid = validateManifest(manifest);
   if (invalid.length) refuse(`${assetName} is not a valid release manifest: ${invalid.join('; ')}`);
   if (manifest.artifact !== name) refuse(`the manifest names ${manifest.artifact}, not ${name}`);
+  if (manifest.tag !== tag || manifest.version !== tag.slice(1)) refuse(`the manifest is for ${manifest.tag} (version ${manifest.version}), not ${tag}`);
   if (manifest.platform !== platform || manifest.arch !== arch) refuse(`built for ${manifest.platform}-${manifest.arch}, checked on ${platform}-${arch}`);
   log(`ok   ${MANIFEST_FILE} is the manifest asset (${manifest.name} ${manifest.version}, ${manifest.platform}-${manifest.arch}, tag ${manifest.tag})`);
 
@@ -131,12 +132,12 @@ export function mcpSmoke(core, { timeoutMs } = {}) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  const { values } = parseArgs({ args: argv, options: { tarball: { type: 'string' }, into: { type: 'string' }, sums: { type: 'string' }, 'no-mcp': { type: 'boolean', default: false } } });
-  if (!values.tarball || !values.into) refuse('usage: artifact-check.mjs --tarball <file.tar.gz> --into <new folder> [--sums <file>] [--no-mcp]');
+  const { values } = parseArgs({ args: argv, options: { tag: { type: 'string' }, tarball: { type: 'string' }, into: { type: 'string' }, sums: { type: 'string' }, 'no-mcp': { type: 'boolean', default: false } } });
+  if (!/^v\d+\.\d+\.\d+$/.test(values.tag ?? '') || !values.tarball || !values.into) refuse('usage: artifact-check.mjs --tag v<X.Y.Z> --tarball <file.tar.gz> --into <new folder> [--sums <file>] [--no-mcp]');
   const tarball = path.resolve(values.tarball);
   const into = path.resolve(values.into);
   const log = (s) => console.log(`[artifact-check] ${s}`);
-  extractArtifact({ tarball, into, sums: values.sums ? path.resolve(values.sums) : undefined, log });
+  extractArtifact({ tag: values.tag, tarball, into, sums: values.sums ? path.resolve(values.sums) : undefined, log });
   if (values['no-mcp']) log('MCP smoke skipped (--no-mcp)');
   else log(`ok   MCP smoke: the server answers (${mcpSmoke(into).tools} tools)`);
 }

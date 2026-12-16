@@ -89,17 +89,21 @@ try {
   // ---------------------------------------------------------------- a good artifact, end to end through the CLI
   const good = await artifact('good');
   check('the fixture artifact has its link', good.manifest.links.length === 1 && good.manifest.links[0].path === 'node_modules/@dodd/core-lib');
-  let r = spawnSync(process.execPath, [SCRIPT, '--tarball', good.tarball, '--into', into('good')], { encoding: 'utf8' });
+  let r = spawnSync(process.execPath, [SCRIPT, '--tag', 'v1.2.3', '--tarball', good.tarball, '--into', into('good')], { encoding: 'utf8' });
   check('CLI: a good artifact passes, MCP smoke included', r.status === 0 && /verifyTree: \d+ files and 1 links match/.test(r.stdout) && /MCP smoke: the server answers \(2 tools\)/.test(r.stdout), r.stdout + r.stderr);
   check('CLI: the link resolves in the extracted folder', fs.readFileSync(path.join(into('good'), 'node_modules', '@dodd', 'core-lib', 'index.js'), 'utf8') === 'export const x = 1;\n');
   check('CLI: the extracted folder is kept for the next smoke', fs.existsSync(path.join(into('good'), 'dodd-release.json')));
-  r = spawnSync(process.execPath, [SCRIPT, '--tarball', good.tarball, '--into', into('good')], { encoding: 'utf8' });
+  r = spawnSync(process.execPath, [SCRIPT, '--tag', 'v1.2.3', '--tarball', good.tarball, '--into', into('good')], { encoding: 'utf8' });
   check('CLI: a folder that is not empty is refused', r.status === 1 && /not empty/.test(r.stderr), r.stdout + r.stderr);
-  r = spawnSync(process.execPath, [SCRIPT, '--tarball', good.tarball], { encoding: 'utf8' });
+  r = spawnSync(process.execPath, [SCRIPT, '--tag', 'v1.2.3', '--tarball', good.tarball], { encoding: 'utf8' });
   check('CLI: --into is required', r.status === 1 && /usage/.test(r.stderr), r.stderr);
+  r = spawnSync(process.execPath, [SCRIPT, '--tarball', good.tarball, '--into', path.join(tmp, 'good', 'notag')], { encoding: 'utf8' });
+  check('CLI: --tag is required', r.status === 1 && /usage/.test(r.stderr) && !fs.existsSync(path.join(tmp, 'good', 'notag')), r.stderr);
+  r = spawnSync(process.execPath, [SCRIPT, '--tag', 'v1.2.4', '--tarball', good.tarball, '--into', path.join(tmp, 'good', 'othertag'), '--no-mcp'], { encoding: 'utf8' });
+  check('CLI: an artifact of another tag is refused', r.status === 1 && /the manifest is for v1\.2\.3 \(version 1\.2\.3\), not v1\.2\.4/.test(r.stderr), r.stdout + r.stderr);
   const combined = path.join(tmp, 'good', 'SHA256SUMS');
   fs.writeFileSync(combined, `${'c'.repeat(64)}  dodd-core-9.9.9-linux-x64.tar.gz\n${fs.readFileSync(good.sumsFile, 'utf8')}`);
-  r = spawnSync(process.execPath, [SCRIPT, '--tarball', good.tarball, '--into', path.join(tmp, 'good', 'again'), '--sums', combined, '--no-mcp'], { encoding: 'utf8' });
+  r = spawnSync(process.execPath, [SCRIPT, '--tag', 'v1.2.3', '--tarball', good.tarball, '--into', path.join(tmp, 'good', 'again'), '--sums', combined, '--no-mcp'], { encoding: 'utf8' });
   check('CLI: a combined SHA256SUMS works with --sums; --no-mcp skips the smoke', r.status === 0 && /MCP smoke skipped/.test(r.stdout), r.stdout + r.stderr);
 
   // ---------------------------------------------------------------- tampering
@@ -107,23 +111,23 @@ try {
   const bytes = fs.readFileSync(t1.tarball);
   bytes[bytes.length - 20] ^= 1;
   fs.writeFileSync(t1.tarball, bytes);
-  check('a changed tarball is refused before it is read', refusal(() => extractArtifact({ tarball: t1.tarball, into: into('tarball') }), /does not hash to its line/) === true);
+  check('a changed tarball is refused before it is read', refusal(() => extractArtifact({ tag: 'v1.2.3', tarball: t1.tarball, into: into('tarball') }), /does not hash to its line/) === true);
   check('nothing was extracted from it', !fs.existsSync(into('tarball')));
 
   const t2 = await artifact('asset');
   fs.appendFileSync(t2.manifestFile, ' ');
-  check('a changed manifest asset is refused', refusal(() => extractArtifact({ tarball: t2.tarball, into: into('asset') }), /dodd-release\.json does not hash/) === true);
+  check('a changed manifest asset is refused', refusal(() => extractArtifact({ tag: 'v1.2.3', tarball: t2.tarball, into: into('asset') }), /dodd-release\.json does not hash/) === true);
 
   const t3 = await artifact('noline');
   fs.writeFileSync(t3.sumsFile, fs.readFileSync(t3.sumsFile, 'utf8').split('\n')[0] + '\n');
-  check('a SHA256SUMS without the manifest asset line is refused', refusal(() => extractArtifact({ tarball: t3.tarball, into: into('noline') }), /has no line for .*dodd-release\.json/) === true);
+  check('a SHA256SUMS without the manifest asset line is refused', refusal(() => extractArtifact({ tag: 'v1.2.3', tarball: t3.tarball, into: into('noline') }), /has no line for .*dodd-release\.json/) === true);
 
   // A manifest asset that is valid and in SHA256SUMS, but is not the one inside the tarball.
   const t4 = await artifact('swap');
   const other = { ...JSON.parse(fs.readFileSync(t4.manifestFile, 'utf8')), buildId: 'other' };
   fs.writeFileSync(t4.manifestFile, manifestJson(other));
   fs.writeFileSync(t4.sumsFile, `${sha(fs.readFileSync(t4.tarball))}  ${path.basename(t4.tarball)}\n${sha(fs.readFileSync(t4.manifestFile))}  ${path.basename(t4.manifestFile)}\n`);
-  check('a manifest asset that is not the one inside is refused', refusal(() => extractArtifact({ tarball: t4.tarball, into: into('swap') }), /inside the tarball is not the manifest asset/) === true);
+  check('a manifest asset that is not the one inside is refused', refusal(() => extractArtifact({ tag: 'v1.2.3', tarball: t4.tarball, into: into('swap') }), /inside the tarball is not the manifest asset/) === true);
 
   // Tarball and SHA256SUMS both rewritten (as a compromised builder could), but a file no longer
   // matches the manifest: verifyTree catches it.
@@ -133,11 +137,11 @@ try {
   const entries = [...scanTree(t5.root).files, { path: MANIFEST_FILE, abs: path.join(t5.root, MANIFEST_FILE) }].map((f) => describeFile(f));
   await writeTarGz(t5.root, entries, t5.tarball, { mtime: RELEASE.sourceDateEpoch });
   fs.writeFileSync(t5.sumsFile, `${sha(fs.readFileSync(t5.tarball))}  ${path.basename(t5.tarball)}\n${sha(fs.readFileSync(t5.manifestFile))}  ${path.basename(t5.manifestFile)}\n`);
-  check('a file that differs from the manifest is refused', refusal(() => extractArtifact({ tarball: t5.tarball, into: into('content') }), /does not match its manifest: .*changed \(packages\/core-lib\/index\.js: content\)/) === true);
+  check('a file that differs from the manifest is refused', refusal(() => extractArtifact({ tag: 'v1.2.3', tarball: t5.tarball, into: into('content') }), /does not match its manifest: .*changed \(packages\/core-lib\/index\.js: content\)/) === true);
 
   const t6 = await artifact('platform');
   const otherPlatform = process.platform === 'linux' ? 'darwin' : 'linux';
-  check('an artifact for another platform is refused', refusal(() => extractArtifact({ tarball: t6.tarball, into: into('platform'), platform: otherPlatform }), new RegExp(`checked on ${otherPlatform}`)) === true);
+  check('an artifact for another platform is refused', refusal(() => extractArtifact({ tag: 'v1.2.3', tarball: t6.tarball, into: into('platform'), platform: otherPlatform }), new RegExp(`checked on ${otherPlatform}`)) === true);
 
   // ---------------------------------------------------------------- the MCP smoke
   const quiet = path.join(tmp, 'quiet');
