@@ -27,8 +27,9 @@ export function ProjectFrame({ project: p, tab, branding, switcher, notice, extr
   children: ReactNode;
 }) {
   const scope = p.repos.length ? `Repositories: ${p.repos.join(", ")}` : p.kind ?? "No repository";
-  // The heading's one line (frame 0118): where the project lives, then its counts.
-  const facts = `${scope} · Open tasks: ${p.open} · Completed: ${p.closed} · Needs decision: ${p.questions}`;
+  // The heading's one line (frame 0118) is counts only, so it never breaks mid-fact (design review S6); where the
+  // project lives moves to the meta row under the tabs.
+  const facts = `${p.open} open · ${p.closed} done · ${p.questions} decision${p.questions === 1 ? "" : "s"}`;
   return (
     <div className="projects" style={branding.vars as CSSProperties} data-project={p.key}>
       <PageHeading
@@ -50,6 +51,7 @@ export function ProjectFrame({ project: p, tab, branding, switcher, notice, extr
       <div className="pj-meta">
         <ProjectStatus status={p.status} />
         <span>{p.source === "manifest" ? "Native project workspace" : "Task settings only"}</span>
+        <span className="pj-scope">{scope}</span>
         <ProjectSwitch current={p.key} projects={switcher} />
         {p.source === "manifest" && tab !== "settings" ? <Link className="pj-config" href={`/projects/${p.key}?tab=settings`}>Project config</Link> : null}
       </div>

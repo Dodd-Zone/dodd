@@ -31,7 +31,8 @@
 .a-seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); }
 .a-seg button:hover { color: var(--fg); }
 .a-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.mr-project { min-height: var(--field-height); padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--field-ground); color: var(--fg); font: inherit; font-size: 13px; }
+/* The project filter is the shared Select (.sel, surfaces.css); this only bounds it. */
+.mr-project { max-width: 16rem; }
 .mr-project:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A Needs-you flag under a mission's title: its rank and severity, linked to Today. */

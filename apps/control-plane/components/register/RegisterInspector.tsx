@@ -78,8 +78,8 @@ export function RegisterInspector({
   const backLabel = backProp ?? reg?.backLabel ?? "Back";
   const modal = mode !== "split";
   const titleId = useId();
-  // The sheet and the page are modal dialogs (focus trapped, returned to the opener on close).
-  const ref = useModalFocus<HTMLDivElement>(modal, onClose);
+  // The sheet and the page are modal dialogs (focus trapped, the page behind inert, focus returned to the opener on close).
+  const ref = useModalFocus<HTMLDivElement>(modal, onClose, { inertPage: true });
   // Beside the list, Escape closes from anywhere on the page, unless a dialog is open, focus is in a text
   // field, or something already handled it (a page's popover calls preventDefault). Where focus goes on
   // close is the split's job: it puts it on the selected row (RegisterSplit, close).

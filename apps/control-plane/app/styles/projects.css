@@ -15,6 +15,7 @@
 .pj-key { color: var(--fg-3); font: 400 16px var(--font-mono); }
 .pj-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
 .pj-switch { min-width: 12rem; max-width: 100%; margin-left: auto; }
+.pj-meta .pj-switch { font-family: var(--font-sans); } /* a control label, not a mono fact (DS3) */
 .pj-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
 .pj-stats > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
 .pj-stats > div { border-left: 2px solid var(--project-accent, var(--line)); }

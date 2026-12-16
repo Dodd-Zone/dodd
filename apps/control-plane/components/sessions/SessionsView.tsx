@@ -46,7 +46,7 @@ import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/ui/StateBlocks";
 import { RecordTitle } from "@/components/shell/RecordTitle";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { dateInZone, groupByDay, shortDay, stampInZone } from "@/lib/zone-time";
+import { dateInZone, groupByDay, whenInZone } from "@/lib/zone-time";
 import { agentPath, sessionAgent, type SessionAgent, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
 
 const SEARCH_DEBOUNCE_MS = 220;
@@ -103,12 +103,7 @@ function rowState(s: SessionListRow): "failed" | "untracked" | "scheduled" | "tr
 
 
 /** "08:14" today, else "6 Dec, 19:40": on the workspace's clock, like the day groups. */
-function startedLabel(iso: string | undefined, timeZone: string | undefined): string {
-  const stamp = iso ? stampInZone(iso, timeZone) : "";
-  if (!stamp) return "";
-  const today = dateInZone(new Date(), timeZone);
-  return stamp.slice(0, 10) === today ? stamp.slice(11) : `${shortDay(stamp.slice(0, 10), today)}, ${stamp.slice(11)}`;
-}
+const startedLabel = (iso: string | undefined, timeZone: string | undefined) => whenInZone(iso, timeZone);
 
 /** "42m", "1h 05m", "14s": from the first to the last message. */
 function lengthLabel(s: SessionListRow): string {

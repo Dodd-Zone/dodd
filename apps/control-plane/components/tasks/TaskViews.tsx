@@ -32,6 +32,20 @@ interface ViewProps {
   selected: string | null;
   meta: TaskMeta;
   group: GroupBy;
+  /** The workspace has no tasks at all and no filter is set: the empty state says so instead of blaming the filters. */
+  noTasks?: boolean;
+}
+
+/** The empty state of a workspace with no tasks (design review N8): one sentence and the one way to add one. The add field
+ *  is above the list on a desktop and behind "Add & filter" on a phone (tasks.css): say only the one that is true. */
+export function NoTasksYet({ className = "" }: { className?: string }) {
+  return (
+    <p className={`tk-empty ${className}`}>
+      No tasks yet.{" "}
+      <span className="tk-wide-only">Add one in the field above.</span>
+      <span className="tk-narrow-only">Add one with Add &amp; filter.</span>
+    </p>
+  );
 }
 
 // ---------- shared row ----------
@@ -217,8 +231,9 @@ function TodayBuckets({ tasks, today, onOpen, selected, meta, hideProject }: Omi
   );
 }
 
-export function TodayView({ tasks, today, onOpen, selected, meta, group }: ViewProps) {
+export function TodayView({ tasks, today, onOpen, selected, meta, group, noTasks }: ViewProps) {
   const open = useMemo(() => tasks.filter(isOpen), [tasks]);
+  if (noTasks) return <NoTasksYet className="tk-empty-big" />;
   if (!open.length) {
     // The add field is above the list on a desktop and behind "Add & filter" on a phone (tasks.css): say only the one that is true.
     return (
@@ -260,7 +275,7 @@ function lanePatch(group: GroupBy, laneId: string): TaskPatch {
   return {};
 }
 
-export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, group }: ViewProps & { onChanged: () => void }) {
+export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, group, noTasks }: ViewProps & { onChanged: () => void }) {
   const [drop, setDrop] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState<Record<string, { status: string; lane?: string }>>({});
@@ -319,6 +334,8 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
   return (
     <div className="tk-board-wrap">
       {error ? <div className="tk-error" role="alert"><Icon name="error" size={14} />{error}</div> : null}
+      {/* The columns stay (they are where a new task lands), under the one sentence an empty workspace needs. */}
+      {noTasks ? <NoTasksYet className="tk-empty-big" /> : null}
       <div className="tk-board-scroll" data-more-left={more.left ? "" : undefined} data-more-right={more.right ? "" : undefined}>
       <div ref={scroller} className="tk-board" role="list" aria-label="Tasks by status" style={template}>
         {columns.map((col) => (
@@ -397,7 +414,7 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
         })}
       </div>
       </div>
-      {group !== "none" && !lanes.length ? <p className="tk-empty">No tasks match these filters.</p> : null}
+      {group !== "none" && !lanes.length && !noTasks ? <p className="tk-empty">No tasks match these filters.</p> : null}
       <p className="tk-dim tk-board-hint">Drag a card to change its status{group !== "none" ? `; to another lane to change its ${group}` : ""}. The status menu in a task does the same from the keyboard.{more.left || more.right ? " Scroll sideways for the other columns." : ""}</p>
     </div>
   );

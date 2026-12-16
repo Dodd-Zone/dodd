@@ -34,11 +34,14 @@ import { Select } from "@/components/primitives/Select";
 import { Combobox } from "@/components/primitives/Combobox";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
+import { HowThisWorks } from "@/components/ui/HowThisWorks";
 import { ProjectModal } from "@/components/tasks/ProjectModal";
 import { ProjectDot } from "@/components/tasks/Pickers";
 import { PathList } from "@/components/tasks/PathList";
 import { PROJECT_COLORS } from "@/lib/tasks-view";
 import { shortDateTime } from "@/lib/format/fixed-date";
+
+const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export interface TaskSettingsPageData {
   settings: LoadedSettings;
@@ -199,9 +202,12 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
     <div className="ts-page">
       <PageHeading
         title="Task settings"
-        sub="The projects tasks are filed under, their statuses and priorities, and the trash. Changes are a draft until you save."
+        sub={`${count(projects.length, "project")} · ${count(statuses.length, "status", "statuses")} · ${count(priorities.length, "priority", "priorities")}`}
         back={{ href: "/tasks", label: "Tasks" }}
       />
+      <HowThisWorks>
+        The projects tasks are filed under, their statuses and priorities, and the trash. Changes are a draft until you save.
+      </HowThisWorks>
       {saved.identityError ? (
         <div className="tk-error" role="alert">
           <Icon name="warning" size={14} />
