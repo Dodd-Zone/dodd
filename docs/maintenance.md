@@ -218,11 +218,19 @@ Without git, `dodd update` does not see the packs and leaves them as they are, w
 no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
 when it is missing, the update fails while preparing, before anything is switched.
 
-`dodd rollback` runs `versions.mjs rollback` and needs no tools beyond Node. It puts back the previous committed
-selection: the core and pack releases and the pack lock as they were before the
-last update. Migrations stay applied unless you add `--revert-migrations`. It refuses
-while the dashboard runs, so stop the dashboard first (Ctrl+C in the window that runs it), and run
-`dodd start` afterwards. When the old release folder was already removed, it is
+`dodd rollback` runs `versions.mjs rollback` for the workspace `dodd` resolved, and
+needs no tools beyond Node. It puts back the previous committed selection: the core
+and pack releases and the pack lock as they were before the last update. Without
+`--yes` it only shows what it would move. Migrations stay applied unless you add
+`--revert-migrations`. A `--ws` is refused (`invalid-rollback-arguments`): `dodd`
+finds `<org>/dodd` on its own; for a workspace with another name, run it from the
+workspace folder or set `DODD_HOME`. It refuses
+while the dashboard runs, so stop the dashboard first (Ctrl+C in the window that runs
+it), and run `dodd start` afterwards. For a dashboard on another port, pass
+`--port <number>` (or set `DODD_DASHBOARD_PORT`), so it checks that port. When the
+switch fails part-way, it puts the links back as they were; if that fails too, it
+says what is left to do (`upgrade.mjs --recover`, or the links to fix by hand). When
+the old release folder was already removed, it is
 extracted again from `versions/cache/`, offline, but only when the cached files still
 hash to what the update recorded. Rollback needs the versions layout, which every
 installed release has; a clone gets it once with
