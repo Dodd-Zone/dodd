@@ -173,4 +173,15 @@
   .ib-table .tbl tbody td.pt-col-detail { order: 5; flex: 1 1 auto; margin-left: -10px; }
   .ib-table .tbl tbody td.ib-col-done { order: 6; margin-left: auto; }
   .ib-table .tbl .c-btn--quiet { min-height: 44px; }
+  /* A table whose only row action is Details (pack pages, System's sources; not Inbound, whose rows carry Archive in
+     Dodd): a compact card that sizes by its content, title facts on one wrapping line, and the whole row the Details
+     target with its chevron at the right (design review S8). */
+  .ib-table[data-row-target="detail"] .tbl tbody td { height: auto; }
+  .ib-table[data-row-target="detail"] .tbl tbody tr[data-row-key] { position: relative; gap: 4px 10px; padding: 10px 40px 10px 4px; }
+  .ib-table[data-row-target="detail"] .tbl tbody tr[data-selected] { padding-left: 10px; }
+  .ib-table[data-row-target="detail"] .tbl tbody td.tbl-fill .dashboard-cell { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .ib-table[data-row-target="detail"] .tbl tbody td.pt-col-detail { position: static; width: 0; height: 0; margin: 0; flex: none; }
+  .ib-table[data-row-target="detail"] .tbl tbody td.pt-col-detail .c-btn { position: absolute; inset: 0; width: 100%; min-height: 0; justify-content: flex-end; padding: 0 12px; background: transparent; }
+  .ib-table[data-row-target="detail"] .tbl tbody td.pt-col-detail .c-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ib-table[data-row-target="detail"] .tbl tbody tr[data-row-key] a { position: relative; z-index: 1; }
 }

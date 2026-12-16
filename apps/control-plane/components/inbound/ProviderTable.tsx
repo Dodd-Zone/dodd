@@ -75,7 +75,8 @@ export function ProviderTable({ rows, tab, filter, extras, initialSelected = nul
   const selectedRow = selected ? rows.find(row => row.key === selected) : undefined;
   const open = selectedRow ? table.items[selectedRow.key]?.detail : undefined;
   const rowState = (row: InboundRow) => (row.key === selected ? "selected" : extras.rowState?.(row));
-  return <div className="ib-table">
+  // A row whose only action is Details is one tap target on a phone (inbound.css; design review S8).
+  return <div className="ib-table" data-row-target={withDetail && !extras.extra?.length ? "detail" : undefined}>
     {(table.filters.length > 1 || extras.filterTail || extras.search) && <div className="ib-toolbar">
       {extras.search}
       {table.filters.length > 1 && <nav aria-label={`${tab.label} filters`} className="ib-seg ib-seg--filters">
