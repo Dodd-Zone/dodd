@@ -1,10 +1,11 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
+import { copyFileSync, linkSync, mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   clearContentIndexCache,
@@ -317,6 +318,40 @@ try {
   assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
   assert.equal(searchContent(futureRoot, { query: "futuretoken0" }).hits.length, 1);
 
+  // Pre-create witness, no-op, and two-process fixtures before the 512/1024 rebuilds so their directory ctimes age past RACY_WINDOW_MS naturally.
+  const noopRoot = join(root, "noop-writes");
+  const pastTime = new Date(Date.now() - 120_000);
+  for (let i = 0; i < 6; i++) {
+    const f = join(noopRoot, "content", "missions", `m-${i}`, "README.md");
+    mkdirSync(join(f, ".."), { recursive: true });
+    writeFileSync(f, `# Noop ${i}\nnooptoken${i} sharednoop\n`);
+    utimesSync(f, pastTime, pastTime);
+    utimesSync(join(f, ".."), pastTime, pastTime);
+  }
+  const witRoot = join(root, "witness-checks");
+  const witFileA = join(witRoot, "content", "missions", "alpha", "README.md");
+  const witFileB = join(witRoot, "content", "missions", "beta", "README.md");
+  const witFileC = join(witRoot, "content", "missions", "gamma", "README.md");
+  for (const [file, body] of [
+    [witFileA, "# Alpha\nalphaWitnessTok commonWitness\n"],
+    [witFileB, "# Beta\nbetaWitnessTok commonWitness\n"],
+    [witFileC, "# Gamma\ngammaWitnessTok commonWitness\n"],
+  ] as const) {
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, body);
+    utimesSync(file, pastTime, pastTime);
+    utimesSync(join(file, ".."), pastTime, pastTime);
+  }
+  const sharedRoot = join(root, "two-proc-shared");
+  for (let i = 0; i < 20; i++) {
+    const folder = i === 1 ? "beta" : `m-${i}`;
+    const f = join(sharedRoot, "content", "missions", folder, "README.md");
+    mkdirSync(join(f, ".."), { recursive: true });
+    writeFileSync(f, `# Shared ${i}\nsharedtok${i} sharedall\n`);
+    utimesSync(f, pastTime, pastTime);
+    utimesSync(join(f, ".."), pastTime, pastTime);
+  }
+
   for (const fixture of [
     { name: "software-project", count: 512, kind: "design_note", tags: "implementation build deploy" },
     { name: "document-project", count: 1024, kind: "field_report", tags: "measurement evidence report" },
@@ -537,11 +572,21 @@ try {
     dropConn.close();
     assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
 
-    // Newer schema version still refuses without wiping DB or leaving stale snapshot.
+    // Newer schema version still refuses without wiping DB, altering witness, or leaving stale snapshot.
+    const stateBeforeNewer = fs.readFileSync(`${corruptDb}.state`, "utf8");
     const newerConn = new Database(corruptDb);
     newerConn.exec("UPDATE meta SET value='99' WHERE key='version'");
     newerConn.close();
     assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /Newer content index schema/);
+    assert.equal(fs.readFileSync(`${corruptDb}.state`, "utf8"), stateBeforeNewer);
+    {
+      const checkNewer = new Database(corruptDb, { readonly: true });
+      try {
+        assert.equal(checkNewer.prepare("SELECT value FROM meta WHERE key='version'").pluck().get(), "99");
+      } finally {
+        checkNewer.close();
+      }
+    }
     rmSync(corruptDb);
     assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
 
@@ -641,6 +686,433 @@ try {
   clearContentIndexCache(steadyRoot);
   assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
   clearContentIndexCache();
+
+  // 11. No-op searches avoid persistent writes (both warm and cold readers) and preserve witness/nonce.
+  {
+    const built = searchContent(noopRoot, { query: "sharednoop" });
+    assert.equal(built.indexed, 6);
+    assert.equal(built.refreshed, 6);
+
+    const noopDb = join(noopRoot, ".dodd", "index", "content.db");
+    const noopState = `${noopDb}.state`;
+    assert.equal(fs.existsSync(noopState), true);
+
+    const snapshotDisk = () => {
+      const dbStat = fs.lstatSync(noopDb, { bigint: true });
+      const stStat = fs.lstatSync(noopState, { bigint: true });
+      const dbConn = new Database(noopDb, { readonly: true });
+      let nonce: string | undefined;
+      try {
+        nonce = dbConn.prepare("SELECT value FROM meta WHERE key='snapshotNonce'").pluck().get() as string | undefined;
+      } finally {
+        dbConn.close();
+      }
+      return {
+        dbFp: `${dbStat.ino}/${dbStat.size}/${dbStat.mtimeNs}/${dbStat.ctimeNs}`,
+        dbHeader: fs.readFileSync(noopDb).subarray(0, 100).toString("hex"),
+        stFp: `${stStat.ino}/${stStat.size}/${stStat.mtimeNs}/${stStat.ctimeNs}`,
+        stBody: fs.readFileSync(noopState, "utf8"),
+        nonce,
+      };
+    };
+
+    const beforeNoop = snapshotDisk();
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+
+    // Warm repeat search does zero persistent writes and zero readdirSync calls.
+    const warmNoop = countReaddirs(() => searchContent(noopRoot, { query: "nooptoken2" }));
+    assert.equal(warmNoop.value.hits.length, 1);
+    assert.equal(warmNoop.value.refreshed, 0);
+    assert.equal(warmNoop.calls, 0);
+    assert.deepEqual(snapshotDisk(), beforeNoop);
+
+    // Cold search (cleared in-process snapshot) adopts existing witnessed DB with zero writes.
+    clearContentIndexCache(noopRoot);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+    const coldNoop = searchContent(noopRoot, { query: "nooptoken3" });
+    assert.equal(coldNoop.hits.length, 1);
+    assert.equal(coldNoop.refreshed, 0);
+    assert.deepEqual(snapshotDisk(), beforeNoop);
+
+    // Next search after cold adoption hits fast path with zero readdirSync calls.
+    const postCold = countReaddirs(() => searchContent(noopRoot, { query: "nooptoken4" }));
+    assert.equal(postCold.value.hits.length, 1);
+    assert.equal(postCold.value.refreshed, 0);
+    assert.equal(postCold.calls, 0);
+    assert.deepEqual(snapshotDisk(), beforeNoop);
+  }
+
+  // 12. Upgrade from pre-witness (v0.61.1-style) DB, cold external rollback/WAL DML,
+  //     witness validation, link refusal, inconsistent files, failed publication, and conservative indexedNonmatches.
+  {
+    const fileA = witFileA;
+    const witDb = join(witRoot, ".dodd", "index", "content.db");
+    const witState = `${witDb}.state`;
+
+    const init = searchContent(witRoot, { query: "commonWitness" });
+    assert.equal(init.indexed, 3);
+    assert.equal(init.refreshed, 3);
+    // Witnessed DB enables conservative trigram nonmatch pruning.
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(["missions/beta/README.md"]),
+    );
+
+    // 12a. Ordinary upgrade from pre-witness DB (v0.61.1 layout: version=6, no snapshotNonce/workspaceHash/state file).
+    clearContentIndexCache(witRoot);
+    rmSync(witState, { force: true });
+    {
+      const legacy = new Database(witDb);
+      legacy.exec("DELETE FROM meta WHERE key IN ('snapshotNonce', 'workspaceHash')");
+      legacy.close();
+    }
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    const upgraded = searchContent(witRoot, { query: "alphaWitnessTok" });
+    assert.equal(upgraded.hits.length, 1);
+    assert.equal(upgraded.refreshed, 3);
+    assert.equal(fs.existsSync(witState), true);
+    assert.equal(countReaddirs(() => searchContent(witRoot, { query: "betaWitnessTok" })).calls, 0);
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(["missions/beta/README.md"]),
+    );
+
+    // 12b. Cold-process external rollback DML is caught by witness mismatch AND ignored by indexedNonmatches.
+    clearContentIndexCache(witRoot);
+    {
+      const ext = new Database(witDb);
+      ext.exec(
+        "UPDATE docs_fts SET body='coldRollbackPoison' WHERE path='content/missions/alpha/README.md';" +
+          "DELETE FROM knowledge_terms WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/alpha/README.md');",
+      );
+      ext.close();
+    }
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    const coldRollback = searchContent(witRoot, { query: "alphaWitnessTok" });
+    assert.equal(coldRollback.hits.length, 1);
+    assert.equal(coldRollback.refreshed, 3);
+    assert.equal(searchContent(witRoot, { query: "coldRollbackPoison" }).hits.length, 0);
+
+    // 12c. External WAL DML + clean close causes indexedNonmatches to abstain conservatively before rebuild.
+    clearContentIndexCache(witRoot);
+    {
+      const walExt = new Database(witDb);
+      walExt.pragma("journal_mode = WAL");
+      walExt.exec("DELETE FROM knowledge_terms WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/alpha/README.md')");
+      walExt.close();
+    }
+    assert.equal(fs.readFileSync(witDb)[18], 2);
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    const afterWal = searchContent(witRoot, { query: "alphaWitnessTok" });
+    assert.equal(afterWal.hits.length, 1);
+    assert.equal(afterWal.refreshed, 3);
+    assert.equal(fs.readFileSync(witDb)[18], 1);
+
+    // 12d. Witness missing (simulated crash), stale mismatch, corrupt JSON, wrong schema, and oversized (>4 KiB).
+    const savedStateGen1 = fs.readFileSync(witState, "utf8");
+    // Missing witness on warm process forces rebuild.
+    rmSync(witState);
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    const afterMissing = searchContent(witRoot, { query: "alphaWitnessTok" });
+    assert.equal(afterMissing.hits.length, 1);
+    assert.equal(afterMissing.refreshed, 3);
+
+    // Stale witness from prior generation forces rebuild.
+    writeFileSync(witState, savedStateGen1);
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    const afterStaleWit = searchContent(witRoot, { query: "alphaWitnessTok" });
+    assert.equal(afterStaleWit.hits.length, 1);
+    assert.equal(afterStaleWit.refreshed, 3);
+
+    // Corrupt, wrong-schema, extra-field, and oversized (>4 KiB) witness files all fail closed and rebuild.
+    for (const badWitness of [
+      "{not-json",
+      JSON.stringify({ v: 2, wsHash: "0".repeat(64), dbSignature: "x", dbNonce: "0".repeat(32) }),
+      JSON.stringify({ v: 1, wsHash: "bad", dbSignature: "x", dbNonce: "0".repeat(32) }),
+      JSON.stringify({ v: 1, wsHash: "0".repeat(64), dbSignature: "x", dbNonce: "0".repeat(32), extra: true }),
+      " ".repeat(5000),
+    ]) {
+      writeFileSync(witState, badWitness);
+      assert.deepEqual(
+        indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+        new Set(),
+      );
+      const recovered = searchContent(witRoot, { query: "alphaWitnessTok" });
+      assert.equal(recovered.hits.length, 1);
+      assert.equal(recovered.refreshed, 3);
+    }
+
+    // 12e. Publication failure (inconsistent directory at .state) throws and NEVER permits reuse of unwitnessed DB.
+    rmSync(witState, { force: true });
+    mkdirSync(witState);
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    assert.throws(() => searchContent(witRoot, { query: "alphaWitnessTok" }), /not a regular file/);
+    assert.deepEqual(
+      indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+      new Set(),
+    );
+    // Remove obstacle; SAME process (without clearContentIndexCache) must rebuild from Markdown, not reuse unwitnessed DB.
+    rmSync(witState, { recursive: true, force: true });
+    const afterPubFail = searchContent(witRoot, { query: "alphaWitnessTok" });
+    assert.equal(afterPubFail.hits.length, 1);
+    assert.equal(afterPubFail.refreshed, 3);
+    assert.equal(countReaddirs(() => searchContent(witRoot, { query: "alphaWitnessTok" })).calls, 0);
+
+    // 12f. Hardlink and symlink refusal on content.db.state and content.db.
+    const hardlinkShadow = join(root, "witness-hardlink-shadow");
+    linkSync(witState, hardlinkShadow);
+    try {
+      assert.throws(() => searchContent(witRoot, { query: "alphaWitnessTok" }), /index state alias refused/);
+      assert.deepEqual(
+        indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+        new Set(),
+      );
+    } finally {
+      rmSync(hardlinkShadow, { force: true });
+    }
+    const dbHardlinkShadow = join(root, "db-hardlink-shadow");
+    linkSync(witDb, dbHardlinkShadow);
+    try {
+      assert.throws(() => searchContent(witRoot, { query: "alphaWitnessTok" }), /index state alias refused/);
+      assert.deepEqual(
+        indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+        new Set(),
+      );
+    } finally {
+      rmSync(dbHardlinkShadow, { force: true });
+    }
+    if (madeLink) {
+      rmSync(witState, { force: true });
+      const symTarget = join(root, "state-sym-target");
+      mkdirSync(symTarget, { recursive: true });
+      symlinkSync(symTarget, witState, process.platform === "win32" ? "junction" : "dir");
+      try {
+        assert.throws(() => searchContent(witRoot, { query: "alphaWitnessTok" }), /index state alias refused/);
+        assert.deepEqual(
+          indexedNonmatches(witRoot, ["missions/alpha/README.md", "missions/beta/README.md"], ["alphaWitnessTok"]),
+          new Set(),
+        );
+      } finally {
+        rmSync(witState, { recursive: true, force: true });
+        rmSync(symTarget, { recursive: true, force: true });
+      }
+      assert.equal(searchContent(witRoot, { query: "alphaWitnessTok" }).refreshed, 3);
+    }
+
+    // 12g. Full backup restore (both content.db + content.db.state copied together) still rejects stale data.
+    const bakDb = join(root, "wit-bak.db");
+    const bakState = join(root, "wit-bak.db.state");
+    copyFileSync(witDb, bakDb);
+    copyFileSync(witState, bakState);
+    writeFileSync(fileA, "# Alpha\nalphaUpdatedTok commonWitness\n");
+    assert.equal(searchContent(witRoot, { query: "alphaUpdatedTok" }).hits.length, 1);
+    clearContentIndexCache(witRoot);
+    copyFileSync(bakDb, witDb);
+    copyFileSync(bakState, witState);
+    assert.equal(searchContent(witRoot, { query: "alphaWitnessTok" }).hits.length, 0);
+    assert.equal(searchContent(witRoot, { query: "alphaUpdatedTok" }).hits.length, 1);
+  }
+
+  // 13. Two long-lived Node processes sharing one workspace: unchanged alternation, edit convergence,
+  //     and dodd.config.yaml / per-call policy convergence without full-rebuild ping-pong.
+  {
+    const past = pastTime;
+    const indexUrl = new URL("./index.ts", import.meta.url).href;
+    const workerScript = join(root, "two-proc-worker.mjs");
+    writeFileSync(
+      workerScript,
+      [
+        'import fs from "node:fs";',
+        'import { createInterface } from "node:readline";',
+        `const { searchContent } = await import(${JSON.stringify(indexUrl)});`,
+        'const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });',
+        'for await (const line of rl) {',
+        '  if (!line.trim()) continue;',
+        '  const req = JSON.parse(line);',
+        '  let readdirs = 0;',
+        '  const orig = fs.readdirSync;',
+        '  fs.readdirSync = (...a) => { readdirs++; return orig(...a); };',
+        '  try {',
+        '    const res = searchContent(req.root, req.args);',
+        '    process.stdout.write(JSON.stringify({ ok: true, hits: res.hits.length, indexed: res.indexed, refreshed: res.refreshed, readdirs, paths: res.hits.map((h) => h.path) }) + "\\n");',
+        '  } catch (e) {',
+        '    process.stdout.write(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }) + "\\n");',
+        '  } finally {',
+        '    fs.readdirSync = orig;',
+        '  }',
+        '}',
+      ].join("\n"),
+    );
+
+    const startWorker = () => {
+      const child = spawn(process.execPath, ["--import", "tsx", workerScript], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const rl = createInterface({ input: child.stdout });
+      const it = rl[Symbol.asyncIterator]();
+      let stderr = "";
+      child.stderr.on("data", (d) => {
+        stderr += String(d);
+      });
+      return {
+        async call(args: Record<string, unknown>) {
+          child.stdin.write(JSON.stringify({ root: sharedRoot, args }) + "\n");
+          const next = await it.next();
+          assert(!next.done, `worker exited unexpectedly: ${stderr}`);
+          const parsed = JSON.parse(next.value);
+          assert.equal(parsed.ok, true, `worker error: ${parsed.error}`);
+          return parsed as { ok: true; hits: number; indexed: number; refreshed: number; readdirs: number; paths: string[] };
+        },
+        close() {
+          child.stdin.end();
+          child.kill();
+        },
+      };
+    };
+
+    const readNonce = () => {
+      const conn = new Database(join(sharedRoot, ".dodd", "index", "content.db"), { readonly: true });
+      try {
+        return conn.prepare("SELECT value FROM meta WHERE key='snapshotNonce'").pluck().get() as string;
+      } finally {
+        conn.close();
+      }
+    };
+
+    const procA = startWorker();
+    const procB = startWorker();
+    try {
+      // First read A builds DB; first read B adopts incrementally with zero writes and no nonce rotation.
+      const a0 = await procA.call({ query: "sharedtok0" });
+      assert.equal(a0.hits, 1);
+      assert.equal(a0.refreshed, 20);
+      const nonce0 = readNonce();
+
+      const b0 = await procB.call({ query: "sharedtok1" });
+      assert.equal(b0.hits, 1);
+      assert.equal(b0.refreshed, 0);
+      assert.equal(readNonce(), nonce0);
+
+      // 10 post-warm alternating unchanged searches: zero rebuilds, zero refreshes, zero readdirs, constant nonce.
+      for (let i = 0; i < 10; i++) {
+        const w = i % 2 === 0 ? procA : procB;
+        const r = await w.call({ query: `sharedtok${i % 20}` });
+        assert.equal(r.hits, 1);
+        assert.equal(r.refreshed, 0);
+        assert.equal(r.readdirs, 0);
+        assert.equal(readNonce(), nonce0);
+      }
+
+      // 1-file edit convergence: A refreshes 1 (not 20), B adopts with refreshed=0 and no nonce rotation,
+      // then subsequent alternating searches hit fast path (0 readdirs, 0 refreshes).
+      const editedFile = join(sharedRoot, "content", "missions", "m-0", "README.md");
+      writeFileSync(editedFile, "# Shared 0\nsharedEditedNow sharedall\n");
+      utimesSync(editedFile, past, past);
+      const aEdit = await procA.call({ query: "sharedEditedNow" });
+      assert.equal(aEdit.hits, 1);
+      assert.equal(aEdit.refreshed, 1);
+      const nonceAfterEdit = readNonce();
+      assert.notEqual(nonceAfterEdit, nonce0);
+
+      const bEdit = await procB.call({ query: "sharedEditedNow" });
+      assert.equal(bEdit.hits, 1);
+      assert.equal(bEdit.refreshed, 0);
+      assert.equal(readNonce(), nonceAfterEdit);
+
+      for (let i = 0; i < 4; i++) {
+        const w = i % 2 === 0 ? procA : procB;
+        const r = await w.call({ query: "sharedEditedNow" });
+        assert.equal(r.hits, 1);
+        assert.equal(r.refreshed, 0);
+        assert.equal(r.readdirs, 0);
+        assert.equal(readNonce(), nonceAfterEdit);
+      }
+
+      // dodd.config.yaml policy change convergence: zero full rebuilds during or after convergence.
+      const cfgPath = join(sharedRoot, "dodd.config.yaml");
+      writeFileSync(cfgPath, "contentIndex:\n  ownerPrivateFolders: [missions/beta]\n");
+      const aHide = await procA.call({ query: "sharedtok1" });
+      assert.equal(aHide.hits, 0);
+      assert.equal(aHide.refreshed, 0);
+      assert.equal(aHide.indexed, 19);
+      const nonceAfterHide = readNonce();
+      assert.notEqual(nonceAfterHide, nonceAfterEdit);
+
+      const bHide = await procB.call({ query: "sharedtok1" });
+      assert.equal(bHide.hits, 0);
+      assert.equal(bHide.refreshed, 0);
+      assert.equal(readNonce(), nonceAfterHide);
+
+      for (let i = 0; i < 4; i++) {
+        const w = i % 2 === 0 ? procA : procB;
+        const r = await w.call({ query: "sharedtok2" });
+        assert.equal(r.hits, 1);
+        assert.equal(r.refreshed, 0);
+        assert.equal(r.readdirs, 0);
+        assert.equal(readNonce(), nonceAfterHide);
+      }
+
+      // Remove exclusion: A restores only 1 doc (not 20), B adopts without writing, then fast path.
+      writeFileSync(cfgPath, "contentIndex:\n  ownerPrivateFolders: []\n");
+      const aShow = await procA.call({ query: "sharedtok1" });
+      assert.equal(aShow.hits, 1);
+      assert.equal(aShow.refreshed, 1);
+      assert.equal(aShow.indexed, 20);
+      const nonceAfterShow = readNonce();
+      assert.notEqual(nonceAfterShow, nonceAfterHide);
+
+      const bShow = await procB.call({ query: "sharedtok1" });
+      assert.equal(bShow.hits, 1);
+      assert.equal(bShow.refreshed, 0);
+      assert.equal(readNonce(), nonceAfterShow);
+
+      // Per-call policy divergence: no leakage and no full rebuild.
+      const aExcl = await procA.call({ query: "sharedtok1", ownerPrivateFolders: ["missions/beta"] });
+      assert.equal(aExcl.hits, 0);
+      assert.equal(aExcl.refreshed, 0);
+      const bIncl = await procB.call({ query: "sharedtok1" });
+      assert.equal(bIncl.hits, 1);
+      assert.equal(bIncl.refreshed, 1);
+
+      // Two-process create + delete convergence: incremental only, never a full rebuild.
+      const createdShared = join(sharedRoot, "content", "missions", "m-0", "added.md");
+      writeFileSync(createdShared, "# Added\nsharedAddedTwoProc\n");
+      const aCreate = await procA.call({ query: "sharedAddedTwoProc" });
+      assert.equal(aCreate.hits, 1);
+      assert.equal(aCreate.refreshed, 1);
+      const bCreate = await procB.call({ query: "sharedAddedTwoProc" });
+      assert.equal(bCreate.hits, 1);
+      assert.equal(bCreate.refreshed, 0);
+      rmSync(createdShared);
+      const aDel = await procA.call({ query: "sharedAddedTwoProc" });
+      assert.equal(aDel.hits, 0);
+      assert.equal(aDel.refreshed, 0);
+      const bDel = await procB.call({ query: "sharedAddedTwoProc" });
+      assert.equal(bDel.hits, 0);
+      assert.equal(bDel.refreshed, 0);
+    } finally {
+      procA.close();
+      procB.close();
+    }
+  }
 
   console.log("content-index selftest passed");
 } finally {

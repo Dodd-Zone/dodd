@@ -874,9 +874,20 @@ four as an approximate token count. Results have at most eight hits, 200-charact
 and 1,000-character snippets. A partial scan reports `incomplete` and bounded failure
 details. Only files verified during the current scan can appear as results or backlinks.
 
-The first search builds the index. Later searches refresh changed files and repeat a
-full scan once a day. Doctor reads the last complete build duration and warns above
-2,000 ms. Zero-result searches on complete scans append the query and filters to
+The first search builds the index. Later unchanged searches use a bounded in-process
+read-only freshness cache without writing `.dodd/index/content.db`. Changed files refresh
+incrementally, and a full scan repeats once a day. Each completed index write publishes an
+atomic commit witness at `.dodd/index/content.db.state` under the index lock so multiple
+Dodd processes sharing one workspace (such as shared HTTP and stdio MCP servers) can adopt
+a legitimate generation incrementally with zero writes on unchanged reads instead of
+rebuilding. If the witness is missing, malformed, mismatched, or publication was
+interrupted — or if an external tool modified or restored the SQLite database — Dodd fails
+closed, refuses to reuse the unwitnessed database, and rebuilds authoritatively from
+workspace Markdown files. Upgrading an existing pre-witness index incurs a one-time full
+rebuild to create `.dodd/index/content.db.state` (the same cost as a cold build, recorded
+in `rebuildMs`, typically under a second for ~1,000 files and ~8 s for 10,000 files on
+Windows). Doctor reads the last complete build duration and warns above 2,000 ms.
+Zero-result searches on complete scans append the query and filters to
 `.dodd/index/misses.jsonl`. Set `DODD_CONTENT_INDEX=0` to disable content tools
 and use the original project search path. After stopping index users, the index
 directory can be removed and regenerated from workspace files.

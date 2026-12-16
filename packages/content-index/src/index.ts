@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { parse as parseYaml } from "yaml";
 import { WorkspaceConfigSchema } from "@dodd/job-config";
 import { configFileOf, stateDirOf } from "@dodd/core-lib/legacy-names";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { pruneTombstones, releaseLock, takeLock } from "@dodd/core-lib/locks";
 import { markdownTargets, relativeMarkdownTarget } from "@dodd/core-lib/content-links";
 
@@ -23,6 +24,10 @@ const MAX_CACHED_ENTRIES_PER_WORKSPACE = 50_000;
 const MAX_TOTAL_CACHED_ENTRIES = 60_000;
 const MAX_SNAPSHOT_IDLE_MS = 10 * 60_000;
 const REQUIRED_TABLE_COUNT = 5;
+const STATE_WITNESS_VERSION = 1;
+const MAX_WITNESS_BYTES = 4096;
+const HEX_SHA256 = /^[0-9a-f]{64}$/;
+const HEX_NONCE = /^[0-9a-f]{32}$/;
 const SECRET_NAME =
   /(^|[-_.])(secrets?|credentials?|passwords?|tokens?|private[-_]?keys?)([-_.]|$)|^id_(rsa|dsa|ecdsa|ed25519)(\.|$)/i;
 const EXCLUDED_DIRS = new Set([
@@ -118,6 +123,12 @@ interface DbHeaderInfo {
   signature: string | null;
   walOrJournalPresent: boolean;
   walFormat: boolean;
+}
+interface DbCommitWitness {
+  v: number;
+  wsHash: string;
+  dbSignature: string;
+  dbNonce: string;
 }
 
 const workspaceSnapshots = new Map<string, WorkspaceSnapshot>();
@@ -296,12 +307,15 @@ const isTimestampRacy = (verifiedAt: number, now: number, ts: number) =>
 const isRacy = (verifiedAt: number, now: number, mtimeMs: number, ctimeMs: number) =>
   isTimestampRacy(verifiedAt, now, mtimeMs) || isTimestampRacy(verifiedAt, now, ctimeMs);
 
+const statePathOf = (dbFile: string) => `${dbFile}.state`;
+
 /**
  * Inspect SQLite file identity, timestamps, rollback/WAL sidecars and header
  * counters. Only rollback-journal DBs (`header[18..19] === 1, 1`) with no active
- * `-wal`/`-shm`/`-journal` produce a cacheable signature; paired with
- * `meta.snapshotNonce` + `meta.workspaceHash`, this catches external rollback
- * DML, external WAL writes, hot journals, and in-place DB overwrites/restores.
+ * `-wal`/`-shm`/`-journal` and no hard-link aliases produce a cacheable signature;
+ * paired with the `.state` commit witness and `meta.snapshotNonce` +
+ * `meta.workspaceHash`, this distinguishes ordinary Dodd writes from external
+ * rollback/WAL DML, hot journals, and in-place DB overwrites/restores.
  */
 function inspectDbFile(dbFile: string): DbHeaderInfo {
   const walOrJournalPresent = ["-wal", "-shm", "-journal"].some((s) =>
@@ -310,7 +324,7 @@ function inspectDbFile(dbFile: string): DbHeaderInfo {
   const fail = (walFormat = false): DbHeaderInfo => ({ signature: null, walOrJournalPresent, walFormat });
   try {
     const lstat = fs.lstatSync(dbFile, { bigint: true });
-    if (!lstat.isFile() || lstat.size < 100n) return fail();
+    if (!lstat.isFile() || lstat.nlink > 1n || lstat.size < 100n) return fail();
     const header = Buffer.alloc(100);
     const fd = fs.openSync(dbFile, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
     let fstat: fs.BigIntStats;
@@ -320,7 +334,7 @@ function inspectDbFile(dbFile: string): DbHeaderInfo {
     } finally {
       fs.closeSync(fd);
     }
-    if (fingerprint(lstat) !== fingerprint(fstat)) return fail();
+    if (!fstat.isFile() || fstat.nlink > 1n || fingerprint(lstat) !== fingerprint(fstat)) return fail();
     if (header.subarray(0, 16).toString("ascii") !== "SQLite format 3\0") return fail();
     const walFormat = header[18] === 2 || header[19] === 2;
     if (walOrJournalPresent || header[18] !== 1 || header[19] !== 1) return fail(walFormat);
@@ -328,6 +342,95 @@ function inspectDbFile(dbFile: string): DbHeaderInfo {
     return { signature: sig, walOrJournalPresent: false, walFormat: false };
   } catch {
     return fail();
+  }
+}
+
+function readWitness(stateFile: string): DbCommitWitness | null {
+  const lstat = fs.lstatSync(stateFile, { bigint: true, throwIfNoEntry: false });
+  if (!lstat) return null;
+  if (lstat.isSymbolicLink() || (lstat.isFile() && lstat.nlink > 1n)) throw new Error("index state alias refused");
+  if (!lstat.isFile()) return null;
+  let real: string;
+  try {
+    real = fs.realpathSync.native(stateFile);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    return null;
+  }
+  if (path.relative(stateFile, real) !== "") throw new Error("index state alias refused");
+  if (lstat.size <= 0n || lstat.size > BigInt(MAX_WITNESS_BYTES)) return null;
+  let fd: number;
+  try {
+    fd = fs.openSync(stateFile, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") throw new Error("index state alias refused");
+    return null;
+  }
+  try {
+    const fstat = fs.fstatSync(fd, { bigint: true });
+    if (fstat.isFile() && fstat.nlink > 1n) throw new Error("index state alias refused");
+    if (!fstat.isFile() || fingerprint(lstat) !== fingerprint(fstat)) return null;
+    if (fstat.size <= 0n || fstat.size > BigInt(MAX_WITNESS_BYTES)) return null;
+    const expected = Number(fstat.size);
+    const buf = Buffer.alloc(expected + 1);
+    let total = 0;
+    while (total < buf.length) {
+      const n = fs.readSync(fd, buf, total, buf.length - total, null);
+      if (!n) break;
+      total += n;
+    }
+    if (total !== expected) return null;
+    const postStat = fs.lstatSync(stateFile, { bigint: true, throwIfNoEntry: false });
+    if (!postStat || !postStat.isFile() || postStat.nlink > 1n || fingerprint(postStat) !== fingerprint(fstat))
+      return null;
+    const slice = buf.subarray(0, total);
+    if (slice.includes(0)) return null;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(slice);
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (Object.keys(record).length !== 4) return null;
+    const { v, wsHash, dbSignature, dbNonce } = record;
+    if (
+      v !== STATE_WITNESS_VERSION ||
+      typeof wsHash !== "string" ||
+      !HEX_SHA256.test(wsHash) ||
+      typeof dbNonce !== "string" ||
+      !HEX_NONCE.test(dbNonce) ||
+      typeof dbSignature !== "string" ||
+      dbSignature.length === 0 ||
+      dbSignature.length > 512 ||
+      /[\r\n\0]/.test(dbSignature)
+    )
+      return null;
+    return { v, wsHash, dbSignature, dbNonce };
+  } catch (e) {
+    if (e instanceof Error && e.message === "index state alias refused") throw e;
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function publishWitness(stateFile: string, witness: DbCommitWitness): void {
+  const existing = fs.lstatSync(stateFile, { bigint: true, throwIfNoEntry: false });
+  if (existing) {
+    if (existing.isSymbolicLink() || (existing.isFile() && existing.nlink > 1n))
+      throw new Error("index state alias refused");
+    if (!existing.isFile()) throw new Error("index state file is not a regular file");
+  }
+  const payload = JSON.stringify(witness) + "\n";
+  if (Buffer.byteLength(payload, "utf8") > MAX_WITNESS_BYTES) throw new Error("index witness exceeds maximum size");
+  writeFileAtomic(stateFile, payload, "utf8", 0o600);
+}
+
+function removeRegularWitnessQuietly(stateFile: string): void {
+  try {
+    const st = fs.lstatSync(stateFile, { bigint: true, throwIfNoEntry: false });
+    if (st && st.isFile() && !st.isSymbolicLink() && st.nlink <= 1n) fs.rmSync(stateFile, { force: true });
+  } catch {
+    /* best-effort cleanup on failed or non-cacheable publication */
   }
 }
 
@@ -549,7 +652,7 @@ function refresh(
   rebuild: boolean,
   compiled: CompiledPolicy,
   racyPaths?: ReadonlySet<string>,
-): { stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry> } {
+): { stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry>; deleted: number } {
   const { physical } = checkedRoot(root);
   const scan = walk(physical, compiled);
   db.exec("CREATE TEMP TABLE visible(path TEXT PRIMARY KEY)");
@@ -566,6 +669,7 @@ function refresh(
   }
   const trackedFiles = new Map<string, FileEntry>();
   let refreshed = 0;
+  let deleted = 0;
 
   const upsertOne = db.transaction((file: string, rel: string, stat: fs.BigIntStats, hadOld: boolean) => {
     insertVisible.run(rel);
@@ -579,11 +683,13 @@ function refresh(
       const stat = checkFile(physical, file);
       const stamp = fingerprint(stat);
       const old = existing.get(rel);
+      const fileRacy =
+        Boolean(racyPaths?.has(rel)) || isRacy(verifiedAt, verifiedAt, Number(stat.mtimeMs), Number(stat.ctimeMs));
       if (
         !rebuild &&
         old &&
         old.stamp === stamp &&
-        (!racyPaths?.has(rel) || digest(readValidBytes(physical, file, stat)) === old.digest)
+        (!fileRacy || digest(readValidBytes(physical, file, stat)) === old.digest)
       ) {
         insertVisible.run(rel);
         trackedFiles.set(file, makeFileEntry(stamp, stat, verifiedAt, old.digest));
@@ -602,13 +708,17 @@ function refresh(
   }>) {
     const rel = row.path.slice("content/".length);
     const uncertain = scan.unreadableDirs.some((dir) => within(dir, path.join(physical, rel)));
-    if (!uncertain || !isEligibleWithCompiled(rel, compiled)) deleteDocWith(stmts, row.path);
+    if (!uncertain || !isEligibleWithCompiled(rel, compiled)) {
+      deleteDocWith(stmts, row.path);
+      deleted++;
+    }
   }
   const indexed = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
   return {
     stats: { indexed, refreshed, incomplete: scan.incomplete, failures: scan.failures.slice(0, 50) },
     dirs: scan.dirs,
     files: trackedFiles,
+    deleted,
   };
 }
 
@@ -667,13 +777,15 @@ function dbPath(root: string) {
     state,
     dir,
     file,
+    statePathOf(file),
     file + "-wal",
     file + "-shm",
     file + "-journal",
     file + ".lock",
     path.join(dir, "old"),
   ]) {
-    if (fs.lstatSync(part, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("index state alias refused");
+    const st = fs.lstatSync(part, { bigint: true, throwIfNoEntry: false });
+    if (st && (st.isSymbolicLink() || (st.isFile() && st.nlink > 1n))) throw new Error("index state alias refused");
   }
   return file;
 }
@@ -743,9 +855,18 @@ function tryFastSearch<T>(
     return { ok: false, untrustedDb: false };
 
   const dbInfo = inspectDbFile(file);
-  if (!dbInfo.signature || dbInfo.signature !== snap.dbSignature) {
+  if (!dbInfo.signature) {
     deleteSnapshot(wsKey);
     return { ok: false, untrustedDb: true };
+  }
+  const witness = readWitness(statePathOf(file));
+  if (!witness || witness.wsHash !== wsHash || witness.dbSignature !== dbInfo.signature) {
+    deleteSnapshot(wsKey);
+    return { ok: false, untrustedDb: true };
+  }
+  if (dbInfo.signature !== snap.dbSignature || witness.dbNonce !== snap.dbNonce) {
+    deleteSnapshot(wsKey);
+    return { ok: false, untrustedDb: false };
   }
 
   const changedFallback = (): FastSearchOutcome<T> => ({
@@ -840,6 +961,7 @@ function withIndex<T>(
   const wsHash = workspaceHashOf(wsKey);
   return withLock(root, () => {
     const file = dbPath(root);
+    const stateFile = statePathOf(file);
     let untrustedDb = false;
     let racyPaths: Set<string> | undefined;
     if (!force) {
@@ -850,13 +972,22 @@ function withIndex<T>(
     }
     deleteSnapshot(wsKey);
 
-    const preInfo = fs.existsSync(file) ? inspectDbFile(file) : null;
+    const dbExisted = fs.existsSync(file);
+    const preInfo = dbExisted ? inspectDbFile(file) : null;
+    const preWitness = dbExisted ? readWitness(stateFile) : null;
+    const preWitnessMatchesFile = Boolean(
+      preInfo?.signature && preWitness && preWitness.wsHash === wsHash && preWitness.dbSignature === preInfo.signature,
+    );
     if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) untrustedDb = true;
 
-    const db = new Database(file);
+    let db: Database.Database | undefined;
+    let result: T;
+    let didWrite = false;
+    let committedNonce: string | null = null;
     let snapshotCandidate: Omit<WorkspaceSnapshot, "dbSignature"> | null = null;
     try {
-      // Check schema version before switching journal_mode so a newer core's DB is never altered.
+      db = new Database(file);
+      // Check schema version before switching journal_mode or writing anything so a newer core's DB is never altered.
       assertCompatibleSchemaVersion(db);
       if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) {
         try {
@@ -865,25 +996,51 @@ function withIndex<T>(
           /* If another reader blocks leaving WAL mode, rebuild still runs and caching stays disabled. */
         }
       }
-      const { stats, candidate } = db.transaction(() => {
+      const tx = db.transaction(() => {
         const start = Date.now();
-        const hashMismatch = readMeta(db, "workspaceHash") !== wsHash;
-        const reset = schema(db, force || untrustedDb || hashMismatch);
-        const lastRaw = readMeta(db, "fullScanAt");
+        const storedHash = readMeta(db!, "workspaceHash");
+        const existingNonce = readMeta(db!, "snapshotNonce");
+        const hashMismatch = storedHash !== wsHash;
+        const witnessMatchesDb =
+          preWitnessMatchesFile &&
+          !hashMismatch &&
+          typeof existingNonce === "string" &&
+          HEX_NONCE.test(existingNonce) &&
+          existingNonce === preWitness!.dbNonce;
+        const forceReset = force || untrustedDb || hashMismatch || (dbExisted && !witnessMatchesDb);
+        const reset = schema(db!, forceReset);
+        const lastRaw = readMeta(db!, "fullScanAt");
         let fullScanAt = lastRaw ? Number(lastRaw) : 0;
-        const full = reset || !lastRaw || Date.now() - fullScanAt >= FULL_SCAN_INTERVAL_MS;
-        const refreshed = refresh(root, db, full, compiled, full ? undefined : racyPaths);
+        const full =
+          reset ||
+          !lastRaw ||
+          !Number.isFinite(fullScanAt) ||
+          fullScanAt <= 0 ||
+          Date.now() - fullScanAt >= FULL_SCAN_INTERVAL_MS;
+        const refreshed = refresh(root, db!, full, compiled, full ? undefined : racyPaths);
         if (force && refreshed.stats.incomplete)
           throw new Error("Incomplete rebuild: " + refreshed.stats.failures.slice(0, 3).join(", "));
-        const put = db.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)");
-        const dbNonce = randomBytes(16).toString("hex");
-        put.run("snapshotNonce", dbNonce);
-        put.run("workspaceHash", wsHash);
-        if (full && !refreshed.stats.incomplete) {
-          pruneTombstones(path.dirname(file));
-          fullScanAt = Date.now();
-          put.run("fullScanAt", String(fullScanAt));
-          put.run("rebuildMs", String(Date.now() - start));
+        const wrote =
+          reset ||
+          full ||
+          hashMismatch ||
+          !witnessMatchesDb ||
+          refreshed.stats.refreshed > 0 ||
+          refreshed.deleted > 0;
+        let dbNonce: string;
+        if (wrote) {
+          const put = db!.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)");
+          dbNonce = randomBytes(16).toString("hex");
+          put.run("snapshotNonce", dbNonce);
+          put.run("workspaceHash", wsHash);
+          if (full && !refreshed.stats.incomplete) {
+            pruneTombstones(path.dirname(file));
+            fullScanAt = Date.now();
+            put.run("fullScanAt", String(fullScanAt));
+            put.run("rebuildMs", String(Date.now() - start));
+          }
+        } else {
+          dbNonce = existingNonce!;
         }
         const cand =
           !refreshed.stats.incomplete && fullScanAt > 0
@@ -902,17 +1059,49 @@ function withIndex<T>(
                 lastUsedAt: Date.now(),
               }
             : null;
-        return { stats: refreshed.stats, candidate: cand };
+        return { stats: refreshed.stats, candidate: cand, wrote, dbNonce };
       })();
-      snapshotCandidate = candidate;
-      return query(db, stats, false);
+      didWrite = tx.wrote;
+      committedNonce = tx.dbNonce;
+      snapshotCandidate = tx.candidate;
+      result = query(db, tx.stats, false);
     } finally {
-      db.close();
-      if (snapshotCandidate) {
-        const info = inspectDbFile(file);
-        if (info.signature) putSnapshot({ ...snapshotCandidate, dbSignature: info.signature }, Date.now());
+      try {
+        db?.close();
+      } catch {
+        /* ignore close errors on damaged handles */
       }
     }
+
+    if (didWrite) {
+      const postInfo = inspectDbFile(file);
+      if (!postInfo.signature || !committedNonce) {
+        removeRegularWitnessQuietly(stateFile);
+        deleteSnapshot(wsKey);
+      } else {
+        try {
+          publishWitness(stateFile, {
+            v: STATE_WITNESS_VERSION,
+            wsHash,
+            dbSignature: postInfo.signature,
+            dbNonce: committedNonce,
+          });
+        } catch (e) {
+          deleteSnapshot(wsKey);
+          removeRegularWitnessQuietly(stateFile);
+          throw e;
+        }
+        if (snapshotCandidate) {
+          putSnapshot({ ...snapshotCandidate, dbSignature: postInfo.signature }, Date.now());
+        }
+      }
+    } else if (snapshotCandidate && preInfo?.signature) {
+      const postInfo = inspectDbFile(file);
+      if (postInfo.signature === preInfo.signature) {
+        putSnapshot({ ...snapshotCandidate, dbSignature: postInfo.signature }, Date.now());
+      }
+    }
+    return result;
   });
 }
 
@@ -932,16 +1121,19 @@ export function indexedNonmatches(root: string, paths: string[], terms: string[]
   try {
     const file = dbPath(root);
     if (!fs.existsSync(file)) return misses;
+    const dbInfo = inspectDbFile(file);
+    if (!dbInfo.signature) return misses;
+    const expectedHash = workspaceHashOf(normalizeWorkspaceKey(canonicalRoot(root)));
+    const witness = readWitness(statePathOf(file));
+    if (!witness || witness.wsHash !== expectedHash || witness.dbSignature !== dbInfo.signature) return misses;
     const compiled = compilePolicy(workspacePolicy(root, {}));
     const { physical } = checkedRoot(root);
-    const expectedHash = workspaceHashOf(normalizeWorkspaceKey(canonicalRoot(root)));
     const db = new Database(file, { readonly: true, fileMustExist: true });
     try {
       db.transaction(() => {
-        if (Number(db.prepare("SELECT value FROM meta WHERE key='version'").pluck().get()) !== CONTENT_INDEX_VERSION)
-          return;
-        const storedHash = readMeta(db, "workspaceHash");
-        if (storedHash !== undefined && storedHash !== expectedHash) return;
+        if (Number(readMeta(db, "version")) !== CONTENT_INDEX_VERSION) return;
+        if (readMeta(db, "workspaceHash") !== expectedHash) return;
+        if (readMeta(db, "snapshotNonce") !== witness.dbNonce) return;
         // Substring matching is part of the knowledge API. Trigrams preserve
         // infix matches; one- and two-character terms cannot use this index.
         if (!terms.every((t) => [...t].length >= 3 && !t.includes("\0"))) return;
@@ -973,6 +1165,7 @@ export function indexedNonmatches(root: string, paths: string[], terms: string[]
     } finally {
       db.close();
     }
+    if (inspectDbFile(file).signature !== dbInfo.signature) return new Set();
   } catch {
     return new Set();
   }
