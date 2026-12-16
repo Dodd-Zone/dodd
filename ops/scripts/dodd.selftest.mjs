@@ -37,6 +37,10 @@ assert.ok(plan.prerequisites.some(p => p.name === 'backend' && p.available));
 const literal = cli('versions', 'status', '--plan', '--json', '--core', root, '--ws', ws, '--', '--literal', '$(echo should-not-run)');
 assert.equal(literal.status, 0, literal.stderr);
 assert.equal(cli('definitely-unknown', '--plan', '--json', '--core', root, '--ws', ws).status, 2);
+// setup makes the workspace: a --ws that does not exist yet is fine (setup.selftest.mjs covers the rest).
+const setupPlan = cli('setup', '--plan', '--json', '--core', root, '--ws', path.join(tmp, 'not yet'));
+assert.equal(setupPlan.status, 0, setupPlan.stderr);
+assert.equal(JSON.parse(setupPlan.stdout).strategy, 'setup');
 
 write(path.join(ws, 'start.sh'), '#!/bin/sh\ncustom launcher\n');
 const custom = cli('start', '--plan', '--json', '--core', root, '--ws', ws);

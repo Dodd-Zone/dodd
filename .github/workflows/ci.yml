@@ -308,6 +308,8 @@ jobs:
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/dodd.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/setup.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/codex-sync.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/agy-sync.selftest.mjs
@@ -446,6 +448,7 @@ jobs:
           node ops/scripts/stop-running.selftest.mjs
           node ops/scripts/launcher-ownership.selftest.mjs
           node ops/scripts/stock-launch-port.selftest.mjs
+          node ops/scripts/setup.selftest.mjs
           node ops/scripts/next-project.selftest.mjs
           node ops/scripts/release.selftest.mjs
           node ops/scripts/pipeline.selftest.mjs

@@ -589,6 +589,12 @@
       "profile": "action-release"
     },
     {
+      "id": "action:setup",
+      "kind": "action",
+      "source": "ops/scripts/setup.mjs",
+      "profile": "shared"
+    },
+    {
       "id": "action:staging",
       "kind": "action",
       "source": "ops/scripts/staging.mjs",
