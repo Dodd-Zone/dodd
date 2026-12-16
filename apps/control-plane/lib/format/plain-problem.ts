@@ -14,12 +14,29 @@ export interface PlainProblem {
 
 /** The longest first sentence still shown as the lead. */
 const MAX_LEAD = 160;
-/** Signs that a sentence is a tool's output, not prose: quoted ids, exit codes, file names, a "key: value" chain. */
-const RAW = /'[^']*'|\bexit \d|\.ya?ml\b|\.json\b|[A-Z][A-Z0-9_]{3,}=|:\s|`/;
+/** Signs that a sentence is a tool's output, not prose (and may carry a path or a secret, which must not lead): quoted
+ *  ids, exit codes, file names, a "key: value" chain, backticks, a drive path, a /…/ or ~/ path, a URL, a long
+ *  token-like run, an errno code (ENOENT, ECONNREFUSED) or an ENV_VAR= assignment. */
+const RAW = new RegExp(
+  [
+    "'[^']*'", "\\bexit \\d", "\\.ya?ml\\b", "\\.json\\b", "[A-Z][A-Z0-9_]{3,}=", ":\\s", "`",
+    "\\b[A-Za-z]:[\\\\/]", "(?:^|[\\s(\"])(?:~|\\.{1,2})?/[^\\s/]+/", "\\b[a-z][a-z0-9+.-]*://",
+    "[A-Za-z0-9_-]{20,}", "\\bE[A-Z]{3,}\\b",
+  ].join("|"),
+);
+
+/** Words whose full stop does not end a sentence. */
+const ABBREVIATIONS = new Set(["e.g.", "i.e.", "etc.", "vs.", "cf.", "approx.", "no.", "incl.", "min.", "max."]);
 
 function firstSentence(text: string): { head: string; rest: string } {
-  const m = /^(.+?[.!?])\s+(?=\S)/s.exec(text);
-  return m ? { head: m[1], rest: text.slice(m[0].length) } : { head: text, rest: "" };
+  const end = /[.!?](?=\s+\S)/g;
+  for (let m = end.exec(text); m; m = end.exec(text)) {
+    const word = /\S+$/.exec(text.slice(0, m.index + 1))?.[0].toLowerCase() ?? "";
+    if (ABBREVIATIONS.has(word) || /^\(?[a-z]\.$/.test(word)) continue;
+    const rest = text.slice(m.index + 1).trimStart();
+    return { head: text.slice(0, m.index + 1), rest };
+  }
+  return { head: text, rest: "" };
 }
 
 /** A known validator message, as a sentence. */

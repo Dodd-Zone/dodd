@@ -21,7 +21,9 @@
 // { inertPage: true } (the inspectors' sheet and full page) also marks everything outside the dialog `inert` while it is
 // open, so nothing behind it can take focus or be reached by a screen reader's virtual cursor (DS19, DS39; design
 // review S9). It walks from the dialog up to <body> and marks each sibling on the way, except a scrim (a tap on it
-// closes the sheet), another modal, a live region and anything already inert, and clears only what it marked.
+// closes the sheet), another modal, a live region and anything already inert, and clears only what it marked. Only a
+// direct sibling is checked for those: a live region (role="status", aria-live) nested inside a marked sibling goes inert
+// with it and is silent until the sheet closes, which is right for the page the sheet covers.
 
 import { useEffect, useRef } from "react";
 

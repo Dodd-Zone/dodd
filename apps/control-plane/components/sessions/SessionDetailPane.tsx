@@ -42,7 +42,8 @@ function CallList({ calls }: { calls: SessionToolCall[] }) {
     <ol className="sessions-calls">
       {calls.map((c) => (
         <li key={c.id} data-state={c.blocked ? "blocked" : c.error ? "error" : undefined}>
-          <span className="sessions-call-time">{when(c.timestamp)}</span>
+          {/* Calls are seconds apart, so their times keep the seconds (a zone offset is whole minutes). */}
+          <span className="sessions-call-time">{c.timestamp ? `${when(c.timestamp)}:${String(new Date(c.timestamp).getUTCSeconds()).padStart(2, "0")}` : ""}</span>
           <span className="sessions-call-name">{c.name}</span>
           {c.sidechain ? <span className="pill">subagent</span> : null}
           <span className="sessions-call-input">{c.input}</span>

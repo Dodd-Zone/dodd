@@ -1,8 +1,11 @@
 // Self-test: a problem reads as one plain sentence, with a tool's or a validator's own words kept for a Details fold
-// (lib/format/plain-problem.ts; design review S3, V60-20).
+// (lib/format/plain-problem.ts), and a failed Inbound source says why even with no error text (lib/format/source-failure.ts;
+// design review S3, V60-20).
 // Run: node --import tsx scripts/plain-problem.selftest.ts
 import assert from "node:assert/strict";
 import { plainProblem } from "../lib/format/plain-problem";
+import { sourceFailure } from "../lib/format/source-failure";
+import type { SourceResult } from "../lib/data/inbound";
 
 let passed = 0;
 const failed: string[] = [];
@@ -47,6 +50,56 @@ check("an optional page whose pack is missing becomes a sentence", () => {
 
 check("an empty message gets the fallback alone", () => {
   assert.deepEqual(plainProblem("  ", FALLBACK), { lead: FALLBACK });
+});
+
+check("a path, a URL, a token or an errno code never leads: the fallback does, with the text folded", () => {
+  const token = "x".repeat(4) + "A1b2C3d4E5f6G7h8I9j0K1";
+  for (const raw of [
+    "Could not read D:\\cache\\feed.txt now.",
+    "Could not read /var/cache/feed.txt.",
+    "Could not read ~/cache/feed.txt.",
+    "Request to https://example.test/api?key=abc failed.",
+    `Token ${token} was rejected.`,
+    `Bearer ${token} was refused.`,
+    "spawn gh ENOENT",
+    "connect ECONNREFUSED 127.0.0.1:443",
+  ]) {
+    const p = plainProblem(raw, FALLBACK);
+    assert.equal(p.lead, FALLBACK, raw);
+    assert.equal(p.detail, raw);
+  }
+});
+
+check("an abbreviation does not end the lead sentence", () => {
+  const raw = "Some searches failed, e.g. the review requests, so this list is incomplete. More text follows.";
+  assert.equal(plainProblem(raw, FALLBACK).lead, "Some searches failed, e.g. the review requests, so this list is incomplete.");
+});
+
+const HOUR = 3_600_000;
+const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+
+check("a source whose fetcher wrote a failed status says when, and folds the reason", () => {
+  const src: SourceResult = { rows: [], cached: true, fetchedAt: iso(3 * HOUR), fetchStatus: { state: "failed", at: iso(HOUR), reason: "HTTP 503 Service Unavailable" } };
+  const f = sourceFailure("Review requests", src);
+  assert.equal(f.unread, false);
+  assert.match(f.lead, /^The last fetch failed 1h ago\. Showing data from 3h ago\.$/);
+  assert.equal(f.detail, "HTTP 503 Service Unavailable");
+  assert.doesNotMatch(f.lead, /Review requests/, "the label is not repeated");
+});
+
+check("a source whose job is not installed names the job, not an error", () => {
+  const src: SourceResult = { rows: [], cached: true, fetchedAt: iso(2 * HOUR), producer: { job: "alerts-fetch", enabled: false, managedBy: null, lastSuccessAt: null, lastRunAt: null, missing: true } };
+  const f = sourceFailure("Release alerts", src);
+  assert.equal(f.unread, false);
+  assert.equal(f.lead, "Its job alerts-fetch is not installed, so nothing refreshes it. Showing data from 2h ago.");
+  assert.equal(f.detail, undefined);
+});
+
+check("a reader error keeps the provider's plain error and its detail; a raw one is split", () => {
+  assert.deepEqual(sourceFailure("GitHub", { rows: [], cached: false, error: "GitHub could not be read. The GitHub CLI is not signed in.", detail: "gh exit 4" }),
+    { lead: "GitHub could not be read. The GitHub CLI is not signed in.", detail: "gh exit 4", unread: true });
+  assert.deepEqual(sourceFailure("GitHub", { rows: [], cached: false, error: "gh exit 4: not logged in" }),
+    { lead: "GitHub returned an error.", detail: "gh exit 4: not logged in", unread: true });
 });
 
 console.log(`\nplain problem selftest: ${passed} passed, ${failed.length} failed`);

@@ -275,7 +275,7 @@ function lanePatch(group: GroupBy, laneId: string): TaskPatch {
   return {};
 }
 
-export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, group }: ViewProps & { onChanged: () => void }) {
+export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, group, noTasks }: ViewProps & { onChanged: () => void }) {
   const [drop, setDrop] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState<Record<string, { status: string; lane?: string }>>({});
@@ -334,6 +334,8 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
   return (
     <div className="tk-board-wrap">
       {error ? <div className="tk-error" role="alert"><Icon name="error" size={14} />{error}</div> : null}
+      {/* The columns stay (they are where a new task lands), under the one sentence an empty workspace needs. */}
+      {noTasks ? <NoTasksYet className="tk-empty-big" /> : null}
       <div className="tk-board-scroll" data-more-left={more.left ? "" : undefined} data-more-right={more.right ? "" : undefined}>
       <div ref={scroller} className="tk-board" role="list" aria-label="Tasks by status" style={template}>
         {columns.map((col) => (
@@ -412,7 +414,7 @@ export function BoardView({ tasks, today, onOpen, onChanged, selected, meta, gro
         })}
       </div>
       </div>
-      {group !== "none" && !lanes.length ? <p className="tk-empty">No tasks match these filters.</p> : null}
+      {group !== "none" && !lanes.length && !noTasks ? <p className="tk-empty">No tasks match these filters.</p> : null}
       <p className="tk-dim tk-board-hint">Drag a card to change its status{group !== "none" ? `; to another lane to change its ${group}` : ""}. The status menu in a task does the same from the keyboard.{more.left || more.right ? " Scroll sideways for the other columns." : ""}</p>
     </div>
   );

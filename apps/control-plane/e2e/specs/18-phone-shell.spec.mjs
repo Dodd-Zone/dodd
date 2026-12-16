@@ -141,4 +141,11 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
   }
   await page.keyboard.press("Escape");
   await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert"));
+  // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
+  await go("/tasks?view=list&task=T-0003");
+  await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
+  assert.ok((await page.locator("[inert]").count()) > 0, "the open sheet marks the page behind it inert");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "a record beside the list left the page inert"));
+  assert.equal(await page.locator('[aria-modal="true"]').count(), 0, "the record is still a modal at 1440");
 });

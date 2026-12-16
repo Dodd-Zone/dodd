@@ -14,7 +14,8 @@ import { SourceSwitch } from "@/components/inbound/SourceSwitch";
 import { findTab, type SourceTab } from "@/components/inbound/sources";
 import { countLabel, listedOnPage, type InboundFeed } from "@/lib/data/inbound";
 import { SourceDetail } from "@/components/inbound/SourceDetail";
-import { plainProblem, type PlainProblem } from "@/lib/format/plain-problem";
+import { plainProblem } from "@/lib/format/plain-problem";
+import { sourceFailure } from "@/lib/format/source-failure";
 import { describeFreshness } from "@/lib/format/freshness";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
@@ -78,7 +79,7 @@ export default async function InboundPage({
   const failed = note?.tone === "danger";
   // A source that failed part-way still shows what it returned, under a warning that says so.
   const partial = failed && Boolean(feed && tab && feed.sources[tab.id]?.rows.length);
-  const failure = feed && tab && failed ? sourceFailure(feed, tab) : { lead: "" };
+  const failure = feed && tab && failed ? sourceFailure(tab.label, feed.sources[tab.id]) : { lead: "", unread: true };
   const lines = feed ? problemLines(feed, tabs, tab?.id) : [];
   // An unknown tab still opens the default (saved links stay valid), but says so rather than passing for the asked one.
   // A source that a module page outside any pack lists is installed, but no dashboard page shows it.
@@ -126,7 +127,7 @@ export default async function InboundPage({
             {lines.length > 0 && <ProblemLine lines={lines} />}
 
             {failed && note && !partial ? (
-              <ErrorBlock title={`${tab.label} could not be read`} source={tab.label}>
+              <ErrorBlock title={failure.unread ? `${tab.label} could not be read` : `${tab.label} is out of date`} source={tab.label}>
                 {failure.lead}
                 <SourceDetail detail={failure.detail} />
               </ErrorBlock>
@@ -134,7 +135,7 @@ export default async function InboundPage({
               <>
                 {partial && note ? (
                   <div className="ib-partial">
-                    <ProblemLine lines={[{ tone: "warn", text: `${tab.label} could not be read in full: ${failure.lead.replace(/\.$/, "")}. Below are the records it returned.` }]} />
+                    <ProblemLine lines={[{ tone: "warn", text: failure.unread ? `${tab.label} could not be read in full: ${noStop(failure.lead)}. Below are the records it returned.` : `${tab.label} is out of date. ${failure.lead}` }]} />
                     <SourceDetail detail={failure.detail} />
                   </div>
                 ) : null}
@@ -166,14 +167,6 @@ interface Note { text: string; tone: "muted" | "warn" | "danger"; title?: string
 
 const noStop = (s: string) => s.replace(/[.!?]$/, "");
 
-/** A failed source's plain sentence and its raw text. A provider that gives its own `detail` already wrote a plain
- *  `error`; otherwise the error may be a tool's words, so it is split here (design review S3). */
-function sourceFailure(feed: InboundFeed, tab: SourceTab): PlainProblem {
-  const src = feed.sources[tab.id];
-  const error = src?.error ?? "";
-  if (src?.detail) return { lead: error, detail: src.detail };
-  return plainProblem(error, `${tab.label} returned an error.`);
-}
 
 /** Where a source's rows came from and when. Each source is cached independently, so this is per source. */
 function freshnessNote(feed: InboundFeed, id: string): Note | null {
@@ -196,8 +189,8 @@ function problemLines(feed: InboundFeed, tabs: SourceTab[], skip?: string): Note
     const n = freshnessNote(feed, s.id);
     if (!n || n.tone === "muted") continue;
     if (n.tone === "danger") {
-      const f = sourceFailure(feed, s);
-      out.push({ tone: "danger", text: `${s.label} could not be read: ${noStop(f.lead)}.`, detail: f.detail });
+      const f = sourceFailure(s.label, feed.sources[s.id]);
+      out.push({ tone: "danger", text: f.unread ? `${s.label} could not be read: ${noStop(f.lead)}.` : `${s.label} is out of date. ${f.lead}`, detail: f.detail });
     } else out.push({ tone: n.tone, text: `${s.label} is not up to date: ${n.text}.` });
   }
   for (const p of feed.problems) {
