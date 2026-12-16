@@ -411,12 +411,21 @@ const treeProblems = (v, { links = true, natives = null } = {}) => [
  * A recorded repair counts only for better-sqlite3's binary, and what the running core wrote into its
  * folder (doctor's rule) is no change.
  */
-function installedProblems(dir, manifest, manifestSha256, receipt) {
+function inspectInstalled(dir, manifest, manifestSha256, receipt) {
   const repaired = receipt?.repaired?.[REPAIRABLE_NATIVE] ? { [REPAIRABLE_NATIVE]: receipt.repaired[REPAIRABLE_NATIVE] } : {};
   const v = verifyTree(dir, manifest, { manifestSha256, repaired });
   v.extra = v.extra.filter((f) => !isRuntimeFile(f, manifest.native ?? []));
   v.extraDirs = v.extraDirs.filter((d) => !isRuntimeFile(`${d}/`, manifest.native ?? []));
-  return treeProblems(v, { natives: { dir, repaired } });
+  const problems = treeProblems(v, { natives: { dir, repaired } });
+  // This is a candidate for replacement only. Never probe, pin or reuse the changed file.
+  const empty = receipt.repaired && typeof receipt.repaired === 'object' && !Array.isArray(receipt.repaired)
+    && Object.keys(receipt.repaired).length === 0;
+  const unrecordedRepair = problems.length === 1 && v.nativeChanged.length === 1
+    && v.nativeChanged[0] === REPAIRABLE_NATIVE && empty && manifest.kind === 'core'
+    && /^\d+$/.test(manifest.node.abi) && manifest.node.abi !== process.versions.modules
+    && receipt.name === manifest.name && receipt.version === manifest.version && receipt.commit === manifest.commit
+    && receipt.assets?.manifest?.sha256 === manifestSha256;
+  return { problems, unrecordedRepair };
 }
 
 /**
@@ -426,14 +435,18 @@ function installedProblems(dir, manifest, manifestSha256, receipt) {
  * file must match the manifest it pins, as when an install reuses a folder. Without those anchors the
  * receipt is trusted: a receipt and manifest replaced together pass.
  */
-export function artifactFolderProblems(dir, { sha256 = null, manifestSha256 = null } = {}) {
+export function inspectArtifactFolder(dir, { sha256 = null, manifestSha256 = null } = {}) {
   const rc = readReceipt(dir);
-  if (!rc) return ['no install receipt'];
-  if (sha256 && rc.assets?.tarball?.sha256 !== sha256) return ['its receipt names another tarball than the one recorded'];
-  if (manifestSha256 && rc.manifestSha256 !== manifestSha256) return ['its receipt pins another manifest than the one recorded'];
+  if (!rc) return { problems: ['no install receipt'] };
+  if (sha256 && rc.assets?.tarball?.sha256 !== sha256) return { problems: ['its receipt names another tarball than the one recorded'] };
+  if (manifestSha256 && rc.manifestSha256 !== manifestSha256) return { problems: ['its receipt pins another manifest than the one recorded'] };
   let manifest;
-  try { manifest = readManifest(dir); } catch { return [`${MANIFEST_FILE} unreadable`]; }
-  return installedProblems(dir, manifest, rc.manifestSha256, rc);
+  try { manifest = readManifest(dir); } catch { return { problems: [`${MANIFEST_FILE} unreadable`] }; }
+  return inspectInstalled(dir, manifest, rc.manifestSha256, rc);
+}
+
+export function artifactFolderProblems(dir, pins) {
+  return inspectArtifactFolder(dir, pins).problems;
 }
 
 /** Changed release folders --reextract set aside and could not remove or put back: versions/.<name>@<version>.changed-*. */
@@ -480,7 +493,7 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
     if (!old) throw coded('unfinished', `${dir} exists without an install receipt, so no installer finished it: remove it and run again`);
     if (old.assets?.tarball?.sha256 !== got.receipt.assets.tarball.sha256 || old.manifestSha256 !== manifestSha256) throw coded('exists', `${dir} holds another build of ${version}; leaving it alone`);
     // Checked against the manifest digest this run verified, not the folder's own receipt.
-    const bad = installedProblems(dir, got.manifest, manifestSha256, old);
+    const { problems: bad } = inspectInstalled(dir, got.manifest, manifestSha256, old);
     if (bad.length) throw coded('verify', `${dir} no longer matches its release (${bad.slice(0, 3).join(', ')}): remove it and run again`);
     log(`${path.basename(dir)}: already installed, and it verifies`);
     return { dir, reused: true, receipt: old };
@@ -532,7 +545,7 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
 /**
  * The artifact counterpart of prepareVersion: fetch and verify release `version` (lib/release-fetch.mjs:
  * GitHub, or `from`, a folder of downloaded files) into versions/cache/, then installArtifact. `expect`
- * ({ commit, sha256 }) is what the plan recorded: a release that differs is refused. When the folder
+ * ({ commit, sha256, manifestSha256 }) is what the plan recorded: a release that differs is refused. When the folder
  * was removed (GC) but its release is still in the cache, `cacheOnly` installs it from there,
  * offline (verifyCached). One install at a time per versions folder: versions/.install.lock
  * (takeInstallLock; re-entrant for a rollback that already holds it). Returns { dir, reused, receipt }.
@@ -546,6 +559,7 @@ export async function prepareArtifactVersion(root, { name, artifact = name, repo
       : await fetchRelease({ repo, name: artifact, tag: `v${version}`, from, cacheDir, ...fetchOpts });
     if (expect.commit && got.receipt.commit !== expect.commit) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is commit ${got.receipt.commit}, not the planned ${expect.commit}`);
     if (expect.sha256 && got.receipt.assets.tarball.sha256 !== expect.sha256) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} is not the build that was planned`);
+    if (expect.manifestSha256 && got.receipt.assets.manifest.sha256 !== expect.manifestSha256) throw coded('plan-changed', `release ${version} of ${repo ?? artifact} has a different manifest than planned`);
     return installArtifact(root, name, got, opts);
   } finally {
     release();
@@ -558,7 +572,7 @@ export async function prepareArtifactVersion(root, { name, artifact = name, repo
  * first and put back when the extraction fails, so a failure leaves it as it was. The caller holds
  * versions/.install.lock (re-entrant). `opts` go to installArtifact (tests: hooks). Returns { dir, ... }.
  */
-export async function replaceFromCache(root, { name, artifact, version, revision = null }, { log = () => {}, ...opts } = {}) {
+export async function replaceFromCache(root, { name, artifact, version, revision = null }, { log = () => {}, requireRepair = false, ...opts } = {}) {
   const dir = path.join(root, versionDirName(name, version));
   const aside = path.join(root, `.${versionDirName(name, version)}.changed-${process.pid}`);
   try {
@@ -568,7 +582,11 @@ export async function replaceFromCache(root, { name, artifact, version, revision
   }
   let got;
   try {
-    got = await prepareArtifactVersion(root, { name, artifact: artifact.name }, version, { cacheOnly: true, expect: { ...(revision && { commit: revision }), sha256: artifact.sha256 }, log, ...opts });
+    const expect = { commit: revision, sha256: artifact.sha256, manifestSha256: artifact.manifestSha256 };
+    got = await prepareArtifactVersion(root, { name, artifact: artifact.name }, version, { cacheOnly: true, expect, log, ...opts });
+    if (requireRepair && (got.reused || !got.receipt.repaired?.[REPAIRABLE_NATIVE])) {
+      throw coded('native', 'the fresh install did not record a better-sqlite3 repair for this Node ABI');
+    }
   } catch (e) {
     try {
       if (fs.existsSync(dir)) rmTree(dir);

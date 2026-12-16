@@ -18,7 +18,8 @@
 // folders being switched. rollback and gc --yes hold versions/.install.lock, as an update's switch and the
 // bootstrap CLI's dodd setup do (lib/versions.mjs takeInstallLock): they refuse while one of those runs.
 // Before rollback switches to a release artifact folder it checks the folder against its receipt and
-// manifest; a changed one is refused, and --reextract replaces it from the cached release artifact.
+// manifest. --reextract replaces a changed folder from the cache. An unrecorded SQLite repair
+// alone can trigger the same replacement automatically when the saved selection pins the cache.
 // gc also lists (and with --yes removes) the temporary folders of interrupted artifact installs.
 // Open Claude sessions may stay open: a session's Dodd MCP server keeps the release folder it
 // started from; new sessions get the new one.
@@ -44,9 +45,9 @@ import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
-  artifactFolderProblems, artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir,
+  artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
   prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
-  versionsRoot, writeState,
+  samePath, versionsRoot, writeState,
 } from './lib/versions.mjs';
 import { verifyCached } from './lib/release-fetch.mjs';
 
@@ -94,7 +95,7 @@ function holdInstallLock() {
   process.on('exit', release);
 }
 /**
- * The artifact folders a rollback would switch to that no longer match their release: [{ t, problems, cached }].
+ * The artifact folders a rollback would switch to that no longer match their release: [{ t, problems, cached, recover }].
  * The anchors are what the update's journal recorded (tarball and, since this check, manifest digest), else
  * the receipt; a cached release (versions/cache, checked against the tarball digest) also pins the manifest.
  * `cached`: --reextract can replace the folder from there.
@@ -107,30 +108,60 @@ async function changedArtifacts(targets) {
     try { kind = folderKind(t.dir); } catch (e) { fail(`${e.message}; nothing was changed`); }
     if (kind !== 'artifact') continue;
     const anchor = t.artifact ?? artifactOf(t.dir);
-    let cachedManifest = null;
-    if (anchor) try { cachedManifest = (await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } })).receipt.assets.manifest.sha256; } catch { /* not in the cache, or changed there */ }
-    const problems = artifactFolderProblems(t.dir, { sha256: t.artifact?.sha256 ?? null, manifestSha256: t.artifact?.manifestSha256 ?? cachedManifest });
-    if (problems.length) out.push({ t: { ...t, artifact: anchor }, problems, cached: !!cachedManifest });
+    let cached = null;
+    if (anchor) try {
+      const { receipt } = await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } });
+      if ((!t.revision || receipt.commit === t.revision)
+        && (t.artifact?.manifestSha256 === undefined || receipt.assets.manifest.sha256 === t.artifact.manifestSha256)) cached = receipt;
+    } catch { /* not in the cache, or changed there */ }
+    const { problems, unrecordedRepair } = inspectArtifactFolder(t.dir, {
+      sha256: t.artifact?.sha256, manifestSha256: t.artifact?.manifestSha256 ?? cached?.assets.manifest.sha256,
+    });
+    if (!problems.length) continue;
+    // 0.61.0 saved the commit and tarball digest only. verifyCached requires the
+    // manifest asset to match the one inside that exact tarball byte for byte.
+    // A folder's own receipt alone cannot authorize automatic replacement.
+    const recover = unrecordedRepair && cached && t.role === 'core' && t.name === 'dodd-core'
+      && t.artifact?.name === t.name && t.artifact.sha256 === cached.assets.tarball.sha256
+      && t.revision && t.revision === cached.commit
+      && path.resolve(t.dir) === path.join(ROOT, versionDirName(t.name, t.version))
+      && !isJunction(t.dir) && !samePath(t.link, t.dir) && !samePath(SELF_CORE, t.dir);
+    const artifact = cached ? { ...anchor, manifestSha256: cached.assets.manifest.sha256 } : anchor;
+    out.push({ t: { ...t, artifact }, problems, cached: !!cached, recover });
   }
   return out;
 }
-/** Refuse a changed artifact folder, or (--reextract) say it is replaced. Returns the ones to replace. */
+function refuseLeasedReplacements(replacements) {
+  if (!replacements.length) return;
+  const leases = liveLeases(ROOT, { pruneDead: false });
+  const leased = replacements.find(({ t }) => leases.some((lease) => samePath(lease.dir, t.dir)));
+  if (leased) fail(`${leased.t.dir} is still in use by a Dodd session. Close the session using that release before replacing it. Nothing was switched.`);
+}
+
+/** Decide every replacement before moving any folder, including in a preview. */
 function judgeChanged(changed) {
-  for (const c of changed) say(`  ${path.basename(c.t.dir)} no longer matches its release (${c.problems.slice(0, 3).join(', ')})${flag('--reextract') && c.cached ? ': it is replaced by a fresh copy from the cached release artifact' : ''}`);
-  const stuck = changed.filter((c) => !flag('--reextract') || !c.cached);
+  for (const c of changed) {
+    const action = c.recover ? ': unrecorded SQLite repair, will replace the folder from the verified cache'
+      : flag('--reextract') && c.cached ? ': it is replaced by a fresh copy from the cached release artifact' : '';
+    say(`  ${path.basename(c.t.dir)} no longer matches its release (${c.problems.slice(0, 3).join(', ')})${action}`);
+  }
+  const stuck = changed.filter((c) => !c.recover && (!flag('--reextract') || !c.cached));
   if (stuck.length) {
     const offer = stuck.filter((c) => c.cached);
     fail(`not rolling back to a changed release folder: ${stuck.map((c) => c.t.dir).join(', ')}. Nothing was changed. ${offer.length && !flag('--reextract')
       ? 'Run the rollback again with --reextract --yes (dodd rollback --reextract --yes) to replace it with a fresh copy from the cached release artifact (the changed folder is deleted).'
       : `Its release artifact is not in versions/cache with the recorded digest. Download and check it into the cache (node ops/scripts/fetch-release.mjs --org "${ORG}" --tag v${stuck[0].t.version}, or --from <folder of downloaded files>), then run the rollback again with --reextract --yes; or put the folder's files back as its dodd-release.json lists them.`}`);
   }
-  return changed.map((c) => c.t);
+  refuseLeasedReplacements(changed);
+  return changed;
 }
-/** --reextract --yes: replace each changed folder from the cache (moved aside first, put back on a failure). */
+/** Replace from the cache under the install lock, putting the original back on failure. */
 async function reextract(list) {
-  for (const t of list) {
+  for (const replacement of list) {
+    refuseLeasedReplacements([replacement]);
+    const { t, recover } = replacement;
     try {
-      await replaceFromCache(ROOT, t, { log: (s) => say(`  ${s}`) });
+      await replaceFromCache(ROOT, t, { requireRepair: recover, log: (s) => say(`  ${s}`) });
     } catch (e) {
       fail(`${t.dir} could not be replaced from the cache (${e.message}); nothing was switched`);
     }
@@ -323,7 +354,7 @@ async function selectionRollback(state, sel) {
   await reextract(replace);
   for (const t of fromCache) {
     try {
-      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256 }, log: (s) => say(`  ${s}`) });
+      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256, manifestSha256: t.artifact.manifestSha256 }, log: (s) => say(`  ${s}`) });
     } catch (e) {
       fail(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${e.message}); nothing was changed`);
     }

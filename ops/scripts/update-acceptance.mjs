@@ -880,7 +880,8 @@ function finish() {
 // ------------------------------------------------------------------ release artifacts (--artifacts)
 
 async function artifactRows() {
-  const { assembleArtifact, readManifest } = await import('./lib/release-artifact.mjs');
+  const { assembleArtifact, readManifest, RECEIPT_FILE, sha256File } = await import('./lib/release-artifact.mjs');
+  const { REPAIRABLE_NATIVE } = await import('./lib/doctor-artifact.mjs');
   const { prepareVersion, readReceipt, readState, samePath } = await import('./lib/versions.mjs');
   const AORG = path.join(OUT, 'aorg');
   const AV = path.join(AORG, 'versions');
@@ -906,7 +907,7 @@ async function artifactRows() {
   };
   /** The user's commands: dodd update / dodd rollback, through the running core's dodd.mjs. */
   const dodd = (action, args) => node(path.join(real(LINK), 'ops', 'scripts', 'dodd.mjs'), [action, '--core', LINK, '--ws', AWS, ...args], { cwd: AORG, label: `dodd-${action}`, extraEnv: { DODD_DASHBOARD_PORT: String(PORT) } });
-  const versionsCli = (args) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}` });
+  const versionsCli = (args, extraEnv) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}`, extraEnv });
 
   await row('a-setup', 'fixture core releases: 0.60.0 as a git release folder, 0.61.0 to 0.61.2 as release artifacts in a download folder', async () => {
     // The fixture core: this checkout's updater and its libraries, stubs for what a release runs.
@@ -967,7 +968,19 @@ async function artifactRows() {
       release(v);
       const tree = path.join(OUT, 'abuild', v);
       fs.cpSync(SRC, tree, { recursive: true, filter: (p) => path.basename(p) !== '.git' });
-      await assembleArtifact({ root: tree, outDir: DL, release: { kind: 'core', name: 'dodd-core', repo: 'Dodd-Zone/dodd', version: v, commit: commits[v], sourceDateEpoch: 1765843200, platform: process.platform, arch: process.arch, node: { version: process.version, abi: process.versions.modules } } });
+      // A foreign ABI on 0.61.0. The fixture installer must see only the shipped bytes.
+      let abi = process.versions.modules;
+      if (v === '0.61.0') {
+        abi = String(Number(abi) - 1);
+        put(tree, REPAIRABLE_NATIVE, 'build');
+        put(tree, 'node_modules/other/other.node', 'other');
+        put(tree, 'ops/scripts/ensure-native.mjs', [
+          "import fs from 'node:fs';",
+          `const file = new URL('../../${REPAIRABLE_NATIVE}', import.meta.url);`,
+          "if (fs.readFileSync(file, 'utf8') !== 'build') throw Error('unexpected native input');",
+          "if (!process.env.DODD_FIXTURE_SKIP_REPAIR) fs.writeFileSync(file, 'fresh repair');", ''].join('\n'));
+      }
+      await assembleArtifact({ root: tree, outDir: DL, release: { kind: 'core', name: 'dodd-core', repo: 'Dodd-Zone/dodd', version: v, commit: commits[v], sourceDateEpoch: 1765843200, platform: process.platform, arch: process.arch, node: { version: process.version, abi } } });
     }
     check(at('0.60.0') && st().kind === 'git', 'the core runs from the git release folder 0.60.0');
     check(fs.readdirSync(DL).filter((f) => f.endsWith('.tar.gz')).length === 3, 'three release artifacts, each with its manifest and SHA256SUMS lines');
@@ -1015,11 +1028,79 @@ async function artifactRows() {
     check(!fs.existsSync(folder('0.60.0')) && fs.existsSync(folder('0.61.0')), 'GC removed the git folder nothing names, and kept the previous release');
   });
 
-  await row('a-rollback', 'dodd rollback (versions.mjs rollback): a preview without --yes, then back to 0.61.0', async () => {
+  await row('a-rollback', 'dodd rollback: recover only an unrecorded SQLite repair from the pinned cache', async () => {
+    const dir = folder('0.61.0');
+    const binary = path.join(dir, REPAIRABLE_NATIVE);
+    const receipt = path.join(dir, RECEIPT_FILE);
+    const old = readReceipt(dir);
+    const previous = path.join(AWS, '.dodd', 'updates', 'selections', 'previous.json');
+    const state = path.join(AV, 'state.json');
+    const before = sha256File(state);
+    const unchanged = () => at('0.61.1') && sha256File(state) === before && fs.readFileSync(binary, 'utf8') === 'untrusted';
+    // Model a startup repair since installation. Never bless these bytes, even if they load.
+    fs.writeFileSync(binary, 'untrusted');
+    const refuse = (label, pattern) => {
+      const r = cmd(label, dodd('rollback', ['--yes']));
+      check(r.status !== 0 && pattern.test(r.out) && unchanged(), label, tailOf(r));
+    };
+    refuse('recorded repair digest mismatch', /changed \(native\)/);
+    fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: null }));
+    refuse('malformed repair map', /changed \(native\)/);
+    fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: {} }));
+    for (const rel of ['CHANGELOG.md', 'node_modules/other/other.node']) {
+      const file = path.join(dir, rel);
+      const good = fs.readFileSync(file);
+      fs.appendFileSync(file, 'edited');
+      refuse(`unrecorded repair plus changed ${rel}`, /--reextract/);
+      fs.writeFileSync(file, good);
+    }
+    const saved = fs.readFileSync(previous);
+    for (const key of ['sha256', 'manifestSha256', 'revision', 'missing', 'no commit']) {
+      const selection = JSON.parse(saved);
+      const core = selection.repos.find((t) => t.role === 'core');
+      if (key === 'missing') delete core.artifact;
+      else if (key === 'no commit') delete core.revision;
+      else if (key === 'revision') core.revision = '0'.repeat(40);
+      else core.artifact[key] = '0'.repeat(64);
+      fs.writeFileSync(previous, JSON.stringify(selection));
+      refuse(`bad or missing selection pin: ${key}`, /--reextract/);
+      fs.writeFileSync(previous, saved);
+    }
+    const pinned = cmd('preview with both digests', dodd('rollback', []));
+    check(pinned.status === 0 && /verified cache/.test(pinned.out) && unchanged(), 'a matching selection manifest pin permits replacement', tailOf(pinned));
+    // 0.61.0's updater saved { name, sha256 }, before the separate manifest pin.
+    const legacy = JSON.parse(saved);
+    delete legacy.repos.find((t) => t.role === 'core').artifact.manifestSha256;
+    fs.writeFileSync(previous, JSON.stringify(legacy));
+    fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: {}, manifestSha256: '0'.repeat(64) }));
+    refuse('legacy receipt disagrees with the cached manifest', /another manifest/);
+    fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: {} }));
+    const stem = `dodd-core-0.61.0-${process.platform}-${process.arch}`;
+    const archive = path.join(AV, 'cache', stem, `${stem}.tar.gz`);
+    fs.renameSync(archive, `${archive}.good`);
+    refuse('missing cache', /fetch-release\.mjs/);
+    fs.writeFileSync(archive, 'corrupt');
+    refuse('tampered cache', /fetch-release\.mjs/);
+    fs.rmSync(archive);
+    fs.renameSync(`${archive}.good`, archive);
+    const leaseDir = path.join(AV, 'leases');
+    const leaseFile = path.join(leaseDir, `${process.pid}.json`);
+    fs.mkdirSync(leaseDir, { recursive: true });
+    fs.writeFileSync(leaseFile, JSON.stringify({ pid: process.pid, kind: 'fixture', dir }));
+    try {
+      const leased = cmd('rollback with a live lease in the target', dodd('rollback', ['--yes']));
+      check(leased.status !== 0 && /still in use by a Dodd session/.test(leased.out) && unchanged()
+        && fs.existsSync(leaseFile), 'a live lease prevents replacing the inactive folder', tailOf(leased));
+    } finally {
+      fs.rmSync(leaseFile, { force: true });
+    }
     const preview = cmd('dodd rollback', dodd('rollback', []));
-    check(preview.status === 0 && /Nothing changed\. Run again with --yes/.test(preview.out) && at('0.61.1'), 'without --yes it only shows the rollback', tailOf(preview));
+    check(preview.status === 0 && /verified cache/.test(preview.out) && /Nothing changed\. Run again with --yes/.test(preview.out) && unchanged(), 'preview explains replacement and changes nothing', tailOf(preview));
+    const failed = cmd('missing fresh repair', versionsCli(['rollback', '--yes'], { DODD_FIXTURE_SKIP_REPAIR: '1' }));
+    check(failed.status !== 0 && /back as it was/.test(failed.out) && unchanged() && Object.keys(readReceipt(dir).repaired).length === 0, 'failed recovery restores the old folder and leaves the active selection intact', tailOf(failed));
     const r = cmd('dodd rollback --yes', dodd('rollback', ['--yes']));
     check(r.status === 0 && at('0.61.0') && st().current === '0.61.0' && st().kind === 'artifact', 'back on 0.61.0', tailOf(r));
+    check(fs.readFileSync(binary, 'utf8') === 'fresh repair' && readReceipt(dir)?.repaired?.[REPAIRABLE_NATIVE] === sha256File(binary), 'only the fresh repair was installed and pinned');
   });
 
   await row('a-crash', 'a crash at each step of prepare and switch (0.61.0 -> 0.61.2): recovery leaves 0.61.0 current, never no core', async () => {
