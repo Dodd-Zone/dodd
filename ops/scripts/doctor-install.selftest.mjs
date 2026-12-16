@@ -1,13 +1,14 @@
 // Exercise Doctor and the sync commands against disposable provider homes.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildStatuslineCommand } from './claude-sync.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
-import { artifactCoreRows, isRuntimeFile } from './lib/doctor-artifact.mjs';
+import { artifactCoreRows, artifactStartProblem, isRuntimeFile } from './lib/doctor-artifact.mjs';
 import { assembleArtifact, createLink } from './lib/release-artifact.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
@@ -250,10 +251,13 @@ try {
     fs.mkdirSync(path.dirname(path.join(art, rel)), { recursive: true });
     fs.writeFileSync(path.join(art, rel), text);
   };
+  const SQLITE = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
+  const SHARP = 'node_modules/@img/sharp-fixture/lib/sharp.node';
   put('package.json', '{"name":"fixture","version":"1.2.3"}\n');
   put('packages/core-lib/package.json', '{"name":"@dodd/core-lib"}\n');
   put('apps/control-plane/.next/BUILD_ID', 'fixture-build\n');
-  put('node_modules/better-sqlite3/build/Release/better_sqlite3.node', 'native\n');
+  put(SQLITE, 'native\n');
+  put(SHARP, 'sharp native\n');
   createLink(art, { path: 'node_modules/@dodd/core-lib', target: '../../packages/core-lib', type: 'dir' });
   const host = { platform: process.platform, arch: process.arch };
   await assembleArtifact({ root: art, outDir: path.join(tmp, 'artifact out'), buildIdFile: 'apps/control-plane/.next/BUILD_ID', release: {
@@ -261,24 +265,49 @@ try {
     ...host, node: { version: process.version, abi: process.versions.modules },
   } });
   const otherAbi = { version: 'v0.0.0', abi: '1' };
+  const sameAbi = { version: process.version, abi: process.versions.modules };
   const artRows = (opts = {}) => Object.fromEntries(artifactCoreRows(art, { checkModes: false, node: otherAbi, ...opts }).map((r) => [r.check, r]));
   let a = artRows();
   assert.equal(a['release artifact']?.result, 'info');
   assert.match(a['release artifact'].detail, /^dodd-core 1\.2\.3 for .* \(tag v1\.2\.3, commit abababababab\)/);
   assert.equal(a.integrity?.result, 'ok', a.integrity?.detail);
-  assert.match(a.integrity.detail, /^4 files and 1 links match dodd-release\.json/);
+  assert.match(a.integrity.detail, /^5 files and 1 links match dodd-release\.json/);
   assert.equal(a.platform, undefined);
-  // What the running core writes is not a change: Next's runtime cache, ensure-native's aside copy.
+  // The launcher's quick check: a valid manifest for this platform with the release's build.
+  assert.equal(artifactStartProblem(art), null);
+  assert.match(artifactStartProblem(art, { host: 'plan9-x64' }), /built for .*, this machine is plan9-x64/);
+  // What the running core writes is not a change: Next's runtime cache and trace, ensure-native's aside copy.
   put('apps/control-plane/.next/cache/fetch-cache/x', 'runtime\n');
-  put('node_modules/better-sqlite3/build/Release/better_sqlite3.node.shared-12-34', 'old binary\n');
+  put('apps/control-plane/.next/trace', 'runtime trace\n');
+  put(`${SQLITE}.shared-12-34`, 'old binary\n');
   assert.equal(artRows().integrity.result, 'ok', 'runtime files are not extra');
-  // A native binary replaced for another Node ABI is info; with the build's own ABI it is a warning.
-  put('node_modules/better-sqlite3/build/Release/better_sqlite3.node', 'rebuilt\n');
+  // The ignore list is anchored: the same names elsewhere, or under another part of .next, are extra.
+  assert.equal(isRuntimeFile('node_modules/x/apps/control-plane/.next/cache/a.js'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/.next/trace/x'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/.next/server/x.js'), false);
+  assert.equal(isRuntimeFile('node_modules/better-sqlite3/build/Release/other.node.shared-1-2', [SQLITE]), false, 'an aside copy counts only for a native binary itself');
+  assert.equal(isRuntimeFile(`${SQLITE}.shared-1-x`, [SQLITE]), false);
+  put('apps/control-plane/.next/server/x.js', 'planted\n');
+  assert.match(artRows().integrity.detail, /1 not in the release \(apps\/control-plane\/\.next\/server\/x\.js\)/);
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/server'), { recursive: true });
+  // better-sqlite3's binary replaced for another Node ABI is ensure-native's repair: integrity holds
+  // but never says every file matches. With the build's own ABI it is a change.
+  put(SQLITE, 'rebuilt\n');
   a = artRows();
-  assert.equal(a.integrity.result, 'ok');
+  assert.equal(a.integrity.result, 'ok', a.integrity.detail);
+  assert.match(a.integrity.detail, /^4 of 5 files and 1 links match dodd-release\.json; node_modules\/better-sqlite3\/build\/Release\/better_sqlite3\.node was replaced by ensure-native/);
   assert.equal(a['native modules']?.result, 'info');
-  assert.match(a['native modules'].detail, /replaced by ensure-native/);
-  assert.equal(artRows({ node: { version: process.version, abi: process.versions.modules } })['native modules']?.result, 'warn');
+  assert.equal(artRows({ node: sameAbi }).integrity.result, 'fail', 'the same ABI needs no repair');
+  // With the installer's receipt, the repair must be the one it recorded.
+  assert.equal(artRows({ repaired: { [SQLITE]: '0'.repeat(64) } }).integrity.result, 'fail');
+  const digest = crypto.createHash('sha256').update('rebuilt\n').digest('hex');
+  assert.equal(artRows({ repaired: { [SQLITE]: digest } }).integrity.result, 'ok');
+  // Any other changed native binary (sharp's) is a change, whatever the ABI.
+  put(SHARP, 'junk\n');
+  a = artRows();
+  assert.equal(a.integrity.result, 'fail');
+  assert.match(a.integrity.detail, /1 changed \(node_modules\/@img\/sharp-fixture\/lib\/sharp\.node\)/);
+  put(SHARP, 'sharp native\n');
   // Changed, extra and missing files and a missing link fail, each named.
   put('package.json', '{"name":"fixture","version":"9.9.9"}\n');
   put('ops/added.mjs', 'export {};\n');
@@ -289,13 +318,18 @@ try {
   a = artRows();
   assert.equal(a.integrity.result, 'fail');
   for (const re of [/1 changed \(package\.json\)/, /1 missing \(apps\/control-plane\/\.next\/BUILD_ID\)/, /1 not in the release \(ops\/added\.mjs\)/, /2 empty folder\(s\) not in the release \(node_modules\/@dodd, ops\/empty-added\)/, /1 link\(s\) missing \(node_modules\/@dodd\/core-lib\)/, /reinstall this release/]) assert.match(a.integrity.detail, re);
-  // Another platform's artifact, and an unreadable manifest.
+  assert.match(artifactStartProblem(art), /shipped dashboard build .*missing.* is not the release's \(fixture-build\)/);
+  put('apps/control-plane/.next/BUILD_ID', 'another-build\n');
+  assert.match(artifactStartProblem(art), /\(apps\/control-plane\/\.next\/BUILD_ID: another-build\) is not the release's/);
+  // Another platform's artifact, and an unreadable or empty manifest.
   assert.equal(artRows({ host: 'plan9-x64' }).platform?.result, 'fail');
+  fs.writeFileSync(path.join(art, 'dodd-release.json'), '{}\n');
+  assert.match(artifactStartProblem(art), /not a valid release manifest/);
   fs.writeFileSync(path.join(art, 'dodd-release.json'), '{ not json');
+  assert.match(artifactStartProblem(art), /cannot be read/);
   a = artRows();
   assert.equal(a['release manifest']?.result, 'fail');
   assert.equal(a.integrity, undefined);
-  assert.equal(isRuntimeFile('node_modules/x/build/Release/a.node.shared-1-2', ['node_modules/y/a.node']), false, 'an aside copy counts only beside a native binary');
 
   console.log('doctor install selftest passed');
 } finally {

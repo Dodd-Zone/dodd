@@ -47,7 +47,8 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-launch-adapter', 'invalid-launch-strategy', 'invalid-adapter-path', 'staging-refuses-launch-adapter',
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
-  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path']);
+  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
+  'artifact-update-unsupported']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
@@ -137,6 +138,8 @@ export async function main(input) {
         }
       } else if (action === 'update') {
         if (args.includes('--launch-adapter')) throw new Error('invalid-adapter-arguments');
+        // Updating a release artifact comes with the artifact update path; upgrade.mjs refuses it too.
+        if (coreDist(core) === 'artifact') throw new Error('artifact-update-unsupported');
         if (strategy.entry) {
           need('adapter-callback', fs.existsSync(script('adapter-action')));
         } else {

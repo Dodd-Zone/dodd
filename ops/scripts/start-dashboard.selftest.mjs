@@ -14,10 +14,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareStartup } from './start-dashboard.mjs';
 import { dashboardEnvironment, nextDashboardArgs } from './lib/launch-port.mjs';
-import { nextWebCommand } from './lib/next-project.mjs';
-import { productionRoles } from './lib/supervised-start.mjs';
+import { nextBin, nextWebCommand } from './lib/next-project.mjs';
+import { productionRoles, startSupervised } from './lib/supervised-start.mjs';
+import { artifactStartProblem } from './lib/doctor-artifact.mjs';
 import { MANIFEST_FILE } from './lib/release-artifact.mjs';
-import { RELEASE_MANIFEST, coreDist } from '../../packages/core-lib/src/core-dist.mjs';
+import { RELEASE_MANIFEST, coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { buildHealthReport, collectHealth } from '../../packages/core-lib/src/service-health.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,16 +43,26 @@ try {
   check('a folder without dodd-release.json is a source tree', coreDist(source) === 'source');
   check('a folder with dodd-release.json is a release artifact', coreDist(artifact) === 'artifact');
   check('this checkout is a source tree', coreDist(CORE) === 'source');
+  // A manifest in a git checkout is a stray file: the checkout stays a source tree.
+  const stray = path.join(tmp, 'stray checkout');
+  fs.mkdirSync(path.join(stray, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(stray, RELEASE_MANIFEST), '{}\n');
+  check('a manifest in a git checkout does not make it an artifact', coreDist(stray) === 'source' && strayManifest(stray));
+  check('a plain artifact has no stray manifest', !strayManifest(artifact) && !strayManifest(source));
+  const dirNamed = path.join(tmp, 'folder named like the manifest');
+  fs.mkdirSync(path.join(dirNamed, RELEASE_MANIFEST), { recursive: true });
+  check('a folder named dodd-release.json is not a manifest', coreDist(dirNamed) === 'source');
+  check('the manifest is git-ignored in a checkout', /^\/dodd-release\.json$/m.test(fs.readFileSync(path.join(CORE, '.gitignore'), 'utf8')));
 
   // prepareStartup, both modes, with recording runners.
-  const prepare = (root, pnpmStatus = 0) => {
+  const prepare = (root, pnpmStatus = 0, checkArtifact = () => null) => {
     const calls = [];
     const env = { PATH: process.env.PATH ?? '', DODD_MCP_BRIDGE_TOKEN: 'fixture-token', DODD_FIXTURE: 'kept' };
     let error = null;
     let res = null;
     try {
       res = prepareStartup({
-        env, root, dashboard: path.join(root, 'apps', 'control-plane'),
+        env, root, dashboard: path.join(root, 'apps', 'control-plane'), checkArtifact,
         pnpmRunner: (args, opts) => { calls.push({ tool: 'pnpm', args, env: opts.env }); return pnpmStatus; },
         nativeRunner: (cmd, args, opts) => calls.push({ tool: 'native', script: path.basename(args[0]), cwd: opts.cwd, env: opts.env }),
       });
@@ -74,6 +85,11 @@ try {
   check('artifact: ensure-native still runs in the core folder', art.calls.length === 1 && art.calls[0].script === 'ensure-native.mjs' && art.calls[0].cwd === artifact, art.calls);
   check('artifact: ensure-native never sees bridge credentials', !('DODD_MCP_BRIDGE_TOKEN' in art.calls[0].env));
   check('artifact: reports dist artifact', art.res?.dist === 'artifact');
+  // An artifact that fails the launcher's check never starts: nothing runs, the reason is named.
+  const broken = prepare(artifact, 0, () => 'fixture problem: reinstall this release');
+  check('artifact: a failed artifact check stops the start before anything runs', /^release artifact check failed: fixture problem/.test(broken.error?.message ?? '') && broken.calls.length === 0, broken.error?.message);
+  const real = prepare(artifact, 0, artifactStartProblem);
+  check('artifact: the real check refuses an empty manifest', /release artifact check failed: dodd-release\.json is not a valid release manifest/.test(real.error?.message ?? '') && real.calls.length === 0, real.error?.message);
 
   // The Next command and its dist folder.
   check('source runs next dev, artifact next start', nextDashboardArgs(4000)[0] === 'dev' && nextDashboardArgs(4000, 'artifact')[0] === 'start');
@@ -84,16 +100,25 @@ try {
   check('artifact: the port is still passed on', dashboardEnvironment({}, 4000, 'artifact').PORT === '4000' && dashboardEnvironment({}, 4000, 'artifact').DODD_DASHBOARD_PORT === '4000');
 
   const artDash = path.join(artifact, 'apps', 'control-plane');
-  const web = nextWebCommand(artDash, dashboardEnvironment({}, 4000, 'artifact'), 4000, 'artifact');
-  check('artifact: next start from the dashboard folder itself', web.cwd === artDash && web.args[1] === 'start' && web.command === process.execPath, web);
-  check('artifact: no Next found, the dashboard path is named (the start fails loudly)', web.args[0] === path.join(artDash, 'node_modules', 'next', 'dist', 'bin', 'next'));
+  fs.writeFileSync(path.join(artDash, 'package.json'), '{"name":"@dodd/control-plane"}\n');
+  const throwsMsg = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
+  check('artifact: no Next in the artifact fails loudly', /Next is not installed in this release artifact/.test(throwsMsg(() => nextWebCommand(artDash, {}, 4000, 'artifact')) ?? ''));
+  // A Next above the core folder (resolution walks up) is not the artifact's own.
+  const parent = path.join(tmp, 'parent with next');
+  const inner = path.join(parent, 'inner core', 'apps', 'control-plane');
+  fs.mkdirSync(path.join(parent, 'node_modules', 'next', 'dist', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(parent, 'node_modules', 'next', 'package.json'), '{"name":"next","version":"0.0.0"}\n');
+  fs.writeFileSync(path.join(parent, 'node_modules', 'next', 'dist', 'bin', 'next'), '');
+  fs.mkdirSync(inner, { recursive: true });
+  fs.writeFileSync(path.join(inner, 'package.json'), '{"name":"@dodd/control-plane"}\n');
+  check('artifact: a Next outside the core is refused', /Next resolves outside this release artifact/.test(throwsMsg(() => nextBin(inner, 'artifact')) ?? ''));
   // A release artifact's install is hoisted: Next sits in the core's root node_modules, not the dashboard's.
   const hoisted = path.join(artifact, 'node_modules', 'next');
   fs.mkdirSync(path.join(hoisted, 'dist', 'bin'), { recursive: true });
   fs.writeFileSync(path.join(hoisted, 'package.json'), '{"name":"next","version":"0.0.0"}\n');
   fs.writeFileSync(path.join(hoisted, 'dist', 'bin', 'next'), '');
-  fs.writeFileSync(path.join(artDash, 'package.json'), '{"name":"@dodd/control-plane"}\n');
-  const hoistedWeb = nextWebCommand(artDash, {}, 4000, 'artifact');
+  const hoistedWeb = nextWebCommand(artDash, dashboardEnvironment({}, 4000, 'artifact'), 4000, 'artifact');
+  check('artifact: next start from the dashboard folder itself', hoistedWeb.cwd === artDash && hoistedWeb.args[1] === 'start' && hoistedWeb.command === process.execPath, hoistedWeb);
   check('artifact: the hoisted Next in the core root is found', hoistedWeb.args[0] === path.join(hoisted, 'dist', 'bin', 'next'), hoistedWeb.args[0]);
   check('source: Next stays the dashboard-local one', nextWebCommand(path.join(source, 'apps', 'control-plane'), {}, 38472).args[0] === path.join(source, 'apps', 'control-plane', 'node_modules', 'next', 'dist', 'bin', 'next'));
   check('artifact: no private project mirror on a selected port', !fs.readdirSync(artDash).some((n) => n.startsWith('.next-launch-')), fs.readdirSync(artDash));
@@ -105,6 +130,17 @@ try {
   check('supervised artifact: web serves the shipped .next', artRole.env.DODD_DIST_DIR === '.next' && artRole.env.DODD_SCHEDULER === '0' && artRole.env.PORT === '4000');
   const srcRole = productionRoles({ coreRoot: source, workspace: path.join(tmp, 'ws'), dashboardEnv: { DODD_SCHEDULER: '0' }, helperEnv: {}, port: 38472 })[0].build();
   check('supervised source: web runs next dev by default', srcRole.args[1] === 'dev' && srcRole.cwd === path.join(source, 'apps', 'control-plane'), srcRole.args);
+  // startSupervised decides the mode from the core folder and hands it to the web role.
+  const startedRoles = async (coreRoot) => {
+    let roles = null;
+    await startSupervised({ coreRoot, dashboardEnv: { DODD_HOME: path.join(tmp, 'ws'), DODD_SCHEDULER: '0', DODD_MCP_HTTP: '0' }, helperEnv: {}, port: 4000, echo: () => {}, signals: null,
+      create: (opts) => { roles = opts.roles; throw new Error('fixture: no supervisor'); } });
+    return roles?.find((r) => r.name === 'web')?.build();
+  };
+  const supArt = await startedRoles(artifact);
+  check('startSupervised on an artifact core: web runs next start on .next', supArt?.args[1] === 'start' && supArt?.env.DODD_DIST_DIR === '.next' && supArt?.env.DODD_CORE_DIST === 'artifact', supArt?.args);
+  const supSrc = await startedRoles(source);
+  check('startSupervised on a source core: web runs next dev', supSrc?.args[1] === 'dev' && supSrc?.env.DODD_CORE_DIST === 'source', supSrc?.args);
 
   // /api/health reports how the core was delivered.
   const self = { pid: 1, uptimeMs: 1 };
@@ -117,6 +153,8 @@ try {
   const health = async (coreRoot) => (await collectHealth({ workspace: ws, coreRoot, dashboardDir: path.join(coreRoot, 'apps', 'control-plane'), version: '1.2.3', embedded: null, mcpPort: 9, scope: 'web' })).dist;
   check('health: collected from an artifact core', (await health(artifact)) === 'artifact');
   check('health: collected from a source core', (await health(source)) === 'source');
+  const launched = (await collectHealth({ workspace: ws, coreRoot: source, dashboardDir: path.join(source, 'apps', 'control-plane'), version: '1.2.3', embedded: null, mcpPort: 9, scope: 'web', env: { DODD_CORE_DIST: 'artifact' } })).dist;
+  check('health: the launcher\'s decision (DODD_CORE_DIST) wins', launched === 'artifact');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

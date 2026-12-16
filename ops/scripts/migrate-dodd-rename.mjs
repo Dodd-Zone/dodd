@@ -133,7 +133,7 @@ function renameText(text) {
 function running() {
   const names = USER ? "@('claude.exe','codex.exe')" : '@()';
   const ps = [
-    `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in ${names} -or ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'next dev|control-plane') } | ForEach-Object { "$($_.Name) $($_.ProcessId)" })`,
+    `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in ${names} -or ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'next dev|next start|control-plane|start-dashboard|supervisor-roles') } | ForEach-Object { "$($_.Name) $($_.ProcessId)" })`,
     "$l = Get-NetTCPConnection -LocalPort 38472 -State Listen -ErrorAction SilentlyContinue",
     "if ($l) { $p += \"dashboard (port 38472) $($l[0].OwningProcess)\" }",
     "$p -join \"`n\"",

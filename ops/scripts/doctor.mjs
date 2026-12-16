@@ -51,7 +51,7 @@ import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardP
 import { loadSqlite } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { checkMcpBridge } from './lib/doctor-mcp-bridge.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
-import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
+import { coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { artifactCoreRows } from './lib/doctor-artifact.mjs';
 import { gcPlan, installPath, isJunction, linkTarget, liveLeases, readState, samePath as sameReal, versionDirName, versionInfo, versionsRoot } from './lib/versions.mjs';
 
@@ -189,6 +189,7 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
   // A release artifact has no git: its manifest is checked instead (lib/doctor-artifact.mjs).
   if (DIST === 'artifact') for (const r of artifactCoreRows(CORE)) add(r.result, r.check, r.detail);
   else {
+    if (strayManifest(CORE)) warn('release manifest', 'dodd-release.json in a git checkout is ignored (the core installs and runs from source); delete it');
     const branch = git('branch', '--show-current');
     if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
     else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);

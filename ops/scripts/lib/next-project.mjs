@@ -10,16 +10,23 @@ const projects = new Map();
 /**
  * Next's CLI for the dashboard. A source tree's pnpm install links it into the dashboard's
  * own node_modules; a release artifact's install is hoisted, so it sits in the core's root
- * node_modules and is found by Node's resolution from the dashboard folder.
+ * node_modules and is found by Node's resolution from the dashboard folder. It must be the
+ * artifact's own: a Next that resolution finds above the core folder is refused.
  */
 export function nextBin(dashboard, dist = 'source') {
   const local = path.join(dashboard, 'node_modules', 'next', 'dist', 'bin', 'next');
   if (dist !== 'artifact') return local;
+  // Resolution returns real paths; the core may stand behind a link (the versions layout).
+  const core = fs.realpathSync.native(path.resolve(dashboard, '..', '..'));
+  let found;
   try {
-    return createRequire(path.join(dashboard, 'package.json')).resolve('next/dist/bin/next');
+    found = createRequire(path.join(dashboard, 'package.json')).resolve('next/dist/bin/next');
   } catch {
-    return local;
+    throw new Error('Next is not installed in this release artifact: reinstall this release');
   }
+  const rel = path.relative(core, found);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Next resolves outside this release artifact (${found}): reinstall this release`);
+  return found;
 }
 
 /**

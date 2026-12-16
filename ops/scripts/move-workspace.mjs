@@ -53,6 +53,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { claudeKey, makeRewriter, normalizeWinPath, rewriteJson, rewriteRelative } from './lib/path-rewrite.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
+import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { openSqlite } from './lib/sqlite.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -148,6 +149,9 @@ const moves = opts('--move').map((m) => {
   return { from: normalizeWinPath(m.slice(0, i)), to: normalizeWinPath(m.slice(i + 1)) };
 });
 if (!moves.length) fail('nothing to move: pass --move <from>=<to>');
+// A release artifact ships its install: pnpm must not rewrite it, and its links name the old place.
+const artifactMove = flag('--install') && moves.find((m) => [m.from, m.to].some((d) => exists(d) && coreDist(d) === 'artifact'));
+if (artifactMove) fail(`${artifactMove.from} is a release artifact: --install would run pnpm in it. Install the release again at ${artifactMove.to} instead (docs/shipping.md, "Release artifacts").`);
 // Windows may store a path in its long form where it was given short (C:\Users\NAME~1):
 // rewrite that spelling too.
 function longForm(p) {
@@ -205,7 +209,7 @@ function running() {
   const ps = [
     "$p = Get-CimInstance Win32_Process | Where-Object {",
     "  ($_.Name -in @('claude.exe','codex.exe')) -or",
-    "  ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'codex|next dev|control-plane')",
+    "  ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'codex|next dev|next start|control-plane|start-dashboard|supervisor-roles')",
     "} | ForEach-Object { \"$($_.Name) $($_.ProcessId)\" }",
     "$l = Get-NetTCPConnection -LocalPort 38472 -State Listen -ErrorAction SilentlyContinue",
     "if ($l) { $p += \"dashboard (port 38472) $($l[0].OwningProcess)\" }",

@@ -260,7 +260,7 @@ again automatically. `DODD_SUPERVISOR=0` keeps the single process.
 
 ### A release artifact
 
-A core folder with `dodd-release.json` at its root is a release artifact: the
+A core folder with `dodd-release.json` at its root, and no `.git`, is a release artifact: the
 release's files with its production `node_modules` and its built dashboard
 (`.next`), made by `build-artifact.mjs` ([shipping.md](shipping.md), "Release
 artifacts"). The same launchers start it differently:
@@ -272,6 +272,14 @@ artifacts"). The same launchers start it differently:
 - **`next start`** serves the shipped build instead of `next dev`: no compile on the
   first request, and source edits in the folder change nothing. Every port serves
   the same `.next` (`DODD_DIST_DIR` is ignored there).
+
+Before it takes that path the launcher checks, without hashing, that the manifest is
+valid, that it was built for this platform, and that `.next/BUILD_ID` is the
+release's build; otherwise it refuses to start and says to reinstall the release.
+A `dodd-release.json` in a git checkout is a stray file: the checkout still installs
+and runs from source, the launcher and doctor warn, and `.gitignore` lists it.
+`dodd update` and `upgrade.mjs` refuse an artifact core for now, and
+`move-workspace.mjs --install` refuses to run pnpm in one.
 
 `GET /api/health` reports `dist: "artifact"` for such a core and `"source"` for a
 checkout, and doctor checks its files against the manifest instead of git

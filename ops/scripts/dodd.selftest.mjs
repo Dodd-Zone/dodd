@@ -52,6 +52,8 @@ const startNeeds = () => JSON.parse(cli('start', '--plan', '--json', '--core', a
 assert.ok(startNeeds().includes('pnpm'), 'a source tree needs pnpm to start');
 write(path.join(artifactCore, 'dodd-release.json'), '{}\n');
 assert.ok(!startNeeds().includes('pnpm'), 'a release artifact starts without pnpm');
+const artifactUpdate = cli('update', '--plan', '--json', '--core', artifactCore, '--ws', ws);
+assert.match(artifactUpdate.stdout + artifactUpdate.stderr, /artifact-update-unsupported/, 'update refuses a release artifact until the artifact update path exists');
 
 // An updater is an unrelated helper, not the credential-owning dashboard child.
 const updateWs = path.join(tmp, 'update workspace');

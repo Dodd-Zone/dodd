@@ -18,7 +18,8 @@ import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
-import { coreDist } from "../../packages/core-lib/src/core-dist.mjs";
+import { RELEASE_MANIFEST, coreDist, strayManifest } from "../../packages/core-lib/src/core-dist.mjs";
+import { artifactStartProblem } from "./lib/doctor-artifact.mjs";
 import { runPnpm } from "./lib/pnpm.mjs";
 import { registerDashboardOwner } from "./lib/dashboard-ownership.mjs";
 import { dashboardEnvironment, parseLaunchPort } from "./lib/launch-port.mjs";
@@ -39,7 +40,10 @@ function run(command, args, options) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-export function prepareStartup({ env = process.env, root = coreRoot, dashboard = dashboardRoot, dist = coreDist(root), pnpmRunner = runPnpm, nativeRunner = run } = {}) {
+export function prepareStartup({ env = process.env, root = coreRoot, dashboard = dashboardRoot, dist = coreDist(root), checkArtifact = artifactStartProblem, pnpmRunner = runPnpm, nativeRunner = run } = {}) {
+  // A broken artifact (bad manifest, another platform, not the release's build) never starts.
+  const problem = dist === "artifact" ? checkArtifact(root) : null;
+  if (problem) throw new Error(`release artifact check failed: ${problem}`);
   const { helperEnv, dashboardEnv, credentials } = startupEnvironments(env);
   if (dist !== "artifact") {
     const installStatus = pnpmRunner(["install"], { cwd: root, env: helperEnv });
@@ -59,6 +63,7 @@ async function main() {
   if (args.length) throw new Error('invalid-start-arguments');
   const { startSupervised } = await import("./lib/supervised-start.mjs");
   const dist = coreDist(coreRoot);
+  if (strayManifest(coreRoot)) console.warn(`[dodd] ${RELEASE_MANIFEST} in a git checkout is ignored (installing and running from source); delete it`);
   const { dashboard, dashboardEnv, helperEnv } = prepareStartup({ env: dashboardEnvironment(process.env, port, dist), dist });
   if (dist === "artifact") console.log("[dodd] release artifact: no install; next start on the shipped build");
   const workspace = dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME;

@@ -123,17 +123,21 @@ It checks:
 - the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when
   missing for a release artifact, which runs without them);
 - the core checkout: branch, uncommitted changes, local commits, how far behind
-  `origin/main` it is, a newer release, the native SQLite module;
-- or, for a release artifact (`dodd-release.json` at the core's root,
+  `origin/main` it is, a newer release, the native SQLite module, and `WARN` for a
+  stray `dodd-release.json` (a checkout with `.git` is never run as an artifact);
+- or, for a release artifact (`dodd-release.json` at the core's root and no `.git`,
   [setup.md](setup.md), "A release artifact"), the same folder checked against that
   manifest instead of git, offline: `release artifact` (`info`: name, version,
   platform, tag and commit), `platform` (`FAIL` when it was built for another
   platform), `integrity` (`ok` when every file and link matches; `FAIL` naming the
-  changed, missing and extra files, empty folders and links, with "reinstall this release"), and
-  `native modules` (`info` when `ensure-native` replaced a native binary for this
-  Node's ABI; `WARN` when one differs although the ABI is the build's). What the
-  running dashboard writes into the folder (`.next/cache/`, `.next/trace`, the aside
-  copy `ensure-native` leaves beside a binary it replaced) is not counted as a change.
+  changed, missing and extra files, empty folders and links, with "reinstall this release"),
+  and `native modules` (`info` when `ensure-native` replaced better-sqlite3's binary).
+  That binary is the only file allowed to differ, and only when this Node's ABI is not
+  the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
+  other changed native binary (sharp's, for example), or better-sqlite3's with the
+  build's own ABI, is a changed file and fails. What the running dashboard writes into
+  the folder (`.next/cache/`, `.next/trace`, the `<binary>.shared-<pid>-<time>` copy
+  `ensure-native` leaves beside the binary it replaced) is not counted as a change.
   Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
   exist, the meta area (`ok` when `content/meta/` exists, `WARN` when a meta
