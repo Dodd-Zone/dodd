@@ -464,8 +464,14 @@ try {
   result = { state: 'failed', what, error: e.message };
   log(`failed: ${e.message}`);
 }
-// A transaction that never reached its switch is abandoned, not left prepared.
-if (txn && !stopped) log(phase(['--phase', 'rollback', '--txn', txn]).output.trim());
+const recoverCommand = () => `node "${path.join(FROM, 'ops', 'scripts', 'upgrade.mjs')}" --recover --ws "${WS}" --yes`;
+// A transaction that never reached its switch is abandoned, not left prepared. A refused rollback (another
+// installer holds versions/.install.lock: busy) leaves it prepared; the running release is untouched.
+if (txn && !stopped) {
+  const abandon = phase(['--phase', 'rollback', '--txn', txn]);
+  log(abandon.output.trim());
+  if (abandon.status !== 0 && unfinished(txn)) result = { ...result, error: `${result.error ?? 'the update stopped before the switch'}; its prepared transaction ${txn} could not be abandoned (${unfinished(txn)}), so nothing was rolled back. The running release is untouched. Once the other installer finishes, run ${recoverCommand()}` };
+}
 
 /** The transaction's journal state when it is not finished (committed, rolled-back, abandoned), else null. */
 function unfinished(id) {
@@ -474,7 +480,6 @@ function unfinished(id) {
     return ['committed', 'rolled-back', 'abandoned'].includes(state) ? null : state;
   } catch { return 'unreadable'; }
 }
-const recoverCommand = () => `node "${path.join(FROM, 'ops', 'scripts', 'upgrade.mjs')}" --recover --ws "${WS}" --yes`;
 // A commit that died (killed, or its own rollback threw) leaves a half-switched selection: recover it
 // while the dashboard is still stopped (4.6), and start nothing unless the previous selection is back.
 let noStart = false;
@@ -528,12 +533,19 @@ if (committed && startError) {
   const back = phase(['--phase', 'rollback', '--txn', txn]);
   log(back.output.trim());
   committed = false;
-  const upgradeState = back.status === 0 ? 'rolled-back' : failedState(back.output);
-  let oldError = null;
-  try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; }
-  result = oldError
-    ? { state: 'failed', what, upgradeState, error: `the new release did not start (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release.` }
-    : { state: upgradeState, what, error: `the new release did not start: ${startError.message}` };
+  // A refused or unfinished rollback (busy: another installer holds versions/.install.lock) moved nothing: the
+  // selection on disk is still the release that did not start, so it is not started again as "the previous one".
+  const left = back.status !== 0 ? unfinished(txn) : null;
+  if (left) {
+    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and its rollback did not run (transaction ${txn} is ${left}${/busy/i.test(back.output) ? ', another installer is busy' : ''}): nothing was rolled back and the dashboard was not started. Once the other installer finishes, run ${recoverCommand()}, then dodd start${portHint}` };
+  } else {
+    const upgradeState = back.status === 0 ? 'rolled-back' : failedState(back.output);
+    let oldError = null;
+    try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; }
+    result = oldError
+      ? { state: 'failed', what, upgradeState, error: `the new release did not start (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release.` }
+      : { state: upgradeState, what, error: `the new release did not start: ${startError.message}` };
+  }
 } else if (startError) {
   result = { ...result, upgradeState: result.state, state: 'failed', error: [result.error, `restart failed: ${startError.message}`].filter(Boolean).join('; ') };
 }

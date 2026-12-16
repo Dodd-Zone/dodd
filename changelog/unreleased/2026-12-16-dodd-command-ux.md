@@ -35,6 +35,11 @@ summary: "dodd stop, a printed dodd update outcome, no leftover window after an 
   the folder still verifies (`lib/native-repair.mjs`). Only a change ensure-native made in that run
   is recorded, and only over the release's own binary or a recorded repair. A failed repair only
   warns, with the command to run.
+- **A refused rollback is not reported as done:** when `upgrade.mjs --phase rollback` exits non-zero and
+  the transaction is still unfinished (for example `busy`: another installer holds
+  `versions/.install.lock`), `dodd update` says nothing was rolled back, does not build or start the
+  release that failed as if it were the previous one, and names `upgrade.mjs --recover` to run once the
+  other installer finishes. The same check covers abandoning a prepared transaction before the switch.
 - Docs: `dodd update --from <folder>` works; a `--from` folder may hold `<tarball>.sha256`
   instead of `SHA256SUMS`; `build-artifact.mjs --allow-local-paths` for a local test; setup has no
   `--port` (use `--no-start`, then `dodd start --port`).

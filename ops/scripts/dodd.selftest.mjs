@@ -227,6 +227,7 @@ const trace = path.join(ws, 'trace');
 const receipt = path.join(ws, 'receipt');
 const failBuild = path.join(ws, 'fail-build');
 const blockUpgrade = path.join(ws, 'block-upgrade');
+const busyRollback = path.join(ws, 'busy-rollback');
 const reviewedPlan = 'fixture-plan';
 const layoutBlocker = 'pack fixture-pack is not in the versions layout';
 const asJS = JSON.stringify;
@@ -254,6 +255,14 @@ write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
     fs.appendFileSync(${asJS(trace)}, 'upgrade\\n');
     flipLink(${asJS(coreLink)}, ${asJS(newCore)});
   } else if (process.argv.includes('rollback')) {
+    // #40: another installer holds versions/.install.lock; the rollback is refused, moves nothing, and the journal stays verified.
+    if (fs.existsSync(${asJS(busyRollback)})) {
+      const journal = ${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn/journal.json'))};
+      fs.mkdirSync(journal.slice(0, -'/journal.json'.length), { recursive: true });
+      fs.writeFileSync(journal, JSON.stringify({ state: 'verified' }));
+      console.log('Upgrade problem: busy: versions/.install.lock is held by another installer');
+      process.exit(1);
+    }
     flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
   }
 `);
@@ -301,6 +310,7 @@ const runUpdater = (...flags) => spawnSync(process.execPath, [
 const readTrace = () => fs.readFileSync(trace, 'utf8').trim().split('\n');
 const statusFile = path.join(ws, '.dodd/updates/status.json');
 const readStatus = () => JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+const samePathOf = (link, dir) => fs.realpathSync.native(link) === fs.realpathSync.native(dir);
 flipLink(coreLink, oldCore);
 write(receipt, '0.9.0');
 const preview = runUpdater('--check');
@@ -362,6 +372,21 @@ assert.match(buildFailure.stdout, /Not updated: the update was rolled back: the 
 assert.match(buildFailure.stdout, /planned: core 1\.0\.0 -> 2\.0\.0/);
 assert.ok(buildFailure.stdout.includes(`log: ${readStatus().log}`), buildFailure.stdout);
 assert.match(fs.readFileSync(readStatus().log, 'utf8'), /fixture compiler failed/);
+
+// The rollback after a failed start is refused (busy): nothing was rolled back, so nothing starts as the previous release.
+flipLink(coreLink, oldCore);
+write(trace, '');
+write(busyRollback, '');
+const busy = runUpdater();
+assert.equal(busy.status, 1, busy.stderr);
+assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0'], 'no build or start after a refused rollback');
+assert.equal(readStatus().state, 'failed');
+assert.match(readStatus().error, /nothing was rolled back and the dashboard was not started\. Once the other installer finishes, run node ".*upgrade\.mjs" --recover --ws ".*" --yes/);
+assert.match(readStatus().error, /another installer is busy/);
+assert.ok(samePathOf(coreLink, newCore), 'the selection is still the new release');
+assert.match(busy.stdout, /Update failed: the new release did not start .*nothing was rolled back/);
+fs.unlinkSync(busyRollback);
+fs.rmSync(path.join(ws, '.dodd/updates/txn'), { recursive: true, force: true });
 
 flipLink(coreLink, oldCore);
 fs.unlinkSync(failBuild);
