@@ -14,7 +14,8 @@ export const SITE_TITLE = "Dodd";
 /** The layout's title template: a page title replaces %s. */
 export const TITLE_TEMPLATE = `%s · ${SITE_TITLE}`;
 
-/** The titles of the pages whose address is fixed. A trailing section follows a "·". */
+/** The titles of the pages whose address is fixed. A trailing section follows a "·". Each uses the words its tab and
+ *  rail show: the Knowledge destination's pages, "Next steps", "Dodd status" (design review N10). */
 export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/": "Today",
   "/tasks": "Tasks",
@@ -30,15 +31,15 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/review/lessons": "Review · Lessons",
   "/review/updates": "Review · Knowledge update",
   "/library": "Library",
-  "/library/lessons": "Library · Lessons",
-  "/library/proposals": "Library · Proposals",
-  "/library/next": "Library · Next",
-  "/library/project-context": "Library · Project context",
-  "/library/health": "Library · Health",
+  "/library/lessons": "Knowledge · Lessons",
+  "/library/proposals": "Knowledge · Proposals",
+  "/library/next": "Knowledge · Next steps",
+  "/library/project-context": "Knowledge · Project context",
+  "/library/health": "Knowledge · Health",
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",
   "/system": "System · Jobs",
-  "/status": "System · Status",
+  "/status": "System · Dodd status",
   "/packs": "System · Packs",
 };
 

@@ -284,6 +284,7 @@
 .ds-col-act .t-meta { max-width: 260px; margin-left: auto; text-align: left; white-space: normal; }
 .ds-notes { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); list-style: none; }
 .ds-notes li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.ds-notes .ib-detail { flex-basis: 100%; margin-top: 0; }
 .ds-migs { margin: 0; padding: 0; list-style: none; }
 .ds-migs li { padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .ds-migs li:last-child { border-bottom: 0; }

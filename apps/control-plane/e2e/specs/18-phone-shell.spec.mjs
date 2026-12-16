@@ -106,3 +106,39 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
   }
   assert.ok(controls > 0, "Tab reached the page controls");
 });
+
+// A phone detail sheet covers the page, so nothing behind it may take focus (DS19, DS39; design review S9): the page
+// behind is inert while the sheet is open, Tab stays in the sheet, and closing the sheet gives the page back.
+flow("phone.sheet-inert", phone, async ({ page, go }) => {
+  const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
+  for (const url of [
+    "/?task=T-0003",
+    "/tasks?task=T-0003",
+    "/tasks?view=list&task=T-0003",
+    "/missions?mission=2026-12-03-orbit-release-train",
+    "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
+  ]) {
+    await go(url);
+    await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
+    await eventually(async () => {
+      const behind = await page.evaluate(() => {
+        const sheet = [...document.querySelectorAll('[aria-modal="true"]')].pop();
+        const focusable = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+        return [...document.querySelectorAll(focusable)]
+          .filter((el) => !sheet.contains(el) && !el.closest("[inert]") && el.getClientRects().length > 0)
+          .map((el) => el.outerHTML.slice(0, 80));
+      });
+      assert.deepEqual(behind, [], `${url}: controls behind the sheet can take focus`);
+    });
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await inSheet(), `${url}: Tab ${i + 1} left the sheet`);
+    }
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await inSheet(), `${url}: Shift+Tab ${i + 1} left the sheet`);
+    }
+  }
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert"));
+});

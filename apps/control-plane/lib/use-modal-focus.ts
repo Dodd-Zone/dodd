@@ -17,6 +17,11 @@
 // closes it only when no modal (a dialog, the palette) is open and focus is
 // not in a text field, so typing in the page is never interrupted. Closing
 // still returns focus to the opener.
+//
+// { inertPage: true } (the inspectors' sheet and full page) also marks everything outside the dialog `inert` while it is
+// open, so nothing behind it can take focus or be reached by a screen reader's virtual cursor (DS19, DS39; design
+// review S9). It walks from the dialog up to <body> and marks each sibling on the way, except a scrim (a tap on it
+// closes the sheet), another modal, a live region and anything already inert, and clears only what it marked.
 
 import { useEffect, useRef } from "react";
 
@@ -48,7 +53,29 @@ if (typeof document !== "undefined") {
 /** A text field, where Escape belongs to the field (clearing, closing a popup, leaving it). */
 const TYPING = "input,textarea,select,[contenteditable=''],[contenteditable='true']";
 
-export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () => void, { inline = false }: { inline?: boolean } = {}) {
+/** Marks every element outside `node` inert; returns the undo. */
+function inertOutside(node: HTMLElement): () => void {
+  const marked: HTMLElement[] = [];
+  for (let el: HTMLElement | null = node; el && el !== document.body; el = el.parentElement) {
+    for (const sib of el.parentElement?.children ?? []) {
+      if (sib === el || !(sib instanceof HTMLElement) || sib.inert) continue;
+      if (sib.matches("script,style,template,.c-scrim,[aria-live],next-route-announcer,nextjs-portal") || sib.matches(MODAL) || sib.querySelector(MODAL)) continue;
+      sib.inert = true;
+      marked.push(sib);
+    }
+  }
+  return () => {
+    for (const el of marked) el.inert = false;
+  };
+}
+
+const MODAL = '[aria-modal="true"], dialog[open]';
+
+export function useModalFocus<T extends HTMLElement>(
+  open: boolean,
+  onClose: () => void,
+  { inline = false, inertPage = false }: { inline?: boolean; inertPage?: boolean } = {},
+) {
   const ref = useRef<T | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -99,8 +126,10 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
     };
 
     document.addEventListener("keydown", onKey);
+    const restore = inertPage && !inline && node ? inertOutside(node) : null;
     return () => {
       document.removeEventListener("keydown", onKey);
+      restore?.();
       // After the dialog unmounts; a navigation may have removed the opener.
       // A dialog still in the page did not close: React's development double
       // run of a new effect cleans up once while the dialog stays mounted.
@@ -110,7 +139,7 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
         if (!node?.isConnected && opener.isConnected && (!top || top.contains(opener))) opener.focus();
       }, 0);
     };
-  }, [open, inline]);
+  }, [open, inline, inertPage]);
 
   return ref;
 }

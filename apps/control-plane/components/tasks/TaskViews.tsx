@@ -32,6 +32,20 @@ interface ViewProps {
   selected: string | null;
   meta: TaskMeta;
   group: GroupBy;
+  /** The workspace has no tasks at all and no filter is set: the empty state says so instead of blaming the filters. */
+  noTasks?: boolean;
+}
+
+/** The empty state of a workspace with no tasks (design review N8): one sentence and the one way to add one. The add field
+ *  is above the list on a desktop and behind "Add & filter" on a phone (tasks.css): say only the one that is true. */
+export function NoTasksYet({ className = "" }: { className?: string }) {
+  return (
+    <p className={`tk-empty ${className}`}>
+      No tasks yet.{" "}
+      <span className="tk-wide-only">Add one in the field above.</span>
+      <span className="tk-narrow-only">Add one with Add &amp; filter.</span>
+    </p>
+  );
 }
 
 // ---------- shared row ----------
@@ -217,8 +231,9 @@ function TodayBuckets({ tasks, today, onOpen, selected, meta, hideProject }: Omi
   );
 }
 
-export function TodayView({ tasks, today, onOpen, selected, meta, group }: ViewProps) {
+export function TodayView({ tasks, today, onOpen, selected, meta, group, noTasks }: ViewProps) {
   const open = useMemo(() => tasks.filter(isOpen), [tasks]);
+  if (noTasks) return <NoTasksYet className="tk-empty-big" />;
   if (!open.length) {
     // The add field is above the list on a desktop and behind "Add & filter" on a phone (tasks.css): say only the one that is true.
     return (

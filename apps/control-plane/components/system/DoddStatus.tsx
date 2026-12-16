@@ -14,6 +14,8 @@ import { Stack } from "@/components/primitives/layout";
 import { Text, Mono } from "@/components/primitives/text";
 import { CopyValue } from "@/components/primitives/CopyValue";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
+import { SourceDetail } from "@/components/inbound/SourceDetail";
+import { plainProblem } from "@/lib/format/plain-problem";
 import { SeverityChip, type Severity } from "@/components/ui/Chips";
 import type { AsyncState } from "@/components/primitives/async";
 import type { InstallStatus, MigrationRow } from "@/lib/data/install";
@@ -76,13 +78,18 @@ function VersionsTable({ rows, notes, caption }: { rows: VersionRow[]; notes: Ve
       </div>
       {notes.length ? (
         <ul className="ds-notes" aria-label="Packs held or outside their core version">
-          {notes.map((n) => (
-            <li key={n.key}>
-              <SeverityChip severity={n.severity} label={n.severity === "critical" ? "Not compatible" : "Note"} />
-              <Mono>{n.title}</Mono>
-              <span>{n.meta}</span>
-            </li>
-          ))}
+          {notes.map((n) => {
+            // One plain sentence; the validator's own words in a Details fold (design review S3).
+            const plain = plainProblem(n.meta, n.severity === "critical" ? "This part of the pack is not loaded." : "The pack reported a note.");
+            return (
+              <li key={n.key}>
+                <SeverityChip severity={n.severity} label={n.severity === "critical" ? "Not compatible" : "Note"} />
+                <Mono>{n.title}</Mono>
+                <span>{plain.lead}</span>
+                <SourceDetail detail={plain.detail} />
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>

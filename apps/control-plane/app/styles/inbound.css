@@ -26,8 +26,9 @@
 .ib-seg > a[aria-current] .ib-seg-count { color: var(--fg); }
 
 /* A source that failed or is partial: one line, not a block of its own (a failed open source keeps its error block). */
-.ib-line { display: flex; -webkit-line-clamp: 3; line-clamp: 3; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); color: var(--fg-2); font: 400 13px/18px var(--font-mono); overflow-wrap: anywhere; }
+.ib-line { display: flex; -webkit-line-clamp: 3; line-clamp: 3; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); color: var(--fg-2); font: 400 13px/18px var(--font-sans); overflow-wrap: anywhere; }
 .ib-line .i { flex: none; margin-top: 2px; }
+.ib-problems > .ib-detail { margin: 4px 0 0 12px; }
 .ib-line[data-tone="warn"] .i { color: var(--warn); }
 .ib-line[data-tone="danger"] .i { color: var(--danger); }
 
