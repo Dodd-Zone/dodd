@@ -1503,6 +1503,8 @@ no longer identify as installed artifacts. A `--ws` that is no workspace (no
 refusal while the dashboard runs names the port it checked (`--port`, else 38472).
 The versions root's update lock protects both saved-selection and legacy rollback
 from concurrent or unfinished updates, including updates from another workspace.
+With a saved selection, the registered links must point to the current releases
+in `versions/state.json` before rollback can prepare a switch.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted

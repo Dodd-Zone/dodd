@@ -362,6 +362,10 @@ async function selectionRollback(state, sel) {
     const reg = state.repos[t.name];
     if (!reg) fail(`${t.name} is in the previous selection but not in state.json`);
     const dir = path.join(ROOT, versionDirName(t.name, reg.current));
+    const expected = linkTarget(dir);
+    if (!expected || !isJunction(reg.link) || linkTarget(reg.link) !== expected) {
+      fail(`${t.name}: the registered link ${reg.link} does not point to its current release ${dir}. Restore the current link before rolling back. Nothing was changed.`);
+    }
     const artifact = artifactOf(dir);
     return { ...t, link: reg.link, version: reg.current, dir, revision: rev(dir) ?? t.revision, ...(artifact && { artifact }) };
   });

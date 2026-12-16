@@ -1113,6 +1113,26 @@ async function artifactRows() {
         ['rollback', '--ws', AWS, '--port', String(PORT), '--core', LINK, '--reextract', '--yes'], { cwd: AORG, label: 'versions-from-previous' }));
     const otherWs = path.join(AORG, 'other-ws');
     const current = JSON.parse(fs.readFileSync(path.join(selections, 'current.json')));
+    const currentDir = folder('0.61.1');
+    const currentReceipt = path.join(currentDir, RECEIPT_FILE);
+    fs.writeFileSync(previous, JSON.stringify({ ...legacy, repos: current.repos }));
+    fs.renameSync(currentReceipt, `${currentReceipt}.fixture`);
+    try {
+      fs.unlinkSync(LINK);
+      for (const target of [null, dir]) {
+        if (target) fs.symlinkSync(target, LINK, win ? 'junction' : 'dir');
+        const r = cmd('rollback with a drifted link to an unchanged version',
+          node(path.join(currentDir, 'ops', 'scripts', 'versions.mjs'),
+            ['rollback', '--org', AORG, '--ws', AWS, '--port', String(PORT), '--yes'], { cwd: AORG, label: 'versions-drifted-link' }));
+        check(r.status !== 0 && /does not point to its current release/.test(r.out) && sha256File(state) === before
+          && (target ? at('0.61.0') : !isLink(LINK)), 'rollback refuses to relink an unchecked current artifact', tailOf(r));
+      }
+    } finally {
+      if (isLink(LINK)) fs.unlinkSync(LINK);
+      fs.symlinkSync(currentDir, LINK, win ? 'junction' : 'dir');
+      fs.renameSync(currentReceipt + '.fixture', currentReceipt);
+      fs.writeFileSync(previous, JSON.stringify(legacy));
+    }
     const pending = begin({ workspace: otherWs, root: AV, from: { repos: current.repos } });
     if (!pending.ok) throw new Error(pending.message);
     try {

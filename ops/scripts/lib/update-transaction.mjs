@@ -133,11 +133,11 @@ export function pendingTransaction(workspace) {
  * next begin overwrites it; a marker whose journal is finished or missing blocks nothing.
  */
 const markerFile = (root) => path.join(root, 'update.pending');
-function otherPending(root, ws) {
+function rootPending(root) {
   if (!root) return null;
   let m;
   try { m = JSON.parse(fs.readFileSync(markerFile(root), 'utf8')); } catch { return null; }
-  if (typeof m?.workspace !== 'string' || typeof m.journal !== 'string' || samePath(m.workspace, ws)) return null;
+  if (typeof m?.workspace !== 'string' || typeof m.journal !== 'string') return null;
   const file = journalFile(path.join(txnRoot(m.workspace), m.journal));
   if (!fs.existsSync(file)) return null; // the marker of a begin that never wrote its journal
   try { if (FINISHED.includes(JSON.parse(fs.readFileSync(file, 'utf8')).state)) return null; } catch { /* unreadable: still pending */ }
@@ -147,7 +147,7 @@ function otherPending(root, ws) {
 function updateBlocker(root, workspace) {
   const pending = workspace && pendingTransaction(workspace);
   if (pending) return refuse('txn-pending', `transaction ${pending.id} is ${pending.state}: run upgrade.mjs --recover first`, { pending: pending.id });
-  const other = otherPending(root, workspace);
+  const other = rootPending(root);
   return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions: run upgrade.mjs --recover there first`, { pending: other.journal, workspace: other.workspace });
 }
 
