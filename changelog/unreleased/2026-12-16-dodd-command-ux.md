@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, an MCP port that moves with dodd start --port, and pack installs on a fresh org"
+summary: "dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, an MCP port that moves with dodd start --port, pack installs on a fresh org, and native SQLite repaired at setup"
 ---
 
 ## What changed
@@ -28,6 +28,13 @@ summary: "dodd stop, a printed dodd update outcome, no leftover window after an 
   workspace's in the same org (it loads the same `<org>/packages`), or a listener that does not say
   which workspace it serves. A dashboard of another org's workspace on that port (another install on
   38472, say) no longer stops setup's pack install.
+- **Native SQLite on a Node the release was not built with:** setup now runs `ensure-native` after
+  installing a release artifact, so `dodd doctor` no longer fails on better-sqlite3 before the first
+  `dodd start` (Node 26 with a release built on Node 24). Setup and `dodd start` record the replaced
+  binary's digest in the install receipt's `repaired`, as the core's own artifact install does, so
+  the folder still verifies (`lib/native-repair.mjs`). Only a change ensure-native made in that run
+  is recorded, and only over the release's own binary or a recorded repair. A failed repair only
+  warns, with the command to run.
 - Docs: `dodd update --from <folder>` works; a `--from` folder may hold `<tarball>.sha256`
   instead of `SHA256SUMS`; `build-artifact.mjs --allow-local-paths` for a local test; setup has no
   `--port` (use `--no-start`, then `dodd start --port`).

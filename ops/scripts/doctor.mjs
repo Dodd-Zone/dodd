@@ -233,7 +233,7 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     new Database(':memory:').close();
     ok('native SQLite', 'better-sqlite3 loads');
   } catch (e) {
-    bad('native SQLite', `${e.message.split('\n')[0]}: run node ops/scripts/ensure-native.mjs`);
+    bad('native SQLite', `${e.message.split('\n')[0]}: run node ops/scripts/ensure-native.mjs in the core (dodd start runs it too)`);
   }
 }
 

@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { RELEASE_MANIFEST, coreDist, strayManifest } from "../../packages/core-lib/src/core-dist.mjs";
 import { artifactStartProblem } from "./lib/doctor-artifact.mjs";
+import { ensureNativeRecorded } from "./lib/native-repair.mjs";
 import { runPnpm } from "./lib/pnpm.mjs";
 import { registerDashboardOwner } from "./lib/dashboard-ownership.mjs";
 import { dashboardEnvironment, parseLaunchPort } from "./lib/launch-port.mjs";
@@ -49,7 +50,12 @@ export function prepareStartup({ env = process.env, root = coreRoot, dashboard =
     const installStatus = pnpmRunner(["install"], { cwd: root, env: helperEnv });
     if (installStatus !== 0) throw new Error(`dependency installation failed (${installStatus})`);
   }
-  nativeRunner(process.execPath, [path.join(root, "ops", "scripts", "ensure-native.mjs")], { cwd: root, env: helperEnv });
+  const native = () => { nativeRunner(process.execPath, [path.join(root, "ops", "scripts", "ensure-native.mjs")], { cwd: root, env: helperEnv }); return 0; };
+  // A release artifact records a repaired better-sqlite3 binary in its install receipt (lib/native-repair.mjs).
+  if (dist === "artifact") {
+    const { note } = ensureNativeRecorded(root, native);
+    if (note) console.warn(`[dodd] ${note}`);
+  } else native();
   return { dashboard, dashboardEnv, helperEnv, credentials, dist };
 }
 

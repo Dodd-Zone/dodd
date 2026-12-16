@@ -419,7 +419,10 @@ artifacts"). The same launchers start it differently:
 - **no `pnpm install`**: its dependencies ship inside it, so the start needs neither
   pnpm nor git;
 - `ensure-native.mjs` still runs: when this machine's Node has another ABI than the
-  one the release was built with, it fetches the matching better-sqlite3 binary;
+  one the release was built with, it fetches the matching better-sqlite3 binary and
+  records its digest in the install receipt's `repaired`, so the folder still
+  verifies. Setup does the same right after the install, so `dodd doctor` and the jobs
+  work before the first start (with `--no-start` too);
 - **`next start`** serves the shipped build instead of `next dev`: no compile on the
   first request, and source edits in the folder change nothing. Every port serves
   the same `.next` (`DODD_DIST_DIR` is ignored there).

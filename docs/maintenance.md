@@ -132,7 +132,8 @@ It checks:
   platform, tag and commit), `platform` (`FAIL` when it was built for another
   platform), `integrity` (`ok` when every file and link matches; `FAIL` naming the
   changed, missing and extra files, empty folders and links, with "reinstall this release"),
-  and `native modules` (`info` when `ensure-native` replaced better-sqlite3's binary).
+  and `native modules` (`info` when `ensure-native` replaced better-sqlite3's binary;
+  setup and `dodd start` run it and record the new binary in the install receipt).
   That binary is the only file allowed to differ, and only when this Node's ABI is not
   the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
   other changed native binary (sharp's, for example), or better-sqlite3's with the

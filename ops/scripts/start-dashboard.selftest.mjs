@@ -17,7 +17,8 @@ import { dashboardEnvironment, nextDashboardArgs } from './lib/launch-port.mjs';
 import { nextBin, nextWebCommand } from './lib/next-project.mjs';
 import { productionRoles, startSupervised } from './lib/supervised-start.mjs';
 import { artifactStartProblem } from './lib/doctor-artifact.mjs';
-import { MANIFEST_FILE } from './lib/release-artifact.mjs';
+import { MANIFEST_FILE, RECEIPT_FILE, sha256File } from './lib/release-artifact.mjs';
+import { ensureNativeRecorded } from './lib/native-repair.mjs';
 import { RELEASE_MANIFEST, coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { buildHealthReport, collectHealth } from '../../packages/core-lib/src/service-health.mjs';
 
@@ -90,6 +91,41 @@ try {
   check('artifact: a failed artifact check stops the start before anything runs', /^release artifact check failed: fixture problem/.test(broken.error?.message ?? '') && broken.calls.length === 0, broken.error?.message);
   const real = prepare(artifact, 0, artifactStartProblem);
   check('artifact: the real check refuses an empty manifest', /release artifact check failed: dodd-release\.json is not a valid release manifest/.test(real.error?.message ?? '') && real.calls.length === 0, real.error?.message);
+
+  // A repaired better-sqlite3 binary is recorded in the install receipt (lib/native-repair.mjs), as the
+  // core's own artifact install records it, so the folder still verifies; nothing else is ever recorded.
+  const NATIVE = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
+  const installed = path.join(tmp, 'installed artifact');
+  const bin = path.join(installed, ...NATIVE.split('/'));
+  const receiptOf = () => JSON.parse(fs.readFileSync(path.join(installed, RECEIPT_FILE), 'utf8'));
+  const reset = (bytes, repaired = {}) => {
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.writeFileSync(bin, bytes);
+    fs.writeFileSync(path.join(installed, RELEASE_MANIFEST), JSON.stringify({ files: [{ path: NATIVE, sha256: sha256File(bin) }] }));
+    fs.writeFileSync(path.join(installed, RECEIPT_FILE), JSON.stringify({ schema: 'dodd.install-receipt/1', repaired }));
+  };
+  const rebuild = (bytes, status = 0) => () => { fs.writeFileSync(bin, bytes); return status; };
+  reset('built for node 24');
+  let r = ensureNativeRecorded(installed, rebuild('rebuilt for node 26'));
+  check('native repair: a replaced binary of the release is recorded with its new digest',
+    r.status === 0 && r.recorded && receiptOf().repaired[NATIVE] === sha256File(bin) && receiptOf().schema === 'dodd.install-receipt/1', r);
+  r = ensureNativeRecorded(installed, rebuild('rebuilt again for node 28'));
+  check('native repair: a second repair over a recorded one is recorded too', r.recorded && receiptOf().repaired[NATIVE] === sha256File(bin), r);
+  reset('built for node 24');
+  r = ensureNativeRecorded(installed, () => 0);
+  check('native repair: a binary that already loads is left and nothing is recorded', !r.recorded && JSON.stringify(receiptOf().repaired) === '{}', r);
+  r = ensureNativeRecorded(installed, rebuild('half written', 1));
+  check('native repair: a failed repair is not recorded', r.status === 1 && !r.recorded && JSON.stringify(receiptOf().repaired) === '{}', r);
+  reset('built for node 24');
+  fs.writeFileSync(bin, 'tampered');
+  r = ensureNativeRecorded(installed, rebuild('rebuilt for node 26'));
+  check('native repair: a binary that was not the release\'s before is never recorded', !r.recorded && /not the release's/.test(r.note ?? '') && JSON.stringify(receiptOf().repaired) === '{}', r);
+  check('native repair: a core without a receipt (a source tree) only runs it', ensureNativeRecorded(source, () => 0).recorded === false);
+  reset('built for node 24');
+  fs.writeFileSync(path.join(installed, RELEASE_MANIFEST), JSON.stringify({ files: [{ path: NATIVE, sha256: sha256File(bin) }] }));
+  const viaStart = (() => { try { return prepareStartup({ env: {}, root: installed, dist: 'artifact', checkArtifact: () => null, pnpmRunner: () => 1,
+    nativeRunner: () => fs.writeFileSync(bin, 'rebuilt by start') }); } catch (e) { return e; } })();
+  check('artifact start: the launcher\'s repair is recorded in the receipt', !(viaStart instanceof Error) && receiptOf().repaired[NATIVE] === sha256File(bin), viaStart?.message);
 
   // The Next command and its dist folder.
   check('source runs next dev, artifact next start', nextDashboardArgs(4000)[0] === 'dev' && nextDashboardArgs(4000, 'artifact')[0] === 'start');
