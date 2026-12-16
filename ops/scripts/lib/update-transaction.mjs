@@ -77,7 +77,7 @@ function acquire({ workspace, root, ownerPid = process.pid, snapshot = processSn
   const snap = () => (rows ??= snapshot());
   let birth = null;
   try { birth = snap().get(ownerPid)?.birth ?? null; } catch { /* then stale only once the pid is free */ }
-  const record = { pid: ownerPid, birth, startedAt: new Date().toISOString(), workspace: path.resolve(workspace), journal: txnId };
+  const record = { pid: ownerPid, birth, startedAt: new Date().toISOString(), workspace: workspace ? path.resolve(workspace) : null, journal: txnId };
   const taken = takeLock(updateLockFile({ workspace, root }), record, { isStale: (h) => lockHolderGone(h, { snapshot: snap }) });
   // Re-entrant for the same driver: update.mjs holds the lock for its transaction and runs
   // upgrade.mjs --recover --owner-pid <its pid> for that same journal. Same pid, same birth, same journal.
@@ -144,6 +144,26 @@ function otherPending(root, ws) {
   return m;
 }
 
+function updateBlocker(root, workspace) {
+  const pending = workspace && pendingTransaction(workspace);
+  if (pending) return refuse('txn-pending', `transaction ${pending.id} is ${pending.state}: run upgrade.mjs --recover first`, { pending: pending.id });
+  const other = otherPending(root, workspace);
+  return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions: run upgrade.mjs --recover there first`, { pending: other.journal, workspace: other.workspace });
+}
+
+function admitUpdate({ workspace, root, ownerPid, snapshot }, id) {
+  const taken = acquire({ workspace, root, ownerPid, snapshot }, id);
+  if (!taken.ok) return refuse('txn-pending', `another update holds the update lock (pid ${taken.holder?.pid ?? 'unknown'})`, { holder: taken.holder });
+  const blocked = updateBlocker(root, workspace);
+  if (blocked) { taken.release(); return blocked; }
+  return taken;
+}
+
+/** Exclude updates while rolling back the versions layout before it has saved selections. */
+export function lockLegacyRollback({ workspace, root }) {
+  return updateBlocker(root, workspace) ?? admitUpdate({ workspace, root }, 'legacy-rollback');
+}
+
 /**
  * 4.8.1-3 in the versions layout: each repo's folder is <root>/<name>@<version>, a real folder
  * inside the root, and its link sits at <org>/packages/<name> (a pack) or <org>/<name> (the core).
@@ -186,20 +206,12 @@ function writeRecoverScripts(dir, ws, repos) {
  */
 export function begin({ workspace, root = null, kind = 'update', planId = null, from, consents = {}, ownerPid = process.pid, snapshot, now = new Date() }) {
   const ws = path.resolve(workspace);
-  const blocked = () => {
-    const pending = pendingTransaction(ws);
-    if (pending) return refuse('txn-pending', `transaction ${pending.id} is ${pending.state}: run upgrade.mjs --recover first`, { pending: pending.id });
-    const other = otherPending(root, ws);
-    return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions: run upgrade.mjs --recover there first`, { pending: other.journal, workspace: other.workspace });
-  };
-  const early = blocked();
+  const early = updateBlocker(root, ws);
   if (early) return early;
   checkLayout(from.repos, root);
   const id = `${now.toISOString().replace(/[:.]/g, '-')}-${ownerPid}`;
-  const taken = acquire({ workspace: ws, root, ownerPid, snapshot }, id);
-  if (!taken.ok) return refuse('txn-pending', `another update holds the update lock (pid ${taken.holder?.pid ?? 'unknown'})`, { holder: taken.holder });
-  const late = blocked(); // again under the lock: a racing begin or recover may have changed it
-  if (late) { taken.release(); return late; }
+  const taken = admitUpdate({ workspace: ws, root, ownerPid, snapshot }, id);
+  if (!taken.ok) return taken;
   if (root) writeAtomic(markerFile(root), { workspace: ws, journal: id });
   const txn = txnOf(ws, root, id);
   fs.mkdirSync(txn.dir, { recursive: true });

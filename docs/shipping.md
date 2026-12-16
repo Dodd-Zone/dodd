@@ -1496,9 +1496,13 @@ Close any Dodd session still using the previous release before replacing its fol
 Other changed folders are refused with nothing moved.
 `--reextract --yes` moves it aside, extracts the release again from `versions/cache/`, and
 puts the changed folder back if that fails; when the release is not cached, the refusal names
-`fetch-release.mjs --org <org> --tag v<version>` to put it there first. A `--ws` that is no workspace (no
+`fetch-release.mjs --org <org> --tag v<version>` to put it there first. Rollback
+refuses invalid or conflicting artifact digests and saved artifact targets that
+no longer identify as installed artifacts. A `--ws` that is no workspace (no
 `content/` and no `dodd.config.yaml`) is refused rather than read as "no saved selections". The
 refusal while the dashboard runs names the port it checked (`--port`, else 38472).
+The versions root's update lock protects both saved-selection and legacy rollback
+from concurrent or unfinished updates, including updates from another workspace.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted

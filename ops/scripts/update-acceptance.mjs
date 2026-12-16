@@ -880,7 +880,7 @@ function finish() {
 // ------------------------------------------------------------------ release artifacts (--artifacts)
 
 async function artifactRows() {
-  const { assembleArtifact, readManifest, RECEIPT_FILE, sha256File } = await import('./lib/release-artifact.mjs');
+  const { assembleArtifact, readManifest, MANIFEST_FILE, RECEIPT_FILE, sha256File } = await import('./lib/release-artifact.mjs');
   const { REPAIRABLE_NATIVE } = await import('./lib/doctor-artifact.mjs');
   const { prepareVersion, readReceipt, readState, samePath } = await import('./lib/versions.mjs');
   const { advance, begin } = await import('./lib/update-transaction.mjs');
@@ -1033,6 +1033,7 @@ async function artifactRows() {
     const dir = folder('0.61.0');
     const binary = path.join(dir, REPAIRABLE_NATIVE);
     const receipt = path.join(dir, RECEIPT_FILE);
+    const manifest = path.join(dir, MANIFEST_FILE);
     const old = readReceipt(dir);
     const selections = path.join(AWS, '.dodd', 'updates', 'selections');
     const previous = path.join(selections, 'previous.json');
@@ -1042,11 +1043,12 @@ async function artifactRows() {
     // Model a startup repair since installation. Never bless these bytes, even if they load.
     fs.writeFileSync(binary, 'untrusted');
     const refuse = (label, pattern, invoke = () => dodd('rollback', ['--yes'])) => {
-      const files = [receipt, ...fs.readdirSync(selections).map((f) => path.join(selections, f))];
-      const digests = files.map(sha256File);
+      const files = [receipt, manifest, ...fs.readdirSync(selections).map((f) => path.join(selections, f))];
+      const digest = (f) => fs.existsSync(f) ? sha256File(f) : null;
+      const digests = files.map(digest);
       const r = cmd(label, invoke());
       check(r.status !== 0 && pattern.test(r.out) && unchanged()
-        && files.every((f, i) => sha256File(f) === digests[i]), label, tailOf(r));
+        && files.every((f, i) => digest(f) === digests[i]), label, tailOf(r));
     };
     refuse('recorded repair digest mismatch', /changed \(native\)/);
     fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: null }));
@@ -1060,15 +1062,18 @@ async function artifactRows() {
       fs.writeFileSync(file, good);
     }
     const saved = fs.readFileSync(previous);
-    for (const key of ['sha256', 'manifestSha256', 'revision', 'missing', 'no commit']) {
+    for (const key of ['sha256', 'manifestSha256', 'revision', 'missing', 'no commit', 'empty manifest pin']) {
       const selection = JSON.parse(saved);
       const core = selection.repos.find((t) => t.role === 'core');
       if (key === 'missing') delete core.artifact;
       else if (key === 'no commit') delete core.revision;
       else if (key === 'revision') core.revision = '0'.repeat(40);
+      else if (key === 'empty manifest pin') core.artifact.manifestSha256 = '';
       else core.artifact[key] = '0'.repeat(64);
       fs.writeFileSync(previous, JSON.stringify(selection));
-      const message = ['revision', 'manifestSha256'].includes(key) ? /disagrees with the verified cache/ : /--reextract/;
+      let message = /--reextract/;
+      if (['revision', 'manifestSha256'].includes(key)) message = /disagrees with the verified cache/;
+      if (key === 'empty manifest pin') message = /invalid artifact pins/;
       refuse(`bad or missing selection pin: ${key}`, message);
       fs.writeFileSync(previous, saved);
     }
@@ -1088,6 +1093,16 @@ async function artifactRows() {
     fs.writeFileSync(receipt, JSON.stringify({ ...withoutPin, repaired: {} }));
     refuse('legacy revision conflicts with verified cache and the receipt lacks a manifest pin', /disagrees with the verified cache/);
     fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: {} }));
+    fs.writeFileSync(previous, JSON.stringify(legacy));
+    const fakeGit = path.join(dir, '.git');
+    fs.writeFileSync(fakeGit, '');
+    refuse('a saved artifact is not reclassified as git', /saved selection names an artifact/);
+    fs.rmSync(fakeGit);
+    fs.renameSync(receipt, `${receipt}.fixture`);
+    fs.renameSync(manifest, `${manifest}.fixture`);
+    refuse('a saved artifact without its metadata is refused', /saved selection names an artifact/);
+    fs.renameSync(receipt + '.fixture', receipt);
+    fs.renameSync(manifest + '.fixture', manifest);
     const badLink = structuredClone(legacy);
     badLink.repos.find((t) => t.role === 'core').link = path.join(AORG, 'other-core');
     fs.writeFileSync(previous, JSON.stringify(badLink));
@@ -1102,6 +1117,9 @@ async function artifactRows() {
     if (!pending.ok) throw new Error(pending.message);
     try {
       refuse('another workspace has an unfinished transaction on these versions', /txn-pending.*unfinished transaction/);
+      refuse('legacy rollback is also excluded from another workspace’s pending transaction', /txn-pending.*unfinished transaction/,
+        () => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'),
+          ['rollback', '--org', AORG, '--port', String(PORT), '--reextract', '--yes'], { cwd: AORG, label: 'versions-without-selection' }));
     } finally {
       advance(pending.txn, 'abandoned');
     }

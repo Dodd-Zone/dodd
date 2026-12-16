@@ -40,7 +40,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
-import { advance, begin, checkSelection, ensureSelection, loadSelection, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
+import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
@@ -106,18 +106,21 @@ async function changedArtifacts(targets) {
     if (!fs.existsSync(t.dir)) continue;
     let kind;
     try { kind = folderKind(t.dir); } catch (e) { fail(`${e.message}; nothing was changed`); }
-    if (kind !== 'artifact') continue;
+    if (kind !== 'artifact') {
+      if (t.artifact) fail(`${t.name}: the saved selection names an artifact but its folder is not an installed artifact. Nothing was changed.`);
+      continue;
+    }
     const anchor = t.artifact ?? artifactOf(t.dir);
     let cached = null;
     if (anchor) try {
       cached = (await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } })).receipt;
     } catch { /* not in the cache, or changed there */ }
     if (cached && ((t.revision && cached.commit !== t.revision)
-      || (t.artifact?.manifestSha256 && cached.assets.manifest.sha256 !== t.artifact.manifestSha256))) {
+      || (t.artifact?.manifestSha256 !== undefined && cached.assets.manifest.sha256 !== t.artifact.manifestSha256))) {
       fail(`${t.name}: the saved revision or manifest pin disagrees with the verified cache. Nothing was changed.`);
     }
     const { problems, unrecordedRepair } = inspectArtifactFolder(t.dir, {
-      sha256: t.artifact?.sha256, manifestSha256: t.artifact?.manifestSha256 ?? cached?.assets.manifest.sha256, revision: t.revision,
+      sha256: t.artifact?.sha256, manifestSha256: cached?.assets.manifest.sha256 ?? t.artifact?.manifestSha256, revision: t.revision,
     });
     if (!problems.length) continue;
     // 0.61.0 saved the commit and tarball digest only. verifyCached requires the
@@ -332,6 +335,17 @@ function savedSelections() {
   return previous ? { previous: JSON.parse(previous), current: JSON.parse(read('current.json') ?? 'null'), previousLock: read('previous.lock.json') } : null;
 }
 
+function checkArtifactPins(targets) {
+  const digest = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  for (const { name, artifact } of targets) {
+    if (artifact == null) continue;
+    if (typeof artifact.name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(artifact.name)
+      || !digest(artifact.sha256) || (Object.hasOwn(artifact, 'manifestSha256') && !digest(artifact.manifestSha256))) {
+      fail(`${name}: invalid artifact pins in the saved selection. Nothing was changed.`);
+    }
+  }
+}
+
 /** 4.6: back to the previous committed selection, as one transaction of kind rollback. */
 async function selectionRollback(state, sel) {
   // Rolling back twice would roll forward: the rollback's own commit saved the selection it left as "previous".
@@ -339,6 +353,7 @@ async function selectionRollback(state, sel) {
   try { lastKind = JSON.parse(fs.readFileSync(path.join(txnRoot(WS), sel.current?.txn ?? '-', 'journal.json'), 'utf8')).kind; } catch { /* no journal */ }
   if (lastKind === 'rollback') fail('already at the previous selection: the last transaction was a rollback. Update (upgrade.mjs) moves forward again; nothing was changed');
   const to = sel.previous.repos.map((r) => ({ ...r }));
+  checkArtifactPins(to);
   // A repo with no link in that selection was not in the layout yet (dodd packs add or install moved it in since).
   const unlinked = to.filter((t) => !t.link);
   if (unlinked.length) fail(`the previous selection is from before ${unlinked.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${unlinked.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
@@ -437,6 +452,9 @@ async function rollback() {
   say('Workspace migrations are not undone; check the upgrade notes of the release you leave.');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
+  const held = lockLegacyRollback({ workspace: WS, root: ROOT });
+  if (!held.ok) fail(`${held.code}: ${held.message}`);
+  process.on('exit', held.release);
   try { await reextract(replace, state); }
   catch (error) { fail(`${error.message}. Nothing was switched.`); }
   // The new state first, before anything moves (state.json written by the bootstrap CLI has no history);
