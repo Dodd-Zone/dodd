@@ -435,13 +435,14 @@ function inspectInstalled(dir, manifest, manifestSha256, receipt) {
  * file must match the manifest it pins, as when an install reuses a folder. Without those anchors the
  * receipt is trusted: a receipt and manifest replaced together pass.
  */
-export function inspectArtifactFolder(dir, { sha256 = null, manifestSha256 = null } = {}) {
+export function inspectArtifactFolder(dir, { sha256 = null, manifestSha256 = null, revision = null } = {}) {
   const rc = readReceipt(dir);
   if (!rc) return { problems: ['no install receipt'] };
   if (sha256 && rc.assets?.tarball?.sha256 !== sha256) return { problems: ['its receipt names another tarball than the one recorded'] };
   if (manifestSha256 && rc.manifestSha256 !== manifestSha256) return { problems: ['its receipt pins another manifest than the one recorded'] };
   let manifest;
   try { manifest = readManifest(dir); } catch { return { problems: [`${MANIFEST_FILE} unreadable`] }; }
+  if (revision && manifest?.commit !== revision) return { problems: ['its manifest names another revision than the one recorded'] };
   return inspectInstalled(dir, manifest, rc.manifestSha256, rc);
 }
 

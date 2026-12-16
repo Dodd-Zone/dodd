@@ -883,6 +883,7 @@ async function artifactRows() {
   const { assembleArtifact, readManifest, RECEIPT_FILE, sha256File } = await import('./lib/release-artifact.mjs');
   const { REPAIRABLE_NATIVE } = await import('./lib/doctor-artifact.mjs');
   const { prepareVersion, readReceipt, readState, samePath } = await import('./lib/versions.mjs');
+  const { advance, begin } = await import('./lib/update-transaction.mjs');
   const AORG = path.join(OUT, 'aorg');
   const AV = path.join(AORG, 'versions');
   const AWS = path.join(AORG, 'ws');
@@ -1033,15 +1034,19 @@ async function artifactRows() {
     const binary = path.join(dir, REPAIRABLE_NATIVE);
     const receipt = path.join(dir, RECEIPT_FILE);
     const old = readReceipt(dir);
-    const previous = path.join(AWS, '.dodd', 'updates', 'selections', 'previous.json');
+    const selections = path.join(AWS, '.dodd', 'updates', 'selections');
+    const previous = path.join(selections, 'previous.json');
     const state = path.join(AV, 'state.json');
     const before = sha256File(state);
     const unchanged = () => at('0.61.1') && sha256File(state) === before && fs.readFileSync(binary, 'utf8') === 'untrusted';
     // Model a startup repair since installation. Never bless these bytes, even if they load.
     fs.writeFileSync(binary, 'untrusted');
-    const refuse = (label, pattern) => {
-      const r = cmd(label, dodd('rollback', ['--yes']));
-      check(r.status !== 0 && pattern.test(r.out) && unchanged(), label, tailOf(r));
+    const refuse = (label, pattern, invoke = () => dodd('rollback', ['--yes'])) => {
+      const files = [receipt, ...fs.readdirSync(selections).map((f) => path.join(selections, f))];
+      const digests = files.map(sha256File);
+      const r = cmd(label, invoke());
+      check(r.status !== 0 && pattern.test(r.out) && unchanged()
+        && files.every((f, i) => sha256File(f) === digests[i]), label, tailOf(r));
     };
     refuse('recorded repair digest mismatch', /changed \(native\)/);
     fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: null }));
@@ -1063,18 +1068,43 @@ async function artifactRows() {
       else if (key === 'revision') core.revision = '0'.repeat(40);
       else core.artifact[key] = '0'.repeat(64);
       fs.writeFileSync(previous, JSON.stringify(selection));
-      refuse(`bad or missing selection pin: ${key}`, /--reextract/);
+      const message = ['revision', 'manifestSha256'].includes(key) ? /disagrees with the verified cache/ : /--reextract/;
+      refuse(`bad or missing selection pin: ${key}`, message);
       fs.writeFileSync(previous, saved);
     }
     const pinned = cmd('preview with both digests', dodd('rollback', []));
     check(pinned.status === 0 && /verified cache/.test(pinned.out) && unchanged(), 'a matching selection manifest pin permits replacement', tailOf(pinned));
     // 0.61.0's updater saved { name, sha256 }, before the separate manifest pin.
     const legacy = JSON.parse(saved);
-    delete legacy.repos.find((t) => t.role === 'core').artifact.manifestSha256;
+    const legacyCore = legacy.repos.find((t) => t.role === 'core');
+    delete legacyCore.artifact.manifestSha256;
     fs.writeFileSync(previous, JSON.stringify(legacy));
     fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: {}, manifestSha256: '0'.repeat(64) }));
     refuse('legacy receipt disagrees with the cached manifest', /another manifest/);
+    const conflicting = structuredClone(legacy);
+    conflicting.repos.find((t) => t.role === 'core').revision = '0'.repeat(40);
+    fs.writeFileSync(previous, JSON.stringify(conflicting));
+    const { manifestSha256: _pin, ...withoutPin } = old;
+    fs.writeFileSync(receipt, JSON.stringify({ ...withoutPin, repaired: {} }));
+    refuse('legacy revision conflicts with verified cache and the receipt lacks a manifest pin', /disagrees with the verified cache/);
     fs.writeFileSync(receipt, JSON.stringify({ ...old, repaired: {} }));
+    const badLink = structuredClone(legacy);
+    badLink.repos.find((t) => t.role === 'core').link = path.join(AORG, 'other-core');
+    fs.writeFileSync(previous, JSON.stringify(badLink));
+    refuse('an explicit replacement refuses a noncanonical saved link', /its link/, () => dodd('rollback', ['--reextract', '--yes']));
+    fs.writeFileSync(previous, JSON.stringify(legacy));
+    refuse('a core cannot replace the folder running its script via --core override', /refusing to replace an active core or pack folder/,
+      () => node(path.join(dir, 'ops', 'scripts', 'versions.mjs'),
+        ['rollback', '--ws', AWS, '--port', String(PORT), '--core', LINK, '--reextract', '--yes'], { cwd: AORG, label: 'versions-from-previous' }));
+    const otherWs = path.join(AORG, 'other-ws');
+    const current = JSON.parse(fs.readFileSync(path.join(selections, 'current.json')));
+    const pending = begin({ workspace: otherWs, root: AV, from: { repos: current.repos } });
+    if (!pending.ok) throw new Error(pending.message);
+    try {
+      refuse('another workspace has an unfinished transaction on these versions', /txn-pending.*unfinished transaction/);
+    } finally {
+      advance(pending.txn, 'abandoned');
+    }
     const stem = `dodd-core-0.61.0-${process.platform}-${process.arch}`;
     const archive = path.join(AV, 'cache', stem, `${stem}.tar.gz`);
     fs.renameSync(archive, `${archive}.good`);
@@ -1097,7 +1127,8 @@ async function artifactRows() {
     const preview = cmd('dodd rollback', dodd('rollback', []));
     check(preview.status === 0 && /verified cache/.test(preview.out) && /Nothing changed\. Run again with --yes/.test(preview.out) && unchanged(), 'preview explains replacement and changes nothing', tailOf(preview));
     const failed = cmd('missing fresh repair', versionsCli(['rollback', '--yes'], { DODD_FIXTURE_SKIP_REPAIR: '1' }));
-    check(failed.status !== 0 && /back as it was/.test(failed.out) && unchanged() && Object.keys(readReceipt(dir).repaired).length === 0, 'failed recovery restores the old folder and leaves the active selection intact', tailOf(failed));
+    check(failed.status !== 0 && /back as it was/.test(failed.out) && unchanged() && Object.keys(readReceipt(dir).repaired).length === 0
+      && aj().state === 'abandoned', 'failed recovery restores the old folder, abandons its transaction and leaves the active selection intact', tailOf(failed));
     const r = cmd('dodd rollback --yes', dodd('rollback', ['--yes']));
     check(r.status === 0 && at('0.61.0') && st().current === '0.61.0' && st().kind === 'artifact', 'back on 0.61.0', tailOf(r));
     check(fs.readFileSync(binary, 'utf8') === 'fresh repair' && readReceipt(dir)?.repaired?.[REPAIRABLE_NATIVE] === sha256File(binary), 'only the fresh repair was installed and pinned');

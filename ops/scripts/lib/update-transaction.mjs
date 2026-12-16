@@ -148,13 +148,16 @@ function otherPending(root, ws) {
  * 4.8.1-3 in the versions layout: each repo's folder is <root>/<name>@<version>, a real folder
  * inside the root, and its link sits at <org>/packages/<name> (a pack) or <org>/<name> (the core).
  */
-function checkLayout(repos, root) {
+function checkLayout(repos, root, allowMissing = []) {
   if (!root) return;
   const org = path.dirname(root);
   for (const r of repos.filter((x) => x.link)) {
     const dir = path.join(root, `${r.name}@${r.version}`);
     const link = r.role === 'core' ? path.join(org, r.name) : path.join(org, 'packages', r.name);
-    const real = (() => { try { const s = fs.lstatSync(r.dir); return s.isDirectory() && !s.isSymbolicLink(); } catch { return false; } })();
+    const real = (() => {
+      try { const s = fs.lstatSync(r.dir); return s.isDirectory() && !s.isSymbolicLink(); }
+      catch (error) { return error.code === 'ENOENT' && allowMissing.includes(r.dir); }
+    })();
     const same = (p, q) => (win ? path.resolve(p).toLowerCase() === q.toLowerCase() : path.resolve(p) === q);
     if (!same(r.dir, dir) || !same(r.link, link) || !real) {
       throw coded('layout-mismatch', `${r.name}: its folder must be ${dir} (a real folder) and its link ${link}`);
@@ -293,6 +296,15 @@ function ensureLink(link, target, gap) {
   fs.renameSync(tmp, link);
 }
 
+/** Check link paths, the versions layout and saved lock bytes. Preparation may allow named folders to be absent. */
+export function checkSelection(selection, root, { allowMissing = [] } = {}) {
+  for (const r of selection.repos.filter((x) => x.link)) if (linkState(r.link) === 'real') throw coded('link-not-link', `${r.link} is a real folder, not a link: refusing to replace it`);
+  checkLayout(selection.repos, root, allowMissing);
+  // A saved copy is used only when it is the bytes the journal recorded.
+  const { lock, lockBytes } = selection;
+  if (lock.present && (!lockBytes || sha256(lockBytes) !== lock.sha256)) throw coded('lock-copy-mismatch', 'the saved lock bytes do not match the journal');
+}
+
 /**
  * Make the disk equal `selection` ({ lock: { present, sha256 }, lockBytes, repos, state }).
  * order 'switch': lock, pack links in the given (dependency) order, core link, state.json.
@@ -301,15 +313,6 @@ function ensureLink(link, target, gap) {
  * `fault(point)` is called at `before:<step>`, `after:<step>` and, inside a link move, `gap:<repo>`;
  * the tests throw from it to stop at every point. A link path that is a real folder refuses before any step.
  */
-/** Everything ensureSelection refuses, checked before any step: real folders at links, the 4.8 layout, the saved lock copy. */
-function checkSelection(selection, root) {
-  for (const r of selection.repos.filter((x) => x.link)) if (linkState(r.link) === 'real') throw coded('link-not-link', `${r.link} is a real folder, not a link: refusing to replace it`);
-  checkLayout(selection.repos, root);
-  // A saved copy is used only when it is the bytes the journal recorded.
-  const { lock, lockBytes } = selection;
-  if (lock.present && (!lockBytes || sha256(lockBytes) !== lock.sha256)) throw coded('lock-copy-mismatch', 'the saved lock bytes do not match the journal');
-}
-
 export function ensureSelection(selection, { workspace, root = null, order = 'switch', fault = () => {} } = {}) {
   const ws = path.resolve(workspace);
   const linked = selection.repos.filter((r) => r.link);
