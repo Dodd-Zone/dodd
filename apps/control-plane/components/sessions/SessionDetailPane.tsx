@@ -22,25 +22,28 @@ import { CopyResume } from "@/components/sessions/CopyResume";
 import { SESSION_AGENTS, type SessionAgent } from "@/lib/session-agents";
 import { nextTabIndex } from "@/components/ui/Tabs";
 import { SafeMarkdown as TranscriptText, type SafeMarkdownLinks } from "@/components/ui/SafeMarkdown";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { whenInZone } from "@/lib/zone-time";
 
 const TABS = ["conversation", "tools"] as const;
 const BLOCKED = "__blocked__";
 const ERRORS = "__errors__";
 
-function when(ts: string | null | undefined): string {
-  if (!ts) return "";
-  const d = new Date(ts);
-  const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** Times on the workspace's clock in the list's format ("08:14", "6 Dec, 19:40"), not the browser's locale (design review S7). */
+function useWhen(): (ts: string | null | undefined) => string {
+  const zone = useWorkspaceZone();
+  return (ts) => whenInZone(ts, zone);
 }
 
 function CallList({ calls }: { calls: SessionToolCall[] }) {
+  const when = useWhen();
   if (!calls.length) return <p className="hint">No calls recorded (the list keeps the first 400).</p>;
   return (
     <ol className="sessions-calls">
       {calls.map((c) => (
         <li key={c.id} data-state={c.blocked ? "blocked" : c.error ? "error" : undefined}>
-          <span className="sessions-call-time">{c.timestamp ? new Date(c.timestamp).toLocaleTimeString() : ""}</span>
+          {/* Calls are seconds apart, so their times keep the seconds (a zone offset is whole minutes). */}
+          <span className="sessions-call-time">{c.timestamp ? `${when(c.timestamp)}:${String(new Date(c.timestamp).getUTCSeconds()).padStart(2, "0")}` : ""}</span>
           <span className="sessions-call-name">{c.name}</span>
           {c.sidechain ? <span className="pill">subagent</span> : null}
           <span className="sessions-call-input">{c.input}</span>
@@ -85,6 +88,7 @@ function duration(ms?: number): string {
 
 /** A background agent finishing, an interrupt, a notice: the harness talking, not you. */
 function EventCard({ e, speaker }: { e: Extract<SessionMessage, { role: "event" }>; speaker: string }) {
+  const when = useWhen();
   if (e.kind === "interrupted") {
     return <li className="sd-divider" data-tone="warn">You interrupted {speaker} {when(e.timestamp)}</li>;
   }
@@ -113,6 +117,7 @@ function EventCard({ e, speaker }: { e: Extract<SessionMessage, { role: "event" 
 }
 
 function Conversation({ messages, speaker }: { messages: SessionMessage[]; speaker: string }) {
+  const when = useWhen();
   if (!messages.length) return <div className="card-empty">Nothing was said in this session.</div>;
   return (
     <ol className="sd-thread">
@@ -209,6 +214,7 @@ export function SessionDetailPane({
   /** The tracking panel (link to a task, dismiss), shown under the header. */
   tracking?: ReactNode;
 }) {
+  const when = useWhen();
   const [tab, setTab] = useState<(typeof TABS)[number]>("conversation");
   const [openTool, setOpenTool] = useState<string | null>(null);
   // The token breakdown opens under the stats on a click, a tap or Enter, not only as a hover tooltip.

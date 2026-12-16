@@ -64,7 +64,7 @@ export default async function PackPage({ params, searchParams }: { params: Promi
                 ? <iframe title={page.label} sandbox="" referrerPolicy="no-referrer" srcDoc={snapshotDocument(snapshot.data.html)} style={{ width: "100%", height: "70vh", border: 0 }} />
                 : snapshot.status === "error"
                   ? <ErrorBlock title={`${page.label} could not be read`} source={pack.label}>{snapshot.message}</ErrorBlock>
-                  : <EmptyBlock title="This package has not produced a snapshot yet">The page fills in when the package writes one.</EmptyBlock>
+                  : <EmptyBlock title="This pack has not produced a snapshot yet">The page fills in when the pack writes one.</EmptyBlock>
             ) : health.length ? <HealthSources health={health} query={{ tab: first(query.tab), filter: first(query.filter) }} /> : <EmptyBlock title="No source of this page is installed">None of this page&apos;s sources ({page.sources.join(", ")}) are declared by an installed module.</EmptyBlock>}
           </div>
         </div>

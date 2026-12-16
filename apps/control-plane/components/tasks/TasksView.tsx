@@ -19,7 +19,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { UNFILED_PARAM, projectKeyOfChoices } from "@dodd/tasks/selectors";
 import { QuickAdd } from "@/components/tasks/QuickAdd";
-import { TodayView, BoardView, TaskRegister } from "@/components/tasks/TaskViews";
+import { TodayView, BoardView, TaskRegister, NoTasksYet } from "@/components/tasks/TaskViews";
 import { RegisterSplit } from "@/components/register/RegisterSplit";
 import { Segmented } from "@/components/ui/Segmented";
 import { compareTasks, isOpen } from "@dodd/tasks/derive";
@@ -141,7 +141,8 @@ export function TasksView({ data }: { data: TasksPageData }) {
   const selected = data.selected ? data.tasks.find((t) => t.id === data.selected) ?? null : null;
   // The weekly plan is the same plan Today summarises, over the tasks the filters let through.
   const week = useMemo(() => (data.view === "week" ? weekPlanOf(shown, today, data.projects, data.priorities) : null), [data.view, shown, today, data.projects, data.priorities]);
-  const viewProps = { tasks: shown, today, onOpen: open, selected: data.selected, meta, group };
+  const noTasks = !filtered && data.tasks.length === 0;
+  const viewProps = { tasks: shown, today, onOpen: open, selected: data.selected, meta, group, noTasks };
 
   // The List view's own scope (open, finished, all), unless a work scope from the filter bar already decides.
   // It is ?show= in the address, so a reload or a shared link keeps the list the task was chosen from.
@@ -319,7 +320,7 @@ export function TasksView({ data }: { data: TasksPageData }) {
           keepUnlisted
           shallow
           toolbar={<>{controls}{notices}</>}
-          empty={<p className="tk-empty tk-reg-empty">No tasks match these filters.</p>}
+          empty={noTasks ? <NoTasksYet className="tk-reg-empty" /> : <p className="tk-empty tk-reg-empty">{clearable ? "No tasks match these filters." : "No open tasks."}</p>}
           list={(reg) => <TaskRegister rows={listRows} groups={listGroups} today={today} meta={meta} reg={reg} hideProject={group === "project"} />}
           inspector={(id, reg) => (
             <TaskDetail
