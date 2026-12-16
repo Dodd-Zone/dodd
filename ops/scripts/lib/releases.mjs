@@ -1,4 +1,6 @@
-// Releases of the core and of the packs, read from git: which version a checkout
+// Releases of the core and of the packs. Two sources: git (below) for checkouts, and for a
+// core installed from a release artifact, GitHub Releases (releaseSource, artifactRepoState).
+// From git: which version a checkout
 // is at (its package.json), which v* tags exist, and whether the checkout is a
 // clean release (prod) or work in progress, and what the release branch (stage)
 // has that no release has yet. upgrade.mjs, doctor.mjs, the release-check job and
@@ -8,6 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { collectUpgradeNotes, compareVersions, releaseFile, sectionsBetween } from './changelog.mjs';
+import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
+import { listReleases } from './release-fetch.mjs';
+import { coreDist } from '../../../packages/core-lib/src/core-dist.mjs';
 
 const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const tryGit = (dir, ...a) => {
@@ -231,6 +236,54 @@ export function repoState(dir, { name } = {}) {
     dirty,
     hasOrigin: (tryGit(dir, 'remote') ?? '').split('\n').includes('origin'),
   };
+}
+
+// ------------------------------------------------------------------ the artifact source
+
+/**
+ * Where a core's releases come from: 'git' (its v* tags on main, fetched from origin) or
+ * 'artifact' (GitHub Releases that carry this platform's artifact, lib/release-fetch.mjs) for a
+ * core installed from a release artifact. upgrade.mjs, the release-check job and the dashboard
+ * ask this first, then read repoState or artifactRepoState.
+ */
+export const releaseSource = (dir) => (coreDist(dir) === 'artifact' ? 'artifact' : 'git');
+
+/**
+ * repoState for the artifact source: the version installed (its package.json), the releases with
+ * this platform's artifact, and `commits` (version -> tag commit, checked to be on main; offline,
+ * from the manifest asset). Only the newest release above `current` (or `want`) is checked and
+ * offered. A failed listing is `fetchError`, not a throw. `from`: a folder of downloaded files.
+ */
+export async function artifactRepoState(dir, { name, repo = CORE_REPO, artifact = CORE_NAME, from = null, want = null, ...fetchOpts } = {}) {
+  let current = null;
+  try {
+    current = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version ?? null;
+  } catch { /* no package.json */ }
+  let manifest = null;
+  try {
+    manifest = readManifest(dir);
+  } catch { /* a git core moving to artifacts */ }
+  const base = { name: name ?? path.basename(dir), dir, current, source: 'artifact', branch: null, head: manifest?.commit?.slice(0, 7) ?? null, atTag: manifest ? current : null, dirty: [], hasOrigin: false };
+  let listed;
+  try {
+    listed = await listReleases({ repo, name: artifact, current, from, want, ...fetchOpts });
+  } catch (e) {
+    return { ...base, latest: null, tags: [], newer: [], rejected: [], commits: {}, fetchError: e.message };
+  }
+  const tags = listed.releases.map((r) => r.version).sort(compareVersions);
+  const commits = Object.fromEntries(listed.releases.filter((r) => r.commit).map((r) => [r.version, r.commit]));
+  return {
+    ...base, latest: tags[tags.length - 1] ?? null, tags, rejected: listed.rejected, commits, fetchError: null,
+    newer: current ? Object.keys(commits).filter((t) => compareVersions(t, current) > 0).sort(compareVersions) : [],
+  };
+}
+
+/** upgradeNotesBetween from an installed release folder's own files (an artifact has no tags to read). */
+export function upgradeNotesFromFolder(dir, from, to, { name } = {}) {
+  const read = (rel) => { try { return fs.readFileSync(path.join(dir, rel), 'utf8'); } catch { return null; } };
+  const text = read('CHANGELOG.md');
+  const sections = text ? sectionsBetween(text, from, to) : [];
+  return { sections, notes: collectUpgradeNotes(sections, { label: (v) => `${name ?? path.basename(dir)} ${v}`, readFile: (v) => read(releaseFile(v)) }) };
 }
 
 /** The changelog sections between two versions, from the target tag's CHANGELOG.md. */

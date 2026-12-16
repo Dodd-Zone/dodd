@@ -11,11 +11,15 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import {
-  flipLink, gcPlan, installPath, isJunction, linkTarget, liveLeases, parseVersionDir, prepareVersion, readState,
-  removeVersionDir, repoName, samePath, smokeMcp, versionInfo, writeLease, writeState,
+  artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, installArtifact, installPath, isJunction, linkTarget, liveLeases,
+  parseVersionDir, prepareArtifactVersion, prepareVersion, readReceipt, readState, removeVersionDir, repoName, samePath, smokeMcp,
+  versionInfo, writeLease, writeState,
 } from './lib/versions.mjs';
-import { packRepos } from './lib/releases.mjs';
+import { artifactRepoState, packRepos } from './lib/releases.mjs';
+import { CORE_REPO, assembleArtifact, createLink, sha256File } from './lib/release-artifact.mjs';
+import { REPAIRABLE_NATIVE } from './lib/doctor-artifact.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -267,6 +271,93 @@ fs.rmSync(V, { recursive: true, force: true });
 fs.writeFileSync(path.join(coreDir, 'dirty.txt'), 'x');
 r = cli('adopt');
 check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /not exactly at a release tag/.test(r.stderr) && /uncommitted/.test(r.stderr), r.stderr);
+
+// ------------------------------------------------------------------ release artifacts (kind artifact)
+// Fixture releases of a small core tree (a workspace link, better-sqlite3's binary and another native
+// file), installed offline from a folder of downloaded files, as the bootstrap CLI lays them out.
+{
+  const AV = path.join(tmp, 'aorg', 'versions');
+  const DL = path.join(tmp, 'downloads');
+  fs.mkdirSync(AV, { recursive: true });
+  const commitOf = (v) => createHash('sha1').update(v).digest('hex');
+  const release = async (version) => {
+    const root = path.join(tmp, 'abuild', version);
+    const put = (rel, body) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body); };
+    put('package.json', `${JSON.stringify({ name: 'dodd', version })}\n`);
+    put('CHANGELOG.md', `# Changelog\n\n## ${version}\n\nFixture release.\n`);
+    put('packages/x/package.json', '{"name":"@dodd/x"}\n');
+    put('packages/x/index.mjs', `export const v = ${JSON.stringify(version)};\n`);
+    put(REPAIRABLE_NATIVE, 'abi-build');
+    put('node_modules/other/other.node', 'other-native');
+    createLink(root, { path: 'node_modules/@dodd/x', target: '../../packages/x', type: 'dir' });
+    return assembleArtifact({ root, outDir: DL, release: { kind: 'core', name: 'dodd-core', repo: CORE_REPO, version, commit: commitOf(version), sourceDateEpoch: 1700000000, platform: process.platform, arch: process.arch, node: { version: process.version, abi: process.versions.modules } } });
+  };
+  const r100 = await release('1.0.0');
+  await release('1.1.0');
+  const noNative = () => {};
+  const prep = (version, o = {}) => prepareArtifactVersion(AV, { name: 'dodd-core', repo: CORE_REPO }, version, { from: DL, ensureNative: noNative, ...o });
+  const refused = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
+  const leftovers = () => fs.readdirSync(AV).filter((n) => n.includes('.extract-'));
+
+  const listed = await artifactRepoState(path.join(tmp, 'abuild', '1.0.0'), { name: 'dodd-core', from: DL });
+  check('artifact source: lists the folder\'s releases, newest above current offered with its commit', listed.tags.join() === '1.0.0,1.1.0' && listed.newer.join() === '1.1.0' && listed.commits['1.1.0'] === commitOf('1.1.0') && !listed.fetchError, JSON.stringify(listed));
+
+  // A crash at each step before the rename leaves no release folder and nothing half-made.
+  for (const step of ['afterExtract', 'beforeRename']) {
+    const e = await refused(() => prep('1.0.0', { hooks: { [step]: () => { throw new Error(`crash at ${step}`); } } }));
+    check(`artifact install: a crash at ${step} leaves no folder and no temporary one`, e?.message === `crash at ${step}` && !fs.existsSync(path.join(AV, 'dodd-core@1.0.0')) && !leftovers().length, `${e?.message} ${leftovers()}`);
+  }
+  // A killed install leaves its temporary folder: the next install removes it (its process is gone).
+  fs.mkdirSync(path.join(AV, '.dodd-core@1.0.0.extract-999999999', 'x'), { recursive: true });
+  const a100 = await prep('1.0.0');
+  const d100 = path.join(AV, 'dodd-core@1.0.0');
+  const rc = readReceipt(d100);
+  check('artifact install: the folder, a receipt pinning the manifest, no leftovers', a100.dir === d100 && !a100.reused && folderKind(d100) === 'artifact' && rc?.kind === 'artifact' && rc.manifestSha256 === sha256File(r100.manifestFile) && rc.manifestSha256 === sha256File(path.join(d100, 'dodd-release.json')) && !leftovers().length, JSON.stringify(rc));
+  check('artifact install: the workspace link resolves inside the release folder', fs.readFileSync(path.join(d100, 'node_modules', '@dodd', 'x', 'index.mjs'), 'utf8').includes('1.0.0') && samePath(path.join(d100, 'node_modules', '@dodd', 'x'), path.join(d100, 'packages', 'x')));
+  check('artifact install: the receipt has the CLI\'s fields (schema, fetchReceipt, repaired, onMain offline)', rc.schema === 'dodd.install-receipt/1' && rc.fetchReceipt === 'dodd.release-receipt/1' && JSON.stringify(rc.repaired) === '{}' && rc.onMain === 'not-checked-offline' && rc.commit === commitOf('1.0.0'));
+  check('artifact install: folderRevision and artifactOf read the manifest and receipt', folderRevision(d100) === commitOf('1.0.0') && artifactOf(d100)?.sha256 === rc.assets.tarball.sha256);
+  check('artifact install: an installed folder that verifies is reused', (await prep('1.0.0')).reused === true);
+  let e = await refused(() => prep('1.0.0', { expect: { commit: commitOf('other') } }));
+  check('artifact install: a release whose commit is not the planned one is refused', e?.code === 'plan-changed', e?.message);
+
+  // ensure-native: better-sqlite3's binary may change, and the receipt records it; any other native file may not.
+  fs.rmSync(path.join(AV, 'dodd-core@1.1.0'), { recursive: true, force: true });
+  e = await refused(() => prep('1.1.0', { ensureNative: (d) => fs.writeFileSync(path.join(d, 'node_modules', 'other', 'other.node'), 'rebuilt') }));
+  check('artifact install: a changed native file other than better-sqlite3\'s is refused', e?.code === 'verify' && /other\.node/.test(e.message) && !fs.existsSync(path.join(AV, 'dodd-core@1.1.0')), e?.message);
+  e = await refused(() => prep('1.1.0', { hooks: { afterExtract: (d) => fs.writeFileSync(path.join(d, 'packages', 'x', 'index.mjs'), 'tampered') } }));
+  check('artifact install: an extracted file that does not match the manifest is refused', e?.code === 'verify' && /index\.mjs/.test(e.message), e?.message);
+  const a110 = await prep('1.1.0', { ensureNative: (d) => fs.writeFileSync(path.join(d, ...REPAIRABLE_NATIVE.split('/')), 'abi-here') });
+  check('artifact install: ensure-native\'s repair is recorded in the receipt', a110.receipt.repaired[REPAIRABLE_NATIVE] === sha256File(path.join(a110.dir, ...REPAIRABLE_NATIVE.split('/'))));
+  check('artifact install: the repaired folder is reused (it verifies with its receipt)', (await prep('1.1.0')).reused === true);
+  fs.writeFileSync(path.join(a110.dir, 'packages', 'x', 'index.mjs'), 'changed later');
+  e = await refused(() => prep('1.1.0'));
+  check('artifact install: an installed folder changed since is not reused', e?.code === 'verify', e?.message);
+  fs.mkdirSync(path.join(AV, 'dodd-core@9.9.9'));
+  e = await refused(() => installArtifact(AV, 'dodd-core', { receipt: { version: '9.9.9', assets: { manifest: {}, tarball: {} } } }));
+  check('artifact install: a folder without a receipt was not made by an installer and is left alone', e?.code === 'unfinished' && fs.existsSync(path.join(AV, 'dodd-core@9.9.9')), e?.message);
+
+  // The cache: a removed release folder comes back offline, only when its bytes are the ones recorded.
+  const cdir = path.join(AV, 'cache', `dodd-core-1.0.0-${process.platform}-${process.arch}`);
+  const want = { commit: commitOf('1.0.0'), sha256: rc.assets.tarball.sha256 };
+  check('removeVersionDir removes an artifact folder (no store to prune), its links not followed', removeVersionDir(null, d100).removed && !fs.existsSync(d100) && fs.existsSync(path.join(tmp, 'abuild', '1.0.0', 'packages', 'x', 'index.mjs')));
+  const back = await prepareArtifactVersion(AV, { name: 'dodd-core' }, '1.0.0', { cacheOnly: true, expect: want, ensureNative: noNative });
+  check('artifact cache: a removed folder is extracted again from the cache, offline', back.dir === d100 && !back.reused && readReceipt(d100)?.assets.tarball.sha256 === want.sha256);
+  removeVersionDir(null, d100);
+  e = await refused(() => prepareArtifactVersion(AV, { name: 'dodd-core' }, '1.0.0', { cacheOnly: true, expect: { ...want, sha256: 'f'.repeat(64) }, ensureNative: noNative }));
+  check('artifact cache: a cached build other than the one recorded is refused', e?.code === 'digest' && !fs.existsSync(d100), e?.message);
+  const tarball = path.join(cdir, path.basename(r100.tarball));
+  const good = fs.readFileSync(tarball);
+  fs.writeFileSync(tarball, Buffer.concat([good, Buffer.from('x')]));
+  e = await refused(() => prepareArtifactVersion(AV, { name: 'dodd-core' }, '1.0.0', { cacheOnly: true, expect: want, ensureNative: noNative }));
+  check('artifact cache: a tampered cached tarball is refused (its receipt is not trusted)', e?.code === 'digest' && /changed/.test(e.message) && !fs.existsSync(d100), e?.message);
+  fs.writeFileSync(tarball, good);
+
+  // GC of the cache keeps the current and previous releases' artifacts.
+  writeState(AV, { repos: { 'dodd-core': { kind: 'artifact', link: path.join(tmp, 'aorg', 'dodd-core'), store: null, current: '1.1.0', previous: null } } });
+  fs.mkdirSync(path.join(AV, 'cache', `dodd-core-0.9.0-${process.platform}-${process.arch}`));
+  check('cache GC: only artifacts of no current or previous release are removable', cacheGcPlan(AV).map((d) => path.basename(d)).join() === `dodd-core-0.9.0-${process.platform}-${process.arch},dodd-core-1.0.0-${process.platform}-${process.arch}`, cacheGcPlan(AV).join());
+  check('cache GC: a release named by a saved selection is kept', cacheGcPlan(AV, { keep: [{ name: 'dodd-core', version: '1.0.0' }] }).length === 1);
+}
 
 await sleep(200);
 try {

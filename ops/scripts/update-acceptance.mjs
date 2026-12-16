@@ -31,6 +31,14 @@
 // anything stops), rollback (to the previous committed selection), crash (a killed update and its
 // recovery, at several journal steps), absent (a pack whose folder is gone), damaged (a changed
 // pinned file; a damaged prepared folder).
+//
+// --artifacts runs only the release-artifact rows (docs/shipping.md, "The update transaction"), on
+// fixture cores that carry this checkout's updater and stubs for what a release runs (MCP server,
+// migrations, doctor), in <out>/aorg: git->artifact (the git folder kept as previous), rollback across
+// kinds, artifact->artifact, rollback, a crash at each step of prepare and switch with its recovery,
+// and a rollback to a release folder GC removed (extracted again from the cache; a tampered cache is
+// refused). The artifacts are built with lib/release-artifact.mjs and read from a folder (--from):
+// no network. Their dependencies resolve from <out>/node_modules (links to this checkout's).
 
 import fs from 'node:fs';
 import net from 'node:net';
@@ -49,6 +57,7 @@ const FROM_TAG = opt('--from', 'v0.51.0');
 const REPO = path.resolve(opt('--repo', HERE));
 const CANDIDATE = opt('--candidate', 'HEAD');
 const DASHBOARD = flag('--dashboard');
+const ARTIFACTS = flag('--artifacts');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), `dodd-update-acceptance-${stamp}`)));
 const win = process.platform === 'win32';
@@ -218,6 +227,15 @@ async function row(id, title, fn) {
 }
 /** A command whose result the report shows. */
 function cmd(label, r) { current.commands.push({ label, exit: r.status, log: r.log }); return r; }
+
+// --artifacts: only the release-artifact rows (artifactRows below), on fixture cores, in seconds.
+if (ARTIFACTS) {
+  await artifactRows();
+  const passed = rows.filter((r) => r.ok).length;
+  fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.json')}`);
+  process.exit(passed === rows.length ? 0 : 1);
+}
 
 // ------------------------------------------------------------------ fixture packs
 
@@ -853,4 +871,144 @@ function finish() {
   fs.writeFileSync(path.join(OUT, 'report.md'), md);
   console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.md')}`);
   process.exit(passed === rows.length ? 0 : 1);
+}
+
+// ------------------------------------------------------------------ release artifacts (--artifacts)
+
+async function artifactRows() {
+  const { assembleArtifact, readManifest } = await import('./lib/release-artifact.mjs');
+  const { prepareVersion, readReceipt, readState, samePath } = await import('./lib/versions.mjs');
+  const AORG = path.join(OUT, 'aorg');
+  const AV = path.join(AORG, 'versions');
+  const AWS = path.join(AORG, 'ws');
+  const LINK = path.join(AORG, 'dodd-core');
+  const SRC = path.join(OUT, 'src', 'dodd-core');
+  const DL = path.join(OUT, 'downloads');
+  const put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+  const commits = {};
+  const folder = (v) => path.join(AV, `dodd-core@${v}`);
+  const at = (v) => isLink(LINK) && samePath(LINK, folder(v));
+  const st = () => readState(AV)?.repos?.['dodd-core'] ?? {};
+  const aj = () => { const dir = path.join(AWS, '.dodd', 'updates', 'txn'); const ids = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []; try { return JSON.parse(fs.readFileSync(path.join(dir, ids.at(-1), 'journal.json'), 'utf8')); } catch { return {}; } };
+  const tailOf = (r) => `exit ${r.status}: ${r.out.slice(-600)}`;
+  /** upgrade.mjs of a core folder (by its real path: on Windows a crash can leave no link). */
+  const upgradeIn = (core, args, extraEnv = {}) => node(path.join(core, 'ops', 'scripts', 'upgrade.mjs'), ['--ws', AWS, '--port', String(PORT), '--from', DL, ...args], { cwd: AORG, label: `upgrade-${args.find((a) => /^\d/.test(a)) ?? args[0]}`, extraEnv });
+  const upgrade = (args, extraEnv) => upgradeIn(real(LINK), args, extraEnv);
+  const planOf = (args) => { const r = upgrade(['--check', '--json', ...args]); return { r, plan: r.status === 0 ? lastJson(r.stdout) : null }; };
+  const apply = (to, extra = [], extraEnv) => {
+    const { r, plan } = planOf(['--to', to, ...extra]);
+    if (!plan?.planId) return { status: r.status, out: r.out, plan, log: r.log };
+    return { ...upgrade(['--yes', '--to', to, '--expected-plan', plan.planId, ...extra], extraEnv), plan };
+  };
+  const versionsCli = (args) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}` });
+
+  await row('a-setup', 'fixture core releases: 0.60.0 as a git release folder, 0.61.0 to 0.61.2 as release artifacts in a download folder', async () => {
+    // The fixture core: this checkout's updater and its libraries, stubs for what a release runs.
+    const scripts = path.join(SRC, 'ops', 'scripts');
+    fs.mkdirSync(scripts, { recursive: true });
+    for (const f of ['upgrade.mjs', 'versions.mjs', 'packs.mjs', 'adapter-action.mjs']) fs.copyFileSync(path.join(HERE, 'ops', 'scripts', f), path.join(scripts, f));
+    for (const [from, to] of [['ops/scripts/lib', 'ops/scripts/lib'], ['packages/core-lib/src', 'packages/core-lib/src'], ['packages/job-config/src', 'packages/job-config/src']]) fs.cpSync(path.join(HERE, from), path.join(SRC, to), { recursive: true });
+    for (const f of ['packages/core-lib/package.json', 'packages/job-config/package.json']) fs.copyFileSync(path.join(HERE, f), path.join(SRC, f));
+    put(SRC, 'ops/scripts/migrate.mjs', "console.log('fixture migrate');\n");
+    put(SRC, 'ops/scripts/doctor.mjs', "console.log('0 failed, 0 warning(s), 1 ok');\n");
+    put(SRC, 'services/mcp/bin/dodd-mcp.mjs', [
+      "import readline from 'node:readline';",
+      "const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');",
+      "readline.createInterface({ input: process.stdin }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; }",
+      "  if (m.id === 1) send({ id: 1, result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'fixture', version: '1' } } });",
+      "  if (m.id === 2) send({ id: 2, result: { tools: [{ name: 'fixture_tool' }] } }); });", ''].join('\n'));
+    put(SRC, '.gitignore', 'node_modules\n');
+    // Dependencies: <out>/node_modules, above every release folder, links into this checkout's.
+    const nm = path.join(OUT, 'node_modules');
+    fs.mkdirSync(nm, { recursive: true });
+    for (const pkg of ['job-config', 'core-lib']) {
+      const from = path.join(HERE, 'packages', pkg, 'node_modules');
+      for (const e of fs.readdirSync(from)) if (!e.startsWith('.') && !fs.existsSync(path.join(nm, e))) fs.symlinkSync(fs.realpathSync.native(path.join(from, e)), path.join(nm, e), win ? 'junction' : 'dir');
+    }
+    git(OUT, 'init', '-q', '-b', 'main', SRC);
+    const release = (v) => {
+      put(SRC, 'package.json', JSON.stringify({ name: 'dodd', version: v }));
+      put(SRC, 'CHANGELOG.md', `# Changelog\n\n${['0.61.2', '0.61.1', '0.61.0', '0.60.0'].filter((x) => x <= v).map((x) => `## ${x} (2026-12-16)\n\nFixture release ${x}.\n`).join('\n')}`);
+      git(SRC, 'add', '-A');
+      git(SRC, 'commit', '-q', '-m', `Release ${v}`);
+      git(SRC, 'tag', `v${v}`);
+      commits[v] = git(SRC, 'rev-parse', 'HEAD');
+    };
+    release('0.60.0');
+    // 0.60.0: the versions layout with a git store, as versions.mjs adopt leaves it.
+    const store = path.join(AV, 'dodd-core.git');
+    git(OUT, 'clone', '-q', '--bare', SRC, store);
+    prepareVersion(AV, { name: 'dodd-core', store }, '0.60.0');
+    fs.writeFileSync(path.join(AV, 'state.json'), `${JSON.stringify({ schema: 1, repos: { 'dodd-core': { kind: 'git', link: LINK, store, current: '0.60.0', previous: null, history: [] } } }, null, 2)}\n`);
+    fs.symlinkSync(folder('0.60.0'), LINK, win ? 'junction' : 'dir');
+    put(AWS, 'content/.keep', '');
+    put(AWS, 'dodd.config.yaml', 'moduleRoots: []\n');
+    // 0.61.x: release artifacts of the same tree, as the release workflow publishes them.
+    for (const v of ['0.61.0', '0.61.1', '0.61.2']) {
+      release(v);
+      const tree = path.join(OUT, 'abuild', v);
+      fs.cpSync(SRC, tree, { recursive: true, filter: (p) => path.basename(p) !== '.git' });
+      await assembleArtifact({ root: tree, outDir: DL, release: { kind: 'core', name: 'dodd-core', repo: 'Dodd-Zone/dodd', version: v, commit: commits[v], sourceDateEpoch: 1765843200, platform: process.platform, arch: process.arch, node: { version: process.version, abi: process.versions.modules } } });
+    }
+    check(at('0.60.0') && st().kind === 'git', 'the core runs from the git release folder 0.60.0');
+    check(fs.readdirSync(DL).filter((f) => f.endsWith('.tar.gz')).length === 3, 'three release artifacts, each with its manifest and SHA256SUMS lines');
+  });
+
+  await row('a-git2art', 'git 0.60.0 -> artifact 0.61.0 (--dist artifact): one transaction; the git folder stays as previous', async () => {
+    const { plan } = planOf(['--dist', 'artifact', '--to', '0.61.0']);
+    check(plan?.core?.target === '0.61.0' && plan.dist?.current === 'git' && plan.dist.source === 'artifact' && plan.dist.from === 'folder' && !plan.blockers?.length, 'the plan: core 0.61.0 from release artifacts', JSON.stringify(plan));
+    const r = cmd('apply', apply('0.61.0', ['--dist', 'artifact']));
+    const rc = readReceipt(folder('0.61.0'));
+    check(r.status === 0 && aj().state === 'committed', 'committed', tailOf(r));
+    check(at('0.61.0') && !fs.existsSync(path.join(folder('0.61.0'), '.git')) && rc?.kind === 'artifact' && rc.commit === commits['0.61.0'], 'the link points at the artifact folder, which has a receipt for the planned commit');
+    check(st().kind === 'artifact' && st().current === '0.61.0' && st().previous === '0.60.0' && fs.existsSync(st().store ?? ''), 'state.json: kind artifact, previous 0.60.0, the git store kept', JSON.stringify(st()));
+    check(fs.existsSync(path.join(folder('0.60.0'), '.git')), 'the git release folder 0.60.0 is still there');
+  });
+
+  await row('a-crossback', 'rollback across kinds: versions.mjs rollback goes back to the git folder; the next update reuses the artifact folder', async () => {
+    const r = cmd('rollback', versionsCli(['rollback', '--yes']));
+    check(r.status === 0 && at('0.60.0') && st().kind === 'git' && st().current === '0.60.0', 'back on git 0.60.0, state.json kind git', tailOf(r));
+    const f = cmd('forward', apply('0.61.0', ['--dist', 'artifact']));
+    check(f.status === 0 && at('0.61.0') && st().kind === 'artifact' && /already installed, and it verifies/.test(f.out), 'forward again: the verified artifact folder is reused', tailOf(f));
+  });
+
+  await row('a-art2art', 'artifact 0.61.0 -> artifact 0.61.1 from the artifact core itself', async () => {
+    const { plan } = planOf(['--to', '0.61.1']);
+    check(plan?.dist?.current === 'artifact' && plan.core?.target === '0.61.1', 'an artifact core plans from release artifacts', JSON.stringify(plan));
+    const r = cmd('apply', apply('0.61.1'));
+    check(r.status === 0 && at('0.61.1') && st().current === '0.61.1' && st().previous === '0.61.0' && aj().state === 'committed', 'committed: 0.61.1 current, 0.61.0 previous', tailOf(r));
+    check(/Fixture release 0\.61\.1/.test(r.out), 'its changelog is read from the installed release');
+    check(!fs.existsSync(folder('0.60.0')) && fs.existsSync(folder('0.61.0')), 'GC removed the git folder nothing names, and kept the previous release');
+  });
+
+  await row('a-rollback', 'versions.mjs rollback: back to 0.61.0, links and state.json', async () => {
+    const r = cmd('rollback', versionsCli(['rollback', '--yes']));
+    check(r.status === 0 && at('0.61.0') && st().current === '0.61.0' && st().kind === 'artifact', 'back on 0.61.0', tailOf(r));
+  });
+
+  await row('a-crash', 'a crash at each step of prepare and switch (0.61.0 -> 0.61.2): recovery leaves 0.61.0 current, never no core', async () => {
+    for (const point of ['artifact:extracted', 'artifact:receipt', 'before:lock', 'gap:dodd-core', 'after:link:dodd-core', 'before:state', 'after:state']) {
+      const from = real(LINK);
+      const r = cmd(`crash ${point}`, apply('0.61.2', [], { DODD_UPGRADE_FAULT: point }));
+      const crashed = r.status === 70 && /fault injected/.test(r.out);
+      const rec = cmd(`recover ${point}`, upgradeIn(from, ['--recover', '--yes']));
+      const leftovers = fs.readdirSync(AV).filter((n) => n.includes('.extract-'));
+      check(crashed && rec.status === 0 && at('0.61.0') && st().current === '0.61.0' && ['rolled-back', 'abandoned'].includes(aj().state), `crash at ${point}: recovered to 0.61.0 (${aj().state})`, `${tailOf(r)} | ${tailOf(rec)}`);
+      check(!fs.existsSync(folder('0.61.2')) || readReceipt(folder('0.61.2')), `crash at ${point}: no release folder without a receipt (${leftovers.length} temporary folder(s), removed by the next install)`);
+    }
+    const r = cmd('apply after the crashes', apply('0.61.2'));
+    check(r.status === 0 && at('0.61.2') && st().previous === '0.61.0' && !fs.readdirSync(AV).some((n) => n.includes('.extract-')), 'the update then commits, and leaves no temporary folder', tailOf(r));
+  });
+
+  await row('a-cache', 'a rollback to a release folder GC removed: extracted again from the cache; a tampered cache is refused', async () => {
+    fs.rmSync(folder('0.61.0'), { recursive: true, force: true });
+    const cached = path.join(AV, 'cache', `dodd-core-0.61.0-${process.platform}-${process.arch}`, `dodd-core-0.61.0-${process.platform}-${process.arch}.tar.gz`);
+    const good = fs.readFileSync(cached);
+    fs.writeFileSync(cached, Buffer.concat([good.subarray(0, good.length - 1), Buffer.from([good[good.length - 1] ^ 1])]));
+    const bad = cmd('rollback, tampered cache', versionsCli(['rollback', '--yes']));
+    check(bad.status !== 0 && /cache was changed/.test(bad.out) && at('0.61.2') && !fs.existsSync(folder('0.61.0')), 'refused, nothing changed', tailOf(bad));
+    fs.writeFileSync(cached, good);
+    const r = cmd('rollback', versionsCli(['rollback', '--yes']));
+    check(r.status === 0 && at('0.61.0') && readReceipt(folder('0.61.0'))?.commit === commits['0.61.0'] && readManifest(folder('0.61.0')).version === '0.61.0', 'extracted again and rolled back to 0.61.0', tailOf(r));
+  });
 }

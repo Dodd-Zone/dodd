@@ -26,7 +26,10 @@ export function writeReceiptAtomic(file, body) {
 export function installedRevision(dir, name = 'core') {
   let revision = null;
   let version = null;
-  try { revision = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim(); } catch { /* not a checkout */ }
+  // A release artifact has no git (and git would find a repository around it): its manifest names the commit.
+  if (!fs.existsSync(path.join(dir, '.git')) && fs.existsSync(path.join(dir, 'dodd-release.json'))) {
+    try { revision = JSON.parse(fs.readFileSync(path.join(dir, 'dodd-release.json'), 'utf8')).commit ?? null; } catch { /* unreadable manifest */ }
+  } else try { revision = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim(); } catch { /* not a checkout */ }
   try { version = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version ?? null; } catch { /* not a package */ }
   return { name, dir: path.resolve(dir), version, revision };
 }
