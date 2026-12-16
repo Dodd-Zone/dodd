@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import {
   artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, installArtifact, installPath, isJunction, linkTarget, liveLeases,
   parseVersionDir, prepareArtifactVersion, prepareVersion, readReceipt, readState, removeVersionDir, repoName, samePath, smokeMcp,
-  takeInstallLock, versionInfo, writeLease, writeState, artifactFolderProblems, installHolderGone, processStartMs, replaceFromCache,
+  takeInstallLock, versionInfo, writeLease, writeState, artifactFolderProblems, installHolderGone, processBirth, replaceFromCache,
 } from './lib/versions.mjs';
 import { readLock } from '../../packages/core-lib/src/locks.mjs';
 import { cliSupersedesUpdate, installedRevision } from './lib/update-receipts.mjs';
@@ -559,14 +559,20 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
     artifactOf(d100)?.manifestSha256 === readReceipt(d100).manifestSha256 && artifactFolderProblems(d100).length === 0
     && /another manifest/.test(artifactFolderProblems(d100, { manifestSha256: 'e'.repeat(64) })[0] ?? ''));
 
-  // R6. A reused pid does not keep versions/.install.lock: a holder that started after the record is gone.
-  const myStart = processStartMs(process.pid);
-  check('install lock: a holder process started after the record (a reused pid) is stale; one started before is not; unknown start keeps it',
-    myStart !== null && installHolderGone({ pid: process.pid, startedAt: new Date(0).toISOString() }) && !installHolderGone({ pid: process.pid, startedAt: new Date().toISOString() })
-    && installHolderGone({ pid: 0 }) && installHolderGone({ pid: 'x' }) && !installHolderGone({ pid: process.pid, startedAt: new Date(0).toISOString() }, { startMs: () => null }), String(myStart));
-  fs.writeFileSync(cliLock, JSON.stringify({ pid: process.pid, startedAt: new Date(0).toISOString(), by: 'dodd-cli' }));
+  // R6. A reused pid: judged only on the core's own records, by an exact birth that does not follow the wall clock.
+  const myBirth = processBirth(process.pid);
+  const cliShaped = { pid: process.pid, startedAt: new Date(0).toISOString(), by: 'dodd-cli' };
+  check('install lock: this process has a stable birth; a CLI-shaped record (no birth) with a live pid and an old startedAt is held',
+    myBirth !== null && processBirth(process.pid) === myBirth && !installHolderGone(cliShaped) && installHolderGone({ pid: 0 }) && installHolderGone({ pid: 'x' }), String(myBirth));
+  fs.writeFileSync(cliLock, JSON.stringify(cliShaped));
+  const cliHeld = await refused(async () => takeInstallLock(AV)());
+  check('install lock: ... so the core does not take it from a live dodd setup, whatever its startedAt', cliHeld?.code === 'busy' && readLock(cliLock)?.by === 'dodd-cli', cliHeld?.message);
+  check('install lock: a core record whose birth differs (a reused pid) is stale; an equal birth is held; a birth that cannot be read is held',
+    installHolderGone({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process' }) && !installHolderGone({ ...cliShaped, by: 'dodd-core', birth: myBirth })
+    && !installHolderGone({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process' }, { birthOf: () => null }));
+  fs.writeFileSync(cliLock, JSON.stringify({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process' }));
   const overReused = takeInstallLock(AV);
-  const tookOver = readLock(cliLock)?.by === 'dodd-core';
+  const tookOver = readLock(cliLock)?.by === 'dodd-core' && readLock(cliLock)?.birth === myBirth;
   // Only our own record is released: one that is no longer ours stays.
   fs.writeFileSync(cliLock, JSON.stringify({ pid: 999999, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
   overReused();
@@ -608,7 +614,8 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   } } }));
   const leftBehind = leftovers();
   if (blocker) await stop(blocker);
-  for (const l of leftBehind) try { fs.chmodSync(path.join(l, 'packages'), 0o755); } catch { /* gone */ }
+  // leftovers() names folders in AV; one may already be gone (Windows: removed once its holder exited).
+  for (const l of leftBehind) if (fs.existsSync(path.join(AV, l, 'packages'))) fs.chmodSync(path.join(AV, l, 'packages'), 0o755);
   check('artifact install: a rename refused past its retries fails with the rename\'s error, also when the clean-up fails', ['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) && !fs.existsSync(d100)
     && (leftBehind.length === 0 || blockLog.some((l) => /could not be removed/.test(l))), `${e?.code} ${e?.message} ${blockLog.join(' | ')}`);
   console.log(`NOTE commit rename blocked: ${e?.code}, ${leftBehind.length} temporary folder(s) left, clean-up logged: ${blockLog.some((l) => /could not be removed/.test(l))}`);
@@ -633,7 +640,13 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   check('rollback to a changed folder whose release is not cached names the way out (fetch-release.mjs, then --reextract)', rbNoCache.status !== 0 && /fetch-release\.mjs --org/.test(rbNoCache.stderr) && /--tag v1\.0\.0/.test(rbNoCache.stderr), rbNoCache.stderr);
   const replaced = await replaceFromCache(AV, { name: 'dodd-core', artifact: anchor100, version: '1.0.0' }, { ensureNative: noNative });
   check('replaceFromCache: replaced from the cache, the changed copy removed', !replaced.reused && fs.readFileSync(x100, 'utf8') !== changedBytes && !asides().length && artifactFolderProblems(d100).length === 0);
-}
+
+  // A changed folder set aside and never put back: gc lists it and keeps it (it may be the only copy).
+  const aside = path.join(AV, `.${'dodd-core@0.2.0'}.changed-5`);
+  fs.mkdirSync(aside);
+  const gcAside = vcli(['gc', '--yes']);
+  check('gc lists a folder --reextract set aside and keeps it', gcAside.status === 0 && /changed-5: a changed release folder --reextract set aside/.test(gcAside.stdout) && fs.existsSync(aside), gcAside.stdout + gcAside.stderr);
+  fs.rmdirSync(aside);}
 
 await sleep(200);
 try {

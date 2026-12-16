@@ -250,40 +250,50 @@ const coded = (code, message) => Object.assign(new Error(message), { code });
 // Re-entrant within one process: a switch that holds the lock may install from the cache or roll back.
 const heldInstallLocks = new Map();
 
-/** When process `pid` started (ms since the epoch), or null when it cannot be read. */
-export function processStartMs(pid) {
+/**
+ * An exact identity of process `pid`'s start that never depends on the wall clock, or null when it cannot be
+ * read: Windows its creation FILETIME; Linux the boot id and its start in clock ticks since boot (no btime
+ * arithmetic: btime moves when the clock steps); elsewhere `ps -o lstart` read in the C locale and UTC.
+ * Two reads for the same process are equal; a reused pid gives another value.
+ */
+export function processBirth(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
   try {
     if (process.platform === 'linux') {
       const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-      const jiffies = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
-      const btime = Number(/^btime (\d+)$/m.exec(fs.readFileSync('/proc/stat', 'utf8'))?.[1]);
-      return Number.isFinite(jiffies) && Number.isFinite(btime) ? (btime + jiffies / 100) * 1000 : null; // USER_HZ is 100
+      const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+      return /^\d+$/.test(ticks ?? '') && boot ? `linux:${boot}:${ticks}` : null;
     }
-    const out = win
-      ? execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 })
-      : execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 });
-    const ms = Date.parse(out.trim());
-    return Number.isFinite(ms) ? ms : null;
+    if (win) {
+      const out = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 }).trim();
+      return /^\d+$/.test(out) ? `win:${out}` : null;
+    }
+    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }).trim();
+    return out ? `ps:${out}` : null;
   } catch {
     return null;
   }
 }
+let ownBirth;
+const myBirth = () => (ownBirth === undefined ? (ownBirth = processBirth(process.pid)) : ownBirth);
 
 /**
- * Whether an install lock's holder is gone: an unreadable record, a pid that is not running, or a running
- * process that started after the record was written (its pid was reused). A start time that cannot be read
- * keeps the lock. The bootstrap CLI judges by the pid alone; this is stricter only for a reused pid.
+ * Whether an install lock's holder is gone: an unreadable record, or a pid that is not running, as the
+ * bootstrap CLI's lock.mjs judges it. A record the core wrote also carries its holder's `birth`
+ * (processBirth): a running pid whose birth now differs exactly is another process (a reused pid). A record
+ * without one (the CLI's) is judged by its pid alone, and a birth that cannot be read keeps the lock.
  */
-export function installHolderGone(h, { startMs = processStartMs } = {}) {
+export function installHolderGone(h, { birthOf = processBirth } = {}) {
   if (h.unreadable || !alive(h.pid)) return true;
-  const taken = Date.parse(h.startedAt ?? '');
-  const born = Number.isFinite(taken) ? startMs(h.pid) : null;
-  return born !== null && born > taken + 2000; // slack for start-time resolution (ps: one second)
+  if (typeof h.birth !== 'string') return false;
+  const now = birthOf(h.pid);
+  return now !== null && now !== h.birth;
 }
 
 /**
  * Take versions/.install.lock (the core's locks.mjs protocol; the record { pid, startedAt, by }, stale once
- * its process is gone, as the bootstrap CLI's lock.mjs judges it). Returns the function that releases it;
+ * its process is gone, as the bootstrap CLI's lock.mjs judges it; the core adds its `birth`: installHolderGone). Returns the function that releases it;
  * throws `busy` while another process holds it. Taking it again in the same process only counts.
  */
 export function takeInstallLock(root, { by = 'dodd-core' } = {}) {
@@ -292,7 +302,8 @@ export function takeInstallLock(root, { by = 'dodd-core' } = {}) {
   if (!heldInstallLocks.has(key)) {
     let taken;
     try {
-      taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by }, { isStale: (h) => installHolderGone(h) });
+      const birth = myBirth();
+      taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by, ...(birth && { birth }) }, { isStale: (h) => installHolderGone(h) });
     } catch (e) {
       if (e.code === 'EISDIR') throw coded('busy', `${file} is a folder, not a lock: delete it, then run this again`);
       throw e;
@@ -307,9 +318,11 @@ export function takeInstallLock(root, { by = 'dodd-core' } = {}) {
     const left = heldInstallLocks.get(key) - 1;
     if (left > 0) return void heldInstallLocks.set(key, left);
     heldInstallLocks.delete(key);
-    // Only our own record: one taken over meanwhile (this process judged stale) belongs to its new holder.
-    if (readLock(file)?.pid === process.pid) releaseLock(file);
-    pruneTombstones(root);
+    // Only our own record: one taken over meanwhile belongs to its new holder. Never throws: the work is done.
+    try {
+      if (readLock(file)?.pid === process.pid) releaseLock(file);
+      pruneTombstones(root);
+    } catch { /* an unreadable lock path: the next taker judges it */ }
   };
 }
 
@@ -421,6 +434,11 @@ export function artifactFolderProblems(dir, { sha256 = null, manifestSha256 = nu
   let manifest;
   try { manifest = readManifest(dir); } catch { return [`${MANIFEST_FILE} unreadable`]; }
   return installedProblems(dir, manifest, rc.manifestSha256, rc);
+}
+
+/** Changed release folders --reextract set aside and could not remove or put back: versions/.<name>@<version>.changed-*. */
+export function changedAsides(root) {
+  return (fs.existsSync(root) ? fs.readdirSync(root) : []).filter((n) => /^\..+@\d+\.\d+\.\d+\.changed-/.test(n)).map((n) => path.join(root, n));
 }
 
 /** Temporary folders (or stray files) of interrupted artifact installs: versions/.<name>@<version>.extract-*. */
@@ -544,7 +562,7 @@ export async function replaceFromCache(root, { name, artifact, version, revision
   const dir = path.join(root, versionDirName(name, version));
   const aside = path.join(root, `.${versionDirName(name, version)}.changed-${process.pid}`);
   try {
-    fs.renameSync(dir, aside);
+    retrying(() => fs.renameSync(dir, aside));
   } catch (e) {
     throw coded('in-use', `${dir} cannot be moved aside (${e.code}: a process has its working folder or a file in it); nothing was changed`);
   }

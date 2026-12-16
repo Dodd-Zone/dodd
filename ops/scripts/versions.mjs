@@ -44,7 +44,7 @@ import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
-  artifactFolderProblems, artifactOf, cacheGcPlan, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir,
+  artifactFolderProblems, artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir,
   prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
   versionsRoot, writeState,
 } from './lib/versions.mjs';
@@ -423,6 +423,8 @@ function gc() {
   const cache = cacheGcPlan(ROOT, { keep: named.map((n) => parseVersionDir(n.dir)).filter(Boolean) }).map((dir) => ({ dir, store: null }));
   const leftovers = extractLeftovers(ROOT);
   for (const k of plan.keep) say(`keep   ${path.basename(k.dir)}: ${k.why}`);
+  // Never removed by gc: it may be the only copy of that release left (a put-back that failed).
+  for (const a of changedAsides(ROOT)) say(`keep   ${path.basename(a)}: a changed release folder --reextract set aside; delete it by hand once you no longer need it`);
   if (!plan.remove.length && !cache.length && !leftovers.length) return say('Nothing to remove.');
   for (const r of [...plan.remove, ...cache]) say(`remove ${path.relative(ROOT, r.dir)}`);
   for (const f of leftovers) say(`remove ${path.basename(f)} (left by an interrupted install)`);

@@ -1540,8 +1540,9 @@ rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/version
    process that is gone), after it a complete one. The links are checked after the rename.
 
 **One installer or switch at a time: `versions/.install.lock`.** It is taken, with the core's
-`locks.mjs` protocol (record `{ pid, startedAt, by }`, stale once that process is gone; the core
-also treats a running process that started after the record as gone, a reused pid), by an
+`locks.mjs` protocol (record `{ pid, startedAt, by }`, stale once that process is gone; a record the
+core writes also carries its holder's `birth`, an exact start identity that never follows the wall
+clock, and a running pid whose birth differs is a reused pid; the CLI's records stay pid-only), by an
 artifact install, by an update's switch for all of commit (switch, migrations, verify, and the
 rollback of a failed one), by `--phase rollback` when it moves links (refused `busy`, the journal
 stays as it was), by `--recover` (after checking that the transaction's updater is gone), by
