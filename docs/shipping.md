@@ -1706,11 +1706,13 @@ done as one update transaction of kind `install` that a failure or `upgrade.mjs 
   `<org>/packages/<repo>` is replaced; with nothing there it is a fresh install, and the command
   prints the `moduleRoots` line to add.
 
-Both refuse while a dashboard of this org listens on `--port` (default 38472): one of this
-workspace or of another workspace in the same org (they load the same `<org>/packages`), or a
-listener that does not say which workspace it serves (`/api/workspace-config`). A dashboard of a
-workspace in another org is left running, so a second install can add its packs. The first pack
-of a fresh org also makes `<org>/packages`.
+Both refuse while a dashboard of this org runs: one on `--port` (default `DODD_DASHBOARD_PORT`,
+else 38472) that serves this workspace or another workspace in the same org (they load the same
+`<org>/packages`), one a workspace of this org has claimed on any other port (its launcher's
+claim, `.dodd/run/dashboard-owner.json`), or a listener on `--port` that does not name a Dodd
+config file it serves (`/api/workspace-config`). A dashboard of a workspace in another org is left
+running, so a second install can add its packs. `--port` takes 1–65535. The first pack of a fresh
+org also makes `<org>/packages`.
 
 Either way the old folder is kept as `versions\<repo>@<version>-legacy` until `versions.mjs gc
 --include-legacy`, and a pinned or newly installed pack's entry in `dodd.packs.lock.json` follows.

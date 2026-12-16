@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
 import http from 'node:http';
-import { dashboardBlocks } from './packs.mjs';
+import { dashboardBlocks, main as packsMain } from './packs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '..', '..');
@@ -230,7 +230,7 @@ try {
   const stand = http.createServer((req, res) => {
     if (serves === 'not-json') { res.end('hello'); return; }
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ path: path.join(serves, 'dodd.config.yaml') }));
+    res.end(JSON.stringify({ path: serves.endsWith('.txt') ? serves : path.join(serves, 'dodd.config.yaml') }));
   });
   await new Promise((resolve) => stand.listen(0, '127.0.0.1', resolve));
   const standPort = stand.address().port;
@@ -241,10 +241,21 @@ try {
     check('this workspace\'s dashboard blocks it', /the dashboard of .* listens on port \d+: stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = path.join(org3, 'second');
     check('another workspace of the same org blocks it (it loads the same packages/)', /stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    serves = path.join(path.dirname(org3), 'elsewhere', 'notes.txt');
+    check('a listener whose config path is not a Dodd config file is not taken at its word', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = 'not-json';
     check('a listener that does not say which workspace it serves blocks it', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
   } finally { await new Promise((resolve) => stand.close(resolve)); }
   check('nothing listening does not block it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+  // A second install of this org moved to another port (its launcher's claim) blocks it, whatever port was probed.
+  const moved = await dashboardBlocks({ port: standPort, org: org3, claimed: () => ({ ws: ws3, port: 48472 }) });
+  check('a dashboard of this org claimed on another port blocks it', /the dashboard of .* listens on port 48472: stop it first/.test(moved ?? ''), moved);
+  const errs = [];
+  for (const bad of ['0', 'abc', '70000']) {
+    const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });
+    check(`packs --port ${bad} is refused before anything runs`, code === 2 && /a port number from 1 to 65535/.test(errs.at(-1) ?? ''), errs.at(-1));
+  }
+
 } finally {
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.log(`(cleanup: ${e.message})`); }

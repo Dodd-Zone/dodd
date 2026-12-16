@@ -42,6 +42,8 @@ import { checkPacks } from './lib/pack-check.mjs';
 import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import net from 'node:net';
+import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
+import { parseLaunchPort } from './lib/launch-port.mjs';
 
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -260,7 +262,11 @@ function parseArgs(argv) {
     else if (a === '--what-if') o.whatIf = value();
     else if (a === '--yes') o.yes = true;
     else if (a === '--url') o.url = value();
-    else if (a === '--port') o.port = Number(value());
+    else if (a === '--port') {
+      const v = value();
+      if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 65535) throw new Error(`--port ${v}: a port number from 1 to 65535`);
+      o.port = Number(v);
+    }
     else if (a === '--adopt') o.adopt.push(value());
     else if (a === '--remove') o.remove.push(value());
     else o.rest.push(a);
@@ -344,18 +350,36 @@ function fold(p) {
  * and so does a listener that does not say which workspace it serves. A dashboard of another org's workspace
  * does not: a second install beside a running one can install its packs.
  */
-export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch }) {
+export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch, claimed = claimedDashboard }) {
+  // A dashboard of a workspace in this org on another port (a second install moved with --port): its launcher's claim.
+  const elsewhere = claimed(org, port);
+  if (elsewhere) return `the dashboard of ${elsewhere.ws} listens on port ${elsewhere.port}: stop it first (it runs from the pack folders); nothing changed`;
   const busy = await new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
   if (!busy) return null;
   let served = null;
   try {
     const res = await fetchImpl(`http://127.0.0.1:${port}/api/workspace-config`, { redirect: 'error', signal: AbortSignal.timeout(2500) });
     const config = res.ok ? (await res.json())?.path : null;
-    if (typeof config === 'string' && path.isAbsolute(config)) served = path.dirname(config);
+    if (typeof config === 'string' && path.isAbsolute(config) && /^(?:dodd|jarvis)\.config\.yaml$/i.test(path.basename(config))) served = path.dirname(config);
   } catch { /* not a Dodd dashboard, or it did not answer */ }
   if (!served) return `something listens on port ${port} and does not say which workspace it serves: stop it first (a dashboard runs from the pack folders); nothing changed`;
   if (fold(path.dirname(served)) !== fold(org)) return null;
   return `the dashboard of ${served} listens on port ${port}: stop it first (it runs from the pack folders); nothing changed`;
+}
+
+/** The first workspace folder of `org` whose live launcher claim names a port other than `port`: { ws, port }, or null. */
+function claimedDashboard(org, port) {
+  let entries = [];
+  try { entries = fs.readdirSync(org, { withFileTypes: true }); } catch { return null; }
+  for (const e of entries) {
+    if (!e.isDirectory() || ['versions', 'packages', 'dodd-core'].includes(e.name)) continue;
+    const ws = path.join(org, e.name);
+    if (!['dodd.config.yaml', 'jarvis.config.yaml'].some((c) => fs.existsSync(path.join(ws, c)))) continue;
+    let other = null;
+    try { other = conflictingDashboardPort(ws, port); } catch { /* no claim to read */ }
+    if (other !== null) return { ws, port: other };
+  }
+  return null;
 }
 
 /** `add` and `install`: preview, then with --yes the move (one update transaction of kind install). */
@@ -368,7 +392,8 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   out(`${o.cmd === 'add' ? 'Register' : 'Install'} ${plan.repo} ${plan.version} (pack '${plan.id}') at ${path.join(plan.root, `${plan.repo}@${plan.version}`)}`);
   out(plan.oldDir ? `  ${plan.oldDir} becomes a link; the folder there is kept as ${plan.repo}@${plan.oldVersion}-legacy` : '  a fresh install: nothing is replaced');
   if (!o.yes) { out('Nothing changed. Run again with --yes.'); return 0; }
-  const port = o.port ?? (Number(env.DODD_DASHBOARD_PORT) || 38472);
+  let port;
+  try { port = o.port ?? parseLaunchPort([], env).port; } catch { err(`DODD_DASHBOARD_PORT ${env.DODD_DASHBOARD_PORT}: a port number from 1 to 65535`); return 2; }
   const blocked = await dashboardBlocks({ port, org: plan.org });
   if (blocked) { err(blocked); return 1; }
   const install = (dir) => {
