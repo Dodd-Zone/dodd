@@ -769,8 +769,9 @@ A release artifact is the core ready to run on one platform, without git, pnpm o
 build on the user's machine: the tag's files, the production `node_modules` and the
 built dashboard (`.next`), in one tarball with a manifest of every file. Releases are
 built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified) by the
-release workflow (below). Nothing installs from artifacts yet: the fetch and update
-path that reads them comes in a later release.
+release workflow (below). Nothing installs from artifacts yet: the update path that
+reads them comes in a later release. Downloading and verifying one already works
+("Upgrading", [Release artifacts from GitHub](#release-artifacts-from-github)).
 
 **Build one** on the platform it is for: it always builds for the machine it runs on
 (the install and the native binaries are per OS, so there is no cross-build):
@@ -846,8 +847,9 @@ built that way.
 each one (a junction for a folder on Windows, a relative symlink elsewhere;
 `createLink`). A build refuses a link that is broken or points outside the tree.
 
-**Installing from a tarball** (the fetch and versions-layout steps of later releases)
-goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
+**Installing from a tarball** (`fetchRelease` in `lib/release-fetch.mjs` does the
+checks up to `readTar` and the manifest comparison; the versions layout's install step
+of a later release does the rest) goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
 attestation) before reading a byte of it; gunzip it with zlib's `maxOutputLength` set
 (gunzip runs before `readTar`'s limits can apply); `readTar` it, which throws on
 anything malformed (a size that is not octal, an entry past the end of the data or
@@ -1289,6 +1291,101 @@ node ops/scripts/upgrade.mjs --ws <workspace>
 Then do the upgrade notes, any migration that waits for your yes, and restart the
 dashboard.
 
+### Release artifacts from GitHub
+
+`upgrade.mjs` checks git: release tags fetched from `origin`. Installs from
+[release artifacts](#release-artifacts) will check GitHub Releases instead, once the
+update path reads them (a later release). The download-and-verify step exists now,
+and runs by hand; it extracts, installs and runs nothing:
+
+```bash
+node ops/scripts/fetch-release.mjs --org <org> [--tag vX.Y.Z] [--platform win32-x64] [--json]
+node ops/scripts/fetch-release.mjs --org <org> --from <folder>    # offline
+```
+
+`fetchRelease` in `lib/release-fetch.mjs` does it in this order, and stops at the first
+failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
+`oversize`, `attestation`, `busy`, …):
+
+1. **Find the release** through the Releases API: `--tag`, else the latest published
+   one that is not a prerelease, of a `Dodd-Zone` repository only; a draft or a tag
+   that is not `v<X.Y.Z>` is refused. The API needs no sign-in, but allows 60 requests
+   an hour without a token; one fetch makes three or four (downloads do not count). When
+   a token is at hand (`GH_TOKEN`, `GITHUB_TOKEN`, else `gh auth token --hostname
+   github.com`) it is used, and sent to `api.github.com` only, never to a download host.
+   At the limit the message says when it resets, and suggests `gh auth login`,
+   `GH_TOKEN` or `--from`. A 5xx from the API is retried once.
+2. **Take the artifact's cache folder,** `<org>/versions/cache/<artifact>/` (the
+   tarball's name without `.tar.gz`), under one lock per artifact for the whole run:
+   `<org>/versions/cache/.locks/<artifact>.lock`, taken with the core's lock module
+   (`packages/core-lib/src/locks.mjs`: exactly one winner by hard link, takeover of a
+   stale lock one taker at a time through `<lock>.takeover`, released locks and
+   tombstones in `.locks/old/`, pruned after 7 days). Another run is refused with
+   `busy`, naming the file to delete if no fetch runs. A lock is stale when its process
+   no longer runs, or when it cannot be read and is older than a minute (a writer that
+   died); a live lock has no age limit, since a download may take longer than any. Then
+   the old `receipt.json` is deleted: a receipt exists only while the files beside it
+   passed every check of the run that wrote it. A file-system error anywhere (a cache
+   path that is a file, no permission) is refused with code `io`, never raw.
+3. **The tag is on main:** the tag's commit (an annotated tag is peeled), then the
+   compare API against the fully qualified branch, `refs/heads/main...<commit>`, so a
+   tag named `main` cannot stand in for it: the status must be `behind` or `identical`
+   with the commit as merge base. This runs before anything downloads.
+4. **Pick this platform's assets** (`--platform` overrides): the tarball
+   `dodd-core-<version>-<platform>-<arch>.tar.gz`, its manifest asset
+   `<…>.dodd-release.json`, and `SHA256SUMS` (or the tarball's `.sha256`). Each must be
+   served from `github.com/<repo>/releases/download/<tag>/` and not be empty. A release
+   without this platform's tarball is refused with the platforms it has.
+5. **Download** into the cache folder. An interrupted tarball download (or a 5xx)
+   resumes from its `.part` file (HTTP Range): up to three tries in one run, and a later
+   run resumes what is left. A resumed file that fails its digest is downloaded once
+   more from the start. More bytes than the release lists are refused, a redirect never
+   leaves HTTPS, a download that sends nothing for 60 s is cut, and the whole fetch
+   stops after 30 minutes. A tarball already in the cache that matches is not
+   downloaded again.
+6. **Digests:** `SHA256SUMS`, the manifest asset and the tarball must hash to the
+   digest the Releases API lists for each when it has one, and the manifest asset and
+   tarball to their `SHA256SUMS` lines. A file that does not is deleted. The manifest
+   must be valid and name this repo, name, version, tag commit, platform and tarball.
+7. **Attestation** (owner question Q3; the default is advisory, `ATTESTATION_POLICY`):
+   `gh attestation verify` with the release workflow
+   (`.github/workflows/release-artifacts.yml`) as signer and `refs/tags/<tag>` as
+   source, always against github.com (`GH_HOST` is set for the call). gh is found
+   by its absolute path from the absolute `PATH` entries only, never in the current
+   folder (where Windows would look first, so a planted `gh.exe` could receive the token
+   and answer "verified") or through an empty or relative entry; on Windows only
+   `gh.exe` counts. The token lookup uses the same path. Only "gh cannot
+   do the check" is `not-checked` and lets the fetch go on: gh not found on `PATH` or
+   could not be run, too old (its `attestation verify --help` succeeds without
+   `--source-ref`, or reports an unknown command or flag), or no token. Anything else
+   that is not verified stops it: `--help` failing for another reason (a configuration
+   error, say), gh rejecting the tarball, finding no attestation, timing out or
+   overflowing its output.
+   **Without an attestation, only the release's own `SHA256SUMS` ties the bytes to the
+   repository** (anyone who can upload release assets can replace both); the CLI says
+   so when the result is `not-checked`.
+8. **Read the tarball,** only now: the bytes read are hashed again, gunzipped with
+   zlib's `maxOutputLength` set from the manifest (its files, their headers and the end
+   marker; at most 2 GiB, in memory; tarballs up to 1 GiB), then `readTar`. The
+   `dodd-release.json` inside must equal the manifest asset byte for byte, and the
+   entries must be exactly the manifest's files: regular files only (a link or folder
+   entry is refused), with its path, size and SHA-256.
+9. **Write the receipt,** `receipt.json` (schema `dodd.release-receipt/1`, written
+   atomically): repo, name, version, tag, commit, platform, arch, `source` (`github`
+   or `folder`), each asset's name, size and SHA-256 as read and checked, `onMain`
+   (`verified` or `not-checked-offline`), `attestation` (`policy`, `result`, `reason`)
+   and `verifiedAt`. When step 6, 7 or 8 fails, the manifest and tarball are deleted
+   too, so nothing that failed a check stays under its final name. The install step
+   will copy the receipt into the release folder as `.dodd-release-receipt.json`; its
+   manifest digest is `verifyTree`'s `manifestSha256`.
+
+**Offline, `--from <folder>`:** a folder holding the tarball, its manifest asset and
+`SHA256SUMS`, as downloaded from the release page (regular files; a link is not taken).
+Nothing goes to the network: the files are copied into the cache and get the same
+digest, manifest and tarball checks; `onMain` is `not-checked-offline` and the
+attestation `not-checked`. When the folder holds more than one version, pass `--tag`.
+The folder may not be the cache folder itself.
+
 ### The update transaction (v0.52)
 
 From v0.52 every apply is one journaled transaction (`ops/scripts/lib/upgrade-txn.mjs` on
@@ -1629,6 +1726,11 @@ A PC that cannot reach the core repo gets a bundle:
    `dodd-core-<version>.bundle` (every release tag) and an `UPGRADE.md`.
 2. Copy both over.
 3. On that PC, run `node ops/scripts/upgrade.mjs --from <bundle>`.
+
+For a release artifact, download the platform's tarball, its `.dodd-release.json` and
+`SHA256SUMS` from the release page into one folder, copy it over, and check it there
+with `fetch-release.mjs --from <folder>` ([Release artifacts from
+GitHub](#release-artifacts-from-github)).
 
 ## Two GitHub accounts on one machine
 
