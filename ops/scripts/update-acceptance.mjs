@@ -39,7 +39,9 @@
 // and a rollback to a release folder GC removed (extracted again from the cache; a tampered cache is
 // refused); then versions/.install.lock held by dodd setup (commit, rollback and recovery refuse; a setup
 // between prepare and commit stops the commit), a rollback to a changed artifact folder (refused;
-// --reextract), and a commit rename that Windows refuses for a moment (retried). The artifacts are built with lib/release-artifact.mjs and read from a folder (--from):
+// --reextract), a commit rename that Windows refuses for a moment (retried), and `dodd update` itself (update.mjs ->
+// upgrade.mjs) whose restart fails while dodd setup takes the lock, so its rollback is refused: nothing started,
+// --recover named. The artifacts are built with lib/release-artifact.mjs and read from a folder (--from):
 // no network. Their dependencies resolve from <out>/node_modules (links to this checkout's).
 
 import fs from 'node:fs';
@@ -915,6 +917,17 @@ async function artifactRows() {
     for (const f of ['packages/core-lib/package.json', 'packages/job-config/package.json']) fs.copyFileSync(path.join(HERE, f), path.join(SRC, f));
     put(SRC, 'ops/scripts/migrate.mjs', "console.log('fixture migrate');\n");
     put(SRC, 'ops/scripts/doctor.mjs', "console.log('0 failed, 0 warning(s), 1 ok');\n");
+    // What update.mjs runs around the switch: the dashboard stop (nothing runs here) and the pack services. Under
+    // DODD_FIXTURE_HOLD_LOCK, the restart's pack-services prepare fails while a dodd setup takes versions/.install.lock.
+    put(SRC, 'apps/control-plane/stop-running.mjs', "process.exitCode = 0;\n");
+    put(SRC, 'ops/scripts/pack-services.mjs', [
+      "import fs from 'node:fs';",
+      "const lock = process.env.DODD_FIXTURE_HOLD_LOCK;",
+      "if (process.argv[2] === 'prepare' && lock) {",
+      "  fs.writeFileSync(lock, JSON.stringify({ pid: Number(process.env.DODD_FIXTURE_HOLD_PID), startedAt: new Date().toISOString(), by: 'dodd-cli' }));",
+      "  console.log('fixture: dodd setup took versions/.install.lock; the restart fails');",
+      "  process.exitCode = 1;",
+      "}", ''].join('\n'));
     put(SRC, 'services/mcp/bin/dodd-mcp.mjs', [
       "import readline from 'node:readline';",
       "const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');",
@@ -1107,5 +1120,22 @@ async function artifactRows() {
     const r = cmd('apply', apply('0.61.2', [], { DODD_UPGRADE_FAULT: 'artifact:rename-busy' }));
     check(r.status === 0 && (r.out.match(/EBUSY at the commit rename/g) ?? []).length === 2 && at('0.61.2') && aj().state === 'committed' && readReceipt(folder('0.61.2'))?.commit === commits['0.61.2'], 'two refused renames, then installed and committed', tailOf(r));
     check(!fs.readdirSync(AV).some((n) => n.includes('.extract-')), 'no temporary folder left');
+  });
+
+  await row('a-update-busy', 'dodd update (update.mjs -> upgrade.mjs): the restart fails while dodd setup takes the install lock; the refused rollback is reported, nothing starts, --recover is named', async () => {
+    const back = cmd('rollback to 0.61.0', versionsCli(['rollback', '--yes']));
+    check(back.status === 0 && at('0.61.0'), 'on 0.61.0 again, 0.61.2 installed beside it', tailOf(back));
+    const from = real(LINK);
+    const statusFile = path.join(AWS, '.dodd', 'updates', 'status.json');
+    const u = cmd('update.mjs', node(path.join(from, 'ops', 'scripts', 'update.mjs'), ['--ws', AWS, '--core', LINK, '--port', String(PORT), '--from', DL], { cwd: AWS, label: 'update-busy',
+      extraEnv: { DODD_FIXTURE_HOLD_LOCK: installLock, DODD_FIXTURE_HOLD_PID: String(process.pid) } }));
+    const status = (() => { try { return JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch { return {}; } })();
+    check(u.status === 1 && status.state === 'failed' && /nothing was rolled back and the dashboard was not started/.test(status.error ?? '') && /another install, update or rollback runs/.test(status.error ?? '') && /--recover --ws/.test(status.error ?? ''),
+      'failed: the rollback refused for the lock, nothing started, --recover named', `${tailOf(u)} | ${status.error}`);
+    check(/Update failed: the new release did not start/.test(u.out) && !/Not updated: the update was rolled back/.test(u.out), 'the printed outcome does not claim a rollback', tailOf(u));
+    check(at('0.61.2') && aj().state === 'verified' && fs.existsSync(installLock), 'nothing moved: still the new release, the journal verified, the lock still held');
+    dropLock();
+    const rec = cmd('recover', upgradeIn(from, ['--recover', '--yes']));
+    check(rec.status === 0 && at('0.61.0') && aj().state === 'rolled-back' && !fs.existsSync(installLock), 'once the installer finished, --recover rolls back to 0.61.0', tailOf(rec));
   });
 }

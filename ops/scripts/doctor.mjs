@@ -6,7 +6,8 @@
 //   node ops/scripts/doctor.mjs [--ws <workspace>] [--port <n>] [--quick] [--fetch] [--json]
 //
 // --port <n> (else DODD_DASHBOARD_PORT) is the dashboard port to probe: an install
-// started with `dodd start --port` is not on 38472.
+// started with `dodd start --port` is not on 38472. Its MCP server is probed on DODD_MCP_PORT,
+// else on the port `dodd start --port` derives (the dashboard port + 2).
 // The workspace is --ws, else DODD_HOME (or JARVIS_HOME). --quick skips the slow
 // checks (job definitions, lessons, the imports approval: a few seconds each).
 // --fetch runs git fetch first, so "behind the remote" is current; without it the
@@ -36,7 +37,7 @@ import { PAUSED_LINE, currentSetPreview, pendingGroups, readActivation, verifyOu
 import { checkClaudeAttach, checkStatusline, claudeJsonPathFor } from './claude-sync.mjs';
 import { readAttachState } from './lib/attach.mjs';
 import { checkMcpHealth, isLocalDoddMcpUrl } from './lib/mcp-config.mjs';
-import { isManagedMcpPort, parseMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { isManagedMcpPort, parseMcpPort, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 import { takeMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { catalogProblems, loadCatalog, matchModel } from '../../packages/core-lib/src/models.mjs';
 import { readQuotas } from '../../packages/core-lib/src/quotas.mjs';
@@ -232,7 +233,7 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     new Database(':memory:').close();
     ok('native SQLite', 'better-sqlite3 loads');
   } catch (e) {
-    bad('native SQLite', `${e.message.split('\n')[0]}: run node ops/scripts/ensure-native.mjs`);
+    bad('native SQLite', `${e.message.split('\n')[0]}: run node ops/scripts/ensure-native.mjs in the core (dodd start runs it too)`);
   }
 }
 
@@ -937,7 +938,12 @@ section = 'Dashboard';
   let portError = false;
   try { selectedPort = selectedDashboardPort(argv, process.env, ROLE); } catch { portError = true; }
   const dashPort = dashboardPort(ROLE, WS, selectedPort);
-  const mcpPort = ROLE !== 'staging' ? parseMcpPort(process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT) : null;
+  // A moved install's MCP server is on DODD_MCP_PORT, else on the port derived from its dashboard port.
+  // The MCP port `dodd start` would plan for this dashboard port (null: none, and the dashboard's own port never),
+  // so doctor and `dodd start --plan` agree and doctor never takes the default install's server for this one's.
+  const rawMcp = (process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT)?.trim();
+  const mcpInvalid = !!rawMcp && !isManagedMcpPort(parseMcpPort(rawMcp));
+  const mcpPort = ROLE !== 'staging' ? plannedMcpPort({ DODD_MCP_PORT: process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT, DODD_MCP_PORT_FOR: process.env.DODD_MCP_PORT_FOR }, dashPort) : null;
   const [r, mcpHealth, bridge] = await Promise.all([
     portError
       ? Promise.resolve({ result: 'fail', detail: 'invalid --port or DODD_DASHBOARD_PORT (a whole number from 1 to 65535)' })
@@ -955,7 +961,11 @@ section = 'Dashboard';
     ({ ok, info, warn, skip })[h.result]('scheduler', h.detail);
   }
   if (ROLE !== 'staging') {
-    if (isManagedMcpPort(mcpPort)) {
+    if (mcpInvalid) {
+      bad('MCP HTTP', `invalid DODD_MCP_PORT (${rawMcp}): a decimal port from 1024 to 65535`);
+    } else if (mcpPort === null) {
+      skip('MCP HTTP', `none: no MCP server runs with dashboard port ${dashPort} (DODD_MCP_PORT unset, on 38472-38475, or its own port)`);
+    } else if (isManagedMcpPort(mcpPort)) {
       (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail);
     } else {
       bad('MCP HTTP', 'invalid DODD_MCP_PORT');

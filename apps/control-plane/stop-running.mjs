@@ -30,6 +30,10 @@ async function stopDashboardExtensions() {
 function stopPackServices() {
   if (!WS) return;
   if (!fs.existsSync(path.join(WS, '.dodd', 'services'))) return;
+  // This workspace's dashboard on another port still uses them, as it does its extensions.
+  let other = null;
+  try { other = conflictingDashboardPort(WS, PORT); } catch { /* no claim to read */ }
+  if (other !== null) { console.log(`Pack services left running: this workspace's dashboard listens on port ${other}.`); return; }
   const script = path.join(CORE, 'ops', 'scripts', 'pack-services.mjs');
   if (fs.existsSync(script)) {
     try { execFileSync(process.execPath, [script, 'stop', '--ws', WS], { stdio: 'inherit', windowsHide: true }); }

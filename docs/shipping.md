@@ -797,6 +797,10 @@ yourself; installs and updates do the same checks.
 node ops/scripts/build-artifact.mjs --tag v0.61.0 --out <dir>
 ```
 
+To test it on a personal machine, add `--allow-local-paths` (the local-path check
+below refuses such a build otherwise), and never publish what it builds.
+`dodd update --from <dir>` and the CLI's `setup --from <dir>` take the `--out` folder.
+
 It works from the tag in `--repo` (default: this checkout), never from the working
 tree, and refuses when `package.json` at the tag carries another version or a
 `NEXT_PUBLIC_*` variable is set (Next would bake it into the build). The export
@@ -1701,6 +1705,14 @@ done as one update transaction of kind `install` that a failure or `upgrade.mjs 
   (`modules-missing`) when that release lacks a module the folder there has. A non-Git copy at
   `<org>/packages/<repo>` is replaced; with nothing there it is a fresh install, and the command
   prints the `moduleRoots` line to add.
+
+Both refuse while a dashboard of this org runs: one on `--port` (default `DODD_DASHBOARD_PORT`,
+else 38472) that serves this workspace or another workspace in the same org (they load the same
+`<org>/packages`), one a workspace of this org has claimed on any other port (its launcher's
+claim, `.dodd/run/dashboard-owner.json`), or a listener on `--port` that does not name a Dodd
+config file it serves (`/api/workspace-config`). A dashboard of a workspace in another org is left
+running, so a second install can add its packs. `--port` takes 1–65535. The first pack of a fresh
+org also makes `<org>/packages`.
 
 Either way the old folder is kept as `versions\<repo>@<version>-legacy` until `versions.mjs gc
 --include-legacy`, and a pinned or newly installed pack's entry in `dodd.packs.lock.json` follows.

@@ -6,13 +6,14 @@ import { installPath } from './lib/versions.mjs';
 import { isStagingWorkspace, MARKER, PROD_PORT, pidAlive, readServing } from './lib/staging.mjs';
 import { configFileOf } from './lib/legacy-names.mjs';
 import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
-import { available, hostTools, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
+import { available, hostTools, listening, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
 import { adapterAction } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
-import { inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
+import { conflictingDashboardPort, inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
+import { mcpEnvironmentFor, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
 const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/action-registry.json', import.meta.url), 'utf8'));
@@ -97,7 +98,7 @@ export async function main(input) {
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
     // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
-    if (action !== 'setup' && (['start', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
+    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
     if (action === 'setup') {
@@ -112,7 +113,7 @@ export async function main(input) {
       const handler = hooks[host][mode];
       const prefix = ['git-guard', 'model-advisor', 'verify', 'checkpoint'].includes(mode) ? [] : [mode];
       backend(handler, path.join(core, 'plugins/dodd/hooks', handler + '.mjs'), [...prefix, ...args, ...(host !== 'claude-code' && ws ? ['--ws', ws] : [])]);
-    } else if (['start', 'open', 'update'].includes(action)) {
+    } else if (['start', 'stop', 'open', 'update'].includes(action)) {
       if (!fs.existsSync(configFileOf(ws)) && !fs.existsSync(path.join(ws, 'content'))) throw new Error('workspace-required');
       const page = action === 'open' ? openPath(args) : '';
       if (page) report.path = page;
@@ -125,6 +126,14 @@ export async function main(input) {
         args.splice(0, args.length, ...selected.args);
         Object.assign(env, dashboardEnvironment(env, port));
         Object.assign(childEnv, dashboardEnvironment(childEnv, port));
+        // A second install on another port gets its own MCP port too (the dashboard port + 2, or an explicit
+        // DODD_MCP_PORT), bound to that dashboard with DODD_MCP_PORT_FOR: a value bound to another install's
+        // dashboard (inherited from its environment) is dropped. lib: core-lib/mcp-ports.mjs.
+        for (const e of [env, childEnv]) {
+          const next = mcpEnvironmentFor(e, port);
+          for (const k of ['DODD_MCP_PORT', 'DODD_MCP_PORT_FOR']) { if (k in next) e[k] = next[k]; else delete e[k]; }
+        }
+        if (action !== 'stop') report.mcpPort = plannedMcpPort(env, port) ?? 'none';
       }
       const app = path.join(core, 'apps/control-plane');
       if (strategy.name === 'staging') {
@@ -134,8 +143,8 @@ export async function main(input) {
             marker.port < 1 || marker.port > 65535 || args.length) throw new Error('invalid-staging-marker');
         port = marker.port;
         report.port = port;
-        if (action === 'start') {
-          backend('staging', script('staging'), ['start', '--ws', marker.from, '--org', path.dirname(marker.from), '--port', String(port)]);
+        if (action === 'start' || action === 'stop') {
+          backend('staging', script('staging'), [action, '--ws', marker.from, '--org', path.dirname(marker.from), '--port', String(port)]);
         } else {
           const serving = readServing(ws);
           if (serving?.port !== port || !pidAlive(serving.pid)) throw new Error('staging-not-serving');
@@ -163,12 +172,32 @@ export async function main(input) {
         const stopPs1 = path.join(app, 'stop-running.ps1');
         const stop = windows ? (fs.existsSync(stopMjs) ? stopMjs : stopPs1) : stopMjs;
         need('dashboard-stopper', fs.existsSync(stop));
-        need('dashboard-preparation', fs.existsSync(script('start-dashboard')));
-        execute = () => {
-          const status = stop.endsWith('.ps1') ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
-            : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
-          return status || runNode(script('start-dashboard'), ['--port', String(port)], env);
-        };
+        const stopOwned = () => stop.endsWith('.ps1') ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
+          : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
+        if (action === 'stop') {
+          // The stop half of start: this workspace's owned dashboard on the selected port, nothing else.
+          execute = async () => {
+            // This workspace's dashboard on another port (its launcher's claim), or null.
+            const elsewhere = () => { try { return conflictingDashboardPort(ws, port); } catch { return null; } };
+            // Nothing listens: nothing is stopped, not even pack services (they may belong to a dashboard elsewhere).
+            if (!(await listening(port))) {
+              const other = elsewhere();
+              console.log(other === null ? `Nothing listens on port ${port}: no dashboard to stop.`
+                : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}`);
+              return 0;
+            }
+            // A port of this workspace's supervisor that is not its dashboard's (the MCP role's, say) stops that supervisor.
+            const dashboardPort = elsewhere();
+            const status = stopOwned();
+            if (status) return status;
+            console.log(dashboardPort === null ? `Stopped the Dodd dashboard on port ${port} (${ws}).`
+              : `Stopped this workspace's Dodd supervisor through port ${port}, with its dashboard on port ${dashboardPort} (${ws}).`);
+            return 0;
+          };
+        } else {
+          need('dashboard-preparation', fs.existsSync(script('start-dashboard')));
+          execute = () => stopOwned() || runNode(script('start-dashboard'), ['--port', String(port)], env);
+        }
       }
       if ((!strategy.entry && strategy.name !== 'staging') || action === 'update') {
         if (!strategy.entry || process.platform === 'win32') {
@@ -176,7 +205,7 @@ export async function main(input) {
         }
         // A release artifact starts without an install (start-dashboard.mjs) and updates to another
         // verified artifact (upgrade.mjs, lib/versions.mjs prepareArtifactVersion): no pnpm, no git.
-        if (coreDist(core) !== 'artifact') {
+        if (action !== 'stop' && coreDist(core) !== 'artifact') {
           const version = pnpmVersion(core, env);
           need('pnpm', version, version);
         }

@@ -224,6 +224,24 @@ try {
       !fs.existsSync(path.join(ws, 'dodd.config.yaml')) && res.status === 0 && await until(() => !alive(service)) && !fs.existsSync(state), res.output);
     await cleanup(service);
   }
+  // A stop on a port nothing listens on, while this workspace's dashboard runs on another port: its pack services
+  // stay (they belong to that dashboard), as its extensions do.
+  {
+    const ws = workspace('services-other-port'), portA = await freePort();
+    const a = launch([FIXTURE, 'direct', ws, String(portA)]);
+    check('pack-service owner fixture A listens', await until(() => listening(portA)), a.output);
+    const service = launch(['-e', 'setInterval(() => {}, 1000)']);
+    check('pack service fixture runs beside A', await until(() => processIdentity(service.pid)?.creationTime), service.output);
+    const state = path.join(ws, '.dodd', 'services', 'fx-service.json');
+    fs.mkdirSync(path.dirname(state), { recursive: true });
+    writeJsonAtomic(state, { id: 'fx-service', pid: service.pid, creationTime: processIdentity(service.pid).creationTime });
+    const res = await stop(ws, await freePort());
+    check('a stop of another port leaves the pack services of the workspace\'s live dashboard',
+      res.status === 0 && alive(service) && fs.existsSync(state) && res.output.includes(`Pack services left running: this workspace's dashboard listens on port ${portA}`) && await listening(portA), res.output);
+    const done = await stop(ws, portA);
+    check('stopping that dashboard then stops them', done.status === 0 && await until(() => !alive(service)) && !fs.existsSync(state), done.output);
+    await cleanup(a); await cleanup(service);
+  }
   // Localized Windows netstat states can span two words (e.g. "EN ATTENTE", "A ESCUTAR"); empty tables signal fallback.
   {
     const sample = [

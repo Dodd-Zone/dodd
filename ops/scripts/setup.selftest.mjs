@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { GITIGNORE, INSTALLS_SCHEMA, SetupError, acquireLock, addModuleRoot, holderGone, fillTemplate, layoutPaths, parseArgs, readInstalls, recordInstall, setup } from './setup.mjs';
@@ -487,6 +488,38 @@ process.exit(ok ? 0 : 3);\n`);
   const agy = await runSetup(['--yes', '--org', org15], { home: homeAgy, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
   assert.ok(agy.calls.some((c) => c.script === 'agy-sync.mjs'));
   step('round 1: $-patterns in names and paths, reserved/core folders, unproven orgs, file org, broken link, Antigravity detection');
+
+  // 16. A release artifact core: setup runs ensure-native (a Node whose ABI differs from the build's gets
+  // better-sqlite3 rebuilt before the first start) and records the repair in the install receipt.
+  const nativeOrg = path.join(tmp, 'native org');
+  const art = fakeCore(path.join(nativeOrg, 'dodd-core'));
+  fs.mkdirSync(path.join(nativeOrg, 'versions'));
+  fs.writeFileSync(path.join(nativeOrg, 'versions', 'state.json'), '{"repos":{}}');
+  const NATIVE = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
+  const bin = path.join(art, ...NATIVE.split('/'));
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, 'built for node 24');
+  const shipped = createHash('sha256').update('built for node 24').digest('hex');
+  fs.writeFileSync(path.join(art, 'dodd-release.json'), JSON.stringify({ files: [{ path: NATIVE, sha256: shipped }] }));
+  const receiptFile = path.join(art, '.dodd-release-receipt.json');
+  fs.writeFileSync(receiptFile, JSON.stringify({ schema: 'dodd.install-receipt/1', repaired: {} }));
+  const repairing = (file) => {
+    if (path.basename(file) !== 'ensure-native.mjs') return { status: 1, stdout: '', stderr: '' };
+    fs.writeFileSync(bin, 'rebuilt for node 26');
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  const nat = await runSetup(['--yes', '--no-start', '--org', nativeOrg], { home: path.join(tmp, 'home native'), core: art, runner: repairing });
+  assert.equal(nat.code, 0, nat.text);
+  assert.ok(nat.calls.some((c) => c.script === 'ensure-native.mjs'), 'setup runs ensure-native for an artifact core');
+  assert.match(nat.text, /Native SQLite: better-sqlite3 rebuilt for Node .*; recorded in the install receipt\./);
+  assert.equal(JSON.parse(fs.readFileSync(receiptFile, 'utf8')).repaired[NATIVE], createHash('sha256').update('rebuilt for node 26').digest('hex'));
+  // A repair that fails does not fail setup: it says what to run.
+  const natFail = await runSetup(['--yes', '--no-start', '--org', nativeOrg], { home: path.join(tmp, 'home native'), core: art, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
+  assert.equal(natFail.code, 0, natFail.text);
+  assert.match(natFail.text, /Native SQLite: better-sqlite3 does not load on Node .* yet; run node .*ensure-native\.mjs \(dodd start runs it too\)\./);
+  // A source tree never runs it here (dodd start installs and repairs).
+  assert.ok(!(await runSetup(['--yes', '--no-start', '--org', path.join(tmp, 'laid')], { home: path.join(tmp, 'home laid'), core: laid })).calls.some((c) => c.script === 'ensure-native.mjs'));
+  step('an artifact core: setup repairs native SQLite for this Node and records it in the receipt; a failure only warns');
   console.log(`setup selftest: ${n} groups passed`);
 }
 

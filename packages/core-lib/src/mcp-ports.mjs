@@ -1,8 +1,12 @@
 export const DEFAULT_MCP_PORT = 38474;
 const DEFAULT_BRIDGE_PORT = 38475;
+const PROD_DASHBOARD_PORT = 38472;
 
+/** A decimal port; anything else (0xBB82, 1e4, +80) is NaN, which isManagedMcpPort refuses. */
 export function parseMcpPort(raw) {
-  return Number(raw?.trim() || DEFAULT_MCP_PORT);
+  const value = raw?.trim();
+  if (!value) return DEFAULT_MCP_PORT;
+  return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
 export function isManagedMcpPort(port) {
@@ -14,4 +18,73 @@ export function resolveMcpBridgePort(env) {
   const builtin = parseMcpPort(env.DODD_MCP_PORT);
   if (!isManagedMcpPort(port) || [38472, 38473, builtin].includes(port)) return undefined;
   return port;
+}
+
+const RESERVED = (port) => port >= 38472 && port <= 38475;
+
+/**
+ * The MCP port of an install whose dashboard runs on `dashboardPort`: the dashboard port plus 2, the default
+ * pair's offset (38472 -> 38474). Null when that would leave the managed range or land on one of the default
+ * install's ports (38472-38475).
+ */
+export function derivedMcpPort(dashboardPort) {
+  if (dashboardPort === PROD_DASHBOARD_PORT) return DEFAULT_MCP_PORT;
+  const port = dashboardPort + 2;
+  return isManagedMcpPort(port) && !RESERVED(port) ? port : null;
+}
+
+/**
+ * The MCP port that belongs with a dashboard port, or null when it has none. `dodd start --port <n>` binds
+ * DODD_MCP_PORT to its dashboard with DODD_MCP_PORT_FOR=<n>: a value bound to another dashboard port was
+ * inherited from another install's environment and is ignored. Otherwise an explicit DODD_MCP_PORT wins; then
+ * the default install's 38474, or the port derived from a moved dashboard (null when none can be).
+ */
+export function mcpPortFor(env, dashboardPort) {
+  const raw = env.DODD_MCP_PORT?.trim();
+  const bound = env.DODD_MCP_PORT_FOR?.trim();
+  const own = String(dashboardPort ?? PROD_DASHBOARD_PORT);
+  if (raw && (!bound || bound === own)) return parseMcpPort(raw);
+  if (dashboardPort === undefined || dashboardPort === PROD_DASHBOARD_PORT) return DEFAULT_MCP_PORT;
+  return derivedMcpPort(dashboardPort);
+}
+
+/**
+ * Whether a dashboard on `dashboardPort` runs the shared MCP server: the default install (38472), or an
+ * install `dodd start --port <n>` moved (DODD_MCP_PORT_FOR=<n>) whose MCP port is a managed port outside
+ * 38472-38475. A staging copy or a test dashboard on another port does not.
+ */
+export function runsMcpServer(dashboardPort, env) {
+  if (dashboardPort === PROD_DASHBOARD_PORT) return true;
+  if (env.DODD_MCP_PORT_FOR?.trim() !== String(dashboardPort)) return false;
+  const port = mcpPortFor(env, dashboardPort);
+  return port !== null && isManagedMcpPort(port) && !RESERVED(port) && port !== dashboardPort;
+}
+
+/** The MCP port a dashboard on `dashboardPort` runs, as `dodd start` would plan it from `env`, or null for none. */
+export function plannedMcpPort(env, dashboardPort) {
+  const planned = mcpEnvironmentFor(env, dashboardPort);
+  if (!runsMcpServer(dashboardPort, planned)) return null;
+  const port = mcpPortFor(planned, dashboardPort);
+  return port !== null && isManagedMcpPort(port) && port !== dashboardPort ? port : null;
+}
+
+/**
+ * The environment `dodd start|open|update --port <n>` passes on: DODD_MCP_PORT bound to <n> with
+ * DODD_MCP_PORT_FOR (derived unless set explicitly; removed when none can be). The default port binds too
+ * (DODD_MCP_PORT_FOR=38472), after dropping a value inherited from a moved install, so a shell it starts
+ * never passes its explicit port on to another install as that install's own.
+ */
+export function mcpEnvironmentFor(env, dashboardPort) {
+  const next = { ...env };
+  const bound = env.DODD_MCP_PORT_FOR?.trim();
+  if (dashboardPort === PROD_DASHBOARD_PORT) {
+    if (bound && bound !== String(PROD_DASHBOARD_PORT)) delete next.DODD_MCP_PORT;
+    next.DODD_MCP_PORT_FOR = String(PROD_DASHBOARD_PORT);
+    return next;
+  }
+  const port = mcpPortFor(env, dashboardPort);
+  if (port === null) delete next.DODD_MCP_PORT;
+  else next.DODD_MCP_PORT = String(port);
+  next.DODD_MCP_PORT_FOR = String(dashboardPort);
+  return next;
 }
