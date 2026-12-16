@@ -176,16 +176,21 @@ export async function main(input) {
         if (action === 'stop') {
           // The stop half of start: this workspace's owned dashboard on the selected port, nothing else.
           execute = async () => {
-            const wasListening = await listening(port);
-            const status = stopOwned();
-            if (status) return status;
-            if (wasListening) console.log(`Stopped the Dodd dashboard on port ${port} (${ws}).`);
-            else {
-              let other = null;
-              try { other = conflictingDashboardPort(ws, port); } catch { /* no claim to read */ }
+            // This workspace's dashboard on another port (its launcher's claim), or null.
+            const elsewhere = () => { try { return conflictingDashboardPort(ws, port); } catch { return null; } };
+            // Nothing listens: nothing is stopped, not even pack services (they may belong to a dashboard elsewhere).
+            if (!(await listening(port))) {
+              const other = elsewhere();
               console.log(other === null ? `Nothing listens on port ${port}: no dashboard to stop.`
                 : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}`);
+              return 0;
             }
+            // A port of this workspace's supervisor that is not its dashboard's (the MCP role's, say) stops that supervisor.
+            const dashboardPort = elsewhere();
+            const status = stopOwned();
+            if (status) return status;
+            console.log(dashboardPort === null ? `Stopped the Dodd dashboard on port ${port} (${ws}).`
+              : `Stopped this workspace's Dodd supervisor through port ${port}, with its dashboard on port ${dashboardPort} (${ws}).`);
             return 0;
           };
         } else {
