@@ -13,7 +13,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readLock } from '../../../packages/core-lib/src/locks.mjs';
-import { advance, begin, ensureSelection, loadSelection, pendingTransaction, recover, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
+import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingTransaction, recover, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
 import { activeIds, checkPacks } from './pack-check.mjs';
 import { revertMigrationRun } from './migrations.mjs';
 import { readRun } from './migration-runs.mjs';
@@ -338,7 +338,13 @@ export function dashboardOnTo(ws, port) {
  * while another installer holds it, recovery refuses (`busy`) and changes nothing.
  */
 export function recoverWs(ws, { port, restoreSingle = () => {}, ownerPid, fault, keepChanges = false } = {}) {
-  const root = pendingTransaction(ws)?.root ?? null;
+  const pending = pendingTransaction(ws);
+  const root = pending?.root ?? null;
+  // Its updater still runs it: refused before the install lock is taken, so a recovery attempt never makes
+  // that updater's commit find the lock held and abandon. (recover() checks this again, with the birth.)
+  if (pending?.pid && pending.state !== 'invalid' && pending.pid !== (ownerPid ?? process.pid) && !lockHolderGone({ pid: pending.pid, birth: pending.birth ?? null })) {
+    return { ok: false, code: 'txn-live', message: `transaction ${pending.id} is still being run (pid ${pending.pid})` };
+  }
   let release;
   try { release = root ? takeInstallLock(root) : () => {}; } catch (e) { return { ok: false, code: e.code, message: e.message }; }
   try {

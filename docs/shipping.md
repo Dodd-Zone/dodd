@@ -1473,10 +1473,13 @@ forward: Update moves forward again), and when the previous selection is from be
 into the layout (`dodd packs add` or `install`, whose transactions name the whole selection):
 that pack has no release folder to go back to. Before the first committed selection, rollback
 still moves each repo to its own previous release. Before it switches to a release-artifact
-folder it checks that folder against its receipt (and the tarball digest the update recorded)
-and every file against the manifest the receipt pins, as an install does before reusing a
-folder; a changed folder is refused with nothing moved, and `--reextract --yes` deletes it and
-extracts the release again from `versions/cache/` first. A `--ws` that is no workspace (no
+folder it checks that folder: its receipt must name the tarball and pin the manifest the
+update's journal recorded (else, when the release is cached, the cached manifest; before any
+recorded update, only the receipt itself), and every file must match that manifest, as an
+install checks a folder before reusing it. A changed folder is refused with nothing moved.
+`--reextract --yes` moves it aside, extracts the release again from `versions/cache/`, and
+puts the changed folder back if that fails; when the release is not cached, the refusal names
+`fetch-release.mjs --org <org> --tag v<version>` to put it there first. A `--ws` that is no workspace (no
 `content/` and no `dodd.config.yaml`) is refused rather than read as "no saved selections". The
 refusal while the dashboard runs names the port it checked (`--port`, else 38472).
 
@@ -1520,7 +1523,8 @@ rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/version
    GitHub](#release-artifacts-from-github); `--from <folder>` reads downloaded files
    instead of a bundle), and refuse one whose tag commit is not the plan's;
 2. remove what interrupted installs left (`versions/.<name>@<any version>.extract-*`, a stray
-   file of that name too), extract it into a temporary sibling,
+   file of that name too; one a process still holds is skipped and logged), extract it into a
+   temporary sibling,
    `versions/.dodd-core@<version>.extract-<pid>`, and create the manifest's links (junctions
    aimed at the final folder on Windows);
 3. run the release's own `ensure-native`: it replaces better-sqlite3's binary only when this
@@ -1530,14 +1534,17 @@ rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/version
    pinned), write `.dodd-release-receipt.json` (schema `dodd.install-receipt/1`, the
    bootstrap CLI's), and **rename the folder into place: the commit point** (retried for about a
    second while Windows refuses it with EPERM, EBUSY or EACCES, as a scanner reading the new files
-   makes it do: `locks.mjs` `retrying`). A crash
+   makes it do: `locks.mjs` `retrying`; still refused, the install fails with that error and the
+   temporary folder goes when it can, at the latest at the next install or `gc --yes`). A crash
    before it leaves no release folder (the next install removes the temporary one of a
    process that is gone), after it a complete one. The links are checked after the rename.
 
 **One installer or switch at a time: `versions/.install.lock`.** It is taken, with the core's
-`locks.mjs` protocol (record `{ pid, startedAt, by }`, stale once that process is gone), by an
+`locks.mjs` protocol (record `{ pid, startedAt, by }`, stale once that process is gone; the core
+also treats a running process that started after the record as gone, a reused pid), by an
 artifact install, by an update's switch for all of commit (switch, migrations, verify, and the
-rollback of a failed one), by `--phase rollback` when it moves links, by `--recover`, by
+rollback of a failed one), by `--phase rollback` when it moves links (refused `busy`, the journal
+stays as it was), by `--recover` (after checking that the transaction's updater is gone), by
 `versions.mjs rollback --yes` and `gc --yes`, and by the GC after an update. The bootstrap CLI's
 `dodd setup` takes the same file for its whole run (fetch, install, `state.json`, the core link).
 So a setup and a core switch exclude each other: whichever comes second is refused (`busy`,

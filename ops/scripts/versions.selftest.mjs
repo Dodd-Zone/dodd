@@ -15,8 +15,9 @@ import { createHash } from 'node:crypto';
 import {
   artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, installArtifact, installPath, isJunction, linkTarget, liveLeases,
   parseVersionDir, prepareArtifactVersion, prepareVersion, readReceipt, readState, removeVersionDir, repoName, samePath, smokeMcp,
-  takeInstallLock, versionInfo, writeLease, writeState,
+  takeInstallLock, versionInfo, writeLease, writeState, artifactFolderProblems, installHolderGone, processStartMs, replaceFromCache,
 } from './lib/versions.mjs';
+import { readLock } from '../../packages/core-lib/src/locks.mjs';
 import { cliSupersedesUpdate, installedRevision } from './lib/update-receipts.mjs';
 import { artifactRepoState, packRepos } from './lib/releases.mjs';
 import { CORE_REPO, assembleArtifact, createLink, sha256File } from './lib/release-artifact.mjs';
@@ -429,8 +430,12 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   else {
     const rbFail = spawnSync(process.execPath, [CLI, 'rollback', '--yes', '--core', path.join(AV, 'dodd-core@1.0.0'), '--org', path.join(tmp, 'aorg'), '--port', String(port)], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: '', JARVIS_HOME: '' } });
     lockDown(false);
-    check('versions.mjs rollback that cannot write state.json puts the link back and says nothing was rolled back',
-      rbFail.status !== 0 && /could not write .*state\.json/.test(rbFail.stderr) && /Every link is back/.test(rbFail.stderr)
+    // Off Windows the folder itself is read-only, so versions/.install.lock cannot be taken either: the
+    // rollback is refused before anything moves. On Windows only state.json is read-only: the links go back.
+    const putBack = /could not write .*state\.json/.test(rbFail.stderr) && /Every link is back/.test(rbFail.stderr);
+    const lockRefused = !win && /\.install\.lock/.test(rbFail.stderr) && /Nothing was changed/.test(rbFail.stderr);
+    check(`versions.mjs rollback that cannot write state.json changes nothing (${win ? 'the link is put back' : 'refused at the install lock, or the link put back'})`,
+      rbFail.status !== 0 && (putBack || lockRefused)
       && samePath(linkTarget(alink), path.join(AV, 'dodd-core@1.0.0')) && fs.readFileSync(stateFile, 'utf8') === stateBefore, rbFail.stdout + rbFail.stderr);
   }
   lockDown(false);
@@ -544,6 +549,90 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   check('folderRevision: a manifest folder inside a git repository reads the manifest (no git fallback); the dashboard\'s revision then matches a CLI run',
     folderRevision(path.join(around, 'core')) === commitOf('1.0.0') && installed[0].revision === commitOf('1.0.0') && noRev?.code === 'no-revision'
     && cliSupersedesUpdate({ state: 'failed', at: new Date().toISOString() }, cliRun, installed), `${installed[0].revision} ${noRev?.message}`);
+
+  // ---------------------------------------------------------------- round 1 of the review
+  // R1. artifactOf is a lookup: half an artifact (the folder a rollback leaves) has no anchor, and no throw.
+  check('artifactOf: a folder with only its manifest is no anchor (null), while folderKind still refuses it',
+    artifactOf(path.join(AV, 'dodd-core@6.6.6')) === null && (await refused(async () => folderKind(path.join(AV, 'dodd-core@6.6.6'))))?.code === 'incomplete');
+  // R7. The anchor carries the manifest digest, and a receipt pinning another manifest is refused.
+  check('artifactOf records the manifest digest; a receipt pinning another manifest than the recorded one is refused',
+    artifactOf(d100)?.manifestSha256 === readReceipt(d100).manifestSha256 && artifactFolderProblems(d100).length === 0
+    && /another manifest/.test(artifactFolderProblems(d100, { manifestSha256: 'e'.repeat(64) })[0] ?? ''));
+
+  // R6. A reused pid does not keep versions/.install.lock: a holder that started after the record is gone.
+  const myStart = processStartMs(process.pid);
+  check('install lock: a holder process started after the record (a reused pid) is stale; one started before is not; unknown start keeps it',
+    myStart !== null && installHolderGone({ pid: process.pid, startedAt: new Date(0).toISOString() }) && !installHolderGone({ pid: process.pid, startedAt: new Date().toISOString() })
+    && installHolderGone({ pid: 0 }) && installHolderGone({ pid: 'x' }) && !installHolderGone({ pid: process.pid, startedAt: new Date(0).toISOString() }, { startMs: () => null }), String(myStart));
+  fs.writeFileSync(cliLock, JSON.stringify({ pid: process.pid, startedAt: new Date(0).toISOString(), by: 'dodd-cli' }));
+  const overReused = takeInstallLock(AV);
+  const tookOver = readLock(cliLock)?.by === 'dodd-core';
+  // Only our own record is released: one that is no longer ours stays.
+  fs.writeFileSync(cliLock, JSON.stringify({ pid: 999999, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
+  overReused();
+  const notOurs = readLock(cliLock)?.pid === 999999;
+  fs.rmSync(cliLock);
+  fs.mkdirSync(cliLock);
+  const asFolder = await refused(async () => takeInstallLock(AV)());
+  fs.rmdirSync(cliLock);
+  check('install lock: taken over from a reused pid; released only while it is ours; a folder in its place is named', tookOver && notOurs && asFolder?.code === 'busy' && /is a folder/.test(asFolder.message), asFolder?.message);
+
+  // R3. A leftover that cannot be removed (a process holds it) does not block an install; gc takes it later.
+  const heldLeft = path.join(AV, `.${'dodd-core@0.3.0'}.extract-77`);
+  fs.mkdirSync(path.join(heldLeft, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(heldLeft, 'sub', 'f.txt'), 'x');
+  const holdIt = win ? spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: path.join(heldLeft, 'sub'), stdio: 'ignore' }) : null;
+  if (!win) fs.chmodSync(path.join(heldLeft, 'sub'), 0o555);
+  removeVersionDir(null, d100);
+  const heldLog = [];
+  const pastHeld = await refused(() => prep('1.0.0', { log: (l) => heldLog.push(l) }));
+  const stillThere = fs.existsSync(heldLeft);
+  if (holdIt) await stop(holdIt);
+  else fs.chmodSync(path.join(heldLeft, 'sub'), 0o755);
+  check('artifact install: a leftover still in use is skipped (logged), never a reason to fail the install', pastHeld === null && fs.existsSync(d100)
+    && (!stillThere || heldLog.some((l) => /extract-77: left by an interrupted install, still in use/.test(l))), `${pastHeld?.message} ${heldLog.join(' | ')}`);
+  console.log(`NOTE leftover in use: kept ${stillThere}, logged ${heldLog.some((l) => /still in use/.test(l))}`);
+  let gcHeld2;
+  for (let i = 0; i < 20 && fs.existsSync(heldLeft); i++) { gcHeld2 = vcli(['gc', '--yes']); if (fs.existsSync(heldLeft)) await sleep(250); }
+  check('gc --yes removes it once nothing holds it', !fs.existsSync(heldLeft), gcHeld2?.stdout);
+
+  // R5. A commit rename that stays refused: the error is the rename's even when the clean-up fails too; the
+  // temporary folder left goes at the next install. (Windows: a real EBUSY, a process with its cwd in the folder.)
+  removeVersionDir(null, d100);
+  let blocker = null;
+  const blockLog = [];
+  e = await refused(() => prep('1.0.0', { log: (l) => blockLog.push(l), hooks: { rename: (t) => {
+    if (win) { blocker ??= spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: path.join(t, 'packages'), stdio: 'ignore' }); return; }
+    fs.chmodSync(path.join(t, 'packages'), 0o555);
+    throw Object.assign(new Error('EPERM (injected)'), { code: 'EPERM' });
+  } } }));
+  const leftBehind = leftovers();
+  if (blocker) await stop(blocker);
+  for (const l of leftBehind) try { fs.chmodSync(path.join(l, 'packages'), 0o755); } catch { /* gone */ }
+  check('artifact install: a rename refused past its retries fails with the rename\'s error, also when the clean-up fails', ['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) && !fs.existsSync(d100)
+    && (leftBehind.length === 0 || blockLog.some((l) => /could not be removed/.test(l))), `${e?.code} ${e?.message} ${blockLog.join(' | ')}`);
+  console.log(`NOTE commit rename blocked: ${e?.code}, ${leftBehind.length} temporary folder(s) left, clean-up logged: ${blockLog.some((l) => /could not be removed/.test(l))}`);
+  let nextOk = null;
+  for (let i = 0; i < 20 && !nextOk; i++) { try { nextOk = await prep('1.0.0'); } catch { await sleep(250); } }
+  check('... and the next install removes what it left and installs', nextOk && !nextOk.reused && !leftovers().length, leftovers().join());
+
+  // R4. --reextract moves the changed folder aside and puts it back when the fresh copy fails.
+  const x100 = path.join(d100, 'packages', 'x', 'index.mjs');
+  fs.appendFileSync(x100, '// changed\n');
+  const changedBytes = fs.readFileSync(x100, 'utf8');
+  const anchor100 = artifactOf(d100);
+  e = await refused(() => replaceFromCache(AV, { name: 'dodd-core', artifact: anchor100, version: '1.0.0' }, { ensureNative: noNative, hooks: { afterExtract: () => { throw new Error('crash in the fresh copy'); } } }));
+  const asides = () => fs.readdirSync(AV).filter((n) => n.includes('.changed-'));
+  check('replaceFromCache: a failed fresh copy puts the changed folder back as it was', /back as it was/.test(e?.message ?? '') && fs.readFileSync(x100, 'utf8') === changedBytes && !asides().length && !leftovers().length, e?.message);
+
+  // R8. Not cached: the refusal names how to get the release into the cache.
+  const cache100 = path.join(AV, 'cache', `dodd-core-1.0.0-${process.platform}-${process.arch}`);
+  fs.renameSync(cache100, `${cache100}.hidden`);
+  const rbNoCache = vcli(['rollback', '--yes']);
+  fs.renameSync(`${cache100}.hidden`, cache100);
+  check('rollback to a changed folder whose release is not cached names the way out (fetch-release.mjs, then --reextract)', rbNoCache.status !== 0 && /fetch-release\.mjs --org/.test(rbNoCache.stderr) && /--tag v1\.0\.0/.test(rbNoCache.stderr), rbNoCache.stderr);
+  const replaced = await replaceFromCache(AV, { name: 'dodd-core', artifact: anchor100, version: '1.0.0' }, { ensureNative: noNative });
+  check('replaceFromCache: replaced from the cache, the changed copy removed', !replaced.reused && fs.readFileSync(x100, 'utf8') !== changedBytes && !asides().length && artifactFolderProblems(d100).length === 0);
 }
 
 await sleep(200);

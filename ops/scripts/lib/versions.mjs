@@ -172,6 +172,7 @@ export function writeLease(codeRoot, { kind = 'process', pid = process.pid } = {
 }
 
 const alive = (pid) => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -249,6 +250,37 @@ const coded = (code, message) => Object.assign(new Error(message), { code });
 // Re-entrant within one process: a switch that holds the lock may install from the cache or roll back.
 const heldInstallLocks = new Map();
 
+/** When process `pid` started (ms since the epoch), or null when it cannot be read. */
+export function processStartMs(pid) {
+  try {
+    if (process.platform === 'linux') {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const jiffies = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+      const btime = Number(/^btime (\d+)$/m.exec(fs.readFileSync('/proc/stat', 'utf8'))?.[1]);
+      return Number.isFinite(jiffies) && Number.isFinite(btime) ? (btime + jiffies / 100) * 1000 : null; // USER_HZ is 100
+    }
+    const out = win
+      ? execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 })
+      : execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 });
+    const ms = Date.parse(out.trim());
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether an install lock's holder is gone: an unreadable record, a pid that is not running, or a running
+ * process that started after the record was written (its pid was reused). A start time that cannot be read
+ * keeps the lock. The bootstrap CLI judges by the pid alone; this is stricter only for a reused pid.
+ */
+export function installHolderGone(h, { startMs = processStartMs } = {}) {
+  if (h.unreadable || !alive(h.pid)) return true;
+  const taken = Date.parse(h.startedAt ?? '');
+  const born = Number.isFinite(taken) ? startMs(h.pid) : null;
+  return born !== null && born > taken + 2000; // slack for start-time resolution (ps: one second)
+}
+
 /**
  * Take versions/.install.lock (the core's locks.mjs protocol; the record { pid, startedAt, by }, stale once
  * its process is gone, as the bootstrap CLI's lock.mjs judges it). Returns the function that releases it;
@@ -258,7 +290,13 @@ export function takeInstallLock(root, { by = 'dodd-core' } = {}) {
   const key = real(root);
   const file = path.join(root, INSTALL_LOCK);
   if (!heldInstallLocks.has(key)) {
-    const taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by }, { isStale: (h) => h.unreadable || !alive(h.pid) });
+    let taken;
+    try {
+      taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by }, { isStale: (h) => installHolderGone(h) });
+    } catch (e) {
+      if (e.code === 'EISDIR') throw coded('busy', `${file} is a folder, not a lock: delete it, then run this again`);
+      throw e;
+    }
     if (!taken.ok) throw coded('busy', `another install, update or rollback runs in ${root} (process ${taken.holder?.pid ?? 'unknown'}${taken.holder?.by ? `, ${taken.holder.by}` : ''}, ${taken.why}): wait for it, or delete ${file} if none runs`);
   }
   heldInstallLocks.set(key, (heldInstallLocks.get(key) ?? 0) + 1);
@@ -269,7 +307,8 @@ export function takeInstallLock(root, { by = 'dodd-core' } = {}) {
     const left = heldInstallLocks.get(key) - 1;
     if (left > 0) return void heldInstallLocks.set(key, left);
     heldInstallLocks.delete(key);
-    releaseLock(file);
+    // Only our own record: one taken over meanwhile (this process judged stale) belongs to its new holder.
+    if (readLock(file)?.pid === process.pid) releaseLock(file);
     pruneTombstones(root);
   };
 }
@@ -303,8 +342,14 @@ export function readReceipt(dir) {
  * name and its tarball digest, from the receipt), the anchor a rollback re-checks the cache against; else null.
  */
 export function artifactOf(dir) {
-  const r = folderKind(dir) === 'artifact' ? readReceipt(dir) : null;
-  return r && typeof r.name === 'string' && /^[0-9a-f]{64}$/.test(r.assets?.tarball?.sha256 ?? '') ? { name: r.name, sha256: r.assets.tarball.sha256 } : null;
+  // A lookup: half an artifact (folderKind's `incomplete`) has no anchor, and must not stop a rollback away from it.
+  let kind = null;
+  try { kind = folderKind(dir); } catch { /* incomplete */ }
+  const r = kind === 'artifact' ? readReceipt(dir) : null;
+  const hex = (x) => /^[0-9a-f]{64}$/.test(x ?? '');
+  return r && typeof r.name === 'string' && hex(r.assets?.tarball?.sha256)
+    ? { name: r.name, sha256: r.assets.tarball.sha256, ...(hex(r.manifestSha256) && { manifestSha256: r.manifestSha256 }) }
+    : null;
 }
 
 /**
@@ -363,13 +408,16 @@ function installedProblems(dir, manifest, manifestSha256, receipt) {
 
 /**
  * Before a rollback switches to an installed artifact folder: why it is no longer its release, as lines
- * ([] when it verifies). Its receipt must be there and, when the update recorded one (`sha256`), name the
- * same tarball; every file must match the manifest the receipt pins, as when an install reuses a folder.
+ * ([] when it verifies). Its receipt must be there and name the tarball (`sha256`) and pin the manifest
+ * (`manifestSha256`) recorded elsewhere (the update's journal, or the cached release), when given; every
+ * file must match the manifest it pins, as when an install reuses a folder. Without those anchors the
+ * receipt is trusted: a receipt and manifest replaced together pass.
  */
-export function artifactFolderProblems(dir, { sha256 = null } = {}) {
+export function artifactFolderProblems(dir, { sha256 = null, manifestSha256 = null } = {}) {
   const rc = readReceipt(dir);
   if (!rc) return ['no install receipt'];
-  if (sha256 && rc.assets?.tarball?.sha256 !== sha256) return ['its receipt names another build than the update recorded'];
+  if (sha256 && rc.assets?.tarball?.sha256 !== sha256) return ['its receipt names another tarball than the one recorded'];
+  if (manifestSha256 && rc.manifestSha256 !== manifestSha256) return ['its receipt pins another manifest than the one recorded'];
   let manifest;
   try { manifest = readManifest(dir); } catch { return [`${MANIFEST_FILE} unreadable`]; }
   return installedProblems(dir, manifest, rc.manifestSha256, rc);
@@ -380,10 +428,15 @@ export function extractLeftovers(root) {
   return (fs.existsSync(root) ? fs.readdirSync(root) : []).filter((n) => /^\..+@\d+\.\d+\.\d+\.extract-/.test(n)).map((n) => path.join(root, n));
 }
 
-/** Remove them; the caller holds versions/.install.lock, so no install is writing one. Returns the removed paths. */
+/**
+ * Remove them; the caller holds versions/.install.lock, so no install is writing one. Best effort: one a
+ * process still holds (Windows) is skipped, never a reason to stop. Returns { removed, kept: [{ path, why }] }.
+ */
 export function removeExtractLeftovers(root) {
-  const out = extractLeftovers(root);
-  for (const f of out) rmTree(f);
+  const out = { removed: [], kept: [] };
+  for (const f of extractLeftovers(root)) {
+    try { rmTree(f); out.removed.push(f); } catch (e) { out.kept.push({ path: f, why: e.code ?? e.message }); }
+  }
   return out;
 }
 
@@ -415,8 +468,9 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
     return { dir, reused: true, receipt: old };
   }
   // Leftovers of interrupted installs, of any release: the caller holds versions/.install.lock, so none is in use.
-  for (const f of extractLeftovers(root)) rmTree(f);
-  const tmp = path.join(root, `.${versionDirName(name, version)}.extract-${process.pid}`);
+  for (const k of removeExtractLeftovers(root).kept) log(`${path.basename(k.path)}: left by an interrupted install, still in use (${k.why}); skipped`);
+  let tmp = path.join(root, `.${versionDirName(name, version)}.extract-${process.pid}`);
+  if (fs.existsSync(tmp)) tmp = `${tmp}-${Date.now()}`; // a leftover of a process with our pid that could not be removed
   let receipt;
   try {
     writeEntries(tmp, got.entries);
@@ -443,7 +497,9 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
     // The commit point. Windows refuses it for a moment while a scanner reads the new files: retried.
     retrying(() => { hooks.rename?.(tmp); fs.renameSync(tmp, dir); }, { retries: 6 });
   } catch (e) {
-    if (fs.existsSync(tmp)) rmTree(tmp);
+    // Best effort: what keeps the folder from being renamed may keep it from being removed too. The error
+    // is the install's; a temporary folder left here goes at the next install or versions.mjs gc --yes.
+    try { if (fs.existsSync(tmp)) rmTree(tmp); } catch (c) { log(`${path.basename(tmp)} could not be removed (${c.code ?? c.message}); the next install or gc removes it`); }
     throw e;
   }
   const links = treeProblems(verifyTree(dir, got.manifest, { manifestSha256, repaired: receipt.repaired }), { natives: { dir, repaired: receipt.repaired } });
@@ -476,6 +532,38 @@ export async function prepareArtifactVersion(root, { name, artifact = name, repo
   } finally {
     release();
   }
+}
+
+/**
+ * Replace a changed release-artifact folder with a fresh copy of its release from versions/cache (offline,
+ * checked against `artifact`, { name, sha256 }, and `revision` when given). The folder is moved aside
+ * first and put back when the extraction fails, so a failure leaves it as it was. The caller holds
+ * versions/.install.lock (re-entrant). `opts` go to installArtifact (tests: hooks). Returns { dir, ... }.
+ */
+export async function replaceFromCache(root, { name, artifact, version, revision = null }, { log = () => {}, ...opts } = {}) {
+  const dir = path.join(root, versionDirName(name, version));
+  const aside = path.join(root, `.${versionDirName(name, version)}.changed-${process.pid}`);
+  try {
+    fs.renameSync(dir, aside);
+  } catch (e) {
+    throw coded('in-use', `${dir} cannot be moved aside (${e.code}: a process has its working folder or a file in it); nothing was changed`);
+  }
+  let got;
+  try {
+    got = await prepareArtifactVersion(root, { name, artifact: artifact.name }, version, { cacheOnly: true, expect: { ...(revision && { commit: revision }), sha256: artifact.sha256 }, log, ...opts });
+  } catch (e) {
+    try {
+      if (fs.existsSync(dir)) rmTree(dir);
+      fs.renameSync(aside, dir);
+      e.message += `; ${path.basename(dir)} is back as it was`;
+    } catch (back) {
+      e.message += `; the changed folder could not be put back and is at ${aside} (${back.code ?? back.message})`;
+    }
+    throw e;
+  }
+  const rm = removeVersionDir(null, aside);
+  if (!rm.removed) log(`${path.basename(aside)}: the changed copy could not be removed (${rm.why}); delete it by hand`);
+  return got;
 }
 
 /**

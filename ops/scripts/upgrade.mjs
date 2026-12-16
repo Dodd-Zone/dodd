@@ -246,7 +246,12 @@ function gcNow(root) {
     // Cached artifacts of the current and previous releases stay: a rollback re-extracts a removed folder from them.
     const keep = named.map((n) => parseVersionDir(n.dir)).filter(Boolean);
     for (const dir of cacheGcPlan(root, { keep })) say(`Old cached artifact ${path.basename(dir)}: ${removeVersionDir(null, dir).why}`);
-    for (const f of removeExtractLeftovers(root)) say(`Removed ${path.basename(f)}, left by an interrupted install`);
+    const left = removeExtractLeftovers(root);
+    for (const f of left.removed) say(`Removed ${path.basename(f)}, left by an interrupted install`);
+    for (const k of left.kept) say(`Kept ${path.basename(k.path)}, left by an interrupted install: still in use (${k.why})`);
+  } catch (e) {
+    // After the commit: clean-up that fails is reported, never a failed update. versions.mjs gc --yes tries again.
+    say(`Old release folders: clean-up stopped (${e.message}); versions.mjs gc --yes tries again`);
   } finally {
     release();
   }
@@ -307,7 +312,13 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     finalize(t.txn, { gc: () => gcNow(t.txn.root) });
     say(`Transaction ${t.txn.id} committed.`);
   } else {
-    const j = rollbackTxn(t.txn, { restoreSingle, fault });
+    let j;
+    try {
+      j = rollbackTxn(t.txn, { restoreSingle, fault });
+    } catch (e) {
+      if (e.code !== 'busy') throw e;
+      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes once the other installer has finished`);
+    }
     say(`Transaction ${t.txn.id}: ${j.state}.`);
     if (j.result?.message) say(j.result.message);
     if (j.state !== 'rolled-back' && j.state !== 'abandoned') process.exit(1);

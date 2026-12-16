@@ -45,7 +45,8 @@ import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
   artifactFolderProblems, artifactOf, cacheGcPlan, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir,
-  prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, smokeMcp, takeInstallLock, versionDirName, versionInfo, versionsRoot, writeState,
+  prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
+  versionsRoot, writeState,
 } from './lib/versions.mjs';
 import { verifyCached } from './lib/release-fetch.mjs';
 
@@ -94,7 +95,9 @@ function holdInstallLock() {
 }
 /**
  * The artifact folders a rollback would switch to that no longer match their release: [{ t, problems, cached }].
- * `cached`: the release is in versions/cache with the digest recorded, so --reextract can replace the folder.
+ * The anchors are what the update's journal recorded (tarball and, since this check, manifest digest), else
+ * the receipt; a cached release (versions/cache, checked against the tarball digest) also pins the manifest.
+ * `cached`: --reextract can replace the folder from there.
  */
 async function changedArtifacts(targets) {
   const out = [];
@@ -103,12 +106,11 @@ async function changedArtifacts(targets) {
     let kind;
     try { kind = folderKind(t.dir); } catch (e) { fail(`${e.message}; nothing was changed`); }
     if (kind !== 'artifact') continue;
-    const problems = artifactFolderProblems(t.dir, { sha256: t.artifact?.sha256 ?? null });
-    if (!problems.length) continue;
     const anchor = t.artifact ?? artifactOf(t.dir);
-    let cached = false;
-    if (anchor) try { await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } }); cached = true; } catch { /* not in the cache, or changed there */ }
-    out.push({ t: { ...t, artifact: anchor }, problems, cached });
+    let cachedManifest = null;
+    if (anchor) try { cachedManifest = (await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } })).receipt.assets.manifest.sha256; } catch { /* not in the cache, or changed there */ }
+    const problems = artifactFolderProblems(t.dir, { sha256: t.artifact?.sha256 ?? null, manifestSha256: t.artifact?.manifestSha256 ?? cachedManifest });
+    if (problems.length) out.push({ t: { ...t, artifact: anchor }, problems, cached: !!cachedManifest });
   }
   return out;
 }
@@ -120,19 +122,17 @@ function judgeChanged(changed) {
     const offer = stuck.filter((c) => c.cached);
     fail(`not rolling back to a changed release folder: ${stuck.map((c) => c.t.dir).join(', ')}. Nothing was changed. ${offer.length && !flag('--reextract')
       ? 'Run the rollback again with --reextract --yes (dodd rollback --reextract --yes) to replace it with a fresh copy from the cached release artifact (the changed folder is deleted).'
-      : 'Its release artifact is not in versions/cache with the recorded digest: restore the folder, or reinstall that release.'}`);
+      : `Its release artifact is not in versions/cache with the recorded digest. Download and check it into the cache (node ops/scripts/fetch-release.mjs --org "${ORG}" --tag v${stuck[0].t.version}, or --from <folder of downloaded files>), then run the rollback again with --reextract --yes; or put the folder's files back as its dodd-release.json lists them.`}`);
   }
   return changed.map((c) => c.t);
 }
-/** --reextract --yes: delete each changed folder, then extract its release again from the cache. */
+/** --reextract --yes: replace each changed folder from the cache (moved aside first, put back on a failure). */
 async function reextract(list) {
   for (const t of list) {
-    const rm = removeVersionDir(null, t.dir);
-    if (!rm.removed) fail(`could not remove the changed ${t.dir} (${rm.why}); nothing was switched`);
     try {
-      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { ...(t.revision && { commit: t.revision }), sha256: t.artifact.sha256 }, log: (s) => say(`  ${s}`) });
+      await replaceFromCache(ROOT, t, { log: (s) => say(`  ${s}`) });
     } catch (e) {
-      fail(`${t.dir} was removed but could not be extracted again from the cache (${e.message}); nothing was switched`);
+      fail(`${t.dir} could not be replaced from the cache (${e.message}); nothing was switched`);
     }
   }
 }
@@ -431,7 +431,9 @@ function gc() {
     const res = removeVersionDir(r.store, r.dir);
     say(`${path.relative(ROOT, r.dir)}: ${res.why}`);
   }
-  for (const f of removeExtractLeftovers(ROOT)) say(`${path.basename(f)}: removed`);
+  const left = removeExtractLeftovers(ROOT);
+  for (const f of left.removed) say(`${path.basename(f)}: removed`);
+  for (const k of left.kept) say(`${path.basename(k.path)}: still in use (${k.why}), kept`);
 }
 
 const commands = { status, adopt, undo, rollback, gc };

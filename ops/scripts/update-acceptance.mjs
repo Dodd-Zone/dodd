@@ -1065,6 +1065,15 @@ async function artifactRows() {
     dropLock();
     const rec2 = cmd('recover', upgradeIn(from, ['--recover', '--yes']));
     check(rec2.status === 0 && at('0.61.0') && aj().state === 'rolled-back', 'once released, recovery rolls back to 0.61.0', tailOf(rec2));
+    // --phase rollback of a verified transaction while the lock is held: refused, nothing moved, still verified.
+    const p3 = prepared('prepare to verify');
+    const v3 = cmd('commit', phase(['--phase', 'commit', '--txn', p3.txn ?? '-', '--yes']));
+    holdLock();
+    const rb3 = cmd('phase rollback, lock held', phase(['--phase', 'rollback', '--txn', p3.txn ?? '-']));
+    check(v3.status === 0 && rb3.status !== 0 && /Nothing was moved; transaction .* is still verified/.test(rb3.out) && aj().state === 'verified' && at('0.61.1'), '--phase rollback of a verified transaction: refused with nothing moved, the journal still verified', `${tailOf(v3)} | ${tailOf(rb3)}`);
+    dropLock();
+    const rb3b = cmd('phase rollback', phase(['--phase', 'rollback', '--txn', p3.txn ?? '-']));
+    check(rb3b.status === 0 && aj().state === 'rolled-back' && at('0.61.0'), 'once released, it rolls back to 0.61.0', tailOf(rb3b));
     // What dodd setup does between prepare and commit: the link and state.json move to another release.
     const p2 = prepared('prepare again');
     pointAt('0.61.2');
@@ -1079,6 +1088,12 @@ async function artifactRows() {
   await row('a-changed', 'a rollback to a changed release artifact folder is refused; --reextract replaces it from the cache', async () => {
     const r = cmd('apply', apply('0.61.1'));
     check(r.status === 0 && at('0.61.1') && st().previous === '0.61.0', 'updated to 0.61.1, 0.61.0 previous', tailOf(r));
+    // The current folder lost its receipt (half an artifact): the rollback away from it still plans.
+    const rc611 = path.join(folder('0.61.1'), '.dodd-release-receipt.json');
+    fs.renameSync(rc611, `${rc611}.aside`);
+    const away = cmd('rollback preview from a damaged current folder', versionsCli(['rollback']));
+    fs.renameSync(`${rc611}.aside`, rc611);
+    check(away.status === 0 && /Nothing changed\. Run again with --yes/.test(away.out), 'a current folder without its receipt does not stop the rollback away from it', tailOf(away));
     const changed = path.join(folder('0.61.0'), 'CHANGELOG.md');
     const good = fs.readFileSync(changed, 'utf8');
     fs.appendFileSync(changed, 'changed by hand\n');
