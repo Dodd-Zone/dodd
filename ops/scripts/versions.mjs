@@ -320,17 +320,26 @@ async function rollback() {
     n.kind = folderKind(path.join(ROOT, versionDirName(name, r.previous))) ?? r.kind;
     [n.current, n.previous] = [r.previous, r.current];
   }
-  const flipped = [];
+  const touched = []; // every link this rollback may have changed, the one whose own flip failed included
+  let step = null;
   try {
     for (const [name, r] of moves) {
+      step = `move ${r.link}`;
+      touched.push([name, r]);
       flipLink(r.link, path.join(ROOT, versionDirName(name, r.previous)));
-      flipped.push([name, r]);
     }
+    step = `write ${path.join(ROOT, 'state.json')}`;
+    writeState(ROOT, next);
   } catch (e) {
-    for (const [name, r] of flipped.reverse()) flipLink(r.link, path.join(ROOT, versionDirName(name, r.current)));
-    fail(`could not move ${moves[flipped.length]?.[1].link} (${e.code ?? e.message}); the links are back as they were, nothing changed`);
+    // Put each link back to the release state.json still names, each on its own: one that fails does not stop the rest.
+    const stuck = [];
+    for (const [name, r] of touched.reverse()) {
+      try { flipLink(r.link, path.join(ROOT, versionDirName(name, r.current))); } catch (back) { stuck.push(`${r.link} (${back.code ?? back.message})`); }
+    }
+    fail(`could not ${step} (${e.code ?? e.message}). ${stuck.length
+      ? `These links could not be put back and still point at the release rolled back to, while state.json names the one before: ${stuck.join(', ')}. Point each at its current release in ${ROOT} by hand (versions.mjs status shows them).`
+      : 'Every link is back on its current release and state.json is unchanged: nothing was rolled back.'}`);
   }
-  writeState(ROOT, next);
   say('\nRolled back. Start the dashboard (start.bat).');
 }
 

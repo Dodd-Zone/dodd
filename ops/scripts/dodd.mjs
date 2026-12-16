@@ -47,7 +47,8 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-launch-adapter', 'invalid-launch-strategy', 'invalid-adapter-path', 'staging-refuses-launch-adapter',
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
-  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path']);
+  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
+  'invalid-rollback-arguments']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
@@ -204,10 +205,13 @@ export async function main(input) {
       }
       // rollback is versions.mjs rollback for this workspace: its preview without --yes, its refusals
       // (the dashboard running, an unfinished transaction) and its --yes are its own.
+      // The workspace is the one dodd resolved (and checked for staging): another --ws is refused. The
+      // dashboard port is parsed once (--port N, --port=N, else DODD_DASHBOARD_PORT, else the default)
+      // and passed on exactly once, as versions.mjs reads it.
       if (action === 'rollback') {
-        args.unshift('rollback');
-        if (!args.includes('--ws')) args.push('--ws', ws);
-        if (!args.includes('--port') && env.DODD_DASHBOARD_PORT) args.push('--port', env.DODD_DASHBOARD_PORT);
+        if (args.some(a => a === '--ws' || a.startsWith('--ws='))) throw new Error('invalid-rollback-arguments');
+        const { port, args: rest } = parseLaunchPort(args, env);
+        args.splice(0, args.length, 'rollback', '--ws', ws, '--port', String(port), ...rest);
       }
       if (action === 'upgrade') {
         if (!args.includes('--check') && coreDist(core) !== 'artifact') {

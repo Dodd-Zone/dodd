@@ -104,7 +104,16 @@ assert.ok(forwarded.includes('--ws') && forwarded.includes('--core'), forwarded.
 const back = viaCli('rollback');
 assert.equal(back.status, 0, back.stderr);
 assert.deepEqual(JSON.parse(back.stdout), ['rollback', '--ws', updateWs, '--port', '45999'], 'rollback forwards to versions.mjs rollback for the workspace, without --yes');
-assert.deepEqual(JSON.parse(viaCli('rollback', '--yes').stdout).slice(0, 2), ['rollback', '--yes'], 'the owner\'s --yes is forwarded as given');
+assert.deepEqual(JSON.parse(viaCli('rollback', '--yes').stdout), ['rollback', '--ws', updateWs, '--port', '45999', '--yes'], 'the owner\'s --yes is forwarded as given');
+// The port is parsed once and passed on once: --port=N and --port N both win over DODD_DASHBOARD_PORT.
+assert.deepEqual(JSON.parse(viaCli('rollback', '--port=40001').stdout), ['rollback', '--ws', updateWs, '--port', '40001'], '--port=N reaches versions.mjs as its --port');
+// (dodd's own options first: what follows -- is passed on literally.)
+const viaCliLead = (action, ...a) => spawnSync(process.execPath, [entry, action, '--core', artifactCore, '--ws', updateWs, ...a], { cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_DASHBOARD_PORT: '45999', PATH: probeBin } });
+assert.deepEqual(JSON.parse(viaCliLead('rollback', '--', '--port', '40002', '--yes').stdout), ['rollback', '--ws', updateWs, '--port', '40002', '--', '--yes'], '--port N wins over DODD_DASHBOARD_PORT, once');
+// Another workspace after -- is refused: the resolved one (checked for staging) is the only one.
+const otherWs = viaCliLead('rollback', '--', '--ws', path.join(tmp, 'elsewhere'), '--yes');
+assert.notEqual(otherWs.status, 0);
+assert.match(otherWs.stdout + otherWs.stderr, /invalid-rollback-arguments/, 'a --ws for rollback is refused');
 assert.equal(JSON.parse(viaCli('rollback', '--plan', '--json').stdout).strategy, 'versions');
 const noWs = spawnSync(process.execPath, [entry, 'rollback', '--plan', '--json', '--core', artifactCore], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '' } });
 assert.match(noWs.stdout + noWs.stderr, /workspace-required/, 'rollback needs the workspace whose selection it restores');

@@ -417,6 +417,22 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   const after = readState(AV).repos['dodd-core'];
   check('versions.mjs rollback with no history in state.json: link and state.json both on 1.0.0, history started',
     rb.status === 0 && samePath(linkTarget(alink), path.join(AV, 'dodd-core@1.0.0')) && after.current === '1.0.0' && after.previous === '1.1.0' && after.history?.length === 1 && after.kind === 'artifact', rb.stdout + rb.stderr);
+  // state.json cannot be written (read-only on Windows; its folder read-only elsewhere): the link goes back, nothing rolls back.
+  const stateFile = path.join(AV, 'state.json');
+  const stateBefore = fs.readFileSync(stateFile, 'utf8');
+  const lockDown = (on) => (win ? fs.chmodSync(stateFile, on ? 0o444 : 0o644) : fs.chmodSync(AV, on ? 0o555 : 0o755));
+  lockDown(true);
+  let writable = false;
+  try { fs.writeFileSync(path.join(AV, 'probe.tmp'), 'x'); fs.rmSync(path.join(AV, 'probe.tmp')); writable = !win; } catch { /* locked down, as intended */ }
+  if (writable) console.log('SKIP versions.mjs rollback with an unwritable state.json: this account writes read-only folders (root)');
+  else {
+    const rbFail = spawnSync(process.execPath, [CLI, 'rollback', '--yes', '--core', path.join(AV, 'dodd-core@1.0.0'), '--org', path.join(tmp, 'aorg'), '--port', String(port)], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: '', JARVIS_HOME: '' } });
+    lockDown(false);
+    check('versions.mjs rollback that cannot write state.json puts the link back and says nothing was rolled back',
+      rbFail.status !== 0 && /could not write .*state\.json/.test(rbFail.stderr) && /Every link is back/.test(rbFail.stderr)
+      && samePath(linkTarget(alink), path.join(AV, 'dodd-core@1.0.0')) && fs.readFileSync(stateFile, 'utf8') === stateBefore, rbFail.stdout + rbFail.stderr);
+  }
+  lockDown(false);
 
   // A file symlink in a release folder (Windows needs the right to create one; skipped without it).
   const withFileLink = path.join(AV, 'dodd-core@7.7.7');
