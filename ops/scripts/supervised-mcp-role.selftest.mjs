@@ -19,6 +19,7 @@ import { mcpRole, standinRole, writeFixtureWorkspace } from "./lib/service-roles
 import { DASHBOARD_PORT, mcpServiceFor, productionMcpPlan, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
 import { isPidAlive } from "./pack-services.mjs";
 import { buildHealthReport } from "../../packages/core-lib/src/service-health.mjs";
+import { derivedMcpPort, mcpPortFor, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FAST = { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 };
@@ -62,6 +63,15 @@ try {
   check("DODD_MCP_PORT moves it", plan({ DODD_MCP_PORT: " 41234 " }).port === 41234);
   check("DODD_MCP_HTTP=0: not owned, and quiet", plan({ DODD_MCP_HTTP: "0" }).run === false && plan({ DODD_MCP_HTTP: "0" }).quiet === true);
   check("a non-default dashboard port does not own the shared server", plan({}, { port: 41000 }).run === false && plan({}, { port: 41000 }).quiet === true);
+  // An install moved with `dodd start --port <n>` (dodd.mjs sets DODD_MCP_PORT to <n> + 2) runs its own; any other port does not.
+  check("an install moved to 48472 owns its MCP server on 48474", JSON.stringify(plan({ DODD_MCP_PORT: "48474" }, { port: 48472 })) === JSON.stringify({ run: true, port: 48474 }));
+  check("another dashboard port with an unrelated DODD_MCP_PORT does not", plan({ DODD_MCP_PORT: "40000" }, { port: 48472 }).run === false && plan({ DODD_MCP_PORT: "38474" }, { port: 38473 }).run === false);
+  check("derivedMcpPort: +2, never onto the default install's ports or out of range",
+    derivedMcpPort(38472) === 38474 && derivedMcpPort(48472) === 48474 && derivedMcpPort(38473) === null && derivedMcpPort(38470) === null && derivedMcpPort(65534) === null && derivedMcpPort(1000) === null);
+  check("mcpPortFor: DODD_MCP_PORT, else derived, else the default",
+    mcpPortFor({ DODD_MCP_PORT: "40000" }, 48472) === 40000 && mcpPortFor({}, 48472) === 48474 && mcpPortFor({}, 38473) === 38474 && mcpPortFor({}) === 38474 && mcpPortFor({ DODD_MCP_PORT: " " }, 48472) === 48474);
+  check("runsMcpServer: 38472 always; a moved port only with its derived DODD_MCP_PORT",
+    runsMcpServer(38472, {}) && runsMcpServer(48472, { DODD_MCP_PORT: " 48474 " }) && !runsMcpServer(48472, {}) && !runsMcpServer(38473, { DODD_MCP_PORT: "38475" }));
   check("an invalid DODD_MCP_PORT is refused with its reason", /invalid DODD_MCP_PORT/.test(plan({ DODD_MCP_PORT: "80" }).reason ?? "") && !plan({ DODD_MCP_PORT: "80" }).quiet);
   check("a workspace without content/ is refused", /no content/.test(plan({}, { workspace: path.join(tmpRoot, "empty") }).reason ?? ""));
   check("a core without the server script is refused", /script is missing/.test(plan({}, { coreRoot: tmpRoot }).reason ?? ""));

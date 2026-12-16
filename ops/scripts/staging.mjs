@@ -9,6 +9,7 @@
 //   node ops/scripts/staging.mjs refresh [--ws <prod workspace>]  copy the prod workspace into <org>/dev/<ws> (staging)
 //   node ops/scripts/staging.mjs start   [--core <checkout>] [--pack <checkout>]... [--replace] [--port 38473]
 //                                        the staging dashboard: a dev core checkout on the staging copy
+//   node ops/scripts/staging.mjs stop    [--port 38473]           stop the staging dashboard its serving record names (dodd stop)
 //   node ops/scripts/staging.mjs status                           what is where: branches, the copy's age, what serves the port
 //   every command also takes --org <org folder> (found from the dev clone otherwise)
 //
@@ -42,7 +43,7 @@ const fail = (msg, code = 1) => {
 };
 const args = parseArgs(process.argv.slice(2));
 const cmd = args.cmd;
-if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <setup|refresh|start|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--artifact <pack>[=<folder>]]... [--replace] [--port 38473] (see the header)`, 2);
+if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <setup|refresh|start|stop|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--artifact <pack>[=<folder>]]... [--replace] [--port 38473] (see the header)`, 2);
 
 const where = resolveOrg(CORE, { org: args.org });
 if (where.error) fail(where.error);
@@ -397,6 +398,21 @@ const commands = {
     child.on('exit', (code) => process.exit(code ?? 0));
   },
 
+  /** The staging dashboard on the port, verified like start --replace verifies it; any other listener is left alone. */
+  async stop() {
+    const rec = readServing(L.stagingWs);
+    const listener = await listenerOn(port, rec);
+    if (listener.kind === 'free') {
+      console.log(`Staging dashboard: not running on ${port}`);
+      return;
+    }
+    const decision = servingDecision({ listener, record: rec, core: rec?.core, packs: rec?.packs, port, replace: true });
+    if (decision.action !== 'replace') fail(decision.message, 2);
+    console.log(decision.message);
+    await stopServing(rec);
+    console.log(`Stopped the staging dashboard on ${port}.`);
+  },
+
   async status() {
     const row = (label, dir) => {
       if (!fs.existsSync(path.join(dir, '.git'))) return console.log(`  ${label}: not cloned (${dir})`);
@@ -429,5 +445,5 @@ const commands = {
   },
 };
 
-if (!commands[cmd]) fail('usage: staging.mjs <setup|refresh|start|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--replace] [--port 38473] (see the header)', 2);
+if (!commands[cmd]) fail('usage: staging.mjs <setup|refresh|start|stop|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--replace] [--port 38473] (see the header)', 2);
 await commands[cmd]();

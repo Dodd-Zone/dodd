@@ -613,6 +613,12 @@
       "profile": "shared"
     },
     {
+      "id": "action:stop",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "shared"
+    },
+    {
       "id": "action:sync",
       "kind": "action",
       "source": "ops/scripts/dodd.mjs",

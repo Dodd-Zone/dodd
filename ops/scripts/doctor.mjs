@@ -6,7 +6,8 @@
 //   node ops/scripts/doctor.mjs [--ws <workspace>] [--port <n>] [--quick] [--fetch] [--json]
 //
 // --port <n> (else DODD_DASHBOARD_PORT) is the dashboard port to probe: an install
-// started with `dodd start --port` is not on 38472.
+// started with `dodd start --port` is not on 38472. Its MCP server is probed on DODD_MCP_PORT,
+// else on the port `dodd start --port` derives (the dashboard port + 2).
 // The workspace is --ws, else DODD_HOME (or JARVIS_HOME). --quick skips the slow
 // checks (job definitions, lessons, the imports approval: a few seconds each).
 // --fetch runs git fetch first, so "behind the remote" is current; without it the
@@ -36,7 +37,7 @@ import { PAUSED_LINE, currentSetPreview, pendingGroups, readActivation, verifyOu
 import { checkClaudeAttach, checkStatusline, claudeJsonPathFor } from './claude-sync.mjs';
 import { readAttachState } from './lib/attach.mjs';
 import { checkMcpHealth, isLocalDoddMcpUrl } from './lib/mcp-config.mjs';
-import { isManagedMcpPort, parseMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { isManagedMcpPort, mcpPortFor } from '../../packages/core-lib/src/mcp-ports.mjs';
 import { takeMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { catalogProblems, loadCatalog, matchModel } from '../../packages/core-lib/src/models.mjs';
 import { readQuotas } from '../../packages/core-lib/src/quotas.mjs';
@@ -937,7 +938,8 @@ section = 'Dashboard';
   let portError = false;
   try { selectedPort = selectedDashboardPort(argv, process.env, ROLE); } catch { portError = true; }
   const dashPort = dashboardPort(ROLE, WS, selectedPort);
-  const mcpPort = ROLE !== 'staging' ? parseMcpPort(process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT) : null;
+  // A moved install's MCP server is on DODD_MCP_PORT, else on the port derived from its dashboard port.
+  const mcpPort = ROLE !== 'staging' ? mcpPortFor({ DODD_MCP_PORT: process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT }, selectedPort) : null;
   const [r, mcpHealth, bridge] = await Promise.all([
     portError
       ? Promise.resolve({ result: 'fail', detail: 'invalid --port or DODD_DASHBOARD_PORT (a whole number from 1 to 65535)' })

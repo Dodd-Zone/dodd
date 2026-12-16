@@ -1,0 +1,33 @@
+---
+type: Added
+summary: "dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, and an MCP port that moves with dodd start --port"
+---
+
+## What changed
+- **`dodd stop`** stops this workspace's dashboard on the selected port (`--port <n>` or
+  `DODD_DASHBOARD_PORT`) with the same ownership checks as `dodd start`, and says when nothing
+  listens there or when the workspace's dashboard runs on another port. In a staging copy it runs
+  the new `staging.mjs stop`; a pack launch adapter gets its own `stop`. It is in
+  `action-registry.json` and the capability catalog.
+- **`dodd update` prints its outcome:** where the log is when it begins; at the end the state,
+  what moved (`core 0.61.0 -> 0.61.1`), the core folder now in use (and the previous one), the log,
+  and how to roll back (`dodd stop`, `dodd rollback --yes`, `dodd start`, with `--port` when it is
+  not 38472). Early exits (up to date, blocked, preflight or prepare failed) print their reason too.
+- **Windows:** after `dodd update` the dashboard restarts in a minimised window that closes when the
+  dashboard stops. Before, `start.bat` reopened itself under `cmd /k`, and each update left an
+  empty console window behind.
+- **A second install on another port gets its own MCP port:** `dodd start|open|update --port <n>`
+  sets `DODD_MCP_PORT` to `<n> + 2` when it is unset (never onto 38472–38475 or outside
+  1024–65535), and that install's supervisor runs the MCP server there. `dodd doctor --port <n>`
+  probes the same port instead of the default install's 38474. A staging copy or a test dashboard
+  on another port still runs none.
+- Docs: `dodd update --from <folder>` works; a `--from` folder may hold `<tarball>.sha256`
+  instead of `SHA256SUMS`; `build-artifact.mjs --allow-local-paths` for a local test; setup has no
+  `--port` (use `--no-start`, then `dodd start --port`).
+
+## Upgrade steps
+- **Optional:** a second install started with `dodd start --port <n>` now serves MCP on `<n> + 2`.
+  To point Claude Code, Codex or Antigravity sessions at it, run that harness's sync with
+  `DODD_MCP_PORT=<n + 2>`; the registration is per user, not per install.
+- **Verify:** `dodd stop --port <n>` prints `Stopped the Dodd dashboard on port <n>` or
+  `Nothing listens on port <n>`.

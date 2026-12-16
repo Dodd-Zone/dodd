@@ -797,6 +797,10 @@ yourself; installs and updates do the same checks.
 node ops/scripts/build-artifact.mjs --tag v0.61.0 --out <dir>
 ```
 
+To test it on a personal machine, add `--allow-local-paths` (the local-path check
+below refuses such a build otherwise), and never publish what it builds.
+`dodd update --from <dir>` and the CLI's `setup --from <dir>` take the `--out` folder.
+
 It works from the tag in `--repo` (default: this checkout), never from the working
 tree, and refuses when `package.json` at the tag carries another version or a
 `NEXT_PUBLIC_*` variable is set (Next would bake it into the build). The export

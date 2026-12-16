@@ -118,6 +118,31 @@ assert.equal(JSON.parse(viaCli('rollback', '--plan', '--json').stdout).strategy,
 const noWs = spawnSync(process.execPath, [entry, 'rollback', '--plan', '--json', '--core', artifactCore], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '' } });
 assert.match(noWs.stdout + noWs.stderr, /workspace-required/, 'rollback needs the workspace whose selection it restores');
 
+// `dodd stop`: the stop half of start (stop-running.mjs for this workspace and port), with no pnpm, no build and no
+// extra arguments. A dashboard on another port gets its own MCP port (the dashboard port + 2) unless DODD_MCP_PORT is set.
+const stopPlan = jsonPlan('stop');
+assert.equal(stopPlan.action, 'stop');
+assert.equal(stopPlan.status, 'ready', JSON.stringify(stopPlan));
+assert.ok(stopPlan.prerequisites.some(p => p.name === 'dashboard-stopper' && p.available));
+assert.ok(!stopPlan.prerequisites.some(p => ['pnpm', 'git', 'dashboard-preparation'].includes(p.name)), 'stop needs no pnpm, git or build');
+const extraStop = cli('stop', 'extra', '--plan', '--json', '--core', root, '--ws', ws);
+assert.match(extraStop.stdout + extraStop.stderr, /invalid-start-arguments/);
+const stopSeen = path.join(tmp, 'stop-seen.json');
+write(path.join(artifactCore, 'apps/control-plane/stop-running.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(stopSeen)}, JSON.stringify({ argv: process.argv.slice(2), mcp: process.env.DODD_MCP_PORT ?? null }));\n`);
+const freeProbe = net.createServer();
+await new Promise(resolve => freeProbe.listen(0, '127.0.0.1', resolve));
+const freePort = freeProbe.address().port;
+await new Promise(resolve => freeProbe.close(resolve));
+const stopped = viaCli('stop', '--port', String(freePort));
+assert.equal(stopped.status, 0, stopped.stderr);
+assert.deepEqual(JSON.parse(fs.readFileSync(stopSeen, 'utf8')), { argv: ['--port', String(freePort), '--ws', updateWs], mcp: String(freePort + 2) });
+assert.match(stopped.stdout, new RegExp(`Nothing listens on port ${freePort}: no dashboard to stop`));
+assert.equal(JSON.parse(viaCli('start', '--plan', '--json').stdout).mcpPort, 46001, 'DODD_DASHBOARD_PORT 45999 derives MCP port 46001');
+const explicitMcp = spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', artifactCore, '--ws', updateWs], {
+  cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', DODD_MCP_PORT: '41234', PATH: probeBin } });
+assert.equal(JSON.parse(explicitMcp.stdout).mcpPort, 41234, 'an explicit DODD_MCP_PORT wins');
+assert.equal(jsonPlan('start', '--port', '38472').mcpPort, 38474, 'the default install keeps 38474');
+
 // Verify the persistent desktop-console route and exercise its exact encoded
 // transport without opening a real window or launching the production app.
 const consoleResult = path.join(tmp, 'console-argv.json');
@@ -332,6 +357,10 @@ assert.equal(buildFailure.status, 1, buildFailure.stderr);
 assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']);
 assert.equal(readStatus().state, 'rolled-back');
 assert.match(readStatus().error, /the new release did not start: Launch adapter could not prepare/);
+// `dodd update` says what happened: the state, the plan and where the log is.
+assert.match(buildFailure.stdout, /Not updated: the update was rolled back: the new release did not start/);
+assert.match(buildFailure.stdout, /planned: core 1\.0\.0 -> 2\.0\.0/);
+assert.ok(buildFailure.stdout.includes(`log: ${readStatus().log}`), buildFailure.stdout);
 assert.match(fs.readFileSync(readStatus().log, 'utf8'), /fixture compiler failed/);
 
 flipLink(coreLink, oldCore);
@@ -341,6 +370,16 @@ const buildSuccess = runUpdater('--expected-plan', reviewedPlan);
 assert.equal(buildSuccess.status, 0, buildSuccess.stderr + JSON.stringify(readStatus()));
 assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0', 'check:2.0.0', 'start:2.0.0']);
 assert.equal(readStatus().state, 'updated');
+assert.match(buildSuccess.stdout, /^Dodd update: workspace .*, port \d+\. Log: /m);
+assert.match(buildSuccess.stdout, /\nUpdated\.\n  changed: core 1\.0\.0 -> 2\.0\.0\n/);
+assert.ok(buildSuccess.stdout.includes(`core folder: ${fs.realpathSync.native(newCore)} (was ${fs.realpathSync.native(oldCore)})`), buildSuccess.stdout);
+assert.ok(buildSuccess.stdout.includes(`log: ${readStatus().log}`), buildSuccess.stdout);
+assert.ok(buildSuccess.stdout.includes(`roll back: dodd stop --port ${port}, then dodd rollback --yes --port ${port}, then dodd start --port ${port}`), buildSuccess.stdout);
+assert.match(driftedUpdate.stdout, /Not updated, nothing was stopped: no plan: The upgrade plan changed after preflight/);
+// The Windows restart: a minimised window that closes with the dashboard (no start.bat cmd /k reopen).
+const updaterSource = fs.readFileSync(path.join(root, 'ops/scripts/update.mjs'), 'utf8');
+assert.match(updaterSource, /'start', '"Dodd dashboard"', '\/min', 'cmd\.exe', '\/d', '\/c', '\.\\\\start\.bat'/);
+assert.match(updaterSource, /env: \{ \.\.\.restartEnv, DODD_CONSOLE: '1' \}/);
 
 write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n  staging: true\n');
 assert.equal((await launchStrategy(ws, root)).name, 'staging');

@@ -117,7 +117,8 @@ node ops/scripts/doctor.mjs --ws <workspace>
 It is read-only: it reports, with the fix for each problem, and changes nothing.
 It probes the dashboard on 38472 (a staging copy: its own port); for an install
 started on another port (`dodd start --port`), pass `--port <n>` or set
-`DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you.
+`DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you. The MCP server is
+probed on `DODD_MCP_PORT`, else on that port plus 2, where `dodd start --port` runs it.
 It checks:
 - the last complete content index rebuild duration, with a warning above 2,000 ms;
 - the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when
@@ -193,7 +194,9 @@ workspace by hand, or whenever the dashboard or the `dodd:*` skills look wrong.
 
 ```bash
 dodd update                 # the newest release; restarts the dashboard
+dodd update --from <folder> # the same, from release files downloaded by hand (offline)
 dodd update --check         # the plan and what blocks it, as JSON; changes nothing
+dodd stop                   # stop the dashboard (rollback needs it stopped)
 dodd rollback               # what going back would move; changes nothing
 dodd rollback --yes         # go back to what you had before the last update
 ```
@@ -202,7 +205,12 @@ dodd rollback --yes         # go back to what you had before the last update
 `update.mjs`, which runs `upgrade.mjs` in phases ([shipping.md](shipping.md#the-update-transaction-v052)):
 it installs the new releases beside the running ones while the dashboard keeps
 running, stops the dashboard only for the switch and the migrations, and starts it
-again. Where the core's release comes from depends on how it was installed:
+again. It prints where its log is when it begins, and its outcome when it ends: the
+state (updated, up to date, rolled back, failed), what moved from which version to
+which, the core folder now in use, the log, and how to roll back. The same outcome is
+in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
+the restarted dashboard runs in a minimised window that closes when it stops. Where
+the core's release comes from depends on how it was installed:
 
 - **An installed release** (`npx @dodd-zone/dodd@latest setup`): the newest GitHub
   Release that carries this platform's artifact, checked like at install (its tag on
@@ -225,8 +233,8 @@ and pack releases and the pack lock as they were before the last update. Without
 `--revert-migrations`. A `--ws` is refused (`invalid-rollback-arguments`): `dodd`
 finds `<org>/dodd` on its own; for a workspace with another name, run it from the
 workspace folder or set `DODD_HOME`. It refuses
-while the dashboard runs, so stop the dashboard first (Ctrl+C in the window that runs
-it), and run `dodd start` afterwards. For a dashboard on another port, pass
+while the dashboard runs, so stop the dashboard first (`dodd stop`, or Ctrl+C in the
+window that runs it), and run `dodd start` afterwards. For a dashboard on another port, pass
 `--port <number>` (or set `DODD_DASHBOARD_PORT`), so it checks that port. When the
 switch fails part-way, it puts the links back as they were; if that fails too, it
 says what is left to do (`upgrade.mjs --recover`, or the links to fix by hand). When
@@ -236,9 +244,11 @@ hash to what the update recorded. Rollback needs the versions layout, which ever
 installed release has; a clone gets it once with
 `node ops/scripts/versions.mjs adopt --ws <workspace>`.
 
-**Another version, offline, or a clone moving to releases.** `dodd update` always
-takes the newest release from GitHub. For anything else, stop the dashboard and run
-`upgrade.mjs` from the core yourself, then `dodd start`:
+**Another version, offline, or a clone moving to releases.** `dodd update` takes the
+newest release from GitHub, or, with `--from <folder>`, the release files in that
+folder (the same folder `upgrade.mjs --from` takes, below), offline. For another
+version or a clone moving to releases, stop the dashboard and run `upgrade.mjs` from
+the core yourself, then `dodd start`:
 
 ```bash
 node <core>/ops/scripts/upgrade.mjs --check --ws <workspace>    # what an update would do; changes nothing but the fetch
@@ -249,8 +259,9 @@ node <core>/ops/scripts/upgrade.mjs --ws <workspace> --dist artifact
 
 - `--to <version>` picks a release other than the newest.
 - `--from <folder or bundle>` installs from files copied over: for an installed release, a
-  folder with the platform's tarball, its `.dodd-release.json` and `SHA256SUMS`; for
-  a clone, a bundle ([shipping.md](shipping.md#without-the-remote)).
+  folder with the platform's tarball, its `.dodd-release.json` and `SHA256SUMS` (or
+  `<tarball>.sha256`, what `build-artifact.mjs --out` writes); for a clone, a bundle
+  ([shipping.md](shipping.md#without-the-remote)).
 - `--dist artifact` moves a clone in the versions layout to installed releases at
   its next release. The git folder stays as the previous release, so `dodd rollback`
   goes back to it. A clone that is not moved keeps updating from git as before.
@@ -608,7 +619,7 @@ Another dashboard (or a stale one) is running. On Windows, `start.bat` stops a
 running dashboard itself, so this means something else holds the port: the
 window says which process.
 
-- Stop a dashboard with Ctrl C in its window.
+- Stop a dashboard with `dodd stop` (`--port <n>` for another port), or Ctrl C in its window.
 - Or find the process: `netstat -ano | findstr 38472` on Windows,
   `lsof -i :38472` elsewhere.
 - Or run a second server on another port ([setup.md](setup.md)).
