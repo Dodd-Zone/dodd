@@ -23,7 +23,7 @@ import { parseOriginUrl, verifyRelease } from './pack-provenance.mjs';
 import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs';
 import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
-import { prepareVersion, readState, samePath, versionDirName, versionInfo } from './versions.mjs';
+import { folderRevision, prepareVersion, readState, samePath, takeInstallLock, versionDirName, versionInfo } from './versions.mjs';
 import { yamlLib } from './migrations.mjs';
 import { configFileOf } from './legacy-names.mjs';
 
@@ -158,6 +158,19 @@ export async function applyMove(plan, { ws, coreRoot, coreVersion, install = () 
     });
     toLock = await candidateLock({ ws, toCore: { dir: coreRoot, version: coreVersion }, moduleRoots: [path.join(coreRoot, 'modules'), ...roots, ...(plan.oldDir ? [] : [path.join(dir, 'modules')])], add: [id] });
   }
+  // The switch holds versions/.install.lock, as an update's does: no dodd setup moves the core link or
+  // writes state.json meanwhile (lib/versions.mjs takeInstallLock).
+  let release;
+  try { release = takeInstallLock(root); } catch (e) { return refuse(e.code, `${e.message}; nothing was moved`); }
+  try {
+    return switchMove({ ws, root, repo, id, version, store, link, dir, plan, toLock, fault });
+  } finally {
+    release();
+  }
+}
+
+/** applyMove's transaction, under versions/.install.lock. */
+function switchMove({ ws, root, repo, id, version, store, link, dir, plan, toLock, fault }) {
   // The transaction (kind install): from the folder (or nothing) at the link path, to the release behind a
   // link. It names the whole selection, every registered repo unchanged, so the selections it saves on
   // commit stay a complete "what runs together" for versions.mjs rollback.
@@ -166,7 +179,7 @@ export async function applyMove(plan, { ws, coreRoot, coreVersion, install = () 
   const unchanged = Object.entries(state.repos).flatMap(([name, r]) => {
     const at = path.join(root, versionDirName(name, r.current));
     if (name === repo || !isLink(r.link) || !samePath(r.link, at)) return [];
-    return [{ name, role: samePath(path.dirname(r.link), path.join(org, 'packages')) ? 'pack' : 'core', packId: null, link: r.link, dir: at, version: r.current, revision: tryGit('-C', at, 'rev-parse', 'HEAD') }];
+    return [{ name, role: samePath(path.dirname(r.link), path.join(org, 'packages')) ? 'pack' : 'core', packId: null, link: r.link, dir: at, version: r.current, revision: (() => { try { return folderRevision(at); } catch { return null; } })() }]; // a release artifact core: its manifest's commit
   });
   const from = { name: repo, role: 'pack', packId: id, link: null, dir: link, version: plan.oldVersion ?? version, revision: plan.kind === 'add' ? plan.revision : null };
   const to = { name: repo, role: 'pack', packId: id, link, dir, version, revision: plan.revision };

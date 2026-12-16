@@ -37,7 +37,9 @@
 // migrations, doctor), in <out>/aorg: git->artifact (the git folder kept as previous), rollback across
 // kinds, artifact->artifact, rollback, a crash at each step of prepare and switch with its recovery,
 // and a rollback to a release folder GC removed (extracted again from the cache; a tampered cache is
-// refused). The artifacts are built with lib/release-artifact.mjs and read from a folder (--from):
+// refused); then versions/.install.lock held by dodd setup (commit, rollback and recovery refuse; a setup
+// between prepare and commit stops the commit), a rollback to a changed artifact folder (refused;
+// --reextract), and a commit rename that Windows refuses for a moment (retried). The artifacts are built with lib/release-artifact.mjs and read from a folder (--from):
 // no network. Their dependencies resolve from <out>/node_modules (links to this checkout's).
 
 import fs from 'node:fs';
@@ -986,6 +988,14 @@ async function artifactRows() {
     check(viaDodd.status === 0 && checked?.plan?.dist?.current === 'artifact' && checked.plan.core?.target === '0.61.2' && !checked.blockers?.length, 'dodd update reaches the artifact plan through update.mjs and upgrade.mjs (--from passed through)', tailOf(viaDodd));
     const { plan } = planOf(['--to', '0.61.1']);
     check(plan?.dist?.current === 'artifact' && plan.core?.target === '0.61.1', 'an artifact core plans from release artifacts', JSON.stringify(plan));
+    // Its notes are inside the artifact: --check says they come after the download, in text and in the plan.
+    const text = upgrade(['--check', '--to', '0.61.1']);
+    check(plan?.core?.notes === 'after-download' && text.status === 0 && /Core upgrade notes: not known yet/.test(text.out) && !/^No upgrade notes\./m.test(text.out), '--check: the core\'s upgrade notes arrive after the download (text and JSON)', tailOf(text));
+    // An artifact core outside the layout cannot be adopted (adopt takes git checkouts): the advice is to reinstall.
+    const loose = path.join(OUT, 'loose', 'dodd-core');
+    fs.cpSync(folder('0.61.0'), loose, { recursive: true, verbatimSymlinks: true });
+    const outside = upgradeIn(loose, ['--check']);
+    check(outside.status !== 0 && /outside the versions layout/.test(outside.out) && /npx @dodd-zone\/dodd@latest setup/.test(outside.out) && !/adopt first/.test(outside.out), 'an artifact core outside the layout is told to reinstall, not to adopt', tailOf(outside));
     const r = cmd('apply', apply('0.61.1'));
     check(r.status === 0 && at('0.61.1') && st().current === '0.61.1' && st().previous === '0.61.0' && aj().state === 'committed', 'committed: 0.61.1 current, 0.61.0 previous', tailOf(r));
     check(/Fixture release 0\.61\.1/.test(r.out), 'its changelog is read from the installed release');
@@ -1023,5 +1033,64 @@ async function artifactRows() {
     fs.writeFileSync(cached, good);
     const r = cmd('rollback', versionsCli(['rollback', '--yes']));
     check(r.status === 0 && at('0.61.0') && readReceipt(folder('0.61.0'))?.commit === commits['0.61.0'] && readManifest(folder('0.61.0')).version === '0.61.0', 'extracted again and rolled back to 0.61.0', tailOf(r));
+  });
+
+  // versions/.install.lock as the bootstrap CLI's dodd setup holds it: { pid, startedAt, by }, a live process.
+  const installLock = path.join(AV, '.install.lock');
+  const holdLock = () => fs.writeFileSync(installLock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
+  const dropLock = () => fs.rmSync(installLock, { force: true });
+  /** One phase of the update, as update.mjs runs it (this process holds the update lock). */
+  const phase = (args, extraEnv) => upgradeIn(real(LINK), [...args, '--owner-pid', String(process.pid)], extraEnv);
+  const prepared = (label) => {
+    const { plan } = planOf(['--to', '0.61.1']);
+    const r = cmd(label, phase(['--phase', 'prepare', '--to', '0.61.1', '--expected-plan', plan?.planId ?? '-']));
+    return { r, txn: lastJson(r.stdout)?.txn ?? null };
+  };
+  const pointAt = (v) => { if (isLink(LINK)) (win ? fs.rmdirSync : fs.unlinkSync)(LINK); fs.symlinkSync(folder(v), LINK, win ? 'junction' : 'dir'); };
+  const setCurrent = (v, previous) => { const s = JSON.parse(fs.readFileSync(path.join(AV, 'state.json'), 'utf8')); Object.assign(s.repos['dodd-core'], { current: v, previous }); fs.writeFileSync(path.join(AV, 'state.json'), JSON.stringify(s, null, 2)); };
+
+  await row('a-lock', 'dodd setup holding versions/.install.lock: commit, rollback and recovery refuse and change nothing; a setup that moved the link since prepare stops the commit', async () => {
+    const p1 = prepared('prepare');
+    holdLock();
+    const c = cmd('commit, lock held', phase(['--phase', 'commit', '--txn', p1.txn ?? '-', '--yes']));
+    check(p1.txn && c.status !== 0 && /another install, update or rollback runs/.test(c.out) && /Nothing was switched/.test(c.out) && aj().state === 'abandoned' && at('0.61.0') && st().current === '0.61.0', 'commit: refused, the transaction abandoned, still on 0.61.0', `${tailOf(p1.r)} | ${tailOf(c)}`);
+    const rb = cmd('rollback, lock held', versionsCli(['rollback', '--yes']));
+    check(rb.status !== 0 && /another install, update or rollback runs/.test(rb.out) && /Nothing was changed/.test(rb.out) && at('0.61.0') && st().current === '0.61.0', 'versions.mjs rollback --yes: refused, nothing changed', tailOf(rb));
+    const from = real(LINK);
+    dropLock();
+    const crash = cmd('crash in the switch', apply('0.61.1', [], { DODD_UPGRADE_FAULT: 'gap:dodd-core' }));
+    holdLock();
+    const rec = cmd('recover, lock held', upgradeIn(from, ['--recover', '--yes']));
+    check(crash.status === 70 && rec.status !== 0 && /busy/.test(rec.out) && aj().state === 'switching', 'recovery: refused while it is held, the transaction left for it', `${tailOf(crash)} | ${tailOf(rec)}`);
+    dropLock();
+    const rec2 = cmd('recover', upgradeIn(from, ['--recover', '--yes']));
+    check(rec2.status === 0 && at('0.61.0') && aj().state === 'rolled-back', 'once released, recovery rolls back to 0.61.0', tailOf(rec2));
+    // What dodd setup does between prepare and commit: the link and state.json move to another release.
+    const p2 = prepared('prepare again');
+    pointAt('0.61.2');
+    setCurrent('0.61.2', '0.61.0');
+    const moved = cmd('commit after a setup', phase(['--phase', 'commit', '--txn', p2.txn ?? '-', '--yes']));
+    check(p2.txn && moved.status !== 0 && /selection-moved|changed since this update was prepared/.test(moved.out) && aj().state === 'abandoned' && at('0.61.2'), 'commit after a setup moved the link: refused, the setup\'s link left as it is', tailOf(moved));
+    pointAt('0.61.0');
+    setCurrent('0.61.0', '0.61.2');
+    check(!fs.existsSync(installLock), 'every run released versions/.install.lock');
+  });
+
+  await row('a-changed', 'a rollback to a changed release artifact folder is refused; --reextract replaces it from the cache', async () => {
+    const r = cmd('apply', apply('0.61.1'));
+    check(r.status === 0 && at('0.61.1') && st().previous === '0.61.0', 'updated to 0.61.1, 0.61.0 previous', tailOf(r));
+    const changed = path.join(folder('0.61.0'), 'CHANGELOG.md');
+    const good = fs.readFileSync(changed, 'utf8');
+    fs.appendFileSync(changed, 'changed by hand\n');
+    const bad = cmd('dodd rollback --yes', dodd('rollback', ['--yes']));
+    check(bad.status !== 0 && /no longer matches its release/.test(bad.out) && /CHANGELOG\.md changed/.test(bad.out) && /--reextract/.test(bad.out) && at('0.61.1'), 'refused, naming the file and offering --reextract; still on 0.61.1', tailOf(bad));
+    const ok = cmd('rollback --reextract', versionsCli(['rollback', '--reextract', '--yes']));
+    check(ok.status === 0 && at('0.61.0') && fs.readFileSync(changed, 'utf8') === good && readReceipt(folder('0.61.0'))?.commit === commits['0.61.0'], 'replaced from the cache, then rolled back to 0.61.0', tailOf(ok));
+  });
+
+  await row('a-retry', 'the commit rename of an artifact install, refused twice with EBUSY (a scanner on Windows), is retried and the update commits', async () => {
+    const r = cmd('apply', apply('0.61.2', [], { DODD_UPGRADE_FAULT: 'artifact:rename-busy' }));
+    check(r.status === 0 && (r.out.match(/EBUSY at the commit rename/g) ?? []).length === 2 && at('0.61.2') && aj().state === 'committed' && readReceipt(folder('0.61.2'))?.commit === commits['0.61.2'], 'two refused renames, then installed and committed', tailOf(r));
+    check(!fs.readdirSync(AV).some((n) => n.includes('.extract-')), 'no temporary folder left');
   });
 }

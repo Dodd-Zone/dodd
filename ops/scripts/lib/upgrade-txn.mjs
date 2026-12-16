@@ -18,7 +18,7 @@ import { activeIds, checkPacks } from './pack-check.mjs';
 import { revertMigrationRun } from './migrations.mjs';
 import { readRun } from './migration-runs.mjs';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';
-import { artifactOf, folderKind, folderRevision, readState, samePath, versionDirName } from './versions.mjs';
+import { artifactOf, folderKind, folderRevision, linkTarget, readState, samePath, takeInstallLock, versionDirName } from './versions.mjs';
 import { inspectDashboardOwner } from './dashboard-ownership.mjs';
 
 const coded = (code, message) => Object.assign(new Error(message), { code });
@@ -195,13 +195,53 @@ export function stateAfter(root, from, to, extra = {}) {
 }
 
 /**
+ * In the versions layout the switch holds versions/.install.lock, the lock the bootstrap CLI's `dodd setup`
+ * holds for its whole run (lib/versions.mjs takeInstallLock): the two never move links or state.json at the
+ * same time. Returns its release (a no-op in a single checkout); throws `busy` while another process holds it.
+ */
+const switchLock = (txn) => (txn.root ? takeInstallLock(txn.root) : () => {});
+
+/**
+ * Whether the links and state.json are still the *from* selection: a `dodd setup` (or a hand edit) between
+ * prepare and commit moved them. Returns the differences, as lines.
+ */
+function fromMoved(txn, from) {
+  if (!txn.root) return [];
+  const repos = readState(txn.root)?.repos ?? {};
+  return from.filter((r) => r.link).flatMap((r) => [
+    ...(samePath(linkTarget(r.link) ?? '', r.dir) ? [] : [`${r.link} no longer points at ${r.dir}`]),
+    ...(repos[r.name]?.current === r.version ? [] : [`state.json names ${r.name} ${repos[r.name]?.current ?? '(none)'}, not ${r.version}`]),
+  ]);
+}
+
+/**
  * Commit (4.4, 4.5), with the dashboard stopped: `switching`, the switch (lock, pack links, core
  * link, state.json; in a single checkout `switchSingle(journal)` fast-forwards and installs),
  * `switched`; the to-core's migrations (`migrate(toCore, journal)` returns { ok, run, error }; V3),
  * `migrated`; the to-core's gate on the real lock and module roots (V2), `verified`. Any failure
  * (V1, V2, V3) rolls back and is rethrown with `rolledBack` set to the rollback's journal.
+ * All of it holds versions/.install.lock (switchLock). When another installer holds it, or moved the
+ * links since prepare, nothing is switched: the transaction is abandoned (`busy`, `selection-moved`).
  */
 export async function commit(txn, { migrate, switchSingle, restoreSingle, fault = () => {}, log = () => {} }) {
+  let release;
+  try {
+    release = switchLock(txn);
+    const moved = fromMoved(txn, loadSelection(txn, 'from').repos);
+    if (moved.length) throw coded('selection-moved', `the versions folder changed since this update was prepared (another installer, such as dodd setup, ran): ${moved.join('; ')}`);
+  } catch (e) {
+    release?.();
+    e.rolledBack = advance(txn, 'abandoned', { result: { code: e.code ?? 'commit-refused', message: e.message } });
+    throw e;
+  }
+  try {
+    return await switchAndVerify(txn, { migrate, switchSingle, restoreSingle, fault, log });
+  } finally {
+    release();
+  }
+}
+
+async function switchAndVerify(txn, { migrate, switchSingle, restoreSingle, fault, log }) {
   let j = advance(txn, 'switching');
   try {
     const to = loadSelection(txn, 'to');
@@ -264,10 +304,18 @@ export function restoreMoved(j) {
   }
 }
 
-/** Rollback (4.5) to the *from* selection, run by this (from-)core. One that switched nothing yet is abandoned. */
+/**
+ * Rollback (4.5) to the *from* selection, run by this (from-)core. One that switched nothing yet is abandoned.
+ * The switch back holds versions/.install.lock (re-entrant: a failed commit already holds it).
+ */
 export function rollbackTxn(txn, { restoreSingle = () => {}, fault } = {}) {
   if (['preparing', 'prepared'].includes(pendingTransaction(txn.workspace)?.state)) return advance(txn, 'abandoned', { result: { code: 'abandoned' } });
-  return rollback(txn, { fault, findRun: runFinder(txn.workspace), revertMigrations: revertMigrations(txn.workspace), restore: (j) => { if (!txn.root) restoreSingle(j); restoreMoved(j); } });
+  const release = switchLock(txn);
+  try {
+    return rollback(txn, { fault, findRun: runFinder(txn.workspace), revertMigrations: revertMigrations(txn.workspace), restore: (j) => { if (!txn.root) restoreSingle(j); restoreMoved(j); } });
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -285,9 +333,19 @@ export function dashboardOnTo(ws, port) {
   };
 }
 
-/** Recovery (4.6). */
+/**
+ * Recovery (4.6). In the versions layout it holds versions/.install.lock while it rolls back or commits:
+ * while another installer holds it, recovery refuses (`busy`) and changes nothing.
+ */
 export function recoverWs(ws, { port, restoreSingle = () => {}, ownerPid, fault, keepChanges = false } = {}) {
-  return recover({ workspace: ws, ownerPid, fault, keepChanges, findRun: runFinder(ws), revertMigrations: revertMigrations(ws), restore: (j) => { if (j.layout === 'single') restoreSingle(j); restoreMoved(j); }, observedRunning: dashboardOnTo(ws, port) });
+  const root = pendingTransaction(ws)?.root ?? null;
+  let release;
+  try { release = root ? takeInstallLock(root) : () => {}; } catch (e) { return { ok: false, code: e.code, message: e.message }; }
+  try {
+    return recover({ workspace: ws, ownerPid, fault, keepChanges, findRun: runFinder(ws), revertMigrations: revertMigrations(ws), restore: (j) => { if (j.layout === 'single') restoreSingle(j); restoreMoved(j); }, observedRunning: dashboardOnTo(ws, port) });
+  } finally {
+    release();
+  }
 }
 
 /**

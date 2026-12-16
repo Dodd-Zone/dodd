@@ -19,7 +19,7 @@ import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { isStaging } from "@/lib/staging";
-import { updateOutcome, type CliUpgradeReceipt } from "../../../../ops/scripts/lib/update-receipts.mjs";
+import { installedRevision, updateOutcome, type CliUpgradeReceipt } from "../../../../ops/scripts/lib/update-receipts.mjs";
 import { repoName, versionInfo } from "../../../../ops/scripts/lib/versions.mjs";
 
 const run = promisify(execFile);
@@ -253,16 +253,20 @@ export async function getInstallStatus(): Promise<InstallStatus> {
   // at its tag and fetches only tags; a -legacy folder is the checkout from before.
   const folder = versionInfo(ROOT);
   const layout: InstallLayout = folder && !folder.legacy ? "versions" : "single";
+  // A release artifact has no git, and git would answer for a repository around its folder: its
+  // revision is the commit its manifest names (as installedRevision reads it for the CLI receipt).
+  const artifact = artifactCore();
+  const noGit = () => Promise.resolve(null);
   const [branch, counts, tags, status, mig, revision, at, tagCommit] = await Promise.all([
-    git(["branch", "--show-current"]),
-    git(["rev-list", "--left-right", "--count", "HEAD...origin/main"]),
-    git(["tag", "-l", "v*"]),
-    git(["status", "--porcelain"]),
+    artifact ? noGit() : git(["branch", "--show-current"]),
+    artifact ? noGit() : git(["rev-list", "--left-right", "--count", "HEAD...origin/main"]),
+    artifact ? noGit() : git(["tag", "-l", "v*"]),
+    artifact ? noGit() : git(["status", "--porcelain"]),
     migrations(),
-    git(["rev-parse", "HEAD"]),
-    git(["describe", "--tags", "--exact-match", "HEAD"]),
+    artifact ? Promise.resolve(installedRevision(ROOT).revision) : git(["rev-parse", "HEAD"]),
+    artifact ? noGit() : git(["describe", "--tags", "--exact-match", "HEAD"]),
     // Peeled: release tags are annotated, so the tag object itself is not HEAD.
-    layout === "versions" && version ? git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]) : Promise.resolve(null),
+    layout === "versions" && version && !artifact ? git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]) : noGit(),
   ]);
   const [ahead, behind] = counts ? counts.split(/\s+/).map(Number) : [null, null];
   const releases = (tags ?? "")
@@ -271,7 +275,7 @@ export async function getInstallStatus(): Promise<InstallStatus> {
     .filter((t) => /^\d+\.\d+\.\d+$/.test(t))
     .sort(compareVersions);
   // A release artifact core has no tags: its newest release is the release check's (GitHub Releases).
-  const latest = artifactCore() ? artifactLatest() : releases[releases.length - 1];
+  const latest = artifact ? artifactLatest() : releases[releases.length - 1];
   const newerRelease = version && latest && compareVersions(latest, version) > 0 ? latest : null;
 
   const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
@@ -296,8 +300,12 @@ export async function getInstallStatus(): Promise<InstallStatus> {
   return {
     packs,
     layout,
-    atTag:
-      layout === "versions"
+    // A release artifact is a release (its manifest names the commit); a git folder must sit on its tag.
+    atTag: artifact
+      ? version && revision
+        ? version
+        : null
+      : layout === "versions"
         ? version && revision && tagCommit === revision
           ? version
           : null

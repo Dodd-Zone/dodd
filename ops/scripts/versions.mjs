@@ -6,7 +6,7 @@
 //   node ops/scripts/versions.mjs status   [--ws <workspace>] [--json]
 //   node ops/scripts/versions.mjs adopt    --ws <workspace> [--yes]   move today's single checkouts into the layout
 //   node ops/scripts/versions.mjs undo     [--ws <workspace>] [--yes] put the single checkouts back (the -legacy folders)
-//   node ops/scripts/versions.mjs rollback [--ws <workspace>] [--revert-migrations] [--yes]
+//   node ops/scripts/versions.mjs rollback [--ws <workspace>] [--revert-migrations] [--reextract] [--yes]
 //                                                                     back to the previous committed selection
 //                                                                     (or, before any, each repo's previous release)
 //   node ops/scripts/versions.mjs gc       [--include-legacy] [--yes] remove release folders nothing uses
@@ -14,9 +14,14 @@
 //   --core <checkout> (default: the core this script is in) and --port <dashboard port> (38472)
 //
 // Without --yes, adopt, undo, rollback and gc show what they would do and change nothing.
-// adopt, undo and rollback refuse while the dashboard runs (port 38472): it runs from the
-// folders being switched. Open Claude sessions may stay open: a session's Dodd MCP server
-// keeps the release folder it started from; new sessions get the new one.
+// adopt, undo and rollback refuse while the dashboard runs (its port: --port, else 38472): it runs from the
+// folders being switched. rollback and gc --yes hold versions/.install.lock, as an update's switch and the
+// bootstrap CLI's dodd setup do (lib/versions.mjs takeInstallLock): they refuse while one of those runs.
+// Before rollback switches to a release artifact folder it checks the folder against its receipt and
+// manifest; a changed one is refused, and --reextract replaces it from the cached release artifact.
+// gc also lists (and with --yes removes) the temporary folders of interrupted artifact installs.
+// Open Claude sessions may stay open: a session's Dodd MCP server keeps the release folder it
+// started from; new sessions get the new one.
 // upgrade.mjs installs releases into this layout once it is adopted.
 //
 // With a workspace whose updates committed a selection (.dodd/updates/selections, v0.52), rollback is an
@@ -39,9 +44,10 @@ import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
-  artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion,
-  readState, removeVersionDir, smokeMcp, versionDirName, versionInfo, versionsRoot, writeState,
+  artifactFolderProblems, artifactOf, cacheGcPlan, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir,
+  prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, smokeMcp, takeInstallLock, versionDirName, versionInfo, versionsRoot, writeState,
 } from './lib/versions.mjs';
+import { verifyCached } from './lib/release-fetch.mjs';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -60,7 +66,10 @@ const fail = (msg, code = 1) => {
   process.exit(code);
 };
 const wsArg = opt('--ws') || process.env.DODD_HOME;
-const WS = wsArg && fs.existsSync(path.join(wsArg, 'content')) ? path.resolve(wsArg) : null;
+// A workspace has content/ or its config (a new one may not have content/ yet).
+const isWorkspace = (d) => ['content', 'dodd.config.yaml', 'jarvis.config.yaml'].some((f) => fs.existsSync(path.join(d, f)));
+const WS = wsArg && isWorkspace(wsArg) ? path.resolve(wsArg) : null;
+const PORT = Number(opt('--port') || 38472);
 
 // The core's link: for a version folder the junction state.json names; for a single checkout the folder itself.
 const selfInfo = versionInfo(SELF_CORE);
@@ -75,7 +84,57 @@ const portBusy = (port) =>
     s.once('error', () => resolve(false));
   });
 async function refuseWhileDashboardRuns() {
-  if (await portBusy(Number(opt('--port') || 38472))) fail('the dashboard is running (port 38472): it runs from the folders being switched. Stop it (close its window, or apps/control-plane/stop-running.ps1), then run this again; start.bat starts it afterwards.');
+  if (await portBusy(PORT)) fail(`the dashboard is running (port ${PORT}): it runs from the folders being switched. Stop it (close its window, or apps/control-plane/stop-running.ps1), then run this again; start.bat starts it afterwards.`);
+}
+/** versions/.install.lock for the rest of this run (released on exit, fail() included). */
+function holdInstallLock() {
+  let release;
+  try { release = takeInstallLock(ROOT); } catch (e) { fail(`${e.message}. Nothing was changed.`); }
+  process.on('exit', release);
+}
+/**
+ * The artifact folders a rollback would switch to that no longer match their release: [{ t, problems, cached }].
+ * `cached`: the release is in versions/cache with the digest recorded, so --reextract can replace the folder.
+ */
+async function changedArtifacts(targets) {
+  const out = [];
+  for (const t of targets) {
+    if (!fs.existsSync(t.dir)) continue;
+    let kind;
+    try { kind = folderKind(t.dir); } catch (e) { fail(`${e.message}; nothing was changed`); }
+    if (kind !== 'artifact') continue;
+    const problems = artifactFolderProblems(t.dir, { sha256: t.artifact?.sha256 ?? null });
+    if (!problems.length) continue;
+    const anchor = t.artifact ?? artifactOf(t.dir);
+    let cached = false;
+    if (anchor) try { await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } }); cached = true; } catch { /* not in the cache, or changed there */ }
+    out.push({ t: { ...t, artifact: anchor }, problems, cached });
+  }
+  return out;
+}
+/** Refuse a changed artifact folder, or (--reextract) say it is replaced. Returns the ones to replace. */
+function judgeChanged(changed) {
+  for (const c of changed) say(`  ${path.basename(c.t.dir)} no longer matches its release (${c.problems.slice(0, 3).join(', ')})${flag('--reextract') && c.cached ? ': it is replaced by a fresh copy from the cached release artifact' : ''}`);
+  const stuck = changed.filter((c) => !flag('--reextract') || !c.cached);
+  if (stuck.length) {
+    const offer = stuck.filter((c) => c.cached);
+    fail(`not rolling back to a changed release folder: ${stuck.map((c) => c.t.dir).join(', ')}. Nothing was changed. ${offer.length && !flag('--reextract')
+      ? 'Run the rollback again with --reextract --yes (dodd rollback --reextract --yes) to replace it with a fresh copy from the cached release artifact (the changed folder is deleted).'
+      : 'Its release artifact is not in versions/cache with the recorded digest: restore the folder, or reinstall that release.'}`);
+  }
+  return changed.map((c) => c.t);
+}
+/** --reextract --yes: delete each changed folder, then extract its release again from the cache. */
+async function reextract(list) {
+  for (const t of list) {
+    const rm = removeVersionDir(null, t.dir);
+    if (!rm.removed) fail(`could not remove the changed ${t.dir} (${rm.why}); nothing was switched`);
+    try {
+      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { ...(t.revision && { commit: t.revision }), sha256: t.artifact.sha256 }, log: (s) => say(`  ${s}`) });
+    } catch (e) {
+      fail(`${t.dir} was removed but could not be extracted again from the cache (${e.message}); nothing was switched`);
+    }
+  }
 }
 const tag = (dir) => {
   try {
@@ -256,9 +315,12 @@ async function selectionRollback(state, sel) {
   for (const t of fromCache) say(`  ${path.basename(t.dir)} was removed: it is extracted again from the cached release artifact`);
   const gone = moving.filter((t) => !fs.existsSync(t.dir) && !fromCache.includes(t));
   if (gone.length) fail(`prev-missing: ${gone.map((t) => t.dir).join(', ')} ${gone.length > 1 ? 'are' : 'is'} gone; nothing was changed`);
+  // A release artifact folder is checked before anything switches to it: a changed one is refused.
+  const replace = judgeChanged(await changedArtifacts(moving));
   say(flag('--revert-migrations') ? 'The migration run of that transaction is reverted too.' : 'Workspace migrations stay applied (--revert-migrations reverts the run of the transaction you leave).');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
+  await reextract(replace);
   for (const t of fromCache) {
     try {
       await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256 }, log: (s) => say(`  ${s}`) });
@@ -295,6 +357,10 @@ async function selectionRollback(state, sel) {
 }
 
 async function rollback() {
+  // A workspace named but not one (no content/, no config) would silently skip its saved selections.
+  if (wsArg && !WS) fail(`${path.resolve(wsArg)} is not a Dodd workspace (no content/ folder and no dodd.config.yaml): rollback needs the workspace whose update it undoes; nothing was changed`);
+  // The plan is made under the lock: no dodd setup or update moves a link or state.json meanwhile.
+  if (YES) holdInstallLock();
   const state = readState(ROOT);
   if (!state) fail('not in the versions layout: rollback needs it');
   const sel = savedSelections();
@@ -308,16 +374,20 @@ async function rollback() {
     say(`  ${name}: ${r.current} -> ${r.previous} (${fs.existsSync(dir) ? dir : 'MISSING'})`);
     if (!fs.existsSync(dir)) fail(`${dir} is gone`);
   }
+  const replace = judgeChanged(await changedArtifacts(moves.map(([name, r]) => ({ name, version: r.previous, dir: path.join(ROOT, versionDirName(name, r.previous)), artifact: null, revision: null }))));
   say('Workspace migrations are not undone; check the upgrade notes of the release you leave.');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
+  await reextract(replace);
   // The new state first, before anything moves (state.json written by the bootstrap CLI has no history);
   // then the links, each put back if a later one fails; then state.json, as the update transaction orders it.
   const next = structuredClone(state);
   for (const [name, r] of moves) {
     const n = next.repos[name];
     n.history = [...(r.history ?? []), { at: new Date().toISOString(), from: r.current, to: r.previous, rollback: true }];
-    n.kind = folderKind(path.join(ROOT, versionDirName(name, r.previous))) ?? r.kind;
+    let kind;
+    try { kind = folderKind(path.join(ROOT, versionDirName(name, r.previous))); } catch (e) { fail(`${e.message}; nothing was changed`); }
+    n.kind = kind ?? r.kind;
     [n.current, n.previous] = [r.previous, r.current];
   }
   const touched = []; // every link this rollback may have changed, the one whose own flip failed included
@@ -345,18 +415,23 @@ async function rollback() {
 
 function gc() {
   if (!readState(ROOT)) fail('not in the versions layout');
+  // Under versions/.install.lock: no install reuses, or writes, what gc removes.
+  if (YES) holdInstallLock();
   const named = WS ? selectionDirs(WS) : [];
   const plan = gcPlan(ROOT, { includeLegacy: flag('--include-legacy'), named });
   // Cached release artifacts of the current and previous releases stay (a rollback re-extracts from them).
   const cache = cacheGcPlan(ROOT, { keep: named.map((n) => parseVersionDir(n.dir)).filter(Boolean) }).map((dir) => ({ dir, store: null }));
+  const leftovers = extractLeftovers(ROOT);
   for (const k of plan.keep) say(`keep   ${path.basename(k.dir)}: ${k.why}`);
-  if (!plan.remove.length && !cache.length) return say('Nothing to remove.');
+  if (!plan.remove.length && !cache.length && !leftovers.length) return say('Nothing to remove.');
   for (const r of [...plan.remove, ...cache]) say(`remove ${path.relative(ROOT, r.dir)}`);
+  for (const f of leftovers) say(`remove ${path.basename(f)} (left by an interrupted install)`);
   if (!YES) return say('\nNothing changed. Run again with --yes to remove them.');
   for (const r of [...plan.remove, ...cache]) {
     const res = removeVersionDir(r.store, r.dir);
     say(`${path.relative(ROOT, r.dir)}: ${res.why}`);
   }
+  for (const f of removeExtractLeftovers(ROOT)) say(`${path.basename(f)}: removed`);
 }
 
 const commands = { status, adopt, undo, rollback, gc };
