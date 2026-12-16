@@ -51,14 +51,14 @@ export function projectChoices(contentDir: string, tasks: Task[], settings: Task
 }
 
 export interface LinkChoice {
-  /** Content-relative folder: projects/work/<name>, missions/<slug>, meta/initiatives/<slug>. */
+  /** Content-relative folder: projects/work/<name>, missions/<slug>. */
   value: string;
-  /** work | personal | mission | initiative */
+  /** project | work | personal | mission */
   group: string;
 }
 
 /** Folders a project can point at: content/projects/{work,personal}/<name>,
- *  and active or draft missions and meta initiatives. */
+ *  and active or draft missions. */
 export function linkChoices(contentDir: string): LinkChoice[] {
   const out: LinkChoice[] = [];
   const root = join(contentDir, "projects");
@@ -77,16 +77,15 @@ export function linkChoices(contentDir: string): LinkChoice[] {
       if (e.isDirectory() && !e.name.startsWith("_") && !e.name.startsWith(".")) out.push({ value: `projects/${group}/${e.name}`, group });
     }
   }
-  for (const [rel, group] of [["missions", "mission"], ["meta/initiatives", "initiative"]]) {
-    const dir = join(contentDir, rel);
-    if (!existsSync(dir)) continue;
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
+  const missions = join(contentDir, "missions");
+  if (existsSync(missions)) {
+    for (const e of readdirSync(missions, { withFileTypes: true })) {
       if (!e.isDirectory() || e.name.startsWith("_")) continue;
-      const readme = join(dir, e.name, "README.md");
+      const readme = join(missions, e.name, "README.md");
       if (!existsSync(readme)) continue;
       const head = readFileSync(readme, "utf8").slice(0, 600);
       const status = head.match(/^status:\s*["']?([\w-]+)/m)?.[1] ?? "";
-      if (status === "active" || status === "draft") out.push({ value: `${rel}/${e.name}`, group });
+      if (status === "active" || status === "draft") out.push({ value: `missions/${e.name}`, group: "mission" });
     }
   }
   return out.sort((a, b) => a.group.localeCompare(b.group) || a.value.localeCompare(b.value));

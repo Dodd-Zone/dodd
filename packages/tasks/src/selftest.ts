@@ -351,7 +351,7 @@ try {
   check("without a default project an unfiled task has none", store.create({ title: "Unfiled again" }).project === undefined);
 
   // --- the folders a task names (the Missions map) ---
-  const namedSlugs = slugsNamedBy({ project: "2026-01-01-alpha", links: ["[[2026-02-02-beta]]", "[[gamma|Gamma]]", "[[missions/2026-03-03-delta]]", "[[meta/initiatives/2026-04-04-eps/README#plan]]", "not a link"] });
+  const namedSlugs = slugsNamedBy({ project: "2026-01-01-alpha", links: ["[[2026-02-02-beta]]", "[[gamma|Gamma]]", "[[missions/2026-03-03-delta]]", "[[missions/2026-04-04-eps/README#plan]]", "not a link"] });
   check("folders a task names: its project and its links", [...namedSlugs].sort().join(",") === "2026-01-01-alpha,2026-02-02-beta,2026-03-03-delta,2026-04-04-eps,gamma", [...namedSlugs].join(","));
 
   // custom statuses and priorities
@@ -443,26 +443,21 @@ try {
   writeFileSync(join(contentDir, "missions", "2026-01-01-alpha", "sessions", "2026-01-06-oldkey", "interaction-log.md"), `---\ntype: interaction-log\nschema: 2\nclaude_session: ${oldKey}\n---\n`);
   check("a session recorded only as claude_session in interaction-log.md is tracked", isTracked(sessionTracking(contentDir, stateDir, store.list()), oldKey));
   check("codex_session and antigravity_session are read too", sessionIdsIn(`---\ncodex_session: ${oldKey}\n---\n`)[0] === oldKey && sessionIdsIn(`---\nantigravity_session: ${oldKey}\n---\n`)[0] === oldKey);
-  // Dodd's own work: content/meta/sessions/<s>/ and content/meta/initiatives/<i>/sessions/<s>/.
-  const metaLogged = "abababab-bbbb-cccc-dddd-eeeeeeeeeeee";
-  const initLogged = "cdcdcdcd-bbbb-cccc-dddd-eeeeeeeeeeee";
-  mkdirSync(join(contentDir, "meta", "sessions", "2026-01-03-setup"), { recursive: true });
-  writeFileSync(join(contentDir, "meta", "README.md"), "---\ntype: meta\n---\n# Meta\n");
-  writeFileSync(join(contentDir, "meta", "sessions", "2026-01-03-setup", "summary.md"), `---\nsession_id: ${metaLogged}\n---\n# Setup\n`);
-  mkdirSync(join(contentDir, "meta", "sessions", "_template"), { recursive: true });
-  writeFileSync(join(contentDir, "meta", "sessions", "_template", "summary.md"), "---\nsession_id: efefefef-bbbb-cccc-dddd-eeeeeeeeeeee\n---\n");
-  mkdirSync(join(contentDir, "meta", "initiatives", "2026-01-04-beta", "sessions", "2026-01-05-build"), { recursive: true });
-  writeFileSync(join(contentDir, "meta", "initiatives", "2026-01-04-beta", "README.md"), "---\ntype: initiative\nstatus: active\n---\n# Beta\n");
-  writeFileSync(join(contentDir, "meta", "initiatives", "2026-01-04-beta", "sessions", "2026-01-05-build", "summary.md"), `---\nsession_id: ${initLogged}\n---\n# Build\n`);
+  // A second mission's sessions, and a _template that is not a session.
+  const otherLogged = "cdcdcdcd-bbbb-cccc-dddd-eeeeeeeeeeee";
+  mkdirSync(join(contentDir, "missions", "2026-01-01-alpha", "sessions", "_template"), { recursive: true });
+  writeFileSync(join(contentDir, "missions", "2026-01-01-alpha", "sessions", "_template", "summary.md"), "---\nsession_id: efefefef-bbbb-cccc-dddd-eeeeeeeeeeee\n---\n");
+  mkdirSync(join(contentDir, "missions", "2026-01-04-beta", "sessions", "2026-01-05-build"), { recursive: true });
+  writeFileSync(join(contentDir, "missions", "2026-01-04-beta", "README.md"), "---\ntype: mission\nstatus: active\n---\n# Beta\n");
+  writeFileSync(join(contentDir, "missions", "2026-01-04-beta", "sessions", "2026-01-05-build", "summary.md"), `---\nsession_id: ${otherLogged}\n---\n# Build\n`);
   tracking = sessionTracking(contentDir, stateDir, store.list());
-  const metaRef = tracking.missions.get(metaLogged)?.[0];
-  check("a meta session log is tracked, under meta", metaRef?.id === "meta" && metaRef.path === "meta/sessions/2026-01-03-setup", JSON.stringify(metaRef));
-  check("an initiative session log is tracked, with the initiative", tracking.missions.get(initLogged)?.[0].id === "2026-01-04-beta");
+  const otherRef = tracking.missions.get(otherLogged)?.[0];
+  check("a second mission's session log is tracked, with that mission", otherRef?.id === "2026-01-04-beta" && otherRef.path === "missions/2026-01-04-beta/sessions/2026-01-05-build", JSON.stringify(otherRef));
   check("a _template session is not a session", !isTracked(tracking, "efefefef-bbbb-cccc-dddd-eeeeeeeeeeee"));
   const links2 = linkChoices(contentDir);
-  check("link choices: active initiatives", links2.find((c) => c.value === "meta/initiatives/2026-01-04-beta")?.group === "initiative", JSON.stringify(links2));
+  check("link choices: active missions", links2.find((c) => c.value === "missions/2026-01-04-beta")?.group === "mission", JSON.stringify(links2));
   const am = activeMissions(contentDir);
-  check("active missions include active initiatives, marked", am.some((m) => m.slug === "2026-01-01-alpha" && !m.kind) && am.some((m) => m.slug === "2026-01-04-beta" && m.kind === "initiative"));
+  check("active missions are listed", am.some((m) => m.slug === "2026-01-01-alpha") && am.some((m) => m.slug === "2026-01-04-beta"));
   const loose = "99999999-8888-7777-6666-555555555555";
   check("any other session is untracked", !isTracked(tracking, loose));
   dismissSession(stateDir, loose, "just a question");
@@ -525,7 +520,7 @@ try {
   check("what could not be read is named, not left out", bigBrief.includes("Health unknown") && bigBrief.includes("Other items: unknown"));
   check("overdue tasks lead, capped with a count of the rest", bigBrief.indexOf("Overdue:") < bigBrief.indexOf("## Needs you") && /and \d+ more/.test(bigBrief));
   const fullBrief = buildBrief({ tasks: [], decisions: [], missions: activeMissions(contentDir), jobs: [{ name: "ci-sync", enabled: true, failing: 3, late: false, lastStatus: "failed" }], paused: true, untracked: { count: 2, labels: ["fix the build"] }, needsYou: [], source: "dashboard" });
-  check("jobs, pause, sessions and missions show when known", fullBrief.includes("PAUSED") && fullBrief.includes("ci-sync: failed 3 runs in a row") && fullBrief.includes("2 untracked") && fullBrief.includes("[2026-01-01-alpha]") && fullBrief.includes("[meta: 2026-01-04-beta]"), fullBrief);
+  check("jobs, pause, sessions and missions show when known", fullBrief.includes("PAUSED") && fullBrief.includes("ci-sync: failed 3 runs in a row") && fullBrief.includes("2 untracked") && fullBrief.includes("[2026-01-01-alpha]") && fullBrief.includes("[2026-01-04-beta]"), fullBrief);
   // --- busy day: every section survives and the whole stays inside the budget ---
   const busyWs = mkdtempSync(join(tmpdir(), "dodd-brief-busy-"));
   try {

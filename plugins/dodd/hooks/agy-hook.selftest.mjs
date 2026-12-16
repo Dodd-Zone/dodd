@@ -245,7 +245,7 @@ try {
   check("Stop does not loop when continuationActive is true", rStopActive.status === 0 && rStopActive.out === null, rStopActive.out);
 
   const loggedSession = "bbbb2222-0000-1111-2222-333344445555";
-  const logFolder = path.join(ws, "content", "meta", "sessions", "2026-11-15-moved");
+  const logFolder = path.join(ws, "content", "missions", "general", "sessions", "2026-11-15-moved");
   fs.mkdirSync(logFolder, { recursive: true });
   const summary = path.join(logFolder, "summary.md");
   fs.writeFileSync(summary, `---\ntype: session\nsession_id: ${loggedSession}\n---\n# Moved summary\n`);

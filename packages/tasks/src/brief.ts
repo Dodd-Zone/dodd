@@ -29,8 +29,6 @@ export interface BriefMission {
   slug: string;
   title: string;
   mtime: number;
-  /** "initiative" for a meta initiative (content/meta/initiatives/<slug>). */
-  kind?: "initiative";
 }
 
 /** What a session left to do next (its presence note's `next`, brief-next.ts). */
@@ -84,21 +82,19 @@ function taskLine(t: Task, title = 70): string {
   return `- ${t.id} ${clip(t.title, title)}${bits.length ? ` (${bits.join(", ")})` : ""}`;
 }
 
-/** Active missions (content/missions/<slug>/README.md, status: active) and active
- *  meta initiatives (content/meta/initiatives/<slug>/README.md), most recently touched first. */
+/** Active missions (content/missions/<slug>/README.md, status: active), most recently touched first. */
 export function activeMissions(contentDir: string): BriefMission[] {
   const out: BriefMission[] = [];
-  for (const [root, kind] of [[join(contentDir, "missions"), undefined], [join(contentDir, "meta", "initiatives"), "initiative" as const]] as const) {
-    if (!existsSync(root)) continue;
-    for (const e of readdirSync(root, { withFileTypes: true })) {
-      if (!e.isDirectory() || e.name.startsWith("_")) continue;
-      const readme = join(root, e.name, "README.md");
-      if (!existsSync(readme)) continue;
-      const head = readFileSync(readme, "utf8").slice(0, 1500);
-      if ((head.match(/^status:\s*["']?([\w-]+)/m)?.[1] ?? "") !== "active") continue;
-      const title = head.match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1] ?? head.match(/^#\s+(.+)$/m)?.[1] ?? e.name;
-      out.push({ slug: e.name, title, mtime: statSync(readme).mtimeMs, ...(kind ? { kind } : {}) });
-    }
+  const root = join(contentDir, "missions");
+  if (!existsSync(root)) return out;
+  for (const e of readdirSync(root, { withFileTypes: true })) {
+    if (!e.isDirectory() || e.name.startsWith("_")) continue;
+    const readme = join(root, e.name, "README.md");
+    if (!existsSync(readme)) continue;
+    const head = readFileSync(readme, "utf8").slice(0, 1500);
+    if ((head.match(/^status:\s*["']?([\w-]+)/m)?.[1] ?? "") !== "active") continue;
+    const title = head.match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1] ?? head.match(/^#\s+(.+)$/m)?.[1] ?? e.name;
+    out.push({ slug: e.name, title, mtime: statSync(readme).mtimeMs });
   }
   return out.sort((a, b) => b.mtime - a.mtime);
 }
@@ -254,7 +250,7 @@ function renderBody(input: BriefInput, c: Caps): string {
   if (unread.has("missions")) L.push("", "## Active missions", "Unknown: missions could not be read.");
   else {
     L.push("", `## Active missions (${input.missions.length})`);
-    for (const m of input.missions.slice(0, c.missions)) L.push(`- ${clip(m.title, 80)} [${m.kind === "initiative" ? "meta: " : ""}${m.slug}]`);
+    for (const m of input.missions.slice(0, c.missions)) L.push(`- ${clip(m.title, 80)} [${m.slug}]`);
     if (input.missions.length > c.missions && c.missions > 0) L.push(`- and ${input.missions.length - c.missions} more`);
   }
   return L.join("\n");

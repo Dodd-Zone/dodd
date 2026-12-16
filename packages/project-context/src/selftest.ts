@@ -40,7 +40,7 @@ function fixture(name: string) {
   put(root, "content/projects/personal/atlas/README.md", owned);
   put(root, "content/projects/work/beacon/README.md", "Beacon quantum marker. Secret to project Beacon only.\n");
   put(root, "content/vault/processes/common/README.md", "Shared quantum marker. Use only when explicitly shared.\n");
-  put(root, "content/intel/unassigned/README.md", "Unassigned quantum marker must never be searched.\n");
+  put(root, "content/vault/unassigned/README.md", "Unassigned quantum marker must never be searched.\n");
   const save = () => put(root, "project-context.yaml", stringify(registry)); save();
   const service = createProjectContextService({ workspaceRoot: root, now: () => new Date("2026-10-29T12:00:00Z") });
   return { root, registry, save, service, owned };
@@ -359,15 +359,15 @@ try {
     assert(c.mode === "search"); assert.deepEqual(c.results.map((h) => h.source.id), ["word"]);
   });
   test("a session summary tagged with its own project is discovered without a tagged README", () => {
-    const x = fixture("meta-sessions"); x.registry.discover = { frontmatter: true }; x.save();
-    put(x.root, "content/meta/sessions/2026-02-01-tooling/summary.md", "---\ntype: session\nproject: AA\n---\n# Tooling review\nMeta quantum marker.\n");
-    put(x.root, "content/meta/sessions/2026-02-02-untagged/summary.md", "---\ntype: session\n---\n# Untagged\nUntagged quantum marker.\n");
-    put(x.root, "content/meta/sessions/2026-02-03-unknown/summary.md", "---\nproject: ZZ\n---\n# Unknown key\n");
+    const x = fixture("general-sessions"); x.registry.discover = { frontmatter: true }; x.save();
+    put(x.root, "content/missions/general/sessions/2026-02-01-tooling/summary.md", "---\ntype: session\nproject: AA\n---\n# Tooling review\nMeta quantum marker.\n");
+    put(x.root, "content/missions/general/sessions/2026-02-02-untagged/summary.md", "---\ntype: session\n---\n# Untagged\nUntagged quantum marker.\n");
+    put(x.root, "content/missions/general/sessions/2026-02-03-unknown/summary.md", "---\nproject: ZZ\n---\n# Unknown key\n");
     put(x.root, "content/missions/m-aa/README.md", "---\nproject: AA\n---\n# Mission AA\n");
     put(x.root, "content/missions/m-aa/sessions/2026-02-04-moved/summary.md", "---\nproject: BB\n---\n# Belongs to BB\nOwn tag quantum marker.\n");
     put(x.root, "content/missions/m-aa/sessions/2026-02-05-plain/summary.md", "# Inherits AA\n");
     const aa = x.service.get("AA").sources.filter((s) => s.origin === "frontmatter").map((s) => s.path).sort();
-    assert.deepEqual(aa, ["meta/sessions/2026-02-01-tooling/summary.md", "missions/m-aa/README.md", "missions/m-aa/sessions/2026-02-05-plain/summary.md"]);
+    assert.deepEqual(aa, ["missions/general/sessions/2026-02-01-tooling/summary.md", "missions/m-aa/README.md", "missions/m-aa/sessions/2026-02-05-plain/summary.md"]);
     assert.deepEqual(x.service.get("BB").sources.filter((s) => s.origin === "frontmatter").map((s) => s.path), ["missions/m-aa/sessions/2026-02-04-moved/summary.md"]);
     assert(!JSON.stringify(x.service.search({ project: "AA", query: "quantum marker" })).includes("Untagged"));
   });

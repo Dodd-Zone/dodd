@@ -157,7 +157,7 @@ export * from "./session-roots.js";
 export interface LogFile {
   file: string;
   rel: string;
-  /** The parent's slug: the mission or initiative, or "meta" for meta and review sessions. */
+  /** The parent's slug: the mission. */
   mission: string;
   parent: SessionParent;
   session: string;
@@ -449,7 +449,7 @@ export interface ImprovementDraft {
 }
 export function validateImprovement(c: unknown): string[];
 export function listReports(ws: string): { file: string; rel: string; mtimeMs: number }[];
-/** Every session folder's report.md (dodd:improve's reviews, in meta/reviews/ since 0.5.0). */
+/** Every session folder's report.md. */
 export function listSessionReports(ws: string): { file: string; rel: string; session: string; mtimeMs: number }[];
 export type ProposalStatus = "pending" | "issue" | "task" | "lesson" | "merged" | "rejected" | "done";
 export const PROPOSAL_STATUSES: ProposalStatus[];
@@ -592,12 +592,14 @@ export function aggregateFacts(
 export const SESSION_FILES_WITH_ID: string[];
 export function checkpointFile(ws: string, sessionId: string): string;
 export function findSessionFolder(contentDir: string, sessionId: string): import("./session-roots.js").SessionFolder | null;
-export function parseHome(home: string): { kind: "mission" | "initiative" | "meta"; home: string; sessions: string } | null;
-export function resolveParentLink(contentDir: string, link: string): { kind: "mission" | "initiative"; home: string; sessions: string } | null;
+export const GENERAL_MISSION: string;
+export const GENERAL_MISSION_README: string;
+export function parseHome(home: string): { kind: "mission"; home: string; sessions: string } | null;
+export function resolveParentLink(contentDir: string, link: string): { kind: "mission"; home: string; sessions: string } | null;
 export function resolveSessionHome(
   ws: string,
   opts: { sessionId: string; home?: string | null; task?: string | null; depth?: number },
-): { kind: string; home: string; sessions: string; folder?: import("./session-roots.js").SessionFolder; why: string };
+): { kind: string; home: string; sessions: string; folder?: import("./session-roots.js").SessionFolder; general?: boolean; why: string };
 export function newSessionFolderName(contentDir: string, sessionsRel: string, opts: { date: string; slug?: string | null; sessionId: string }): string;
 export function isWritableSessionFolder(rel: string): boolean;
 

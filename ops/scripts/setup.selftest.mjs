@@ -101,7 +101,7 @@ async function main() {
   assert.equal(first.asked.length, 0, '--yes asks nothing');
   assert.ok(fs.lstatSync(path.join(org, 'dodd-core')).isSymbolicLink(), 'a clone elsewhere is linked as <org>/dodd-core');
   assert.equal(fs.realpathSync(path.join(org, 'dodd-core')).toLowerCase(), fs.realpathSync(core).toLowerCase());
-  for (const f of ['start.bat', 'start.sh', 'open.bat', 'open.sh', '.gitattributes', '.claude/rules/content.md', 'content/meta/README.md']) {
+  for (const f of ['start.bat', 'start.sh', 'open.bat', 'open.sh', '.gitattributes', '.claude/rules/content.md']) {
     assert.equal(lf(read(ws, f)), lf(read(core, 'templates/workspace', f)), `${f} is the template's`);
   }
   assert.equal(read(ws, 'start.bat').includes('\r\n'), true, '.bat keeps CRLF');
@@ -131,16 +131,16 @@ async function main() {
 
   // 6. Re-run on an existing, edited workspace: adds what is missing, keeps every existing byte.
   fs.writeFileSync(path.join(ws, 'dodd.config.yaml'), read(ws, 'dodd.config.yaml') + '# mine\n');
-  fs.writeFileSync(path.join(ws, 'content/meta/README.md'), 'my notes\n');
+  fs.writeFileSync(path.join(ws, '.claude/rules/content.md'), 'my notes\n');
   fs.writeFileSync(path.join(ws, 'start.sh'), '#!/bin/sh\necho custom\n');
   fs.rmSync(path.join(ws, 'open.sh'));
-  const before = Object.fromEntries(['dodd.config.yaml', 'content/meta/README.md', 'start.sh', 'CLAUDE.md'].map((f) => [f, read(ws, f)]));
+  const before = Object.fromEntries(['dodd.config.yaml', '.claude/rules/content.md', 'start.sh', 'CLAUDE.md'].map((f) => [f, read(ws, f)]));
   const again = await runSetup(['--yes', '--org', org], { home, gitAvailable: true });
   assert.equal(again.code, 0, again.text);
   for (const [f, text] of Object.entries(before)) assert.equal(read(ws, f), text, `${f} kept`);
   assert.equal(lf(read(ws, 'open.sh')), lf(read(core, 'templates/workspace/open.sh')), 'a missing file is added back');
   assert.match(again.text, /1 file\(s\) created/);
-  assert.match(again.text, /Kept your version of: content\/meta\/README\.md, start\.sh/);
+  assert.match(again.text, /Kept your version of: \.claude\/rules\/content\.md, start\.sh/);
   assert.doesNotMatch(again.text, /Kept[^\n]*dodd\.config\.yaml/, 'the config is the user\'s to edit: no notice');
   const third = await runSetup(['--yes', '--org', org], { home });
   assert.match(third.text, /already complete/);
