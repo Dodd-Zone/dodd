@@ -939,7 +939,8 @@ section = 'Dashboard';
   try { selectedPort = selectedDashboardPort(argv, process.env, ROLE); } catch { portError = true; }
   const dashPort = dashboardPort(ROLE, WS, selectedPort);
   // A moved install's MCP server is on DODD_MCP_PORT, else on the port derived from its dashboard port.
-  const mcpPort = ROLE !== 'staging' ? mcpPortFor({ DODD_MCP_PORT: process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT }, selectedPort) : null;
+  // null: no MCP port belongs with that dashboard port (+2 would land on 38472-38475 or leave the range).
+  const mcpPort = ROLE !== 'staging' ? mcpPortFor({ DODD_MCP_PORT: process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT, DODD_MCP_PORT_FOR: process.env.DODD_MCP_PORT_FOR }, selectedPort) : null;
   const [r, mcpHealth, bridge] = await Promise.all([
     portError
       ? Promise.resolve({ result: 'fail', detail: 'invalid --port or DODD_DASHBOARD_PORT (a whole number from 1 to 65535)' })
@@ -957,7 +958,9 @@ section = 'Dashboard';
     ({ ok, info, warn, skip })[h.result]('scheduler', h.detail);
   }
   if (ROLE !== 'staging') {
-    if (isManagedMcpPort(mcpPort)) {
+    if (mcpPort === null) {
+      skip('MCP HTTP', `none: no MCP port belongs with dashboard port ${dashPort} (set DODD_MCP_PORT to give it one)`);
+    } else if (isManagedMcpPort(mcpPort)) {
       (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail);
     } else {
       bad('MCP HTTP', 'invalid DODD_MCP_PORT');

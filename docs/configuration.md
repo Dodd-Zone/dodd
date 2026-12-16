@@ -331,7 +331,7 @@ those. See `CHANGELOG.md`.
 | `DODD_SESSION_SOURCE=workspace` | dashboard (Sessions) | unset | Use the fixture session roots under `<workspace>/.dodd/provider-homes/`. Staging copies, shared workspaces and workspaces with an invalid configuration use these roots automatically. |
 | `DODD_CLAUDE_BIN` | scheduler | `claude` on PATH | The Claude CLI that Claude jobs run. |
 | `DODD_DIST_DIR` | dashboard | `.next` (stock non-default port: `.next-port-<port>`) | Next.js build folder. An explicit value overrides stock per-port isolation. |
-| `DODD_DASHBOARD_PORT` | stock CLI, launcher, updater restart | `38472` | Selected stock dashboard port. `--port <number>` overrides it; valid values are decimal integers from 1 to 65535. Carried through stop, supervisor, direct Next, open and restart. Any other port than `38472` also sets `DODD_MCP_PORT` to the port plus 2 when it is unset, so a second install runs its own MCP server ([setup.md](setup.md#5-start-the-dashboard)). Shell environment only; no saved workspace preference. Adapter ports retain their explicit contracts and defaults. |
+| `DODD_DASHBOARD_PORT` | stock CLI, launcher, updater restart | `38472` | Selected stock dashboard port. `--port <number>` overrides it; valid values are decimal integers from 1 to 65535. Carried through stop, supervisor, direct Next, open and restart. Any other port than `38472` also sets `DODD_MCP_PORT` to the port plus 2 when it is unset (or keeps an explicit one), bound to that port with `DODD_MCP_PORT_FOR`, so a second install runs its own MCP server and ignores another install's ([setup.md](setup.md#5-start-the-dashboard)). Shell environment only; no saved workspace preference. Adapter ports retain their explicit contracts and defaults. |
 
 ### Behaviour
 

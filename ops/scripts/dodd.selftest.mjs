@@ -151,6 +151,11 @@ assert.equal(JSON.parse(viaCli('start', '--plan', '--json').stdout).mcpPort, 460
 const explicitMcp = spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', artifactCore, '--ws', updateWs], {
   cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', DODD_MCP_PORT: '41234', PATH: probeBin } });
 assert.equal(JSON.parse(explicitMcp.stdout).mcpPort, 41234, 'an explicit DODD_MCP_PORT wins');
+const planWith = (extra) => JSON.parse(spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', artifactCore, '--ws', updateWs], {
+  cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', PATH: probeBin, ...extra } }).stdout);
+assert.equal(planWith({ DODD_DASHBOARD_PORT: '48572', DODD_MCP_PORT: '48474', DODD_MCP_PORT_FOR: '48472' }).mcpPort, 48574, 'install A\'s bound MCP port does not leak into install B');
+assert.equal(planWith({ DODD_DASHBOARD_PORT: '38473' }).mcpPort, 'none', 'no MCP port for 38473 (+2 would be 38475)');
+assert.equal(planWith({ DODD_DASHBOARD_PORT: '48472', DODD_MCP_PORT: '38474' }).mcpPort, 'none', 'an explicit port on 38472-38475 runs none for a moved install');
 assert.equal(jsonPlan('start', '--port', '38472').mcpPort, 38474, 'the default install keeps 38474');
 
 // Verify the persistent desktop-console route and exercise its exact encoded

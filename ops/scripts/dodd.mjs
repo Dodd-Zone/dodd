@@ -11,9 +11,9 @@ import { adapterAction } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
-import { DEFAULT_DASHBOARD_PORT, dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
+import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { conflictingDashboardPort, inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
-import { derivedMcpPort, mcpPortFor } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { mcpEnvironmentFor, mcpPortFor, runsMcpServer } from '../../packages/core-lib/src/mcp-ports.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
 const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/action-registry.json', import.meta.url), 'utf8'));
@@ -126,13 +126,14 @@ export async function main(input) {
         args.splice(0, args.length, ...selected.args);
         Object.assign(env, dashboardEnvironment(env, port));
         Object.assign(childEnv, dashboardEnvironment(childEnv, port));
-        // A second install on another port gets its own MCP port too (the dashboard port + 2), so it never
-        // shares the default install's MCP server. An explicit DODD_MCP_PORT wins.
-        const mcpPort = derivedMcpPort(port);
-        if (port !== DEFAULT_DASHBOARD_PORT && mcpPort !== null && !env.DODD_MCP_PORT?.trim()) {
-          env.DODD_MCP_PORT = childEnv.DODD_MCP_PORT = String(mcpPort);
+        // A second install on another port gets its own MCP port too (the dashboard port + 2, or an explicit
+        // DODD_MCP_PORT), bound to that dashboard with DODD_MCP_PORT_FOR: a value bound to another install's
+        // dashboard (inherited from its environment) is dropped. lib: core-lib/mcp-ports.mjs.
+        for (const e of [env, childEnv]) {
+          const next = mcpEnvironmentFor(e, port);
+          for (const k of ['DODD_MCP_PORT', 'DODD_MCP_PORT_FOR']) { if (k in next) e[k] = next[k]; else delete e[k]; }
         }
-        if (action !== 'stop') report.mcpPort = mcpPortFor(env, port);
+        if (action !== 'stop') report.mcpPort = runsMcpServer(port, env) ? mcpPortFor(env, port) : 'none';
       }
       const app = path.join(core, 'apps/control-plane');
       if (strategy.name === 'staging') {

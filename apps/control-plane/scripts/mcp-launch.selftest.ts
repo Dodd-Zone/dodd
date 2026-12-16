@@ -50,10 +50,11 @@ async function main() {
   if (customPort.run) assert.equal(customPort.port, 39123);
 
   // An install moved with `dodd start --port 48472` (DODD_MCP_PORT derived as 48474) runs its own server.
-  const moved = mcpPlan({ ...base, port: 48472, env: { DODD_MCP_PORT: "48474" } });
+  const moved = mcpPlan({ ...base, port: 48472, env: { DODD_MCP_PORT: "48474", DODD_MCP_PORT_FOR: "48472" } });
   assert.equal(moved.run, true);
   if (moved.run) assert.deepEqual([moved.port, moved.dashboardUrl], [48474, "http://127.0.0.1:48472"]);
   assert.equal(mcpPlan({ ...base, port: 48472, env: {} }).run, false, "a test dashboard on another port without the derived port");
+  assert.equal(mcpPlan({ ...base, port: 48472, env: { DODD_MCP_PORT: "48474" } }).run, false, "an MCP port not bound to this dashboard");
 
   for (const [label, input, pattern] of [
     ["DODD_MCP_HTTP=0", { ...base, env: { DODD_MCP_HTTP: "0" } }, /DODD_MCP_HTTP=0/],

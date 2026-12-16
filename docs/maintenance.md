@@ -210,7 +210,13 @@ again. It prints where its log is when it begins, and its outcome when it ends: 
 state (updated, up to date, rolled back, failed), what moved from which version to
 which, the core folder now in use, the log, and how to roll back. The same outcome is
 in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
-the restarted dashboard runs in a minimised window that closes when it stops. Where
+the restarted dashboard runs in a minimised window that closes when it stops. Its
+startup output goes to `<workspace>/.dodd/updates/<time>-restart.log` (every platform),
+which the outcome names. When the rollback after a failed start is refused (another
+installer holds `versions/.install.lock`) or stops part-way, nothing is started and the
+outcome names `upgrade.mjs --recover`; when it leaves only files a migration changed, the
+previous release starts and the outcome names `--recover --keep-changes` too. A finalize
+that fails is said, with the `--recover` that finishes it. Where
 the core's release comes from depends on how it was installed:
 
 - **An installed release** (`npx @dodd-zone/dodd@latest setup`): the newest GitHub

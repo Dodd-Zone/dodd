@@ -341,9 +341,15 @@ No port preference is saved in workspace config.
 
 A start on another port also moves the [MCP server](#6-register-the-mcp-server): it
 runs on the dashboard port plus 2 (`--port 48472` serves MCP on 48474), so a second
-install never shares the first one's server on 38474. `DODD_MCP_PORT` set by hand wins.
-The port is not moved when the result would fall outside 1024–65535 or on 38472–38475;
-that install then runs no MCP server. `dodd doctor --port <n>` probes the same pair.
+install never shares the first one's server on 38474. Keep two installs at least 3
+ports apart (48472 and 48572, say), so neither's MCP port is the other's dashboard port.
+`DODD_MCP_PORT` set in the shell that starts it wins when it is a port from 1024 to
+65535 outside 38472–38475; on 38472–38475 that install runs no MCP server. With no
+`DODD_MCP_PORT`, an install whose port plus 2 would leave that range or land on
+38472–38475 (`--port 38473`, say) runs none either: the start plan and `dodd doctor` say
+`none`. `dodd start` records which dashboard the port belongs to (`DODD_MCP_PORT_FOR`),
+so a start of install B from a shell or dashboard of install A ignores A's MCP port.
+`dodd doctor --port <n>` probes the same pair.
 
 `dodd stop` (`node <core>/ops/scripts/dodd.mjs stop --ws <workspace> [--port <n>]`)
 is the stop half of `start`: it stops this workspace's dashboard on the selected port,
@@ -367,7 +373,9 @@ such as a standalone remote-access pack retain their own stop behavior. See
 
 The window stays open after the dashboard stops or fails, so its last lines stay
 readable. After `dodd update` restarts the dashboard, it runs in a minimised window
-that closes when the dashboard stops; the update log and `.dodd/logs` keep its output. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
+that closes when the dashboard stops, and its output (the launcher's checks,
+`ensure-native`, the dashboard) goes to `.dodd/updates/<time>-restart.log` instead,
+which the update names when the start fails. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
 with `ignore-scripts=true` never gets its native binary), the script runs pnpm's
 Node entry point instead.
 
@@ -454,8 +462,12 @@ By default Dodd runs a shared stateless Streamable HTTP MCP server alongside the
 prod dashboard at `http://127.0.0.1:38474/mcp` (loopback-only; set
 `DODD_MCP_HTTP=0` or `DODD_MCP_PORT=<port>` to disable or move it). An install
 started with `dodd start --port <n>` runs its own on `<n>` + 2 ([§5](#5-start-the-dashboard)).
-The registration below is per user, not per install: run the sync with that
-install's `DODD_MCP_PORT` only when its sessions should use it. In a
+The registration below is per user, not per install: there is one `dodd` server entry for
+all of your Claude Code (or Codex, or Antigravity) sessions. Running the sync with a second
+install's port (`DODD_MCP_PORT=<n + 2> node <core>/ops/scripts/claude-sync.mjs --ws <its workspace>`)
+moves **every** session of this OS user to that install's server, the first install's
+included. To switch back, run the sync again without `DODD_MCP_PORT` (38474), with the
+first install's core and workspace. In a
 supervised start on 38472 the supervisor owns it as the `mcp` role; otherwise the
 dashboard starts it. Register it
 once at user level via `claude-sync.mjs` (which also sets up the Claude
