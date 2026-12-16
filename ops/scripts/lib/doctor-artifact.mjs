@@ -12,6 +12,7 @@
 // binary only, better-sqlite3's, and only when this Node's ABI is not the build's; any
 // other changed native binary (sharp's, say) is a change like any other file.
 import fs from 'node:fs';
+import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { NEXT_BUILD_ID, readManifest, sha256File, validateManifest, verifyTree } from './release-artifact.mjs';
 
@@ -47,7 +48,8 @@ export function artifactStartProblem(core, { host = hostOf() } = {}) {
   if (`${m.platform}-${m.arch}` !== host) return `this release was built for ${m.platform}-${m.arch}, this machine is ${host}: install the ${host} artifact`;
   let id = null;
   try {
-    id = fs.readFileSync(`${core}/${NEXT_BUILD_ID}`, 'utf8').trim();
+    // From the core's canonical real path, as the launcher's other checks (a subst drive or link).
+    id = fs.readFileSync(path.join(fs.realpathSync.native(core), ...NEXT_BUILD_ID.split('/')), 'utf8').trim();
   } catch { /* reported below */ }
   if (!m.buildId || id !== m.buildId) return `the shipped dashboard build (${NEXT_BUILD_ID}: ${id ?? 'missing'}) is not the release's (${m.buildId ?? 'none'}): ${REINSTALL}`;
   return null;

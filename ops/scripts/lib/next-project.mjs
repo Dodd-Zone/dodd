@@ -13,14 +13,15 @@ const projects = new Map();
  * node_modules and is found by Node's resolution from the dashboard folder. It must be the
  * artifact's own: a Next that resolution finds above the core folder is refused.
  */
-export function nextBin(dashboard, dist = 'source') {
+export function nextBin(dashboard, dist = 'source', { resolve = (from, id) => createRequire(from).resolve(id) } = {}) {
   const local = path.join(dashboard, 'node_modules', 'next', 'dist', 'bin', 'next');
   if (dist !== 'artifact') return local;
-  // Resolution returns real paths; the core may stand behind a link (the versions layout).
+  // Both sides as canonical real paths: the core may stand behind a link (the versions layout) or
+  // on a mapped (subst) drive, which Node's resolution keeps but the native real path resolves.
   const core = fs.realpathSync.native(path.resolve(dashboard, '..', '..'));
   let found;
   try {
-    found = createRequire(path.join(dashboard, 'package.json')).resolve('next/dist/bin/next');
+    found = fs.realpathSync.native(resolve(path.join(dashboard, 'package.json'), 'next/dist/bin/next'));
   } catch {
     throw new Error('Next is not installed in this release artifact: reinstall this release');
   }
