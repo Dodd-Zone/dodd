@@ -77,6 +77,7 @@ import { gcPlan, liveLeases, prepareVersion, readState, removeVersionDir, samePa
 import { nodeFloor } from './lib/node-floor.mjs';
 import { checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
+import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { commit, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -110,6 +111,8 @@ const fail = (msg) => {
   else console.error(`upgrade: ${msg}`);
   process.exit(2);
 };
+// A release artifact has no git history to upgrade from; updating one comes with the artifact update path.
+if (coreDist(CORE) === 'artifact') fail('this core is a release artifact, which upgrade.mjs cannot update yet: install the newer release\'s artifact instead (docs/shipping.md, "Release artifacts")');
 const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8' }).trim();
 const out = [];
 const say = (line = '') => { if (!JSON_OUT) console.log(line); out.push(line); };

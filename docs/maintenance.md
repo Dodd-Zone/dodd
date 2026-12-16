@@ -65,6 +65,7 @@ node ops/scripts/stop-running.selftest.mjs # Windows/POSIX public stop entry poi
 node ops/scripts/launcher-ownership.selftest.mjs # copied actual launcher/updater entries: competing registrations, optional process identity, explicit workspace forwarding; disposable preparation and ephemeral ports
 node ops/scripts/stock-launch-port.selftest.mjs # stock CLI/shims: selected-port start/open/update, two workspaces, ownership and preflight refusal, owned fixture Next and suppressed desktop/browser brokers
 node ops/scripts/next-project.selftest.mjs # real Next setup/typegen/dev on two disposable selected ports; shared config/declaration preservation and route validation
+node ops/scripts/start-dashboard.selftest.mjs # the launcher's two modes: a source tree installs and runs next dev; a release artifact skips the install, keeps ensure-native and runs next start; /api/health dist
 node ops/scripts/scheduler-lease.selftest.mjs # concurrent acquire, stalled and dead owners, unreadable lease state; embedded and supervised schedulers on one lease (hard-kill handover), DODD_SCHEDULER=0, no node:sqlite; /api/health shape and leaks
 node ops/scripts/agy-sync.selftest.mjs        # agy-sync: the Antigravity dodd plugin and AGENTS.md sync (temp Antigravity home)
 node plugins/dodd/hooks/agy-hook.selftest.mjs # Antigravity hook adapter (SessionStart, PreInvocation, PreToolUse, Stop)
@@ -119,9 +120,25 @@ started on another port (`dodd start --port`), pass `--port <n>` or set
 `DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you.
 It checks:
 - the last complete content index rebuild duration, with a warning above 2,000 ms;
-- the tools (Node 24+, git, pnpm, the claude CLI);
+- the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when
+  missing for a release artifact, which runs without them);
 - the core checkout: branch, uncommitted changes, local commits, how far behind
-  `origin/main` it is, a newer release, the native SQLite module;
+  `origin/main` it is, a newer release, the native SQLite module, and `WARN` for a
+  stray `dodd-release.json` (a checkout with `.git` is never run as an artifact);
+- or, for a release artifact (`dodd-release.json` at the core's root and no `.git`,
+  [setup.md](setup.md), "A release artifact"), the same folder checked against that
+  manifest instead of git, offline: `release artifact` (`info`: name, version,
+  platform, tag and commit), `platform` (`FAIL` when it was built for another
+  platform), `integrity` (`ok` when every file and link matches; `FAIL` naming the
+  changed, missing and extra files, empty folders and links, with "reinstall this release"),
+  and `native modules` (`info` when `ensure-native` replaced better-sqlite3's binary).
+  That binary is the only file allowed to differ, and only when this Node's ABI is not
+  the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
+  other changed native binary (sharp's, for example), or better-sqlite3's with the
+  build's own ABI, is a changed file and fails. What the running dashboard writes into
+  the folder (`.next/cache/`, `.next/trace`, the `<binary>.shared-<pid>-<time>` copy
+  `ensure-native` leaves beside the binary it replaced) is not counted as a change.
+  Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
   exist, the meta area (`ok` when `content/meta/` exists, `WARN` when a meta
   mission is still in `content/missions/`, `FAIL` when `metaMission` is still set);

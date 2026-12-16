@@ -19,9 +19,14 @@ export function parseLaunchPort(argv = [], env = process.env) {
   return { port, args };
 }
 
-export function dashboardEnvironment(env, port) {
-  return { ...env, DODD_DASHBOARD_PORT: String(port), PORT: String(port),
+// dist (packages/core-lib/src/core-dist.mjs): a release artifact has one build, `.next`,
+// on every port; a per-port or custom dist folder would hold no build there. DODD_CORE_DIST
+// carries the launcher's decision to the web process, so /api/health reports it.
+export function dashboardEnvironment(env, port, dist = 'source') {
+  if (dist === 'artifact') return { ...env, DODD_DASHBOARD_PORT: String(port), PORT: String(port), DODD_DIST_DIR: '.next', DODD_CORE_DIST: 'artifact' };
+  return { ...env, DODD_DASHBOARD_PORT: String(port), PORT: String(port), DODD_CORE_DIST: 'source',
     ...(!env.DODD_DIST_DIR && port !== DEFAULT_DASHBOARD_PORT ? { DODD_DIST_DIR: `.next-port-${port}` } : {}) };
 }
 
-export const nextDashboardArgs = (port) => ['dev', '-H', '127.0.0.1', '-p', String(port)];
+/** `next dev` from a source tree; `next start` on the shipped build of a release artifact. */
+export const nextDashboardArgs = (port, dist = 'source') => [dist === 'artifact' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', String(port)];

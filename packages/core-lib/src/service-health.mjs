@@ -20,6 +20,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { coreDist } from "./core-dist.mjs";
 import { publicSchedulerState } from "./embedded-scheduler.mjs";
 import { describeSchedulerLease, pidAlive, readJson, schedulerLeaseFile } from "./scheduler-lease.mjs";
 
@@ -124,6 +125,7 @@ export function buildHealthReport({
   version = null,
   buildId = null,
   dev = false,
+  dist = null,
   self,
   embedded = null,
   supervisor = null,
@@ -198,6 +200,8 @@ export function buildHealthReport({
     mode: supervisor ? "supervised" : "embedded",
     version,
     buildId,
+    // How the core was delivered: "artifact" (a release artifact running its shipped build) or "source".
+    dist: dist === "artifact" || dist === "source" ? dist : null,
     supervisor: supervisor ? { pid: pidOf(supervisor.supervisor?.pid), startedAt: timestamp(supervisor.supervisor?.startedAt), updatedAt: timestamp(supervisor.updatedAt) } : null,
     roles: { web, mcp: mcpRole, scheduler },
     // Job runs a scheduler stop cancelled whose process cleanup was not verified (30 days):
@@ -207,7 +211,7 @@ export function buildHealthReport({
 }
 
 /** Gather everything for this process and build the report (used by the route). */
-export async function collectHealth({ workspace, dashboardDir, distDir, version, embedded, mcpPort, mcpEnabled = true, scope = "all", env = process.env, now = Date.now(), jobs = null }) {
+export async function collectHealth({ workspace, coreRoot = null, dashboardDir, distDir, version, embedded, mcpPort, mcpEnabled = true, scope = "all", env = process.env, now = Date.now(), jobs = null }) {
   const supervisor = readSupervisorStatus(workspace, { now });
   const lease = describeSchedulerLease(schedulerLeaseFile(workspace));
   // Supervised: probe the port the supervisor recorded for its MCP role (never the
@@ -223,6 +227,8 @@ export async function collectHealth({ workspace, dashboardDir, distDir, version,
     version,
     buildId: readBuildId(dashboardDir, distDir),
     dev: env.NODE_ENV !== "production",
+    // The launcher's decision (DODD_CORE_DIST) when it set one, else the folder's.
+    dist: ["artifact", "source"].includes(env.DODD_CORE_DIST) ? env.DODD_CORE_DIST : coreRoot ? coreDist(coreRoot) : null,
     self: { pid: process.pid, uptimeMs: Math.round(process.uptime() * 1000) },
     embedded,
     supervisor,

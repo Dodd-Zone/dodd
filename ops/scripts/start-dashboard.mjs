@@ -2,6 +2,12 @@
 // Prepare dependencies without passing MCP bridge credentials to install hooks,
 // then start the dashboard with those credentials restored for instrumentation.
 //
+// A source tree runs `pnpm install`, ensure-native and `next dev`. A release artifact
+// (a dodd-release.json at the core's root, packages/core-lib/src/core-dist.mjs) ships
+// its production node_modules and its build: no pnpm install, ensure-native still (it
+// repairs better-sqlite3 when this Node's ABI differs from the build's), and
+// `next start` on the shipped .next (docs/setup.md, "Start the dashboard").
+//
 // The dashboard (web) and the scheduler start as supervised sibling roles
 // (lib/supervised-start.mjs): a web crash or a supervisor `restart web` leaves
 // the scheduler and its running job alone; stopping this launcher stops both. DODD_SUPERVISOR=0, or a supervised start that cannot
@@ -12,10 +18,12 @@ import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
+import { RELEASE_MANIFEST, coreDist, strayManifest } from "../../packages/core-lib/src/core-dist.mjs";
+import { artifactStartProblem } from "./lib/doctor-artifact.mjs";
 import { runPnpm } from "./lib/pnpm.mjs";
 import { registerDashboardOwner } from "./lib/dashboard-ownership.mjs";
-import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from "./lib/launch-port.mjs";
-import { closeNextProject, nextProject } from './lib/next-project.mjs';
+import { dashboardEnvironment, parseLaunchPort } from "./lib/launch-port.mjs";
+import { closeNextProject, nextWebCommand } from './lib/next-project.mjs';
 
 const coreRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const dashboardRoot = path.join(coreRoot, "apps", "control-plane");
@@ -32,12 +40,17 @@ function run(command, args, options) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-export function prepareStartup({ env = process.env, root = coreRoot, dashboard = dashboardRoot, pnpmRunner = runPnpm, nativeRunner = run } = {}) {
+export function prepareStartup({ env = process.env, root = coreRoot, dashboard = dashboardRoot, dist = coreDist(root), checkArtifact = artifactStartProblem, pnpmRunner = runPnpm, nativeRunner = run } = {}) {
+  // A broken artifact (bad manifest, another platform, not the release's build) never starts.
+  const problem = dist === "artifact" ? checkArtifact(root) : null;
+  if (problem) throw new Error(`release artifact check failed: ${problem}`);
   const { helperEnv, dashboardEnv, credentials } = startupEnvironments(env);
-  const installStatus = pnpmRunner(["install"], { cwd: root, env: helperEnv });
-  if (installStatus !== 0) throw new Error(`dependency installation failed (${installStatus})`);
+  if (dist !== "artifact") {
+    const installStatus = pnpmRunner(["install"], { cwd: root, env: helperEnv });
+    if (installStatus !== 0) throw new Error(`dependency installation failed (${installStatus})`);
+  }
   nativeRunner(process.execPath, [path.join(root, "ops", "scripts", "ensure-native.mjs")], { cwd: root, env: helperEnv });
-  return { dashboard, dashboardEnv, helperEnv, credentials };
+  return { dashboard, dashboardEnv, helperEnv, credentials, dist };
 }
 
 const echo = (role, line) => process.stdout.write(`[${role}] ${line}\n`);
@@ -49,7 +62,10 @@ async function main() {
   const { port, args } = parseLaunchPort(process.argv.slice(2));
   if (args.length) throw new Error('invalid-start-arguments');
   const { startSupervised } = await import("./lib/supervised-start.mjs");
-  const { dashboard, dashboardEnv, helperEnv } = prepareStartup({ env: dashboardEnvironment(process.env, port) });
+  const dist = coreDist(coreRoot);
+  if (strayManifest(coreRoot)) console.warn(`[dodd] ${RELEASE_MANIFEST} in a git checkout is ignored (installing and running from source); delete it`);
+  const { dashboard, dashboardEnv, helperEnv } = prepareStartup({ env: dashboardEnvironment(process.env, port, dist), dist });
+  if (dist === "artifact") console.log("[dodd] release artifact: no install; next start on the shipped build");
   const workspace = dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME;
   const releaseOwner = workspace ? registerDashboardOwner(workspace, port) : () => {};
   if (releaseOwner.heldPort !== undefined && releaseOwner.heldPort !== port) throw new Error(`workspace already has a live launcher on port ${releaseOwner.heldPort}`);
@@ -58,7 +74,7 @@ async function main() {
   // also stops the desktop extensions the dashboard started; a crash leaves them showing it down.
   let deliberate = false;
   try {
-    const started = await startSupervised({ coreRoot, dashboardEnv, helperEnv, port, echo });
+    const started = await startSupervised({ coreRoot, dashboardEnv, helperEnv, port, dist, echo });
     if (started.mode === "supervised") {
       const { web, scheduler, mcp } = started.status.roles;
       console.log(`[dodd] supervised: web pid ${web.pid}${mcp ? `, mcp ${mcp.state} (pid ${mcp.pid ?? "none"})` : ""}${scheduler ? `, scheduler ${scheduler.state} (pid ${scheduler.pid ?? "none"})` : ", no scheduler (DODD_SCHEDULER=0)"}; role logs in .dodd/logs`);
@@ -72,12 +88,13 @@ async function main() {
       return;
     }
     console.log(`[dodd] starting the dashboard directly (${started.reason})`);
-    const project = nextProject(dashboard, dashboardEnv, port);
+    const web = nextWebCommand(dashboard, dashboardEnv, port, dist);
+    const project = web.cwd;
     try {
       // Keep this launcher's event loop available for source mirror changes and
       // signal forwarding in direct mode as well as under the supervisor.
       process.exitCode = await new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [path.join(dashboard, 'node_modules/next/dist/bin/next'), ...nextDashboardArgs(port)], { cwd: project, env: dashboardEnv, stdio: 'inherit', windowsHide: true });
+        const child = spawn(web.command, web.args, { cwd: project, env: dashboardEnv, stdio: 'inherit', windowsHide: true });
         const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [signal, () => { deliberate = true; child.kill(signal); }]);
         for (const [signal, handler] of signals) process.on(signal, handler);
         child.once('error', reject);

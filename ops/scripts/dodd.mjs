@@ -10,6 +10,7 @@ import { available, hostTools, noBrowser, openLocal, pnpmVersion, run, runNode }
 import { adapterAction } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
+import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
 
@@ -46,7 +47,8 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-launch-adapter', 'invalid-launch-strategy', 'invalid-adapter-path', 'staging-refuses-launch-adapter',
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
-  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path']);
+  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
+  'artifact-update-unsupported']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
@@ -136,6 +138,8 @@ export async function main(input) {
         }
       } else if (action === 'update') {
         if (args.includes('--launch-adapter')) throw new Error('invalid-adapter-arguments');
+        // Updating a release artifact comes with the artifact update path; upgrade.mjs refuses it too.
+        if (coreDist(core) === 'artifact') throw new Error('artifact-update-unsupported');
         if (strategy.entry) {
           need('adapter-callback', fs.existsSync(script('adapter-action')));
         } else {
@@ -168,8 +172,11 @@ export async function main(input) {
         if (!strategy.entry || process.platform === 'win32') {
           for (const bin of tools.stop) need(bin, available(bin, env));
         }
-        const version = pnpmVersion(core, env);
-        need('pnpm', version, version);
+        // A release artifact starts without an install (start-dashboard.mjs); update still uses pnpm.
+        if (action === 'update' || coreDist(core) !== 'artifact') {
+          const version = pnpmVersion(core, env);
+          need('pnpm', version, version);
+        }
         if (action === 'update') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
       }
       if (action === 'open' && !strategy.entry) {

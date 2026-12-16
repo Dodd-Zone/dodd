@@ -30,6 +30,7 @@ export async function GET(req: Request) {
   const scope = new URL(req.url).searchParams.get("scope") === "web" ? "web" : "all";
   const report = await collectHealth({
     workspace: WORKSPACE_ROOT,
+    coreRoot: ROOT,
     dashboardDir: DASHBOARD_DIR,
     distDir: process.env.DODD_DIST_DIR || ".next",
     version: coreVersion(ROOT),

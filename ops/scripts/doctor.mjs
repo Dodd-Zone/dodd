@@ -11,6 +11,8 @@
 // checks (job definitions, lessons, the imports approval: a few seconds each).
 // --fetch runs git fetch first, so "behind the remote" is current; without it the
 // remote is as of the last fetch. --json prints the rows for other tools.
+// A release artifact (dodd-release.json at the core's root) has no git: its Core rows
+// check every file against that manifest instead (lib/doctor-artifact.mjs).
 // --home <dir> reads Claude's user files from another folder (tests).
 // --agy-home <dir> checks the Antigravity home used by a particular provider.
 //
@@ -49,9 +51,13 @@ import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardP
 import { loadSqlite } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { checkMcpBridge } from './lib/doctor-mcp-bridge.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
+import { coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
+import { artifactCoreRows } from './lib/doctor-artifact.mjs';
 import { gcPlan, installPath, isJunction, linkTarget, liveLeases, readState, samePath as sameReal, versionDirName, versionInfo, versionsRoot } from './lib/versions.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** "artifact" (a release artifact, checked against its manifest) or "source" (a checkout, checked with git). */
+const DIST = coreDist(CORE);
 // Only the local bridge health probe needs credentials, not doctor's child commands.
 const bridgeCredentials = takeMcpBridgeCredentials(process.env);
 const argv = process.argv.slice(2);
@@ -158,9 +164,12 @@ section = 'Tools';
     if (loadSqlite()) ok('node:sqlite', 'built in (scheduler lease)');
     else warn('node:sqlite', 'missing: the dashboard will not dispatch scheduled jobs; use Node 24 or newer (docs/jobs.md, "One scheduler per workspace")');
   }
-  (g.status === 0 ? ok : bad)('git', g.status === 0 ? g.out.replace(/^git version /, '') : 'not found');
+  // A release artifact runs without git or pnpm; only updates and source checkouts need them.
+  const needed = DIST === 'artifact' ? info : bad;
+  const notNeeded = DIST === 'artifact' ? ' (a release artifact runs without it)' : '';
+  (g.status === 0 ? ok : needed)('git', g.status === 0 ? g.out.replace(/^git version /, '') : `not found${notNeeded}`);
   if (p.status === 0 && /^\d+\./.test(lastLine(p.output))) ok('pnpm', lastLine(p.output));
-  else bad('pnpm', `does not run (${lastLine(p.output) || 'no output'}); docs/setup.md`);
+  else needed('pnpm', `does not run (${lastLine(p.output) || 'no output'})${notNeeded}; docs/setup.md`);
   if (c.status === 0) ok('claude', lastLine(c.out));
   else skip('claude', 'the claude CLI is not on PATH here');
 }
@@ -177,41 +186,46 @@ const ROLE = path.basename(path.dirname(CORE_PATH)).toLowerCase() === 'dev' ? 'd
 const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
 {
   info('version', `${version} at ${CORE}${VINFO ? ` (behind ${VINFO.link})` : ''}`);
-  const branch = git('branch', '--show-current');
-  if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
-  else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
-  const dirty = git('status', '--porcelain');
-  if (dirty === null) bad('checkout', 'not a git checkout');
-  else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
-  else ok('uncommitted changes', 'none');
-  const remotes = (git('remote') || '').split('\n').filter(Boolean);
-  if (!remotes.includes('origin')) {
-    warn('remote', 'no "origin": releases arrive only as bundles (docs/shipping.md, "Connecting the remote")');
-  } else {
-    if (flag('--fetch') && git('fetch', '--quiet', '--tags', 'origin') === null) warn('fetch', 'git fetch origin failed; the numbers below are from the last fetch');
-    const counts = git('rev-list', '--left-right', '--count', 'HEAD...origin/main');
-    if (counts) {
-      const [ahead, behind] = counts.split(/\s+/).map(Number);
-      const when = flag('--fetch') ? '' : ' (as of the last fetch; --fetch to refresh)';
-      if (ahead) devInfo('local commits', `${ahead} not on origin/main: push them as a branch and open a PR, or upgrade.mjs refuses`);
-      (behind ? info : ok)('behind origin/main', `${behind} commit(s)${when}`);
+  // A release artifact has no git: its manifest is checked instead (lib/doctor-artifact.mjs).
+  if (DIST === 'artifact') for (const r of artifactCoreRows(CORE)) add(r.result, r.check, r.detail);
+  else {
+    if (strayManifest(CORE)) warn('release manifest', 'dodd-release.json in a git checkout is ignored (the core installs and runs from source); delete it');
+    const branch = git('branch', '--show-current');
+    if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
+    else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
+    const dirty = git('status', '--porcelain');
+    if (dirty === null) bad('checkout', 'not a git checkout');
+    else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
+    else ok('uncommitted changes', 'none');
+    const remotes = (git('remote') || '').split('\n').filter(Boolean);
+    if (!remotes.includes('origin')) {
+      warn('remote', 'no "origin": releases arrive only as bundles (docs/shipping.md, "Connecting the remote")');
+    } else {
+      if (flag('--fetch') && git('fetch', '--quiet', '--tags', 'origin') === null) warn('fetch', 'git fetch origin failed; the numbers below are from the last fetch');
+      const counts = git('rev-list', '--left-right', '--count', 'HEAD...origin/main');
+      if (counts) {
+        const [ahead, behind] = counts.split(/\s+/).map(Number);
+        const when = flag('--fetch') ? '' : ' (as of the last fetch; --fetch to refresh)';
+        if (ahead) devInfo('local commits', `${ahead} not on origin/main: push them as a branch and open a PR, or upgrade.mjs refuses`);
+        (behind ? info : ok)('behind origin/main', `${behind} commit(s)${when}`);
+      }
     }
+    // Only tags on origin's main are releases (S-15); others are named, not offered.
+    const { tags, rejected } = releaseTagState(CORE);
+    if (rejected.length) warn('release tags', `${rejected.map((t) => `v${t.version}`).join(', ')} not on origin/main, ignored as releases`);
+    const latest = tags[tags.length - 1];
+    if (latest && version !== '?' && compareVersions(latest, version) > 0) warn('release', `${latest} is out (this is ${version}): node ops/scripts/upgrade.mjs --check`);
+    else if (latest) ok('release', `${version} is the latest known release`);
+    // Prod takes only releases (docs/shipping.md, "Dev, staging and prod"): the core the
+    // dashboard runs from sits exactly on a tag, clean. A dev clone (<org>/dev/) is expected to be on a branch.
+    const role = ROLE;
+    if (role === 'prod' && latest) {
+      const at = (git('describe', '--tags', '--exact-match', 'HEAD') || '').replace(/^v/, '');
+      if (at && !dirty) ok('pinned to a release', `v${at}`);
+      else warn('pinned to a release', `${at ? `v${at} with uncommitted changes` : `not at a release tag (${git('rev-parse', '--short', 'HEAD')})`}: prod takes only releases; change the core in <org>/dev/dodd-core (node ops/scripts/staging.mjs setup)`);
+    } else if (role === 'dev') info('role', 'dev clone: work here on feature branches; prod is the dodd-core beside dev/');
   }
-  // Only tags on origin's main are releases (S-15); others are named, not offered.
-  const { tags, rejected } = releaseTagState(CORE);
-  if (rejected.length) warn('release tags', `${rejected.map((t) => `v${t.version}`).join(', ')} not on origin/main, ignored as releases`);
-  const latest = tags[tags.length - 1];
-  if (latest && version !== '?' && compareVersions(latest, version) > 0) warn('release', `${latest} is out (this is ${version}): node ops/scripts/upgrade.mjs --check`);
-  else if (latest) ok('release', `${version} is the latest known release`);
-  // Prod takes only releases (docs/shipping.md, "Dev, staging and prod"): the core the
-  // dashboard runs from sits exactly on a tag, clean. A dev clone (<org>/dev/) is expected to be on a branch.
-  const role = ROLE;
-  if (role === 'prod' && latest) {
-    const at = (git('describe', '--tags', '--exact-match', 'HEAD') || '').replace(/^v/, '');
-    if (at && !dirty) ok('pinned to a release', `v${at}`);
-    else warn('pinned to a release', `${at ? `v${at} with uncommitted changes` : `not at a release tag (${git('rev-parse', '--short', 'HEAD')})`}: prod takes only releases; change the core in <org>/dev/dodd-core (node ops/scripts/staging.mjs setup)`);
-  } else if (role === 'dev') info('role', 'dev clone: work here on feature branches; prod is the dodd-core beside dev/');
-  if (depsError) bad('dependencies', `${depsError}: run pnpm install --config.confirm-modules-purge=false in the core`);
+  if (depsError) bad('dependencies', `${depsError}: ${DIST === 'artifact' ? 'reinstall this release from its artifact' : 'run pnpm install --config.confirm-modules-purge=false in the core'}`);
   if (depsError) skip('native SQLite', NO_DEPS);
   else try {
     const Database = createRequire(path.join(CORE, 'packages', 'run-state', 'package.json'))('better-sqlite3');
@@ -238,7 +252,7 @@ if (VINFO) {
   const plan = gcPlan(VINFO.root);
   info('release folders', `${plan.keep.length} kept (${plan.keep.map((k) => `${path.basename(k.dir)}: ${k.why.split(' (')[0]}`).join('; ')})${plan.remove.length ? `; ${plan.remove.length} unused, removed at the next update or by versions.mjs gc --yes` : ''}`);
   info('Dodd MCP servers', leases.length ? `${leases.length} running, from ${[...new Set(leases.map((l) => path.basename(l.dir)))].join(', ')}` : 'none recorded');
-} else if (ROLE === 'prod' && fs.existsSync(path.join(path.dirname(CORE_PATH), 'dodd-core'))) {
+} else if (ROLE === 'prod' && DIST !== 'artifact' && fs.existsSync(path.join(path.dirname(CORE_PATH), 'dodd-core'))) {
   info('layout', `single checkouts: an update needs every Claude session's Dodd MCP server stopped. node ops/scripts/versions.mjs adopt --ws <workspace> shows how to move into the versions layout (${versionsRoot(path.dirname(CORE_PATH))})`);
 }
 
@@ -278,14 +292,17 @@ let cfg = null;
   if (QUICK) skip('job definitions', '--quick');
   else if (depsError) skip('job definitions', NO_DEPS);
   else {
-    const v = capturePnpm(['--filter', '@dodd/job-config', 'validate'], { cwd: CORE, env: { ...process.env, DODD_HOME: WS } });
+    // The package's validate script, run directly: a release artifact has no pnpm. (This called an
+    // unimported capturePnpm before, so every full run crashed.)
+    const r = run(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts'], { cwd: path.join(CORE, 'packages', 'job-config'), env: { ...process.env, DODD_HOME: WS } });
+    const v = { status: r.status, output: r.out };
     if (v.status === 0) {
       ok('job definitions', lastLine(v.output));
       // validate prints "warning: ..." for a packOverrides entry whose pack is gone (not a config error).
       for (const l of v.output.split(/\r?\n/)) if (l.startsWith('warning: ')) warn('pack override', l.slice('warning: '.length));
     } else {
       const errs = v.output.split(/\r?\n/).filter((l) => /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
-      bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (pnpm --filter @dodd/job-config validate)`);
+      bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
   }
   // Dodd's own work lives in content/meta/ since core 0.5.0 (templates/workspace/content/meta/).

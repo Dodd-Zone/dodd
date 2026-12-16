@@ -96,6 +96,7 @@ async function stop(ws, port, { ps1 = false } = {}) {
 function copyOwnership(root) {
   for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs']) write(path.join(root, file), source(file));
   if (!baseline) for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
+  if (!baseline) for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs']) write(path.join(root, file), source(file));
 }
 async function fixture(name) {
   const root = path.join(tmp, name), ws = path.join(root, 'workspace with spaces'), core = path.join(root, 'core');
