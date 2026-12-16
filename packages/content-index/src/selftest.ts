@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -292,7 +292,7 @@ try {
   runMove("--rollback", join(trashBackup, "manifest.json"));
   checkHit(moved);
 
-  // Set up steady-state freshness fixture before the 512/1024 rebuilds so its files age past the racy window naturally.
+  // Set up steady-state & future-mtime fixtures before the 512/1024 rebuilds so their files age past the racy window naturally.
   const steadyRoot = join(root, "steady-freshness");
   const steadyAlpha = join(steadyRoot, "content", "missions", "alpha", "README.md");
   const steadyBeta = join(steadyRoot, "content", "missions", "beta", "README.md");
@@ -303,8 +303,19 @@ try {
   writeFileSync(steadyBeta, "# Beta\nbeta steadybeta token\n");
   writeFileSync(steadySame, "oldmark");
   utimesSync(steadySame, 10000, 10000);
+  const futureRoot = join(root, "future-mtimes");
+  const futureTime = new Date(Date.now() + 3_600_000);
+  for (let i = 0; i < 18; i++) {
+    const dir = join(futureRoot, "content", "missions", `future-${i}`);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "README.md");
+    writeFileSync(file, `# Future ${i}\nfuturetoken${i}\n`);
+    utimesSync(file, futureTime, futureTime);
+    utimesSync(dir, futureTime, futureTime);
+  }
   const steadyCreatedAt = Date.now();
   assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
+  assert.equal(searchContent(futureRoot, { query: "futuretoken0" }).hits.length, 1);
 
   for (const fixture of [
     { name: "software-project", count: 512, kind: "design_note", tags: "implementation build deploy" },
@@ -324,28 +335,48 @@ try {
     console.log(`index rebuild ${fixture.name} (${fixture.count} Markdown files): ${cold.elapsedMs} ms cold, ${warm.elapsedMs} ms repeat`);
   }
 
-  // Ensure steady-state fixture is past the 2s racy-clean window, then settle its verifiedAt once.
+  // Ensure steady-state and future-mtime fixtures are past the 2s racy-clean window, then settle their verifiedAt once.
   const remainMs = 2150 - (Date.now() - steadyCreatedAt);
   if (remainMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, remainMs);
   assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
+  assert.equal(searchContent(futureRoot, { query: "futuretoken0" }).hits.length, 1);
 
-  // 1. Steady-state fast path skips workspace directory walks (0 readdirSync calls).
-  {
-    let readdirCalls = 0;
+  const countReaddirs = <T>(fn: () => T): { value: T; calls: number } => {
+    let calls = 0;
     const origReaddir = fs.readdirSync;
     fs.readdirSync = ((...a: Parameters<typeof origReaddir>) => {
-      readdirCalls++;
+      calls++;
       return origReaddir(...a);
     }) as typeof origReaddir;
     try {
-      const res = searchContent(steadyRoot, { query: "steadyold" });
-      assert.equal(res.hits.length, 1);
-      assert.equal(res.refreshed, 0);
-      assert.equal(res.incomplete, false);
-      assert.equal(readdirCalls, 0);
+      return { value: fn(), calls };
     } finally {
       fs.readdirSync = origReaddir;
     }
+  };
+
+  // 1. Steady-state fast path skips workspace directory walks (0 readdirSync calls),
+  //    including with alternate path casing/slashes on Windows and far-future mtimes.
+  {
+    const { value: res, calls } = countReaddirs(() => searchContent(steadyRoot, { query: "steadyold" }));
+    assert.equal(res.hits.length, 1);
+    assert.equal(res.refreshed, 0);
+    assert.equal(res.incomplete, false);
+    assert.equal(calls, 0);
+
+    if (process.platform === "win32") {
+      for (const variant of [steadyRoot.toLowerCase(), steadyRoot.toUpperCase(), steadyRoot.replaceAll("\\", "/").toLowerCase()]) {
+        const v = countReaddirs(() => searchContent(variant, { query: "steadyold" }));
+        assert.equal(v.value.hits.length, 1);
+        assert.equal(v.value.refreshed, 0);
+        assert.equal(v.calls, 0);
+      }
+    }
+
+    const futureRes = countReaddirs(() => searchContent(futureRoot, { query: "futuretoken17" }));
+    assert.equal(futureRes.value.hits.length, 1);
+    assert.equal(futureRes.value.refreshed, 0);
+    assert.equal(futureRes.calls, 0);
   }
 
   // 2. Immediate same-tick edit on steady-state cache is reflected synchronously.
@@ -355,7 +386,8 @@ try {
   assert.equal(edited.refreshed, 1);
   assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 0);
 
-  // 3. Same-size / same-mtime edits: post-racy (via ctimeMs) and same-tick (via racy-clean digest).
+  // 3. Same-size / same-mtime edits: post-racy (via ctimeMs), same-tick (via racy-clean digest),
+  //    and same-tick alongside another file edit.
   writeFileSync(steadySame, "newmark");
   utimesSync(steadySame, 10000, 10000);
   assert.equal(searchContent(steadyRoot, { query: "newmark" }).hits.length, 1);
@@ -364,6 +396,12 @@ try {
   utimesSync(steadySame, 10000, 10000);
   assert.equal(searchContent(steadyRoot, { query: "endmark" }).hits.length, 1);
   assert.equal(searchContent(steadyRoot, { query: "newmark" }).hits.length, 0);
+  writeFileSync(steadyAlpha, "# Alpha\nalpha paired edit\n");
+  writeFileSync(steadySame, "pairmrk");
+  utimesSync(steadySame, 10000, 10000);
+  assert.equal(searchContent(steadyRoot, { query: "paired edit" }).hits.length, 1);
+  assert.equal(searchContent(steadyRoot, { query: "pairmrk" }).hits.length, 1);
+  assert.equal(searchContent(steadyRoot, { query: "endmark" }).hits.length, 0);
 
   // 4. Immediate create, rename (including case-only rename and directory rename), and delete on cached workspace.
   const createdFile = join(steadyRoot, "content", "missions", "alpha", "created.md");
@@ -404,7 +442,8 @@ try {
   writeFileSync(steadyConfig, "contentIndex:\n  ownerPrivateFolders: []\n");
   assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
 
-  // 6. External SQLite DML mutation (without version change) is caught via header counter signature.
+  // 6. External SQLite DML mutation (normal rollback, WAL mode, in-place restore, hot journal, corruption)
+  //    invalidates the snapshot and rebuilds authoritatively from workspace files (or fails consistently on corrupt DB).
   const steadyDb = join(steadyRoot, ".dodd", "index", "content.db");
   {
     const ext = new Database(steadyDb);
@@ -412,13 +451,117 @@ try {
       "DELETE FROM knowledge_terms WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/beta/README.md');" +
         "DELETE FROM docs_fts WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/beta/README.md');" +
         "DELETE FROM docs WHERE path='content/missions/beta/README.md';" +
-        "DELETE FROM links WHERE from_path='content/missions/beta/README.md';",
+        "DELETE FROM links WHERE from_path='content/missions/beta/README.md';" +
+        "UPDATE docs_fts SET body='poisoned rollback text' WHERE path='content/missions/alpha/README.md';",
     );
     ext.close();
   }
   const recoveredExt = searchContent(steadyRoot, { query: "steadybeta" });
   assert.equal(recoveredExt.hits.length, 1);
-  assert.equal(recoveredExt.refreshed, 1);
+  assert.equal(recoveredExt.refreshed, recoveredExt.indexed);
+  assert.equal(searchContent(steadyRoot, { query: "poisoned rollback" }).hits.length, 0);
+
+  // 6b. External WAL-mode SQLite DML (leaves no -wal after close, unchanged header counters, format bytes = 2).
+  {
+    const extWal = new Database(steadyDb);
+    extWal.pragma("journal_mode = WAL");
+    extWal.exec(
+      "DELETE FROM knowledge_terms WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/beta/README.md');" +
+        "DELETE FROM docs_fts WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/beta/README.md');" +
+        "DELETE FROM docs WHERE path='content/missions/beta/README.md';" +
+        "UPDATE docs_fts SET body='poisoned wal text' WHERE path='content/missions/alpha/README.md';",
+    );
+    extWal.close();
+  }
+  assert.equal(fs.existsSync(`${steadyDb}-wal`), false);
+  assert.equal(fs.readFileSync(steadyDb)[18], 2);
+  const recoveredWal = searchContent(steadyRoot, { query: "steadybeta" });
+  assert.equal(recoveredWal.hits.length, 1);
+  assert.equal(recoveredWal.refreshed, recoveredWal.indexed);
+  assert.equal(searchContent(steadyRoot, { query: "poisoned wal" }).hits.length, 0);
+  assert.equal(fs.readFileSync(steadyDb)[18], 1);
+
+  // 6c. In-place DB overwrite / backup restore (cross-workspace and same-workspace older backup).
+  {
+    const restoreA = join(root, "restore-a");
+    const restoreB = join(root, "restore-b");
+    mkdirSync(join(restoreA, "content", "missions", "one"), { recursive: true });
+    mkdirSync(join(restoreB, "content", "missions", "one"), { recursive: true });
+    writeFileSync(join(restoreA, "content", "missions", "one", "README.md"), "# Restore\nrestoreTokenAlpha111\n");
+    writeFileSync(join(restoreB, "content", "missions", "one", "README.md"), "# Restore\nrestoreTokenBravo222\n");
+    assert.equal(searchContent(restoreA, { query: "restoreTokenAlpha111" }).hits.length, 1);
+    assert.equal(searchContent(restoreB, { query: "restoreTokenBravo222" }).hits.length, 1);
+    const dbA = join(restoreA, ".dodd", "index", "content.db");
+    const dbB = join(restoreB, ".dodd", "index", "content.db");
+    const backupA = join(root, "restore-a-v1.db");
+    copyFileSync(dbA, backupA);
+    // Cross-workspace in-place overwrite (warm cache)
+    const statBefore = fs.statSync(dbA);
+    copyFileSync(dbB, dbA);
+    utimesSync(dbA, statBefore.atime, statBefore.mtime);
+    assert.equal(searchContent(restoreA, { query: "restoreTokenBravo222" }).hits.length, 0);
+    assert.equal(searchContent(restoreA, { query: "restoreTokenAlpha111" }).hits.length, 1);
+    // Cross-workspace in-place overwrite (cold process / cleared cache)
+    clearContentIndexCache(restoreA);
+    copyFileSync(dbB, dbA);
+    assert.equal(searchContent(restoreA, { query: "restoreTokenBravo222" }).hits.length, 0);
+    assert.equal(searchContent(restoreA, { query: "restoreTokenAlpha111" }).hits.length, 1);
+    // Same-workspace older backup restore after edit
+    writeFileSync(join(restoreA, "content", "missions", "one", "README.md"), "# Restore\nrestoreTokenGamma333\n");
+    assert.equal(searchContent(restoreA, { query: "restoreTokenGamma333" }).hits.length, 1);
+    const statV2 = fs.statSync(dbA);
+    copyFileSync(backupA, dbA);
+    utimesSync(dbA, statV2.atime, statV2.mtime);
+    assert.equal(searchContent(restoreA, { query: "restoreTokenAlpha111" }).hits.length, 0);
+    assert.equal(searchContent(restoreA, { query: "restoreTokenGamma333" }).hits.length, 1);
+  }
+
+  // 6d. Hot journal, logical table loss, newer-schema guard, and physically corrupt DB (no stale snapshot persists).
+  {
+    const corruptRoot = join(root, "corrupt-db");
+    mkdirSync(join(corruptRoot, "content", "missions", "one"), { recursive: true });
+    writeFileSync(join(corruptRoot, "content", "missions", "one", "README.md"), "# Corrupt test\ncorruptRecoveryToken\n");
+    assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
+    const corruptDb = join(corruptRoot, ".dodd", "index", "content.db");
+
+    // Hot rollback journal invalidates snapshot and rebuilds cleanly.
+    writeFileSync(`${corruptDb}-journal`, Buffer.alloc(512, 0));
+    const afterJournal = searchContent(corruptRoot, { query: "corruptRecoveryToken" });
+    assert.equal(afterJournal.hits.length, 1);
+    assert.equal(afterJournal.refreshed, 1);
+    rmSync(`${corruptDb}-journal`, { force: true });
+
+    // Dropping docs_fts while keeping version=6 recovers cleanly on searchContent.
+    const dropConn = new Database(corruptDb);
+    dropConn.exec("DROP TABLE docs_fts");
+    dropConn.close();
+    assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
+
+    // Newer schema version still refuses without wiping DB or leaving stale snapshot.
+    const newerConn = new Database(corruptDb);
+    newerConn.exec("UPDATE meta SET value='99' WHERE key='version'");
+    newerConn.close();
+    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /Newer content index schema/);
+    rmSync(corruptDb);
+    assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
+
+    // Physically corrupt page 2 (preserving 100-byte header and file size) fails consistently
+    // with baseline SQLite error and evicts snapshot so recovery works once DB is removed.
+    const raw = fs.readFileSync(corruptDb);
+    assert(raw.length >= 8192);
+    const corrupted = Buffer.from(raw);
+    corrupted.fill(0xff, 4096, 8192);
+    writeFileSync(corruptDb, corrupted);
+    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /malformed|corrupt/i);
+    // Corrupt non-SQLite header also fails consistently without stale cache.
+    writeFileSync(corruptDb, "not a sqlite database");
+    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /not a database/i);
+    // Documented recovery: removing the corrupt index file regenerates cleanly from workspace files.
+    rmSync(corruptDb);
+    const rebuiltAfterCorrupt = searchContent(corruptRoot, { query: "corruptRecoveryToken" });
+    assert.equal(rebuiltAfterCorrupt.hits.length, 1);
+    assert.equal(rebuiltAfterCorrupt.refreshed, 1);
+  }
 
   // 7. Active lock is still honored even when a snapshot is cached.
   const steadyLock = `${steadyDb}.lock`;

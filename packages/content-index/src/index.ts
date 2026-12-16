@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import Database from "better-sqlite3";
 import { parse as parseYaml } from "yaml";
 import { WorkspaceConfigSchema } from "@dodd/job-config";
@@ -20,8 +20,9 @@ const FULL_SCAN_INTERVAL_MS = 86_400_000;
 const RACY_WINDOW_MS = 2_000;
 const MAX_CACHED_WORKSPACES = 16;
 const MAX_CACHED_ENTRIES_PER_WORKSPACE = 50_000;
+const MAX_TOTAL_CACHED_ENTRIES = 60_000;
 const MAX_SNAPSHOT_IDLE_MS = 10 * 60_000;
-const MAX_SURGICAL_DIRS = 16;
+const REQUIRED_TABLE_COUNT = 5;
 const SECRET_NAME =
   /(^|[-_.])(secrets?|credentials?|passwords?|tokens?|private[-_]?keys?)([-_.]|$)|^id_(rsa|dsa|ecdsa|ed25519)(\.|$)/i;
 const EXCLUDED_DIRS = new Set([
@@ -88,32 +89,39 @@ interface DirEntry {
   mtimeMs: number;
   ctimeMs: number;
   verifiedAt: number;
+  subdirCount: number;
+  fileCount: number;
 }
 interface FileEntry {
-  abs: string;
-  dirAbs: string;
-  rel: string;
   stamp: string;
-  digest: string;
   mtimeMs: number;
   ctimeMs: number;
   verifiedAt: number;
+  digest?: string;
 }
 interface WorkspaceSnapshot {
-  realRoot: string;
+  key: string;
   physical: string;
   dbFile: string;
   dbSignature: string;
+  dbNonce: string;
   policyKey: string;
   fullScanAt: number;
   indexedCount: number;
   dirs: DirEntry[];
   dirSet: Set<string>;
   files: Map<string, FileEntry>;
+  entryCount: number;
   lastUsedAt: number;
+}
+interface DbHeaderInfo {
+  signature: string | null;
+  walOrJournalPresent: boolean;
+  walFormat: boolean;
 }
 
 const workspaceSnapshots = new Map<string, WorkspaceSnapshot>();
+let totalCachedEntries = 0;
 
 const digest = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
 const relPath = (root: string, file: string) => path.relative(root, file).replaceAll(path.sep, "/");
@@ -197,100 +205,148 @@ export function workspaceContentEligibility(root: string): (relative: string) =>
 }
 
 const canonicalRoot = (root: string) => fs.realpathSync.native(root);
+const normalizeWorkspaceKey = (resolved: string) => (process.platform === "win32" ? resolved.toLowerCase() : resolved);
+const workspaceKeyOf = (root: string): string => {
+  try {
+    return normalizeWorkspaceKey(canonicalRoot(root));
+  } catch {
+    return normalizeWorkspaceKey(path.resolve(root));
+  }
+};
+const workspaceHashOf = (wsKey: string) => digest(Buffer.from(wsKey, "utf8"));
+
+function deleteSnapshot(key: string): void {
+  const existing = workspaceSnapshots.get(key);
+  if (!existing) return;
+  workspaceSnapshots.delete(key);
+  totalCachedEntries = Math.max(0, totalCachedEntries - existing.entryCount);
+}
+
+function sweepExpiredSnapshots(now: number): void {
+  for (const [key, snap] of workspaceSnapshots) {
+    if (now - snap.lastUsedAt > MAX_SNAPSHOT_IDLE_MS) deleteSnapshot(key);
+  }
+}
 
 /** Clear cached in-process workspace freshness snapshots (one workspace or all). */
 export function clearContentIndexCache(root?: string): void {
   if (root === undefined) {
     workspaceSnapshots.clear();
+    totalCachedEntries = 0;
     return;
   }
-  try {
-    workspaceSnapshots.delete(canonicalRoot(root));
-  } catch {
-    workspaceSnapshots.delete(path.resolve(root));
-  }
+  deleteSnapshot(workspaceKeyOf(root));
 }
 
-function getSnapshot(realRoot: string, now: number): WorkspaceSnapshot | undefined {
-  const snap = workspaceSnapshots.get(realRoot);
+function getSnapshot(key: string, now: number): WorkspaceSnapshot | undefined {
+  sweepExpiredSnapshots(now);
+  const snap = workspaceSnapshots.get(key);
   if (!snap) return undefined;
-  if (now - snap.lastUsedAt > MAX_SNAPSHOT_IDLE_MS) {
-    workspaceSnapshots.delete(realRoot);
-    return undefined;
-  }
-  // Refresh LRU order.
-  workspaceSnapshots.delete(realRoot);
+  workspaceSnapshots.delete(key);
   snap.lastUsedAt = now;
-  workspaceSnapshots.set(realRoot, snap);
+  workspaceSnapshots.set(key, snap);
   return snap;
 }
 
-function putSnapshot(snap: WorkspaceSnapshot): void {
-  workspaceSnapshots.delete(snap.realRoot);
-  if (snap.dirs.length + snap.files.size > MAX_CACHED_ENTRIES_PER_WORKSPACE) return;
-  while (workspaceSnapshots.size >= MAX_CACHED_WORKSPACES) {
+function putSnapshot(snap: WorkspaceSnapshot, now: number): void {
+  sweepExpiredSnapshots(now);
+  deleteSnapshot(snap.key);
+  if (snap.entryCount > MAX_CACHED_ENTRIES_PER_WORKSPACE || snap.entryCount > MAX_TOTAL_CACHED_ENTRIES) return;
+  while (
+    workspaceSnapshots.size >= MAX_CACHED_WORKSPACES ||
+    totalCachedEntries + snap.entryCount > MAX_TOTAL_CACHED_ENTRIES
+  ) {
     const oldest = workspaceSnapshots.keys().next().value;
     if (oldest === undefined) break;
-    workspaceSnapshots.delete(oldest);
+    deleteSnapshot(oldest);
   }
-  workspaceSnapshots.set(snap.realRoot, snap);
+  workspaceSnapshots.set(snap.key, snap);
+  totalCachedEntries += snap.entryCount;
 }
 
 const checkedRoot = (root: string) => {
-  const logical = path.join(fs.realpathSync(root), "content");
+  const logical = path.join(canonicalRoot(root), "content");
   if (fs.lstatSync(logical).isSymbolicLink()) throw new Error("content root alias refused");
   return { logical, physical: logical };
 };
 
-function checkFile(physical: string, file: string): fs.Stats {
+function checkFile(physical: string, file: string): fs.BigIntStats {
   if (!within(physical, file) || path.relative(file, fs.realpathSync.native(file)) !== "")
     throw new Error("path alias refused");
-  const stat = fs.lstatSync(file);
+  const stat = fs.lstatSync(file, { bigint: true });
   if (!stat.isFile()) throw new Error("regular file required");
-  if (stat.size > MAX_FILE_BYTES) throw new Error("file exceeds maximum size");
+  if (stat.size > BigInt(MAX_FILE_BYTES)) throw new Error("file exceeds maximum size");
   return stat;
 }
 
-const fingerprint = (s: fs.Stats) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join("/");
-const dirFingerprint = (s: fs.Stats) => [s.dev, s.ino, s.mtimeMs, s.ctimeMs].join("/");
-const isRacy = (verifiedAt: number, mtimeMs: number, ctimeMs: number) =>
-  verifiedAt - mtimeMs < RACY_WINDOW_MS || verifiedAt - ctimeMs < RACY_WINDOW_MS;
+const fingerprint = (s: fs.BigIntStats) => `${s.dev}/${s.ino}/${s.size}/${s.mtimeNs}/${s.ctimeNs}`;
+const dirFingerprint = (s: fs.BigIntStats) => `${s.dev}/${s.ino}/${s.mtimeNs}/${s.ctimeNs}`;
 
-/** Read SQLite file identity + header change counter / schema version to detect any external DB mutation. */
-function dbSignature(dbFile: string): string | null {
+/**
+ * A timestamp is racy when within RACY_WINDOW_MS of either its verification time
+ * or `now`. Far-future mtimes (archives/clock step-backs) are not permanently
+ * racy because ordinary writes immediately change mtime/ctime, while catch-up
+ * into the future timestamp is guarded via `now`.
+ * Unresolved platform case: remote/VM mounts (SMB/NFS/DrvFS) lagging host clock
+ * by >= RACY_WINDOW_MS can appear settled immediately and miss same-tick
+ * same-size/same-timestamp edits until a fingerprint changes or the daily scan.
+ */
+const isTimestampRacy = (verifiedAt: number, now: number, ts: number) =>
+  Math.abs(verifiedAt - ts) < RACY_WINDOW_MS || Math.abs(now - ts) < RACY_WINDOW_MS;
+const isRacy = (verifiedAt: number, now: number, mtimeMs: number, ctimeMs: number) =>
+  isTimestampRacy(verifiedAt, now, mtimeMs) || isTimestampRacy(verifiedAt, now, ctimeMs);
+
+/**
+ * Inspect SQLite file identity, timestamps, rollback/WAL sidecars and header
+ * counters. Only rollback-journal DBs (`header[18..19] === 1, 1`) with no active
+ * `-wal`/`-shm`/`-journal` produce a cacheable signature; paired with
+ * `meta.snapshotNonce` + `meta.workspaceHash`, this catches external rollback
+ * DML, external WAL writes, hot journals, and in-place DB overwrites/restores.
+ */
+function inspectDbFile(dbFile: string): DbHeaderInfo {
+  const walOrJournalPresent = ["-wal", "-shm", "-journal"].some((s) =>
+    Boolean(fs.lstatSync(dbFile + s, { throwIfNoEntry: false })),
+  );
+  const fail = (walFormat = false): DbHeaderInfo => ({ signature: null, walOrJournalPresent, walFormat });
   try {
-    if (fs.lstatSync(`${dbFile}-wal`, { throwIfNoEntry: false })) return null;
-    const st = fs.lstatSync(dbFile);
-    if (!st.isFile() || st.size < 100) return null;
+    const lstat = fs.lstatSync(dbFile, { bigint: true });
+    if (!lstat.isFile() || lstat.size < 100n) return fail();
     const header = Buffer.alloc(100);
     const fd = fs.openSync(dbFile, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    let fstat: fs.BigIntStats;
     try {
-      if (fs.readSync(fd, header, 0, 100, 0) !== 100) return null;
+      fstat = fs.fstatSync(fd, { bigint: true });
+      if (fs.readSync(fd, header, 0, 100, 0) !== 100) return fail();
     } finally {
       fs.closeSync(fd);
     }
-    if (header.subarray(0, 16).toString("ascii") !== "SQLite format 3\0") return null;
-    return [
-      st.dev,
-      st.ino,
-      st.size,
-      header.subarray(24, 44).toString("hex"),
-      header.subarray(92, 96).toString("hex"),
-    ].join("/");
+    if (fingerprint(lstat) !== fingerprint(fstat)) return fail();
+    if (header.subarray(0, 16).toString("ascii") !== "SQLite format 3\0") return fail();
+    const walFormat = header[18] === 2 || header[19] === 2;
+    if (walOrJournalPresent || header[18] !== 1 || header[19] !== 1) return fail(walFormat);
+    const sig = `${fingerprint(fstat)}/${header.subarray(24, 44).toString("hex")}/${header.subarray(92, 96).toString("hex")}`;
+    return { signature: sig, walOrJournalPresent: false, walFormat: false };
   } catch {
-    return null;
+    return fail();
   }
 }
 
-function readChunks(physical: string, file: string, stat: fs.Stats, consume: (bytes: Buffer) => void) {
+function isSqliteError(e: unknown): boolean {
+  if (e instanceof Error && e.name === "SqliteError") return true;
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.startsWith("SQLITE_");
+}
+
+function readChunks(physical: string, file: string, stat: fs.BigIntStats, consume: (bytes: Buffer) => void) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   try {
     const expected = fingerprint(stat);
-    if (fingerprint(fs.fstatSync(fd)) !== expected) throw new Error("file changed");
-    const chunk = Buffer.alloc(Math.min(64 * 1024, stat.size));
+    if (fingerprint(fs.fstatSync(fd, { bigint: true })) !== expected) throw new Error("file changed");
+    const size = Number(stat.size);
+    const chunk = Buffer.alloc(Math.min(64 * 1024, size));
     let used = 0;
-    while (used < stat.size) {
-      const n = fs.readSync(fd, chunk, 0, Math.min(chunk.length, stat.size - used), null);
+    while (used < size) {
+      const n = fs.readSync(fd, chunk, 0, Math.min(chunk.length, size - used), null);
       if (!n) throw new Error("file changed");
       consume(chunk.subarray(0, n));
       used += n;
@@ -301,10 +357,17 @@ function readChunks(physical: string, file: string, stat: fs.Stats, consume: (by
   }
 }
 
-function walk(
-  contentRoot: string,
-  compiled: CompiledPolicy,
-): { files: string[]; dirs: DirEntry[]; unreadableDirs: string[]; failures: string[]; incomplete: boolean } {
+function readValidBytes(physical: string, file: string, stat: fs.BigIntStats): Buffer {
+  const buf = Buffer.alloc(Number(stat.size));
+  let pos = 0;
+  readChunks(physical, file, stat, (chunk) => {
+    pos += chunk.copy(buf, pos);
+  });
+  if (buf.includes(0)) throw new Error("invalid text");
+  return buf;
+}
+
+function walk(contentRoot: string, compiled: CompiledPolicy) {
   const result = {
     files: [] as string[],
     dirs: [] as DirEntry[],
@@ -314,11 +377,11 @@ function walk(
   };
   const visit = (dir: string, dirRel: string) => {
     let entries: fs.Dirent[];
-    let dirStat: fs.Stats;
+    let dirStat: fs.BigIntStats;
     let verifiedAt: number;
     try {
       if (path.relative(dir, fs.realpathSync.native(dir)) !== "") throw new Error("directory alias refused");
-      dirStat = fs.lstatSync(dir);
+      dirStat = fs.lstatSync(dir, { bigint: true });
       if (!dirStat.isDirectory()) throw new Error("directory required");
       verifiedAt = Date.now();
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -328,14 +391,17 @@ function walk(
       result.failures.push(`${relPath(contentRoot, dir)}: ${e instanceof Error ? e.message : "read failed"}`);
       return;
     }
-    result.dirs.push({
+    const dirEntry: DirEntry = {
       abs: dir,
       rel: dirRel,
       stamp: dirFingerprint(dirStat),
-      mtimeMs: dirStat.mtimeMs,
-      ctimeMs: dirStat.ctimeMs,
+      mtimeMs: Number(dirStat.mtimeMs),
+      ctimeMs: Number(dirStat.ctimeMs),
       verifiedAt,
-    });
+      subdirCount: 0,
+      fileCount: 0,
+    };
+    result.dirs.push(dirEntry);
     for (const entry of entries) {
       const abs = path.join(dir, entry.name);
       const rel = dirRel ? `${dirRel}/${entry.name}` : entry.name;
@@ -346,10 +412,12 @@ function walk(
         continue;
       }
       if (entry.isDirectory()) {
+        dirEntry.subdirCount++;
         visit(abs, rel);
-        continue;
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+        dirEntry.fileCount++;
+        result.files.push(abs);
       }
-      if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) result.files.push(abs);
     }
   };
   visit(contentRoot, "");
@@ -362,18 +430,33 @@ function createSchema(db: Database.Database): void {
   );
   db.prepare("INSERT INTO meta(key,value) VALUES ('version', ?)").run(String(CONTENT_INDEX_VERSION));
 }
+
+function readMeta(db: Database.Database, key: string): string | undefined {
+  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'").get()) return undefined;
+  return db.prepare("SELECT value FROM meta WHERE key=?").pluck().get(key) as string | undefined;
+}
+
+function assertCompatibleSchemaVersion(db: Database.Database): void {
+  const version = readMeta(db, "version");
+  if (version !== undefined && Number(version) > CONTENT_INDEX_VERSION) throw new Error("Newer content index schema");
+}
+
 function schema(db: Database.Database, force = false): boolean {
-  const hasMeta = Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'").get());
-  const version = hasMeta
-    ? (db.prepare("SELECT value FROM meta WHERE key='version'").get() as { value: string } | undefined)
-    : undefined;
-  if (version && Number(version.value) > CONTENT_INDEX_VERSION) throw new Error("Newer content index schema");
-  const reset = force || Number(version?.value) !== CONTENT_INDEX_VERSION;
-  if (reset)
+  assertCompatibleSchemaVersion(db);
+  const tableCount = (
+    db
+      .prepare(
+        "SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('meta','docs','links','docs_fts','knowledge_terms')",
+      )
+      .get() as { n: number }
+  ).n;
+  const reset = force || Number(readMeta(db, "version")) !== CONTENT_INDEX_VERSION || tableCount !== REQUIRED_TABLE_COUNT;
+  if (reset) {
     db.exec(
       "DROP TABLE IF EXISTS knowledge_terms; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;",
     );
-  if (reset) createSchema(db);
+    createSchema(db);
+  }
   return reset;
 }
 
@@ -385,23 +468,11 @@ function normalizedLink(raw: string): string | null {
     .replace(/^\/+|\/+$/g, "");
   if (!target) return null;
   if (target.startsWith("content/")) target = target.slice("content/".length);
-
   if (!target.toLowerCase().endsWith(".md")) target = `${target}.md`;
   return path.posix.normalize(`content/${target}`).replace(/^\.\//, "");
 }
 
-interface IndexStatements {
-  delKnowledge: Database.Statement;
-  delFts: Database.Statement;
-  delDoc: Database.Statement;
-  delLinks: Database.Statement;
-  insertDoc: Database.Statement;
-  insertKnowledge: Database.Statement;
-  insertFts: Database.Statement;
-  insertLink: Database.Statement;
-}
-
-function prepareIndexStatements(db: Database.Database): IndexStatements {
+function prepareIndexStatements(db: Database.Database) {
   return {
     delKnowledge: db.prepare("DELETE FROM knowledge_terms WHERE rowid=(SELECT rowid FROM docs WHERE path=?)"),
     delFts: db.prepare("DELETE FROM docs_fts WHERE rowid=(SELECT rowid FROM docs WHERE path=?)"),
@@ -415,6 +486,7 @@ function prepareIndexStatements(db: Database.Database): IndexStatements {
     insertLink: db.prepare("INSERT OR IGNORE INTO links(from_path,to_path,type) VALUES (?,?,?)"),
   };
 }
+type IndexStatements = ReturnType<typeof prepareIndexStatements>;
 
 function deleteDocWith(stmts: IndexStatements, rel: string): void {
   stmts.delKnowledge.run(rel);
@@ -428,15 +500,10 @@ function indexFileIntoDb(
   physical: string,
   file: string,
   rel: string,
-  stat: fs.Stats,
+  stat: fs.BigIntStats,
   hadOld: boolean,
 ): { stamp: string; digest: string } {
-  const buf = Buffer.alloc(stat.size);
-  let pos = 0;
-  readChunks(physical, file, stat, (chunk) => {
-    pos += chunk.copy(buf, pos);
-  });
-  if (buf.includes(0)) throw new Error("invalid text");
+  const buf = readValidBytes(physical, file, stat);
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf);
   const fm = frontmatter(text);
   const fileStamp = fingerprint(stat);
@@ -463,17 +530,17 @@ function indexFileIntoDb(
   }
   for (const target of markdownTargets(text)) {
     const link = relativeMarkdownTarget(target, rel);
-    if (link?.resolved.startsWith("content/") && /\.md$/i.test(link.resolved)) {
+    if (link?.resolved.startsWith("content/") && /\.md$/i.test(link.resolved))
       stmts.insertLink.run(rel, link.resolved, "markdown");
-    }
   }
   return { stamp: fileStamp, digest: fileDigest };
 }
 
-interface RefreshOutput {
-  stats: RefreshStats;
-  dirs: DirEntry[];
-  files: Map<string, FileEntry>;
+function makeFileEntry(stamp: string, stat: fs.BigIntStats, verifiedAt: number, fileDigest: string): FileEntry {
+  const mtimeMs = Number(stat.mtimeMs);
+  const ctimeMs = Number(stat.ctimeMs);
+  const keepDigest = isRacy(verifiedAt, verifiedAt, mtimeMs, ctimeMs) || mtimeMs > verifiedAt || ctimeMs > verifiedAt;
+  return { stamp, mtimeMs, ctimeMs, verifiedAt, ...(keepDigest ? { digest: fileDigest } : {}) };
 }
 
 function refresh(
@@ -481,7 +548,8 @@ function refresh(
   db: Database.Database,
   rebuild: boolean,
   compiled: CompiledPolicy,
-): RefreshOutput {
+  racyPaths?: ReadonlySet<string>,
+): { stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry> } {
   const { physical } = checkedRoot(root);
   const scan = walk(physical, compiled);
   db.exec("CREATE TEMP TABLE visible(path TEXT PRIMARY KEY)");
@@ -493,14 +561,13 @@ function refresh(
       path: string;
       stamp: string;
       digest: string;
-    }>) {
+    }>)
       existing.set(row.path, { stamp: row.stamp, digest: row.digest });
-    }
   }
   const trackedFiles = new Map<string, FileEntry>();
   let refreshed = 0;
 
-  const upsertOne = db.transaction((file: string, rel: string, stat: fs.Stats, hadOld: boolean) => {
+  const upsertOne = db.transaction((file: string, rel: string, stat: fs.BigIntStats, hadOld: boolean) => {
     insertVisible.run(rel);
     return indexFileIntoDb(stmts, physical, file, rel, stat, hadOld);
   });
@@ -512,32 +579,19 @@ function refresh(
       const stat = checkFile(physical, file);
       const stamp = fingerprint(stat);
       const old = existing.get(rel);
-      if (!rebuild && old && old.stamp === stamp) {
+      if (
+        !rebuild &&
+        old &&
+        old.stamp === stamp &&
+        (!racyPaths?.has(rel) || digest(readValidBytes(physical, file, stat)) === old.digest)
+      ) {
         insertVisible.run(rel);
-        trackedFiles.set(file, {
-          abs: file,
-          dirAbs: path.dirname(file),
-          rel,
-          stamp,
-          digest: old.digest,
-          mtimeMs: stat.mtimeMs,
-          ctimeMs: stat.ctimeMs,
-          verifiedAt,
-        });
+        trackedFiles.set(file, makeFileEntry(stamp, stat, verifiedAt, old.digest));
         continue;
       }
       const indexed = upsertOne(file, rel, stat, Boolean(old));
       refreshed++;
-      trackedFiles.set(file, {
-        abs: file,
-        dirAbs: path.dirname(file),
-        rel,
-        stamp: indexed.stamp,
-        digest: indexed.digest,
-        mtimeMs: stat.mtimeMs,
-        ctimeMs: stat.ctimeMs,
-        verifiedAt,
-      });
+      trackedFiles.set(file, makeFileEntry(indexed.stamp, stat, verifiedAt, indexed.digest));
     } catch (e) {
       scan.incomplete = true;
       scan.failures.push(`${relPath(physical, file)}: ${e instanceof Error ? e.message : "read failed"}`);
@@ -550,122 +604,63 @@ function refresh(
     const uncertain = scan.unreadableDirs.some((dir) => within(dir, path.join(physical, rel)));
     if (!uncertain || !isEligibleWithCompiled(rel, compiled)) deleteDocWith(stmts, row.path);
   }
-  const indexedCount = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
+  const indexed = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
   return {
-    stats: {
-      indexed: indexedCount,
-      refreshed,
-      incomplete: scan.incomplete,
-      failures: scan.failures.slice(0, 50),
-    },
+    stats: { indexed, refreshed, incomplete: scan.incomplete, failures: scan.failures.slice(0, 50) },
     dirs: scan.dirs,
     files: trackedFiles,
   };
 }
 
-interface SurgicalPlan {
-  dirtyDirUpdates: Array<{ entry: DirEntry; stamp: string; mtimeMs: number; ctimeMs: number; verifiedAt: number }>;
-  addedFiles: Array<{ abs: string; dirAbs: string; rel: string }>;
-  changedFiles: Array<{ entry: FileEntry; stat: fs.Stats; racyOnly: boolean }>;
-  removedFiles: FileEntry[];
+function collectRacyPaths(snap: WorkspaceSnapshot, now: number, physical: string): Set<string> | undefined {
+  let paths: Set<string> | undefined;
+  for (const [abs, f] of snap.files) {
+    if (isRacy(f.verifiedAt, now, f.mtimeMs, f.ctimeMs)) (paths ??= new Set()).add(`content/${relPath(physical, abs)}`);
+  }
+  return paths;
 }
 
-/**
- * Synchronously validate every cached directory and file against the live filesystem.
- * Returns null whenever structural changes, link anomalies, unreadable paths or
- * large bursts require falling back to a full authoritative walk.
- */
-function planSurgicalRefresh(snap: WorkspaceSnapshot, compiled: CompiledPolicy): SurgicalPlan | null {
-  const dirtyDirs: DirEntry[] = [];
-  for (const d of snap.dirs) {
-    let st: fs.Stats;
-    try {
-      st = fs.lstatSync(d.abs);
-    } catch {
-      return null;
-    }
-    if (!st.isDirectory()) return null;
-    if (dirFingerprint(st) !== d.stamp || isRacy(d.verifiedAt, st.mtimeMs, st.ctimeMs)) {
-      dirtyDirs.push(d);
-      if (dirtyDirs.length > MAX_SURGICAL_DIRS) return null;
-    }
-  }
-
-  const dirtyDirSet = new Set<string>();
-  const dirtyDirUpdates: SurgicalPlan["dirtyDirUpdates"] = [];
-  const addedFiles: SurgicalPlan["addedFiles"] = [];
-  const seenFilesInDirtyDirs = new Set<string>();
-
-  for (const d of dirtyDirs) {
-    dirtyDirSet.add(d.abs);
-    let st: fs.Stats;
-    let entries: fs.Dirent[];
-    let verifiedAt: number;
-    try {
-      if (path.relative(d.abs, fs.realpathSync.native(d.abs)) !== "") return null;
-      st = fs.lstatSync(d.abs);
-      if (!st.isDirectory()) return null;
-      verifiedAt = Date.now();
-      entries = fs.readdirSync(d.abs, { withFileTypes: true });
-    } catch {
-      return null;
-    }
-    dirtyDirUpdates.push({
-      entry: d,
-      stamp: dirFingerprint(st),
-      mtimeMs: st.mtimeMs,
-      ctimeMs: st.ctimeMs,
-      verifiedAt,
-    });
-    for (const entry of entries) {
+function verifyRacyDirUnchanged(d: DirEntry, snap: WorkspaceSnapshot, compiled: CompiledPolicy): number | null {
+  try {
+    if (path.relative(d.abs, fs.realpathSync.native(d.abs)) !== "") return null;
+    const st = fs.lstatSync(d.abs, { bigint: true });
+    if (!st.isDirectory() || dirFingerprint(st) !== d.stamp) return null;
+    const verifiedAt = Date.now();
+    let seenSubdirs = 0;
+    let seenFiles = 0;
+    for (const entry of fs.readdirSync(d.abs, { withFileTypes: true })) {
       const abs = path.join(d.abs, entry.name);
       const rel = d.rel ? `${d.rel}/${entry.name}` : entry.name;
       if (!isEligibleWithCompiled(rel, compiled)) continue;
       if (entry.isSymbolicLink()) return null;
       if (entry.isDirectory()) {
         if (!snap.dirSet.has(abs)) return null;
-        continue;
-      }
-      if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
-        seenFilesInDirtyDirs.add(abs);
-        if (!snap.files.has(abs)) addedFiles.push({ abs, dirAbs: d.abs, rel: `content/${rel}` });
+        seenSubdirs++;
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+        if (!snap.files.has(abs)) return null;
+        seenFiles++;
       }
     }
+    return seenSubdirs === d.subdirCount && seenFiles === d.fileCount ? verifiedAt : null;
+  } catch {
+    return null;
   }
+}
 
-  const changedFiles: SurgicalPlan["changedFiles"] = [];
-  const removedFiles: FileEntry[] = [];
-
-  for (const f of snap.files.values()) {
-    // Catch case-only renames on case-insensitive filesystems (Windows/macOS).
-    if (dirtyDirSet.has(f.dirAbs) && !seenFilesInDirtyDirs.has(f.abs)) {
-      removedFiles.push(f);
-      continue;
-    }
-    let st: fs.Stats;
-    try {
-      st = fs.lstatSync(f.abs);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        removedFiles.push(f);
-        continue;
-      }
-      return null;
-    }
-    if (!st.isFile() || st.size > MAX_FILE_BYTES) return null;
-    const stamp = fingerprint(st);
-    if (stamp !== f.stamp) {
-      changedFiles.push({ entry: f, stat: st, racyOnly: false });
-    } else if (isRacy(f.verifiedAt, st.mtimeMs, st.ctimeMs)) {
-      changedFiles.push({ entry: f, stat: st, racyOnly: true });
-    }
+function verifyRacyFileUnchanged(physical: string, abs: string, f: FileEntry): number | null {
+  if (!f.digest) return null;
+  try {
+    const verifiedAt = Date.now();
+    const stat = checkFile(physical, abs);
+    if (fingerprint(stat) !== f.stamp) return null;
+    return digest(readValidBytes(physical, abs, stat)) === f.digest ? verifiedAt : null;
+  } catch {
+    return null;
   }
-
-  return { dirtyDirUpdates, addedFiles, changedFiles, removedFiles };
 }
 
 function dbPath(root: string) {
-  const state = stateDirOf(fs.realpathSync(root));
+  const state = stateDirOf(canonicalRoot(root));
   const dir = path.join(state, "index");
   const file = path.join(dir, "content.db");
   for (const part of [
@@ -682,6 +677,7 @@ function dbPath(root: string) {
   }
   return file;
 }
+
 function processAlive(pid: unknown): boolean {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -691,6 +687,7 @@ function processAlive(pid: unknown): boolean {
     return (e as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
+
 function withLock<T>(root: string, fn: () => T): T {
   const file = dbPath(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -708,170 +705,124 @@ function withLock<T>(root: string, fn: () => T): T {
   }
 }
 
+type FastSearchOutcome<T> =
+  | { ok: true; value: T }
+  | { ok: false; untrustedDb: boolean; racyPaths?: Set<string> };
+
+/**
+ * Read-only warm fast path: validates cached directories and files via
+ * `lstatSync({ bigint: true })`, re-verifies any racy-window entries read-only,
+ * checks SQLite file identity + meta generation nonce, and queries a readonly
+ * connection. Any change, uncertainty, or DB error evicts the snapshot and
+ * falls back to the authoritative refresh/rebuild path.
+ */
 function tryFastSearch<T>(
   root: string,
-  realRoot: string,
+  wsKey: string,
+  wsHash: string,
   file: string,
   compiled: CompiledPolicy,
   query: (db: Database.Database, stats: RefreshStats, useDocsAsVisible: boolean) => T,
-): { ok: true; value: T } | { ok: false } {
+): FastSearchOutcome<T> {
   const now = Date.now();
-  const snap = getSnapshot(realRoot, now);
-  if (!snap) return { ok: false };
-  const { physical } = checkedRoot(root);
-  if (snap.physical !== physical || snap.dbFile !== file || snap.policyKey !== compiled.key) return { ok: false };
-  if (now - snap.fullScanAt >= FULL_SCAN_INTERVAL_MS) return { ok: false };
-  const sig = dbSignature(file);
-  if (!sig || sig !== snap.dbSignature) return { ok: false };
-
-  const plan = planSurgicalRefresh(snap, compiled);
-  if (!plan) return { ok: false };
-
-  // Re-verify racy-clean files before deciding if any DB write is needed.
-  const trueChanges: Array<{ entry: FileEntry; stat: fs.Stats; verifiedAt: number }> = [];
-  const racyUnchanged: Array<{ entry: FileEntry; verifiedAt: number }> = [];
-  for (const ch of plan.changedFiles) {
-    const verifiedAt = Date.now();
-    if (!ch.racyOnly) {
-      trueChanges.push({ entry: ch.entry, stat: ch.stat, verifiedAt });
-      continue;
-    }
-    try {
-      const stat = checkFile(physical, ch.entry.abs);
-      const stamp = fingerprint(stat);
-      if (stamp !== ch.entry.stamp) {
-        trueChanges.push({ entry: ch.entry, stat, verifiedAt });
-        continue;
-      }
-      const buf = Buffer.alloc(stat.size);
-      let pos = 0;
-      readChunks(physical, ch.entry.abs, stat, (chunk) => {
-        pos += chunk.copy(buf, pos);
-      });
-      if (buf.includes(0)) return { ok: false };
-      if (digest(buf) !== ch.entry.digest) {
-        trueChanges.push({ entry: ch.entry, stat, verifiedAt });
-      } else {
-        racyUnchanged.push({ entry: ch.entry, verifiedAt });
-      }
-    } catch {
-      return { ok: false };
-    }
-  }
-
-  const needsWrite = plan.addedFiles.length > 0 || trueChanges.length > 0 || plan.removedFiles.length > 0;
-  if (!needsWrite) {
-    const db = new Database(file, { readonly: true, fileMustExist: true });
-    try {
-      let versionOk = false;
-      try {
-        const ver = db.prepare("SELECT value FROM meta WHERE key='version'").pluck().get() as string | undefined;
-        versionOk = Number(ver) === CONTENT_INDEX_VERSION;
-      } catch {
-        versionOk = false;
-      }
-      if (!versionOk) return { ok: false };
-      for (const u of plan.dirtyDirUpdates) {
-        u.entry.stamp = u.stamp;
-        u.entry.mtimeMs = u.mtimeMs;
-        u.entry.ctimeMs = u.ctimeMs;
-        u.entry.verifiedAt = u.verifiedAt;
-      }
-      for (const u of racyUnchanged) u.entry.verifiedAt = u.verifiedAt;
-      const stats: RefreshStats = {
-        indexed: snap.indexedCount,
-        refreshed: 0,
-        incomplete: false,
-        failures: [],
-      };
-      return { ok: true, value: query(db, stats, true) };
-    } finally {
-      db.close();
-    }
-  }
-
-  const db = new Database(file);
-  let committed = false;
-  let updatedCount = snap.indexedCount;
-  let refreshed = 0;
-  const nextEntries: FileEntry[] = [];
+  const snap = getSnapshot(wsKey, now);
+  if (!snap) return { ok: false, untrustedDb: false };
+  let physical: string;
   try {
+    ({ physical } = checkedRoot(root));
+  } catch (e) {
+    deleteSnapshot(wsKey);
+    throw e;
+  }
+  if (
+    snap.physical !== physical ||
+    snap.dbFile !== file ||
+    snap.policyKey !== compiled.key ||
+    now - snap.fullScanAt >= FULL_SCAN_INTERVAL_MS
+  )
+    return { ok: false, untrustedDb: false };
+
+  const dbInfo = inspectDbFile(file);
+  if (!dbInfo.signature || dbInfo.signature !== snap.dbSignature) {
+    deleteSnapshot(wsKey);
+    return { ok: false, untrustedDb: true };
+  }
+
+  const changedFallback = (): FastSearchOutcome<T> => ({
+    ok: false,
+    untrustedDb: false,
+    racyPaths: collectRacyPaths(snap, now, physical),
+  });
+
+  const racyDirUpdates: Array<{ entry: DirEntry; verifiedAt: number }> = [];
+  for (const d of snap.dirs) {
+    let st: fs.BigIntStats;
     try {
-      const ver = db.prepare("SELECT value FROM meta WHERE key='version'").pluck().get() as string | undefined;
-      if (Number(ver) !== CONTENT_INDEX_VERSION) return { ok: false };
-
-      const applySurgical = db.transaction(() => {
-        const stmts = prepareIndexStatements(db);
-        for (const f of plan.removedFiles) deleteDocWith(stmts, f.rel);
-        for (const ch of trueChanges) {
-          const stat = checkFile(physical, ch.entry.abs);
-          const indexed = indexFileIntoDb(stmts, physical, ch.entry.abs, ch.entry.rel, stat, true);
-          refreshed++;
-          nextEntries.push({
-            abs: ch.entry.abs,
-            dirAbs: ch.entry.dirAbs,
-            rel: ch.entry.rel,
-            stamp: indexed.stamp,
-            digest: indexed.digest,
-            mtimeMs: stat.mtimeMs,
-            ctimeMs: stat.ctimeMs,
-            verifiedAt: ch.verifiedAt,
-          });
-        }
-        for (const add of plan.addedFiles) {
-          const verifiedAt = Date.now();
-          const stat = checkFile(physical, add.abs);
-          const indexed = indexFileIntoDb(stmts, physical, add.abs, add.rel, stat, false);
-          refreshed++;
-          nextEntries.push({
-            abs: add.abs,
-            dirAbs: add.dirAbs,
-            rel: add.rel,
-            stamp: indexed.stamp,
-            digest: indexed.digest,
-            mtimeMs: stat.mtimeMs,
-            ctimeMs: stat.ctimeMs,
-            verifiedAt,
-          });
-        }
-        updatedCount = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
-      });
-      applySurgical();
-      committed = true;
+      st = fs.lstatSync(d.abs, { bigint: true });
     } catch {
-      workspaceSnapshots.delete(realRoot);
-      return { ok: false };
+      return changedFallback();
     }
+    if (!st.isDirectory() || dirFingerprint(st) !== d.stamp) return changedFallback();
+    if (isRacy(d.verifiedAt, now, Number(st.mtimeMs), Number(st.ctimeMs))) {
+      const verifiedAt = verifyRacyDirUnchanged(d, snap, compiled);
+      if (verifiedAt === null) return changedFallback();
+      racyDirUpdates.push({ entry: d, verifiedAt });
+    }
+  }
 
-    const stats: RefreshStats = {
-      indexed: updatedCount,
-      refreshed,
-      incomplete: false,
-      failures: [],
-    };
-    return { ok: true, value: query(db, stats, true) };
+  const racyFileUpdates: Array<{ entry: FileEntry; verifiedAt: number }> = [];
+  for (const [abs, f] of snap.files) {
+    let st: fs.BigIntStats;
+    try {
+      st = fs.lstatSync(abs, { bigint: true });
+    } catch {
+      return changedFallback();
+    }
+    if (!st.isFile() || st.size > BigInt(MAX_FILE_BYTES) || fingerprint(st) !== f.stamp) return changedFallback();
+    if (isRacy(f.verifiedAt, now, Number(st.mtimeMs), Number(st.ctimeMs))) {
+      const verifiedAt = verifyRacyFileUnchanged(physical, abs, f);
+      if (verifiedAt === null) return changedFallback();
+      racyFileUpdates.push({ entry: f, verifiedAt });
+    }
+  }
+
+  let db: Database.Database | undefined;
+  try {
+    db = new Database(file, { readonly: true, fileMustExist: true });
+    const metaRows = db
+      .prepare("SELECT key, value FROM meta WHERE key IN ('version', 'snapshotNonce', 'workspaceHash')")
+      .all() as Array<{ key: string; value: string }>;
+    const meta = new Map(metaRows.map((r) => [r.key, r.value]));
+    if (
+      Number(meta.get("version")) !== CONTENT_INDEX_VERSION ||
+      meta.get("snapshotNonce") !== snap.dbNonce ||
+      meta.get("workspaceHash") !== wsHash
+    ) {
+      deleteSnapshot(wsKey);
+      return { ok: false, untrustedDb: true };
+    }
+    const stats: RefreshStats = { indexed: snap.indexedCount, refreshed: 0, incomplete: false, failures: [] };
+    const value = query(db, stats, true);
+    for (const u of racyDirUpdates) u.entry.verifiedAt = u.verifiedAt;
+    for (const u of racyFileUpdates) {
+      u.entry.verifiedAt = u.verifiedAt;
+      if (
+        !isRacy(u.verifiedAt, u.verifiedAt, u.entry.mtimeMs, u.entry.ctimeMs) &&
+        u.entry.mtimeMs <= u.verifiedAt &&
+        u.entry.ctimeMs <= u.verifiedAt
+      )
+        u.entry.digest = undefined;
+    }
+    return { ok: true, value };
+  } catch (e) {
+    deleteSnapshot(wsKey);
+    if (isSqliteError(e)) return { ok: false, untrustedDb: true };
+    throw e;
   } finally {
-    db.close();
-    if (committed) {
-      const nextSig = dbSignature(file);
-      if (nextSig) {
-        for (const u of plan.dirtyDirUpdates) {
-          u.entry.stamp = u.stamp;
-          u.entry.mtimeMs = u.mtimeMs;
-          u.entry.ctimeMs = u.ctimeMs;
-          u.entry.verifiedAt = u.verifiedAt;
-        }
-        for (const u of racyUnchanged) u.entry.verifiedAt = u.verifiedAt;
-        for (const f of plan.removedFiles) snap.files.delete(f.abs);
-        for (const e of nextEntries) snap.files.set(e.abs, e);
-        snap.indexedCount = updatedCount;
-        snap.dbSignature = nextSig;
-        if (snap.dirs.length + snap.files.size > MAX_CACHED_ENTRIES_PER_WORKSPACE) {
-          workspaceSnapshots.delete(realRoot);
-        }
-      } else {
-        workspaceSnapshots.delete(realRoot);
-      }
+    try {
+      db?.close();
+    } catch {
+      /* ignore close errors on damaged handles */
     }
   }
 }
@@ -885,28 +836,50 @@ function withIndex<T>(
   if (process.env.DODD_CONTENT_INDEX === "0") throw new Error("Content index disabled");
   const compiled = compilePolicy(workspacePolicy(root, policy));
   const realRoot = canonicalRoot(root);
+  const wsKey = normalizeWorkspaceKey(realRoot);
+  const wsHash = workspaceHashOf(wsKey);
   return withLock(root, () => {
     const file = dbPath(root);
+    let untrustedDb = false;
+    let racyPaths: Set<string> | undefined;
     if (!force) {
-      const fast = tryFastSearch(root, realRoot, file, compiled, query);
+      const fast = tryFastSearch(root, wsKey, wsHash, file, compiled, query);
       if (fast.ok) return fast.value;
+      untrustedDb = fast.untrustedDb;
+      racyPaths = fast.racyPaths;
     }
-    workspaceSnapshots.delete(realRoot);
+    deleteSnapshot(wsKey);
+
+    const preInfo = fs.existsSync(file) ? inspectDbFile(file) : null;
+    if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) untrustedDb = true;
 
     const db = new Database(file);
     let snapshotCandidate: Omit<WorkspaceSnapshot, "dbSignature"> | null = null;
     try {
+      // Check schema version before switching journal_mode so a newer core's DB is never altered.
+      assertCompatibleSchemaVersion(db);
+      if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) {
+        try {
+          db.pragma("journal_mode = DELETE");
+        } catch {
+          /* If another reader blocks leaving WAL mode, rebuild still runs and caching stays disabled. */
+        }
+      }
       const { stats, candidate } = db.transaction(() => {
         const start = Date.now();
-        const reset = schema(db, force);
-        const lastRaw = db.prepare("SELECT value FROM meta WHERE key='fullScanAt'").pluck().get() as string | undefined;
+        const hashMismatch = readMeta(db, "workspaceHash") !== wsHash;
+        const reset = schema(db, force || untrustedDb || hashMismatch);
+        const lastRaw = readMeta(db, "fullScanAt");
         let fullScanAt = lastRaw ? Number(lastRaw) : 0;
         const full = reset || !lastRaw || Date.now() - fullScanAt >= FULL_SCAN_INTERVAL_MS;
-        const refreshed = refresh(root, db, full, compiled);
+        const refreshed = refresh(root, db, full, compiled, full ? undefined : racyPaths);
         if (force && refreshed.stats.incomplete)
           throw new Error("Incomplete rebuild: " + refreshed.stats.failures.slice(0, 3).join(", "));
+        const put = db.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)");
+        const dbNonce = randomBytes(16).toString("hex");
+        put.run("snapshotNonce", dbNonce);
+        put.run("workspaceHash", wsHash);
         if (full && !refreshed.stats.incomplete) {
-          const put = db.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)");
           pruneTombstones(path.dirname(file));
           fullScanAt = Date.now();
           put.run("fullScanAt", String(fullScanAt));
@@ -915,15 +888,17 @@ function withIndex<T>(
         const cand =
           !refreshed.stats.incomplete && fullScanAt > 0
             ? {
-                realRoot,
-                physical: path.join(fs.realpathSync(root), "content"),
+                key: wsKey,
+                physical: path.join(realRoot, "content"),
                 dbFile: file,
+                dbNonce,
                 policyKey: compiled.key,
                 fullScanAt,
                 indexedCount: refreshed.stats.indexed,
                 dirs: refreshed.dirs,
                 dirSet: new Set(refreshed.dirs.map((d) => d.abs)),
                 files: refreshed.files,
+                entryCount: refreshed.dirs.length + refreshed.files.size,
                 lastUsedAt: Date.now(),
               }
             : null;
@@ -934,8 +909,8 @@ function withIndex<T>(
     } finally {
       db.close();
       if (snapshotCandidate) {
-        const sig = dbSignature(file);
-        if (sig) putSnapshot({ ...snapshotCandidate, dbSignature: sig });
+        const info = inspectDbFile(file);
+        if (info.signature) putSnapshot({ ...snapshotCandidate, dbSignature: info.signature }, Date.now());
       }
     }
   });
@@ -959,11 +934,14 @@ export function indexedNonmatches(root: string, paths: string[], terms: string[]
     if (!fs.existsSync(file)) return misses;
     const compiled = compilePolicy(workspacePolicy(root, {}));
     const { physical } = checkedRoot(root);
+    const expectedHash = workspaceHashOf(normalizeWorkspaceKey(canonicalRoot(root)));
     const db = new Database(file, { readonly: true, fileMustExist: true });
     try {
       db.transaction(() => {
         if (Number(db.prepare("SELECT value FROM meta WHERE key='version'").pluck().get()) !== CONTENT_INDEX_VERSION)
           return;
+        const storedHash = readMeta(db, "workspaceHash");
+        if (storedHash !== undefined && storedHash !== expectedHash) return;
         // Substring matching is part of the knowledge API. Trigrams preserve
         // infix matches; one- and two-character terms cannot use this index.
         if (!terms.every((t) => [...t].length >= 3 && !t.includes("\0"))) return;
@@ -1034,6 +1012,7 @@ function boundedSearchResult(base: Omit<ContentSearchResult, "characters" | "est
     }
   }
 }
+
 export function searchContent(root: string, args: ContentSearchArgs): ContentSearchResult {
   if (!args.query.trim() || args.query.length > 500) throw new Error("query must be between 1 and 500 characters");
   const start = Date.now();
