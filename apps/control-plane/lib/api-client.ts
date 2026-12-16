@@ -22,10 +22,6 @@ import type {
   PulseResponse,
   SessionListRow,
   SessionDetail,
-  InvestigationRow,
-  InvestigationDetail,
-  InvestigationTriage,
-  InvestigationTriagePatch,
 } from "@/lib/types";
 
 async function fetchJSON<T>(url: string): Promise<T> {
@@ -215,33 +211,12 @@ export async function getViewCount(viewId: string): Promise<{ id: string; total:
   }
 }
 
-// ----- Investigations workbench (Phase 4c) -----
-
-// GET /api/investigations — pinned-first, then most-recent.
-export function getInvestigations(): Promise<InvestigationRow[]> {
-  return fetchJSON<InvestigationRow[]>("/api/investigations");
-}
-
-// GET /api/investigations/[slug] — full detail (row + triage + rendered body).
-export function getInvestigation(slug: string): Promise<InvestigationDetail> {
-  return fetchJSON<InvestigationDetail>(`/api/investigations/${encodeURIComponent(slug)}`);
-}
-
-// POST /api/investigations/[slug]/triage — the ONLY write; it edits just the
-// triage keys in the README frontmatter. Returns the triage row read back.
-export function setInvestigationTriage(
-  slug: string,
-  patch: InvestigationTriagePatch,
-): Promise<InvestigationTriage> {
-  return postJSON<InvestigationTriage>(`/api/investigations/${encodeURIComponent(slug)}/triage`, patch);
-}
-
 // ----- writes -----
 export interface CapturePayload {
   kind: string;
   slug: string;
   title?: string;
-  intelDomain?: string;
+  domain?: string;
 }
 
 export function createItem(payload: CapturePayload): Promise<CreateResult> {
@@ -252,7 +227,7 @@ export interface ProcessPayload {
   id: string;
   toKind: string;
   toSlug?: string;
-  toIntelDomain?: string;
+  toDomain?: string;
 }
 
 /** What a processing result reports, read after the change (errata E5). */
@@ -283,9 +258,9 @@ export function bulkRead(upToDate: string, job?: string): Promise<{ marked: numb
   return postJSON<{ marked: number }>("/api/bulk-read", { upToDate, job: job || undefined });
 }
 
-/** Change a mission's status, or a meta initiative's with kind "initiative". */
-export function moveMission(slug: string, fromStatus: string | null, toStatus: string, kind?: "initiative"): Promise<MoveMissionResult> {
-  return postJSON<MoveMissionResult>("/api/missions/move", kind ? { slug, fromStatus, toStatus, kind } : { slug, fromStatus, toStatus });
+/** Change a mission's status. */
+export function moveMission(slug: string, fromStatus: string | null, toStatus: string): Promise<MoveMissionResult> {
+  return postJSON<MoveMissionResult>("/api/missions/move", { slug, fromStatus, toStatus });
 }
 
 // ----- brain dump notes (Library inbox editor) -----

@@ -235,13 +235,13 @@ frontmatter the Missions page shows) need not list those files again. Turn on
 discovery and each such README becomes a source owned by that project, together
 with the `sessions/*/summary.md` beside it. A session summary with its own
 `project:` belongs to that project, also where no README is tagged (for example
-`meta/sessions/`, Dodd's own sessions about a service you work on):
+`missions/general/sessions/`):
 
 ```yaml
 version: 1
 discover:
   frontmatter: true
-areas: [projects, missions, meta, intel, vault, labs, notes]   # optional
+areas: [projects, missions, vault, notes]   # optional
 sources:          # only what is shared, or needs review metadata
   - id: shared-method
     path: vault/learnings/source-records/README.md
@@ -272,7 +272,7 @@ sources:          # only what is shared, or needs review metadata
   `discoveryTruncated` when discovery is incomplete.
 
 `areas` lists the top-level `content/` folders sources may come from. The default
-is `projects, missions, meta, intel, vault, labs, ops-runs`; a workspace with
+is `projects, missions, vault, ops-runs`; a workspace with
 other areas (a `notes/` folder, say) names them here. `tasks` is never
 an area: tasks have their own tools.
 
@@ -458,7 +458,7 @@ search), and it shows, top to bottom:
   the review page; applied and unavailable ones sit behind a disclosure. A
   proposal can still be opened by ID.
 - **Sources**: shared sources first, then the project's own grouped by folder.
-  A mission or initiative and its session summaries form one group (the README
+  A mission and its session summaries form one group (the README
   as "Main page", sessions newest first), groups ordered by latest change.
   Badges show only what needs attention: Shared, a problem status (missing,
   denied, too large, ...), and freshness when a review date exists.

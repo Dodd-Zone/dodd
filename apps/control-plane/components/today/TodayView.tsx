@@ -2,9 +2,8 @@
 
 // Today (frame 0111; phone 0151; docs/dashboard.md, "Today").
 //
-//   Needs you        what waits on you: questions, broken jobs, reviews,
-//                    investigations (lib/data/today-side.ts, the "need" tab), as
-//                    one list. A short question is answered here in one tap with
+//   Needs you        what waits on you: questions, broken jobs and reviews
+//                    (lib/data/today-side.ts, the "need" tab), as one list. A short question is answered here in one tap with
 //                    a 5-second Undo (Q91, components/today/AnswerUndo.tsx); a
 //                    longer one opens in a sheet first. Agents and Dodd fold under it.
 //   Open agenda      the user's open tasks with a switch (All open, Planned today,
@@ -566,7 +565,6 @@ const KIND: Record<string, { word: string; tone: string }> = {
   broken: { word: "Broken", tone: "danger" },
   decide: { word: "Question", tone: "warn" },
   review: { word: "Review", tone: "accent" },
-  investigations: { word: "Investigation", tone: "none" },
   other: { word: "From a module", tone: "none" },
 };
 
@@ -643,7 +641,7 @@ function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: Side
           ))}
         </div>
       ) : (
-        <p className="td-pi-empty">Nothing waits on you: no question, review or investigation is open.</p>
+        <p className="td-pi-empty">Nothing waits on you: no question or review is open.</p>
       )}
       {restShort.length ? (
         // Opening it shows every row above; with four or fewer rows it is only there on a short laptop.

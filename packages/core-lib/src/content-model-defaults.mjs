@@ -10,32 +10,15 @@ export const DEFAULT_CONTENT_MODEL = {
     { match: "ops-runs/{job}/*/**", kind: "report" },
     { match: "modules/{module}/jobs/{job}/prompt.md", kind: "ops-job" },
     { match: "packs/{pack}/modules/{module}/jobs/{job}/prompt.md", kind: "ops-job" },
-    // Dodd's own work (content/meta/): sessions of an initiative, sessions with
-    // no initiative, and improvement reviews (a report.md, usually without a
-    // summary.md). Same session shape as a mission's; the parent comes from the
-    // path (@dodd/lessons/session-roots parseSessionPath), not from a field.
-    { match: "meta/initiatives/{initiative}/sessions/{session}/**/summary.md", kind: "session" },
-    { match: "meta/sessions/{session}/**/summary.md", kind: "session" },
-    { match: "meta/reviews/{session}/**/summary.md", kind: "session" },
-    { match: "meta/reviews/{session}/report.md", kind: "review" },
-    { match: "meta/initiatives/*/sessions/**", skip: true },
-    { match: "meta/initiatives/*/evidence/**", skip: true },
-    { match: "meta/sessions/**", skip: true },
-    { match: "meta/reviews/**", skip: true },
-    { match: "meta/initiatives/{slug}/README.md", kind: "initiative" },
-    { match: "meta/README.md", kind: "doc", fields: { area: "meta-index" } },
     { match: "missions/{mission}/sessions/{session}/**/summary.md", kind: "session" },
     { match: "missions/*/sessions/**", skip: true },
     { match: "missions/*/evidence/**", skip: true },
     { match: "missions/{slug}/README.md", kind: "mission" },
     { match: "roadmaps/*/streams/**", skip: true },
     { match: "roadmaps/{slug}/README.md", kind: "roadmap" },
-    { match: "labs/{slug}/README.md", kind: "lab" },
-    { match: "intel/{domain}/{slug}/README.md", kind: "intel" },
     { match: "vault/decisions/{slug}/README.md", kind: "decision" },
     { match: "vault/learnings/{slug}/README.md", kind: "learning" },
     { match: "vault/lessons/{slug}/README.md", kind: "lesson" },
-    { match: "vault/investigations/{slug}/README.md", kind: "investigation" },
     { match: "projects/{area}/{slug}/README.md", kind: "project" },
     { match: "projects/{slug}/README.md", kind: "project" },
     { match: "projects/README.md", kind: "doc", fields: { area: "projects-index" } },
@@ -74,36 +57,6 @@ export const DEFAULT_CONTENT_MODEL = {
       },
     },
     {
-      // A project of Dodd's own (content/meta/initiatives/): a mission's shape
-      // and statuses, kept apart from the missions about the user's work.
-      id: "initiative",
-      label: "Initiative",
-      dot: "mission",
-      capture: {
-        folder: "meta/initiatives/{slug}",
-        file: "README.md",
-        dated: true,
-        frontmatter: { type: "initiative", status: "draft", started: "{today}", slug: "{slug}", layer: "core", tags: [] },
-        extraDirs: ["meta/initiatives/{slug}/sessions"],
-        body: "\n## One-line\n\n\n## Why\n\n\n## Plan\n\n\n## Decisions\n\n\n## Status\n",
-        destination: "meta/initiatives/YYYY-MM-DD-<slug>/README.md (status:draft in frontmatter)",
-      },
-    },
-    // An improvement review's report (content/meta/reviews/<session>/report.md).
-    { id: "review", label: "Review", dot: "session" },
-    {
-      id: "lab",
-      label: "Lab",
-      capture: {
-        folder: "labs/{slug}",
-        file: "README.md",
-        frontmatter: { type: "lab", status: "active", started: "{today}", slug: "{slug}", tags: [] },
-        body: "\n",
-        destination: "labs/<slug>/README.md",
-      },
-    },
-    { id: "intel", label: "Intel" },
-    {
       id: "decision",
       label: "Decision",
       capture: {
@@ -123,20 +76,6 @@ export const DEFAULT_CONTENT_MODEL = {
         frontmatter: { type: "learning", date: "{today}", tags: [], sources: [] },
         body: "\n",
         destination: "vault/learnings/<slug>/README.md",
-      },
-    },
-    {
-      id: "investigation",
-      label: "Investigation",
-      dot: "decision",
-      capture: {
-        folder: "vault/investigations/{slug}",
-        file: "README.md",
-        dated: true,
-        frontmatter: { type: "investigation", status: "active", started: "{today}", slug: "{slug}", tags: [], sources: [] },
-        body:
-          "\n## Symptom\n\nOne sentence describing what is observed.\n\n## Candidate causes\n\n- A — \n- B — \n- C — \n\n## Evidence\n\n- \n\n## Live notes\n\n- \n\n## Resolution\n\n_Pending._\n",
-        destination: "vault/investigations/YYYY-MM-DD-<slug>/README.md",
       },
     },
     {
@@ -188,10 +127,8 @@ export const DEFAULT_CONTENT_MODEL = {
   stale: [
     { kind: "mission", status: "active", days: 14 },
     { kind: "mission", status: "draft", days: 30 },
-    { kind: "initiative", status: "active", days: 14 },
-    { kind: "initiative", status: "draft", days: 30 },
     { kind: "inbox-item", days: 7 },
   ],
 };
 
-export const WORKSPACE_CONTENT_DIRS = ["missions", "roadmaps", "intel", "vault", "labs", "inbox", "tasks", "projects", "ops-runs", "meta"];
+export const WORKSPACE_CONTENT_DIRS = ["missions", "roadmaps", "vault", "inbox", "tasks", "projects", "ops-runs"];

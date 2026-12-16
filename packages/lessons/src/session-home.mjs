@@ -1,17 +1,17 @@
-// Where a session's log lives: its home (a mission, an initiative or the meta area) and
-// its folder there. One resolver, shared by the session_log_write MCP tool and the
-// checkpoint hook, so they never disagree on a folder (T-0118). Plain ESM, no heavy
+// Where a session's log lives: its home (a mission) and its folder there. One
+// resolver, shared by the session_log_write MCP tool and the checkpoint hook, so
+// they never disagree on a folder (T-0118). Plain ESM, no heavy
 // imports (the hooks load it); every function fails soft.
 //
 // The home, first match wins:
 //   1. a session folder that already records this session (summary.md, handoff.md or
 //      interaction-log.md with its id): that folder;
-//   2. an explicit home from the caller (missions/<m>, meta/initiatives/<i>, meta);
+//   2. an explicit home from the caller (missions/<m>);
 //   3. the session's task: the presence record's `task`, else a task whose `sessions:`
-//      lists the id. Its `links:` resolve to a mission or initiative (by folder name,
-//      the date-less slug, or the README's aliases/slug); else project META -> meta;
+//      lists the id. Its `links:` resolve to a mission (by folder name, the date-less
+//      slug, or the README's aliases/slug);
 //   4. the parent session's home (presence `parent`, set by the session that started it);
-//   5. meta (content/meta/sessions/).
+//   5. the general mission (content/missions/general/sessions/).
 //
 // The pre-compaction checkpoint is not in content/: it is local machine state,
 // <workspace>/.dodd/sessions/<session>/checkpoint.md (checkpointFile), beside the
@@ -32,6 +32,12 @@ export function checkpointFile(ws, sessionId) {
 }
 const ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
 const TASK_RE = /^T-\d{4,}$/;
+
+/** The mission a session with no known home is filed under. */
+export const GENERAL_MISSION = "general";
+
+/** The README a workspace's general mission starts with (templates/workspace has the same file). */
+export const GENERAL_MISSION_README = "---\ntype: mission\nstatus: active\nslug: general\ntags: []\n---\n\n# General\n\nSessions with no other mission are filed here.\n";
 
 function head(file, n = 2000) {
   let fd;
@@ -66,14 +72,10 @@ export function findSessionFolder(contentDir, sessionId) {
   return null;
 }
 
-/** A home as the caller may name it: "missions/<m>", "meta/initiatives/<i>" or "meta". */
+/** A home as the caller may name it: "missions/<m>". */
 export function parseHome(home) {
   const h = String(home ?? "").replace(/\\/g, "/").replace(/^content\//, "").replace(/\/+$/, "");
-  if (h === "meta") return { kind: "meta", home: "meta", sessions: "meta/sessions" };
-  let m = /^missions\/([^/._][^/]*)$/.exec(h);
-  if (m) return { kind: "mission", home: h, sessions: `${h}/sessions` };
-  m = /^meta\/initiatives\/([^/._][^/]*)$/.exec(h);
-  if (m) return { kind: "initiative", home: h, sessions: `${h}/sessions` };
+  if (/^missions\/[^/._][^/]*$/.test(h)) return { kind: "mission", home: h, sessions: `${h}/sessions` };
   return null;
 }
 
@@ -122,36 +124,30 @@ function taskListing(contentDir, sessionId) {
   return null;
 }
 
-/** A [[link]] (or a bare slug) to a mission or initiative folder: { kind, home, sessions } or null. */
+/** A [[link]] (or a bare slug) to a mission folder: { kind, home, sessions } or null. */
 export function resolveParentLink(contentDir, link) {
   const slug = String(link ?? "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
   if (!slug) return null;
-  const roots = [
-    { kind: "mission", dir: "missions" },
-    { kind: "initiative", dir: "meta/initiatives" },
-  ];
-  for (const r of roots) {
-    let names = [];
-    try {
-      names = fs.readdirSync(path.join(contentDir, ...r.dir.split("/")), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => d.name);
-    } catch {
-      continue;
+  let names = [];
+  try {
+    names = fs.readdirSync(path.join(contentDir, "missions"), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => d.name);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
+    let hit = lower === slug || bare === slug;
+    if (!hit) {
+      const fm = frontmatterOf(head(path.join(contentDir, "missions", name, "README.md")));
+      hit = [...fmList(fm, "aliases"), ...fmList(fm, "slug")].some((a) => a.toLowerCase() === slug);
     }
-    for (const name of names) {
-      const lower = name.toLowerCase();
-      const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
-      let hit = lower === slug || bare === slug;
-      if (!hit) {
-        const fm = frontmatterOf(head(path.join(contentDir, ...r.dir.split("/"), name, "README.md")));
-        hit = [...fmList(fm, "aliases"), ...fmList(fm, "slug")].some((a) => a.toLowerCase() === slug);
-      }
-      if (hit) return { kind: r.kind, home: `${r.dir}/${name}`, sessions: `${r.dir}/${name}/sessions` };
-    }
+    if (hit) return { kind: "mission", home: `missions/${name}`, sessions: `missions/${name}/sessions` };
   }
   return null;
 }
 
-/** The home a task points to: its first link that resolves, else meta for project META, else null. */
+/** The home a task points to: its first link that resolves, else null. */
 function homeOfTask(contentDir, taskId) {
   const file = taskFile(contentDir, taskId);
   if (!file) return null;
@@ -160,15 +156,14 @@ function homeOfTask(contentDir, taskId) {
     const h = resolveParentLink(contentDir, link);
     if (h) return { ...h, why: `task ${taskId} links ${link}` };
   }
-  const project = fmList(fm, "project")[0];
-  if (project && project.toUpperCase() === "META") return { ...parseHome("meta"), why: `task ${taskId} is in project META` };
   return null;
 }
 
 /**
  * Resolve where this session's log goes. Returns
- * { kind, home, sessions, folder?: { rel, abs, name }, why }: `folder` when a folder
- * already records the session (reuse it), else the caller creates one under `sessions`.
+ * { kind, home, sessions, folder?: { rel, abs, name }, general?: true, why }: `folder` when
+ * a folder already records the session (reuse it), else the caller creates one under
+ * `sessions`. `general` marks the fallback (the general mission, which may not exist yet).
  */
 export function resolveSessionHome(ws, { sessionId, home = null, task = null, depth = 0 } = {}) {
   const contentDir = path.join(ws, "content");
@@ -186,9 +181,9 @@ export function resolveSessionHome(ws, { sessionId, home = null, task = null, de
   }
   if (depth < 3 && presence?.parent && ID_RE.test(presence.parent) && presence.parent !== sessionId) {
     const p = resolveSessionHome(ws, { sessionId: presence.parent, depth: depth + 1 });
-    if (p.kind !== "meta" || p.folder) return { kind: p.kind, home: p.home, sessions: p.sessions, why: `the parent session ${presence.parent.slice(0, 8)}'s home` };
+    if (!p.general || p.folder) return { kind: p.kind, home: p.home, sessions: p.sessions, why: `the parent session ${presence.parent.slice(0, 8)}'s home` };
   }
-  return { ...parseHome("meta"), why: "no task or parent: the meta area" };
+  return { ...parseHome(`missions/${GENERAL_MISSION}`), general: true, why: "no task or parent: the general mission" };
 }
 
 /** A new session folder's name: <date>-<slug> (or <date>-s-<id8>), with -2, -3 when taken. */

@@ -200,7 +200,6 @@ export interface ResolvedRoadmap {
   summary?: string;
   updated?: string;
   missions: string[];
-  initiatives: string[];
   milestones: RoadmapMilestone[];
   sections: RoadmapCustomSection[];
   streams: ResolvedRoadmapStream[];

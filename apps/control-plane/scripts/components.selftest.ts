@@ -250,7 +250,7 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.equal(html(h(DestinationTabs, { nav, pathname: "/review", badges: {} })), "");
 });
 
-const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1, openIncidents: 0 }) =>
+const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1 }) =>
   html(h(MoreSheet, { sections: moreSections(resolveNav().destinations), current: "work", currentPage: "tasks", badges: {}, packs, owner: "D. Chen", date: "Dec 14, 2026", counts, tasks: true, onClose: () => {}, onSearch: () => {}, onRefresh: () => {} }));
 
 check("MoreSheet (0186): a labelled modal dialog: Search and Refresh, the sections, Task settings, the counts and owner at the foot", () => {
@@ -262,9 +262,9 @@ check("MoreSheet (0186): a labelled modal dialog: Search and Refresh, the sectio
   assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Knowledge", "Activity", "System", "Work"]);
   for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/status", "/packs", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
   assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
-  assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission · 0 incidents<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
-  assert.match(more([], { unreadReports: null, activeMissions: 3, openIncidents: 1 }), /\? unread reports · 3 active missions · 1 incident</, "a count that could not be read is ?");
-  assert.doesNotMatch(html(h(MoreSheet, { sections: [], current: "", currentPage: "", badges: {}, packs: [], owner: "o", date: "", counts: { unreadReports: 0, activeMissions: 0, openIncidents: 0 }, tasks: false, onClose: () => {}, onSearch: () => {}, onRefresh: () => {} })), /Task settings/, "no Tasks page: no Task settings row");
+  assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
+  assert.match(more([], { unreadReports: null, activeMissions: 3 }), /\? unread reports · 3 active missions</, "a count that could not be read is ?");
+  assert.doesNotMatch(html(h(MoreSheet, { sections: [], current: "", currentPage: "", badges: {}, packs: [], owner: "o", date: "", counts: { unreadReports: 0, activeMissions: 0 }, tasks: false, onClose: () => {}, onSearch: () => {}, onRefresh: () => {} })), /Task settings/, "no Tasks page: no Task settings row");
 });
 
 check("MoreSheet: installed packs only when there are some, one row per pack page with the pack id", () => {

@@ -382,7 +382,7 @@ export function unreadableAgents(): SessionAgentId[] {
 export interface SessionTrackingFields {
   /** Tasks that list this session. */
   tasks: SessionRef[];
-  /** Session logs that record it (id = mission or initiative slug, or "meta";
+  /** Session logs that record it (id = mission slug;
    *  detail = log folder; path = the folder, content-relative). */
   missions: SessionRef[];
   dismissed: boolean;

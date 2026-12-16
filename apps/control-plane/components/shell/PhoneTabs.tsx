@@ -40,7 +40,7 @@ interface Common {
   /** Today's date ("" until the browser's clock is read). */
   date: string;
   /** The workspace counts at the foot of More (null: the source could not be read). */
-  counts: { unreadReports: number | null; activeMissions: number | null; openIncidents: number | null };
+  counts: { unreadReports: number | null; activeMissions: number | null };
 }
 
 const count = (n: number | null, one: string, many: string) => (n == null ? `? ${many}` : `${n} ${n === 1 ? one : many}`);
@@ -169,7 +169,7 @@ export function MoreSheet({
         ) : null}
         <div className="phone-more-foot">
           <span>
-            {count(counts.unreadReports, "unread report", "unread reports")} · {count(counts.activeMissions, "active mission", "active missions")} · {count(counts.openIncidents, "incident", "incidents")}
+            {count(counts.unreadReports, "unread report", "unread reports")} · {count(counts.activeMissions, "active mission", "active missions")}
           </span>
           <span className="rail-owner">
             <span className="rail-dot" aria-hidden="true" />

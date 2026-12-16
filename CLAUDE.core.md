@@ -8,14 +8,14 @@ This file holds only what every session needs. **How the platform works** is in 
 
 ## What this is
 
-The workspace is an operational hub, not a code project: **research** (missions, intel), **projects** (tracking work in the repos beside the org folder, `../../`), **labs** (prototypes) and **ops** (dashboards, scheduled jobs, monitoring). The workspace folder holds `content/` (the markdown data tier), `dodd.config.yaml`, `content.yaml`, `.env`, `.dodd/` (machine state) and `.claude/`; the code lives in the core checkout (`DODD_CORE` in `start.bat`) and any org pack.
+The workspace is an operational hub, not a code project: **missions** (research and other work, Dodd's own included), **projects** (tracking work in the repos beside the org folder, `../../`) and **ops** (dashboards, scheduled jobs, monitoring). The workspace folder holds `content/` (the markdown data tier), `dodd.config.yaml`, `content.yaml`, `.env`, `.dodd/` (machine state) and `.claude/`; the code lives in the core checkout (`DODD_CORE` in `start.bat`) and any org pack.
 
 - **The dashboard** (`start.bat`, http://localhost:38472) is the day-to-day UI and **runs the scheduler**; jobs fire only while it runs.
 - **Whether a job runs** is decided only by `dodd.config.yaml` `jobs.<name>.enabled` (System > Jobs edits it). Every Claude job ships off, because Claude jobs cost tokens.
 
 ## Content
 
-**Every item gets its own folder with a `README.md`** (`summary.md` for sessions); only the inbox and tasks are flat files. The folder table, the mission and initiative lifecycle and the per-kind rules are in the workspace's `.claude/rules/content.md`, which loads when you touch `content/`: read it before creating or moving anything there. A folder moves only with `ops/scripts/move-content.mjs`, never by hand.
+**Every item gets its own folder with a `README.md`** (`summary.md` for sessions); only the inbox and tasks are flat files. The folder table, the mission lifecycle and the per-kind rules are in the workspace's `.claude/rules/content.md`, which loads when you touch `content/`: read it before creating or moving anything there. A folder moves only with `ops/scripts/move-content.mjs`, never by hand.
 
 ## Working in a session
 
@@ -43,7 +43,7 @@ Lessons (`content/vault/lessons/<id>/README.md`) are injected by the `dodd` plug
 
 ## Session logging
 
-At the end of a meaningful session, or when asked, use `dodd:session-summary`: one `summary.md` (`schema: 3`, with a short friction list; `learnings.md` and `interaction-log.md` only when the user asks for a full log), written with the `session_log_write` MCP tool from any working folder; `dodd:handoff` for unfinished work. In Claude Code the hooks also save a local checkpoint before each compaction (`.dodd/sessions/<id>/checkpoint.md`, read it when you log the session) and record what the session did in `facts.jsonl` beside it. The user's work goes under its mission's `sessions/`; Dodd's own work under its initiative in `content/meta/initiatives/<initiative>/sessions/`, else `content/meta/sessions/`; an improvement review (`dodd:improve`) in `content/meta/reviews/`. The Stop hook may ask you to offer logging; "later" is a fine answer.
+At the end of a meaningful session, or when asked, use `dodd:session-summary`: one `summary.md` (`schema: 3`, with a short friction list; `learnings.md` and `interaction-log.md` only when the user asks for a full log), written with the `session_log_write` MCP tool from any working folder; `dodd:handoff` for unfinished work. In Claude Code the hooks also save a local checkpoint before each compaction (`.dodd/sessions/<id>/checkpoint.md`, read it when you log the session) and record what the session did in `facts.jsonl` beside it. Work goes under its mission's `sessions/` (work on Dodd itself is a mission like any other); with no mission, under `content/missions/general/sessions/`. An improvement review (`dodd:improve`) is a report in `content/ops-runs/`. The Stop hook may ask you to offer logging; "later" is a fine answer.
 
 ## Jobs and shipping
 

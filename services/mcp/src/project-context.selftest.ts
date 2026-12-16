@@ -137,9 +137,9 @@ try {
     { id: "m", path: "missions/m1/README.md", title: "Mission one", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-01T00:00:00Z" },
     { id: "s1", path: "missions/m1/sessions/2026-01-02-a/summary.md", title: "A", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-02T00:00:00Z" },
     { id: "s2", path: "missions/m1/sessions/2026-01-05-b/summary.md", title: "B", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-05T00:00:00Z" },
-    { id: "o", path: "intel/old/README.md", title: "Old intel", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2025-01-01T00:00:00Z" },
+    { id: "o", path: "vault/old/README.md", title: "Old note", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2025-01-01T00:00:00Z" },
   ]);
-  check("inspector groups sessions under their mission, newest first", grouped.map((g) => g.title).join("|") === "Mission one|Old intel" && grouped[0].items.map((s) => s.id).join(",") === "m,s2,s1" && grouped[0].latest === "2026-01-05T00:00:00Z");
+  check("inspector groups sessions under their mission, newest first", grouped.map((g) => g.title).join("|") === "Mission one|Old note" && grouped[0].items.map((s) => s.id).join(",") === "m,s2,s1" && grouped[0].latest === "2026-01-05T00:00:00Z");
   check("inspector lead skips headings, tables, metadata lines and markup", leadOf("# Title\n\n| a | b |\n**Status:** draft\n> **Bold** start of [prose](x).\n") === "Bold start of prose.");
   // A long source: the formatted view and Show all hold all of it; raw parts page through it.
   const longWs = mkdtempSync(join(tmpdir(), "dodd-project-long-"));

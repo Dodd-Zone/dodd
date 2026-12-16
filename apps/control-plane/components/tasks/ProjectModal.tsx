@@ -3,7 +3,7 @@
 // The new-project dialog, opened from the project picker's "Add project" and
 // from Tasks, Settings. A project needs a name and a key (2 to 10 capitals or
 // digits: CSA); the key is suggested from the name until you edit it. It can
-// point at a content folder (a project folder, a mission or an initiative) and
+// point at a content folder (a project folder or a mission) and
 // have a color for its chip and lane, a working directory and other
 // directories it uses (paths on this machine, from the path picker). Saved to content/tasks/settings.yaml
 // (POST /api/tasks/projects) before the dialog closes.
@@ -156,7 +156,7 @@ export function ProjectModal({ initialName = "", takenKeys, onCreated, onClose }
                 setIssues({ ...issues, link: "" });
               }}
               options={links.map((l) => ({ value: l.value, hint: l.group }))}
-              placeholder="optional: a project folder, mission or initiative"
+              placeholder="optional: a project folder or mission"
             />
             {issues.link ? <em className="tk-late">{issues.link}</em> : null}
           </label>

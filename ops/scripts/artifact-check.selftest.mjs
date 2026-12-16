@@ -63,7 +63,7 @@ function makeTree(root) {
   put('packages/core-lib/index.js', 'export const x = 1;\n');
   put('services/mcp/bin/dodd-mcp.mjs', FAKE_MCP);
   put('templates/workspace/dodd.config.yaml', 'moduleRoots: []\n');
-  put('templates/workspace/content/meta/README.md', '# Meta\n');
+  put('templates/workspace/content/missions/general/README.md', '# General\n');
   put('docs/café notes.md', 'non-ASCII and a space\n');
   fs.mkdirSync(path.join(root, 'node_modules', '@dodd'), { recursive: true });
   fs.symlinkSync(WIN ? path.join(root, 'packages', 'core-lib') : '../../packages/core-lib', path.join(root, 'node_modules', '@dodd', 'core-lib'), WIN ? 'junction' : 'dir');

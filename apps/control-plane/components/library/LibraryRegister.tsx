@@ -19,17 +19,12 @@ import type { Item as ScanItem } from "@/lib/scan";
 export const KIND_ICON: Record<string, IconName> = {
   report: "file",
   mission: "flag",
-  initiative: "flag",
   session: "terminal",
-  review: "file",
-  lab: "tool",
-  intel: "eye",
   decision: "decision",
   learning: "bulb",
   lesson: "bulb",
   project: "layers",
   "inbox-item": "inbox",
-  investigation: "search",
   "ops-job": "job",
   doc: "book",
 };

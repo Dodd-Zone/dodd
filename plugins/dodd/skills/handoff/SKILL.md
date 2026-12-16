@@ -37,11 +37,11 @@ A handoff document is context-dense and action-oriented. It should contain every
 
 ### 1. Identify or Create Session Folder
 
-Sessions live **under their parent mission** when one exists; Dodd's own work lives in the meta area, `content/meta/`. Decide the parent (the same rule as `dodd:session-summary`):
+Sessions live **under their parent mission**. Work on Dodd itself is a mission like any other. Decide the parent (the same rule as `dodd:session-summary`):
 
 1. If the work belongs to a specific mission, use `content/missions/<mission>/sessions/`.
-2. If unsure which mission, ask the user: *"Which mission does this belong to? (or 'none' for Dodd's own work)"*.
-3. If it is Dodd's own work (setup, ops, self-improvement, a change to Dodd), use the initiative it advances, `content/meta/initiatives/<initiative>/sessions/`, else `content/meta/sessions/`. A new initiative is proposed like a new mission (a `README.md` from `content/meta/initiatives/_template/` with `status: draft` or `status: active`). If `content/meta/` is missing, the workspace predates core 0.5.0: tell the user to run `doctor.mjs` and migration `0006-meta-area` rather than creating the area by hand.
+2. If unsure which mission, ask the user: *"Which mission does this belong to? (or 'none')"*.
+3. With no mission, use the general mission, `content/missions/general/sessions/`. If the work warrants a new mission, propose it rather than creating it.
 
 Then check if a session folder already exists under that parent for today's work:
 - If yes, add the handoff document there.
@@ -69,7 +69,7 @@ Scan the conversation and gather:
 
 ### 3. Write the Handoff Document
 
-Write it with the Dodd MCP tool `session_log_write` (`kind: "handoff"`) when it is available: it puts the file in the folder that already records this session, else in the session's home (its task's mission or initiative, its parent session's, or `content/meta/sessions/`), from any working folder. Otherwise save to `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is the mission folder, e.g. `content/missions/2026-04-03-email-sending-investigation`, the initiative folder, or `content/meta`):
+Write it with the Dodd MCP tool `session_log_write` (`kind: "handoff"`) when it is available: it puts the file in the folder that already records this session, else in the session's home (its task's mission, its parent session's, or `content/missions/general/sessions/`), from any working folder. Otherwise save to `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is the mission folder, e.g. `content/missions/2026-04-03-email-sending-fix`, or `content/missions/general`):
 
 ```markdown
 ---
@@ -190,12 +190,12 @@ Show the handoff in conversation AND confirm where it was saved. Highlight the "
 
 | Output | Location |
 |--------|----------|
-| Handoff document | `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is `content/missions/<slug>`, `content/meta/initiatives/<slug>` or `content/meta`) |
+| Handoff document | `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is `content/missions/<slug>`, or `content/missions/general`) |
 | Conversation output | Handoff shown inline with copyable resume prompt |
 
 ## Acceptance Criteria
 
-- [ ] Handoff saved to correct session folder under the mission (or, for Dodd's own work, under its initiative or in `content/meta/sessions/`)
+- [ ] Handoff saved to correct session folder under the mission (or the general mission)
 - [ ] Mission and current state are clear enough that someone with no context understands where things stand
 - [ ] Active files are listed with paths and current state
 - [ ] Key decisions include rationale (prevents re-debating)

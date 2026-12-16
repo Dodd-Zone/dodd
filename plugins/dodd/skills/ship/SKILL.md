@@ -25,7 +25,7 @@ Ask in order and stop at the first yes (`docs/shipping.md`, "Where a change goes
 | --- | --- | --- |
 | 1 | About another project's code or repo? | That repo, not Dodd |
 | 2 | Knowledge: a fact, a gotcha, a how-to? | A lesson (`docs/lessons.md`), proposed as a `lesson-candidate` |
-| 3 | Content: a mission, initiative, note, report, task? | The workspace; never shipped |
+| 3 | Content: a mission, note, report, task? | The workspace; never shipped |
 | 4 | Names an org, a person, an internal host, needs org credentials? | That org's pack, or a personal pack |
 | 5 | A value for something generic (schedule, channel, repo, path)? | Workspace config; the mechanism goes in the core |
 | 6 | Machinery any install could use? | The core |

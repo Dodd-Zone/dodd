@@ -1,18 +1,18 @@
 ---
 name: improve
 description: |
-  Review Dodd session logs and propose concrete improvements to the Dodd workspace itself. Scans every session folder (under `content/missions/` and the meta area `content/meta/`) for recurring friction, workflow gaps, and missed opportunities, then produces prioritized improvement proposals — new skills, agent-definition fixes, CLAUDE.md updates, templates, automation scripts, or workflow changes. Use this skill when the user says "improve Dodd", "review sessions", "what can we do better", "Dodd self-improve", or periodically after accumulating several session logs.
+  Review Dodd session logs and propose concrete improvements to the Dodd workspace itself. Scans every session folder (under `content/missions/`) for recurring friction, workflow gaps, and missed opportunities, then produces prioritized improvement proposals — new skills, agent-definition fixes, CLAUDE.md updates, templates, automation scripts, or workflow changes. Use this skill when the user says "improve Dodd", "review sessions", "what can we do better", "Dodd self-improve", or periodically after accumulating several session logs.
 metadata:
   version: "2.0.0"
   domain: dodd
-  tags: [improvement, meta, self-improve, dodd, ops, learning-loop]
+  tags: [improvement, self-improve, dodd, ops, learning-loop]
 ---
 
 # Dodd Self-Improvement
 
 ## Purpose
 
-Dodd gets better by learning from its own session logs. This skill reads sessions from every session folder: `content/missions/<mission>/sessions/` for the user's work, and the meta area (`content/meta/sessions/`, `content/meta/initiatives/<initiative>/sessions/`, `content/meta/reviews/`) for Dodd's own. It identifies patterns in friction, dead ends, and improvement ideas, and proposes concrete changes to the workspace. It's the feedback loop that turns experience into capability.
+Dodd gets better by learning from its own session logs. This skill reads sessions from every mission's session folders, `content/missions/<mission>/sessions/` (work on Dodd itself is a mission like any other). It identifies patterns in friction, dead ends, and improvement ideas, and proposes concrete changes to the workspace. It's the feedback loop that turns experience into capability.
 
 Think of it as Dodd reviewing its own flight recorder and upgrading itself.
 
@@ -41,14 +41,9 @@ Think of it as Dodd reviewing its own flight recorder and upgrading itself.
 
 ### 1. Gather Session Data
 
-Session folders live in four places:
+Session folders live under their mission: `content/missions/<mission>/sessions/YYYY-MM-DD-<slug>/` (sessions with no other mission are under `content/missions/general/`). Earlier improvement reviews are reports in `content/ops-runs/dodd-improve/` and `content/ops-runs/dodd-improve-weekly/`.
 
-- `content/missions/<mission>/sessions/YYYY-MM-DD-<slug>/`: the user's work, under its mission.
-- `content/meta/initiatives/<initiative>/sessions/YYYY-MM-DD-<slug>/`: Dodd work that advanced an initiative.
-- `content/meta/sessions/YYYY-MM-DD-<slug>/`: other Dodd work (setup, ops, one-off fixes).
-- `content/meta/reviews/YYYY-MM-DD-<slug>/`: earlier improvement reviews. The report in step 6 goes here too.
-
-Folders whose name starts with `_` are templates; skip them. If `content/meta/` is missing, the workspace predates core 0.5.0: tell the user to run `doctor.mjs` and migration `0006-meta-area` rather than creating the area by hand.
+Folders whose name starts with `_` are templates; skip them.
 
 Scan across all of them. Each session folder may contain:
 - `summary.md` — human-readable session log (always present). A **lean log** says `schema: 3` in its frontmatter and carries one fenced YAML block with `friction-signals` (at most 5, each `type` + `what`, optional `recurrence-of` / `injected` / `lesson-candidate`) and optional `improvement-candidates`. This is the default log since T-0118.
@@ -186,12 +181,14 @@ Sort proposals by priority (impact/effort ratio):
 
 ### 6. Write the Improvement Report
 
-Save to `content/meta/reviews/YYYY-MM-DD-dodd-improvement-review/report.md`, following `content/meta/reviews/_template/` (folder-per-session: `report.md` beside the review session's own `summary.md` and `interaction-log.md` when it logs itself with `dodd:session-summary`):
+Save to `content/ops-runs/dodd-improve/YYYY-MM/YYYY-MM-DD-dodd-improve.md`, like other job reports. The lessons and proposals intakes read its YAML blocks from there. If the review logs itself with `dodd:session-summary`, that log goes to its mission as usual:
 
 ```markdown
 ---
-type: review
+type: report
+job: dodd-improve
 date: YYYY-MM-DD
+reviewed: false
 period: YYYY-MM-DD to YYYY-MM-DD
 sessions-read: <count>
 tags:
@@ -240,7 +237,7 @@ Auto-promotion candidates from Step 2 — signals seen 2+ times that can move in
 
 | File | Date | Key Friction | Key Ideas |
 |------|------|-------------|-----------|
-| `content/<session-folder>/` (e.g. `missions/<mission>/sessions/YYYY-MM-DD-slug/` or `meta/sessions/YYYY-MM-DD-slug/`) | date | brief | brief |
+| `content/<session-folder>/` (e.g. `missions/<mission>/sessions/YYYY-MM-DD-slug/`) | date | brief | brief |
 
 ## Improvement candidates
 
@@ -306,7 +303,7 @@ Present the results:
 
 | Output | Location |
 |--------|----------|
-| Improvement report | `content/meta/reviews/YYYY-MM-DD-dodd-improvement-review/report.md` (plus the review session's `summary.md` and `interaction-log.md` if it logs itself) |
+| Improvement report | `content/ops-runs/dodd-improve/YYYY-MM/YYYY-MM-DD-dodd-improve.md` |
 | Applied changes | Various (plugin skills and agents, CLAUDE.md and its imported parts, <module>/jobs/, content/vault/learnings/) |
 | Conversation output | Summary of proposals and actions taken |
 
@@ -320,7 +317,7 @@ Present the results:
 - [ ] Where this review changed a lesson or rule, the touched projects' knowledge was checked and corrections are proposed as knowledge updates (the full knowledge audit is dodd:maintain)
 - [ ] User was asked which proposals to apply before making changes
 - [ ] Applied improvements are tracked in `content/vault/learnings/`
-- [ ] Report saved in the meta area (`content/meta/reviews/YYYY-MM-DD-dodd-improvement-review/`)
+- [ ] Report saved in `content/ops-runs/dodd-improve/`
 
 ## The Virtuous Cycle
 

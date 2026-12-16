@@ -288,13 +288,13 @@ export function LibraryShell({
     }
   }, [items, job, refreshAll]);
 
-  // An off-rail view (labs, vault, ... — reached by an old link) is not in
+  // An off-rail view (vault, projects, ... — reached by an old link) is not in
   // data.views, so the header would otherwise have no name to state.
   const viewRow = data.views.find((v) => v.id === data.activeView) ?? data.offRailView;
   const unreadHere = items.filter((it) => it.kind === "report" && !it.reviewed).length;
 
   // `job` is a property of reports and ops-jobs only. Offering the dropdown on
-  // a view that cannot contain either (missions, vault, intel) turns it into a
+  // a view that cannot contain either (missions, vault) turns it into a
   // trap: picking a job empties the list with no indication why. Show it only
   // where it can do something — or where it is already set, so it can be
   // cleared. (The old Library offered it unconditionally and behaved the same

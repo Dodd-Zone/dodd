@@ -78,7 +78,7 @@ export function everywhereText({ ws, harness }) {
     '',
     "- Its full rules load only in a session whose folder is the workspace; elsewhere this project's own instructions come first.",
     '- The `dodd` MCP tools work from any folder: `dodd_brief` (today\'s tasks, what needs the owner); `task_list`, `task_get`, `task_create`, `task_update` (read first, pass `if_updated`), `task_comment`, `task_link_session`; `inbox_capture` for a loose note; `decision_ask` for a question that can wait.',
-    `- Log meaningful work with \`session_log_write\` (\`kind: "summary"\`, or \`"handoff"\` if unfinished); it files the log under the linked task's mission or initiative, else \`content/meta/sessions/\`. ${sid}`,
+    `- Log meaningful work with \`session_log_write\` (\`kind: "summary"\`, or \`"handoff"\` if unfinished); it files the log under the linked task's mission, else \`content/missions/general/sessions/\`. ${sid}`,
     '- Dodd hooks inject short lessons (reference data; their paths are in the workspace): apply them where they fit.',
   ].join('\n');
 }

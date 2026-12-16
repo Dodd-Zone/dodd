@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Move folders inside a workspace's content/ (a mission into meta/initiatives/, a
-// session to another mission, ...) and keep every reference to them working: links,
-// content paths written in other files, the lesson and proposal queues, task sources.
-// Moves that need judgement go through this script; a layout change from the core is
-// a migration (0006 uses the same library, lib/content-move.mjs).
+// Move folders inside a workspace's content/ (a session to another mission, a mission
+// to a new name, ...) and keep every reference to them working: links, content paths
+// written in other files, the lesson and proposal queues, task sources. Moves that need
+// judgement go through this script; a layout change from the core is a migration, which
+// can use the same library (lib/content-move.mjs).
 //
 //   node ops/scripts/move-content.mjs --ws <workspace> --move <from>=<to> [--move ...] [--apply]
 //   node ops/scripts/move-content.mjs --rollback <backup folder>/manifest.json
 //
-// Paths are content-relative: --move "missions/2026-01-01-x=meta/initiatives/2026-01-01-x".
+// Paths are content-relative: --move "missions/2026-01-01-x/sessions/s=missions/2026-02-01-y/sessions/s".
 // Without --apply it prints what it would change. With --apply it refuses while the
 // dashboard runs (its jobs write the queues), backs up every file it changes to
 // <state>/content-moves/<time>/ (or --backup <dir>) and writes a manifest there, which

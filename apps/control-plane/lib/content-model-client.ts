@@ -12,7 +12,7 @@ export interface ContentView {
   destinations: Record<string, string>;
   /** Kinds the capture dialog can create, in model order. */
   captureKinds: string[];
-  /** Allowed intel-style {domain} values per capture kind. */
+  /** Allowed {domain} values per capture kind. */
   captureDomains: Record<string, string[]>;
   statuses: string[];
 }

@@ -319,10 +319,10 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   fs.utimesSync(path.join(sdir, "summary.md"), past, past);
   runHook("session-start", { session_id: "st8", cwd: g, source: "startup" });
   check("an older log does not count for a new session", runHook("stop", { session_id: "st8", cwd: g, transcript_path: transcript }).out?.decision === "block");
-  const mdir = path.join(g, "content", "meta", "sessions", "2026-10-23-y");
+  const mdir = path.join(g, "content", "missions", "general", "sessions", "2026-10-23-y");
   fs.mkdirSync(mdir, { recursive: true });
   fs.writeFileSync(path.join(mdir, "summary.md"), "# y\n");
-  check("a meta session log counts too", runHook("stop", { session_id: "st8", cwd: g, transcript_path: longest }).out === null);
+  check("a general-mission session log counts too", runHook("stop", { session_id: "st8", cwd: g, transcript_path: longest }).out === null);
   const sc = runHook("stop", { session_id: "st6", cwd: g, transcript_path: small, last_assistant_message: "Fixed: all tests pass." }, { DODD_LESSONS_SELFCHECK: "1" });
   check("the opt-in self-check fires on completion claims", sc.out?.decision === "block" && sc.out.reason.includes("self-check"), JSON.stringify(sc.out));
   runHook("stop", { session_id: "st6", cwd: g, transcript_path: small, stop_hook_active: true, last_assistant_message: "Evidence: the test run above. The second claim was an estimate; softened." }, { DODD_LESSONS_SELFCHECK: "1" });
@@ -336,11 +336,11 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   const idA = "aaaa1111-2222-3333-4444-555566667777";
   const idB = "bbbb1111-2222-3333-4444-555566667777";
   runHook("session-start", { session_id: idA, cwd: g, source: "startup" });
-  const odir = path.join(g, "content", "meta", "sessions", "2026-10-24-other");
+  const odir = path.join(g, "content", "missions", "general", "sessions", "2026-10-24-other");
   fs.mkdirSync(odir, { recursive: true });
   fs.writeFileSync(path.join(odir, "summary.md"), `---\ntype: session\nsession_id: ${idB}\n---\n# other\n`);
   check("another session's log does not silence this session's reminder", runHook("stop", { session_id: idA, cwd: g, transcript_path: transcript }).out?.decision === "block");
-  const adir = path.join(g, "content", "meta", "sessions", "2026-10-24-mine");
+  const adir = path.join(g, "content", "missions", "general", "sessions", "2026-10-24-mine");
   fs.mkdirSync(adir, { recursive: true });
   fs.writeFileSync(path.join(adir, "summary.md"), `---\ntype: session\nclaude_session: ${idA}\n---\n# mine\n`);
   check("this session's own log (older key claude_session) silences it", runHook("stop", { session_id: idA, cwd: g, transcript_path: longer }).out === null);
@@ -417,22 +417,20 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const c2 = runIntake(q, { memDir: null });
   check("an unchanged log is not read twice", c2.logsRead === 0 && readQueue(q).items.length === 1);
   // Session logs are found in every session root (session-roots.mjs), templates never.
-  for (const rel of ["meta/sessions/2026-10-23-m", "meta/reviews/2026-10-23-r", "meta/initiatives/i1/sessions/2026-10-23-i", "meta/sessions/_template", "missions/_template/sessions/2026-10-23-t"]) {
+  for (const rel of ["missions/general/sessions/2026-10-23-m", "missions/general/sessions/_template", "missions/_template/sessions/2026-10-23-t"]) {
     fs.mkdirSync(path.join(q, "content", ...rel.split("/")), { recursive: true });
     fs.writeFileSync(path.join(q, "content", ...rel.split("/"), "interaction-log.md"), v2log(sig({ type: "retry", severity: "low", what: "w", "root-cause": "r", improvement: "i" })));
   }
   const found = listLogs(q).map((l) => `${l.parent.kind}:${l.mission}:${l.rel}`);
   check(
-    "listLogs reads missions, meta sessions, reviews and initiatives, and skips templates",
-    found.includes("meta:meta:meta/sessions/2026-10-23-m/interaction-log.md") &&
-      found.includes("review:meta:meta/reviews/2026-10-23-r/interaction-log.md") &&
-      found.includes("initiative:i1:meta/initiatives/i1/sessions/2026-10-23-i/interaction-log.md") &&
+    "listLogs reads every mission's sessions and skips templates",
+    found.includes("mission:general:missions/general/sessions/2026-10-23-m/interaction-log.md") &&
       found.some((f) => f.startsWith("mission:m1:")) &&
       !found.some((f) => f.includes("_template")),
     JSON.stringify(found),
   );
-  const parsedPath = parseSessionPath("content\\meta\\initiatives\\i1\\sessions\\2026-10-23-i\\summary.md");
-  check("parseSessionPath finds the session and its parent", parsedPath?.parent.kind === "initiative" && parsedPath.parent.home === "meta/initiatives/i1" && parsedPath.rest === "summary.md" && parseSessionPath("meta/README.md") === null && parseSessionPath("meta/sessions/_template/summary.md") === null);
+  const parsedPath = parseSessionPath("content\\missions\\m1\\sessions\\2026-10-23-i\\summary.md");
+  check("parseSessionPath finds the session and its parent", parsedPath?.parent.kind === "mission" && parsedPath.parent.home === "missions/m1" && parsedPath.rest === "summary.md" && parseSessionPath("missions/m1/README.md") === null && parseSessionPath("missions/m1/sessions/_template/summary.md") === null);
   check("listSessionFolders and parseSessionPath agree", listSessionFolders(path.join(q, "content")).every((s) => parseSessionPath(s.rel)?.rel === s.rel));
   // A log without claude_session: the session id comes from the sibling summary.md.
   const logDir2 = path.join(q, "content", "missions", "m1", "sessions", "2026-10-23-b");
@@ -514,7 +512,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const w3 = makeWorkspace("lean");
   writeLesson(w3, "heredoc");
   const sess = (name) => {
-    const d = path.join(w3, "content", "meta", "sessions", name);
+    const d = path.join(w3, "content", "missions", "general", "sessions", name);
     fs.mkdirSync(d, { recursive: true });
     return d;
   };
@@ -524,11 +522,11 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(path.join(sess("2026-11-17-plain"), "summary.md"), "---\ntype: session\nsession_id: bbbb1111-2222-3333-4444-555566667777\n---\n# Plain\n");
   const logs3 = listLogs(w3).map((l) => l.rel);
   check("listLogs: a lean summary is a log, interaction-log.md wins, a plain summary is not",
-    JSON.stringify(logs3) === JSON.stringify(["meta/sessions/2026-11-19-lean/summary.md", "meta/sessions/2026-11-18-full/interaction-log.md"]), JSON.stringify(logs3));
+    JSON.stringify(logs3) === JSON.stringify(["missions/general/sessions/2026-11-19-lean/summary.md", "missions/general/sessions/2026-11-18-full/interaction-log.md"]), JSON.stringify(logs3));
   check("isSchema3Summary reads only the frontmatter", isSchema3Summary("---\nschema: 3\n---\n") && !isSchema3Summary("# x\nschema: 3\n"));
   runIntake(w3, { memDir: null });
   const rec = readQueue(w3).recurrences.heredoc ?? [];
-  check("the lesson intake records a recurrence from a lean summary", rec.some((r) => r.path === "meta/sessions/2026-11-19-lean/summary.md" && r.claudeSession === "aaaa1111-2222-3333-4444-555566667777"), JSON.stringify(rec));
+  check("the lesson intake records a recurrence from a lean summary", rec.some((r) => r.path === "missions/general/sessions/2026-11-19-lean/summary.md" && r.claudeSession === "aaaa1111-2222-3333-4444-555566667777"), JSON.stringify(rec));
 }
 
 // ---- secrets and session facts (T-0118 slice 2b)
@@ -623,7 +621,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const cp = fs.existsSync(cpFile) ? fs.readFileSync(cpFile, "utf8") : "";
   check("PostCompact writes the local checkpoint with the summary and the touched files and ids", post.status === 0 && post.stdout === "" && cp.includes("ship slice 5") && cp.includes("src/a.ts") && cp.includes("T-0118") && cp.includes("https://github.com/o/r/pull/12") && cp.includes(`session_id: ${sid}`), cp);
   check("the checkpoint redacts tokens and email addresses", !cp.includes("ghp_") && cp.includes("[redacted:token-github]") && cp.includes("[redacted:email]"), cp);
-  check("the checkpoint is not in content/", !fs.readdirSync(path.join(wc, "content")).includes("meta") || !JSON.stringify(fs.readdirSync(path.join(wc, "content"), { recursive: true })).includes("checkpoint"));
+  check("the checkpoint is not in content/", !JSON.stringify(fs.readdirSync(path.join(wc, "content"), { recursive: true })).includes("checkpoint"));
 
   // More compactions: newest first, at most 3 entries, at most 12 KB.
   for (let i = 0; i < 4; i++) runCp(["postcompact"], { ...base, trigger: "manual", compact_summary: `Round ${i}. ${"long text ".repeat(600)}` });
@@ -676,16 +674,16 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     const items = cands.map((c) => `  - { title: ${c}, summary: ${c} applies., category: action }`).join("\n");
     fs.writeFileSync(path.join(r, "content", ...rel.split("/")), `---\ndate: 2026-10-24\n---\n# Review\n\n\`\`\`yaml\nlesson-candidates:\n${items}\n\`\`\`\n`);
   };
-  const review = "meta/reviews/2026-10-24-dodd-improvement-review/report.md";
+  const review = "missions/m2/sessions/2026-10-24-dodd-improvement-review/report.md";
   report(review, ["Review first"]);
   report("missions/m1/sessions/2026-10-24-s/report.md", ["Mission report"]);
   report("ops-runs/dodd-improve-weekly/2026-10/2026-10-20-dodd-improve-weekly.md", ["Weekly report"]);
-  report("meta/reviews/_template/report.md", ["Template only"]);
+  report("missions/m2/sessions/_template/report.md", ["Template only"]);
   const c1 = runIntake(r, { memDir: null });
   const items = readQueue(r).items;
   const fromReview = items.find((i) => i.draft.title === "Review first");
   check(
-    "intake queues a meta/reviews report's lesson-candidates as report: items",
+    "intake queues a session report's lesson-candidates as report: items",
     fromReview?.cid.startsWith(`report:${review}#draft-`) && fromReview.source.kind === "report" && fromReview.source.path === review && fromReview.source.session === "2026-10-24-dodd-improvement-review" && fromReview.source.date === "2026-10-24",
     JSON.stringify(fromReview),
   );
@@ -724,17 +722,13 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const sumDir = path.join(p, "content", "missions", "m3", "sessions", "2026-09-01-old");
   fs.mkdirSync(sumDir, { recursive: true });
   fs.writeFileSync(path.join(sumDir, "summary.md"), "---\ndate: 2026-09-01\n---\n# S\n\n## Jarvis Improvements\n\n- **A ship skill** — walk core changes through release\n  - a nested note, not an idea\n- Plain bullet without bold. More text.\n\n## Related\n\n- not this\n");
-  const repDir = path.join(p, "content", "missions", "meta", "sessions", "2026-10-22-dodd-improvement-review");
+  const repDir = path.join(p, "content", "missions", "m4", "sessions", "2026-10-22-dodd-improvement-review");
   fs.mkdirSync(repDir, { recursive: true });
   fs.writeFileSync(path.join(repDir, "report.md"), `# Review\n${ideas([{ title: "Weekly digest of proposals", summary: "Summarise pending ideas weekly.", layer: "core" }])}`);
-  const revDir = path.join(p, "content", "meta", "reviews", "2026-10-24-dodd-improvement-review");
-  fs.mkdirSync(revDir, { recursive: true });
-  fs.writeFileSync(path.join(revDir, "report.md"), `# Review\n${ideas([{ title: "Review cadence", summary: "Run the review monthly.", layer: "workspace" }])}`);
   const c1 = runProposalsIntake(p);
   let q = readProposals(p);
   check("intake reads dodd:improve's session report.md", q.items.some((i) => i.draft.title === "Weekly digest of proposals" && i.source.kind === "report"));
-  check("intake reads a report in meta/reviews", q.items.some((i) => i.draft.title === "Review cadence" && i.source.path === "meta/reviews/2026-10-24-dodd-improvement-review/report.md"));
-  check("intake: similar ideas remain independent with a possible-duplicate hint", c1.added === 5 && c1.mentions === 0 && q.items.find((i) => i.draft.title === "Cache the brief!")?.possibleDuplicates.length === 1, JSON.stringify(c1));
+  check("intake: similar ideas remain independent with a possible-duplicate hint", c1.added === 4 && c1.mentions === 0 && q.items.find((i) => i.draft.title === "Cache the brief!")?.possibleDuplicates.length === 1, JSON.stringify(c1));
   check("intake: summaries are read only with --backfill", c1.fromSummaries === 0);
   const c2 = runProposalsIntake(p, { backfill: true, openIssues: [{ title: "Org channel list", url: "https://github.com/o/r/issues/9" }] });
   q = readProposals(p);
@@ -768,7 +762,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const opened = proposalToIssue(p, cidOf("Cache the brief"), { repo: "o/r", runGh: fakeGh, scan: clean, instanceKind: "work", instance: "work" });
   check("a clean core proposal opens an issue with the template's sections and records it", opened.status === "issue" && opened.outcome.ref === "https://github.com/o/r/issues/12" && calls[0].includes("--repo") && calls[0].join(" ").includes("## Layer"), JSON.stringify(calls[0]));
   const workBody = calls[0][calls[0].indexOf("--body") + 1];
-  check("a work install's issue names no workspace paths or queue ids", !workBody.includes("missions/") && !workBody.includes("meta/") && !workBody.includes("summary:") && /Raised in 1 session\(s\)/.test(workBody), workBody);
+  check("a work install's issue names no workspace paths or queue ids", !workBody.includes("missions/") && !workBody.includes("summary:") && /Raised in 1 session\(s\)/.test(workBody), workBody);
   const personalBody = proposalIssue(readProposals(p).items.find((i) => i.draft.title === "Org channel list"), { instanceKind: "personal" }).body;
   check("elsewhere the issue lists the session paths", personalBody.includes("missions/m1/sessions/2026-10-20-a/interaction-log.md"), personalBody);
   let twice = "";
@@ -866,7 +860,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   put(`missions/m-untagged/sessions/${day}-s/summary.md`, "# s\n");
   put("missions/m-tagged/README.md", "---\nproject: AA\n---\n# T\n");
   put(`missions/m-tagged/sessions/${day}-s/notes.md`, "# no summary\n");
-  put(`meta/reviews/${day}-old-review/report.md`, "# r\n");
+  put(`missions/m-tagged/sessions/${day}-old-review/report.md`, "# r\n");
   fs.mkdirSync(path.join(C, "missions", "m-tagged", "evidence"), { recursive: true });
   // Memory with a dangling link and a good one.
   const mem = path.join(m, "mem");
@@ -877,7 +871,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(path.join(m, "CLAUDE.md"), "@./missing-instructions.md\n");
   put("vault/learnings/known-issues/README.md", "| ID | Title | Status | Last Seen |\n| --- | --- | --- | --- |\n| KI-001 | Old bug | open | 2020-01-01 |\n");
   put("vault/learnings/example/README.md", "---\nsources: [vault/learnings/missing/README.md]\n---\n# Example\n");
-  put(`meta/sessions/${day}-invalid/summary.md`, "---\nschema: 3\n---\n# Invalid summary\n");
+  put(`missions/m-tagged/sessions/${day}-invalid/summary.md`, "---\nschema: 3\n---\n# Invalid summary\n");
   const detail = { registryPresent: true, discoveryTruncated: false, projects: [{ key: "AA", registryPurpose: false, owned: 1, shared: 0 }, { key: "BB", registryPurpose: true, owned: 0, shared: 0 }], listed: [{ id: "gone", path: "vault/learnings/gone/README.md", owner: "shared", sharedWith: ["AA"], status: "missing" }] };
   const r = maintenanceReview(m, { memDir: mem, staleMarkers: ["OldName"], projectDetail: detail, issueStates: { "https://github.com/o/r/issues/1": "CLOSED" } });
   check("review: dead and broad triggers", r.lessons.deadTriggers.some((d) => d.id === "edit-only" && d.neverFires) && r.lessons.broadTriggers.includes("shell-everywhere"), JSON.stringify(r.lessons.deadTriggers));
@@ -987,8 +981,6 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   ]);
   check("sources: shorthand kinds are recognised", parsed.map((p) => p.kind).join() === "path,path,link,url,text,path,path" && parsed[1].note === "KI-1");
   check("a source that exists resolves", resolveSource(content, parsed[0]).ok);
-  const metaCite = parseSources(["meta/sessions/2026-01-01-gone/summary.md"])[0];
-  check("a meta/ citation is a checked path, not free text", metaCite.kind === "path" && resolveSource(content, metaCite).problem === "missing", JSON.stringify(metaCite));
   check("a missing source is reported", resolveSource(content, parsed[1]).problem === "missing");
   check("a path outside content/ is refused", resolveSource(content, parsed[6]).problem === "outside");
   check("lines within the file are fine", resolveSource(content, parsed[5]).ok);

@@ -1,7 +1,7 @@
 // Checkpoints of a mission (frame 0103, erratum E12): a checkpoint is a step of a
 // roadmap stream whose `mission` names the mission. Nothing is stored for them;
 // this reads the roadmaps the roadmap store already resolves. A stream with no
-// `mission` belongs to its roadmap's one mission or initiative, when the roadmap
+// `mission` belongs to its roadmap's one mission, when the roadmap
 // names exactly one. Pure (no server-only import), so scripts/mission-inspector.selftest.ts
 // can drive it.
 
@@ -31,11 +31,11 @@ export interface CheckpointCounts {
   total: number;
 }
 
-/** `content/missions/<slug>/README.md`, `missions/<slug>`, `meta/initiatives/<slug>/` and a bare slug all name <slug>. */
+/** `content/missions/<slug>/README.md`, `missions/<slug>` and a bare slug all name <slug>. */
 export function missionSlugOf(ref: string | undefined): string | null {
   if (!ref) return null;
   const clean = ref.replace(/\\/g, "/").replace(/^\/+/, "");
-  const m = /(?:^|\/)(?:missions|meta\/initiatives)\/([^/]+)/.exec(clean);
+  const m = /(?:^|\/)missions\/([^/]+)/.exec(clean);
   if (m) return m[1];
   return /^[^/]+$/.test(clean) ? clean : null;
 }
@@ -44,7 +44,7 @@ export function checkpointsBySlug(roadmaps: ResolvedRoadmap[]): Map<string, Chec
   const out = new Map<string, Checkpoint[]>();
   for (const r of roadmaps) {
     if (r.error) continue;
-    const named = [...new Set([...r.missions, ...r.initiatives].map(missionSlugOf).filter((s): s is string => !!s))];
+    const named = [...new Set(r.missions.map(missionSlugOf).filter((s): s is string => !!s))];
     for (const s of r.streams) {
       if (s.error) continue;
       const slug = missionSlugOf(s.mission) ?? (named.length === 1 ? named[0] : null);
@@ -93,13 +93,13 @@ export function dependencyPath(list: Checkpoint[]): Checkpoint[] {
 
 // ---- Joining checkpoints to the missions page ----
 
-/** Each mission and initiative card with its checkpoint count; investigations and Open ground have none. */
+/** Each mission card with its checkpoint count; Open ground has none. */
 export function withCheckpoints(data: MissionsData, bySlug: Map<string, Checkpoint[]>): MissionsData {
-  const add = (m: MissionCard): MissionCard => (m.kind === "mission" || m.kind === "initiative" ? { ...m, checkpoints: countCheckpoints(bySlug.get(m.slug)) } : m);
-  return { ...data, missions: data.missions.map(add), initiatives: data.initiatives.map(add) };
+  const add = (m: MissionCard): MissionCard => ({ ...m, checkpoints: countCheckpoints(bySlug.get(m.slug)) });
+  return { ...data, missions: data.missions.map(add) };
 }
 
-/** What the inspector shows for `?mission=<slug>`. `card` is null when no mission or initiative has that slug. */
+/** What the inspector shows for `?mission=<slug>`. `card` is null when no mission has that slug. */
 export interface MissionInspect {
   slug: string;
   card: MissionCard | null;
@@ -109,6 +109,6 @@ export interface MissionInspect {
 }
 
 export function inspectMission(slug: string, data: MissionsData, bySlug: Map<string, Checkpoint[]>, unreadableRoadmaps: number): MissionInspect {
-  const card = [...data.missions, ...data.initiatives].find((m) => m.slug === slug) ?? null;
+  const card = data.missions.find((m) => m.slug === slug) ?? null;
   return { slug, card, checkpoints: card ? (bySlug.get(slug) ?? []) : [], unreadableRoadmaps };
 }

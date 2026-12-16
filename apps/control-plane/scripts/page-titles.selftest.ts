@@ -1,6 +1,6 @@
 // Self-test: every page names itself in the browser tab (lib/page-titles.ts; WCAG 2.4.2).
 // Checks:
-//   - the 38 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
+//   - the 37 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
 //     page) each get a title of their own, and the layout's template adds " · Dodd";
 //   - the titles read as designed: the page first ("Review · Activation"), an open record leading ("T-0008 · Tasks");
 //   - every page file under app/ exports its metadata from lib/page-titles.ts (or only redirects), every fixed
@@ -41,15 +41,15 @@ const tab = (url: string) => {
 const SWEEP = [
   "/", "/?task=T-0008", "/tasks", "/tasks?view=week", "/tasks?view=board", "/tasks?view=list", "/tasks?view=list&task=T-0008",
   "/tasks?task=T-0008", "/tasks/settings", "/projects", "/projects/ATLAS", "/missions", "/missions?mission=2026-12-03-orbit-release-train",
-  "/missions/investigations", "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review", "/review/activation",
+  "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review", "/review/activation",
   "/review/lessons", "/review/updates", "/library", "/library?item=missions%2F2026-12-03-orbit-release-train%2FREADME.md",
   "/library/lessons", "/library/proposals", "/library/next", "/library/project-context", "/library/health", "/sessions",
   "/sessions?id=c1a0de00-0000-4000-8000-000000000004", "/activity", "/system", "/status", "/packs", "/packs/fx-notes-pack",
   "/packs/fx-notes-pack/notes", "/no-such-page",
 ];
 
-check("the 38 swept addresses each have a title of their own", () => {
-  assert.equal(SWEEP.length, 38);
+check("the 37 swept addresses each have a title of their own", () => {
+  assert.equal(SWEEP.length, 37);
   const titles = SWEEP.map(tab);
   const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
   assert.deepEqual(dupes, [], "two addresses share a tab title");

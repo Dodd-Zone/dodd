@@ -169,7 +169,7 @@ export function compareFocus(a: T, b: T, today: string, closeDays = CLOSE_DAYS):
 /** The content folder names a task names: its free-text project (how tasks were
  *  filed under a mission before task projects) and its [[links]] ([[slug]],
  *  [[slug|alias]], [[missions/slug]], [[.../slug/README#part]]). The Missions map
- *  puts a task on the card of each mission or initiative it names. */
+ *  puts a task on the card of each mission it names. */
 export function slugsNamedBy(t: Pick<Task, "project" | "links">): Set<string> {
   const out = new Set<string>();
   if (t.project) out.add(t.project);

@@ -103,7 +103,7 @@ jobs:
     enabled: false
 `;
 
-/** A workspace that is already current: new names, no content.yaml, the meta area from the templates. */
+/** A workspace that is already current: new names, no content.yaml, the content from the templates. */
 function newWorkspace(name) {
   const ws = path.join(TMP, name, 'ws');
   const home = path.join(TMP, name, 'home');
@@ -218,7 +218,7 @@ try {
   // ---- doctor on a current workspace: the migrations row, the index budget, frontmatter language
   if (want('2')) {
     const { ws, home } = newWorkspace('doctor');
-    const fmDir = path.join(ws, 'content', 'labs', 'fm-lang');
+    const fmDir = path.join(ws, 'content', 'vault', 'fm-lang');
     fs.mkdirSync(fmDir, { recursive: true });
     const plant = (name, text) => fs.writeFileSync(path.join(fmDir, name), text);
     // Frontmatter in a language other than YAML/JSON (S-01 follow-up).
@@ -259,7 +259,6 @@ try {
       const own = (await (await import('./lib/migrations.mjs')).loadMigrations(CORE)).length;
       check('doctor: the migrations section is ok with nothing pending', migRows.length >= 1 && migRows.every((x) => x.result === 'ok') && (own > 0 || migRows.some((x) => x.detail === 'none in this core')), JSON.stringify(migRows));
       check('doctor warns when the last complete index rebuild exceeded two seconds', row('Content index', 'full rebuild')?.result === 'warn' && row('Content index', 'full rebuild').detail.includes('2001 ms'));
-      check('doctor: the meta area from the templates is ok', row('Config', 'meta area')?.result === 'ok', JSON.stringify(row('Config', 'meta area')));
       const fmRow = report.rows.find((x) => x.check === 'frontmatter language');
       check('doctor: non-YAML/JSON frontmatter is a warning naming the files', fmRow?.result === 'warn' && fmRow.detail.includes('fm-lang/js.md (---js)') && fmRow.detail.includes('fm-lang/upper.MD (---javascript)') && fmRow.detail.includes('fm-lang/coffee.md (---coffee)'), JSON.stringify(fmRow));
       check('doctor: YAML, JSON and plain files are not flagged', !!fmRow && !/plain|yaml-lang|json-lang|rule/.test(fmRow.detail), JSON.stringify(fmRow));

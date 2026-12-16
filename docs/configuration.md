@@ -217,9 +217,8 @@ A `modules.teamcity-ci` block still loads; nothing reads it. The same holds for
 of these four is present on one `ignored settings` line (Config section, an info note,
 not an error) saying they can be deleted.
 
-The retired `metaMission` key (removed in 0.5.0) is rejected; Dodd's own sessions
-live in `content/meta/` ([maintenance.md](maintenance.md), "Old workspace layouts";
-[shipping.md](shipping.md), "Workspaces from before 0.60").
+The retired `metaMission` key (removed in 0.5.0) is rejected: delete it
+([shipping.md](shipping.md), "Workspaces from before 0.60").
 
 ## content.yaml
 
@@ -254,16 +253,12 @@ The file **replaces** the defaults as a whole. It needs all four keys:
 `on-hold`, `complete`.
 
 **`stale`**: rules for the Stale view, each `{kind, status?, days}`. Defaults:
-- active missions and initiatives, 14 days;
-- draft missions and initiatives, 30 days;
+- active missions, 14 days;
+- draft missions, 30 days;
 - inbox items, 7 days.
 
-The scanned folders are fixed: `missions`, `meta`, `intel`, `vault`, `labs`,
-`inbox`, `tasks`, `projects`, `ops-runs`, plus module job prompts. `content.yaml`
-cannot add folders. A `content.yaml` written before 0.5.0 has no rules for
-`meta/`: the built-in model has them (the `initiative` and `review` kinds and the
-`meta/` session rules), so remove the file or copy those rules from
-`packages/core-lib/src/content-model-defaults.mjs`.
+The scanned folders are fixed: `missions`, `roadmaps`, `vault`, `inbox`, `tasks`,
+`projects`, `ops-runs`, plus module job prompts. `content.yaml` cannot add folders.
 
 If the file is invalid, the dashboard uses the defaults and shows the error.
 Scheduled jobs are not affected.
@@ -290,17 +285,13 @@ every workspace on that checkout. Each entry:
   hideEmpty: true            # optional: left out of the rail while it has no items
   preset: today              # optional: today | activity | stale
   filter:                    # optional; keys combine with AND
-    kind: report             # or kindIn: [mission, lab]
+    kind: report             # or kindIn: [mission, decision]
     status: active           # or statusIn: [...]
     reviewed: false
     job: daily-briefing
     tag: kafka
-    under: meta              # only items under this content folder
+    under: vault             # only items under this content folder
 ```
-
-The Meta view (group Everything) uses both new keys: `filter: {under: meta}` and
-`hideEmpty: true`, so it lists Dodd's own work and stays out of the rail in a
-workspace without `content/meta/`.
 
 Order in the file is rail order within a group.
 

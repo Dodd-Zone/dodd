@@ -77,7 +77,7 @@ export function residueWorkspace(root) {
     fs.writeFileSync(f, text);
   };
   put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Smoke Owner\n");
-  for (const d of ["content/missions", "content/inbox", "content/meta", "content/vault/lessons"]) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const d of ["content/missions", "content/inbox", "content/vault/lessons"]) fs.mkdirSync(path.join(root, d), { recursive: true });
   put("profiles/_defaults.yaml", `wtRoot: ${JSON.stringify(path.join(root, "wt").replace(/\\/g, "/"))}\n`);
   put("profiles/AA.yaml", "repos:\n  - name: app\n    base: /nowhere/app\n    remote: owner/app\n");
   const wt = path.join(root, "wt", "app", "one").replace(/\\/g, "/");

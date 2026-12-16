@@ -50,7 +50,7 @@ export const TaskProjectSchema = z
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().max(500).optional(),
     /** A content folder the project is about, workspace content-relative
-     *  (projects/work/support-bot, missions/<slug>, meta/initiatives/<slug>). */
+     *  (projects/work/support-bot, missions/<slug>). */
     link: z.string().trim().max(200).optional(),
     /** The project's primary working directory on this machine (a path). */
     dir: z.string().trim().min(1).max(500).optional(),

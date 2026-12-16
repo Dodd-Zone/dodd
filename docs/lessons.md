@@ -49,7 +49,7 @@ guard: ask                          # optional, needs tools: gate matching calls
 created: 2026-09-18
 last_verified: 2026-10-23
 sources:                            # where it came from (see "Source citations")
-  - missions/<mission>/sessions/<session>/interaction-log.md   # or meta/sessions/<session>/...
+  - missions/<mission>/sessions/<session>/interaction-log.md
 recurrences: []                     # optional hand notes; the queue counts recurrences
 portable: true                      # generic: safe to copy to another workspace
 ---
@@ -448,11 +448,9 @@ The `lessons-intake` job (node, daily 07:30, on by default, free) reads three
 kinds of input:
 
 - interaction logs and improvement reports that changed since its last run. Logs
-  are read from every session folder: `missions/<m>/sessions/`,
-  `meta/initiatives/<i>/sessions/`, `meta/sessions/` and `meta/reviews/`. A report
-  is any session folder's `report.md` (`dodd:improve` writes
-  `meta/reviews/<session>/report.md`), or a `dodd-improve-weekly` report in
-  `ops-runs/`;
+  are read from every mission's session folders (`missions/<m>/sessions/`). A report
+  is any session folder's `report.md`, or a report in `ops-runs/dodd-improve-weekly/`
+  (the weekly job) or `ops-runs/dodd-improve/` (`dodd:improve`);
 - the auto-memory folder: Claude Code's `~/.claude/projects/<workspace path with
   every non-alphanumeric character as ->/memory`, or the `dodd-improve` module's
   `memoryDir`.
@@ -936,7 +934,7 @@ true, findable and loadable.
 - **Known issues:** rows still `open` in `known-issues/README.md` but not seen
   for 90 days.
 - **Session logs:** v2 and v3 logs failing their schemas, with counts by version.
-- **Vault sources:** `sources:` on vault and intel items that no longer resolve.
+- **Vault sources:** `sources:` on vault items that no longer resolve.
 - **Loaded into every session:**
   - `CLAUDE.md` and its `@` imports, with sizes and whether external imports are
     approved;
@@ -974,16 +972,16 @@ Knowledge health says what is broken. The maintenance review also says what has 
   - projects without a purpose in `project-context.yaml`;
   - projects with open tasks but no sources (the default project excepted);
   - listed sources that are missing;
-  - missions and initiatives with sessions in the window but no `project:` tag.
+  - missions with sessions in the window but no `project:` tag.
 - **Stale content:**
-  - the stale phrases in `modules.dodd-improve.config.staleMarkers`, plus the core's old `missions/active|complete|on-hold/` layout. They are searched in the active lessons, `vault/learnings/`, the listed sources, and the mission, initiative, intel and project READMEs;
+  - the stale phrases in `modules.dodd-improve.config.staleMarkers`, plus the core's old `missions/active|complete|on-hold/` layout. They are searched in the active lessons, `vault/learnings/`, the listed sources, and the mission and project READMEs;
   - backticked content paths in those files that no longer resolve;
   - memory `[[links]]` that name neither a memory file nor a lesson.
 - **Knowledge health:** stale open known issues, session log validation, unresolved
-  vault and intel sources, missing or unapproved instruction imports and instruction load.
+  vault sources, missing or unapproved instruction imports and instruction load.
 - **Cleanup candidates,** never deleted:
   - backups in `.dodd/backups/` older than the window;
-  - session folders without a `summary.md` (or a review's `report.md`);
+  - session folders without a `summary.md` (or a `report.md`);
   - item folders without a `README.md`;
   - empty folders;
   - files over 5 MB.
@@ -995,7 +993,7 @@ The window is `modules.dodd-improve.config.reviewDays` (default 60).
 - **What it reads:** the job's JSON report. It audits what was flagged and what changed since the previous review, using read-only subagents for a large scope; the whole store only when you ask.
 - **What it checks by hand:** anything irreversible, before it is applied.
 - **What it leaves:** a suggestion on every queued item, and drafts of the knowledge corrections.
-- **What it changes:** only what you agree to, with the installed core. It writes `content/meta/reviews/YYYY-MM-DD-dodd-maintenance-review/`.
+- **What it changes:** only what you agree to, with the installed core. It writes `content/ops-runs/dodd-maintain/YYYY-MM/YYYY-MM-DD-dodd-maintain.md`.
 
 `dodd:improve` stays the session-log review: it turns new friction into candidates and suggests on what it touched.
 
@@ -1007,7 +1005,6 @@ shape is borrowed from OKF v0.2, without its tooling:
 ```yaml
 sources:
   - missions/<m>/sessions/<s>/learnings.md                # a content path (relative to content/)
-  - meta/sessions/<s>/interaction-log.md                  # a Dodd session's log
   - "vault/learnings/known-issues/README.md (KI-036)"     # a path, then a note
   - "[[2026-06-12-mcamp-drip-delayed-node-not-firing]]"   # a wiki-link
   - https://example.com/spec                              # a URL: shown, never fetched
@@ -1019,12 +1016,10 @@ sources:
 - **`lines`** is checked against the file's length.
 - **A `digest`** (from `lessons.mjs cite <path> [--lines a-b]`) makes a later edit
   of the source show as "changed since cited".
-- **The older free-text `source:` field** on intel items stays as it is.
 
 The Reader's details panel lists an item's **Sources** (each opens its item, and
 problems are named) and **Cited by** (the lessons and vault items that cite this
-one). Capture adds `sources: []` to new learnings, decisions, investigations and
-lessons.
+one). Capture adds `sources: []` to new learnings, decisions and lessons.
 
 ## Moving the old knowledge in
 

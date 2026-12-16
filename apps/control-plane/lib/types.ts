@@ -9,14 +9,9 @@ export type ItemKind =
   | "ops-job"
   | "session"
   | "mission"
-  | "initiative"
-  | "review"
-  | "lab"
-  | "intel"
   | "decision"
   | "learning"
   | "lesson"
-  | "investigation"
   | "project"
   | "doc"
   | "inbox-item"
@@ -44,8 +39,6 @@ export interface Item {
   aliases?: string[];
   job?: string;
   mission?: string;
-  /** A meta initiative session: its initiative slug (meta/initiatives/<initiative>/sessions/...). */
-  initiative?: string;
   session?: string;
   slug?: string;
   domain?: string;
@@ -437,13 +430,13 @@ export interface SessionListRow {
   [key: string]: unknown;
 }
 
-/** A task (id T-0042, detail = status) or a session log (id = its mission or
- *  initiative slug, or "meta"; detail = log folder) that records a session. */
+/** A task (id T-0042, detail = status) or a session log (id = its mission
+ *  slug; detail = log folder) that records a session. */
 export interface SessionRefRow {
   id: string;
   title: string;
   detail: string;
-  /** For a session log, its folder, content-relative (missions/<m>/sessions/<s>, meta/sessions/<s>, ...). */
+  /** For a session log, its folder, content-relative (missions/<m>/sessions/<s>). */
   path?: string;
 }
 
@@ -553,53 +546,4 @@ export type SessionMessage =
 export interface SessionsError {
   error: string;
   scriptPath?: string;
-}
-
-// ----- Investigations workbench (GET /api/investigations*) -----
-// The markdown README is the single source of truth, workflow state included:
-// status, pinned, last_reviewed and linked are README frontmatter (the old
-// _triage.json store is read only as a fallback until it is migrated). These mirror the lib/investigations.ts server shapes — kept
-// independent so the server-only module never reaches the browser bundle.
-
-export type TriageStatus = "open" | "active" | "resolved";
-
-// One triage row layered on top of an investigation README.
-export interface InvestigationTriage {
-  status: TriageStatus;
-  pinned: boolean;
-  lastReviewed: string | null;
-  linked: string[];
-  updated: string;
-}
-
-// A partial triage update (the POST /api/investigations/[slug]/triage body).
-export interface InvestigationTriagePatch {
-  status?: TriageStatus;
-  pinned?: boolean;
-  lastReviewed?: string | null;
-  linked?: string[];
-}
-
-// GET /api/investigations → InvestigationRow[] (pinned-first, then most-recent).
-export interface InvestigationRow {
-  slug: string;
-  id: string; // logical id: vault/investigations/<slug>/README.md
-  title: string;
-  symptom: string;
-  candidateCount: number;
-  evidenceCount: number;
-  mdStatus: string | null;
-  date: string;
-  mtime: number;
-  pinned: boolean;
-  triage: InvestigationTriage;
-}
-
-// GET /api/investigations/[slug] → InvestigationRow + rendered body + extras.
-export interface InvestigationDetail extends InvestigationRow {
-  frontmatter: Record<string, unknown>;
-  html: string;
-  relPath: string;
-  absPath: string;
-  extras?: RenderExtras;
 }

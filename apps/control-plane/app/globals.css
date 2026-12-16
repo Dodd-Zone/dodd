@@ -32,7 +32,6 @@
 @import "./styles/controls.css";
 @import "./styles/library-health.css";
 @import "./styles/reader-extras.css";
-@import "./styles/investigations-board.css";
 @import "./styles/tasks.css";
 @import "./styles/sessions.css";
 @import "./styles/inbox-editor.css";
@@ -122,8 +121,6 @@ a { color: inherit; text-decoration: none; }
 .kind-dot[data-kind="report"]     { background: var(--kind-report); }
 .kind-dot[data-kind="mission"]    { background: var(--kind-mission); }
 .kind-dot[data-kind="session"]    { background: var(--kind-session); }
-.kind-dot[data-kind="lab"]        { background: var(--kind-lab); }
-.kind-dot[data-kind="intel"]      { background: var(--kind-intel); }
 .kind-dot[data-kind="decision"]   { background: var(--kind-decision); }
 .kind-dot[data-kind="learning"]   { background: var(--kind-learning); }
 .kind-dot[data-kind="project"]    { background: var(--kind-project); }
@@ -337,7 +334,7 @@ a { color: inherit; text-decoration: none; }
 .prio.p2 { background: var(--warn); }
 .prio.p3 { background: var(--fg-soft); }
 
-/* ===== Investigations ===== */
+/* ===== Candidates and notes ===== */
 .candidates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
 .candidate {
   background: var(--panel);
@@ -501,14 +498,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .ib-repeats { color: var(--fg-faint); font-family: var(--font-mono); font-size: var(--text-mono); }
 
 
-/* Error block, still used by the Investigations detail pane. */
-.pulse-error {
-  font-size: 12px; color: var(--danger);
-  background: var(--danger-weak); border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-  border-radius: 5px; padding: 6px 8px; line-height: 1.4;
-  white-space: pre-wrap; word-break: break-word;
-}
-
 
 
 
@@ -609,118 +598,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .page-empty { padding: 40px 24px; text-align: center; }
 .page-empty h2 { font-size: 16px; font-weight: 500; color: var(--fg); margin: 0 0 8px; }
 .page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
-
-/* =============================================================
-   Phase 4c — Investigations workbench (/investigations)
-   Two-pane master/detail over content/vault/investigations/. Reuses
-   the .card-item / .pill / .btn / .markdown / .extras primitives;
-   the styles below add the workbench layout + the triage controls.
-   ============================================================= */
-.inv-page {
-  height: 100%; display: grid; grid-template-columns: 360px minmax(0, 1fr); min-height: 0;
-  gap: var(--tile-gap); padding: var(--space-6) var(--frame-px); box-sizing: border-box;
-}
-@media (max-width: 900px) {
-  .inv-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40vh 1fr; }
-}
-
-/* ---------- list pane (a tile) ---------- */
-.inv-list-pane {
-  display: flex; flex-direction: column; min-height: 0;
-  background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); overflow: hidden;
-}
-.inv-list-head {
-  padding: 16px 16px 12px; border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; background: var(--surface-1); z-index: 2;
-}
-.inv-list-title { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; }
-.inv-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.inv-filter {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: var(--surface-2); border: 1px solid transparent;
-  color: var(--fg-2); padding: 3px 10px; border-radius: var(--radius-full);
-  font-size: 12px; font-family: inherit; cursor: pointer;
-}
-.inv-filter:hover { background: var(--surface-3); color: var(--fg); }
-.inv-filter.active { background: var(--accent-weak); border-color: var(--accent-line); color: var(--accent); }
-.inv-filter-count { font-family: var(--font-mono); font-size: 12px; opacity: 0.8; }
-
-.inv-list { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-
-.inv-row {
-  display: flex; flex-direction: column; gap: 5px; align-items: stretch;
-  width: 100%; text-align: left; padding: 10px 12px; border-radius: var(--radius);
-  border: 0; background: transparent; cursor: pointer; font: inherit; color: inherit;
-}
-.inv-row:hover { background: var(--surface-2); }
-.inv-row.selected { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
-.inv-row-top { display: flex; align-items: center; gap: 8px; }
-.inv-pin { color: var(--warn); font-size: 12px; flex-shrink: 0; }
-.inv-row-title {
-  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-size: 14px; color: var(--fg); font-weight: 500;
-}
-.inv-row-symptom {
-  font-size: 12px; color: var(--fg-2); line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.inv-row-meta { display: flex; gap: 12px; font-size: 12px; color: var(--fg-3); font-family: var(--font-mono); }
-
-/* ---------- detail pane (a tile) ---------- */
-.inv-detail-pane {
-  min-width: 0; overflow: hidden; display: flex; flex-direction: column;
-  background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile);
-}
-.inv-detail { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-
-.inv-triage {
-  padding: 14px 22px; border-bottom: 1px solid var(--line);
-  background: var(--surface-1); display: flex; flex-direction: column; gap: 10px; flex-shrink: 0;
-}
-.inv-triage-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.inv-triage-label { font-size: 12px; color: var(--fg-3); width: 64px; flex-shrink: 0; }
-.inv-triage-row .spacer { margin-left: auto; }
-
-/* Status: a pill group, the current one filled. */
-.inv-status-group { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-full); padding: 3px; gap: 2px; }
-.inv-status-btn {
-  background: transparent; border: 0; border-radius: var(--radius-full);
-  color: var(--fg-2); padding: 4px 12px; font-size: 13px; font-family: inherit;
-  cursor: pointer; text-transform: capitalize;
-}
-.inv-status-btn:hover { color: var(--fg); background: var(--surface-3); }
-.inv-status-btn.active { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
-.inv-status-btn:disabled { opacity: 0.6; cursor: default; }
-
-.inv-pin-btn {
-  background: var(--surface-2); border: 1px solid transparent; border-radius: var(--radius-full);
-  color: var(--fg-2); padding: 4px 12px; font-size: 12px; font-family: inherit; cursor: pointer;
-}
-.inv-pin-btn:hover { background: var(--surface-3); color: var(--fg); }
-.inv-pin-btn.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-weak); }
-.inv-pin-btn:disabled { opacity: 0.6; cursor: default; }
-
-.inv-linked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.inv-ticket { padding-right: 4px; color: var(--fg); }
-.inv-ticket-x {
-  background: transparent; border: 0; color: var(--fg-3); cursor: pointer;
-  font-size: 14px; line-height: 1; padding: 0 4px;
-}
-.inv-ticket-x:hover { color: var(--danger); }
-.inv-ticket-x:disabled { opacity: 0.5; cursor: default; }
-.inv-ticket-input {
-  background: var(--field-ground); min-height: var(--field-height); border: 1px solid var(--line-strong); border-radius: var(--radius-full);
-  color: var(--fg); padding: 3px 10px; font-size: 12px; width: 130px; font-family: var(--font-mono);
-}
-.inv-ticket-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-
-.inv-triage-note {
-  font-size: 12px; color: var(--fg-3); line-height: 1.45;
-  background: var(--surface-2); border: 0; border-radius: var(--radius-lg); padding: 8px 12px;
-}
-.inv-triage-note strong { color: var(--fg-2); }
-
-.inv-body { flex: 1; overflow: auto; padding: 20px 24px 32px; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
 :is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
