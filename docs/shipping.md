@@ -883,9 +883,13 @@ doctor's integrity row (docs/setup.md).
 
 - **When:** a GitHub release is published (`release.mjs --finish` creates it;
   "Releasing" above).
-- **Tag** (one job): settles the tag for every other job. A release's tag must be on
-  `main` (`refs/remotes/origin/main`, named in full so a tag called `origin/main`
-  cannot stand in for it), or nothing is built.
+- **Tag** (one job): settles the tag and its commit for every other job. A release's
+  tag must still be at the release event's commit and must be on `main`
+  (`refs/remotes/origin/main`, named in full so a tag called `origin/main` cannot
+  stand in for it), or nothing is built. Each build refuses to start when the tag now
+  resolves to another commit, and Sums refuses a manifest whose `tag` or `commit`
+  differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
+  mix in a platform built from an unchecked commit.
 - **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
   `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
@@ -930,9 +934,9 @@ doctor's integrity row (docs/setup.md).
   not cap the token below these job-level permissions. When they restrict which
   actions may run, they must allow `actions/*` and `pnpm/action-setup`.
 - **Who can make a release tag:** anyone who can push a `v*` tag and publish a
-  release could start a release run. The on-`main` check limits the damage, and a
-  tag ruleset on the repository that lets only release maintainers create `v*` tags
-  closes it.
+  release could start a release run. The on-`main` and same-commit checks limit the
+  damage. A tag ruleset on the repository closes it: for `v*` tags, it blocks
+  creation, update (a force-move) and deletion for everyone but release maintainers.
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
 

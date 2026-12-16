@@ -4,7 +4,8 @@ name: release-artifacts
 # "Release artifacts" and "The release workflow").
 #
 # release: published, which `release.mjs --finish` triggers when it makes the GitHub
-# release. `tag` settles the tag once (a release tag must be on main). Then, for each
+# release. `tag` settles the tag and its commit once (a release tag must be on main, at
+# the release event's commit; later jobs accept only that commit). Then, for each
 # platform (win32-x64, linux-x64, darwin-arm64; Node 24), `build` builds the artifact
 # from the tag (build-artifact.mjs) and checks it the way an install reads it:
 # SHA256SUMS lines, extract into another folder, the tag, links, every file against the
@@ -52,9 +53,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which tag, once for every job. A release (or a given tag) must exist; a release tag
-  # must be on main (docs/shipping.md, "Releasing", S-15). The remote branch is named in
-  # full: with every tag fetched, a tag called `origin/main` would shadow a bare name.
+  # Which tag and commit, once for every job. A release (or a given tag) must exist; a
+  # release tag must be on main (docs/shipping.md, "Releasing", S-15), and its commit must
+  # be the release event's. The remote branch is named in full: with every tag fetched, a
+  # tag called `origin/main` would shadow a bare name. Every later job builds or accepts
+  # only this commit, so a tag moved after this check (then "Re-run failed jobs") fails.
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,6 +66,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
       local: ${{ steps.tag.outputs.local }}
       prefix: ${{ steps.tag.outputs.prefix }}
     steps:
@@ -76,6 +80,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          EVENT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           local=false
@@ -92,17 +97,22 @@ jobs:
             exit 1
           fi
           if [ "$local" = true ]; then
-            echo "dry run of $(git rev-parse --short HEAD), to be tagged $tag in each runner only"
+            commit="$(git rev-parse HEAD)"
+            echo "dry run of $commit, to be tagged $tag in each runner only"
           else
-            if ! git rev-parse --verify --quiet "refs/tags/$tag^{commit}" > /dev/null; then
+            if ! commit="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")"; then
               echo "::error::no tag $tag"
               exit 1
             fi
-            if ! git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null; then
+            if [ "$EVENT" = release ] && [ "$commit" != "$EVENT_SHA" ]; then
+              echo "::error::$tag is at $commit now, not at the release event's commit $EVENT_SHA: it moved"
+              exit 1
+            fi
+            if ! git show-ref --verify --quiet refs/remotes/origin/main; then
               echo "::error::origin/main was not fetched: cannot check that $tag is on main"
               exit 1
             fi
-            if ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" refs/remotes/origin/main; then
+            if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
               if [ "$EVENT" = release ]; then
                 echo "::error::$tag is not on main: no artifacts for it"
                 exit 1
@@ -115,6 +125,7 @@ jobs:
           {
             echo "tag=$tag"
             echo "version=${tag#v}"
+            echo "commit=$commit"
             echo "local=$local"
             echo "prefix=$prefix"
           } >> "$GITHUB_OUTPUT"
@@ -159,6 +170,16 @@ jobs:
       - name: Tag this commit in this runner only (dry run)
         if: needs.tag.outputs.local == 'true'
         run: git tag -f "$TAG" HEAD
+      # build-artifact.mjs resolves the tag again: it must still be the commit `tag` checked.
+      - name: The tag is still the checked commit
+        env:
+          COMMIT: ${{ needs.tag.outputs.commit }}
+        run: |
+          got="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          if [ "$got" != "$COMMIT" ]; then
+            echo "::error::$TAG is at $got here, not at $COMMIT, the commit the tag job checked: it moved"
+            exit 1
+          fi
       - name: Build the artifact
         run: node ops/scripts/build-artifact.mjs --tag "$TAG" --out "$RUNNER_TEMP/dist" --skip-typecheck
       - name: Check it as an install reads it (sums, extract, tag, links, files, MCP smoke)
@@ -203,7 +224,9 @@ jobs:
           path: in/darwin-arm64
       - name: Take the expected files and combine SHA256SUMS
         env:
+          TAG: ${{ needs.tag.outputs.tag }}
           VERSION: ${{ needs.tag.outputs.version }}
+          COMMIT: ${{ needs.tag.outputs.commit }}
         run: |
           set -euo pipefail
           mkdir out
@@ -222,6 +245,12 @@ jobs:
               exit 1
             fi
             (cd "in/$p" && sha256sum --check --strict "$stem.tar.gz.sha256")
+            # Every platform was built from the one commit the tag job checked.
+            built="$(node -p 'const m = require(process.argv[1]); `${m.tag} ${m.commit}`' "$PWD/in/$p/$stem.dodd-release.json")"
+            if [ "$built" != "$TAG $COMMIT" ]; then
+              echo "::error::$stem was built from $built, not $TAG $COMMIT"
+              exit 1
+            fi
             cp "in/$p/$stem.tar.gz" "in/$p/$stem.dodd-release.json" out/
             cat "in/$p/$stem.tar.gz.sha256" >> out/lines
           done
