@@ -8,13 +8,15 @@ import { ID_RE, type ActivationRecord, type PendingReview } from "@dodd/lessons"
 import { deliveryPair } from "@/lib/lesson-delivery";
 import { ApproveLesson } from "@/components/library/LessonApproval";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
+import { StatusTag, type TagTone } from "@/components/ui/StatusTag";
 
-const KIND: Record<PendingReview["kind"], { word: string; glyph: string; role: "info" | "warn" | "danger"; text: string }> = {
-  new: { word: "New lesson", glyph: "+", role: "info", text: "Not injected until approved." },
-  change: { word: "Changed", glyph: "~", role: "warn", text: "Sessions get the approved version until this change is approved." },
-  removal: { word: "Removal", glyph: "−", role: "warn", text: "Deleted or renamed: the approved version stays active until the removal is approved." },
-  damaged: { word: "Withheld", glyph: "!", role: "danger", text: "Its approval record is damaged: the lesson is withheld until it is approved again." },
-  "too-large": { word: "Too large", glyph: "!", role: "danger", text: "Over 64 KB: withheld, and it cannot be approved until it is shortened." },
+/** Tones match the Review list (v0.61 S4): a proposal to decide is to do (○); a withheld lesson is blocked. */
+export const PENDING_KIND: Record<PendingReview["kind"], { word: string; tone: TagTone; text: string }> = {
+  new: { word: "New lesson", tone: "todo", text: "Not injected until approved." },
+  change: { word: "Changed", tone: "todo", text: "Sessions get the approved version until this change is approved." },
+  removal: { word: "Removal", tone: "todo", text: "Deleted or renamed: the approved version stays active until the removal is approved." },
+  damaged: { word: "Withheld", tone: "blocked", text: "Its approval record is damaged: the lesson is withheld until it is approved again." },
+  "too-large": { word: "Too large", tone: "blocked", text: "Over 64 KB: withheld, and it cannot be approved until it is shortened." },
 };
 
 const shown = (v: unknown) => (v === null || v === undefined ? "(none)" : typeof v === "string" ? v : JSON.stringify(v));
@@ -22,7 +24,7 @@ const field = (r: ActivationRecord | null, f: string) => (r ? shown((r as unknow
 
 export function PendingLesson({ review, evidence, disabled }: { review: PendingReview; evidence: SourcePathProps[]; disabled: boolean }) {
   const p = review;
-  const kind = KIND[p.kind];
+  const kind = PENDING_KIND[p.kind];
   const delivery = deliveryPair(p);
   const liveNow = p.approved && p.kind !== "new" ? "Live now: the approved version" : "Live now: nothing";
   return (
@@ -30,9 +32,7 @@ export function PendingLesson({ review, evidence, disabled }: { review: PendingR
       <header className="ll-pending-head">
         <p className="ll-pending-key">
           <code>{p.id}</code>
-          <span className="rv-chip" data-role={kind.role}>
-            <span aria-hidden="true">{kind.glyph}</span> {kind.word}
-          </span>
+          <StatusTag tone={kind.tone}>{kind.word}</StatusTag>
           {p.approvedAt ? <span>Last approved {p.approvedAt.slice(0, 16).replace("T", " ")}</span> : null}
         </p>
         <h3 className="ll-pending-title">{p.title}</h3>

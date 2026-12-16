@@ -141,7 +141,7 @@ export function InvestigationDetailPane({
       {/* ---------- triage toolbar (the writable layer) ---------- */}
       <div className="inv-triage">
         <div className="inv-triage-row">
-          <span className="inv-triage-label">status</span>
+          <span className="inv-triage-label">Status</span>
           <div className="inv-status-group">
             {STATUSES.map((s) => (
               <button
@@ -163,7 +163,7 @@ export function InvestigationDetailPane({
             aria-pressed={triage.pinned}
             title={triage.pinned ? "Pinned — click to unpin" : "Pin to top"}
           >
-            {triage.pinned ? "★ pinned" : "☆ pin"}
+            {triage.pinned ? "★ Pinned" : "☆ Pin"}
           </button>
           <span className="inv-save" role="status" data-state={busy ? "saving" : saved ? "saved" : undefined}>
             {busy ? "Saving…" : saved ? "Saved" : ""}
@@ -171,7 +171,7 @@ export function InvestigationDetailPane({
         </div>
 
         <div className="inv-triage-row">
-          <span className="inv-triage-label">linked</span>
+          <span className="inv-triage-label">Linked</span>
           <div className="inv-linked">
             {triage.linked.length === 0 && <span className="soft" style={{ fontSize: 12 }}>none</span>}
             {triage.linked.map((t) => (
@@ -204,7 +204,7 @@ export function InvestigationDetailPane({
         </div>
 
         <div className="inv-triage-row">
-          <span className="inv-triage-label">reviewed</span>
+          <span className="inv-triage-label">Reviewed</span>
           <span className="mono soft" style={{ fontSize: 12 }}>{reviewedLabel}</span>
           <button type="button" className="btn tiny secondary" onClick={markReviewed} disabled={busy}>
             Mark reviewed

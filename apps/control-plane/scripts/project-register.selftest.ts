@@ -33,7 +33,7 @@ void (async () => {
     assert.match(html, /<div class="mr-wrap" role="region" aria-label="Project register" tabindex="0">/);
     assert.equal(count(/<th scope="col"/g), 7);
     for (const key of ["ATL", "LDG", "WEB"]) assert.equal(count(new RegExp(`href="/projects/${key}"`, "g")), 2, key);
-    assert.match(html, /<span class="mr-status" data-status="paused"><span aria-hidden="true">■<\/span> paused<\/span>/);
+    assert.match(html, /<span class="c-tag" data-tone="waiting"><span class="c-tag-glyph" aria-hidden="true">◷<\/span><span class="c-tag-word">Paused<\/span><\/span>/);
     assert.match(html, /<tr data-selected="true">/);
     assert.match(html, /aria-expanded="true" aria-label="Details: Atlas deployment platform/);
     assert.match(html, /Tasks only/);

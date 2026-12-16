@@ -160,8 +160,6 @@ p.pj-cap-note { color: var(--warn); }
 }
 
 /* ---- R11 redraw (frames 0112, 0118, 0119, 0133): status tags, the heading row with Project config, the register ---- */
-.projects .mr-status[data-status="active"] { background: var(--ok-weak); color: var(--ok); }
-.projects .mr-status[data-status="paused"] { background: var(--warn-weak); color: var(--warn); }
 .pj-meta { margin-top: 12px; }
 .pj-switch { margin-left: 0; }
 .pj-config {

@@ -42,11 +42,11 @@
 .rv-filter { display: flex; flex-wrap: wrap; gap: 0; margin-top: 14px; }
 .rv-filter-chip {
   display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; margin-left: -1px;
-  border: 1px solid var(--line-strong); background: var(--surface-1); color: var(--fg-2); font: 500 13px/1 var(--font-mono); text-decoration: none;
+  border: 1px solid var(--line-strong); background: var(--surface-1); color: var(--fg-2); font: 500 13px/1 var(--font-sans); text-decoration: none;
 }
 .rv-filter-chip:first-child { margin-left: 0; border-radius: var(--radius) 0 0 var(--radius); }
 .rv-filter-chip:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
-.rv-filter-chip span { color: var(--fg-3); }
+.rv-filter-chip span { color: var(--fg-3); font-family: var(--font-mono); font-size: 12px; }
 .rv-filter-chip[aria-current="true"] { position: relative; background: var(--surface-3); color: var(--fg); border-color: var(--fg-3); z-index: 1; }
 .rv-filter-chip:hover { color: var(--fg); }
 .rv-filter-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 2; }
@@ -67,14 +67,11 @@
 .rv-row[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
 .rv-row:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rv-row-kind { grid-area: kind; min-width: 0; }
+/* Kind tags are neutral, whatever the kind: colour belongs to status (DS 2.3, v0.61 S4). */
 .rv-tag {
   display: inline-block; max-width: 100%; padding: 1px 6px; border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font: 500 12px/18px var(--font-mono); color: var(--fg-2); background: var(--surface-3);
 }
-.rv-tag[data-kind="notice"] { color: var(--warn); background: var(--warn-weak); }
-.rv-tag[data-kind="update"] { color: var(--protected); background: var(--protected-weak); }
-.rv-tag[data-kind="lesson"] { color: var(--info); background: var(--info-weak); }
-.rv-tag[data-kind="activation"] { color: var(--ok); background: var(--ok-weak); }
 .rv-row-ref { grid-area: ref; min-width: 0; color: var(--fg); font: 600 12px/18px var(--font-mono); overflow-wrap: anywhere; }
 .rv-row-title { grid-area: title; min-width: 0; overflow-wrap: anywhere; color: var(--fg); font: 400 14px/20px var(--font-sans); text-decoration: none; }
 .rv-row-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
