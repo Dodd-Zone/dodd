@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { checkpointFile, findSecrets, isWritableSessionFolder, newSessionFolderName, parseLog, resolveSessionHome, sessionIdsInHead, validateLog } from "@dodd/lessons";
+import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseLog, resolveSessionHome, sessionIdsInHead, validateLog } from "@dodd/lessons";
 import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
@@ -116,10 +116,13 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
 
   const home = resolveSessionHome(workspaceRoot, { sessionId: a.session_id, home: a.home ?? null, task: a.task ?? null });
   if (a.home && !home.folder && home.home !== a.home.replace(/\\/g, "/").replace(/^content\//, "").replace(/\/+$/, "")) {
-    return fail("home must be missions/<mission>, meta/initiatives/<initiative> or meta, and exist", { home: a.home });
+    return fail("home must be missions/<mission> and exist", { home: a.home });
   }
   const contentDir = join(workspaceRoot, "content");
-  if (home.kind !== "meta" && !existsSync(join(contentDir, ...home.home.split("/")))) return fail(`the home ${home.home} does not exist`);
+  // The general mission is created on first use; any other home must exist.
+  const general = home.home === `missions/${GENERAL_MISSION}`;
+  const generalReadme = join(contentDir, "missions", GENERAL_MISSION, "README.md");
+  if (!general && !existsSync(join(contentDir, ...home.home.split("/")))) return fail(`the home ${home.home} does not exist`);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(a.date ?? "") ? (a.date as string) : now.toISOString().slice(0, 10);
   const folderRel = home.folder ? home.folder.rel : `${home.sessions}/${newSessionFolderName(contentDir, home.sessions, { date, slug: a.slug ?? null, sessionId: a.session_id })}`;
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
@@ -139,12 +142,14 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
     folder: `content/${folderRel}`,
     created: !home.folder,
     replaced,
+    ...(general && !existsSync(generalReadme) ? { created_mission: `content/missions/${GENERAL_MISSION}/README.md` } : {}),
     why: home.why,
     ...(warnings.length ? { warnings } : {}),
     next: `commit it: node <core>/ops/scripts/commit-content.mjs --paths content/${folderRel}${a.task ? ` --task ${a.task}` : ""}`,
   };
   if (a.dry_run) return ok({ dry_run: true, ...result });
   mkdirSync(folderAbs, { recursive: true });
+  if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);
   writeFileAtomic(fileAbs, text);
   return ok(result);
 }
@@ -191,8 +196,8 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
       description:
         "Write this session's log into the Dodd workspace from any working folder (a worktree, Codex, Antigravity): " +
         "kind summary (the lean log: summary.md with schema: 3), handoff, checkpoint, interaction-log or learnings (the full log, on request). " +
-        "The folder is found for you: the one that already records this session, else the home you name (missions/<m>, meta/initiatives/<i>, meta), " +
-        "else the session's task (its links), else its parent session's home, else content/meta/sessions/. " +
+        "The folder is found for you: the one that already records this session, else the home you name (missions/<m>), " +
+        "else the session's task (its links), else its parent session's home, else content/missions/general/sessions/ (the general mission, created when missing). " +
         "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
         "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
         "Summary and handoff frontmatter can include harness, provider_instance and next (date, action, optional evidence paths) for session_find. " +
@@ -201,7 +206,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         session_id: z.string().describe("This session's id: CLAUDE_CODE_SESSION_ID, the Codex thread id, or the Antigravity conversation id."),
         kind: z.enum(["summary", "handoff", "checkpoint", "interaction-log", "learnings"]),
         content: z.string().describe("The whole file, frontmatter included."),
-        home: z.string().optional().describe("missions/<mission>, meta/initiatives/<initiative> or meta, when the session has no folder yet."),
+        home: z.string().optional().describe("missions/<mission>, when the session has no folder yet."),
         slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
         task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),

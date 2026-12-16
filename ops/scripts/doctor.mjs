@@ -306,12 +306,6 @@ let cfg = null;
       bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
   }
-  // Dodd's own work lives in content/meta/ since core 0.5.0 (templates/workspace/content/meta/).
-  const oldMeta = missionFolders(WS).filter((n) => n === 'jarvis-workspace' || n.endsWith('-jarvis-workspace') || (cfg?.metaMission && n === cfg.metaMission));
-  if (cfg && cfg.metaMission !== undefined) bad('meta area', `metaMission is set in the config: it was removed in 0.5.0${OLD}`);
-  else if (oldMeta.length) warn('meta area', `content/missions/${oldMeta.join(', content/missions/')}: Dodd's own sessions are still in a mission (move-content.mjs moves them to content/meta/${OLD.slice(1, -1)})`);
-  else if (exists(WS, 'content', 'meta', 'README.md')) ok('meta area', 'content/meta/');
-  else info('meta area', 'no content/meta/ yet (templates/workspace/content/meta/ has it)');
 }
 
 // ------------------------------------------------------------------ 4. workspace files
@@ -441,7 +435,7 @@ section = 'Content';
   const old = OLD.filter((p) => exists(WS, p));
   if (old.length) warn('old layout', `${old.join(', ')}: docs/maintenance.md, "Old workspace layouts"`);
   else ok('old layout', 'none');
-  const SCANNED = ['missions', 'meta', 'intel', 'vault', 'labs', 'inbox', 'tasks', 'projects', 'ops-runs'];
+  const SCANNED = ['missions', 'vault', 'inbox', 'tasks', 'projects', 'ops-runs'];
   // Dot folders (.trash: deleted tasks and notes) are not content.
   const other = fs.readdirSync(path.join(WS, 'content'), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SCANNED.includes(e.name)).map((e) => e.name);
   if (other.length) info('not in the Library', `content/${other.join(', content/')}: the Library does not read these`);
@@ -454,9 +448,6 @@ section = 'Content';
     else if (Array.isArray(c.toJS()?.statuses)) statuses = c.toJS().statuses;
   }
   const missions = missionFolders(WS);
-  const initiatives = fs.existsSync(path.join(WS, 'content', 'meta', 'initiatives'))
-    ? fs.readdirSync(path.join(WS, 'content', 'meta', 'initiatives'), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('_')).map((e) => e.name)
-    : [];
   const noReadme = [];
   const badStatus = [];
   const noLog = [];
@@ -467,23 +458,16 @@ section = 'Content';
     const s = fm && /^status:\s*['"]?([\w-]+)/m.exec(fm[1]);
     if (!s || !statuses.includes(s[1])) badStatus.push(`${name}${s ? ` (${s[1]})` : ''}`);
   };
-  const aboutDodd = [];
   for (const m of missions) {
     if (['active', 'draft', 'on-hold', 'complete'].includes(m)) continue; // reported as an old layout
     checkReadme(`missions/${m}`, m);
-    // A mission about Dodd itself may belong in meta/initiatives/ (move-content.mjs).
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(read(path.join(WS, 'content', 'missions', m, 'README.md')) || '')?.[1] || '';
-    if (/(^|-)(dodd|jarvis)(-|$)/.test(m) || /^tags:.*\b(dodd|jarvis)\b|^\s+-\s+['"]?(dodd|jarvis)['"]?\s*$/m.test(fm)) aboutDodd.push(m);
   }
-  for (const i of initiatives) checkReadme(`meta/initiatives/${i}`, `meta/initiatives/${i}`);
   for (const s of listSessionFolders(path.join(WS, 'content'))) {
     const files = fs.readdirSync(s.abs);
     if (!files.some((f) => f === 'summary.md' || f === 'report.md' || /^handoff.*\.md$/.test(f))) noLog.push(s.rel.replace(/^missions\//, ''));
   }
   const list = (a) => `${a.slice(0, 3).join(', ')}${a.length > 3 ? `, and ${a.length - 3} more` : ''}`;
   ok('missions', `${missions.length}`);
-  if (initiatives.length) ok('meta initiatives', `${initiatives.length}`);
-  if (aboutDodd.length) info('initiative candidates', `${list(aboutDodd)}: missions about Dodd itself can move to meta/initiatives/ (move-content.mjs; docs/maintenance.md, "Moving content")`);
   if (noReadme.length) warn('missions without README.md', list(noReadme));
   if (badStatus.length) warn('missions without a valid status', `${list(badStatus)} (valid: ${statuses.join(', ')})`);
   if (noLog.length) warn('sessions without a log', `${list(noLog)}: only summary.md makes a session show in the Library`);

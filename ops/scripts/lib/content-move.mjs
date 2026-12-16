@@ -1,20 +1,19 @@
 // Move folders inside a workspace's content/ and keep every reference to them working.
-// Used by move-content.mjs (a person's moves) and migration 0006 (the meta area).
+// Used by move-content.mjs (a person's moves) and by migrations.
 //
-// A move is { from, to }, both content-relative ("missions/x" -> "meta/initiatives/x").
+// A move is { from, to }, both content-relative ("missions/x" -> "missions/y").
 // Applying a set of moves:
 //   - renames the folders (fs.rename keeps mtimes, so the lesson and proposal intakes
 //     and the Stop hook see nothing new), after checking each one can be renamed;
 //   - rewrites references in the content's text files: relative Markdown links (in and
 //     out of a moved folder, whose depth may change), content paths written out
-//     ("missions/x/...", "content/missions/x/..."), and in frontmatter `type: mission`
-//     -> `type: initiative` for a mission moved under meta/initiatives/ and a session's
+//     ("missions/x/...", "content/missions/x/..."), and in frontmatter a session's
 //     `mission:` when it changes parent. brain/ (derived) and ops-runs/ (job history)
 //     keep their text;
 //   - rewrites the path-keyed state: the lesson and proposal queues (seen keys, cids,
 //     source paths, recurrence keys, mentions, outcome refs) and the next-step keys of
 //     tasks made from a moved file's open steps;
-//   - applies `edits` (whole-file writes the caller adds, e.g. migration 0006's index);
+//   - applies `edits` (whole-file writes the caller adds, e.g. a migration's index);
 //   - backs up every file it changes and records a manifest, so rollback() puts the
 //     folders and files back. A failure part-way rolls back what was done.
 // A rewritten file keeps its mtime for the same reason the renames do, to within the
@@ -124,13 +123,9 @@ export function rewriteText(text, oldRel, newRel, moves, re = pathRegex(moves)) 
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(out);
   if (fm && oldRel !== newRel) {
     let head = fm[1];
-    const wasMission = /^missions\/[^/]+\/README\.md$/.test(oldRel);
-    if (wasMission && /^meta\/initiatives\/[^/]+\/README\.md$/.test(newRel)) {
-      head = head.replace(/^type:\s*['"]?mission['"]?\s*$/m, () => (n++, 'type: initiative'));
-    }
-    const newSession = /^(?:missions|meta\/initiatives)\/([^/]+)\/sessions\/[^/]+\/[^/]+$/.exec(newRel) || /^meta\/(?:sessions|reviews)\/[^/]+\/[^/]+$/.exec(newRel);
+    const newSession = /^missions\/([^/]+)\/sessions\/[^/]+\/[^/]+$/.exec(newRel);
     if (newSession) {
-      const parent = newSession[1] || 'meta';
+      const parent = newSession[1];
       head = head.replace(/^mission:\s*(.*)$/m, (line, v) => (v.replace(/['"]/g, '').trim() === parent ? line : (n++, `mission: ${parent}`)));
     }
     if (head !== fm[1]) out = out.slice(0, fm.index) + fm[0].replace(fm[1], () => head) + out.slice(fm.index + fm[0].length);
@@ -177,7 +172,7 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
   const content = path.join(ws, 'content');
   const moves = normalizeMoves(rawMoves);
   // `aliases` rewrite references but move nothing: a folder whose contents go elsewhere
-  // (migration 0006 points missions/<meta>/README.md at meta/README.md). The real moves,
+  // (a migration may point an old README at its new home). The real moves,
   // being longer, win where both match.
   const refs = normalizeMoves([...rawMoves, ...aliases]);
   const errors = [];
@@ -383,7 +378,7 @@ export function rollbackContentMove(manifestFile) {
   for (const m of [...manifest.renamed].reverse()) {
     fs.mkdirSync(path.dirname(abs(m.from)), { recursive: true });
     fs.renameSync(abs(m.to), abs(m.from));
-    pruneEmpty(path.dirname(abs(m.to))); // the folders the move created (e.g. meta/initiatives/)
+    pruneEmpty(path.dirname(abs(m.to))); // the folders the move created
   }
   for (const f of manifest.files) {
     const target = path.join(ws, ...f.rel.split('/'));

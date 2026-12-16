@@ -12,7 +12,7 @@ metadata:
 
 ## Purpose
 
-`dodd:run` is the command line of Dodd itself. The user gives a prompt, and this skill figures out what to do with it — which folder, which skill, which project, what format. It exists because Dodd has many moving parts (missions, labs, intel, vault, inbox, projects, sessions, cross-project work, the `dodd:*` skills plus whatever skill frameworks and org packs are installed, all under `content/`) and the user shouldn't need to remember the routing rules. They just say what they want and Dodd handles it.
+`dodd:run` is the command line of Dodd itself. The user gives a prompt, and this skill figures out what to do with it — which folder, which skill, which project, what format. It exists because Dodd has many moving parts (missions, vault, inbox, projects, sessions, cross-project work, the `dodd:*` skills plus whatever skill frameworks and org packs are installed, all under `content/`) and the user shouldn't need to remember the routing rules. They just say what they want and Dodd handles it.
 
 This skill does NOT do the work itself when an existing skill or Claude Code feature already handles it. It classifies, routes, and delegates. When no existing skill fits, it executes directly — creating the right document in the right place with the right format.
 
@@ -82,11 +82,11 @@ The routing table above is a hint for common delegation targets — it is NOT an
 |---------------|--------|----------|
 | Research a topic, investigate, compare technologies | Record research | The relevant mission or project's knowledge folder |
 | Quick idea, link, random thought, "capture this" | Drop a note | `content/inbox/` |
-| "experiment with", "try out", "prototype", "lab" | Scaffold experiment | `content/labs/<name>/` using `content/labs/_template/` |
+| "experiment with", "try out", "prototype" | Create a mission for the experiment | `content/missions/<slug>/` |
 | Track a project, update a dashboard | Create/update tracker | `content/projects/<slug>/` |
 | Record a decision, ADR | Create decision record | `content/vault/decisions/` using template |
 | Record a learning, retrospective, post-mortem | Create/update learning | `content/vault/learnings/` |
-| New initiative, multi-session investigation | Create mission | `content/missions/<slug>/` using `content/missions/_template/` |
+| New piece of work, multi-session research | Create mission | `content/missions/<slug>/` using `content/missions/_template/` |
 | Cross-project task (mentions another project by name) | Enter project, load its CLAUDE.md, then execute | Target project directory |
 
 ### Step 2: Announce the Route
@@ -129,11 +129,6 @@ If ambiguity about the *route* only surfaces here — the ask itself was clear, 
 <content — keep it brief, this is raw capture>
 ```
 
-#### Lab scaffolds (`content/labs/`)
-Copy structure from `content/labs/_template/` and customize:
-- `README.md` with hypothesis, setup instructions, and status
-- Any starter files relevant to the experiment
-
 #### Mission docs (`content/missions/`)
 Missions are flat — one folder per mission at `content/missions/<slug>/`, with the lifecycle status (`draft`/`active`/`complete`/`on-hold`) set in the `status:` field of the mission `README.md` frontmatter, not encoded in the folder path. Use the `content/missions/_template/` folder structure with the frontmatter `status:` set to `draft`. Create `content/missions/<slug>/README.md` (and `evidence/`, `sessions/` subfolders as needed).
 
@@ -174,7 +169,7 @@ After executing, confirm what was created and where:
 
 Or:
 
-> Delegated to `dodd:session-summary` — session logged to `content/missions/<slug>/sessions/2026-03-26-claudefast-research/` (or `content/meta/sessions/`, or its initiative's `sessions/` in `content/meta/initiatives/`, for Dodd's own work).
+> Delegated to `dodd:session-summary` — session logged to `content/missions/<slug>/sessions/2026-03-26-claudefast-research/` (or `content/missions/general/sessions/` when no mission fits).
 
 ## Key Principles
 

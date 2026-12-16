@@ -27,7 +27,7 @@ async function main() {
     const { taskChipsFor } = await import("../lib/data/task-chips");
     const tasks = [{ id: "T-0001", status: "todo", title: "One" }, { id: "T-0002", status: "todo", title: "Two" }] as unknown as Task[];
     const attentionNow = async () => buildAttention({
-      jobs: [], reports: [], inbound: await buildInboundFeed(), ci: null, investigations: [], rules: contributions().attention,
+      jobs: [], reports: [], inbound: await buildInboundFeed(), ci: null, rules: contributions().attention,
     }).filter((item) => item.source === "fixture-feed" || item.source === "fixture");
 
     // Core only: no provider, no chips, no rows.

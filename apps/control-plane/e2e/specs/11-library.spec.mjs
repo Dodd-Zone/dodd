@@ -5,7 +5,7 @@ import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 import { settle } from "../lib/page.mjs";
 
-const VIEWS = ["today", "all", "vault", "intel", "projects", "missions-all"];
+const VIEWS = ["today", "all", "vault", "projects", "missions-all"];
 const ITEM = "vault/learnings/export-checksums/README.md";
 
 flow("library", { parallel: true }, async ({ page, go, phone }) => {

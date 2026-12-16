@@ -5,7 +5,7 @@
 //                 longer resolve, superseded_by pointing nowhere, duplicate titles
 //   knownIssues   rows still "open" in known-issues/README.md but not seen for STALE_DAYS
 //   logs          v2 interaction logs that fail the schema; how many are still v1
-//   vaultSources  `sources:` on vault and intel items that no longer resolve
+//   vaultSources  `sources:` on vault items that no longer resolve
 //   instructions  what loads into every session: CLAUDE.md and its @-imports (and
 //                 whether external ones are approved), and MEMORY.md against its limit
 
@@ -222,7 +222,6 @@ export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws
     }
   };
   walk(path.join(content, "vault"));
-  walk(path.join(content, "intel"));
 
   const files = instructionFiles(ws);
   let memoryIndex = null;

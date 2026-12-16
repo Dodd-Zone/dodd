@@ -161,11 +161,6 @@ const base: SideInput = {
     att({ id: "lesson:b:recurred", source: "lessons", title: "Lesson B" }),
     att({ id: "sessions:untracked", source: "sessions", severity: "notice", title: "59 untracked sessions" }),
   ],
-  investigations: [
-    { slug: "fresh", title: "Fresh one", date: "2026-11-05", status: "active", lastReviewed: null },
-    { slug: "old", title: "Old one", date: "2026-05-14", status: "active", lastReviewed: null },
-    { slug: "done", title: "Done one", date: "2026-05-14", status: "resolved", lastReviewed: null },
-  ],
   agentRunning: [],
   agentReady: [],
   agentReadyTotal: 0,
@@ -182,16 +177,11 @@ const tab = (id: string) => tabs.find((t) => t.id === id)!;
 const groupIds = (id: string) => tab(id).groups.map((g) => `${g.id}:${g.rows.length}`);
 
 check("tasks never reach the side panel", () => assert.ok(!tabs.some((t) => t.groups.some((g) => g.rows.some((r) => r.id.startsWith("task:"))))));
-check("needs you: decide, review, investigations, then a calm empty Broken", () => assert.deepEqual(groupIds("need"), ["decide:1", "review:1", "investigations:2", "broken:0"]));
+check("needs you: decide, review, then a calm empty Broken", () => assert.deepEqual(groupIds("need"), ["decide:1", "review:1", "broken:0"]));
 check("a question keeps its buttons always visible and links its task", () => {
   const q = tab("need").groups[0].rows[0];
   assert.equal(q.always, true);
   assert.equal(q.task, "T-0002");
-});
-check("an old investigation asks: still active, close, open", () => {
-  const old = tab("need").groups[2].rows.find((r) => r.id === "inv:old")!;
-  assert.deepEqual(old.actions.map((a) => a.label), ["Still active", "Close", "Open"]);
-  assert.ok(old.actions[1].confirm);
 });
 check("a failing job puts Broken first and turns the tab red", () => {
   const t = buildSide({ ...base, attention: [...base.attention, att({ id: "job:ci:failing", source: "jobs", severity: "critical" })] });

@@ -5,7 +5,6 @@
 // RegisterSplit (MissionsView) a row selects its record into the inspector beside the list
 // (?mission=<slug>); the first row is selected at 1241px and up. A table beside the rail, a list of
 // rows on a phone (760px and under, the split's "page" form); only one is rendered at a time.
-// An investigation's row opens a short inspector whose action is its workbench.
 // Styles: app/styles/missions.css. Pinned by scripts/mission-register.selftest.ts.
 
 import { Flag } from "@/components/missions/MissionFlag";
@@ -21,14 +20,10 @@ export function MissionStatus({ status }: { status: string }) {
   return <StatusTag tone={tagTone(status)}>{WORD[status] ?? status}</StatusTag>;
 }
 
-const isInvestigation = (m: MissionCard) => m.kind === "investigation";
+/** The row's id in the register and in ?mission=: the mission's slug. */
+export const rowId = (m: MissionCard) => m.slug;
 
-/** The row's id in the register and in ?mission=: a mission's or initiative's slug (so existing deep links keep
- *  working), an investigation's `inv:<slug>` (an investigation may share a mission's slug). */
-export const INV_PREFIX = "inv:";
-export const rowId = (m: MissionCard) => (isInvestigation(m) ? `${INV_PREFIX}${m.slug}` : m.slug);
-
-/** The checkpoint count as plain text: "3 of 5", "none", or a dash for an investigation. */
+/** The checkpoint count as plain text: "3 of 5", "none", or a dash when unknown. */
 export const checkpointText = (m: MissionCard) => (m.checkpoints ? (m.checkpoints.total ? `${m.checkpoints.done} of ${m.checkpoints.total}` : "none") : "—");
 
 const tasksWord = (n: number) => (n === 0 ? "No open tasks" : `${n} open task${n === 1 ? "" : "s"}`);

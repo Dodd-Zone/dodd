@@ -20,9 +20,6 @@ const ROUTES = [
   ["/projects", "/projects", "Work", "work", "projects"],
   ["/projects/ATLAS", "/projects/ATLAS", null, "work", "projects"],
   ["/missions", "/missions", "Work", "work", "missions"],
-  ["/missions/investigations", "/missions/investigations", "Investigations", "work", "missions"],
-  ["/investigations", "/missions/investigations", "Investigations", "work", "missions"],
-  ["/library/investigations", "/missions/investigations", "Investigations", "work", "missions"],
   ["/roadmaps", "/roadmaps", "Work", "work", "roadmaps"],
   ["/inbox", "/inbox", "Work", "work", "inbox"],
   ["/inbound", "/inbound", "Work", "work", "inbound"],
@@ -88,14 +85,6 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     const got = [res.status() === 200 || `HTTP ${res.status()}`, s.path === to || `landed on ${s.path}`, !h1 || s.h1 === h1 || `h1 "${s.h1}"`, s.h1s === 1 || `${s.h1s} page headings`, s.dest === dest || `rail "${s.dest}"`, s.tab === tab || `tab "${s.tab}"`].filter((x) => x !== true);
     if (got.length) wrong.push(`${from}: ${got.join(", ")}`);
   }
-  // The two old workbench addresses redirect before the route renders: one 307 with the query kept and a
-  // relative Location, not a streamed loading shell followed by a client redirect (R7).
-  for (const [from, to] of [["/investigations", "/missions/investigations"], ["/library/investigations?slug=x&y=1", "/missions/investigations?slug=x&y=1"]]) {
-    const first = await page.request.get(new URL(from, page.url()).href, { maxRedirects: 0 });
-    assert.equal(first.status(), 307, `${from} answers a redirect before any page`);
-    assert.equal(first.headers().location, to, `${from} redirects with its query kept`);
-  }
-  assert.deepEqual(reloads.filter((u) => /investigations/.test(u)), [], "an investigations address loaded a second document");
   if (reloads.length) t.diagnostic(`loaded a second document after the first: ${reloads.join(", ")}`);
   assert.deepEqual(wrong, [], "addresses that do not reach their page");
 

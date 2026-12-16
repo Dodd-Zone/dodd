@@ -1,4 +1,4 @@
-// Missions (/missions): a register of every mission, initiative and investigation, with
+// Missions (/missions): a register of every mission, with
 // the R4 inspector beside it (?mission=<slug>, the first row by default at 1241px and up). The map was dropped in v0.53 (Q92); an old
 // ?view=map link shows the register. The data is read here on the server
 // (lib/data/missions.ts); the filter and the status switch live in the client component.
@@ -35,12 +35,11 @@ export default async function MissionsPage() {
   } catch {
     /* fall through with none */
   }
-  const investigations = ny.investigations.status === "fulfilled" ? ny.investigations.value : [];
   const { bySlug, unreadable } = loadMissionCheckpoints();
-  const data = withCheckpoints(buildMissions(items.v, tasks ?? [], ny.attention, projects, investigations), bySlug);
-  // Every mission's and initiative's inspector, so a row (or the first-row default) opens without a server
+  const data = withCheckpoints(buildMissions(items.v, tasks ?? [], ny.attention, projects), bySlug);
+  // Every mission's inspector, so a row (or the first-row default) opens without a server
   // round trip; ?mission=<slug> is read on the client by the register (RegisterSplit).
-  const inspects = Object.fromEntries([...data.missions, ...data.initiatives].map((c) => [c.slug, inspectMission(c.slug, data, bySlug, unreadable)]));
+  const inspects = Object.fromEntries(data.missions.map((c) => [c.slug, inspectMission(c.slug, data, bySlug, unreadable)]));
   return <MissionsView data={data} tasksUnreadable={tasks === null} inspects={inspects} unreadableRoadmaps={unreadable} today={localDate()} />;
 }
 

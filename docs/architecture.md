@@ -39,7 +39,7 @@ packages/run-state/      SQLite run history (better-sqlite3 + drizzle)
 packages/claude-runner/  builds and runs `claude -p` for Claude jobs
 packages/tasks/          tasks, brain dump, comments, decisions, activity, session tracking
 packages/view-kit/       the plain script and stylesheet inlined into sandboxed project reports and apps (no build step)
-packages/roadmaps/       dynamic multi-initiative roadmaps (content/roadmaps/) joined with tasks, presence, and decisions
+packages/roadmaps/       dynamic roadmaps (content/roadmaps/) joined with tasks, presence, and decisions
 packages/lessons/        lessons, the lesson queue, session-log checks, knowledge health, sources (plain ESM; docs/lessons.md)
 modules/                 core modules: briefing, github, inbound, dodd-improve, notify, upstream-watch
 plugins/dodd/          Claude Code plugin: dodd:* skills, the dodd:admin agent, the lesson hooks and the git guard (hooks/)
@@ -239,10 +239,9 @@ Everything lives in the workspace. The paths below are relative to it.
 | Path | What |
 | --- | --- |
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
-| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions, initiatives, and sessions. |
-| `meta/` | Dodd's own work (core 0.5.0). `README.md` is the index; `initiatives/<YYYY-MM-DD-slug>/README.md` are initiatives (`type: initiative`, `status:`, `layer:`, `release:`) with their sessions in `sessions/<date-slug>/`; `sessions/<date-slug>/` holds Dodd sessions with no initiative; `reviews/<date-slug>/` holds `dodd:improve` reviews (`report.md` beside the session's log). Each folder has a `_template/`. |
-| `vault/{decisions,learnings,investigations}/<slug>/README.md` | Long-term reference. Investigations carry triage in frontmatter. |
-| `intel/<domain>/<slug>/README.md`, `labs/<slug>/`, `projects/{work,personal}/<slug>/` | Research, experiments, project pages. |
+| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. |
+| `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
+| `projects/{work,personal}/<slug>/` | Project pages. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |
 | `tasks/T-0001-<slug>.md` | One file per task. Comments in `tasks/comments/<id>.jsonl`; answers to its questions as immutable records in `tasks/comments/<id>.answers/<Q>.r<rev>.json` ([tasks-and-mcp.md](tasks-and-mcp.md), "Task delivery"). |
 | `ops-runs/<job>/<YYYY-MM>/<YYYY-MM-DD>-<job>.md` | Reports written by jobs. |

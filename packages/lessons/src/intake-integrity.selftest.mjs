@@ -22,10 +22,10 @@ if (process.argv[2] === "--writer") {
   const ok = (condition, message) => { assert.ok(condition, message); checks++; };
   const workspace = (name) => {
     const ws = path.join(root, name);
-    fs.mkdirSync(path.join(ws, "content/meta/sessions/2026-01-01-review"), { recursive: true });
+    fs.mkdirSync(path.join(ws, "content/missions/general/sessions/2026-01-01-review"), { recursive: true });
     return ws;
   };
-  const rel = "meta/sessions/2026-01-01-review/interaction-log.md";
+  const rel = "missions/general/sessions/2026-01-01-review/interaction-log.md";
   const file = (ws) => path.join(ws, "content", rel);
   let stamp = Date.now();
   const write = (ws, lessons = [], ideas = [], extra = "") => {
@@ -45,12 +45,12 @@ if (process.argv[2] === "--writer") {
     ok(runIntake(ws).errors.length === 2 && runIntake(ws).candidates === 0, "invalid sources retry without duplicate valid candidates");
 
     const lean = workspace("lean-summary");
-    const leanFile = path.join(lean, "content/meta/sessions/2026-01-01-review/summary.md");
+    const leanFile = path.join(lean, "content/missions/general/sessions/2026-01-01-review/summary.md");
     fs.writeFileSync(leanFile, `---\ntype: session\nschema: 3\ndate: 2026-01-01\nsession_id: aaaa1111-2222-3333-4444-555566667777\n---\n\`\`\`yaml\nlesson-candidates: ${JSON.stringify([a, { title: "Missing lean summary" }])}\nimprovement-candidates: ${JSON.stringify([{ title: "Lean idea", summary: "Review a lean source", layer: "core" }, { title: "Bad lean idea" }])}\n\`\`\`\n`);
     const leanLessons = runIntake(lean);
     const leanProposals = runProposalsIntake(lean);
     ok(leanLessons.candidates === 1 && leanLessons.errors.length === 1 && leanProposals.added === 1 && leanProposals.errors.length === 1, "schema 3 summaries collect valid entries and expose invalid entries in both queues");
-    ok(readQueue(lean).items[0].source.path.endsWith("summary.md") && !readQueue(lean).sourceDigests?.["meta/sessions/2026-01-01-review/summary.md"], "invalid lean summaries retain source provenance and remain retryable");
+    ok(readQueue(lean).items[0].source.path.endsWith("summary.md") && !readQueue(lean).sourceDigests?.["missions/general/sessions/2026-01-01-review/summary.md"], "invalid lean summaries retain source provenance and remain retryable");
 
     write(ws, [a, b], [{ title: "Idea", summary: "Valid idea", layer: "core" }]);
     ok(runIntake(ws).candidates === 1 && runProposalsIntake(ws).errors.length === 0, "repair adds missing valid entry");
@@ -144,8 +144,8 @@ if (process.argv[2] === "--writer") {
     // The 0.52 case: one log with free-text recurrence-of beside a valid log.
     const mixed = path.join(root, "mixed");
     fs.cpSync(path.join(here, "fixtures/partial-intake"), mixed, { recursive: true });
-    const badRel = "meta/sessions/2026-01-02-bad-log/summary.md";
-    const goodRel = "meta/sessions/2026-01-03-good-log/summary.md";
+    const badRel = "missions/general/sessions/2026-01-02-bad-log/summary.md";
+    const goodRel = "missions/general/sessions/2026-01-03-good-log/summary.md";
     const mr = job("lessons-intake", mixed);
     const mq = readQueue(mixed);
     ok(mr.status === 0 && /1 input error\(s\) in 1 source\(s\)/.test(mr.stdout) && /recurrence-of must be a lesson id/.test(mr.stderr), "a free-text recurrence-of is a warning, not a failed run");

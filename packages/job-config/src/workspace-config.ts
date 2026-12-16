@@ -89,13 +89,13 @@ export const WorkspaceConfigSchema = z
       .optional(),
     /** Logical capability -> the tool ID this machine's Claude Code exposes. */
     capabilities: z.record(z.string()).optional(),
-    /** Retired in core 0.5.0: Dodd's own sessions live in content/meta/, not in a mission. */
+    /** Retired in core 0.5.0. */
     metaMission: z
       .unknown()
       .optional()
       .refine((v) => v === undefined, {
         message:
-          "metaMission was removed in core 0.5.0: Dodd's own sessions moved to content/meta/. Run node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply 0006-meta-area (it moves them and removes this key)",
+          "metaMission was removed in core 0.5.0: delete the key",
       }),
     /** Settings for the install that cuts core releases (docs/shipping.md, "Publishing to a release repo"). */
     release: z

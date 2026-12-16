@@ -1,5 +1,5 @@
 // The one way the dashboard turns markdown into HTML for innerHTML (the Library
-// reader, reports, investigations). Importing lib/links here registers both
+// reader, reports). Importing lib/links here registers both
 // marked extensions before the first parse: lib/marked-safe (raw HTML as text
 // except a few plain tags, safe link and image addresses) and the [[wiki-link]]
 // renderer. A route that imported `marked` itself got them only if another

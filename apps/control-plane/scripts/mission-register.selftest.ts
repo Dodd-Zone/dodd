@@ -16,10 +16,8 @@ import type { MissionCard } from "../lib/data/missions";
 
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
-  const { MissionRegister, rowId } = await import("../components/missions/MissionRegister");
-  const { inspectorFor } = await import("../components/missions/MissionsView");
+  const { MissionRegister } = await import("../components/missions/MissionRegister");
   const { RegisterSplitView } = await import("../components/register/RegisterSplit");
-  const { inspectMission } = await import("../lib/mission-checkpoints");
   const { keepCards, showOpenGround } = await import("../lib/missions-filter");
 
   const card = (over: Partial<MissionCard>): MissionCard => ({
@@ -44,7 +42,6 @@ void (async () => {
     }
   };
   const m = renderToStaticMarkup(h(MissionRegister, { label: "Missions", noun: "mission", cards, empty: "none" }));
-  const count0 = (t: string, re: RegExp) => (t.match(re) ?? []).length;
   const count = (re: RegExp) => (m.match(re) ?? []).length;
 
   check("table: scoped column headers, one row per mission, labelled", () => {
@@ -68,31 +65,6 @@ void (async () => {
     assert.doesNotMatch(m, /mr-inspect|>Inspect</);
     assert.doesNotMatch(m, /href="\/library/);
     assert.match(m, /<span class="mr-title">Deployment hardening<\/span>/);
-  });
-
-  check("an investigation sharing a mission's slug is its own row and opens its own inspector with the workbench link (D5)", () => {
-    const mis = card({ id: "a", slug: "dup", title: "Mission dup", href: "/library?item=missions/dup" });
-    const inv = card({ id: "i", kind: "investigation", slug: "dup", title: "Investigation dup", href: "/missions/investigations?slug=dup", project: undefined });
-    const data = { missions: [mis], initiatives: [], investigations: [inv], openGround: { flags: [], tasks: [], moreTasks: 0 } };
-    const inspects = { dup: inspectMission("dup", data, new Map(), 0) };
-    assert.notEqual(rowId(mis), rowId(inv));
-    assert.equal(rowId(mis), "dup", "a mission keeps its bare slug, so old ?mission= links still open it");
-    const view = (selected: string) => renderToStaticMarkup(h(RegisterSplitView, {
-      label: "Missions", ids: [mis, inv].map(rowId),
-      list: () => h("div", null, h(MissionRegister, { label: "Missions", noun: "mission", cards: [mis], empty: "none" }), h(MissionRegister, { label: "Investigations", noun: "investigation", cards: [inv], empty: "none" })),
-      inspector: (id: string) => inspectorFor(id, data, inspects, 0),
-      mode: "split", selection: { id: selected, implicit: false }, href: (id: string) => `/missions?mission=${encodeURIComponent(id)}`, onSelect: () => {}, onMove: () => {}, onClose: () => {},
-    }));
-    const onInv = view("inv:dup");
-    assert.equal(count0(onInv, /data-selected=""/g), 1, "one row selected");
-    assert.match(onInv, /<tr data-register-row="inv:dup" data-selected=""/);
-    assert.match(onInv, /href="\/missions\/investigations\?slug=dup"[^>]*>Open in workbench<\/a>/);
-    assert.doesNotMatch(onInv, /Open the mission document/);
-    const onMis = view("dup");
-    assert.equal(count0(onMis, /data-selected=""/g), 1, "one row selected");
-    assert.match(onMis, /<tr data-register-row="dup" data-selected=""/);
-    assert.match(onMis, /Open the mission document/);
-    assert.doesNotMatch(onMis, /Open in workbench/);
   });
 
   check("a status is the kit tag: glyph, word and tone", () => {

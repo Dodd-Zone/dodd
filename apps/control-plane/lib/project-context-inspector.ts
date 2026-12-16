@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { loadTaskSettings } from "@dodd/tasks";
 import { createProjectContextService, ProjectContextError, type ProjectIdentity, type SourceDescriptor, type KnowledgeRead, type ProjectRelationship, type ProjectUpdateSummary } from "@dodd/project-context";
 
-/** A mission, initiative or other folder with its README and session summaries. */
+/** A mission or other folder with its README and session summaries. */
 export interface SourceGroup { key: string; title: string; latest?: string; items: SourceDescriptor[] }
 export interface PreviewEntry { source: SourceDescriptor; lead: string; excerpt: string; totalChars: number; truncated: boolean }
 /** How the selected source is shown: formatted whole, or raw in parts (or whole). */

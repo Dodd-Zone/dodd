@@ -1,6 +1,6 @@
 // Content discovery: scans content/ops-runs/ for reports, <module>/jobs/
-// for job configs, and VAULT_DIRS for items (missions, sessions, labs, intel,
-// decisions, learnings, projects, inbox, ops-jobs, docs).
+// for job configs, and VAULT_DIRS for items (missions, sessions, decisions,
+// learnings, projects, inbox, ops-jobs, docs).
 // Also handles views, search, and tag counts.
 
 import fs from "node:fs";
@@ -64,14 +64,9 @@ export type ItemKind =
   | "ops-job"
   | "session"
   | "mission"
-  | "initiative"
-  | "review"
-  | "lab"
-  | "intel"
   | "decision"
   | "learning"
   | "lesson"
-  | "investigation"
   | "project"
   | "doc"
   | "inbox-item"
@@ -85,8 +80,6 @@ export interface Classification {
   kind: ItemKind;
   job?: string;
   mission?: string;
-  /** A meta initiative session: its initiative slug (meta/initiatives/<initiative>/sessions/...). */
-  initiative?: string;
   session?: string;
   slug?: string;
   domain?: string;
@@ -121,7 +114,7 @@ export interface ViewFilter {
   reviewed?: boolean;
   job?: string;
   tag?: string;
-  /** Items whose id is under this folder ("meta" matches meta/...). */
+  /** Items whose id is under this folder ("vault" matches vault/...). */
   under?: string;
 }
 
@@ -261,9 +254,7 @@ function scanReports(): Report[] {
 //   missions/<mission>/sessions/<date-slug>/summary.md        → session
 //   <module>/jobs/<job>/prompt.md                 → ops-job
 //   ops-runs/<job>/<YYYY-MM>/<file>.md                        → report
-//   labs/<slug>/README.md                                     → lab
-//   intel/{tech,internal}/<slug>/README.md                    → intel
-//   vault/{decisions,learnings,investigations}/<slug>/README.md → decision/learning/investigation
+//   vault/{decisions,learnings,lessons}/<slug>/README.md      → decision/learning/lesson
 //   projects/{work,personal}/<slug>/README.md                 → project
 //   inbox/<file>.md                                           → inbox-item  (md only — see F-7)
 //

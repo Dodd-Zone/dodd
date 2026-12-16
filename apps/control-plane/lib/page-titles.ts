@@ -22,7 +22,6 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/tasks/settings": "Tasks · Settings",
   "/projects": "Projects",
   "/missions": "Missions",
-  "/missions/investigations": "Missions · Investigations",
   "/roadmaps": "Roadmaps",
   "/inbox": "Inbox",
   "/inbound": "Inbound",

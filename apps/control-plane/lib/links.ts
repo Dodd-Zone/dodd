@@ -81,7 +81,6 @@ function buildLinkIndex(): LinkIndex {
     addKey(it.slug, it);
     addKey(it.session, it);
     addKey(it.mission, it);
-    addKey(it.initiative, it);
     if (it.filename) addKey(it.filename.replace(/\.md$/, ""), it);
     addKey(it.title, it);
     if (it.title) addKey(String(it.title).toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""), it);

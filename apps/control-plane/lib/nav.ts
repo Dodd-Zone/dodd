@@ -35,7 +35,7 @@ export interface PageDef {
   icon: IconName;
   /** The destination this entry is, or belongs to. */
   group: DestinationId;
-  /** Other first path segments this entry also covers (Missions covers /investigations). */
+  /** Other first path segments this entry also covers. */
   also?: string[];
   /** Only this exact path, not the paths under it (Library's /library, beside /library/lessons). */
   exact?: boolean;
@@ -63,8 +63,7 @@ const DESTINATIONS: PageDef[] = [
 
 /** Pages inside a destination that every workspace has. */
 export const CORE_PAGES: PageDef[] = [
-  // Investigations live under Missions (/missions/investigations); /investigations redirects there.
-  { id: "missions", href: "/missions", label: "Missions", icon: "map", group: "work", also: ["investigations"] },
+  { id: "missions", href: "/missions", label: "Missions", icon: "map", group: "work" },
   // The project directory and each project's page (v0.52 G2).
   { id: "projects", href: "/projects", label: "Projects", icon: "folder", group: "work" },
   // Knowledge: the Library's sections, each its own address under /library.
@@ -100,7 +99,7 @@ const ORDER = ["projects", "tasks", "missions", "roadmaps", "inbox", "inbound", 
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
- *  investigations: under Missions (/missions/investigations).
+ *  investigations: a page that was removed.
  *  overview, pulse: the destinations Today and System now. */
 const RETIRED = new Set(["investigations", "overview", "pulse", "today", "missions", "projects", "system"]);
 

@@ -83,7 +83,7 @@ async function main() {
       // The Needs you row's buttons carry the state the row showed and one request id.
       const { buildAttention } = await import("../lib/data/attention");
       const row = ask();
-      const item = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, investigations: [], rules: [], decisions: [row] }).find((x) => x.id === `question:${row.id}`)!;
+      const item = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, rules: [], decisions: [row] }).find((x) => x.id === `question:${row.id}`)!;
       const [yes, no] = item.actions!;
       const dismiss = item.actions!.find((a) => a.label === "Dismiss")!;
       const press = (a: typeof yes) => post(a.post!.url.endsWith("/withdraw") ? withdraw : answer, row.id, a.post!.body);

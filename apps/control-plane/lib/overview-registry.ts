@@ -9,7 +9,7 @@
 //
 // A module picks one and supplies the rest (title, order, the Inbound source or
 // cache it reads, empty-state copy, the section's link). The core tiles
-// (Missions, Reports, Jobs) and the core rules (jobs, investigations, reports)
+// (Missions, Reports, Jobs) and the core rules (jobs, reports)
 // are not declared here: they are the core's own.
 //
 // A tile or rule that names an Inbound source which is not installed is

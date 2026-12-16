@@ -65,7 +65,7 @@ See [../../docs/jobs.md](../../docs/jobs.md).
 | `app/` | Pages (`page.tsx`) and API routes (`app/api/**/route.ts`, thin transport). |
 | `lib/data/` | Server-side loaders: needs-you rules (`attention.ts`), inbound feed, sessions, contributions, document cache. |
 | `lib/` | Scanning, links and rendering (`links.ts`, `marked-safe.ts`), content model, capture, jobs bridge, config, perf timing. |
-| `components/` | UI by page (`tasks/`, `library/`, `inbound/`, `sessions/`, `pulse/`, `investigations/`), shell and primitives. |
+| `components/` | UI by page (`tasks/`, `library/`, `inbound/`, `sessions/`, `pulse/`), shell and primitives. |
 | `middleware.ts` | Local-only guard for API writes. |
 | `views.yaml` | Library views. |
 | `scripts/claude-sessions.cjs` | Reads Claude Code transcripts for the Sessions page. |

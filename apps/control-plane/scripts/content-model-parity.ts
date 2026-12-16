@@ -27,35 +27,16 @@ function legacyClassify(relPath: string): Record<string, unknown> | null {
   if (parts[0] === "packs" && parts[2] === "modules" && parts[4] === "jobs" && parts.length === 7 && parts[6] === "prompt.md") {
     return { kind: "ops-job", pack: parts[1], module: parts[3], job: parts[5] };
   }
-  // Added with content/meta/ (core 0.5.0): Dodd's own sessions, reviews and initiatives.
-  if (parts[0] === "meta") {
-    const last = parts[parts.length - 1];
-    if (parts[1] === "initiatives" && parts[3] === "sessions" && parts.length >= 6 && last === "summary.md") {
-      return { kind: "session", initiative: parts[2], session: parts[4] };
-    }
-    if ((parts[1] === "sessions" || parts[1] === "reviews") && parts.length >= 4 && last === "summary.md") {
-      return { kind: "session", session: parts[2] };
-    }
-    if (parts[1] === "reviews" && parts.length === 4 && last === "report.md") return { kind: "review", session: parts[2] };
-    if (parts[1] === "initiatives" && (parts[3] === "sessions" || parts[3] === "evidence")) return null;
-    if (parts[1] === "sessions" || parts[1] === "reviews") return null;
-    if (parts[1] === "initiatives" && parts.length === 4 && parts[3] === "README.md") return { kind: "initiative", slug: parts[2] };
-    if (parts.length === 2 && parts[1] === "README.md") return { kind: "doc", area: "meta-index" };
-    return null;
-  }
   if (parts[0] === "missions" && parts[2] === "sessions" && parts[parts.length - 1] === "summary.md") {
     return { kind: "session", mission: parts[1], session: parts[3] };
   }
   if (parts[0] === "missions" && parts[2] === "sessions") return null;
   if (parts[0] === "missions" && parts[2] === "evidence") return null;
   if (parts[0] === "missions" && parts.length === 3 && parts[2] === "README.md") return { kind: "mission", slug: parts[1] };
-  if (parts[0] === "labs" && parts.length === 3 && parts[2] === "README.md") return { kind: "lab", slug: parts[1] };
-  if (parts[0] === "intel" && parts.length === 4 && parts[3] === "README.md") return { kind: "intel", domain: parts[1], slug: parts[2] };
   if (parts[0] === "vault" && parts[1] === "decisions" && parts.length === 4 && parts[3] === "README.md") return { kind: "decision", slug: parts[2] };
   if (parts[0] === "vault" && parts[1] === "learnings" && parts.length === 4 && parts[3] === "README.md") return { kind: "learning", slug: parts[2] };
   // Added with lessons (docs/lessons.md); same shape as learnings.
   if (parts[0] === "vault" && parts[1] === "lessons" && parts.length === 4 && parts[3] === "README.md") return { kind: "lesson", slug: parts[2] };
-  if (parts[0] === "vault" && parts[1] === "investigations" && parts.length === 4 && parts[3] === "README.md") return { kind: "investigation", slug: parts[2] };
   if (parts[0] === "projects" && parts.length === 4 && parts[3] === "README.md") return { kind: "project", area: parts[1], slug: parts[2] };
   if (parts[0] === "projects" && parts.length === 2 && parts[1] === "README.md") return { kind: "doc", area: "projects-index" };
   if (parts[0] === "inbox" && parts.length === 2) return { kind: "inbox-item" };

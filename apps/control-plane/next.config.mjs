@@ -51,12 +51,10 @@ const nextConfig = {
   ...(process.env.DODD_SKIP_BUILD_TYPECHECK === "1"
     ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } }
     : {}),
-  // The old addresses of the investigation workbench redirect here, in Next's router, before any route
-  // (and its loading.tsx) renders: one 307, no streamed shell and no second document. The query string
-  // passes through untouched. The Location is relative, so a gateway in front of the dashboard (a
-  // remote-access pack) never sends the browser to the loopback address. The destination is
-  // INVESTIGATIONS_PATH in lib/investigation-routes.ts; the pages under app/ answer the same
-  // redirect as a fallback, and scripts/legacy-redirects.selftest.ts pins the two together.
+  // Redirects run in Next's router, before any route (and its loading.tsx) renders: one 307, no
+  // streamed shell and no second document. The query string passes through untouched. The Location is
+  // relative, so a gateway in front of the dashboard (a remote-access pack) never sends the browser to
+  // the loopback address.
   // Lesson approval and the knowledge-update review moved from the Library to Review in v0.53 (Q84): the
   // old addresses keep working (old session logs, the lessons CLI's printed page, bookmarks); a #lesson-id
   // fragment stays with the browser. A browser that asks for /favicon.ico by habit is sent to the icon
@@ -64,7 +62,6 @@ const nextConfig = {
   async redirects() {
     return [
       { source: "/favicon.ico", destination: "/icon.svg", permanent: false },
-      ...["/investigations", "/library/investigations"].map((source) => ({ source, destination: "/missions/investigations", permanent: false })),
       { source: "/library/project-context/updates", destination: "/review/updates", permanent: false },
       { source: "/library/lessons", has: [{ type: "query", key: "tab", value: "pending" }], destination: "/review/lessons", permanent: false },
     ];
