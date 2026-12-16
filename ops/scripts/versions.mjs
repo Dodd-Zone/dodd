@@ -311,13 +311,26 @@ async function rollback() {
   say('Workspace migrations are not undone; check the upgrade notes of the release you leave.');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
+  // The new state first, before anything moves (state.json written by the bootstrap CLI has no history);
+  // then the links, each put back if a later one fails; then state.json, as the update transaction orders it.
+  const next = structuredClone(state);
   for (const [name, r] of moves) {
-    flipLink(r.link, path.join(ROOT, versionDirName(name, r.previous)));
-    r.kind = folderKind(path.join(ROOT, versionDirName(name, r.previous))) ?? r.kind;
-    r.history.push({ at: new Date().toISOString(), from: r.current, to: r.previous, rollback: true });
-    [r.current, r.previous] = [r.previous, r.current];
+    const n = next.repos[name];
+    n.history = [...(r.history ?? []), { at: new Date().toISOString(), from: r.current, to: r.previous, rollback: true }];
+    n.kind = folderKind(path.join(ROOT, versionDirName(name, r.previous))) ?? r.kind;
+    [n.current, n.previous] = [r.previous, r.current];
   }
-  writeState(ROOT, state);
+  const flipped = [];
+  try {
+    for (const [name, r] of moves) {
+      flipLink(r.link, path.join(ROOT, versionDirName(name, r.previous)));
+      flipped.push([name, r]);
+    }
+  } catch (e) {
+    for (const [name, r] of flipped.reverse()) flipLink(r.link, path.join(ROOT, versionDirName(name, r.current)));
+    fail(`could not move ${moves[flipped.length]?.[1].link} (${e.code ?? e.message}); the links are back as they were, nothing changed`);
+  }
+  writeState(ROOT, next);
   say('\nRolled back. Start the dashboard (start.bat).');
 }
 

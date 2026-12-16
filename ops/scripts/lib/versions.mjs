@@ -30,7 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
-import { REPAIRABLE_NATIVE } from './doctor-artifact.mjs';
+import { REPAIRABLE_NATIVE, isRuntimeFile } from './doctor-artifact.mjs';
 import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
 import { pruneTombstones, readLock, releaseLock, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 
@@ -216,7 +216,14 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
     log(`${path.basename(dir)}: already prepared`);
     return dir;
   }
-  if (fs.existsSync(dir)) removeVersionDir(repo.store, dir);
+  if (fs.existsSync(dir)) {
+    // Only a git prepare that failed is removed here: never a release artifact (it may be the previous
+    // release, after a rollback from git) and never a folder state.json names as current or previous.
+    const named = readState(root)?.repos?.[repo.name];
+    if (folderKind(dir) === 'artifact') throw coded('exists', `${dir} is the release artifact of ${version}: it is not replaced by a git checkout (to go forward on release artifacts, update with --dist artifact)`);
+    if (named && [named.current, named.previous].includes(version)) throw coded('exists', `${dir} is ${repo.name}'s ${named.current === version ? 'current' : 'previous'} release, but has no finished install: leaving it alone`);
+    removeVersionDir(repo.store, dir);
+  }
   git(['--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
   log(`${path.basename(dir)}: checked out v${version}`);
   install(dir);
@@ -286,8 +293,13 @@ function createLinkFor(tmp, final, link) {
   else fs.symlinkSync(link.target, abs, link.type);
 }
 
-const treeProblems = (v, { links = true } = {}) => [
-  ...(v.invalid ?? []), ...(['ok', 'not-checked'].includes(v.manifestFile) ? [] : [`${MANIFEST_FILE} ${v.manifestFile}`]),
+/**
+ * Why a verifyTree result is not the release, as lines. `natives` ({ dir, repaired }): a changed native file
+ * passes only when the receipt's `repaired` names its digest (null: the caller judges native files itself).
+ */
+const treeProblems = (v, { links = true, natives = null } = {}) => [
+  ...(v.invalid ?? []),
+  ...(natives ? v.nativeChanged.filter((f) => natives.repaired?.[f] !== sha256File(path.join(natives.dir, ...f.split('/')))).map((f) => `${f} changed (native)`) : []), ...(['ok', 'not-checked'].includes(v.manifestFile) ? [] : [`${MANIFEST_FILE} ${v.manifestFile}`]),
   ...v.missing.map((p) => `${p} missing`), ...v.extra.map((p) => `${p} not in the release`), ...v.extraDirs.map((p) => `${p}/ not in the release`),
   ...v.changed.map((c) => `${c.path} changed (${c.why})`),
   ...(links ? [...v.links.missing, ...v.links.wrong, ...v.links.extra].map((p) => `link ${p}`) : []),
@@ -301,6 +313,7 @@ const treeProblems = (v, { links = true } = {}) => [
  * binary passes only when it is better-sqlite3's, and its digest goes into the receipt's
  * `repaired`), write the receipt, and rename the folder into place: the rename is the commit
  * point, so a crash leaves either no folder or a complete one. The links are checked after it.
+ * The caller holds versions/.install.lock (prepareArtifactVersion takes it).
  * `hooks` (tests): afterExtract(tmp), beforeRename(tmp). Returns { dir, reused, receipt }.
  */
 export function installArtifact(root, name, got, { log = () => {}, ensureNative = runEnsureNative, installedBy = 'dodd-core upgrade', hooks = {}, now = () => new Date() } = {}) {
@@ -308,22 +321,26 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
   const dir = path.join(root, versionDirName(name, version));
   const manifestSha256 = got.receipt.assets.manifest.sha256;
   if (fs.existsSync(dir)) {
+    // The git release folder of the same version (it may be the previous release): there is nothing to remove.
+    if (folderKind(dir) === 'git') throw coded('exists', `${dir} is the git release folder of ${version}; a release artifact of the same version cannot be installed beside it (the move to release artifacts happens at the next release)`);
     const old = readReceipt(dir);
     if (!old) throw coded('unfinished', `${dir} exists without an install receipt, so no installer finished it: remove it and run again`);
-    if (old.assets?.tarball?.sha256 !== got.receipt.assets.tarball.sha256) throw coded('exists', `${dir} holds another build of ${version}; leaving it alone`);
-    const bad = treeProblems(verifyTree(dir, got.manifest, { manifestSha256: old.manifestSha256, repaired: old.repaired ?? {} }));
+    if (old.assets?.tarball?.sha256 !== got.receipt.assets.tarball.sha256 || old.manifestSha256 !== manifestSha256) throw coded('exists', `${dir} holds another build of ${version}; leaving it alone`);
+    // Checked against the manifest digest this run verified, not the folder's own receipt; a recorded repair
+    // counts only for better-sqlite3's binary, and what the running core wrote into its folder is no change.
+    const repaired = old.repaired?.[REPAIRABLE_NATIVE] ? { [REPAIRABLE_NATIVE]: old.repaired[REPAIRABLE_NATIVE] } : {};
+    const v = verifyTree(dir, got.manifest, { manifestSha256, repaired });
+    v.extra = v.extra.filter((f) => !isRuntimeFile(f, got.manifest.native));
+    v.extraDirs = v.extraDirs.filter((d) => !isRuntimeFile(`${d}/`, got.manifest.native));
+    const bad = treeProblems(v, { natives: { dir, repaired } });
     if (bad.length) throw coded('verify', `${dir} no longer matches its release (${bad.slice(0, 3).join(', ')}): remove it and run again`);
     log(`${path.basename(dir)}: already installed, and it verifies`);
     return { dir, reused: true, receipt: old };
   }
-  // Leftovers of interrupted installs whose process is gone.
+  // Leftovers of interrupted installs: the caller holds versions/.install.lock, so none is in use.
   const prefix = `.${versionDirName(name, version)}.extract-`;
-  for (const n of fs.readdirSync(root)) {
-    const pid = Number(n.slice(prefix.length));
-    if (n.startsWith(prefix) && Number.isInteger(pid) && pid > 0 && !alive(pid)) rmTree(path.join(root, n));
-  }
+  for (const n of fs.readdirSync(root)) if (n.startsWith(prefix)) rmTree(path.join(root, n));
   const tmp = path.join(root, `${prefix}${process.pid}`);
-  if (fs.existsSync(tmp)) rmTree(tmp);
   let receipt;
   try {
     writeEntries(tmp, got.entries);
@@ -352,7 +369,7 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
     if (fs.existsSync(tmp)) rmTree(tmp);
     throw e;
   }
-  const links = treeProblems(verifyTree(dir, got.manifest, { manifestSha256, repaired: receipt.repaired }));
+  const links = treeProblems(verifyTree(dir, got.manifest, { manifestSha256, repaired: receipt.repaired }), { natives: { dir, repaired: receipt.repaired } });
   if (links.length) {
     rmTree(dir); // ours, renamed a moment ago, and nothing has run from it
     throw coded('verify', `${path.basename(dir)} does not verify after the install (${links.slice(0, 3).join(', ')})`);
@@ -466,15 +483,25 @@ export function removeVersionDir(store, dir) {
 
 /** Delete a tree without following junctions out of it (pnpm's node_modules links point into it, or into the store). */
 function rmTree(dir) {
+  if (fs.lstatSync(dir).isSymbolicLink()) return removeLink(dir);
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isSymbolicLink()) {
-      if (win) fs.rmdirSync(p);
-      else fs.unlinkSync(p);
-    } else if (e.isDirectory()) rmTree(p);
+    if (e.isSymbolicLink()) removeLink(p);
+    else if (e.isDirectory()) rmTree(p);
     else fs.rmSync(p, { force: true });
   }
   fs.rmdirSync(dir);
+}
+
+/** Remove a link itself: a junction or folder symlink with rmdir on Windows, a file symlink (or any link elsewhere) with unlink. */
+function removeLink(p) {
+  if (!win) return fs.unlinkSync(p);
+  try {
+    fs.rmdirSync(p);
+  } catch (e) {
+    if (!['ENOTDIR', 'ENOENT', 'EINVAL'].includes(e.code)) throw e;
+    fs.unlinkSync(p);
+  }
 }
 
 // ------------------------------------------------------------------ the plan for GC

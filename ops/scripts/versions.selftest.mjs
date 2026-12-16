@@ -307,9 +307,15 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
     const e = await refused(() => prep('1.0.0', { hooks: { [step]: () => { throw new Error(`crash at ${step}`); } } }));
     check(`artifact install: a crash at ${step} leaves no folder and no temporary one`, e?.message === `crash at ${step}` && !fs.existsSync(path.join(AV, 'dodd-core@1.0.0')) && !leftovers().length, `${e?.message} ${leftovers()}`);
   }
-  // A killed install leaves its temporary folder: the next install removes it (its process is gone).
+  // A killed install leaves its temporary folder: the next install removes it. One that is a link is
+  // removed as a link: the folder it points at keeps its files.
   fs.mkdirSync(path.join(AV, `.${'dodd-core@1.0.0'}.extract-999999999`, 'x'), { recursive: true });
+  const outside = path.join(tmp, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'kept');
+  fs.symlinkSync(outside, path.join(AV, `.${'dodd-core@1.0.0'}.extract-1`), win ? 'junction' : 'dir');
   const a100 = await prep('1.0.0');
+  check('artifact install: a leftover temporary link is removed without following it', fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8') === 'kept' && !fs.existsSync(path.join(AV, `.${'dodd-core@1.0.0'}.extract-1`)));
   const d100 = path.join(AV, 'dodd-core@1.0.0');
   const rc = readReceipt(d100);
   check('artifact install: the folder, a receipt pinning the manifest, no leftovers', a100.dir === d100 && !a100.reused && folderKind(d100) === 'artifact' && rc?.kind === 'artifact' && rc.manifestSha256 === sha256File(r100.manifestFile) && rc.manifestSha256 === sha256File(path.join(d100, 'dodd-release.json')) && !leftovers().length, JSON.stringify(rc));
@@ -338,6 +344,44 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   fs.writeFileSync(path.join(a110.dir, 'packages', 'x', 'index.mjs'), 'changed later');
   e = await refused(() => prep('1.1.0'));
   check('artifact install: an installed folder changed since is not reused', e?.code === 'verify', e?.message);
+  fs.writeFileSync(path.join(a110.dir, 'packages', 'x', 'index.mjs'), 'export const v = "1.1.0";\n');
+  check('artifact install: ... and once restored, it is reused again', (await prep('1.1.0')).reused === true);
+  fs.writeFileSync(path.join(a110.dir, 'node_modules', 'other', 'other.node'), 'overwritten');
+  e = await refused(() => prep('1.1.0'));
+  check('artifact install: a folder whose native file changed since is not reused', e?.code === 'verify' && /other\.node changed \(native\)/.test(e.message), e?.message);
+  fs.writeFileSync(path.join(a110.dir, 'node_modules', 'other', 'other.node'), 'other-native');
+  fs.writeFileSync(path.join(a110.dir, ...REPAIRABLE_NATIVE.split('/')), 'another repair');
+  e = await refused(() => prep('1.1.0'));
+  check('artifact install: better-sqlite3\'s binary changed from its recorded repair is not reused', e?.code === 'verify' && /better_sqlite3\.node changed \(native\)/.test(e.message), e?.message);
+  fs.writeFileSync(path.join(a110.dir, ...REPAIRABLE_NATIVE.split('/')), 'abi-here');
+  // What the running core writes into its own folder (doctor's rule) is no change: a folder that ran is reused.
+  for (const f of ['apps/control-plane/.next/trace', 'apps/control-plane/.next/cache/webpack/x.pack']) { fs.mkdirSync(path.dirname(path.join(a110.dir, f)), { recursive: true }); fs.writeFileSync(path.join(a110.dir, f), 'runtime'); }
+  check('artifact install: a folder that ran (.next/cache, .next/trace) is still reused', (await prep('1.1.0')).reused === true);
+  // The reuse check trusts this run's fetch, not the folder's own receipt.
+  const rcFile = path.join(a110.dir, '.dodd-release-receipt.json');
+  const rcGood = fs.readFileSync(rcFile, 'utf8');
+  const forged = JSON.parse(rcGood);
+  forged.repaired['node_modules/other/other.node'] = sha256File(path.join(a110.dir, 'node_modules', 'other', 'other.node'));
+  fs.writeFileSync(path.join(a110.dir, 'node_modules', 'other', 'other.node'), 'swapped');
+  forged.repaired['node_modules/other/other.node'] = createHash('sha256').update('swapped').digest('hex');
+  fs.writeFileSync(rcFile, JSON.stringify(forged));
+  e = await refused(() => prep('1.1.0'));
+  check('artifact install: a receipt may excuse only better-sqlite3\'s binary, never another native file', e?.code === 'verify' && /other\.node/.test(e.message), e?.message);
+  fs.writeFileSync(path.join(a110.dir, 'node_modules', 'other', 'other.node'), 'other-native');
+  fs.writeFileSync(rcFile, JSON.stringify({ ...JSON.parse(rcGood), manifestSha256: 'e'.repeat(64) }));
+  e = await refused(() => prep('1.1.0'));
+  check('artifact install: a receipt whose manifest digest is not the fetched one is another build', e?.code === 'exists', e?.message);
+  fs.writeFileSync(rcFile, rcGood);
+  check('artifact install: ... with its receipt back, it is reused', (await prep('1.1.0')).reused === true);
+  // A git prepare never removes a release artifact (the previous release after a rollback from git).
+  e = await refused(() => prepareVersion(AV, { name: 'dodd-core', store: path.join(AV, 'no-store.git') }, '1.1.0'));
+  check('prepareVersion (git) refuses to replace a release artifact folder', e?.code === 'exists' && /release artifact/.test(e.message) && readReceipt(a110.dir) !== null, e?.message);
+  // 5: the git release folder of the same version is named for what it is, and never offered for removal.
+  const gitSame = path.join(AV, 'dodd-core@8.8.8');
+  fs.mkdirSync(gitSame);
+  fs.writeFileSync(path.join(gitSame, '.git'), 'gitdir: elsewhere\n');
+  e = await refused(() => installArtifact(AV, 'dodd-core', { receipt: { version: '8.8.8', assets: { manifest: {}, tarball: {} } } }));
+  check('artifact install: a git release folder of the same version is reported as such, not as one to remove', e?.code === 'exists' && /git release folder/.test(e.message) && !/remove it/.test(e.message) && fs.existsSync(gitSame), e?.message);
   fs.mkdirSync(path.join(AV, 'dodd-core@9.9.9'));
   e = await refused(() => installArtifact(AV, 'dodd-core', { receipt: { version: '9.9.9', assets: { manifest: {}, tarball: {} } } }));
   check('artifact install: a folder without a receipt was not made by an installer and is left alone', e?.code === 'unfinished' && fs.existsSync(path.join(AV, 'dodd-core@9.9.9')), e?.message);
@@ -363,6 +407,25 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   fs.mkdirSync(path.join(AV, 'cache', `dodd-core-0.9.0-${process.platform}-${process.arch}`));
   check('cache GC: only artifacts of no current or previous release are removable', cacheGcPlan(AV).map((d) => path.basename(d)).join() === `dodd-core-0.9.0-${process.platform}-${process.arch},dodd-core-1.0.0-${process.platform}-${process.arch}`, cacheGcPlan(AV).join());
   check('cache GC: a release named by a saved selection is kept', cacheGcPlan(AV, { keep: [{ name: 'dodd-core', version: '1.0.0' }] }).length === 1);
+
+  // versions.mjs rollback on state.json as the bootstrap CLI writes it (no history): the link and state.json move together.
+  await prepareArtifactVersion(AV, { name: 'dodd-core' }, '1.0.0', { cacheOnly: true, expect: want, ensureNative: noNative });
+  const alink = path.join(tmp, 'aorg', 'dodd-core');
+  fs.symlinkSync(path.join(AV, 'dodd-core@1.1.0'), alink, win ? 'junction' : 'dir');
+  writeState(AV, { repos: { 'dodd-core': { kind: 'artifact', link: alink, store: null, current: '1.1.0', previous: '1.0.0' } } });
+  const rb = spawnSync(process.execPath, [CLI, 'rollback', '--yes', '--core', path.join(AV, 'dodd-core@1.1.0'), '--org', path.join(tmp, 'aorg'), '--port', String(port)], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: '', JARVIS_HOME: '' } });
+  const after = readState(AV).repos['dodd-core'];
+  check('versions.mjs rollback with no history in state.json: link and state.json both on 1.0.0, history started',
+    rb.status === 0 && samePath(linkTarget(alink), path.join(AV, 'dodd-core@1.0.0')) && after.current === '1.0.0' && after.previous === '1.1.0' && after.history?.length === 1 && after.kind === 'artifact', rb.stdout + rb.stderr);
+
+  // A file symlink in a release folder (Windows needs the right to create one; skipped without it).
+  const withFileLink = path.join(AV, 'dodd-core@7.7.7');
+  fs.mkdirSync(withFileLink);
+  fs.writeFileSync(path.join(withFileLink, 'a.txt'), 'a');
+  let fileLink = true;
+  try { fs.symlinkSync('a.txt', path.join(withFileLink, 'b.txt'), 'file'); } catch { fileLink = false; }
+  if (fileLink) check('removeVersionDir removes a folder holding a file symlink', removeVersionDir(null, withFileLink).removed && !fs.existsSync(withFileLink) && !fs.readdirSync(AV).some((n) => n.startsWith('.gc-dodd-core@7.7.7')));
+  else console.log('SKIP removeVersionDir with a file symlink: this account cannot create one');
 }
 
 await sleep(200);

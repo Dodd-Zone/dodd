@@ -969,11 +969,13 @@ async function artifactRows() {
     check(fs.existsSync(path.join(folder('0.60.0'), '.git')), 'the git release folder 0.60.0 is still there');
   });
 
-  await row('a-crossback', 'rollback across kinds: versions.mjs rollback goes back to the git folder; the next update reuses the artifact folder', async () => {
+  await row('a-crossback', 'rollback across kinds: versions.mjs rollback goes back to the git folder; the next update reuses the artifact folder that ran', async () => {
     const r = cmd('rollback', versionsCli(['rollback', '--yes']));
     check(r.status === 0 && at('0.60.0') && st().kind === 'git' && st().current === '0.60.0', 'back on git 0.60.0, state.json kind git', tailOf(r));
+    // It ran as the current release before the rollback: what a running dashboard writes is in it.
+    for (const f of ['apps/control-plane/.next/trace', 'apps/control-plane/.next/cache/fetch-cache/x']) put(folder('0.61.0'), f, 'runtime');
     const f = cmd('forward', apply('0.61.0', ['--dist', 'artifact']));
-    check(f.status === 0 && at('0.61.0') && st().kind === 'artifact' && /already installed, and it verifies/.test(f.out), 'forward again: the verified artifact folder is reused', tailOf(f));
+    check(f.status === 0 && at('0.61.0') && st().kind === 'artifact' && /already installed, and it verifies/.test(f.out), 'forward again: the artifact folder that ran (.next/cache, .next/trace) is reused', tailOf(f));
   });
 
   await row('a-art2art', 'artifact 0.61.0 -> artifact 0.61.1 from the artifact core itself', async () => {

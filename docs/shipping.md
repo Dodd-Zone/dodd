@@ -1490,8 +1490,11 @@ rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/version
    before it leaves no release folder (the next install removes the temporary one of a
    process that is gone), after it a complete one. The links are checked after the rename.
 
-An installed folder is reused only when its receipt names the same tarball and the tree still
-verifies; a folder without a receipt was not made by an installer and is left alone. No `pnpm
+An installed folder is reused only when its receipt names the same tarball and manifest digest as
+this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`
+and `.next/trace`, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
+without a receipt was not made by an installer and is left alone, and a git prepare never removes an
+artifact folder or one `state.json` names. No `pnpm
 install` and no build run, so prepare takes seconds. `versions/state.json` records each
 repo's `kind` (`git` or `artifact`, from the folder it switches to). A repo changes kind at
 an update: `upgrade.mjs --dist artifact` moves a git core to release artifacts at its next
