@@ -376,7 +376,11 @@ async function selectionRollback(state, sel) {
   try {
     await reextract(replace, state);
     for (const t of fromCache) {
-      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256, manifestSha256: t.artifact.manifestSha256 }, log: (s) => say(`  ${s}`) });
+      try {
+        await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256, manifestSha256: t.artifact.manifestSha256 }, log: (s) => say(`  ${s}`) });
+      } catch (error) {
+        throw new Error(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${error.message})`, { cause: error });
+      }
     }
     advance(txn, 'prepared', { to: { repos: to }, toLock });
   } catch (error) {
