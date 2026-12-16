@@ -12,6 +12,16 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.61.1 (2026-12-16)
+
+- **Added:** dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, an MCP port that moves with dodd start --port, pack installs on a fresh org, and native SQLite repaired at setup
+- **Changed:** The README is a landing page — banner, dashboard screenshots, install, update and workflow diagrams, live status badges.
+- **Fixed:** Updates and rollbacks of release-artifact installs no longer race dodd setup, roll back to a changed folder, or trip over Windows locking the new folder.
+
+### Upgrade notes
+
+See [`changelog/0.61.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.61.1/changelog/0.61.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.61.0 (2026-12-16)
 
 - **Added:** A release artifact starts without pnpm install, with next start on its shipped build; doctor checks it against its manifest.
