@@ -370,6 +370,9 @@ try {
   {
     reset();
     check('trust: another owner', await rejects(() => fetchRelease(opts({ repo: 'Someone/dodd' })), 'untrusted'));
+    check('usage: a name that could leave the cache', await rejects(() => fetchRelease(opts({ name: '../x' })), 'usage'));
+    check('usage: a bad arch', await rejects(() => fetchRelease(opts({ arch: 'x64/..' })), 'usage'));
+    check('usage: platform without arch', await rejects(() => fetchRelease(opts({ arch: null })), 'usage'));
     check('trust: assets served from elsewhere', await rejects(() => fetchRelease(opts({ web: 'http://127.0.0.1:9' })), 'untrusted'));
   }
 

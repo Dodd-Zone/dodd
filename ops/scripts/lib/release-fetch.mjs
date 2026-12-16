@@ -409,6 +409,9 @@ export async function fetchRelease(opts) {
   const [platform, arch] = 'platform' in opts ? [opts.platform, opts.arch] : [process.platform, process.arch];
   if (!REPO.test(repo ?? '') || repo.split('/')[0].toLowerCase() !== TRUSTED_OWNER.toLowerCase()) fail('untrusted', `${repo} is not a ${TRUSTED_OWNER} repository.`);
   if (tag !== null && !TAG.test(tag)) fail('usage', `${tag} is not a v<X.Y.Z> tag.`);
+  // They name files and the cache folder: the manifest's own rules, so nothing can leave cacheDir.
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name ?? '')) fail('usage', `bad artifact name ${JSON.stringify(name)}.`);
+  if ((platform === null) !== (arch === null) || (platform !== null && !(/^[a-z0-9]+$/.test(`${platform}`) && /^[a-z0-9]+$/.test(`${arch}`)))) fail('usage', 'bad platform or arch.');
   if (!cacheDir) fail('usage', 'cacheDir is required.');
   if (!['advisory', 'required'].includes(policy)) fail('usage', `unknown attestation policy ${policy}.`);
   const token = from ? null : 'token' in opts ? opts.token : resolveToken();
