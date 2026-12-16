@@ -17,6 +17,8 @@ summary: "dodd update and dodd rollback work for a core installed from a release
   shows it. A rollback to a release folder GC removed extracts it again from the cache, only when
   the cached files hash again to the digest the update recorded; GC keeps the cached artifacts of
   the current and previous releases.
+- `dodd update` runs on an artifact core (no pnpm or git needed) and passes `--from <folder>` on;
+  the new `dodd rollback` action is `versions.mjs rollback` for the workspace (a preview unless `--yes`).
 - The release-check job and the dashboard's newer-release line read the same artifact source.
 - `update-acceptance.mjs --artifacts` rehearses git to artifact, rollback across kinds,
   artifact to artifact, rollback, a crash at each step with its recovery, and a tampered cache.

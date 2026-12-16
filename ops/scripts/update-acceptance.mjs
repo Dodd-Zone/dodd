@@ -900,14 +900,16 @@ async function artifactRows() {
     if (!plan?.planId) return { status: r.status, out: r.out, plan, log: r.log };
     return { ...upgrade(['--yes', '--to', to, '--expected-plan', plan.planId, ...extra], extraEnv), plan };
   };
+  /** The user's commands: dodd update / dodd rollback, through the running core's dodd.mjs. */
+  const dodd = (action, args) => node(path.join(real(LINK), 'ops', 'scripts', 'dodd.mjs'), [action, '--core', LINK, '--ws', AWS, ...args], { cwd: AORG, label: `dodd-${action}`, extraEnv: { DODD_DASHBOARD_PORT: String(PORT) } });
   const versionsCli = (args) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}` });
 
   await row('a-setup', 'fixture core releases: 0.60.0 as a git release folder, 0.61.0 to 0.61.2 as release artifacts in a download folder', async () => {
     // The fixture core: this checkout's updater and its libraries, stubs for what a release runs.
     const scripts = path.join(SRC, 'ops', 'scripts');
     fs.mkdirSync(scripts, { recursive: true });
-    for (const f of ['upgrade.mjs', 'versions.mjs', 'packs.mjs', 'adapter-action.mjs']) fs.copyFileSync(path.join(HERE, 'ops', 'scripts', f), path.join(scripts, f));
-    for (const [from, to] of [['ops/scripts/lib', 'ops/scripts/lib'], ['packages/core-lib/src', 'packages/core-lib/src'], ['packages/job-config/src', 'packages/job-config/src']]) fs.cpSync(path.join(HERE, from), path.join(SRC, to), { recursive: true });
+    for (const f of ['dodd.mjs', 'update.mjs', 'upgrade.mjs', 'versions.mjs', 'packs.mjs', 'adapter-action.mjs']) fs.copyFileSync(path.join(HERE, 'ops', 'scripts', f), path.join(scripts, f));
+    for (const [from, to] of [['ops/scripts/lib', 'ops/scripts/lib'], ['packages/core-lib/src', 'packages/core-lib/src'], ['packages/job-config/src', 'packages/job-config/src'], ['templates/workspace', 'templates/workspace']]) fs.cpSync(path.join(HERE, from), path.join(SRC, to), { recursive: true });
     for (const f of ['packages/core-lib/package.json', 'packages/job-config/package.json']) fs.copyFileSync(path.join(HERE, f), path.join(SRC, f));
     put(SRC, 'ops/scripts/migrate.mjs', "console.log('fixture migrate');\n");
     put(SRC, 'ops/scripts/doctor.mjs', "console.log('0 failed, 0 warning(s), 1 ok');\n");
@@ -943,6 +945,8 @@ async function artifactRows() {
     fs.symlinkSync(folder('0.60.0'), LINK, win ? 'junction' : 'dir');
     put(AWS, 'content/.keep', '');
     put(AWS, 'dodd.config.yaml', 'moduleRoots: []\n');
+    // The workspace restart shims `dodd update` requires, as setup writes them (never run here: only --check goes through).
+    for (const shim of ['start.bat', 'start.sh']) { fs.copyFileSync(path.join(SRC, 'templates', 'workspace', shim), path.join(AWS, shim)); fs.chmodSync(path.join(AWS, shim), 0o755); }
     // 0.61.x: release artifacts of the same tree, as the release workflow publishes them.
     for (const v of ['0.61.0', '0.61.1', '0.61.2']) {
       release(v);
@@ -973,6 +977,11 @@ async function artifactRows() {
   });
 
   await row('a-art2art', 'artifact 0.61.0 -> artifact 0.61.1 from the artifact core itself', async () => {
+    const needs = lastJson(dodd('update', ['--plan', '--json']).stdout);
+    check(needs?.status === 'ready' && /^update\//.test(needs.strategy ?? '') && !needs.prerequisites.some((x) => ['pnpm', 'git'].includes(x.name)), 'dodd update on an artifact core is ready, without pnpm or git', JSON.stringify(needs));
+    const viaDodd = cmd('dodd update --check', dodd('update', ['--port', String(PORT), '--check', '--from', DL]));
+    const checked = lastJson(viaDodd.stdout);
+    check(viaDodd.status === 0 && checked?.plan?.dist?.current === 'artifact' && checked.plan.core?.target === '0.61.2' && !checked.blockers?.length, 'dodd update reaches the artifact plan through update.mjs and upgrade.mjs (--from passed through)', tailOf(viaDodd));
     const { plan } = planOf(['--to', '0.61.1']);
     check(plan?.dist?.current === 'artifact' && plan.core?.target === '0.61.1', 'an artifact core plans from release artifacts', JSON.stringify(plan));
     const r = cmd('apply', apply('0.61.1'));
@@ -981,8 +990,10 @@ async function artifactRows() {
     check(!fs.existsSync(folder('0.60.0')) && fs.existsSync(folder('0.61.0')), 'GC removed the git folder nothing names, and kept the previous release');
   });
 
-  await row('a-rollback', 'versions.mjs rollback: back to 0.61.0, links and state.json', async () => {
-    const r = cmd('rollback', versionsCli(['rollback', '--yes']));
+  await row('a-rollback', 'dodd rollback (versions.mjs rollback): a preview without --yes, then back to 0.61.0', async () => {
+    const preview = cmd('dodd rollback', dodd('rollback', []));
+    check(preview.status === 0 && /Nothing changed\. Run again with --yes/.test(preview.out) && at('0.61.1'), 'without --yes it only shows the rollback', tailOf(preview));
+    const r = cmd('dodd rollback --yes', dodd('rollback', ['--yes']));
     check(r.status === 0 && at('0.61.0') && st().current === '0.61.0' && st().kind === 'artifact', 'back on 0.61.0', tailOf(r));
   });
 

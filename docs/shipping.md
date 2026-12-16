@@ -1427,7 +1427,8 @@ status names the recover command. A V4 rollback never runs under a listener it c
 the launcher's ownership proof: the update then ends `failed` and names the command to run once
 that process is gone. Every phase runs from the old core's real folder, never through the core link.
 
-**Rolling back by hand.** `versions.mjs rollback --ws <ws> [--yes]` goes back to the previous
+**Rolling back by hand.** `dodd rollback [--yes]` (the same command: `versions.mjs rollback --ws <ws> [--yes]`, for the
+workspace `dodd` resolves; without `--yes` it only shows what it would do) goes back to the previous
 committed selection, as a transaction of kind `rollback`: exactly the repos whose release
 differs, and that selection's lock bytes. Two repos updated at different times do not both
 go back to their own previous release. It refuses with `prev-missing` when a folder of that

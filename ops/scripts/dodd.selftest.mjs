@@ -56,8 +56,6 @@ const startNeeds = () => JSON.parse(cli('start', '--plan', '--json', '--core', a
 assert.ok(startNeeds().includes('pnpm'), 'a source tree needs pnpm to start');
 write(path.join(artifactCore, 'dodd-release.json'), '{}\n');
 assert.ok(!startNeeds().includes('pnpm'), 'a release artifact starts without pnpm');
-const artifactUpdate = cli('update', '--plan', '--json', '--core', artifactCore, '--ws', ws);
-assert.match(artifactUpdate.stdout + artifactUpdate.stderr, /artifact-update-unsupported/, 'update refuses a release artifact until the artifact update path exists');
 
 // An updater is an unrelated helper, not the credential-owning dashboard child.
 const updateWs = path.join(tmp, 'update workspace');
@@ -82,6 +80,31 @@ const updated = spawnSync(process.execPath, [entry, 'update', '--core', fakeCore
 });
 assert.equal(updated.status, 0, updated.stderr);
 assert.deepEqual(JSON.parse(updated.stdout), { bridge: false, ordinary: true });
+
+// A release artifact core: `dodd update` reaches its updater (update.mjs -> upgrade.mjs, the artifact path;
+// update-acceptance.mjs --artifacts runs that chain for real) without pnpm or git, and passes --from on.
+// `dodd rollback` is versions.mjs rollback for the workspace: a preview unless --yes, which it never adds.
+const echo = "console.log(JSON.stringify(process.argv.slice(2)));\n";
+write(path.join(artifactCore, 'ops/scripts/update.mjs'), echo);
+write(path.join(artifactCore, 'ops/scripts/versions.mjs'), echo);
+const viaCli = (...a) => spawnSync(process.execPath, [entry, ...a, '--core', artifactCore, '--ws', updateWs], {
+  cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin + path.delimiter + (process.env.PATH ?? process.env.Path ?? '') },
+});
+const artifactPlan = JSON.parse(viaCli('update', '--plan', '--json').stdout);
+assert.equal(artifactPlan.status, 'ready', JSON.stringify(artifactPlan));
+assert.ok(!artifactPlan.prerequisites.some(p => ['pnpm', 'git'].includes(p.name)), 'an artifact core updates without pnpm or git');
+const artifactRun = viaCli('update', '--from', path.join(tmp, 'downloads'));
+assert.equal(artifactRun.status, 0, artifactRun.stderr);
+const forwarded = JSON.parse(artifactRun.stdout);
+assert.deepEqual(forwarded.slice(forwarded.indexOf('--from'), forwarded.indexOf('--from') + 2), ['--from', path.join(tmp, 'downloads')]);
+assert.ok(forwarded.includes('--ws') && forwarded.includes('--core'), forwarded.join(' '));
+const back = viaCli('rollback');
+assert.equal(back.status, 0, back.stderr);
+assert.deepEqual(JSON.parse(back.stdout), ['rollback', '--ws', updateWs, '--port', '45999'], 'rollback forwards to versions.mjs rollback for the workspace, without --yes');
+assert.deepEqual(JSON.parse(viaCli('rollback', '--yes').stdout).slice(0, 2), ['rollback', '--yes'], 'the owner\'s --yes is forwarded as given');
+assert.equal(JSON.parse(viaCli('rollback', '--plan', '--json').stdout).strategy, 'versions');
+const noWs = spawnSync(process.execPath, [entry, 'rollback', '--plan', '--json', '--core', artifactCore], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '' } });
+assert.match(noWs.stdout + noWs.stderr, /workspace-required/, 'rollback needs the workspace whose selection it restores');
 
 // Verify the persistent desktop-console route and exercise its exact encoded
 // transport without opening a real window or launching the production app.

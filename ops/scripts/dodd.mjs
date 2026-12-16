@@ -47,8 +47,7 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-launch-adapter', 'invalid-launch-strategy', 'invalid-adapter-path', 'staging-refuses-launch-adapter',
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
-  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
-  'artifact-update-unsupported']);
+  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
@@ -97,7 +96,7 @@ export async function main(input) {
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
     // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
-    if (action !== 'setup' && (['start', 'open', 'update', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
+    if (action !== 'setup' && (['start', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
     if (action === 'setup') {
@@ -142,8 +141,6 @@ export async function main(input) {
         }
       } else if (action === 'update') {
         if (args.includes('--launch-adapter')) throw new Error('invalid-adapter-arguments');
-        // Updating a release artifact comes with the artifact update path; upgrade.mjs refuses it too.
-        if (coreDist(core) === 'artifact') throw new Error('artifact-update-unsupported');
         if (strategy.entry) {
           need('adapter-callback', fs.existsSync(script('adapter-action')));
         } else {
@@ -176,12 +173,13 @@ export async function main(input) {
         if (!strategy.entry || process.platform === 'win32') {
           for (const bin of tools.stop) need(bin, available(bin, env));
         }
-        // A release artifact starts without an install (start-dashboard.mjs); update still uses pnpm.
-        if (action === 'update' || coreDist(core) !== 'artifact') {
+        // A release artifact starts without an install (start-dashboard.mjs) and updates to another
+        // verified artifact (upgrade.mjs, lib/versions.mjs prepareArtifactVersion): no pnpm, no git.
+        if (coreDist(core) !== 'artifact') {
           const version = pnpmVersion(core, env);
           need('pnpm', version, version);
         }
-        if (action === 'update') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
+        if (action === 'update' && coreDist(core) !== 'artifact') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
       }
       if (action === 'open' && !strategy.entry) {
         report.opener = available(tools.opener, env) ? tools.opener : 'print-url';
@@ -201,9 +199,18 @@ export async function main(input) {
         args.unshift('--quick');
       }
       if (action === 'staging' && ws) args.push('--ws', ws);
-      if (action === 'upgrade') {
+      if (action === 'upgrade' || action === 'rollback') {
         if (ws && isStagingWorkspace(ws)) throw new Error('staging-requires-staging-action');
-        if (!args.includes('--check')) {
+      }
+      // rollback is versions.mjs rollback for this workspace: its preview without --yes, its refusals
+      // (the dashboard running, an unfinished transaction) and its --yes are its own.
+      if (action === 'rollback') {
+        args.unshift('rollback');
+        if (!args.includes('--ws')) args.push('--ws', ws);
+        if (!args.includes('--port') && env.DODD_DASHBOARD_PORT) args.push('--port', env.DODD_DASHBOARD_PORT);
+      }
+      if (action === 'upgrade') {
+        if (!args.includes('--check') && coreDist(core) !== 'artifact') {
           const version = pnpmVersion(core, env);
           need('pnpm', version, version);
         }
