@@ -1220,10 +1220,17 @@ failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
    At the limit the message says when it resets, and suggests `gh auth login`,
    `GH_TOKEN` or `--from`. A 5xx from the API is retried once.
 2. **Take the artifact's cache folder,** `<org>/versions/cache/<artifact>/` (the
-   tarball's name without `.tar.gz`): an exclusive lock file, `.fetch.lock`, for the
-   whole run (another run is refused with `busy`; the lock of a process that no longer
-   runs is taken over), and the old `receipt.json` is deleted. A receipt exists only
-   while the files beside it passed every check of the run that wrote it.
+   tarball's name without `.tar.gz`), under one lock per artifact for the whole run:
+   `<org>/versions/cache/.locks/<artifact>.lock`, taken with the core's lock module
+   (`packages/core-lib/src/locks.mjs`: exactly one winner by hard link, takeover of a
+   stale lock one taker at a time through `<lock>.takeover`, released locks and
+   tombstones in `.locks/old/`, pruned after 7 days). Another run is refused with
+   `busy`, naming the file to delete if no fetch runs. A lock is stale when its process
+   no longer runs, or when it cannot be read and is older than a minute (a writer that
+   died); a live lock has no age limit, since a download may take longer than any. Then
+   the old `receipt.json` is deleted: a receipt exists only while the files beside it
+   passed every check of the run that wrote it. A file-system error anywhere (a cache
+   path that is a file, no permission) is refused with code `io`, never raw.
 3. **The tag is on main:** the tag's commit (an annotated tag is peeled), then the
    compare API against the fully qualified branch, `refs/heads/main...<commit>`, so a
    tag named `main` cannot stand in for it: the status must be `behind` or `identical`
@@ -1252,9 +1259,12 @@ failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
    folder (where Windows would look first, so a planted `gh.exe` could receive the token
    and answer "verified") or through an empty or relative entry; on Windows only
    `gh.exe` counts. The token lookup uses the same path. Only "gh cannot
-   do the check" is `not-checked` and lets the fetch go on: gh not installed, too old
-   for `--source-ref`, or no token. Anything else that is not verified stops it: gh
-   rejects the tarball, finds no attestation, times out or overflows its output.
+   do the check" is `not-checked` and lets the fetch go on: gh not found on `PATH` or
+   could not be run, too old (its `attestation verify --help` succeeds without
+   `--source-ref`, or reports an unknown command or flag), or no token. Anything else
+   that is not verified stops it: `--help` failing for another reason (a configuration
+   error, say), gh rejecting the tarball, finding no attestation, timing out or
+   overflowing its output.
    **Without an attestation, only the release's own `SHA256SUMS` ties the bytes to the
    repository** (anyone who can upload release assets can replace both); the CLI says
    so when the result is `not-checked`.

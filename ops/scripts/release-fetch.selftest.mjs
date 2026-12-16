@@ -13,11 +13,11 @@ import path from 'node:path';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CORE_REPO, MANIFEST_FILE, assembleArtifact, manifestJson, removeTree, tarHeaders, writeTarGz } from './lib/release-artifact.mjs';
 import {
-  FETCH_LIMITS, LOCK_NAME, RECEIPT_NAME, findGh, RELEASE_WORKFLOW, TRUSTED_OWNER, assetNames, attestationArgs, fetchRelease, ghAttest, parseSums, resolveToken,
+  FETCH_LIMITS, RECEIPT_NAME, findGh, lockFileFor, RELEASE_WORKFLOW, TRUSTED_OWNER, assetNames, attestationArgs, fetchRelease, ghAttest, parseSums, resolveToken,
 } from './lib/release-fetch.mjs';
 import { parseArgs } from './fetch-release.mjs';
 
@@ -395,7 +395,7 @@ try {
     S.assets.set(A.names.tarball, zlib.gzipSync(Buffer.from('not a tar')));
     S.assets.set('SHA256SUMS', sumsOf([[A.names.tarball, S.assets.get(A.names.tarball)], [A.names.manifest, A.manifest]]));
     check('gzip: not a tar', await rejects(() => fetchRelease(opts()), 'manifest', /not a valid archive/));
-    check('limits: a gunzip cap exists', FETCH_LIMITS.unpackedBytes > 0);
+    check('limits: the caps are pinned (1 GiB download, 2 GiB unpacked in memory)', FETCH_LIMITS.tarballBytes === 2 ** 30 && FETCH_LIMITS.unpackedBytes === 2 * 2 ** 30);
   }
 
   // ---------------------------------------------------------------- attestation policy
@@ -493,23 +493,85 @@ try {
     check('stale: that manifest is not kept', !fs.readdirSync(dirOf(o)).includes(A.names.manifest) && !fs.existsSync(path.join(dirOf(o), RECEIPT_NAME)));
   }
 
-  // ---------------------------------------------------------------- lock
+  // ---------------------------------------------------------------- lock (packages/core-lib/src/locks.mjs)
   {
     reset();
     const o = opts();
-    fs.mkdirSync(dirOf(o), { recursive: true });
-    fs.writeFileSync(path.join(dirOf(o), LOCK_NAME), JSON.stringify({ pid: process.pid }));
-    check('lock: a live holder refuses with busy', await rejects(() => fetchRelease(o), 'busy'));
-    check('lock: busy leaves the holder\'s lock alone', fs.existsSync(path.join(dirOf(o), LOCK_NAME)));
+    const lockFile = lockFileFor(o.cacheDir, 'dodd-core-9.8.7-linux-x64');
+    const putLock = (text, ageMs = 0) => {
+      fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+      fs.writeFileSync(lockFile, text);
+      if (ageMs) fs.utimesSync(lockFile, (Date.now() - ageMs) / 1000, (Date.now() - ageMs) / 1000);
+    };
+    const liveLocks = () => (fs.existsSync(path.dirname(lockFile)) ? fs.readdirSync(path.dirname(lockFile)).filter((n) => n !== 'old') : []);
+    putLock(JSON.stringify({ pid: process.pid }));
+    check('lock: a live holder refuses with busy, naming the file to delete', await rejects(() => fetchRelease(o), 'busy', new RegExp(`delete .*${path.basename(lockFile).replace(/[.]/g, '\\.')}`)));
+    check('lock: busy leaves the holder\'s lock alone', fs.existsSync(lockFile));
+    putLock(JSON.stringify({ pid: process.pid }), 3 * 3600_000);
+    check('lock: no age limit (a live pid stays busy however old its lock)', await rejects(() => fetchRelease(o), 'busy'));
     const dead = spawnSync(process.execPath, ['-e', '']).pid;
-    fs.writeFileSync(path.join(dirOf(o), LOCK_NAME), JSON.stringify({ pid: dead }));
-    check('lock: a dead holder\'s lock is taken over and released', (await got(o)).receipt.tag === 'v9.8.7' && !fs.existsSync(path.join(dirOf(o), LOCK_NAME)));
+    putLock(JSON.stringify({ pid: dead }));
+    check('lock: a dead holder\'s lock is taken over and released', (await got(o)).receipt.tag === 'v9.8.7' && liveLocks().length === 0, liveLocks());
+    check('lock: kept outside the artifact folder', !fs.readdirSync(dirOf(o)).some((n) => /lock|old/.test(n)), fs.readdirSync(dirOf(o)));
+    putLock('');
+    check('lock: an empty lock is being written: busy', await rejects(() => fetchRelease(o), 'busy', /being written/));
+    putLock('', 2 * 60_000);
+    check('lock: an empty lock past the grace period is stale (no wedge)', (await got(o)).receipt.tag === 'v9.8.7' && liveLocks().length === 0, liveLocks());
+    putLock(JSON.stringify({ pid: dead }));
+    fs.writeFileSync(`${lockFile}.takeover`, 'x');
+    const past = (Date.now() - 60_000) / 1000;
+    fs.utimesSync(`${lockFile}.takeover`, past, past);
+    check('lock: a takeover guard left by a crashed run is cleared', (await got(o)).receipt.tag === 'v9.8.7' && liveLocks().length === 0, liveLocks());
+    fs.rmSync(lockFile, { force: true });
+    fs.mkdirSync(lockFile); // a folder where the lock file goes
+    check('lock: a file-system error is a coded io error', await rejects(() => fetchRelease(o), 'io', /E[A-Z]+/));
+    fs.rmSync(lockFile, { recursive: true });
+
     reset();
     S.faults[A.names.tarball] = { drip: { chunks: 10, everyMs: 150 } }; // holds the lock for about 1.5 s
     const o2 = opts();
     const both = await Promise.allSettled([fetchRelease(o2), fetchRelease({ ...o2 })]);
     check('lock: two runs at once: one completes, one is busy', both.filter((r) => r.status === 'fulfilled').length === 1 && both.some((r) => r.reason?.code === 'busy'),
       both.map((r) => r.status + (r.reason ? ` ${r.reason.code}: ${r.reason.message}` : '')));
+
+    // Six processes take over one dead lock at the same moment, three times: never two holders.
+    // A holder claims `inside` exclusively for 400 ms; a second holder at once finds it taken.
+    const child = `
+      const [lib, file, inside, start, holdMs] = process.argv.slice(1);
+      const { lockArtifact } = await import(lib);
+      const fs = await import('node:fs');
+      while (Date.now() < Number(start)) {}
+      let release;
+      try { release = lockArtifact(file); } catch (e) { console.log(e.code === 'busy' ? 'busy' : 'error ' + e.message); process.exit(0); }
+      let out = 'held';
+      try { fs.writeFileSync(inside, 'x', { flag: 'wx' }); } catch { out = 'overlap'; }
+      const until = Date.now() + Number(holdMs);
+      while (Date.now() < until) {}
+      if (out === 'held') fs.rmSync(inside);
+      release();
+      console.log(out);`;
+    const lib = pathToFileURL(path.join(HERE, 'lib', 'release-fetch.mjs')).href;
+    const results = [];
+    for (let round = 0; round < 3; round++) {
+      const ldir = path.join(tmp, `lock race ${round}`);
+      const lf = lockFileFor(ldir, 'x');
+      fs.mkdirSync(path.dirname(lf), { recursive: true });
+      fs.writeFileSync(lf, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid }));
+      const start = Date.now() + 2500; // time for six Node processes to start
+      const outs = await Promise.all(Array.from({ length: 6 }, () => new Promise((ok) => {
+        const p = spawn(process.execPath, ['--input-type=module', '-e', child, lib, lf, path.join(ldir, 'inside'), String(start), '400'], { stdio: ['ignore', 'pipe', 'pipe'] });
+        let s = '';
+        p.stdout.on('data', (d) => (s += d));
+        p.stderr.on('data', (d) => (s += d));
+        p.on('close', () => ok(s.trim()));
+      })));
+      results.push(outs);
+      const left = fs.readdirSync(path.dirname(lf)).filter((n) => n !== 'old');
+      check(`lock race ${round}: no lock, guard or temp file left`, left.length === 0 && !fs.existsSync(path.join(ldir, 'inside')), left);
+    }
+    const flat = results.flat();
+    check('lock race: never two holders at once', !flat.some((r) => r !== 'held' && r !== 'busy'), results);
+    check('lock race: a dead lock is taken over each round', results.every((outs) => outs.includes('held')), results);
   }
 
   // ---------------------------------------------------------------- release, tag and compare guards
@@ -579,6 +641,8 @@ try {
     check('digest: SHA256SUMS against its API digest', await rejects(() => fetchRelease(opts()), 'digest', /SHA256SUMS/));
     reset({ digests: { [A.names.tarball]: `sha256:${sha(A.tarball).toUpperCase()}` } });
     check('digest: an upper-case API digest is accepted', (await got(opts())).receipt.assets.tarball.sha256 === sha(A.tarball));
+    reset({ digests: { [A.names.tarball]: `sha256:${'AB'.repeat(32)}` } });
+    check('digest: a wrong upper-case API digest is refused', await rejects(() => fetchRelease(opts()), 'digest', /Releases API/));
     reset();
     S.assets.set('SHA256SUMS', Buffer.alloc(0));
     check('empty: a zero-byte asset is a coded error', await rejects(() => fetchRelease(opts()), 'no-asset', /empty/));
@@ -654,6 +718,12 @@ try {
     check('gh: missing is not-checked', at(f).result === 'not-checked');
     f = fake({ status: 0, stdout: 'Usage: gh attestation verify', stderr: '' });
     check('gh: too old for --source-ref is not-checked', /too old/.test(at(f).reason) && at(f).result === 'not-checked');
+    f = fake({ status: 1, stdout: '', stderr: 'unknown command "attestation" for "gh"\n' });
+    check('gh: an unknown command is too old, not-checked', at(f).result === 'not-checked' && /too old/.test(at(f).reason));
+    f = fake({ status: 1, stdout: '', stderr: 'failed to read configuration: open config.yml: permission denied\n' });
+    check('gh: --help failing for another reason is failed', at(f).result === 'failed' && /permission denied/.test(at(f).reason));
+    f = fake({ error: { code: 'ETIMEDOUT' } });
+    check('gh: --help timing out is failed', at(f).result === 'failed' && /ETIMEDOUT/.test(at(f).reason));
     f = fake(HELP);
     check('gh: no token is not-checked', at(f, null).result === 'not-checked' && f.calls.length === 1);
     f = fake(HELP, { error: { code: 'ETIMEDOUT' } });

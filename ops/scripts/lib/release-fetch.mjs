@@ -24,6 +24,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { CORE_REPO, MANIFEST_FILE, artifactFileName, readTar, sha256File, validateManifest } from './release-artifact.mjs';
+import { pruneTombstones, releaseLock, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 
 export const GITHUB_API = 'https://api.github.com';
 export const GITHUB_WEB = 'https://github.com';
@@ -39,7 +40,8 @@ export const SUMS_ASSET = 'SHA256SUMS';
 export const RELEASE_WORKFLOW = '.github/workflows/release-artifacts.yml';
 export const RECEIPT_SCHEMA = 'dodd.release-receipt/1';
 export const RECEIPT_NAME = 'receipt.json';
-export const LOCK_NAME = '.fetch.lock';
+/** Fetch locks live in <cacheDir>/.locks/, one per artifact (tombstones in .locks/old/), outside the artifact folders. */
+export const LOCKS_DIR = '.locks';
 /**
  * Owner question Q3, default advisory: an attestation gh cannot check (gh missing or
  * too old, no token, an offline source) is recorded as `not-checked` and the fetch goes
@@ -57,7 +59,7 @@ const SHA1 = /^[0-9a-f]{40}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
 export class FetchError extends Error {
-  /** `code`: rate-limit, not-found, auth, http, network, no-asset, ambiguous, untrusted, off-main, sums, digest, manifest, oversize, attestation, busy, usage. */
+  /** `code`: rate-limit, not-found, auth, http, network, no-asset, ambiguous, untrusted, off-main, sums, digest, manifest, oversize, attestation, busy, io, usage. */
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -344,9 +346,12 @@ export function ghAttest({ file, repo, tag, token, env = process.env, gh = findG
   const genv = { ...env, GH_HOST: GITHUB_HOST, GH_PROMPT_DISABLED: '1', ...(token ? { GH_TOKEN: token } : {}) };
   const opts = { encoding: 'utf8', windowsHide: true, env: genv };
   const help = gh ? run(gh, ['attestation', 'verify', '--help'], { ...opts, timeout: 30_000 }) : { error: { code: 'ENOENT' } };
-  if (help.error?.code === 'ENOENT') return { result: 'not-checked', reason: 'gh is not installed' };
+  if (help.error?.code === 'ENOENT') return { result: 'not-checked', reason: 'gh was not found on PATH or could not be run' };
   if (help.error) return { result: 'failed', reason: `gh did not run (${help.error.code || help.error.message})` };
-  if (!`${help.stdout}${help.stderr}`.includes('--source-ref')) return { result: 'not-checked', reason: 'gh is too old for attestation verify --source-ref (update gh)' };
+  // Too old only when gh answered and lacks the flag, or says it does not know the command; any other error is a failure.
+  const tooOld = (help.status === 0 && !`${help.stdout}${help.stderr}`.includes('--source-ref')) || (help.status !== 0 && /unknown (command|flag)/i.test(`${help.stderr}`));
+  if (tooOld) return { result: 'not-checked', reason: 'gh is too old for attestation verify --source-ref (update gh)' };
+  if (help.status !== 0) return { result: 'failed', reason: `gh attestation verify --help failed: ${`${help.stderr || ''}`.split(/\r?\n/).find((x) => x.trim())?.trim().slice(0, 200) ?? `exit ${help.status}`}` };
   if (!token) return { result: 'not-checked', reason: 'gh is not signed in (gh auth login)' };
   const r = run(gh, attestationArgs({ file, repo, tag }), { ...opts, timeout: 180_000, maxBuffer: 16 * MiB });
   if (r.error) return { result: 'failed', reason: `gh attestation verify did not finish (${r.error.code || r.error.message})` };
@@ -448,25 +453,28 @@ const alive = (pid) => {
   }
 };
 
-/** Take the artifact folder's lock (an exclusive file naming this process); a lock of a dead process is taken over. Returns the release function. */
-function lockDir(dir) {
-  const file = path.join(dir, LOCK_NAME);
-  for (let i = 0; i < 2; i++) {
-    try {
-      const fd = fs.openSync(file, 'wx');
-      fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-      fs.closeSync(fd);
-      return () => fs.rmSync(file, { force: true });
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let pid = null;
-      try {
-        pid = JSON.parse(fs.readFileSync(file, 'utf8')).pid;
-      } catch { /* a lock being written, or garbage: treat as held */ }
-      if (!Number.isInteger(pid) || alive(pid) || i > 0) fail('busy', `another fetch of ${path.basename(dir)} is running${Number.isInteger(pid) ? ` (process ${pid})` : ''}; wait for it, or delete ${LOCK_NAME} in its cache folder if no fetch runs.`);
-      fs.rmSync(file, { force: true });
-    }
+/** The lock file of one artifact's fetch. */
+export const lockFileFor = (cacheDir, stem) => path.join(cacheDir, LOCKS_DIR, `${stem}.lock`);
+
+/**
+ * Take one artifact's fetch lock with the core's lock module (locks.mjs: one winner by
+ * hard link, takeover of a stale lock one taker at a time through `<file>.takeover`).
+ * Stale: its process no longer runs, or it cannot be read and is older than
+ * UNREADABLE_GRACE_MS. No age limit: a download may outlast any. Returns the release
+ * function; throws FetchError `busy` naming the file to delete.
+ */
+export function lockArtifact(file) {
+  const taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by: 'fetch-release' }, {
+    isStale: (h) => !!h.unreadable || !Number.isInteger(h.pid) || !alive(h.pid),
+  });
+  if (!taken.ok) {
+    const pid = taken.holder?.pid;
+    fail('busy', `another fetch of ${path.basename(file, '.lock')} is running${Number.isInteger(pid) ? ` (process ${pid})` : ` (${taken.why})`}; wait for it, or delete ${file} if none runs.`);
   }
+  return () => {
+    releaseLock(file);
+    pruneTombstones(path.dirname(file));
+  };
 }
 
 const samePath = (a, b) => {
@@ -494,9 +502,20 @@ const samePath = (a, b) => {
  * deadlineMs (default 60 s and 30 min), now; api, web and fetch (GitHub's origins and
  * the HTTP client; tests replace them).
  *
- * Returns { dir, tarball, manifest, manifestBytes, entries, receipt }. Throws FetchError.
+ * Returns { dir, tarball, manifest, manifestBytes, entries, receipt }. Throws FetchError: a
+ * file-system error (a cache path that is a file, a lock that is a folder, no permission)
+ * comes back as code `io`, never raw.
  */
 export async function fetchRelease(opts) {
+  try {
+    return await fetchUnwrapped(opts);
+  } catch (e) {
+    if (e instanceof FetchError || !/^E[A-Z0-9]+$/.test(e?.code ?? '')) throw e;
+    throw new FetchError('io', `a file operation failed (${e.code}${e.path ? ` on ${e.path}` : ''}); check the cache folder and the --from folder.`);
+  }
+}
+
+async function fetchUnwrapped(opts) {
   const {
     repo, name, tag = null, from = null, cacheDir, policy = ATTESTATION_POLICY, attest = ghAttest,
     api = GITHUB_API, web = GITHUB_WEB, idleMs = 60_000, deadlineMs = 30 * 60_000, now = () => new Date(),
@@ -533,7 +552,7 @@ export async function fetchRelease(opts) {
   const dir = path.join(cacheDir, names.tarball.replace(/\.tar\.gz$/, ''));
   if (from && samePath(from, dir)) fail('usage', `--from ${from} is the cache folder itself; point it at the folder the files were downloaded to.`);
   fs.mkdirSync(dir, { recursive: true });
-  const unlock = lockDir(dir);
+  const unlock = lockArtifact(lockFileFor(cacheDir, path.basename(dir)));
   const receiptFile = path.join(dir, RECEIPT_NAME);
   try {
     fs.rmSync(receiptFile, { force: true });
