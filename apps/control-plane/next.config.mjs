@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { builtinModules } from "node:module";
 import { aliasLegacyEnv } from "../../ops/scripts/lib/legacy-names.mjs";
+import { RuntimeImportMetaPlugin } from "./runtime-import-meta.mjs";
 
 // Pre-rename JARVIS_* variables (core 0.2.0) still apply: copied to DODD_* once,
 // here, before the server and the embedded scheduler read them.
@@ -88,7 +89,13 @@ const nextConfig = {
   //   2. node: builtins — this transpilePackages setup doesn't handle the `node:`
   //      scheme ("Unhandled scheme"); @dodd/claude-runner uses node:child_process
   //      / node:fs etc. On the server target these are always external anyway.
-  webpack: (config, { isServer }) => {
+  //   3. Production server builds resolve `import.meta.url` at run time from where the
+  //      server runs, not the build folder, so a built .next can be served from another
+  //      folder (release artifacts). See runtime-import-meta.mjs.
+  webpack: (config, { isServer, dev, nextRuntime }) => {
+    if (isServer && !dev) {
+      config.plugins.push(new RuntimeImportMetaPlugin({ dashboardDir: here, coreRoot: path.join(here, "..", ".."), edge: nextRuntime === "edge" }));
+    }
     if (isServer) {
       const existing = Array.isArray(config.externals)
         ? config.externals
