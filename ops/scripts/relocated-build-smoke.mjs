@@ -8,7 +8,7 @@
 //    - no file may contain this checkout's folder as a file:// URL (the form webpack
 //      gives `import.meta.url`; apps/control-plane/runtime-import-meta.mjs replaces it);
 //    - every runtime-import-meta header sits at the very start of its file or right
-//      after the leading "use strict" directive, so strict files stay strict.
+//      after its #! line and directive prologue, so strict files stay strict.
 // 3. Copy the core to a temp folder (no .git; node_modules linked back to this
 //    checkout's install), MOVE the build there, so this checkout has none, give the
 //    copy its own package.json version, and mark one job description in the copy.
@@ -37,7 +37,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { BANNER_MARK, bannerOffset } from "../../apps/control-plane/runtime-import-meta.mjs";
+import { BANNER_MARK, bannerOffset, directivePrologue } from "../../apps/control-plane/runtime-import-meta.mjs";
 
 const IS_MAIN = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 // Parsed only when run, so the checks below can be imported by a test.
@@ -90,8 +90,9 @@ export function buildFolderUrls(root) {
 
 /**
  * Problems with the runtime-import-meta headers in the .js files under `dir`: one placed
- * anywhere but the very start or right after the leading "use strict" directive, or one
- * followed by a "use strict" (which then no longer is a directive). Also returns the counts.
+ * anywhere but the very start or right after the #! line and directive prologue, or one
+ * followed by a prologue with "use strict" in it (which then no longer is a directive).
+ * Also returns the counts.
  */
 export function headerProblems(dir) {
   const problems = [];
@@ -111,9 +112,9 @@ export function headerProblems(dir) {
         const end = text.indexOf("));\n", mark);
         const file = path.relative(dir, p);
         if (at < 0 || end < 0) problems.push(`${file}: header not recognised`);
-        else if (prefix.trim() && bannerOffset(prefix) !== prefix.length) problems.push(`${file}: header after code, not at the start or after "use strict"`);
-        else if (/^\s*(["'])use strict\1/.test(text.slice(end + 4))) problems.push(`${file}: header in front of "use strict", so the file is no longer strict`);
-        else if (prefix.trim()) strict++;
+        else if (prefix.trim() && bannerOffset(prefix) !== prefix.length) problems.push(`${file}: header after code, not at the start or after the directive prologue`);
+        else if (directivePrologue(text, end + 4).dirs.includes("use strict")) problems.push(`${file}: header in front of "use strict", so the file is no longer strict`);
+        else if (directivePrologue(prefix, prefix.startsWith("#!") ? prefix.indexOf("\n") + 1 : 0).dirs.includes("use strict")) strict++;
       }
     }
   };
@@ -241,7 +242,12 @@ async function main() {
     stopServer(server);
     if (moved && REUSE) {
       sleepSync(500); // let the stopped server release its files
-      move(path.join(copyApp, DIST), path.join(APP, DIST));
+      try {
+        move(path.join(copyApp, DIST), path.join(APP, DIST));
+      } catch (e) {
+        // Keep the copy: it holds the build.
+        throw new Error(`could not put the build back (${e.code ?? e.message}); it is still at ${path.join(copyApp, DIST)}: move it to ${path.join(APP, DIST)} by hand`);
+      }
       console.log(`relocated: ${path.join(APP_REL, DIST)} is back in place`);
     }
     if (!REUSE) fs.writeFileSync(tsconfig, tsconfigBefore);
@@ -264,9 +270,10 @@ async function main() {
     console.error(`relocated: ${sig}, restoring`);
     try {
       cleanup();
-    } finally {
-      process.exit(130);
+    } catch (e) {
+      console.error(`relocated: ${e.message}`);
     }
+    process.exit(sig === "SIGTERM" ? 143 : 130);
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);

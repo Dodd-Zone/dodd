@@ -39,6 +39,17 @@ const check = (name, ok, detail = "") => {
   check("posix: node_modules inside the core is relocated too", relativeModulePath(`${pc}/node_modules/x/y.mjs`, pd, pc, p) === "../../node_modules/x/y.mjs");
   check("posix: outside the core", relativeModulePath("/opt/other/z.mjs", pd, pc, p) === null);
   check("posix: depth of a route file", upToDashboard(`${pd}/.next/server/app/api/health`, pd, p) === "../../../../..");
+  const throws = (fn) => {
+    try {
+      fn();
+      return false;
+    } catch (e) {
+      return /not inside the dashboard folder/.test(e.message);
+    }
+  };
+  check("win32: dist real path on another drive (a RAM-disk junction) stops the build", throws(() => upToDashboard("R:\\ram\\.next\\server\\chunks", dash, w)));
+  check("win32: dist real path outside the dashboard on the same drive stops the build", throws(() => upToDashboard("C:\\cache\\.next\\server", dash, w)));
+  check("posix: dist outside the dashboard stops the build", throws(() => upToDashboard("/mnt/ram/.next/server", pd, p)));
 }
 
 // Emitted code.
@@ -67,6 +78,16 @@ const check = (name, ok, detail = "") => {
   const sloppy = "var a=1;";
   check("no directive: the header goes first", bannerOffset(sloppy) === 0 && withBanner(sloppy, b).startsWith(b) && !strict(withBanner(sloppy, b)));
   check("a later \"use strict\" string is not a directive", bannerOffset('var s="x";"use strict";') === 0);
+  for (const [code, label] of [
+    ['"use client";"use strict";var a=1;', "\"use strict\" second in the prologue"],
+    ['#!/usr/bin/env node\n"use strict";var a=1;', "after a #! line"],
+    ['"use client"\n"use strict"\nvar a=1;', "prologue without semicolons"],
+  ]) {
+    const out = withBanner(code, b);
+    check(`strict file stays strict (${label})`, strict(code.replace(/^#![^\n]*\n/, "")) && strict(out.replace(/^#![^\n]*\n/, "")) && out.indexOf(BANNER_MARK) > out.lastIndexOf("use strict"), out.slice(0, 60));
+  }
+  check("#! line without directives: the header goes after it", withBanner("#!/usr/bin/env node\nvar a=1;", b).startsWith(`#!/usr/bin/env node\n${b}`));
+  check("a string expression is not a directive", bannerOffset('"use strict".length;var a;') === 0);
 }
 
 // The header in fake built trees.
@@ -138,7 +159,10 @@ try {
   fs.writeFileSync(path.join(hdr, "late.js"), "var x=1;" + bannerFor("../.."));
   const bad = headerProblems(hdr).problems;
   check("smoke header check: a header in front of \"use strict\" fails", bad.some((p) => p.startsWith("before.js:") && p.includes("no longer strict")), bad.join("; "));
-  check("smoke header check: a header after code fails", bad.some((p) => p.startsWith("late.js:")) && bad.length === 2, bad.join("; "));
+  check("smoke header check: a header after code fails", bad.some((p) => p.startsWith("late.js:")), bad.join("; "));
+  fs.writeFileSync(path.join(hdr, "prologue.js"), bannerFor("../..") + '"use client";"use strict";var a=1;');
+  const bad2 = headerProblems(hdr).problems;
+  check("smoke header check: a header in front of \"use client\";\"use strict\" fails", bad2.some((p) => p.startsWith("prologue.js:") && p.includes("no longer strict")) && bad2.length === 3, bad2.join("; "));
 
   // Next evaluates some *-manifest.js files in a vm without CommonJS: the header must do nothing there.
   const bare = vm.createContext({});

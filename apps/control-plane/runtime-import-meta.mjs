@@ -9,7 +9,7 @@
 // In the Node server compilation this plugin replaces every `import.meta.url` with
 // `globalThis.__doddImportMetaUrl("<module path relative to the dashboard folder>")`.
 // After minification, each emitted server chunk file gets a short header (after its
-// leading "use strict" directive, so the file stays strict) that defines the helper.
+// #! line and directive prologue, so the file stays strict) that defines the helper.
 // The header runs where Node's own `require` and `__dirname` are in scope (inside a
 // module they can be shadowed: frontmatter.mjs declares `require`, lib/config.ts
 // `__dirname`). Each header carries that file's exact depth below the dashboard
@@ -46,19 +46,53 @@ export function bannerFor(up) {
   );
 }
 
-/** Leading comments and whitespace, then a "use strict" directive: where a header must go after. */
-const DIRECTIVE = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*(["'])use strict\1;?/;
+const SKIP_RE = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/y;
+const STRING_RE = /"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\\\r\n]|\\.)*)'/y;
+// A directive ends at ";", at the end of the code, or at a line break before a token that
+// cannot continue the expression (automatic semicolon insertion).
+const DIRECTIVE_END_RE = /[ \t]*(?:;|(?=\r?\n\s*[^\s.([+\-*/%,?:=<>&|^`])|$)/y;
 
-/** Offset in `code` to insert the header at: after a leading "use strict" directive, else 0. */
-export function bannerOffset(code) {
-  const m = DIRECTIVE.exec(code);
-  return m ? m[0].length : 0;
+/**
+ * The directive prologue starting at `from` (after whitespace and comments): the directives
+ * in it ("use strict", "use client", ...), where it ends, and whether its last directive
+ * ends with ";".
+ */
+export function directivePrologue(code, from = 0) {
+  const dirs = [];
+  let end = from;
+  let semi = true;
+  for (let pos = from; ; ) {
+    SKIP_RE.lastIndex = pos;
+    SKIP_RE.exec(code);
+    STRING_RE.lastIndex = SKIP_RE.lastIndex;
+    const str = STRING_RE.exec(code);
+    if (!str) break;
+    DIRECTIVE_END_RE.lastIndex = STRING_RE.lastIndex;
+    const close = DIRECTIVE_END_RE.exec(code);
+    if (!close) break;
+    dirs.push(str[1] ?? str[2]);
+    end = pos = DIRECTIVE_END_RE.lastIndex;
+    semi = close[0].trim() === ";";
+  }
+  return { dirs, end, semi };
 }
 
-/** Where and what to insert: the header, after a directive (closed with ";" when it has none). */
+/** Where a header may go: after a leading #! line and the whole directive prologue. */
+function headerSlot(code) {
+  const start = code.startsWith("#!") ? (code.indexOf("\n") + 1 || code.length) : 0;
+  const { dirs, end, semi } = directivePrologue(code, start);
+  return dirs.length ? { at: end, semi } : { at: start, semi: true };
+}
+
+/** Offset in `code` to insert the header at: after a #! line and the directive prologue, else 0. */
+export function bannerOffset(code) {
+  return headerSlot(code).at;
+}
+
+/** Where and what to insert: the header, closing a last directive that has no ";". */
 export function bannerInsert(code, banner) {
-  const at = bannerOffset(code);
-  return { at, text: at && !code.slice(0, at).endsWith(";") ? `;${banner}` : banner };
+  const { at, semi } = headerSlot(code);
+  return { at, text: semi ? banner : `;${banner}` };
 }
 
 /** `code` with `banner` inserted (for tests; the plugin edits the Source the same way). */
@@ -67,9 +101,17 @@ export function withBanner(code, banner) {
   return code.slice(0, at) + text + code.slice(at);
 }
 
-/** POSIX path from the folder of an emitted file to the dashboard folder ("." when it is the same). */
+/**
+ * POSIX path from the folder of an emitted file up to the dashboard folder: only ".."
+ * segments. Anything else (the dist folder's real path on another drive, or outside the
+ * dashboard through a junction) would bake a build path in, so the build stops instead.
+ */
 export function upToDashboard(fileDir, dashboardDir, p = path) {
-  return p.relative(fileDir, dashboardDir).split(p.sep).join("/") || ".";
+  const up = p.relative(fileDir, dashboardDir).split(p.sep).join("/");
+  if (!/^\.\.(\/\.\.)*$/.test(up)) {
+    throw new Error(`${NAME}: the server output ${fileDir} is not inside the dashboard folder ${dashboardDir} (its real path is elsewhere: another drive or a junction?); the build would not be relocatable`);
+  }
+  return up;
 }
 
 /** The code that replaces `import.meta.url` in a module at `rel` (POSIX, relative to the dashboard folder). */
@@ -135,8 +177,8 @@ export class RuntimeImportMetaPlugin {
         normalModuleFactory.hooks.parser.for(type).tap(NAME, onParser);
       }
       if (this.edge) return;
-      // After minification (OPTIMIZE_SIZE), so no minifier moves the header in front of the
-      // directive again; only webpack chunk files, never Next's manifests.
+      // At OPTIMIZE_INLINE, after minification (OPTIMIZE_SIZE), so no minifier moves the header
+      // in front of the directives again; only webpack chunk files, never Next's manifests.
       compilation.hooks.processAssets.tap({ name: NAME, stage: Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_INLINE }, () => {
         const outDir = realpathLoose(compilation.outputOptions.path);
         for (const chunk of compilation.chunks) {
