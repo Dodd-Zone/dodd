@@ -5,16 +5,18 @@
 // Pinned by scripts/project-hub.selftest.ts.
 
 import Link from "next/link";
+import { StatusTag, type TagTone } from "@/components/ui/StatusTag";
 import type { ProjectCard } from "@/lib/projects-model";
 
-/** A status is a glyph and a word, never colour alone. */
-const GLYPH: Record<string, string> = { active: "◐", paused: "■", archived: "○" };
+/** One status vocabulary (DS13): active is the doing tone, paused waits, archived is off. */
+const TONE: Record<string, TagTone> = { active: "doing", paused: "waiting", archived: "off" };
 
 export function ProjectStatus({ status }: { status: string }) {
+  const word = status ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown";
   return (
-    <span className="mr-status" data-status={status}>
-      <span aria-hidden="true">{GLYPH[status] ?? "·"}</span> {status}
-    </span>
+    <StatusTag tone={TONE[status] ?? "todo"}>
+      {word}
+    </StatusTag>
   );
 }
 
@@ -30,7 +32,7 @@ export function ProjectRegister({ projects, selected, onSelect }: { projects: Pr
             <tr>
               <th scope="col">Project</th>
               <th scope="col">Status</th>
-              <th scope="col">Repositories</th>
+              <th scope="col" className="pj-repos">Repositories</th>
               <th scope="col" className="pj-ws">Workspace</th>
               <th scope="col" className="pj-num">Open</th>
               <th scope="col" className="pj-num">Decisions</th>
@@ -45,9 +47,9 @@ export function ProjectRegister({ projects, selected, onSelect }: { projects: Pr
                   <small className="mr-key">{p.key} · {missionsWord(p)}</small>
                 </td>
                 <td><ProjectStatus status={p.status} /></td>
-                <td className="pj-scope">{scope(p)}</td>
+                <td className="pj-scope pj-repos">{scope(p)}</td>
                 <td className="pj-ws">{p.source === "manifest" ? "Native overview" : "Tasks only"}</td>
-                <td className="pj-num">{p.open}{p.late ? <small className="pj-late"> · {p.late} overdue</small> : null}</td>
+                <td className="pj-num">{p.open}{p.late ? <small className="pj-late"><span className="pj-late-dot" aria-hidden="true"> · </span>{p.late} overdue</small> : null}</td>
                 <td className="pj-num">{p.questions}</td>
                 <td>
                   <button type="button" className="pj-more" aria-expanded={p.key === selected} aria-label={`Details: ${p.name}`} onClick={(e) => onSelect(p.key, e.currentTarget)}>

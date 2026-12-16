@@ -26,17 +26,36 @@ export const VIEWPORTS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   tablet: { viewport: { width: 768, height: 1024 }, hasTouch: true },
   laptop: { viewport: { width: 1024, height: 768 } },
+  low: { viewport: { width: 1280, height: 720 } },
 };
 
 const SERVERS = { ro: "E2E_RO", rw: "E2E_RW", empty: "E2E_EMPTY" };
-const baseOf = (server) => {
+const RW_PRIMARY = /^(review\.|system\.jobs|settings)/;
+const hashName = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
+const baseOf = (server, flowName = "", kind = "") => {
+  if (server === "ro" && process.env.E2E_RO_POOL) {
+    const pool = JSON.parse(process.env.E2E_RO_POOL);
+    if (pool.length) return pool[hashName(`${flowName}:${kind}`) % pool.length];
+  }
+  if (server === "rw" && process.env.E2E_RW_ALT && !RW_PRIMARY.test(flowName)) {
+    return process.env.E2E_RW_ALT;
+  }
   const base = process.env[SERVERS[server]];
   if (!base) throw new Error(`no ${server} server: run the suite with e2e/run.mjs (pnpm --filter @dodd/control-plane e2e)`);
   return base;
 };
 
 let browserPromise = null;
-const getBrowser = () => (browserPromise ??= launchBrowser(playwright, process.env.E2E_BROWSER));
+const browserEndpoint = () => {
+  if (process.env.E2E_BROWSER_WS_POOL) {
+    const pool = JSON.parse(process.env.E2E_BROWSER_WS_POOL);
+    if (pool.length) return pool[process.pid % pool.length];
+  }
+  return process.env.E2E_BROWSER_WS || "";
+};
+const getBrowser = () => (browserPromise ??= browserEndpoint()
+  ? playwright.chromium.connect(browserEndpoint())
+  : launchBrowser(playwright, process.env.E2E_BROWSER));
 after(async () => { if (browserPromise) await (await browserPromise).close().catch(() => {}); });
 
 const slug = (s) => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -44,7 +63,7 @@ const slug = (s) => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice
 /**
  * One test per viewport. The body gets { page, kind, phone, base, go, shot, bug, t }.
  * Options: server "ro" (shared, read only; default), "rw" (writes: use entities of your own) or
- * "empty"; kinds (default phone and desktop; "tablet" is 768x1024, "laptop" 1024x768); parallel (run
+ * "empty"; kinds (default phone and desktop; "tablet" is 768x1024, "laptop" 1024x768, "low" 1280x720); parallel (run
  * the viewports at the same time, for a long sweep).
  */
 export function flow(name, opts, body) {
@@ -52,7 +71,7 @@ export function flow(name, opts, body) {
   describe(name, { concurrency: parallel ? kinds.length : 1 }, () => {
     for (const kind of kinds) {
       test(`${name} @${kind}`, { timeout }, async (t) => {
-        const base = baseOf(server);
+        const base = baseOf(server, name, kind);
         const browser = await getBrowser();
         const ctx = await browser.newContext({ ...VIEWPORTS[kind], colorScheme: "dark", baseURL: base });
         const page = await ctx.newPage();

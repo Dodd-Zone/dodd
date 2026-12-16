@@ -10,9 +10,11 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { Select } from "@/components/primitives/Select";
+import { CompactFilters } from "@/components/ui/CompactFilters";
 import { InvestigationInspector, MissionInspector } from "@/components/missions/MissionInspector";
 import { INV_PREFIX, MissionRegister, rowId } from "@/components/missions/MissionRegister";
-import { RegisterSplit } from "@/components/register/RegisterSplit";
+import { RegisterSplit, useSplitMode } from "@/components/register/RegisterSplit";
 import { PageHeading, PageTabs } from "@/components/ui/PageFrame";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { StatusTag } from "@/components/ui/StatusTag";
@@ -21,6 +23,7 @@ import { keepCards as keep, showOpenGround } from "@/lib/missions-filter";
 import { DueBadge } from "@/components/ui/Badges";
 import type { MissionCard, MissionFlag, MissionsData } from "@/lib/data/missions";
 import { INVESTIGATIONS_PATH } from "@/lib/investigation-routes";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 
 const STATUSES = [
   { id: "active", label: "Active" },
@@ -100,6 +103,7 @@ export function inspectorFor(id: string, data: MissionsData, inspects: Record<st
 /** `today` is the server's date (the one `late` was worked out with), so the first client render matches. */
 export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadmaps, today }: { data: MissionsData; tasksUnreadable: boolean; inspects: Record<string, MissionInspect>; unreadableRoadmaps: number; today: string }) {
   const [status, setStatus] = useState<string>("active");
+  const phone = useSplitMode() === "page";
   const [query, setQuery] = useState("");
   const [project, setProject] = useState("");
 
@@ -124,25 +128,27 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
     <>
       <label className="a-field">
         <Icon name="search" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Filter ${all.length} missions, initiatives and investigations…`} aria-label="Filter missions, initiatives and investigations" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={phone ? "Filter…" : `Filter ${all.length} records…`} aria-label="Filter missions, initiatives and investigations" />
       </label>
-      <div className="a-seg" role="group" aria-label="Status">
-        {STATUSES.map((s) => (
-          <button key={s.id} type="button" aria-pressed={!q && status === s.id} onClick={() => { setQuery(""); setStatus(s.id); }}>
-            {s.label} {counts[s.id]}
-          </button>
-        ))}
-      </div>
-      {projects.length ? (
-        <select className="mr-project" aria-label="Filter by project" value={project} onChange={(e) => setProject(e.target.value)}>
-          <option value="">All projects</option>
-          {projects.map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
+      <Link className="mr-investigations-link" href={INVESTIGATIONS_PATH}>Investigations</Link>
+      <CompactFilters summary={project || (!q && status !== "active") ? "On" : undefined}>
+        <div className="a-seg" role="group" aria-label="Status">
+          {STATUSES.map((s) => (
+            <button key={s.id} type="button" aria-pressed={!q && status === s.id} onClick={() => { setQuery(""); setStatus(s.id); }}>
+              {s.label} {counts[s.id]}
+            </button>
           ))}
-        </select>
-      ) : null}
+        </div>
+        {projects.length ? (
+          <Select
+            className="mr-project"
+            aria-label="Project"
+            value={project}
+            onChange={setProject}
+            options={[{ value: "", label: "All projects" }, ...projects.map((k) => ({ value: k, label: k }))]}
+          />
+        ) : null}
+      </CompactFilters>
     </>
   );
 
@@ -173,6 +179,7 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
 
   return (
     <div className="missions">
+      <RecordTitle />
       <div className="missions-head">
         <PageHeading
           title="Missions"

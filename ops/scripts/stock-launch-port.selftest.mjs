@@ -30,11 +30,56 @@ const until = async (fn, ms = 30000) => {
 const listening = (port) => new Promise(resolve => {
   const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false));
 });
-const freePort = () => new Promise(resolve => {
+// Fixture ports come from outside the OS dynamic (ephemeral) range. A port taken with listen(0) and
+// released is free for the OS to hand out again before the dashboard binds it, and the supervisor's
+// own control server binds with listen(0) just before the web role checks its port: that is how
+// "supervisor and actual Next argv agree on selected port" once failed in CI (web refused,
+// port-in-use). Outside the range, only an explicit bind of the same number can take the port.
+function dynamicPortRange() {
+  const range = (lo, hi) => (lo > 0 && hi >= lo ? [lo, hi] : null);
+  const read = (fn, fallback) => { try { return fn() ?? fallback; } catch { return fallback; } };
+  if (process.platform === 'linux') {
+    return read(() => range(...fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/).map(Number)), [32768, 60999]);
+  }
+  if (process.platform === 'win32') {
+    // "Start Port : N", "Number of Ports : M": the labels are localized, the values follow a colon.
+    return read(() => {
+      const [start, count] = [...spawnSync('netsh.exe', ['int', 'ipv4', 'show', 'dynamicport', 'tcp'], { encoding: 'utf8', windowsHide: true }).stdout.matchAll(/:\s*(\d+)/g)].map(m => Number(m[1]));
+      return range(start, start + count - 1);
+    }, [49152, 65535]);
+  }
+  if (process.platform === 'darwin') {
+    return read(() => range(...spawnSync('sysctl', ['-n', 'net.inet.ip.portrange.first', 'net.inet.ip.portrange.last'], { encoding: 'utf8' }).stdout.trim().split(/\s+/).map(Number)), [49152, 65535]);
+  }
+  return [49152, 65535];
+}
+const [dynamicLow, dynamicHigh] = dynamicPortRange();
+const pickedPorts = new Set();
+const bindable = (port) => new Promise(resolve => {
+  const s = net.createServer(); s.once('error', () => resolve(false)); s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+});
+// The unprivileged ports outside the dynamic range, scanned in order from a random start.
+const outsidePorts = [];
+for (let port = 1024; port <= 65535; port++) {
+  if ((port < dynamicLow || port > dynamicHigh) && ![38472, 38473, 38474, 38475].includes(port)) outsidePorts.push(port);
+}
+let warnedInside = false;
+const ephemeralPort = () => new Promise(resolve => {
   const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const port = s.address().port; s.close(() => resolve([38472, 38473, 38474, 38475].includes(port) ? freePort() : port));
+    const port = s.address().port; s.close(() => resolve([38472, 38473, 38474, 38475].includes(port) || pickedPorts.has(port) ? ephemeralPort() : port));
   });
 });
+async function freePort() {
+  const offset = Math.floor(Math.random() * outsidePorts.length);
+  for (let i = 0; i < outsidePorts.length; i++) {
+    const port = outsidePorts[(offset + i) % outsidePorts.length];
+    if (!pickedPorts.has(port) && await bindable(port)) { pickedPorts.add(port); return port; }
+  }
+  // No free port outside the range: the OS pick, which the supervisor's control server can race.
+  if (!warnedInside) console.log(`warning: no free port outside the dynamic range ${dynamicLow}-${dynamicHigh}; using OS-assigned fixture ports`);
+  warnedInside = true;
+  const port = await ephemeralPort(); pickedPorts.add(port); return port;
+}
 let passed = 0;
 function check(name, ok, detail = '') { assert.ok(ok, `${name}: ${detail}`); passed++; console.log(`ok ${name}`); }
 const receipt = ws => path.join(ws, '.dodd/run/dashboard-owner.json');
@@ -68,7 +113,7 @@ function launch(command, argv, ws, env = {}, boundary = true) {
   child.workspace = ws; child.output = ''; child.stdout.on('data', d => { child.output += d; }); child.stderr.on('data', d => { child.output += d; });
   children.push(child); return child;
 }
-const cli = (ws, args, env) => launch(process.execPath, [entry, ...args, '--ws', ws, '--core', core], ws, env);
+const cli = (ws, args, env, boundary = true) => launch(process.execPath, [entry, ...args, '--ws', ws, '--core', core], ws, env, boundary);
 const alive = c => c.exitCode === null && c.signalCode === null;
 function diagnostic(c) {
   const ws = c?.workspace;
@@ -84,11 +129,11 @@ async function ready(ws, port, c = null) {
   check('ownership records the selected workspace and port', record.workspace === ws && record.port === port);
   return record;
 }
-async function stop(ws, port) {
+async function stop(ws, port, { ps1 = false } = {}) {
   const file = path.join(core, 'apps/control-plane/stop-running.mjs');
-  const c = process.platform === 'win32'
+  const c = process.platform === 'win32' && ps1
     ? launch('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file.replace(/mjs$/, 'ps1'), '-Port', String(port), '-Ws', ws], ws)
-    : launch(process.execPath, [file, '--port', String(port), '--ws', ws], ws);
+    : launch(process.execPath, [file, '--port', String(port), '--ws', ws], ws, {}, false);
   return result(c);
 }
 function shim(ws, file, args = [], env = {}, app = false) {
@@ -143,16 +188,17 @@ try {
 
   const a = workspace('workspace A'), b = workspace('workspace B'), pa = await freePort(), pb = await freePort();
   for (const action of ['start', 'open', 'update']) {
-    const plan = await result(cli(a, [action, '--plan', '--json']));
+    const plan = await result(cli(a, [action, '--plan', '--json'], {}, false));
     check(`${action} default plan stays on 38472 without touching it`, plan.status === 0 && JSON.parse(plan.output).port === 38472, plan.output);
   }
   for (const args of [['--port'], ['--port', '0'], ['--port', '65536'], ['--port', 'x'], ['--port', String(pa), '--port', String(pb)]]) {
-    const invalid = await result(cli(a, ['start', ...args, '--plan', '--json']));
+    const invalid = await result(cli(a, ['start', ...args, '--plan', '--json'], {}, false));
     check('invalid or duplicate CLI port refuses before startup', invalid.status === 2 && !fs.existsSync(trace(a)), invalid.output);
   }
   if (selected !== 'staging') {
   const first = cli(a, ['--port', String(pa), 'start']); await ready(a, pa, first);
-  check('supervisor and actual Next argv agree on selected port', await until(() => readJson(status(a))?.roles?.web?.state === 'ready') && readJson(status(a)).roles.web.port === pa && readJson(trace(a)).port === pa);
+  check('supervisor and actual Next argv agree on selected port', await until(() => readJson(status(a))?.roles?.web?.state === 'ready') && readJson(status(a)).roles.web.port === pa && readJson(trace(a)).port === pa,
+    JSON.stringify({ web: readJson(status(a))?.roles?.web, next: readJson(trace(a)) }));
   if (selected === 'wrong-port') {
     const before = fs.readFileSync(receipt(a), 'utf8');
     const r = await result(cli(a, ['update', '--port', String(pb), '--expected-plan', 'fixture-plan', '--stop-mcp']));
@@ -209,7 +255,7 @@ try {
   const updateState = readJson(path.join(a, '.dodd/updates/status.json'));
   check('update restarts the same port through actual stock shim', r.status === 0 && readJson(trace(a)).pid !== updatePid && updateState.port === pa && !await listening(pb), JSON.stringify({code:r.status,oldPid:updatePid,next:readJson(trace(a)),state:updateState.state,error:updateState.error}));
 
-  r = await stop(a, pa); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);
+  r = await stop(a, pa, { ps1: true }); check('selected supervisor stops gracefully', r.status === 0 && !await listening(pa), r.output);
   const coldChild = cli(a, ['open', '--port', String(pa)]); await ready(a, pa, coldChild);
   const cold = await result(coldChild);
   check('cold open starts at the selected port', cold.status === 0 && await listening(pa) && !await listening(pb), cold.output);
@@ -258,9 +304,12 @@ try {
   }
   console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {
-  for (const owner of owners) {
-    if (!sameProcess(owner.row, processSnapshot().get(owner.row.pid))) continue;
-    await stop(owner.ws, owner.port);
+  if (owners.length) {
+    const snap = processSnapshot();
+    for (const owner of owners) {
+      if (!sameProcess(owner.row, snap.get(owner.row.pid))) continue;
+      await stop(owner.ws, owner.port);
+    }
   }
   for (const child of children) {
     if (!alive(child)) continue;

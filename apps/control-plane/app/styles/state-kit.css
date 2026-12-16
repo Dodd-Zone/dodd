@@ -31,8 +31,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
+  height: 20px;
+  padding: 0 6px;
   border-radius: var(--radius-sm);
   background: var(--c-weak);
   color: var(--c);
@@ -84,6 +84,9 @@
 .st-more > summary:hover { color: var(--fg); text-decoration: underline; }
 .st-more[open] > summary { margin-bottom: 6px; }
 .st-more > p { margin: 0; color: var(--fg-2); }
+.st-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+/* A page's own "How this works" (components/ui/HowThisWorks.tsx): the sentence that left the top bar's context line. */
+.st-how > p { max-width: 70ch; font: 400 13px/18px var(--font-sans); }
 @media (max-width: 760px) {
   .st-more > summary { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }

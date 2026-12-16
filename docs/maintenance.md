@@ -65,6 +65,7 @@ node ops/scripts/stop-running.selftest.mjs # Windows/POSIX public stop entry poi
 node ops/scripts/launcher-ownership.selftest.mjs # copied actual launcher/updater entries: competing registrations, optional process identity, explicit workspace forwarding; disposable preparation and ephemeral ports
 node ops/scripts/stock-launch-port.selftest.mjs # stock CLI/shims: selected-port start/open/update, two workspaces, ownership and preflight refusal, owned fixture Next and suppressed desktop/browser brokers
 node ops/scripts/next-project.selftest.mjs # real Next setup/typegen/dev on two disposable selected ports; shared config/declaration preservation and route validation
+node ops/scripts/start-dashboard.selftest.mjs # the launcher's two modes: a source tree installs and runs next dev; a release artifact skips the install, keeps ensure-native and runs next start; /api/health dist
 node ops/scripts/scheduler-lease.selftest.mjs # concurrent acquire, stalled and dead owners, unreadable lease state; embedded and supervised schedulers on one lease (hard-kill handover), DODD_SCHEDULER=0, no node:sqlite; /api/health shape and leaks
 node ops/scripts/agy-sync.selftest.mjs        # agy-sync: the Antigravity dodd plugin and AGENTS.md sync (temp Antigravity home)
 node plugins/dodd/hooks/agy-hook.selftest.mjs # Antigravity hook adapter (SessionStart, PreInvocation, PreToolUse, Stop)
@@ -92,10 +93,10 @@ blocks `release.mjs`. Either way `.github/workflows/ci.yml` keeps runs short:
 | macOS job | Off unless the repository variable `MACOS_CI` is `1`; then only the release PR (head `stage`, in this repo, into `main`), pushes to `main` and `workflow_dispatch`. Never feature PRs or pushes to `stage`. A manual run with the `macos` input runs it whatever the variable (docs/shipping.md, "macOS CI", which also has its measured cost). A skipped job leaves the `ci` workflow green, which is what `release.mjs --prepare` and `--finish` wait for. |
 | Affected self-tests on PRs | The `changes` job runs `ops/scripts/ci-select.mjs`. On a PR it maps each changed path to self-test groups (`packages`, `hooks`, `scripts`, `dashboard`) with the globs in `ops/scripts/lib/ci-paths.mjs`; every heavy step but install, `ensure-native` and typecheck is gated on one group, and a job runs only when one of its steps can. A path no glob matches selects every group. A rule must name every group whose commands load a file it matches; `ci-select.selftest.mjs` follows each gated command's imports and fails otherwise. Paths built at run time and folders a self-test scans (`plugins/`, `migrations/`) are mapped by hand, each with a pinned check. A PR is classified with its base's copy of `ci-select.mjs` and the map, so it cannot narrow its own run (a base without them selects every group). A docs-only PR (`docs/`, `changelog/`, `CHANGELOG.md`, `README.md`) selects none and skips the three self-test jobs. A failed diff fails `changes`. Pushes (`stage`, `main`, `train/**`) and manual runs select every group, so the full suite still runs before anything lands. The one exception is a merge-train landing on `stage` whose tree a passed full train run already tested: it selects none (the job reads that run with `actions: read`; docs/shipping.md, "Merge train"). `leak-scan` and `changelog` always run, and `pr-text.yml` is its own workflow. `node ops/scripts/ci-select.mjs --files <a>,<b>` shows what a change would select. |
 | Superseded runs | A newer push to a PR, or to a train branch (`train/**`), cancels that PR's or train's running `ci` run (and `pr-text` its older run). Pushes to `main` and `stage` and manual runs have a group per commit and are never cancelled, so the run `--prepare` waits for stays alive. |
-| Self-test jobs | `checks` (typecheck, package and hook self-tests; it runs on Node 24, the floor, and on pushes and manual runs also on Node 26, the current release; PRs run Node 24 only), `checks-scripts` (the parallel suite and script self-tests) and `checks-dashboard` (control-plane build and the rest) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order, and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Add a new self-test to the job with the least time in the CI log. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
+| Self-test jobs | `checks` (typecheck, package and hook self-tests; it runs on Node 26, the current release, and on pushes and manual runs also on Node 24, the floor; PRs run Node 26 only), `checks-scripts` (the parallel suite and script self-tests) and `checks-dashboard` (control-plane build and the rest) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order, and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Add a new self-test to the job with the least time in the CI log. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
 | Browser job | `dashboard-e2e` runs the dashboard [end-to-end suite](dashboard.md#end-to-end-suite) (15 flow cases in headless Chrome, a production build, about 3 minutes plus the build, a cached Next build). It runs when the `dashboard` group is selected, so a docs-only PR skips it, and on GitHub-hosted `ubuntu-latest` like the self-test jobs; if the image ever lacks Google Chrome it fetches Playwright's Chromium. Its steps are named steps with a `run:` key, not `- run:` lines, so `release.mjs` and `ci-local.mjs` do not replay it. A failing run uploads its screenshots and server logs as the `e2e-output` artifact. |
 | Short jobs | `leak-scan`, `changelog`, `changes` and `pr-text.yml` take seconds and run on `ubuntu-latest`, so they never queue behind a self-test job. Each hosted job bills at least one minute, about 4 per PR push. |
-| Parallel self-tests | Inside `checks-scripts`, `ci-parallel-selftests.mjs` runs the independent versions, pipeline and other listed self-tests concurrently. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. |
+| Parallel self-tests | Inside `checks-scripts`, `ci-parallel-selftests.mjs` runs the independent versions, pipeline and other listed self-tests concurrently. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
 
 **The runner.** Every Linux job runs on GitHub-hosted `ubuntu-latest`. No workflow reads a runner
 variable or names a self-hosted runner, and `release.selftest.mjs` fails if one does. Never
@@ -119,9 +120,25 @@ started on another port (`dodd start --port`), pass `--port <n>` or set
 `DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you.
 It checks:
 - the last complete content index rebuild duration, with a warning above 2,000 ms;
-- the tools (Node 24+, git, pnpm, the claude CLI);
+- the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when
+  missing for a release artifact, which runs without them);
 - the core checkout: branch, uncommitted changes, local commits, how far behind
-  `origin/main` it is, a newer release, the native SQLite module;
+  `origin/main` it is, a newer release, the native SQLite module, and `WARN` for a
+  stray `dodd-release.json` (a checkout with `.git` is never run as an artifact);
+- or, for a release artifact (`dodd-release.json` at the core's root and no `.git`,
+  [setup.md](setup.md), "A release artifact"), the same folder checked against that
+  manifest instead of git, offline: `release artifact` (`info`: name, version,
+  platform, tag and commit), `platform` (`FAIL` when it was built for another
+  platform), `integrity` (`ok` when every file and link matches; `FAIL` naming the
+  changed, missing and extra files, empty folders and links, with "reinstall this release"),
+  and `native modules` (`info` when `ensure-native` replaced better-sqlite3's binary).
+  That binary is the only file allowed to differ, and only when this Node's ABI is not
+  the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
+  other changed native binary (sharp's, for example), or better-sqlite3's with the
+  build's own ABI, is a changed file and fails. What the running dashboard writes into
+  the folder (`.next/cache/`, `.next/trace`, the `<binary>.shared-<pid>-<time>` copy
+  `ensure-native` leaves beside the binary it replaced) is not counted as a change.
+  Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
   exist, the meta area (`ok` when `content/meta/` exists, `WARN` when a meta
   mission is still in `content/missions/`, `FAIL` when `metaMission` is still set);
@@ -172,33 +189,92 @@ workspace by hand, or whenever the dashboard or the `dodd:*` skills look wrong.
 
 ## Updating
 
-**Core:** upgrade to a release ([shipping.md](shipping.md), "Upgrading"):
+**Core and packs:**
 
 ```bash
-cd <core>
-node ops/scripts/upgrade.mjs --check
-node ops/scripts/upgrade.mjs --ws <workspace>
+dodd update                 # the newest release; restarts the dashboard
+dodd update --check         # the plan and what blocks it, as JSON; changes nothing
+dodd rollback               # what going back would move; changes nothing
+dodd rollback --yes         # go back to what you had before the last update
 ```
 
-With single checkouts, run it from a plain terminal with Claude and the dashboard
-closed. It refuses otherwise, because they run code from the core. It fast-forwards
-to the release, installs, runs the workspace migrations, runs `doctor.mjs` and
-prints what to do by hand.
+`dodd update` is the same as Update now on the Status page. It runs the core's
+`update.mjs`, which runs `upgrade.mjs` in phases ([shipping.md](shipping.md#the-update-transaction-v052)):
+it installs the new releases beside the running ones while the dashboard keeps
+running, stops the dashboard only for the switch and the migrations, and starts it
+again. Where the core's release comes from depends on how it was installed:
 
-In the versions layout (`node ops/scripts/versions.mjs adopt --ws <workspace>`, once),
-only the dashboard has to be stopped: each release is installed in its own folder,
-open Claude sessions keep the release they started with, and new sessions get the new
-one ([shipping.md](shipping.md), "Updating without closing sessions").
+- **An installed release** (`npx @dodd-zone/dodd@latest setup`): the newest GitHub
+  Release that carries this platform's artifact, checked like at install (its tag on
+  `main`, `SHA256SUMS`, the attestation when `gh` is installed;
+  [shipping.md](shipping.md#release-artifacts-from-github)). Nothing is built. The
+  core's update needs Node and the platform's tools to stop the dashboard
+  (PowerShell on Windows), not pnpm or git.
+- **A clone:** the newest release tag fetched from `origin`, then `pnpm install`.
+
+**Packs** update the git way in this release, with either kind of core: each pack
+moves to its newest release tag whose range fits the core. **That needs git.**
+Without git, `dodd update` does not see the packs and leaves them as they are, with
+no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
+when it is missing, the update fails while preparing, before anything is switched.
+
+`dodd rollback` runs `versions.mjs rollback` for the workspace `dodd` resolved, and
+needs no tools beyond Node. It puts back the previous committed selection: the core
+and pack releases and the pack lock as they were before the last update. Without
+`--yes` it only shows what it would move. Migrations stay applied unless you add
+`--revert-migrations`. A `--ws` is refused (`invalid-rollback-arguments`): `dodd`
+finds `<org>/dodd` on its own; for a workspace with another name, run it from the
+workspace folder or set `DODD_HOME`. It refuses
+while the dashboard runs, so stop the dashboard first (Ctrl+C in the window that runs
+it), and run `dodd start` afterwards. For a dashboard on another port, pass
+`--port <number>` (or set `DODD_DASHBOARD_PORT`), so it checks that port. When the
+switch fails part-way, it puts the links back as they were; if that fails too, it
+says what is left to do (`upgrade.mjs --recover`, or the links to fix by hand). When
+the old release folder was already removed, it is
+extracted again from `versions/cache/`, offline, but only when the cached files still
+hash to what the update recorded. Rollback needs the versions layout, which every
+installed release has; a clone gets it once with
+`node ops/scripts/versions.mjs adopt --ws <workspace>`.
+
+**Another version, offline, or a clone moving to releases.** `dodd update` always
+takes the newest release from GitHub. For anything else, stop the dashboard and run
+`upgrade.mjs` from the core yourself, then `dodd start`:
+
+```bash
+node <core>/ops/scripts/upgrade.mjs --check --ws <workspace>    # what an update would do; changes nothing but the fetch
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to 0.61.0
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --from <folder or bundle>
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --dist artifact
+```
+
+- `--to <version>` picks a release other than the newest.
+- `--from <folder or bundle>` installs from files copied over: for an installed release, a
+  folder with the platform's tarball, its `.dodd-release.json` and `SHA256SUMS`; for
+  a clone, a bundle ([shipping.md](shipping.md#without-the-remote)).
+- `--dist artifact` moves a clone in the versions layout to installed releases at
+  its next release. The git folder stays as the previous release, so `dodd rollback`
+  goes back to it. A clone that is not moved keeps updating from git as before.
+
+With single checkouts (a clone without the versions layout), run `upgrade.mjs` from a
+plain terminal with Claude and the dashboard closed. It refuses otherwise, because
+they run code from the core. It fast-forwards to the release, installs, runs the
+workspace migrations, runs `doctor.mjs` and prints what to do by hand.
+
+In the versions layout, only the dashboard has to be stopped: each release is
+installed in its own folder, open Claude sessions keep the release they started
+with, and new sessions get the new one ([shipping.md](shipping.md), "Updating without
+closing sessions").
 
 **Workspace only:** `node ops/scripts/migrate.mjs --ws <workspace>` shows which
 workspace migrations this core has that the workspace lacks; `--apply` applies
 them ([shipping.md](shipping.md), "Workspace migrations").
 
-Then restart the dashboard. On Windows that is running `start.bat` again: it
-stops the running dashboard first and does the install steps on every start.
+Then restart the dashboard (`dodd start`). In a clone on Windows, running `start.bat`
+again does the same: it stops the running dashboard first and does the install steps
+on every start.
 
-**Pack:** `git pull` in the pack, then `pnpm install` if it has a
-`package.json`. Restart the dashboard.
+**Pack (a single checkout, added by hand as in [setup.md](setup.md#4-optional-a-pack)):** `git pull` in the pack, then
+`pnpm install` if it has a `package.json`. Restart the dashboard.
 
 **MCP server:** nothing to do. Claude Code starts a fresh server for each session,
 from the current code. In the versions layout a session that was already open keeps

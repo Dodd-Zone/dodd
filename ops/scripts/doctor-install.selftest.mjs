@@ -1,144 +1,107 @@
 // Exercise Doctor and the sync commands against disposable provider homes.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildStatuslineCommand } from './claude-sync.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
+import { artifactCoreRows, artifactStartProblem, isRuntimeFile } from './lib/doctor-artifact.mjs';
+import { assembleArtifact, createLink } from './lib/release-artifact.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const core = path.resolve(scripts, '../..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-doctor-install-'));
-const home = path.join(tmp, 'home');
-const ws = path.join(tmp, 'workspace');
-const claudeDir = path.join(tmp, 'provider-claude');
-const agyHome = path.join(tmp, 'provider-antigravity');
-const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claudeDir, GEMINI_HOME: agyHome };
-for (const key of ['AGY_HOME', 'ANTIGRAVITY_HOME', 'CODEX_HOME']) delete env[key];
 
 function jsonFile(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(value));
 }
 
-function run(script, args, opts) {
-  const result = spawnSync(process.execPath, [path.join(scripts, script), ...args], { env, encoding: 'utf8', timeout: 30_000, ...opts });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
-  return result;
-}
-
-function doctor(args = []) {
-  const result = run('doctor.mjs', ['--ws', ws, '--quick', '--json', ...args]);
-  const report = JSON.parse(result.stdout);
-  assert.equal(result.status, report.counts.fail ? 1 : 0, result.stderr);
-  return (section, check) => report.rows.find((row) => row.section === section && row.check === check);
-}
-
-try {
-  fs.mkdirSync(home);
+function makeFixture(name) {
+  const dir = path.join(tmp, name);
+  const home = path.join(dir, 'home');
+  const ws = path.join(dir, 'workspace');
+  const claudeDir = path.join(dir, 'provider-claude');
+  const agyHome = path.join(dir, 'provider-antigravity');
+  fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(path.join(ws, 'content'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '# Workspace instructions\n');
   fs.writeFileSync(path.join(ws, 'dodd.config.yaml'), '{}\n');
-  const clean = doctor();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claudeDir, GEMINI_HOME: agyHome };
+  for (const key of ['AGY_HOME', 'ANTIGRAVITY_HOME', 'CODEX_HOME']) delete env[key];
+  return { dir, home, ws, claudeDir, agyHome, env };
+}
+
+function runAsync(args, { env, input } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => child.kill(), 30_000);
+    child.stdout.on('data', (c) => { stdout += c; });
+    child.stderr.on('data', (c) => { stderr += c; });
+    child.on('error', (err) => { clearTimeout(timer); reject(err); });
+    child.on('close', (status, signal) => {
+      clearTimeout(timer);
+      try {
+        assert.equal(signal, null, stderr);
+        resolve({ status, stdout, stderr });
+      } catch (e) {
+        reject(e);
+      }
+    });
+    if (input !== undefined) child.stdin.end(input);
+    else child.stdin.end();
+  });
+}
+
+async function runScript(fx, script, args, opts = {}) {
+  return runAsync([path.join(scripts, script), ...args], { env: fx.env, ...opts });
+}
+
+async function doctorReport(fx, args = [], { quick = true } = {}) {
+  const result = await runScript(fx, 'doctor.mjs', ['--ws', fx.ws, ...(quick ? ['--quick'] : []), '--json', ...args]);
+  const report = JSON.parse(result.stdout);
+  assert.equal(result.status, report.counts.fail ? 1 : 0, result.stderr);
+  const find = (section, check) => report.rows.find((row) => row.section === section && row.check === check);
+  return { find, rows: report.rows };
+}
+
+const claude = (row, name) => row('Claude Code', name);
+
+try {
   // The Node floor: 24 or newer is ok; 22 and 23 start but warn (never fail); older fails. Doctor is
   // run with a preload that reports another version, since only one Node is installed here.
   assert.deepEqual(['24.0.0', '26.15.0', '23.9.0', '22.13.0', '20.19.0'].map((v) => nodeFloor(v).level), ['ok', 'ok', 'warn', 'warn', 'bad']);
   const asNode = path.join(tmp, 'as-node.mjs');
   fs.writeFileSync(asNode, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.AS_NODE } });\n");
-  const doctorOn = (version) => {
-    const r = spawnSync(process.execPath, ['--import', pathToFileURL(asNode).href, path.join(scripts, 'doctor.mjs'), '--ws', ws, '--quick', '--json'], { env: { ...env, AS_NODE: version }, encoding: 'utf8', timeout: 30_000 });
-    assert.ifError(r.error);
+  const asNodeUrl = pathToFileURL(asNode).href;
+
+  const cleanFx = makeFixture('clean');
+  const leftoverFx = makeFixture('leftover');
+  const stateOkFx = makeFixture('state-ok');
+  const stateIncFx = makeFixture('state-inc');
+  const pluginsFx = makeFixture('plugins');
+  const packsFx = makeFixture('packs');
+
+  const doctorOn = async (version) => {
+    const r = await runAsync(['--import', asNodeUrl, path.join(scripts, 'doctor.mjs'), '--ws', cleanFx.ws, '--quick', '--json'], {
+      env: { ...cleanFx.env, AS_NODE: version },
+    });
     return JSON.parse(r.stdout).rows.find((row) => row.section === 'Tools' && row.check === 'node');
   };
-  const node24 = doctorOn('24.0.0');
-  assert.equal(node24?.result, 'ok');
-  const node22 = doctorOn('22.14.0');
-  assert.equal(node22?.result, 'warn', 'Node 22 is a warning, not a failure');
-  assert.match(node22.detail, /Node 24 or newer/);
-  assert.equal(doctorOn('20.19.0')?.result, 'fail');
-  const claude = (row, name) => row('Claude Code', name);
-  // Private state is reported as absent (a fresh clone), never as an error or an empty success.
-  assert.equal(clean('Workspace', 'private state')?.result, 'info');
-  assert.match(clean('Workspace', 'private state').detail, /^absent: .*restore/);
-  // The retired exchange has no Doctor section: a leftover exchange setting (instance name, comm folder,
-  // gh account) adds no Exchange or comm folder row, and the folder is never looked at.
+
+  // Set up independent fixtures before running Doctor scenarios concurrently.
   const gone = path.join(tmp, 'no-such-comm-folder');
-  fs.writeFileSync(path.join(ws, 'dodd.config.yaml'), `instance: { name: laptop, kind: work }\nmodules:\n  exchange: { config: { dir: ${JSON.stringify(gone)}, ghUser: someone } }\n  teamcity-ci: { config: { base: https://ci.example } }\njobs:\n  exchange-fetch: { enabled: false }\n  ci-sync: { enabled: false }\n`);
-  const leftover = doctor();
-  const doctorRows = JSON.parse(run('doctor.mjs', ['--ws', ws, '--quick', '--json']).stdout).rows;
-  assert.equal(leftover('Config', 'instance')?.result, 'info');
-  assert.deepEqual(doctorRows.filter((row) => row.section === 'Exchange' || /exchange|comm folder/i.test(row.check)), []);
-  assert.ok(!JSON.stringify(doctorRows).includes(gone), 'doctor must not name or probe the old comm folder');
-  // Settings for the removed support are one note (info), naming each key, never an error.
-  const ignoredRow = leftover('Config', 'ignored settings');
-  assert.equal(ignoredRow?.result, 'info');
-  for (const key of ['modules.teamcity-ci', 'modules.exchange', 'jobs.ci-sync', 'jobs.exchange-fetch']) assert.ok(ignoredRow.detail.includes(key), key);
-  assert.match(ignoredRow.detail, /safe to delete/);
-  assert.ok(!doctorRows.some((row) => row.result === 'fail' && row.section === 'Config'), 'a leftover setting is not a failure');
-  assert.equal(clean('Config', 'ignored settings'), undefined, 'no note when nothing is left over');
-  fs.writeFileSync(path.join(ws, 'dodd.config.yaml'), '{}\n');
-  jsonFile(path.join(ws, '.dodd', 'decisions', 'Q-aaaaaaaa.json'), {});
-  assert.equal(doctor()('Workspace', 'private state')?.result, 'ok');
-  jsonFile(path.join(ws, '.dodd', 'restore-incomplete.json'), {});
-  assert.match(doctor()('Workspace', 'private state')?.detail, /^restore incomplete/);
-  fs.rmSync(path.join(ws, '.dodd'), { recursive: true });
-  assert.equal(claude(clean, 'dodd plugin installation')?.result, 'info');
-  assert.equal(claude(clean, 'statusline quota writer')?.result, 'warn');
-  assert.match(claude(clean, 'quota telemetry').detail, /--only statusline/);
+  fs.writeFileSync(path.join(leftoverFx.ws, 'dodd.config.yaml'), `instance: { name: laptop, kind: work }\nmodules:\n  exchange: { config: { dir: ${JSON.stringify(gone)}, ghUser: someone } }\n  teamcity-ci: { config: { base: https://ci.example } }\njobs:\n  exchange-fetch: { enabled: false }\n  ci-sync: { enabled: false }\n`);
+  jsonFile(path.join(stateOkFx.ws, '.dodd', 'decisions', 'Q-aaaaaaaa.json'), {});
+  jsonFile(path.join(stateIncFx.ws, '.dodd', 'decisions', 'Q-aaaaaaaa.json'), {});
+  jsonFile(path.join(stateIncFx.ws, '.dodd', 'restore-incomplete.json'), {});
 
-  jsonFile(path.join(ws, '.claude', 'settings.json'), { enabledPlugins: { 'dodd@dodd': true } });
-  jsonFile(path.join(claudeDir, 'settings.json'), {
-    statusLine: { type: 'command', command: buildStatuslineCommand({ coreDir: core }) },
-  });
-  fs.mkdirSync(path.join(agyHome, 'config'), { recursive: true });
-  const enabled = doctor();
-  assert.equal(claude(enabled, 'dodd plugin installation')?.result, 'warn');
-  assert.match(claude(enabled, 'dodd plugin installation').detail, /claude plugin install dodd@dodd/);
-  assert.match(claude(enabled, 'statusline quota writer').detail, /configured/);
-  assert.equal(claude(enabled, 'quota telemetry').result, 'info');
-  assert.match(claude(enabled, 'quota telemetry').detail, /terminal/);
-  assert.doesNotMatch(claude(enabled, 'quota telemetry').detail, /claude-sync/);
-  assert.match(enabled('Antigravity', 'plugin').detail, /--agy-home/);
-  assert.ok(enabled('Antigravity', 'home').detail.includes(agyHome));
-
-  const cache = path.join(claudeDir, 'plugins', 'cache', 'dodd');
-  jsonFile(path.join(cache, '.claude-plugin', 'plugin.json'), { name: 'dodd' });
-  const registry = path.join(claudeDir, 'plugins', 'installed_plugins.json');
-  jsonFile(registry, { version: 2, plugins: { 'dodd@dodd': [
-    { scope: 'project', projectPath: path.join(tmp, 'another-workspace'), installPath: cache },
-    { scope: 'user', installPath: path.join(cache, 'missing') },
-  ] } });
-  assert.equal(claude(doctor(), 'dodd plugin installation').result, 'warn');
-
-  jsonFile(registry, { version: 2, plugins: { 'dodd@dodd': [{ scope: 'project', projectPath: ws, installPath: cache }] } });
-  const statusline = run('statusline.mjs', [], { input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 12 } } }) });
-  assert.equal(statusline.status, 0, statusline.stderr);
-  assert.match(statusline.stdout, /5h:12%/);
-  const explicitHome = path.join(tmp, 'explicit-antigravity');
-  fs.mkdirSync(path.join(explicitHome, 'config'), { recursive: true });
-  const syncArgs = ['--ws', ws, '--only', 'plugin', '--json'];
-  const sync = run('agy-sync.mjs', syncArgs);
-  assert.equal(sync.status, 0, sync.stderr);
-  assert.equal(JSON.parse(sync.stdout).agyHome, agyHome);
-  const explicit = run('agy-sync.mjs', [...syncArgs, '--agy-home', explicitHome, '--check']);
-  assert.equal(JSON.parse(explicit.stdout).agyHome, explicitHome);
-  assert.equal(JSON.parse(explicit.stdout).pieces.plugin.status, 'missing');
-
-  const observed = doctor(['--agy-home', explicitHome]);
-  assert.equal(claude(observed, 'dodd plugin installation').result, 'ok');
-  assert.equal(claude(observed, 'quota telemetry').result, 'ok');
-  assert.match(claude(observed, 'quota telemetry').detail, /observed/i);
-  assert.ok(observed('Antigravity', 'home').detail.includes(explicitHome));
-  assert.ok(doctor()('Antigravity', 'plugin').detail.includes(agyHome));
-  assert.equal(fs.existsSync(path.join(home, '.gemini')), false, 'default Antigravity home was untouched');
-
-  jsonFile(path.join(claudeDir, 'state', 'rate-limits.json'), { rate_limits: null });
-  assert.equal(claude(doctor(), 'quota telemetry').result, 'info', 'a statusline file without quota windows is not telemetry');
-  // Packs: each contract pack's state, and a command naming a file that is not there (a pack that is not built).
-  const packDir = (id) => path.join(ws, 'packs', id);
+  const packDir = (id) => path.join(packsFx.ws, 'packs', id);
   const makePack = (id, built) => {
     fs.mkdirSync(path.join(packDir(id), 'modules', `${id}-mod`), { recursive: true });
     fs.writeFileSync(path.join(packDir(id), 'modules', `${id}-mod`, 'dodd.module.yaml'), `name: ${id}-mod\n`);
@@ -151,10 +114,61 @@ try {
   const packIds = ['fx-built', 'fx-unbuilt', 'fx-off'];
   packIds.forEach((id) => makePack(id, id !== 'fx-unbuilt'));
   const roots = packIds.map((id) => `  - ${JSON.stringify(path.join(packDir(id), 'modules'))}`).join('\n');
-  fs.writeFileSync(path.join(ws, 'dodd.config.yaml'), `moduleRoots:\n${roots}\n`);
-  fs.mkdirSync(path.join(ws, '.dodd'), { recursive: true });
-  fs.writeFileSync(path.join(ws, '.dodd', 'machine.yaml'), 'version: 1\npackOverrides:\n  fx-off: { enabled: false }\n');
-  const packs = doctor();
+  fs.writeFileSync(path.join(packsFx.ws, 'dodd.config.yaml'), `moduleRoots:\n${roots}\n`);
+  fs.mkdirSync(path.join(packsFx.ws, '.dodd'), { recursive: true });
+  fs.writeFileSync(path.join(packsFx.ws, '.dodd', 'machine.yaml'), 'version: 1\npackOverrides:\n  fx-off: { enabled: false }\n');
+
+  // Wave 1: independent scenarios run concurrently.
+  const [cleanRep, node24, node22, node20, leftoverRep, stateOkRep, stateIncRep, packsRep] = await Promise.all([
+    doctorReport(cleanFx),
+    doctorOn('24.0.0'),
+    doctorOn('22.14.0'),
+    doctorOn('20.19.0'),
+    doctorReport(leftoverFx),
+    doctorReport(stateOkFx),
+    doctorReport(stateIncFx),
+    doctorReport(packsFx),
+  ]);
+
+  const clean = cleanRep.find;
+
+  // The full run (no --quick) reaches the slow checks, the job definitions among them: it must
+  // finish with a report (a full run once crashed on an unimported helper there).
+  const full = await doctorReport(makeFixture('full'), [], { quick: false });
+  assert.equal(full.find('Config', 'job definitions')?.result, 'ok', JSON.stringify(full.find('Config', 'job definitions')));
+  assert.match(full.find('Config', 'job definitions').detail, /job definition\(s\) valid/);
+  assert.equal(node24?.result, 'ok');
+  assert.equal(node22?.result, 'warn', 'Node 22 is a warning, not a failure');
+  assert.match(node22.detail, /Node 24 or newer/);
+  assert.equal(node20?.result, 'fail');
+
+  // Private state is reported as absent (a fresh clone), never as an error or an empty success.
+  assert.equal(clean('Workspace', 'private state')?.result, 'info');
+  assert.match(clean('Workspace', 'private state').detail, /^absent: .*restore/);
+  assert.equal(clean('Config', 'ignored settings'), undefined, 'no note when nothing is left over');
+  assert.equal(claude(clean, 'dodd plugin installation')?.result, 'info');
+  assert.equal(claude(clean, 'statusline quota writer')?.result, 'warn');
+  assert.match(claude(clean, 'quota telemetry').detail, /--only statusline/);
+
+  // The retired exchange has no Doctor section: a leftover exchange setting (instance name, comm folder,
+  // gh account) adds no Exchange or comm folder row, and the folder is never looked at.
+  const leftover = leftoverRep.find;
+  const doctorRows = leftoverRep.rows;
+  assert.equal(leftover('Config', 'instance')?.result, 'info');
+  assert.deepEqual(doctorRows.filter((row) => row.section === 'Exchange' || /exchange|comm folder/i.test(row.check)), []);
+  assert.ok(!JSON.stringify(doctorRows).includes(gone), 'doctor must not name or probe the old comm folder');
+  // Settings for the removed support are one note (info), naming each key, never an error.
+  const ignoredRow = leftover('Config', 'ignored settings');
+  assert.equal(ignoredRow?.result, 'info');
+  for (const key of ['modules.teamcity-ci', 'modules.exchange', 'jobs.ci-sync', 'jobs.exchange-fetch']) assert.ok(ignoredRow.detail.includes(key), key);
+  assert.match(ignoredRow.detail, /safe to delete/);
+  assert.ok(!doctorRows.some((row) => row.result === 'fail' && row.section === 'Config'), 'a leftover setting is not a failure');
+
+  assert.equal(stateOkRep.find('Workspace', 'private state')?.result, 'ok');
+  assert.match(stateIncRep.find('Workspace', 'private state')?.detail, /^restore incomplete/);
+
+  // Packs: each contract pack's state, and a command naming a file that is not there (a pack that is not built).
+  const packs = packsRep.find;
   assert.equal(packs('Packs', 'pack fx-built')?.result, 'ok');
   assert.equal(packs('Packs', 'pack fx-built').detail, 'active');
   assert.equal(packs('Packs', 'pack fx-off')?.result, 'info');
@@ -163,6 +177,170 @@ try {
   assert.equal(packs('Packs', 'pack fx-unbuilt command fx-unbuilt-cmd')?.result, 'warn');
   assert.equal(packs('Packs', 'pack fx-unbuilt command fx-unbuilt-cmd').detail, "pack 'fx-unbuilt' is not built: run its build step");
   assert.equal(packs('Packs', 'pack fx-built command fx-built-cmd'), undefined, 'a built pack has no command warning');
+
+  // Wave 2: plugin/statusline/agy-sync progression scenarios (isolated copies so each state runs concurrently).
+  const pluginsWrongFx = makeFixture('plugins-wrong');
+  const pluginsEmptyRateFx = makeFixture('plugins-empty-rate');
+  const setupPluginsBase = (fx) => {
+    jsonFile(path.join(fx.ws, '.claude', 'settings.json'), { enabledPlugins: { 'dodd@dodd': true } });
+    jsonFile(path.join(fx.claudeDir, 'settings.json'), {
+      statusLine: { type: 'command', command: buildStatuslineCommand({ coreDir: core }) },
+    });
+    fs.mkdirSync(path.join(fx.agyHome, 'config'), { recursive: true });
+  };
+  setupPluginsBase(pluginsFx);
+  setupPluginsBase(pluginsWrongFx);
+  setupPluginsBase(pluginsEmptyRateFx);
+
+  const wrongCache = path.join(pluginsWrongFx.claudeDir, 'plugins', 'cache', 'dodd');
+  jsonFile(path.join(wrongCache, '.claude-plugin', 'plugin.json'), { name: 'dodd' });
+  jsonFile(path.join(pluginsWrongFx.claudeDir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': [
+    { scope: 'project', projectPath: path.join(tmp, 'another-workspace'), installPath: wrongCache },
+    { scope: 'user', installPath: path.join(wrongCache, 'missing') },
+  ] } });
+  jsonFile(path.join(pluginsEmptyRateFx.claudeDir, 'state', 'rate-limits.json'), { rate_limits: null });
+
+  const installedFx = makeFixture('plugins-installed');
+  setupPluginsBase(installedFx);
+  const cache = path.join(installedFx.claudeDir, 'plugins', 'cache', 'dodd');
+  jsonFile(path.join(cache, '.claude-plugin', 'plugin.json'), { name: 'dodd' });
+  jsonFile(path.join(installedFx.claudeDir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': [{ scope: 'project', projectPath: installedFx.ws, installPath: cache }] } });
+  const explicitHome = path.join(installedFx.dir, 'explicit-antigravity');
+  fs.mkdirSync(path.join(explicitHome, 'config'), { recursive: true });
+  const syncArgs = ['--ws', installedFx.ws, '--only', 'plugin', '--json'];
+
+  const [enabledRep, wrongRep, emptyRateRep, statusline, sync, explicit] = await Promise.all([
+    doctorReport(pluginsFx),
+    doctorReport(pluginsWrongFx),
+    doctorReport(pluginsEmptyRateFx),
+    runScript(installedFx, 'statusline.mjs', [], { input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 12 } } }) }),
+    runScript(installedFx, 'agy-sync.mjs', syncArgs),
+    runScript(installedFx, 'agy-sync.mjs', [...syncArgs, '--agy-home', explicitHome, '--check']),
+  ]);
+
+  const enabled = enabledRep.find;
+  assert.equal(claude(enabled, 'dodd plugin installation')?.result, 'warn');
+  assert.match(claude(enabled, 'dodd plugin installation').detail, /claude plugin install dodd@dodd/);
+  assert.match(claude(enabled, 'statusline quota writer').detail, /configured/);
+  assert.equal(claude(enabled, 'quota telemetry').result, 'info');
+  assert.match(claude(enabled, 'quota telemetry').detail, /terminal/);
+  assert.doesNotMatch(claude(enabled, 'quota telemetry').detail, /claude-sync/);
+  assert.match(enabled('Antigravity', 'plugin').detail, /--agy-home/);
+  assert.ok(enabled('Antigravity', 'home').detail.includes(pluginsFx.agyHome));
+
+  assert.equal(claude(wrongRep.find, 'dodd plugin installation').result, 'warn');
+  assert.equal(claude(emptyRateRep.find, 'quota telemetry').result, 'info', 'a statusline file without quota windows is not telemetry');
+
+  assert.equal(statusline.status, 0, statusline.stderr);
+  assert.match(statusline.stdout, /5h:12%/);
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.equal(JSON.parse(sync.stdout).agyHome, installedFx.agyHome);
+  assert.equal(JSON.parse(explicit.stdout).agyHome, explicitHome);
+  assert.equal(JSON.parse(explicit.stdout).pieces.plugin.status, 'missing');
+
+  const [observedRep, defaultRep] = await Promise.all([
+    doctorReport(installedFx, ['--agy-home', explicitHome]),
+    doctorReport(installedFx),
+  ]);
+  const observed = observedRep.find;
+  assert.equal(claude(observed, 'dodd plugin installation').result, 'ok');
+  assert.equal(claude(observed, 'quota telemetry').result, 'ok');
+  assert.match(claude(observed, 'quota telemetry').detail, /observed/i);
+  assert.ok(observed('Antigravity', 'home').detail.includes(explicitHome));
+  assert.ok(defaultRep.find('Antigravity', 'plugin').detail.includes(installedFx.agyHome));
+  assert.equal(fs.existsSync(path.join(installedFx.home, '.gemini')), false, 'default Antigravity home was untouched');
+
+  // A release artifact's Core rows: integrity against dodd-release.json instead of git. A fixture
+  // tree is assembled into an artifact by the release library, then tampered with step by step.
+  const art = path.join(tmp, 'artifact core');
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(art, rel)), { recursive: true });
+    fs.writeFileSync(path.join(art, rel), text);
+  };
+  const SQLITE = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
+  const SHARP = 'node_modules/@img/sharp-fixture/lib/sharp.node';
+  put('package.json', '{"name":"fixture","version":"1.2.3"}\n');
+  put('packages/core-lib/package.json', '{"name":"@dodd/core-lib"}\n');
+  put('apps/control-plane/.next/BUILD_ID', 'fixture-build\n');
+  put(SQLITE, 'native\n');
+  put(SHARP, 'sharp native\n');
+  createLink(art, { path: 'node_modules/@dodd/core-lib', target: '../../packages/core-lib', type: 'dir' });
+  const host = { platform: process.platform, arch: process.arch };
+  await assembleArtifact({ root: art, outDir: path.join(tmp, 'artifact out'), buildIdFile: 'apps/control-plane/.next/BUILD_ID', release: {
+    kind: 'core', name: 'dodd-core', repo: 'Dodd-Zone/dodd', version: '1.2.3', commit: 'ab'.repeat(20), sourceDateEpoch: 1700000000,
+    ...host, node: { version: process.version, abi: process.versions.modules },
+  } });
+  const otherAbi = { version: 'v0.0.0', abi: '1' };
+  const sameAbi = { version: process.version, abi: process.versions.modules };
+  const artRows = (opts = {}) => Object.fromEntries(artifactCoreRows(art, { checkModes: false, node: otherAbi, ...opts }).map((r) => [r.check, r]));
+  let a = artRows();
+  assert.equal(a['release artifact']?.result, 'info');
+  assert.match(a['release artifact'].detail, /^dodd-core 1\.2\.3 for .* \(tag v1\.2\.3, commit abababababab\)/);
+  assert.equal(a.integrity?.result, 'ok', a.integrity?.detail);
+  assert.match(a.integrity.detail, /^5 files and 1 links match dodd-release\.json/);
+  assert.equal(a.platform, undefined);
+  // The launcher's quick check: a valid manifest for this platform with the release's build.
+  assert.equal(artifactStartProblem(art), null);
+  const artAlias = path.join(tmp, 'artifact alias');
+  fs.symlinkSync(art, artAlias, 'junction');
+  assert.equal(artifactStartProblem(artAlias), null, 'the start check passes through a link to the core');
+  fs.unlinkSync(artAlias);
+  assert.match(artifactStartProblem(art, { host: 'plan9-x64' }), /built for .*, this machine is plan9-x64/);
+  // What the running core writes is not a change: Next's runtime cache and trace, ensure-native's aside copy.
+  put('apps/control-plane/.next/cache/fetch-cache/x', 'runtime\n');
+  put('apps/control-plane/.next/trace', 'runtime trace\n');
+  put(`${SQLITE}.shared-12-34`, 'old binary\n');
+  assert.equal(artRows().integrity.result, 'ok', 'runtime files are not extra');
+  // The ignore list is anchored: the same names elsewhere, or under another part of .next, are extra.
+  assert.equal(isRuntimeFile('node_modules/x/apps/control-plane/.next/cache/a.js'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/.next/trace/x'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/.next/server/x.js'), false);
+  assert.equal(isRuntimeFile('node_modules/better-sqlite3/build/Release/other.node.shared-1-2', [SQLITE]), false, 'an aside copy counts only for a native binary itself');
+  assert.equal(isRuntimeFile(`${SQLITE}.shared-1-x`, [SQLITE]), false);
+  put('apps/control-plane/.next/server/x.js', 'planted\n');
+  assert.match(artRows().integrity.detail, /1 not in the release \(apps\/control-plane\/\.next\/server\/x\.js\)/);
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/server'), { recursive: true });
+  // better-sqlite3's binary replaced for another Node ABI is ensure-native's repair: integrity holds
+  // but never says every file matches. With the build's own ABI it is a change.
+  put(SQLITE, 'rebuilt\n');
+  a = artRows();
+  assert.equal(a.integrity.result, 'ok', a.integrity.detail);
+  assert.match(a.integrity.detail, /^4 of 5 files and 1 links match dodd-release\.json; node_modules\/better-sqlite3\/build\/Release\/better_sqlite3\.node was replaced by ensure-native/);
+  assert.equal(a['native modules']?.result, 'info');
+  assert.equal(artRows({ node: sameAbi }).integrity.result, 'fail', 'the same ABI needs no repair');
+  // With the installer's receipt, the repair must be the one it recorded.
+  assert.equal(artRows({ repaired: { [SQLITE]: '0'.repeat(64) } }).integrity.result, 'fail');
+  const digest = crypto.createHash('sha256').update('rebuilt\n').digest('hex');
+  assert.equal(artRows({ repaired: { [SQLITE]: digest } }).integrity.result, 'ok');
+  // Any other changed native binary (sharp's) is a change, whatever the ABI.
+  put(SHARP, 'junk\n');
+  a = artRows();
+  assert.equal(a.integrity.result, 'fail');
+  assert.match(a.integrity.detail, /1 changed \(node_modules\/@img\/sharp-fixture\/lib\/sharp\.node\)/);
+  put(SHARP, 'sharp native\n');
+  // Changed, extra and missing files and a missing link fail, each named.
+  put('package.json', '{"name":"fixture","version":"9.9.9"}\n');
+  put('ops/added.mjs', 'export {};\n');
+  fs.mkdirSync(path.join(art, 'ops', 'empty-added'), { recursive: true });
+  fs.mkdirSync(path.join(art, 'apps/control-plane/.next/cache/images'), { recursive: true });
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/BUILD_ID'));
+  fs.rmSync(path.join(art, 'node_modules/@dodd/core-lib'), { recursive: false, force: true });
+  a = artRows();
+  assert.equal(a.integrity.result, 'fail');
+  for (const re of [/1 changed \(package\.json\)/, /1 missing \(apps\/control-plane\/\.next\/BUILD_ID\)/, /1 not in the release \(ops\/added\.mjs\)/, /2 empty folder\(s\) not in the release \(node_modules\/@dodd, ops\/empty-added\)/, /1 link\(s\) missing \(node_modules\/@dodd\/core-lib\)/, /reinstall this release/]) assert.match(a.integrity.detail, re);
+  assert.match(artifactStartProblem(art), /shipped dashboard build .*missing.* is not the release's \(fixture-build\)/);
+  put('apps/control-plane/.next/BUILD_ID', 'another-build\n');
+  assert.match(artifactStartProblem(art), /\(apps\/control-plane\/\.next\/BUILD_ID: another-build\) is not the release's/);
+  // Another platform's artifact, and an unreadable or empty manifest.
+  assert.equal(artRows({ host: 'plan9-x64' }).platform?.result, 'fail');
+  fs.writeFileSync(path.join(art, 'dodd-release.json'), '{}\n');
+  assert.match(artifactStartProblem(art), /not a valid release manifest/);
+  fs.writeFileSync(path.join(art, 'dodd-release.json'), '{ not json');
+  assert.match(artifactStartProblem(art), /cannot be read/);
+  a = artRows();
+  assert.equal(a['release manifest']?.result, 'fail');
+  assert.equal(a.integrity, undefined);
+
   console.log('doctor install selftest passed');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -179,7 +179,7 @@ follows it.
      with fallbacks, so an install can update before it migrates.
 5. **Pull request** into `stage`, the repo's default branch (`gh pr create` and
    `wt land` target it). CI runs the leak scan with the private denylist, the
-   typecheck and the self-tests the changed paths select, on Node 24
+   typecheck and the self-tests the changed paths select, on Node 26
    ([maintenance.md](maintenance.md), "CI cost and the runner"; the full suite on
    Node 24 and 26 runs on the merge train and on `stage`, "Merge train" below); `pr-text.yml` leak-scans the PR's title and body
    (`--text`) on every open, edit and push, since the file scan never sees them.
@@ -718,6 +718,26 @@ the release commit it cannot fast-forward: the script says to bring `main` into
 exits 1, the tag and GitHub release done. `--bundle <dir>` also writes a bundle
 for a PC without the remote ("Without the remote").
 
+**What publishing the release triggers.** Creating the GitHub release publishes it,
+and that starts `.github/workflows/release-artifacts.yml` ("The release workflow"
+below): it builds, checks and smokes the release artifacts on Windows, Linux and
+macOS, then attests them and uploads them, their manifests and `SHA256SUMS` to the
+release, about 10 to 30 minutes later. `--finish` itself is unchanged and does not
+wait for it; it publishes the release only after `main` holds the tag's commit, so
+the workflow's on-`main` check passes. Any token starts it, a person's or a GitHub
+App installation's (`gh release create` as `--finish` runs it), except a workflow's
+own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
+it. Check the run under Actions > release-artifacts. When it fails the release has no
+assets. Git installs are not affected. `dodd update` lists only releases that carry
+this platform's artifact, so installed releases do not see it. A new install does:
+`npx @dodd-zone/dodd@latest setup` takes the latest release and fails (`no-asset`)
+while that release has no files, unless you pass `--tag <previous release>`:
+- **A runner or network flake:** **Re-run failed jobs** on that run, within 7 days
+  (the passed platforms' files are kept that long).
+- **A failure in the workflow or the scripts themselves:** a re-run uses the tag
+  commit's files, and a manual run never publishes, so fix it in a PR and release
+  the next patch version.
+
 The finish timing summary reports the CI wait on the merge commit and the
 publication phase, from tagging through the GitHub release, any configured
 snapshot publication, stage synchronization and the optional bundle. A finish
@@ -745,6 +765,252 @@ personal account and `gh`'s active account is a work one, set
 The generated PR shows a portable finish command. If you selected an account
 explicitly, use the continuation printed locally by `--prepare` or supply the
 account override when running `--finish`.
+
+## Release artifacts
+
+A release artifact is the core ready to run on one platform, without git, pnpm or a
+build on the user's machine: the tag's files, the production `node_modules` and the
+built dashboard (`.next`), in one tarball with a manifest of every file. Releases are
+built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified) by the
+release workflow (below). `npx @dodd-zone/dodd@latest setup` installs one
+([setup.md](setup.md#install)), and `dodd update` replaces it with the next release's
+([The update transaction](#the-update-transaction-v052)). Git clones stay the
+contributors' install.
+
+**What each release publishes** (the release workflow uploads them to the GitHub
+release):
+
+| Asset | What it is |
+| --- | --- |
+| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, `darwin-arm64` | The artifact. |
+| `dodd-core-<version>-<platform>-<arch>.dodd-release.json`, one per platform | Its [manifest](#the-manifest-dodd-releasejson-schema-doddrelease1): every file with its SHA-256, and the links to create. The same bytes as `dodd-release.json` inside the tarball. |
+| `SHA256SUMS` | One line for each of the six files above. |
+| An attestation for each of the six | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
+
+[Verify a release by hand](#verify-a-release-by-hand) shows how to check them
+yourself; installs and updates do the same checks.
+
+**Build one** on the platform it is for: it always builds for the machine it runs on
+(the install and the native binaries are per OS, so there is no cross-build):
+
+```bash
+node ops/scripts/build-artifact.mjs --tag v0.61.0 --out <dir>
+```
+
+It works from the tag in `--repo` (default: this checkout), never from the working
+tree, and refuses when `package.json` at the tag carries another version or a
+`NEXT_PUBLIC_*` variable is set (Next would bake it into the build). The export
+ignores `core.autocrlf`, so files keep the line endings they were committed with. It
+works in `<tmp>/dodd-artifact/<version>-<platform>-<arch>` (`--work` for another
+folder; it must be empty, and is deleted afterwards unless `--keep-work`). The name
+is fixed so the paths Next bakes into the bundles stay the same from build to build on
+one machine. There it:
+
+1. exports the tag (`git archive`) into a build tree, installs it
+   (`pnpm install --frozen-lockfile`, hoisted linker) and runs `next build`
+   (`--skip-typecheck` when CI has already typechecked);
+2. exports the tag again into the ship tree, installs production dependencies only
+   (`--prod`, hoisted: a flat `node_modules` whose only links are the `@dodd/*`
+   workspace packages), runs `ensure-native`, and copies the build's `.next` without
+   `cache/`;
+3. prunes, checks for the build machine's paths (below), writes `dodd-release.json`
+   into the tree and packs it.
+
+Into `--out` it writes the tarball `dodd-core-<version>-<platform>-<arch>.tar.gz`,
+the same manifest as `dodd-core-<version>-<platform>-<arch>.dodd-release.json` (one
+per platform, since each lists its own files) and `<tarball>.sha256`, two
+`SHA256SUMS` lines (the tarball and the manifest asset); it prints them last. `--no-install --no-build` makes a
+tree-only artifact (the self-test uses it); `--dry-run` only names the artifact.
+
+**What is pruned** (`corePruneRules` in `lib/release-artifact.mjs`, the one place to
+change it):
+
+| Rule | Paths | Why |
+| --- | --- | --- |
+| `workflows` | `.github/workflows` | CI only |
+| `e2e` | `apps/control-plane/e2e` | browser tests |
+| `next-cache` | `apps/control-plane/.next/cache` | build cache |
+| `next-trace` | `apps/control-plane/.next/trace` | the build's trace: timestamps and the build folder's paths |
+| `pnpm-state` | `node_modules/.modules.yaml`, `node_modules/.pnpm` | pnpm's install state: the build machine's store and folder paths and a timestamp; nothing reads it at run time |
+| `next-swc` | `**/node_modules/@next/swc-*` | the Next compiler (about 140 MB): needed only to build or for `next dev`. `--keep-swc` keeps the one for this platform. |
+
+**The tarball is reproducible.** The same tree always gives the same tar stream, and
+with the same Node (its zlib) the same `.tar.gz` bytes: entries sorted by path (byte order), files only (no folder or link
+entries), every mtime the tag commit's time, modes `0644` or `0755` (an execute bit,
+or a `#!` first line on Windows), uid and gid 0 with no user names, ustar headers
+with a PAX `path` record for long or non-ASCII paths, and gzip level 9 with mtime 0
+and the OS byte set to 255. `release-artifact.selftest.mjs` builds two fixture trees
+written in different orders with different mtimes, and runs the CLI twice on a
+fixture repo, and compares the bytes.
+
+Reproducible means "the same tree packs to the same bytes", not "two builds give the
+same tree": `next build` picks a new `BUILD_ID` each time.
+
+**The build machine's paths.** Next writes the build folder's absolute path into
+hundreds of files of `.next` (`required-server-files.json`, every page and route
+bundle's `resolvedPagePath`, the client reference manifests). On a release runner
+that is a neutral runner path; on a personal machine it holds the user name. So
+before packing, the builder searches every shipped file's raw bytes, binaries
+included (a native module built on the machine embeds its build path), as UTF-8 and as
+UTF-16LE, and refuses when one contains this machine's home folder, the user name as a
+folder (`/<user>/` or `\<user>\`) or the work folder, in any of the spellings a
+bundle uses (either slash, JSON-escaped backslashes, lower case). It names the files
+and the kind of path, never the path itself. The check is skipped when `CI=true`
+(the release workflow) and with `--allow-local-paths`, which is for testing an
+artifact locally (the build prints a line saying it was skipped): never publish one
+built that way.
+
+**Links are not in the tarball.** The manifest lists them, and the installer creates
+each one (a junction for a folder on Windows, a relative symlink elsewhere;
+`createLink`). A build refuses a link that is broken or points outside the tree.
+
+**Installing from a tarball** (`fetchRelease` in `lib/release-fetch.mjs` does the
+checks up to `readTar` and the manifest comparison; `prepareArtifactVersion` in
+`lib/versions.mjs` does the rest) goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
+attestation) before reading a byte of it; gunzip it with zlib's `maxOutputLength` set
+(gunzip runs before `readTar`'s limits can apply); `readTar` it, which throws on
+anything malformed (a size that is not octal, an entry past the end of the data or
+over the limits in `TAR_LIMITS`, a bad PAX record or a PAX `size` record, a missing
+end-of-archive marker); `writeEntries` into a new, empty folder, which first refuses
+unsafe (`..`, drive, `:`), duplicate and case-only-different paths and a payload
+named `.dodd-release-receipt.json` in any case. Then check that the manifest asset
+hashes to its `SHA256SUMS` line and equals the `dodd-release.json` inside the
+tarball byte for byte, before trusting its links: only then `createLink` each
+manifest link, and last `verifyTree`.
+
+**Check a built artifact** the way an install will read it (the order above, without
+the attestation):
+
+```bash
+node ops/scripts/artifact-check.mjs --tag v0.61.0 --tarball <dir>/dodd-core-0.61.0-win32-x64.tar.gz --into <new folder>
+node <new folder>/ops/scripts/core-only-smoke.mjs --core <new folder>
+```
+
+`artifact-check.mjs` checks the tarball and the manifest asset against their
+`SHA256SUMS` lines (`--sums <file>`, default the `<tarball>.sha256` beside it),
+extracts into the new folder, and checks that the `dodd-release.json` inside is the
+asset, is for `--tag` (its `tag` and `version`) and was built for this platform. Then
+it creates the links, runs `verifyTree` with the manifest pinned, and last runs the
+MCP smoke (`smokeMcp`) against a throwaway copy of the artifact's
+`templates/workspace` (`--no-mcp` skips it). It leaves the folder for
+`core-only-smoke.mjs --core`, which starts it and checks health, every page and
+doctor's integrity row (docs/setup.md).
+
+### The release workflow
+
+`.github/workflows/release-artifacts.yml` makes the artifacts of every core release.
+
+- **When:** a GitHub release is published (`release.mjs --finish` creates it;
+  "Releasing" above).
+- **Tag** (one job): settles the tag and its commit for every other job. A release's
+  tag must still be at the release event's commit and must be on `main`
+  (`refs/remotes/origin/main`, named in full so a tag called `origin/main` cannot
+  stand in for it), or nothing is built. Each build refuses to start when the tag now
+  resolves to another commit, and Sums refuses a manifest whose `tag` or `commit`
+  differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
+  mix in a platform built from an unchecked commit.
+- **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
+  `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
+  commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
+  extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
+  its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
+  gated on `MACOS_CI`: hosted runners are free on this public repo, and
+  `darwin-arm64` is a release platform.
+- **Sums:** when every platform passed, one job downloads each platform's files by
+  name into a folder of their own. It refuses any other file, and a `.sha256` that
+  lists anything but that platform's tarball and manifest. It checks them, and combines
+  the six lines into `SHA256SUMS`. A failed platform means no assets at all.
+- **Publish** (release only): checks it holds exactly the six assets and
+  `SHA256SUMS`, and that they match. It attests every asset listed in `SHA256SUMS`
+  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads the
+  six by name with `gh release upload --clobber`, so a re-run replaces a partial
+  upload, and `SHA256SUMS` last.
+- **Verify a downloaded asset:** [Verify a release by hand](#verify-a-release-by-hand)
+  below.
+- **Dry run:** a pull request that changes the workflow, `build-artifact.mjs`,
+  `artifact-check.mjs`, `lib/release-artifact.mjs` or `core-only-smoke.mjs` runs it
+  as a check; any branch can run it by hand: Actions > release-artifacts > Run
+  workflow, or `gh workflow run release-artifacts.yml --repo Dodd-Zone/dodd --ref
+  <branch> [-f tag=v<X.Y.Z>]`. Tag, Build and Sums run as above, with artifact names
+  starting `dryrun-`; Publish is skipped. A given `tag` that is not on `main` gets a
+  warning. With no `tag`, it builds the run's own commit under a tag
+  `v<package.json version>` made in each runner and never pushed. A tag from before
+  this workflow cannot pass: its own smoke has no `--core`.
+- **Permissions:** the workflow grants nothing by default. Tag, Build and Sums can
+  only read; Publish alone has `contents: write`, `id-token: write` (the signing
+  certificate) and `attestations: write`, and checks out no code. Actions are pinned
+  by commit SHA, with the version in a comment, and use no caches. No secrets: the
+  job token does it all. The organization's and repository's Actions settings must
+  not cap the token below these job-level permissions. When they restrict which
+  actions may run, they must allow `actions/*` and `pnpm/action-setup`.
+- **Who can make a release tag:** anyone who can push a `v*` tag and publish a
+  release could start a release run. The on-`main` and same-commit checks limit the
+  damage. A tag ruleset on the repository closes it: for `v*` tags, it blocks
+  creation, update (a force-move) and deletion for everyone but release maintainers.
+
+### Verify a release by hand
+
+The install and the update check every release they take. To check one yourself,
+for example before copying it to a PC without access to GitHub, download the
+platform's files and `SHA256SUMS`, check the sums, then the attestation (with the
+[GitHub CLI](https://cli.github.com), signed in):
+
+```bash
+gh release download v0.61.0 --repo Dodd-Zone/dodd \
+  --pattern 'dodd-core-0.61.0-win32-x64.*' --pattern SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify dodd-core-0.61.0-win32-x64.tar.gz --repo Dodd-Zone/dodd \
+  --signer-workflow Dodd-Zone/dodd/.github/workflows/release-artifacts.yml \
+  --source-ref refs/tags/v0.61.0 --deny-self-hosted-runners
+```
+
+`sha256sum` comes with Git for Windows' Bash; on a Mac, use `shasum -a 256 --check
+--ignore-missing SHA256SUMS`. The attestation check pins the repository, this
+workflow, the tag and GitHub-hosted runners: `--repo` alone also accepts an
+attestation made by any other workflow or ref of the repository. Run it on the
+`.dodd-release.json` as well when you want the manifest's attestation too.
+`fetch-release.mjs --cache <dir> --from <folder>` (or `--org <org>` in place of
+`--cache`) then runs the install's own checks on the folder without installing
+anything ([Release artifacts from
+GitHub](#release-artifacts-from-github)).
+
+### The manifest, `dodd-release.json` (schema `dodd.release/1`)
+
+| Key | Value |
+| --- | --- |
+| `schema` | `"dodd.release/1"` |
+| `kind` | `"core"` or `"pack"` |
+| `name` | the artifact's base name: `dodd-core`, or `dodd-pack-<id>` |
+| `repo` | `owner/name` of the source repository, `Dodd-Zone/dodd` for the core |
+| `version`, `tag`, `commit` | `X.Y.Z`, `vX.Y.Z` and the tag's full commit SHA |
+| `sourceDateEpoch` | the commit time in seconds; every tar entry's mtime |
+| `platform`, `arch` | Node's `process.platform` and `process.arch` of the build, or both `null` for a platform-neutral pack |
+| `node` | `{ version, abi }` of the Node that built it (`process.versions.modules`), or `null` for a pack |
+| `buildId` | the dashboard's Next `BUILD_ID` (letters, digits, `_`, `-`; at most 64), or `null` |
+| `artifact` | the tarball's file name, `<name>-<version>[-<platform>-<arch>].tar.gz` |
+| `links` | `[{ path, target, type }]`: `target` relative to the link's folder (some `../` steps, then names), `type` `dir` or `file`. No link sits inside another link or points at or through one. |
+| `native` | the files a native-module repair (`ensure-native`) may replace: every `*.node` file |
+| `pruned` | `[{ rule, paths }]`: what each prune rule removed |
+| `files` | `[{ path, mode, size, sha256 }]`, sorted by path; `mode` is `"0644"` or `"0755"` |
+| `totals` | `{ files, bytes }` over `files` |
+
+Paths are relative with forward slashes and no `.`, `..`, drive or `:` (on Windows a
+`:` would name an NTFS alternate data stream). `files` holds every
+file of the tree except `dodd-release.json` itself and the installer's receipt
+`.dodd-release-receipt.json`. Readers ignore keys they do not know; a change that
+breaks a reader bumps the schema to `dodd.release/2`. The same file is used by pack
+artifacts (`kind: "pack"`).
+
+**Checking a tree against it.** `verifyTree(dir, manifest, options)` in
+`lib/release-artifact.mjs` re-hashes every file, offline, and reports missing, extra
+and changed files (content, and mode off Windows), extra empty folders, and missing,
+wrong or extra links. Two options come from the installer's receipt:
+`manifestSha256` pins the tree's own `dodd-release.json` (a replaced manifest is then
+caught; without it the file is `not-checked`), and `repaired` (`{ path: sha256 }`)
+lists the native binaries `ensure-native` replaced: a changed file listed in `native`
+passes only when it hashes to its entry. `validateManifest` checks the schema alone.
+The library also reads tar (`readTar`, `writeEntries`), so nothing depends on a
+system `tar`.
 
 ## Publishing to a release repo
 
@@ -1059,6 +1325,106 @@ node ops/scripts/upgrade.mjs --ws <workspace>
 Then do the upgrade notes, any migration that waits for your yes, and restart the
 dashboard.
 
+### Release artifacts from GitHub
+
+`upgrade.mjs` checks git for a git core: release tags fetched from `origin`. A core
+installed from a [release artifact](#release-artifacts) checks GitHub Releases instead
+(`lib/releases.mjs` `releaseSource`; the release-check job and the dashboard's Update now
+read the same source): one Releases API page, the published releases that carry this
+platform's tarball, its manifest asset and `SHA256SUMS`, newest first; the newest one above
+the installed version (or `--to`) has its tag checked to be on main, and one that is not is
+listed as rejected while the next one is checked (`listReleases` in `lib/release-fetch.mjs`).
+How the update then installs it is in [The update transaction](#the-update-transaction-v052).
+The download-and-verify step also runs by hand; it extracts, installs and runs nothing:
+
+```bash
+node ops/scripts/fetch-release.mjs --org <org> [--tag vX.Y.Z] [--platform win32-x64] [--json]
+node ops/scripts/fetch-release.mjs --org <org> --from <folder>    # offline
+```
+
+`fetchRelease` in `lib/release-fetch.mjs` does it in this order, and stops at the first
+failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
+`oversize`, `attestation`, `busy`, …):
+
+1. **Find the release** through the Releases API: `--tag`, else the latest published
+   one that is not a prerelease, of a `Dodd-Zone` repository only; a draft or a tag
+   that is not `v<X.Y.Z>` is refused. The API needs no sign-in, but allows 60 requests
+   an hour without a token; one fetch makes three or four (downloads do not count). When
+   a token is at hand (`GH_TOKEN`, `GITHUB_TOKEN`, else `gh auth token --hostname
+   github.com`) it is used, and sent to `api.github.com` only, never to a download host.
+   At the limit the message says when it resets, and suggests `gh auth login`,
+   `GH_TOKEN` or `--from`. A 5xx from the API is retried once.
+2. **Take the artifact's cache folder,** `<org>/versions/cache/<artifact>/` (the
+   tarball's name without `.tar.gz`), under one lock per artifact for the whole run:
+   `<org>/versions/cache/.locks/<artifact>.lock`, taken with the core's lock module
+   (`packages/core-lib/src/locks.mjs`: exactly one winner by hard link, takeover of a
+   stale lock one taker at a time through `<lock>.takeover`, released locks and
+   tombstones in `.locks/old/`, pruned after 7 days). Another run is refused with
+   `busy`, naming the file to delete if no fetch runs. A lock is stale when its process
+   no longer runs, or when it cannot be read and is older than a minute (a writer that
+   died); a live lock has no age limit, since a download may take longer than any. Then
+   the old `receipt.json` is deleted: a receipt exists only while the files beside it
+   passed every check of the run that wrote it. A file-system error anywhere (a cache
+   path that is a file, no permission) is refused with code `io`, never raw.
+3. **The tag is on main:** the tag's commit (an annotated tag is peeled), then the
+   compare API against the fully qualified branch, `refs/heads/main...<commit>`, so a
+   tag named `main` cannot stand in for it: the status must be `behind` or `identical`
+   with the commit as merge base. This runs before anything downloads.
+4. **Pick this platform's assets** (`--platform` overrides): the tarball
+   `dodd-core-<version>-<platform>-<arch>.tar.gz`, its manifest asset
+   `<…>.dodd-release.json`, and `SHA256SUMS` (or the tarball's `.sha256`). Each must be
+   served from `github.com/<repo>/releases/download/<tag>/` and not be empty. A release
+   without this platform's tarball is refused with the platforms it has.
+5. **Download** into the cache folder. An interrupted tarball download (or a 5xx)
+   resumes from its `.part` file (HTTP Range): up to three tries in one run, and a later
+   run resumes what is left. A resumed file that fails its digest is downloaded once
+   more from the start. More bytes than the release lists are refused, a redirect never
+   leaves HTTPS, a download that sends nothing for 60 s is cut, and the whole fetch
+   stops after 30 minutes. A tarball already in the cache that matches is not
+   downloaded again.
+6. **Digests:** `SHA256SUMS`, the manifest asset and the tarball must hash to the
+   digest the Releases API lists for each when it has one, and the manifest asset and
+   tarball to their `SHA256SUMS` lines. A file that does not is deleted. The manifest
+   must be valid and name this repo, name, version, tag commit, platform and tarball.
+7. **Attestation** (owner question Q3; the default is advisory, `ATTESTATION_POLICY`):
+   `gh attestation verify` with the release workflow
+   (`.github/workflows/release-artifacts.yml`) as signer and `refs/tags/<tag>` as
+   source, always against github.com (`GH_HOST` is set for the call). gh is found
+   by its absolute path from the absolute `PATH` entries only, never in the current
+   folder (where Windows would look first, so a planted `gh.exe` could receive the token
+   and answer "verified") or through an empty or relative entry; on Windows only
+   `gh.exe` counts. The token lookup uses the same path. Only "gh cannot
+   do the check" is `not-checked` and lets the fetch go on: gh not found on `PATH` or
+   could not be run, too old (its `attestation verify --help` succeeds without
+   `--source-ref`, or reports an unknown command or flag), or no token. Anything else
+   that is not verified stops it: `--help` failing for another reason (a configuration
+   error, say), gh rejecting the tarball, finding no attestation, timing out or
+   overflowing its output.
+   **Without an attestation, only the release's own `SHA256SUMS` ties the bytes to the
+   repository** (anyone who can upload release assets can replace both); the CLI says
+   so when the result is `not-checked`.
+8. **Read the tarball,** only now: the bytes read are hashed again, gunzipped with
+   zlib's `maxOutputLength` set from the manifest (its files, their headers and the end
+   marker; at most 2 GiB, in memory; tarballs up to 1 GiB), then `readTar`. The
+   `dodd-release.json` inside must equal the manifest asset byte for byte, and the
+   entries must be exactly the manifest's files: regular files only (a link or folder
+   entry is refused), with its path, size and SHA-256.
+9. **Write the receipt,** `receipt.json` (schema `dodd.release-receipt/1`, written
+   atomically): repo, name, version, tag, commit, platform, arch, `source` (`github`
+   or `folder`), each asset's name, size and SHA-256 as read and checked, `onMain`
+   (`verified` or `not-checked-offline`), `attestation` (`policy`, `result`, `reason`)
+   and `verifiedAt`. When step 6, 7 or 8 fails, the manifest and tarball are deleted
+   too, so nothing that failed a check stays under its final name. The install step
+   copies the receipt into the release folder as `.dodd-release-receipt.json`; its
+   manifest digest is `verifyTree`'s `manifestSha256`.
+
+**Offline, `--from <folder>`:** a folder holding the tarball, its manifest asset and
+`SHA256SUMS`, as downloaded from the release page (regular files; a link is not taken).
+Nothing goes to the network: the files are copied into the cache and get the same
+digest, manifest and tarball checks; `onMain` is `not-checked-offline` and the
+attestation `not-checked`. When the folder holds more than one version, pass `--tag`.
+The folder may not be the cache folder itself.
+
 ### The update transaction (v0.52)
 
 From v0.52 every apply is one journaled transaction (`ops/scripts/lib/upgrade-txn.mjs` on
@@ -1095,7 +1461,8 @@ status names the recover command. A V4 rollback never runs under a listener it c
 the launcher's ownership proof: the update then ends `failed` and names the command to run once
 that process is gone. Every phase runs from the old core's real folder, never through the core link.
 
-**Rolling back by hand.** `versions.mjs rollback --ws <ws> [--yes]` goes back to the previous
+**Rolling back by hand.** `dodd rollback [--yes]` (the same command: `versions.mjs rollback --ws <ws> [--yes]`, for the
+workspace `dodd` resolves; without `--yes` it only shows what it would do) goes back to the previous
 committed selection, as a transaction of kind `rollback`: exactly the repos whose release
 differs, and that selection's lock bytes. Two repos updated at different times do not both
 go back to their own previous release. It refuses with `prev-missing` when a folder of that
@@ -1139,6 +1506,44 @@ the old core by its real path.
 nothing can be installed before the stop: commit fast-forwards and installs, and a
 rollback resets each checkout to the revision it started from and installs again.
 
+**Release artifacts** (a core installed by `dodd setup` or the bootstrap CLI, or a git core
+moved with `--dist artifact`). Only the install step of prepare differs; commit, finalize,
+rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/versions.mjs`):
+
+1. fetch and verify the release into `versions/cache/` ([Release artifacts from
+   GitHub](#release-artifacts-from-github); `--from <folder>` reads downloaded files
+   instead of a bundle), and refuse one whose tag commit is not the plan's;
+2. extract it into a temporary sibling, `versions/.dodd-core@<version>.extract-<pid>`, and
+   create the manifest's links (junctions aimed at the final folder on Windows);
+3. run the release's own `ensure-native`: it replaces better-sqlite3's binary only when this
+   Node's ABI is not the build's, and that binary's digest goes into the receipt's `repaired`;
+   any other changed native file is refused;
+4. check every file against the manifest (`verifyTree` with the manifest digest the fetch
+   pinned), write `.dodd-release-receipt.json` (schema `dodd.install-receipt/1`, the
+   bootstrap CLI's), and **rename the folder into place: the commit point**. A crash
+   before it leaves no release folder (the next install removes the temporary one of a
+   process that is gone), after it a complete one. The links are checked after the rename.
+
+An installed folder is reused only when its receipt names the same tarball and manifest digest as
+this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`
+and `.next/trace`, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
+without a receipt was not made by an installer and is left alone, and a git prepare never removes an
+artifact folder or one `state.json` names. No `pnpm
+install` and no build run, so prepare takes seconds. `versions/state.json` records each
+repo's `kind` (`git` or `artifact`, from the folder it switches to). A repo changes kind at
+an update: `upgrade.mjs --dist artifact` moves a git core to release artifacts at its next
+release, and the git folder it leaves stays as previous, its bare store with it, so
+`versions.mjs rollback` goes back to it like to any release folder (and sets `kind` back).
+The journal records an artifact repo's tarball digest; when a rollback's release folder was
+removed by GC, it is extracted again from `versions/cache/`, offline, only when the cached
+tarball, manifest and `SHA256SUMS` hash again to that digest and to the cache receipt (whose
+presence alone proves nothing); a changed cache is refused and nothing moves. GC keeps the
+cached artifacts of the current and previous releases and of the saved selections.
+`--artifacts` runs the update acceptance's release-artifact rows on fixture cores in about a
+minute (`upgrade-txn.selftest.mjs` runs it too): git to artifact, rollback across kinds,
+artifact to artifact, rollback, a crash at each step of prepare and switch with its
+recovery, and a rollback through the cache with a tampered cache refused.
+
 **The update acceptance** (`ops/scripts/update-acceptance.mjs`, contract row F10) rehearses
 all of this on disposable installs before a release that changes the updater:
 
@@ -1174,17 +1579,23 @@ folder instead, and an update no longer needs anything but the dashboard stopped
   dodd-core            -> junction to versions\dodd-core@0.26.0   (every reference keeps this path)
   packages\dodd-acme     -> junction to versions\dodd-acme@0.8.0
   versions\
-    state.json         each repo: its link, its bare store, current and previous release
-    dodd-core.git\     bare store; each release folder is a detached worktree of it
+    state.json         each repo: its kind (git or artifact), link, bare store, current and previous release
+    dodd-core.git\     bare store; each git release folder is a detached worktree of it
     dodd-core@0.25.0\  the previous release (kept: rollback, and sessions still on it)
     dodd-core@0.26.0\  the current release
     dodd-core@0.24.0-legacy\   the single checkout from before adopt (kept for undo)
+    cache\             downloaded release artifacts (current and previous kept)
     leases\<pid>.json  a running Dodd MCP server and the release folder it runs from
 ```
 
+An install from a release artifact has the same layout without a store: each release folder
+is an extracted artifact with `dodd-release.json` and `.dodd-release-receipt.json`, and
+`state.json` names `kind: "artifact"` and `store: null` (the bootstrap CLI writes it so).
+
 - **What an update does** (`upgrade.mjs`, and Update now through `update.mjs`):
   install each moving release into `versions\<name>@<version>` (worktree, `pnpm
-  install`, `ensure-native`) while everything keeps running; start the new core's Dodd
+  install`, `ensure-native`; for a release artifact: download, verify and extract, see
+  [The update transaction](#the-update-transaction-v052)) while everything keeps running; start the new core's Dodd
   MCP server once against the workspace (a smoke test); only then move the junctions
   (about 2 ms each); run the new release's migrations and `doctor.mjs`; remove release
   folders nothing uses. A failure before the junctions move changes nothing that runs.
@@ -1394,7 +1805,27 @@ pack adds it only once every install it runs on is at 0.3.0 or later.
 
 ## Without the remote
 
-A PC that cannot reach the core repo gets a bundle:
+**An installed release** (or a new install) takes the release files from a folder:
+
+1. On a machine with access, download the platform's tarball, its `.dodd-release.json`
+   and `SHA256SUMS` from the release page into one folder, and check them there
+   ([Verify a release by hand](#verify-a-release-by-hand)).
+2. Copy the folder over.
+3. On that PC, a new install runs `dodd setup --from <folder>`. The CLI has to get
+   there too: `npm install -g @dodd-zone/dodd` needs npm's registry, or install the
+   package file `npm pack @dodd-zone/dodd` made on the other machine. An installed
+   core runs
+   `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --from <folder>` with the
+   dashboard stopped.
+
+The same checks run as online, except the two that need GitHub: whether the tag is
+on `main` and the attestation. The receipt records the first as `not-checked-offline`
+and the attestation as `not-checked` (offline source).
+`fetch-release.mjs --org <org> --from <folder>` (or `--cache <dir>`) runs the checks
+alone, without installing
+([Release artifacts from GitHub](#release-artifacts-from-github)).
+
+**A clone** gets a bundle:
 1. `node ops/scripts/release.mjs <version> --finish --bundle <dir>` writes
    `dodd-core-<version>.bundle` (every release tag) and an `UPGRADE.md`.
 2. Copy both over.

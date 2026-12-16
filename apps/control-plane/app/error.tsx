@@ -10,11 +10,12 @@
 import Link from "next/link";
 import { FocusFrame, RetryRouteButton } from "@/components/shell/ErrorFrame";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
+import { ERROR_TITLES, SITE_TITLE } from "@/lib/page-titles";
 
 export default function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <div className="st-page">
-      <title>Dodd: this page could not be shown</title>
+      <title>{`${ERROR_TITLES.page} · ${SITE_TITLE}`}</title>
       <FocusFrame>
         <ErrorBlock
           label="Page error"

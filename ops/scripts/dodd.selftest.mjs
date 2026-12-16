@@ -37,12 +37,25 @@ assert.ok(plan.prerequisites.some(p => p.name === 'backend' && p.available));
 const literal = cli('versions', 'status', '--plan', '--json', '--core', root, '--ws', ws, '--', '--literal', '$(echo should-not-run)');
 assert.equal(literal.status, 0, literal.stderr);
 assert.equal(cli('definitely-unknown', '--plan', '--json', '--core', root, '--ws', ws).status, 2);
+// setup makes the workspace: a --ws that does not exist yet is fine (setup.selftest.mjs covers the rest).
+const setupPlan = cli('setup', '--plan', '--json', '--core', root, '--ws', path.join(tmp, 'not yet'));
+assert.equal(setupPlan.status, 0, setupPlan.stderr);
+assert.equal(JSON.parse(setupPlan.stdout).strategy, 'setup');
 
 write(path.join(ws, 'start.sh'), '#!/bin/sh\ncustom launcher\n');
 const custom = cli('start', '--plan', '--json', '--core', root, '--ws', ws);
 assert.equal(custom.status, 2);
 assert.match(custom.stdout + custom.stderr, /custom-launcher-use-workspace-shim/);
 fs.rmSync(path.join(ws, 'start.sh'));
+
+// A release artifact (dodd-release.json at the core's root) starts without pnpm; a source tree still needs it.
+const artifactCore = path.join(tmp, 'artifact core');
+for (const f of ['apps/control-plane/stop-running.mjs', 'apps/control-plane/stop-running.ps1', 'ops/scripts/start-dashboard.mjs']) write(path.join(artifactCore, f), '');
+write(path.join(artifactCore, 'package.json'), '{"name":"fixture","version":"0.0.0","packageManager":"pnpm@9.15.0"}');
+const startNeeds = () => JSON.parse(cli('start', '--plan', '--json', '--core', artifactCore, '--ws', ws).stdout).prerequisites.map(p => p.name);
+assert.ok(startNeeds().includes('pnpm'), 'a source tree needs pnpm to start');
+write(path.join(artifactCore, 'dodd-release.json'), '{}\n');
+assert.ok(!startNeeds().includes('pnpm'), 'a release artifact starts without pnpm');
 
 // An updater is an unrelated helper, not the credential-owning dashboard child.
 const updateWs = path.join(tmp, 'update workspace');
@@ -67,6 +80,43 @@ const updated = spawnSync(process.execPath, [entry, 'update', '--core', fakeCore
 });
 assert.equal(updated.status, 0, updated.stderr);
 assert.deepEqual(JSON.parse(updated.stdout), { bridge: false, ordinary: true });
+
+// A release artifact core: `dodd update` reaches its updater (update.mjs -> upgrade.mjs, the artifact path;
+// update-acceptance.mjs --artifacts runs that chain for real) without pnpm or git, and passes --from on.
+// `dodd rollback` is versions.mjs rollback for the workspace: a preview unless --yes, which it never adds.
+const echo = "console.log(JSON.stringify(process.argv.slice(2)));\n";
+write(path.join(artifactCore, 'ops/scripts/update.mjs'), echo);
+write(path.join(artifactCore, 'ops/scripts/versions.mjs'), echo);
+// PATH holds only the stub stop tools: no pnpm and no git (a Node-only install from a release artifact).
+const bareEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
+const viaCli = (...a) => spawnSync(process.execPath, [entry, ...a, '--core', artifactCore, '--ws', updateWs], {
+  cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin },
+});
+assert.equal(spawnSync('git', ['--version'], { env: { ...bareEnv, PATH: probeBin } }).status === 0, false, 'the bare PATH has no git');
+const artifactPlan = JSON.parse(viaCli('update', '--plan', '--json').stdout);
+assert.equal(artifactPlan.status, 'ready', JSON.stringify(artifactPlan));
+assert.ok(!artifactPlan.prerequisites.some(p => ['pnpm', 'git'].includes(p.name)), 'an artifact core updates without pnpm or git');
+const artifactRun = viaCli('update', '--from', path.join(tmp, 'downloads'));
+assert.equal(artifactRun.status, 0, artifactRun.stderr);
+const forwarded = JSON.parse(artifactRun.stdout);
+assert.deepEqual(forwarded.slice(forwarded.indexOf('--from'), forwarded.indexOf('--from') + 2), ['--from', path.join(tmp, 'downloads')]);
+assert.ok(forwarded.includes('--ws') && forwarded.includes('--core'), forwarded.join(' '));
+const back = viaCli('rollback');
+assert.equal(back.status, 0, back.stderr);
+assert.deepEqual(JSON.parse(back.stdout), ['rollback', '--ws', updateWs, '--port', '45999'], 'rollback forwards to versions.mjs rollback for the workspace, without --yes');
+assert.deepEqual(JSON.parse(viaCli('rollback', '--yes').stdout), ['rollback', '--ws', updateWs, '--port', '45999', '--yes'], 'the owner\'s --yes is forwarded as given');
+// The port is parsed once and passed on once: --port=N and --port N both win over DODD_DASHBOARD_PORT.
+assert.deepEqual(JSON.parse(viaCli('rollback', '--port=40001').stdout), ['rollback', '--ws', updateWs, '--port', '40001'], '--port=N reaches versions.mjs as its --port');
+// (dodd's own options first: what follows -- is passed on literally.)
+const viaCliLead = (action, ...a) => spawnSync(process.execPath, [entry, action, '--core', artifactCore, '--ws', updateWs, ...a], { cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_DASHBOARD_PORT: '45999', PATH: probeBin } });
+assert.deepEqual(JSON.parse(viaCliLead('rollback', '--', '--port', '40002', '--yes').stdout), ['rollback', '--ws', updateWs, '--port', '40002', '--', '--yes'], '--port N wins over DODD_DASHBOARD_PORT, once');
+// Another workspace after -- is refused: the resolved one (checked for staging) is the only one.
+const otherWs = viaCliLead('rollback', '--', '--ws', path.join(tmp, 'elsewhere'), '--yes');
+assert.notEqual(otherWs.status, 0);
+assert.match(otherWs.stdout + otherWs.stderr, /invalid-rollback-arguments/, 'a --ws for rollback is refused');
+assert.equal(JSON.parse(viaCli('rollback', '--plan', '--json').stdout).strategy, 'versions');
+const noWs = spawnSync(process.execPath, [entry, 'rollback', '--plan', '--json', '--core', artifactCore], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '' } });
+assert.match(noWs.stdout + noWs.stderr, /workspace-required/, 'rollback needs the workspace whose selection it restores');
 
 // Verify the persistent desktop-console route and exercise its exact encoded
 // transport without opening a real window or launching the production app.

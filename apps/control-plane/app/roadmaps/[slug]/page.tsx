@@ -4,6 +4,7 @@ import { loadRoadmap, loadRoadmapTaskMeta } from "@/lib/data/roadmaps";
 import { renderMarkdown } from "@/lib/markdown";
 import { taskChipsFor } from "@/lib/data/task-chips";
 import { taskStore } from "@/lib/data/tasks";
+import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -24,4 +25,9 @@ export default async function RoadmapDetailPage({ params }: { params: Promise<{ 
     }
   }
   return <RoadmapDetailView roadmap={roadmap} taskMeta={taskMeta} renderedSections={renderedSections} />;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  return loadRoadmap(slug) ? pageMeta(`/roadmaps/${encodeURIComponent(slug)}`) : { title: NOT_FOUND_TITLES.roadmap };
 }

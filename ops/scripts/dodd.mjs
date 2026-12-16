@@ -10,6 +10,7 @@ import { available, hostTools, noBrowser, openLocal, pnpmVersion, run, runNode }
 import { adapterAction } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
+import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
 
@@ -46,7 +47,8 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-launch-adapter', 'invalid-launch-strategy', 'invalid-adapter-path', 'staging-refuses-launch-adapter',
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
-  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path']);
+  'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
+  'invalid-rollback-arguments']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
@@ -81,7 +83,8 @@ export async function main(input) {
     if (!report.action) throw new Error('unsupported-action');
     if (options.help) { console.log(help); return 0; }
     const tools = hostTools(process.platform, process.arch);
-    const core = installPath(options.core || process.env.DODD_CORE || self);
+    // setup sets up the core it runs from (or an explicit --core), never a DODD_CORE left in the shell.
+    const core = installPath(options.core || (action === 'setup' ? null : process.env.DODD_CORE) || self);
     const ws = workspace(core, options.ws);
     const args = [...options.args];
     const env = { ...process.env, DODD_CORE: core, ...(ws && { DODD_HOME: ws }) };
@@ -93,10 +96,13 @@ export async function main(input) {
       execute = () => runNode(file, forwarded, child);
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
-    if (['start', 'open', 'update', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws) {
+    // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
+    if (action !== 'setup' && (['start', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
-    if (action === 'sync') {
+    if (action === 'setup') {
+      backend('setup', script('setup'), ['--core', core, ...(options.ws ? ['--ws', options.ws] : []), ...args]);
+    } else if (action === 'sync') {
       const host = args.shift();
       if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
       backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
@@ -153,11 +159,13 @@ export async function main(input) {
       } else {
         if (args.length) throw new Error('invalid-start-arguments');
         const windows = process.platform === 'win32';
-        const stop = path.join(app, 'stop-running.' + (windows ? 'ps1' : 'mjs'));
+        const stopMjs = path.join(app, 'stop-running.mjs');
+        const stopPs1 = path.join(app, 'stop-running.ps1');
+        const stop = windows ? (fs.existsSync(stopMjs) ? stopMjs : stopPs1) : stopMjs;
         need('dashboard-stopper', fs.existsSync(stop));
         need('dashboard-preparation', fs.existsSync(script('start-dashboard')));
         execute = () => {
-          const status = windows ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
+          const status = stop.endsWith('.ps1') ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
             : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
           return status || runNode(script('start-dashboard'), ['--port', String(port)], env);
         };
@@ -166,9 +174,13 @@ export async function main(input) {
         if (!strategy.entry || process.platform === 'win32') {
           for (const bin of tools.stop) need(bin, available(bin, env));
         }
-        const version = pnpmVersion(core, env);
-        need('pnpm', version, version);
-        if (action === 'update') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
+        // A release artifact starts without an install (start-dashboard.mjs) and updates to another
+        // verified artifact (upgrade.mjs, lib/versions.mjs prepareArtifactVersion): no pnpm, no git.
+        if (coreDist(core) !== 'artifact') {
+          const version = pnpmVersion(core, env);
+          need('pnpm', version, version);
+        }
+        if (action === 'update' && coreDist(core) !== 'artifact') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
       }
       if (action === 'open' && !strategy.entry) {
         report.opener = available(tools.opener, env) ? tools.opener : 'print-url';
@@ -188,9 +200,21 @@ export async function main(input) {
         args.unshift('--quick');
       }
       if (action === 'staging' && ws) args.push('--ws', ws);
-      if (action === 'upgrade') {
+      if (action === 'upgrade' || action === 'rollback') {
         if (ws && isStagingWorkspace(ws)) throw new Error('staging-requires-staging-action');
-        if (!args.includes('--check')) {
+      }
+      // rollback is versions.mjs rollback for this workspace: its preview without --yes, its refusals
+      // (the dashboard running, an unfinished transaction) and its --yes are its own.
+      // The workspace is the one dodd resolved (and checked for staging): another --ws is refused. The
+      // dashboard port is parsed once (--port N, --port=N, else DODD_DASHBOARD_PORT, else the default)
+      // and passed on exactly once, as versions.mjs reads it.
+      if (action === 'rollback') {
+        if (args.some(a => a === '--ws' || a.startsWith('--ws='))) throw new Error('invalid-rollback-arguments');
+        const { port, args: rest } = parseLaunchPort(args, env);
+        args.splice(0, args.length, 'rollback', '--ws', ws, '--port', String(port), ...rest);
+      }
+      if (action === 'upgrade') {
+        if (!args.includes('--check') && coreDist(core) !== 'artifact') {
           const version = pnpmVersion(core, env);
           need('pnpm', version, version);
         }

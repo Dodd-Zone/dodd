@@ -6,6 +6,7 @@
 //   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
 //   node ops/scripts/update.mjs --check --ws <workspace> [...]   # the plan and what blocks it, as JSON; changes nothing
 //   node ops/scripts/update.mjs --restart-only --ws <workspace> [...]   # stop and start the dashboard, nothing else
+//   --from <folder>: release artifacts downloaded by hand (offline; upgrade.mjs --from)
 //   --stop-mcp: when the only blockers are Dodd MCP servers (each open Claude session
 //   runs one from the core, idle or not), stop them and go on. Those sessions lose the
 //   Dodd tools until they are restarted. Anything else still blocks.
@@ -54,6 +55,8 @@ const opt = (n) => {
 };
 // --allow-stopped <pack id> (repeatable) passes through to upgrade.mjs: the owner's consent to keep a pack no release fits installed and held.
 const allowStopped = argv.flatMap((a, i) => (a === '--allow-stopped' && argv[i + 1] !== undefined ? ['--allow-stopped', argv[i + 1]] : []));
+// --from <folder> passes through to upgrade.mjs's plan and prepare: downloaded release artifacts, offline.
+const fromArgs = opt('--from') ? ['--from', path.resolve(opt('--from'))] : [];
 const WS = opt('--ws') ? path.resolve(opt('--ws')) : null;
 let CORE = path.resolve(opt('--core') || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
 // Self-contained twin of launch-port.mjs: this coordinator is copied outside core.
@@ -133,7 +136,7 @@ function selectLaunchAdapter() {
 
 
 function plan() {
-  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped], { cwd: CORE });
+  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped, ...fromArgs], { cwd: CORE });
   try {
     return JSON.parse(r.stdout ?? '');
   } catch {
@@ -144,16 +147,39 @@ function plan() {
 // A Dodd MCP server: <checkout>/services/mcp/bin/dodd-mcp.mjs, started by a Claude session.
 const MCP_SERVER = /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i;
 
+/** Fast Windows TCP listener lookup via netstat -ano (avoids loading NetTCPIP in PowerShell). */
+function firstListenerPidWin(port) {
+  const r = run('netstat.exe', ['-ano']);
+  if (r.status !== 0) return null;
+  let anyListening = false;
+  let matched = 0;
+  for (const line of r.output.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 5 || parts[0] !== 'TCP' || (parts[2] !== '0.0.0.0:0' && parts[2] !== '[::]:0')) continue;
+    const pid = Number(parts.at(-1));
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    anyListening = true;
+    if (!matched) {
+      const colon = parts[1].lastIndexOf(':');
+      if (colon >= 0 && Number(parts[1].slice(colon + 1)) === port) matched = pid;
+    }
+  }
+  return anyListening ? matched : null;
+}
+
 /** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, name, cmd, mcp }]. */
 function holders(dirs) {
   if (!win) return [];
+  const listenerPid = firstListenerPidWin(PORT);
   const ps = [
     `$dirs = @(${dirs.map((d) => `'${d.replace(/'/g, "''")}'`).join(', ')})`,
-    '$all = @{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
+    '$all = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
     // This updater and the shells that started it.
     `$skip = @{}; $cur = $all[${process.pid}]; while ($cur -and -not $skip.ContainsKey([int]$cur.ProcessId)) { $skip[[int]$cur.ProcessId] = 1; $cur = $all[[int]$cur.ParentProcessId] }`,
     // The dashboard: the listener on the port, up through node/pnpm/cmd to its window, and everything under that.
-    `$l = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1`,
+    listenerPid !== null
+      ? `$l = ${listenerPid ? `@{ OwningProcess = ${listenerPid} }` : '$null'}`
+      : `$l = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1`,
     'if ($l) {',
     '  $top = $all[[int]$l.OwningProcess]',
     "  while ($top) { $p = $all[[int]$top.ParentProcessId]; if ($p -and $p.CreationDate -le $top.CreationDate -and @('node.exe','pnpm.exe','cmd.exe') -contains $p.Name) { $top = $p } else { break } }",
@@ -228,9 +254,10 @@ function stopDashboard() {
     const r = run(process.execPath, adapterArgs('stop'));
     return r.status === 0 ? { ok: true } : { ok: false, why: 'launch adapter refused stop' };
   }
-  if (!win) {
+  const stopMjs = path.join(CORE, 'apps', 'control-plane', 'stop-running.mjs');
+  if (!win || fs.existsSync(stopMjs)) {
     // The standalone coordinator need not inherit a workspace environment.
-    const r = run(process.execPath, [path.join(CORE, 'apps', 'control-plane', 'stop-running.mjs'), '--port', String(PORT), '--ws', WS]);
+    const r = run(process.execPath, [stopMjs, '--port', String(PORT), '--ws', WS]);
     log(r.output.trim());
     runPackServices('stop');
     return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.mjs exited ${r.status}` };
@@ -369,7 +396,7 @@ if (!flag('--restart-only')) {
   // B3: everything that can fail without touching what runs (the installs, the smoke test, the new
   // core's check of the planned packs and lock) fails here, while the dashboard is still up.
   status('preparing', { what });
-  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped]);
+  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped, ...fromArgs]);
   log(prep.output.trim());
   try { txn = JSON.parse(String(prep.stdout).trim().split('\n').at(-1)).txn ?? null; } catch { /* no transaction */ }
   if (prep.status !== 0 || !txn) {

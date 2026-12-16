@@ -14,31 +14,36 @@
 // run-state row, joined on the session id, holds claude's total_cost_usd),
 // otherwise the transcript's own cost field when it has one.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { SessionDetail, SessionMessage, SessionToolCall } from "@/lib/types";
 import { projectBase, formatTokens, formatSpan, rowLabel } from "@/lib/page-format";
 import { formatCost } from "@/lib/pulse-format";
 import { CopyResume } from "@/components/sessions/CopyResume";
 import { SESSION_AGENTS, type SessionAgent } from "@/lib/session-agents";
+import { nextTabIndex } from "@/components/ui/Tabs";
 import { SafeMarkdown as TranscriptText, type SafeMarkdownLinks } from "@/components/ui/SafeMarkdown";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { whenInZone } from "@/lib/zone-time";
 
+const TABS = ["conversation", "tools"] as const;
 const BLOCKED = "__blocked__";
 const ERRORS = "__errors__";
 
-function when(ts: string | null | undefined): string {
-  if (!ts) return "";
-  const d = new Date(ts);
-  const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** Times on the workspace's clock in the list's format ("08:14", "6 Dec, 19:40"), not the browser's locale (design review S7). */
+function useWhen(): (ts: string | null | undefined) => string {
+  const zone = useWorkspaceZone();
+  return (ts) => whenInZone(ts, zone);
 }
 
 function CallList({ calls }: { calls: SessionToolCall[] }) {
+  const when = useWhen();
   if (!calls.length) return <p className="hint">No calls recorded (the list keeps the first 400).</p>;
   return (
     <ol className="sessions-calls">
       {calls.map((c) => (
         <li key={c.id} data-state={c.blocked ? "blocked" : c.error ? "error" : undefined}>
-          <span className="sessions-call-time">{c.timestamp ? new Date(c.timestamp).toLocaleTimeString() : ""}</span>
+          {/* Calls are seconds apart, so their times keep the seconds (a zone offset is whole minutes). */}
+          <span className="sessions-call-time">{c.timestamp ? `${when(c.timestamp)}:${String(new Date(c.timestamp).getUTCSeconds()).padStart(2, "0")}` : ""}</span>
           <span className="sessions-call-name">{c.name}</span>
           {c.sidechain ? <span className="pill">subagent</span> : null}
           <span className="sessions-call-input">{c.input}</span>
@@ -83,6 +88,7 @@ function duration(ms?: number): string {
 
 /** A background agent finishing, an interrupt, a notice: the harness talking, not you. */
 function EventCard({ e, speaker }: { e: Extract<SessionMessage, { role: "event" }>; speaker: string }) {
+  const when = useWhen();
   if (e.kind === "interrupted") {
     return <li className="sd-divider" data-tone="warn">You interrupted {speaker} {when(e.timestamp)}</li>;
   }
@@ -111,6 +117,7 @@ function EventCard({ e, speaker }: { e: Extract<SessionMessage, { role: "event" 
 }
 
 function Conversation({ messages, speaker }: { messages: SessionMessage[]; speaker: string }) {
+  const when = useWhen();
   if (!messages.length) return <div className="card-empty">Nothing was said in this session.</div>;
   return (
     <ol className="sd-thread">
@@ -169,7 +176,7 @@ function Conversation({ messages, speaker }: { messages: SessionMessage[]; speak
   );
 }
 
-function Stat({ label, value, tone, onClick }: { label: string; value: ReactNode; tone?: "danger" | "warn"; onClick?: () => void }) {
+function Stat({ label, value, tone, title, onClick, expanded, controls }: { label: string; value: ReactNode; tone?: "danger" | "warn"; title?: string; onClick?: () => void; expanded?: boolean; controls?: string }) {
   const body = (
     <>
       <span className="sd-stat-value">{value}</span>
@@ -177,11 +184,11 @@ function Stat({ label, value, tone, onClick }: { label: string; value: ReactNode
     </>
   );
   return onClick ? (
-    <button type="button" className="sd-stat" data-tone={tone} onClick={onClick}>
+    <button type="button" className="sd-stat" data-tone={tone} title={title} onClick={onClick} aria-expanded={expanded} aria-controls={controls}>
       {body}
     </button>
   ) : (
-    <span className="sd-stat" data-tone={tone}>
+    <span className="sd-stat" data-tone={tone} title={title}>
       {body}
     </span>
   );
@@ -207,8 +214,13 @@ export function SessionDetailPane({
   /** The tracking panel (link to a task, dismiss), shown under the header. */
   tracking?: ReactNode;
 }) {
-  const [tab, setTab] = useState<"conversation" | "tools">("conversation");
+  const when = useWhen();
+  const [tab, setTab] = useState<(typeof TABS)[number]>("conversation");
   const [openTool, setOpenTool] = useState<string | null>(null);
+  // The token breakdown opens under the stats on a click, a tap or Enter, not only as a hover tooltip.
+  const [tokensOpen, setTokensOpen] = useState(false);
+  const tabBase = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // The list sits under the whole chip cloud; bring it into view when a chip is picked.
@@ -262,6 +274,8 @@ export function SessionDetailPane({
 
   const tokens = detail.tokens || {};
   const tokensTotal = (tokens.input || 0) + (tokens.output || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0);
+  // Every part the total adds up, cache writes included.
+  const tokenBreakdown = `Input ${formatTokens(tokens.input)}, output ${formatTokens(tokens.output)}, cache read ${formatTokens(tokens.cacheRead)}, cache write ${formatTokens(tokens.cacheWrite)}`;
   const topics = (detail.topics || []).slice(0, 12);
   const summary = detail.toolSummary || [];
   // Absent when the agent's transcripts do not record refused calls (Codex).
@@ -282,6 +296,15 @@ export function SessionDetailPane({
       : detail.costUSD
         ? formatCost(detail.costUSD)
         : null;
+
+  // The WAI-ARIA tabs pattern (the shared Tabs'): one Tab stop, arrows, Home and End move and select.
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const next = nextTabIndex(e.key, TABS.indexOf(tab), TABS.length);
+    if (next == null) return;
+    e.preventDefault();
+    setTab(TABS[next]);
+    tabRefs.current[next]?.focus();
+  };
 
   const openCalls = (key: string) => {
     setTab("tools");
@@ -315,21 +338,41 @@ export function SessionDetailPane({
 
       <div className="sd-stats">
         <Stat label="turns" value={turns} />
-        <Stat label="tool calls" value={detail.toolUseCount || 0} onClick={summary.length ? () => openCalls(summary[0].name) : undefined} />
         <Stat label="errors" value={errors} tone={errors ? "danger" : undefined} onClick={callErrors ? () => openCalls(ERRORS) : undefined} />
         {blockedKnown ? <Stat label="blocked" value={blocked} tone={blocked ? "warn" : undefined} onClick={blocked ? () => openCalls(BLOCKED) : undefined} /> : null}
-        <Stat label="tokens" value={formatTokens(tokensTotal)} />
-        <Stat label="out" value={formatTokens(tokens.output)} />
+        <Stat
+          label={`tokens · ${formatTokens(tokens.output)} out`}
+          value={formatTokens(tokensTotal)}
+          title={tokenBreakdown}
+          onClick={() => setTokensOpen((v) => !v)}
+          expanded={tokensOpen}
+          controls={`${tabBase}-tokens`}
+        />
         {detail.compactionCount ? <Stat label="compactions" value={detail.compactionCount} /> : null}
       </div>
+      {tokensOpen ? <p className="sd-token-breakdown" id={`${tabBase}-tokens`}>{tokenBreakdown}</p> : null}
 
-      <div className="sd-tabs" role="tablist" aria-label="Session views">
-        <button type="button" role="tab" aria-selected={tab === "conversation"} className="sd-tab" onClick={() => setTab("conversation")}>
-          Conversation
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "tools"} className="sd-tab" onClick={() => setTab("tools")}>
-          Tool calls <span className="sd-tab-count">{detail.toolUseCount || 0}</span>
-        </button>
+      <div className="sd-tabs">
+        <div className="sd-tablist" role="tablist" aria-label="Session views" onKeyDown={onTabKey}>
+          {TABS.map((t, i) => (
+            <button
+              key={t}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${tabBase}-tab-${t}`}
+              aria-selected={tab === t}
+              aria-controls={`${tabBase}-panel`}
+              tabIndex={tab === t ? 0 : -1}
+              className="sd-tab"
+              onClick={() => setTab(t)}
+            >
+              {t === "conversation" ? "Conversation" : <>Tool calls <span className="sd-tab-count">{detail.toolUseCount || 0}</span></>}
+            </button>
+          ))}
+        </div>
         {tab === "conversation" && messages.length > 6 ? (
           <button type="button" className="sd-jump" onClick={() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}>
             Jump to the end
@@ -337,7 +380,7 @@ export function SessionDetailPane({
         ) : null}
       </div>
 
-      <div className="sd-body">
+      <div className="sd-body" role="tabpanel" tabIndex={0} id={`${tabBase}-panel`} aria-labelledby={`${tabBase}-tab-${tab}`}>
         {tab === "conversation" ? (
           <Conversation messages={messages} speaker={agent.speaker} />
         ) : (

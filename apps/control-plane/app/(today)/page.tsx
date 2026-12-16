@@ -47,6 +47,7 @@ import { WorkspaceLoading, WorkspaceSummary, type WorkspaceData } from "@/compon
 import { loadProjects } from "@/lib/data/projects";
 import { getShellSignals } from "@/lib/data/server";
 import { inboxNotesChecked } from "@/lib/data/tasks";
+import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -231,13 +232,16 @@ export default async function TodayPage() {
   const reportsState = stateOf("Reports", reports, (v) => v.length === 0);
   const activityState = stateOf("Activity", activity, (v) => v.length === 0);
 
+  // The rail's Review number (the same cached read), so the link under Needs you and the rail agree.
+  const review = await getShellSignals().then((s) => ({ count: s.reviewItems, partial: s.reviewPartial }), () => null);
+
   return (
-    <TodayView plan={plan} side={side} meta={meta} note={note} continuity={<SessionContinuity data={buildContinuity(recent.sessions)} unreadable={recent.unreadable} />} workspace={<Suspense fallback={<WorkspaceLoading />}><WorkspaceBlock /></Suspense>} pageKeys={resolveNav(getWorkspaceSettings().navPages).pages.filter((p) => p.num).length}>
+    <TodayView plan={plan} side={side} meta={meta} note={note} review={review} continuity={<SessionContinuity data={buildContinuity(recent.sessions)} unreadable={recent.unreadable} />} workspace={<Suspense fallback={<WorkspaceLoading />}><WorkspaceBlock /></Suspense>} pageKeys={resolveNav(getWorkspaceSettings().navPages).pages.filter((p) => p.num).length}>
       <SourceGrid problems={contrib.problems.overview}>
         {listPacks().flatMap(pack => pack.pages.filter(page => page.today).map(page => (
           <div key={page.href} className="src-cell">
             <SourceCard icon="file" title={page.label} link={{ label: pack.label, href: page.href }}
-              state={readPackSnapshot(page.module, page.id)} emptyText="This package has not produced a snapshot yet.">
+              state={readPackSnapshot(page.module, page.id)} emptyText="This pack has not produced a snapshot yet.">
               {snapshot => <SourceRow title={snapshot.summary || page.label} href={page.href} />}
             </SourceCard>
           </div>
@@ -369,4 +373,8 @@ function ActivityCard({ state }: { state: AsyncState<Awaited<ReturnType<typeof a
       )}
     </SourceCard>
   );
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<TitleQuery> }) {
+  return pageMeta("/", await searchParams);
 }

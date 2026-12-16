@@ -24,6 +24,7 @@ import { resolveBranding } from "@/lib/project-branding";
 import { appReason, kitOverride, projectMounts } from "@/lib/project-documents";
 import { settingsValues } from "@/lib/project-settings";
 import { projectLabel } from "@/lib/projects-model";
+import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -100,4 +101,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       {body}
     </ProjectFrame>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ key: string }> }) {
+  const { key } = await params;
+  const read = await loadProjects();
+  return read.ok && !read.model.detail(key) ? { title: NOT_FOUND_TITLES.page } : pageMeta(`/projects/${encodeURIComponent(key)}`);
 }

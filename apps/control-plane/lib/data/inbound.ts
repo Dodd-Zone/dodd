@@ -93,6 +93,8 @@ export interface SourceResult {
   stale?: boolean;
   ageMs?: number;
   error?: string;
+  /** The provider's own message behind `error` (a tool's output): shown folded under it, as text. */
+  detail?: string;
   hint?: string;
   summary?: unknown;
   producer?: SourceProducer;
@@ -294,6 +296,15 @@ export function visibleCount(s: SourceResult | undefined): number {
   return (s?.rows ?? []).filter((r) => !r.archived).length;
 }
 
+/** A source tab's count as text: a number, "N+" when the source failed part-way (it has rows and an error), and
+ *  "could not read" when it failed with none, so a failure is never read as nothing waiting. */
+export function countLabel(s: SourceResult | undefined): string {
+  const n = visibleCount(s);
+  if (!s?.error) return String(n);
+  // "0+" would say nothing: a failed read whose rows are all archived reads like one that returned none.
+  return n ? `${n}+` : "could not read";
+}
+
 // ============ Helpers ============
 
 function ageLabel(iso?: string): string {
@@ -463,6 +474,11 @@ function onPackPages(): Set<string> {
   return new Set(contributions().pages.flatMap((p) => p.decl.sources));
 }
 
+/** Whether a module page (contributes.pages) lists the source, so it is not an Inbound tab. */
+export function listedOnPage(id: string): boolean {
+  return onPackPages().has(id);
+}
+
 /** The sources a pack page lists, in its order, read like System's. */
 export async function buildPackSources(ids: string[]): Promise<{ tabs: SourceTab[]; sources: Record<string, SourceResult> }> {
   const all = contributions().inbound;
@@ -511,5 +527,14 @@ export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: stri
   const archive = readArchive();
   const onPacks = onPackPages();
   const registered = contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id));
-  return decisionsOf(registered, Object.fromEntries(registered.map((s) => [s.id, prepare(s, cachedResult(s), archive)])));
+  const sources = Object.fromEntries(registered.map((s) => [s.id, prepare(s, cachedResult(s), archive)]));
+  const out = decisionsOf(registered, sources);
+  // A provider read nothing since start-up until the feed loads it: its decisions are unknown, not zero, so the
+  // count is "at least" (Today's Review link and the rail say N+ rather than a number lower than Review's).
+  // A rows-file source reads the same file here as on the page, so it has nothing to add.
+  for (const s of registered) {
+    const r = sources[s.id];
+    if (s.reader !== "rows-file" && r && !r.cached && !r.error) out.unchecked.push(`${s.label}: not loaded yet`);
+  }
+  return out;
 }

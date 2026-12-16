@@ -13,6 +13,7 @@ import { activityFeed } from "@/lib/data/activity";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { Segmented } from "@/components/ui/Segmented";
+import { CompactFilters } from "@/components/ui/CompactFilters";
 
 const AREAS: { id: string; label: string; kinds: string[] }[] = [
   { id: "all", label: "All", kinds: [] },
@@ -81,10 +82,13 @@ export function ActivityFeed({ days: rawDays, area: rawArea, q: rawQ, limit: raw
     <div className="pulse-page act-page">
       <PageHeading title="Activity" sub={`Last ${days === 1 ? "day" : `${days} days`} · ${all.length} event${all.length === 1 ? "" : "s"} · read from .dodd/activity and the job runs`} />
       <div className="jtools">
-        <div className="jfilters">
-          <Segmented label="Period" value={String(days)} options={SPANS.map((d) => ({ id: String(d), label: d === 1 ? "1 day" : `${d} days`, href: href({ days: d }) }))} />
-          <Segmented label="Area" value={area.id} options={AREAS.map((a) => ({ id: a.id, label: a.label, count: counts.get(a.id) ?? 0, href: href({ area: a.id }) }))} />
-        </div>
+        {/* The button names a period other than the default week, then the area: "30 days · All". */}
+        <CompactFilters summary={days === 7 ? area.label : `${days === 1 ? "1 day" : `${days} days`} · ${area.label}`}>
+          <div className="jfilters">
+            <Segmented label="Period" value={String(days)} options={SPANS.map((d) => ({ id: String(d), label: d === 1 ? "1 day" : `${d} days`, href: href({ days: d }) }))} />
+            <Segmented label="Area" value={area.id} options={AREAS.map((a) => ({ id: a.id, label: a.label, count: counts.get(a.id) ?? 0, href: href({ area: a.id }) }))} />
+          </div>
+        </CompactFilters>
         <form action="/activity" method="get" role="search" className="act-search">
           <input type="hidden" name="days" value={days} />
           <input type="hidden" name="area" value={area.id} />

@@ -10,8 +10,9 @@ import type {
   RoadmapCustomSection,
   RoadmapItemStatus,
 } from "@dodd/roadmaps/types";
+import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
 import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
-import { Icon, type IconName } from "@/components/ui/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { TaskDetail } from "@/components/tasks/TaskDetail";
@@ -21,7 +22,9 @@ import { missionSlugOf } from "@/lib/mission-checkpoints";
 import { answerBody, answerOutcome, newRequestId } from "@/lib/decision-answer";
 import { TaskChip, safeHref, shortLink } from "./TaskChip";
 import { RoadmapLive, useRoadmapLive } from "./RoadmapLive";
+import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
+import { StatusTag } from "@/components/ui/StatusTag";
 
 export interface RoadmapTaskMeta {
   projects: ProjectChoice[];
@@ -35,12 +38,12 @@ export interface RoadmapTaskMeta {
 const STATUS_ORDER: RoadmapItemStatus[] = ["doing", "waiting", "blocked", "todo", "done"];
 /** The summary card reads done first, as frame 0104 and the list cards do. */
 const SUMMARY_ORDER: RoadmapItemStatus[] = ["done", "doing", "waiting", "blocked", "todo"];
-const STATUS_META: Record<RoadmapItemStatus, { label: string; icon: IconName }> = {
-  done: { label: "Done", icon: "success" },
-  doing: { label: "In progress", icon: "play" },
-  waiting: { label: "Waiting", icon: "clock" },
-  blocked: { label: "Blocked", icon: "error" },
-  todo: { label: "To do", icon: "task" },
+const STATUS_META: Record<RoadmapItemStatus, { label: string }> = {
+  done: { label: "Done" },
+  doing: { label: "Doing" },
+  waiting: { label: "Waiting" },
+  blocked: { label: "Blocked" },
+  todo: { label: "To do" },
 };
 
 type FilterMode = "open" | "you" | "all" | "done";
@@ -114,7 +117,7 @@ function matchesFilter(it: ResolvedRoadmapItem, filter: FilterMode, q: string): 
   return true;
 }
 
-function StreamCard({ s, onSelect }: { s: ResolvedRoadmapStream; onSelect: (id: string) => void }) {
+function StreamCard({ s, waiting, onSelect }: { s: ResolvedRoadmapStream; waiting: WaitingTally; onSelect: (id: string) => void }) {
   return (
     <a
       className="rm-scard"
@@ -128,18 +131,7 @@ function StreamCard({ s, onSelect }: { s: ResolvedRoadmapStream; onSelect: (id: 
         <span className="rm-scard-title">{s.title}</span>
         <span className="rm-scard-pct">{s.counts.pct}%</span>
       </div>
-      <div className="rm-stack" role="img" aria-label={`${s.counts.done} of ${s.counts.total} done`}>
-        {STATUS_ORDER.map((st) =>
-          s.counts[st] ? (
-            <span
-              key={st}
-              className={`rm-seg rm-g-${st}`}
-              style={{ flex: s.counts[st] }}
-              title={`${STATUS_META[st].label}: ${s.counts[st]}`}
-            />
-          ) : null,
-        )}
-      </div>
+      <CompletionBar done={s.counts.done} total={s.counts.total} pct={s.counts.pct} />
       <div className="rm-scounts">
         {STATUS_ORDER.map((st) => (
           <span key={st}>
@@ -161,7 +153,7 @@ function StreamCard({ s, onSelect }: { s: ResolvedRoadmapStream; onSelect: (id: 
               <Icon name="bot" size={12} /> {s.liveWorker.harness}
             </span>
           ) : (
-            `${s.ownerActions.length} waiting on you`
+            waitingText(waiting)
           )}
         </span>
       </div>
@@ -307,13 +299,7 @@ export function RoadmapDetailView({
           <RoadmapLive state={live} />
         </div>
         {roadmap.counts.total > 0 ? (
-          <div className="rm-stack" role="img" aria-label={`${roadmap.counts.done} of ${roadmap.counts.total} done`}>
-            {SUMMARY_ORDER.map((st) =>
-              roadmap.counts[st] ? (
-                <span key={st} className={`rm-seg rm-g-${st}`} style={{ flex: roadmap.counts[st] }} title={`${STATUS_META[st].label}: ${roadmap.counts[st]}`} />
-              ) : null,
-            )}
-          </div>
+          <CompletionBar done={roadmap.counts.done} total={roadmap.counts.total} pct={roadmap.counts.pct} />
         ) : null}
         <div className="rm-scounts">
           {SUMMARY_ORDER.map((st) => (
@@ -362,7 +348,7 @@ export function RoadmapDetailView({
       {roadmap.streams.length > 0 ? (
         <div className="rm-scards">
           {roadmap.streams.map((s) => (
-            <StreamCard key={s.id} s={s} onSelect={jumpToStream} />
+            <StreamCard key={s.id} s={s} waiting={tallyWaiting(roadmap.waitingOnOwner, s.id)} onSelect={jumpToStream} />
           ))}
         </div>
       ) : (
@@ -536,9 +522,9 @@ export function RoadmapDetailView({
                         const meta = STATUS_META[it.effectiveStatus];
                         return (
                           <li key={`${it.id ?? it.title}-${idx}`} className="rm-item" data-status={it.effectiveStatus}>
-                            <span className={`rm-pill rm-p-${it.ready ? "ready" : it.effectiveStatus}`}>
-                              <Icon name={it.ready ? "success" : meta.icon} size={12} /> {it.ready ? "Ready" : meta.label}
-                            </span>
+                            <StatusTag tone={it.ready ? "todo" : it.effectiveStatus} className="rm-pill">
+                              {it.ready ? "Ready" : meta.label}
+                            </StatusTag>
                             <div className="rm-item-body">
                               <div className="rm-item-title">
                                 {it.title}

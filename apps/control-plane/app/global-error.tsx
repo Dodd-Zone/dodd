@@ -11,12 +11,13 @@ import "./globals.css";
 import { FocusFrame } from "@/components/shell/ErrorFrame";
 import { Button } from "@/components/ui/Button";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
+import { ERROR_TITLES, SITE_TITLE } from "@/lib/page-titles";
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   return (
     <html lang="en">
       <head>
-        <title>Dodd: something went wrong</title>
+        <title>{`${ERROR_TITLES.frame} · ${SITE_TITLE}`}</title>
       </head>
       <body>
         <main className="st-page">

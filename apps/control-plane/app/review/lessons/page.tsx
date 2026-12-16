@@ -12,22 +12,15 @@ import { ApproveCurrentLessons } from "@/components/library/LessonApproval";
 import { PendingLesson } from "@/components/library/PendingLesson";
 import { getLessonsState, type LessonsState } from "@/lib/data/lessons";
 import { getReviewIndex } from "@/lib/data/review";
+import { activationTab } from "@/lib/review-index";
 import { lessonSourceRefs } from "@/lib/data/source-paths";
-import type { PendingReview } from "@dodd/lessons";
 import { ReviewTabs } from "../ReviewTabs";
 import { LessonHash } from "./LessonHash";
-import { RoleTag } from "../RoleTag";
+import { LESSON_KIND_WORD, RoleTag } from "../RoleTag";
 import type { ReviewRole } from "@/lib/review-state";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
-
-const KIND_WORD: Record<PendingReview["kind"], { word: string; glyph: string; role: string }> = {
-  new: { word: "New", glyph: "+", role: "info" },
-  change: { word: "Changed", glyph: "~", role: "warn" },
-  removal: { word: "Removal", glyph: "−", role: "warn" },
-  damaged: { word: "Withheld", glyph: "!", role: "danger" },
-  "too-large": { word: "Too large", glyph: "!", role: "danger" },
-};
 
 export default async function ReviewLessonsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
@@ -43,7 +36,7 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
   const list = data?.approvals ?? [];
   const activation = data?.activation;
   const selected = list.find((p) => p.id === want) ?? list[0] ?? null;
-  const counts = { needs: index?.needs.length ?? null, activation: index ? index.needs.filter((i) => i.kind === "activation").length : null, history: index?.history.length ?? null };
+  const counts = { needs: index?.needs.length ?? null, activation: index ? activationTab(index.needs, index.needs.filter((i) => i.kind === "activation").length) : null, history: index?.history.length ?? null };
   return (
     <section aria-label="Lesson approval" className="jv-page rv-page rl-page" data-open={want && selected?.id === want ? "" : undefined}>
       <PageHeading
@@ -77,7 +70,7 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
             <h2 className="rl-queue-head">Lesson changes <span>{list.length}</span></h2>
             <ul>
               {list.map((p) => {
-                const k = KIND_WORD[p.kind];
+                const k = LESSON_KIND_WORD[p.kind];
                 return (
                   <li key={p.id} className="rl-row" data-selected={selected?.id === p.id ? "" : undefined}>
                     <Link href={`/review/lessons?${new URLSearchParams({ lesson: p.id })}`} aria-current={selected?.id === p.id ? "true" : undefined}>
@@ -100,3 +93,5 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
     </section>
   );
 }
+
+export const metadata = pageMeta("/review/lessons");

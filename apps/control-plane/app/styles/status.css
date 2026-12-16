@@ -6,22 +6,7 @@
 
 /* ---- Severity chip: the Carbon status tag (components.css .c-tag) ----
    An icon, a mono word, a tint fill, no border, 3px corners. */
-.sev-chip {
-  --c: var(--fg);
-  --t: var(--surface-2);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--t);
-  color: var(--c);
-  font: 500 12px/16px var(--font-mono);
-  white-space: nowrap;
-  /* Never wraps: the label truncates before the icon does. */
-  max-width: 100%;
-}
+.sev-chip { --c: var(--fg); }
 .sev-chip .i { flex: none; }
 .sev-chip-word { overflow: hidden; text-overflow: ellipsis; }
 .sev-chip[data-severity="critical"] { --c: var(--danger); --t: var(--danger-weak); }
@@ -46,38 +31,20 @@
 /* ---- Badges (components/ui/Badges.tsx): due date, priority, state ----
    Status tags in the Carbon shape: a tint fill, no border, an icon and a mono
    word. Shared by Today, Tasks, the task views and Missions. Fixed minimum
-   widths so a column of rows lines its badges up. A quiet due date (later, no
-   date) is the muted "off" outline. */
-.badge {
-  --c: var(--fg-2);
-  --t: var(--surface-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: var(--t);
-  color: var(--c);
-  font: 500 12px/16px var(--font-mono);
-  white-space: nowrap;
-  flex: none;
-  vertical-align: middle;
-}
+   widths so a column of rows lines its badges up. Quiet due dates use the muted tint. */
+.badge { justify-content: center; flex: none; }
 .badge .i { flex: none; }
 .badge-due { min-width: 92px; }
-.badge-due[data-tone="late"] { --c: var(--danger); --t: var(--danger-weak); }
+.badge-due[data-tone="late"] { --c: var(--warn); --t: var(--warn-weak); }
 .badge-due[data-tone="today"] { --c: var(--warn); --t: var(--warn-weak); }
 .badge-due[data-tone="soon"] { --c: var(--fg); }
 .badge-due[data-tone="planned"] { --c: var(--fg-2); }
-.badge-due[data-tone="later"], .badge-due[data-tone="none"] { --c: var(--fg-3); --t: transparent; border-color: var(--line-strong); }
+.badge-due[data-tone="later"], .badge-due[data-tone="none"] { --c: var(--fg-3); }
 .badge-prio { min-width: 48px; --c: var(--fg); }
-.badge-prio[data-rank="2"], .badge-prio[data-rank="3"], .badge-prio[data-rank="4"] { --c: var(--fg-3); --t: transparent; border-color: var(--line-strong); }
-.badge-prio[data-tone="danger"] { --c: var(--danger); --t: var(--danger-weak); border-color: transparent; }
-.badge-prio[data-tone="warn"] { --c: var(--warn); --t: var(--warn-weak); border-color: transparent; }
-.badge-prio[data-tone="accent"] { --c: var(--accent); --t: var(--accent-weak); border-color: transparent; }
+.badge-prio[data-rank="2"], .badge-prio[data-rank="3"], .badge-prio[data-rank="4"] { --c: var(--fg-3); }
+.badge-prio[data-tone="danger"] { --c: var(--danger); --t: var(--danger-weak); }
+.badge-prio[data-tone="warn"] { --c: var(--warn); --t: var(--warn-weak); }
+.badge-prio[data-tone="accent"] { --c: var(--accent); --t: var(--accent-weak); }
 .badge-state { --c: var(--fg); }
 .badge-state[data-tone="ok"] { --c: var(--ok); --t: var(--ok-weak); }
 .badge-state[data-tone="info"] { --c: var(--info); --t: var(--info-weak); }

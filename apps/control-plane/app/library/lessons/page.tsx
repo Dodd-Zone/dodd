@@ -26,6 +26,7 @@ import { getLessonsState, type LessonRow, type LessonsState } from "@/lib/data/l
 import { candidateRef, contentRef, lessonSourceRefs } from "@/lib/data/source-paths";
 import { ago } from "@/lib/format/display";
 import { ID_RE, RUNGS, slugify, type Escalation, type PendingReview, type QueueItem } from "@dodd/lessons";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -382,3 +383,5 @@ function RecurringTab({ state }: { state: AsyncState<Escalation[]> }) {
     </Section>
   );
 }
+
+export const metadata = pageMeta("/library/lessons");

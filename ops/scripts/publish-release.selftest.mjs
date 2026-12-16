@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { AUTHOR, configuredRepos, targetSpecs, targetUrl } from './publish-release.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -15,6 +15,32 @@ import { yamlLib } from './lib/migrations.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'publish-release.mjs');
 const CORE = path.resolve(HERE, '..', '..');
+
+const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+if (!partArg) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(['1', '2', '3'].map((p) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    let err = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code: code ?? 1, out, err }));
+  })));
+  let totalPassed = 0;
+  let totalFailed = 0;
+  for (const r of runs) {
+    const lines = r.out.trimEnd().split(/\r?\n/);
+    const m = /^publish-release selftest: (\d+)\/(\d+) passed$/.exec(lines.at(-1) ?? '');
+    if (m) { totalPassed += Number(m[1]); totalFailed += Number(m[2]) - Number(m[1]); lines.pop(); }
+    else if (r.code !== 0) totalFailed += 1;
+    if (lines.length && lines.some(Boolean)) console.log(lines.join('\n'));
+    if (r.err) process.stderr.write(r.err);
+  }
+  console.log(`\npublish-release selftest: ${totalPassed}/${totalPassed + totalFailed} passed`);
+  process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+const want = (p) => partArg === 'all' || partArg === p;
 
 let passed = 0;
 let failed = 0;
@@ -26,7 +52,7 @@ const check = (name, cond, detail = '') => {
   }
 };
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-publish-selftest-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), `dodd-publish-selftest-${partArg}-`));
 const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const w = (p, text, mode) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -115,8 +141,10 @@ try {
   const refs = () => g(rel, 'for-each-ref', '--format=%(refname)');
 
   // --- config resolution ---
-  const yaml = yamlLib(CORE);
+  let r;
   const ws = path.join(root, 'ws');
+  if (want('1')) {
+  const yaml = yamlLib(CORE);
   w(path.join(ws, 'dodd.config.yaml'), 'release:\n  publishRepos:\n    - acme/dodd-release\n');
   check('config: publishRepos read', JSON.stringify(configuredRepos(ws, yaml)) === '["acme/dodd-release"]');
   check('config: no workspace -> none', configuredRepos(null, yaml).length === 0 && configuredRepos(path.join(root, 'nows'), yaml).length === 0);
@@ -132,7 +160,7 @@ try {
   check('url: owner/name against a local origin is refused', (() => { try { targetUrl('acme/rel', origin); return false; } catch (e) { return /not a hosted remote/.test(e.message); } })());
 
   // --- refusals: nothing may reach the release repo ---
-  let r = run(['0.1.0', '--dir', core]);
+  r = run(['0.1.0', '--dir', core]);
   check('no target configured: exit 2', r.status === 2 && /no release repo configured/.test(out(r)), out(r));
   r = run(['0.7.0', '--dir', core, '--repo', rel]);
   check('a version with no tag is refused', r.status === 1 && /no release v0\.7\.0/.test(out(r)), out(r));
@@ -150,8 +178,16 @@ try {
   r = run(['0.1.0', '--dir', core, '--repo', rel, '--dry-run']);
   check('dry run: exit 0, says what it would push', r.status === 0 && /dry run: would push main/.test(out(r)) && /root commit/.test(out(r)), out(r));
   check('dry run: the release repo is still empty', refs() === '');
+  // an unreadable target
+  r = run(['0.1.0', '--dir', core, '--repo', path.join(root, 'nowhere.git')]);
+  check('an unreachable release repo is a refusal, not a crash', r.status === 1 && /cannot read the release repo/.test(out(r)), out(r));
+  // --- the config path: --ws with release.publishRepos holding a path-like spec is not allowed, env is ---
+  r = run(['0.1.0', '--dir', core, '--ws', ws]);
+  check('config target acme/dodd-release cannot be built from a local origin', r.status === 1 && /not a hosted remote/.test(out(r)), out(r));
+  }
 
   // --- the first release: one root commit ---
+  if (want('2')) {
   r = run(['0.1.0', '--dir', core, '--repo', rel]);
   check('publish 0.1.0: exit 0', r.status === 0 && /pushed main and tag v0\.1\.0/.test(out(r)), out(r));
   check('publish 0.1.0: main and the tag exist', refs().split('\n').sort().join() === 'refs/heads/main,refs/tags/v0.1.0', refs());
@@ -186,7 +222,14 @@ try {
   check('rerun of a published version: exit 0, nothing to do', r.status === 0 && /already published/.test(out(r)) && g(rel, 'rev-list', '--count', 'main') === '2', out(r));
   r = run(['0.1.0', '--dir', core, '--repo', rel]);
   check('a version already there still passes (same tree)', r.status === 0 && /already published/.test(out(r)), out(r));
+  // --- output that goes to the target holds no local path ---
+  const pushed = g(rel, 'log', '--format=%B', 'main') + g(rel, 'cat-file', 'tag', 'v0.1.0') + g(rel, 'cat-file', 'tag', 'v0.2.0');
+  check('commit and tag messages hold no absolute local path', !pushed.includes(root) && !/[A-Za-z]:[\\/]/.test(pushed), pushed);
+  }
+
   // a different tree under a published tag is refused: change what v0.2.0 would export
+  if (want('3')) {
+  run(['0.1.0', '--dir', core, '--repo', rel]);
   const rel2 = path.join(root, 'release2.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', rel2]);
   check('two targets in one run', run(['0.1.0', '--dir', core, '--repo', rel2, '--repo', rel]).status === 0 && g(rel2, 'rev-list', '--count', 'main') === '1');
@@ -198,17 +241,7 @@ try {
   check('0.2.0 first into an empty repo works', run(['0.2.0', '--dir', core, '--repo', rel3]).status === 0);
   r = run(['0.1.0', '--dir', core, '--repo', rel3]);
   check('an older release after a newer one is refused', r.status === 1 && /published in order/.test(out(r)), out(r));
-
-  // --- output that goes to the target holds no local path ---
-  const pushed = g(rel, 'log', '--format=%B', 'main') + g(rel, 'cat-file', 'tag', 'v0.1.0') + g(rel, 'cat-file', 'tag', 'v0.2.0');
-  check('commit and tag messages hold no absolute local path', !pushed.includes(root) && !/[A-Za-z]:[\\/]/.test(pushed), pushed);
-  // an unreadable target
-  r = run(['0.1.0', '--dir', core, '--repo', path.join(root, 'nowhere.git')]);
-  check('an unreachable release repo is a refusal, not a crash', r.status === 1 && /cannot read the release repo/.test(out(r)), out(r));
-
-  // --- the config path: --ws with release.publishRepos holding a path-like spec is not allowed, env is ---
-  r = run(['0.1.0', '--dir', core, '--ws', ws]);
-  check('config target acme/dodd-release cannot be built from a local origin', r.status === 1 && /not a hosted remote/.test(out(r)), out(r));
+  }
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

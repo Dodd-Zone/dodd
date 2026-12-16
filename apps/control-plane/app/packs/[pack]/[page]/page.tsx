@@ -3,6 +3,8 @@
 // About and its pages as one switch. It shows the module sources it lists, drawn as
 // on System, or the snapshot the pack wrote. A pack that is turned off or
 // unavailable says so in the same frame; an unknown pack or page is this segment's 404.
+// The source tables' filter links carry `?tab=<source>&filter=<id>`; the page reads them
+// (the first value of each wins, as on Inbound).
 
 import { notFound } from "next/navigation";
 import { HealthSources } from "@/components/pulse/PulseView";
@@ -15,11 +17,16 @@ import { packStates } from "@/lib/pack-state";
 import { readPackSnapshot, snapshotDocument } from "@/lib/data/pack-snapshot";
 import { buildPackSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
+import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
-export default async function PackPage({ params }: { params: Promise<{ pack: string; page: string }> }) {
+type Query = Record<string, string | string[] | undefined>;
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+export default async function PackPage({ params, searchParams }: { params: Promise<{ pack: string; page: string }>; searchParams?: Promise<Query> }) {
   const { pack: packId, page: pageId } = await params;
+  const query = (await searchParams) ?? {};
   const pack = listPacks().find((p) => p.id === packId);
   if (!pack) {
     const row = packStates(ROOT, WORKSPACE_ROOT).find((p) => p.id === packId);
@@ -45,21 +52,30 @@ export default async function PackPage({ params }: { params: Promise<{ pack: str
 
   return (
     <div className="sys">
-      <PageHeading title={pack.label} sub={`${page.label}${page.description ? ` · ${page.description}` : ""}`} back={{ href: "/packs", label: "Packs" }} />
+      {/* The switch below names the page, so the top bar says what it holds; on a phone that line moves into the page, where it wraps in full. */}
+      <PageHeading title={pack.label} sub={<span className="pk-page-sub" title={page.description}>{page.description ?? page.label}</span>} back={{ href: "/packs", label: "Packs" }} />
       <div className="sys-body">
         <div className="pulse-page pk-hosted">
           <PackHostBar pack={pack} current={page.id} />
+          {page.description ? <p className="pk-desc">{page.description}</p> : null}
           <div className="pk-content">
             {snapshot ? (
               snapshot.status === "ready"
                 ? <iframe title={page.label} sandbox="" referrerPolicy="no-referrer" srcDoc={snapshotDocument(snapshot.data.html)} style={{ width: "100%", height: "70vh", border: 0 }} />
                 : snapshot.status === "error"
                   ? <ErrorBlock title={`${page.label} could not be read`} source={pack.label}>{snapshot.message}</ErrorBlock>
-                  : <EmptyBlock title="This package has not produced a snapshot yet">The page fills in when the package writes one.</EmptyBlock>
-            ) : health.length ? <HealthSources health={health} /> : <EmptyBlock title="No source of this page is installed">None of this page&apos;s sources ({page.sources.join(", ")}) are declared by an installed module.</EmptyBlock>}
+                  : <EmptyBlock title="This pack has not produced a snapshot yet">The page fills in when the pack writes one.</EmptyBlock>
+            ) : health.length ? <HealthSources health={health} query={{ tab: first(query.tab), filter: first(query.filter) }} /> : <EmptyBlock title="No source of this page is installed">None of this page&apos;s sources ({page.sources.join(", ")}) are declared by an installed module.</EmptyBlock>}
           </div>
         </div>
       </div>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ pack: string; page: string }> }) {
+  const { pack, page } = await params;
+  const host = listPacks().find((p) => p.id === pack);
+  const known = host ? host.pages.some((p) => p.id === page) : packStates(ROOT, WORKSPACE_ROOT).some((p) => p.id === pack);
+  return known ? pageMeta(`/packs/${encodeURIComponent(pack)}/${encodeURIComponent(page)}`) : { title: NOT_FOUND_TITLES.packPage };
 }

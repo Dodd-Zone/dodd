@@ -24,9 +24,9 @@ function describe(wasOn: boolean, r: SwitchAnswer): string {
   return parts.join(" ");
 }
 
-/** `blocked`: why the switch could not change whether the pack runs; the button is then disabled with that reason.
+/** `label`: what the row calls the pack (its accessible name says which pack the switch changes). `blocked`: why the switch could not change whether the pack runs; the button is then disabled with that reason.
  *  `onSwitched(enabled)`: called with the new state once the answer says it changed. */
-export function PackSwitch({ id, on, blocked = null, onSwitched }: { id: string; on: boolean; blocked?: string | null; onSwitched?: (enabled: boolean) => void }) {
+export function PackSwitch({ id, label, on, blocked = null, onSwitched }: { id: string; label?: string; on: boolean; blocked?: string | null; onSwitched?: (enabled: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const router = useRouter();
@@ -55,7 +55,7 @@ export function PackSwitch({ id, on, blocked = null, onSwitched }: { id: string;
   }
   return (
     <Stack gap={1}>
-      <Button disabled={busy || !!blocked} reason={blocked} onClick={toggle} aria-label={`${on ? "Turn off" : "Turn on"} ${id}`}>
+      <Button disabled={busy || !!blocked} reason={blocked} onClick={toggle} aria-label={`${on ? "Turn off" : "Turn on"} ${label ?? id}`}>
         {busy ? "Saving…" : on ? "Turn off" : "Turn on"}
       </Button>
       {message ? <Text role="meta" tone="muted"><span role="status">{message}</span></Text> : null}

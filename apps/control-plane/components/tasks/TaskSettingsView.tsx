@@ -34,11 +34,14 @@ import { Select } from "@/components/primitives/Select";
 import { Combobox } from "@/components/primitives/Combobox";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
+import { HowThisWorks } from "@/components/ui/HowThisWorks";
 import { ProjectModal } from "@/components/tasks/ProjectModal";
 import { ProjectDot } from "@/components/tasks/Pickers";
 import { PathList } from "@/components/tasks/PathList";
 import { PROJECT_COLORS } from "@/lib/tasks-view";
 import { shortDateTime } from "@/lib/format/fixed-date";
+
+const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export interface TaskSettingsPageData {
   settings: LoadedSettings;
@@ -199,9 +202,12 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
     <div className="ts-page">
       <PageHeading
         title="Task settings"
-        sub="The projects tasks are filed under, their statuses and priorities, and the trash. Changes are a draft until you save."
+        sub={`${count(projects.length, "project")} · ${count(statuses.length, "status", "statuses")} · ${count(priorities.length, "priority", "priorities")}`}
         back={{ href: "/tasks", label: "Tasks" }}
       />
+      <HowThisWorks>
+        The projects tasks are filed under, their statuses and priorities, and the trash. Changes are a draft until you save.
+      </HowThisWorks>
       {saved.identityError ? (
         <div className="tk-error" role="alert">
           <Icon name="warning" size={14} />
@@ -236,7 +242,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       <section className="ts-sec" aria-labelledby="ts-projects">
         <header>
           <h2 id="ts-projects">Projects</h2>
-          <button type="button" className="abtn abtn--primary" onClick={() => setAdding(true)} disabled={dirty} title={dirty ? "Save or discard your changes first" : undefined}>
+          <button type="button" className="c-btn" onClick={() => setAdding(true)} disabled={dirty} title={dirty ? "Save or discard your changes first" : undefined}>
             <Icon name="plus" size={14} /> Add project
           </button>
         </header>
@@ -254,7 +260,10 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
                   return (
                     <Fragment key={p.key}>
                     <tr data-registered="">
-                      <td data-label="Color"><span className="ts-icon" aria-label={`Color of ${p.name}: ${p.color ?? "none"}`}><ProjectDot color={p.color} /></span></td>
+                      <td data-label="Color">
+                        <span className="ts-icon"><ProjectDot color={p.color} /></span>
+                        <span className="sr-only">{p.color ?? "none"}</span>
+                      </td>
                       <td data-label="Key"><code>{p.key}</code></td>
                       <td data-label="Name">{p.name}</td>
                       <td data-label="Description">{p.description ?? <span className="ts-note">none</span>}</td>

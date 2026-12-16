@@ -47,11 +47,11 @@
 .c-field-label { color: var(--fg-2); font: 500 12px/16px var(--font-sans); }
 .c-field-req { color: var(--fg-3); font-weight: 400; }
 .c-field :is(input, select, textarea) {
-  min-height: 36px;
+  min-height: var(--field-height);
   padding: 7px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface-0);
+  background: var(--field-ground);
   color: var(--fg);
   font: 400 13px/18px var(--font-sans);
 }
@@ -188,9 +188,13 @@
 /* ---- Status tag (StatusTag; also .badge, .sev-chip, .status-badge, .pill) ----
    A tint fill, no border, a glyph and a mono 12px word. Todo neutral, Doing or
    Running blue, Blocked or Failed coral, Waiting or Late amber, Done or Applied
-   emerald, Protected violet, Off a muted outline. */
-.c-tag {
-  --c: var(--fg);
+   emerald, Protected violet, Off a muted tint. Existing page tags share
+   this shape and keep their own status colors. */
+.badge, .sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag,
+.kn-tag, .jtag, .tk-chip, .tk-token, .ss-tag, .rm-pill, .rm-you,
+.rm-live-pill, .rm-pr-badge, .rm-tag, .inv-status, .inv-ticket, .tc-kind, .act-area,
+.tk-tag, .tk-pill, .sd-toolchip, .td-now-tag, .td-kind, .td-cont-state, .mr-status, .c-tag {
+  --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;
   align-items: center;
@@ -198,15 +202,15 @@
   height: 20px;
   max-width: 100%;
   padding: 0 6px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-sm);
   background: var(--t);
   color: var(--c);
   font: 500 12px/16px var(--font-mono);
   white-space: nowrap;
   vertical-align: middle;
-  flex: none;
 }
+.c-tag { --c: var(--fg); flex: none; }
 .c-tag-glyph { flex: none; }
 .c-tag-word { overflow: hidden; text-overflow: ellipsis; }
 .c-tag[data-tone="doing"] { --c: var(--info); --t: var(--info-weak); }
@@ -214,7 +218,7 @@
 .c-tag[data-tone="waiting"] { --c: var(--warn); --t: var(--warn-weak); }
 .c-tag[data-tone="done"] { --c: var(--ok); --t: var(--ok-weak); }
 .c-tag[data-tone="protected"] { --c: var(--protected); --t: var(--protected-weak); }
-.c-tag[data-tone="off"] { --c: var(--fg-3); --t: transparent; border-color: var(--line-strong); }
+.c-tag[data-tone="off"] { --c: var(--fg-3); }
 
 /* ---- Segmented control (Segmented): joined, on the canvas ----
    The views and queues of a page (List / Board / Timeline). */
@@ -252,6 +256,16 @@
 .c-seg-item[aria-pressed="true"], .c-seg-item[aria-current="page"] { background: var(--surface-2); color: var(--fg); }
 .c-seg-count { color: var(--fg-3); font: 500 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; }
 .c-seg-item[aria-pressed="true"] .c-seg-count, .c-seg-item[aria-current="page"] .c-seg-count { color: var(--fg-2); }
+
+.c-btn.compact-filters-toggle { display: none; }
+.compact-filters { display: contents; }
+@media (max-width: 760px) {
+  .c-btn.compact-filters-toggle { display: inline-flex; flex: none; min-height: 44px; }
+  .compact-filters { display: none; }
+  .compact-filters[data-open] { display: flex; flex: 0 0 100%; min-width: 0; flex-wrap: wrap; gap: 8px; }
+  .compact-filters .c-seg { flex-wrap: wrap; }
+  .compact-filters .c-seg-item { flex: 1 0 auto; }
+}
 
 /* ---- Filter chips (FilterChips): square, with counts ----
    One row; on a phone it scrolls sideways with a fade at the end. */

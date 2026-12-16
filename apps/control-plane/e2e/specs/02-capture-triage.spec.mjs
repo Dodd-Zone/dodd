@@ -56,6 +56,7 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, kind, ph
   const note = title;
   await go("/inbox");
   await page.locator(".ib-row a", { hasText: note }).first().click();
+  await page.waitForURL((u) => u.searchParams.has("note"), { timeout: 10_000 });
   const panel = page.locator(".c-inspector").last();
   await panel.getByRole("button", { name: /Process note/i }).click();
   await panel.getByRole("button", { name: /create task/i }).click();

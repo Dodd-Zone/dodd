@@ -8,6 +8,10 @@ import { contentViewOf } from "@/lib/content-model-client";
 import { resolveNav } from "@/lib/nav";
 import { packNav } from "@/lib/data/packs";
 import { stagingInfo } from "@/lib/staging";
+import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
+import { workspaceTimeZone } from "@/lib/data/tasks";
+import { WorkspaceClock } from "@/components/shell/WorkspaceClock";
+import { zoneOffsetMinutes } from "@/lib/zone-time";
 
 // Workspace settings, packs and staging state belong to the running workspace,
 // including routes with a client-rendered page body. A build may be reused.
@@ -19,7 +23,8 @@ export const dynamic = "force-dynamic";
 // bits (active-page highlighting, command bar, Ctrl-K palette) live inside the
 // client <Shell> wrapper. Page content renders into {children}.
 export const metadata: Metadata = {
-  title: "Dodd",
+  // Each page sets its own title (lib/page-titles.ts); the template adds the product name.
+  title: { default: SITE_TITLE, template: TITLE_TEMPLATE },
   description: "Dodd control plane — local operations dashboard",
 };
 
@@ -51,18 +56,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             STAGING
           </div>
         ) : null}
-        <Shell
-          signals={signals}
-          acronyms={settings.acronyms}
-          contentView={contentViewOf(content.model)}
-          contentError={content.error}
-          nav={nav.destinations}
-          navError={nav.problem}
-          packs={packNav()}
-          owner={settings.identity.name}
-        >
-          {children}
-        </Shell>
+        <WorkspaceClock timeZone={workspaceTimeZone()} offsetMinutes={zoneOffsetMinutes(new Date(), workspaceTimeZone())}>
+          <Shell
+            signals={signals}
+            acronyms={settings.acronyms}
+            contentView={contentViewOf(content.model)}
+            contentError={content.error}
+            nav={nav.destinations}
+            navError={nav.problem}
+            packs={packNav()}
+            owner={settings.identity.name}
+          >
+            {children}
+          </Shell>
+        </WorkspaceClock>
       </body>
     </html>
   );

@@ -17,6 +17,7 @@ import { redirect } from "next/navigation";
 import { ActivationSplit } from "./ActivationSplit";
 import { RoleTag } from "../RoleTag";
 import { ApproveCurrentSet } from "./ApproveCurrentSet";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
         title="Review"
         sub={<>Activation{waiting != null ? ` · ${waiting} group${waiting === 1 ? "" : "s"} wait${waiting === 1 ? "s" : ""}` : ""} · approval applies on this machine</>}
       />
-      <ReviewTabs current="activation" counts={{ needs: index?.needs.length ?? null, activation: waiting, history: index?.history.length ?? null }} />
+      <ReviewTabs current="activation" counts={{ needs: index?.needs.length ?? null, activation: view?.status === "none" ? "setup" : view?.status === "corrupt" ? "paused" : waiting, history: index?.history.length ?? null }} />
     </>
   );
   if (!view) {
@@ -80,7 +81,7 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
           </ul>
         </section>
       ) : null}
-      <section aria-label="History" className="ac-history-page">
+      <section aria-label="Activation history" className="ac-history-page">
         <h2>History</h2>
         {receipts.length ? (
           <ul className="rv-list" aria-label="Approvals on this machine">
@@ -125,3 +126,5 @@ export default async function ActivationPage({ searchParams }: { searchParams: P
     </section>
   );
 }
+
+export const metadata = pageMeta("/review/activation");

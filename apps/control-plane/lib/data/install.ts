@@ -90,6 +90,8 @@ export interface ReleaseCheckRepo {
   kind?: "core" | "pack";
   /** "dodd-core" for the core, else the pack checkout's folder name. */
   name: string;
+  /** Where its releases come from: git tags, or GitHub Releases with this platform's artifact. Absent in older checks. */
+  source?: "git" | "artifact";
   current?: string | null;
   latest?: string | null;
   newer?: string[];
@@ -233,6 +235,18 @@ export function installPackProblems(errors: { job: string; message: string }[], 
   ].filter((p, i, all) => all.findIndex((q) => q.module === p.module && q.message === p.message) === i);
 }
 
+/** This core is a release artifact (packages/core-lib/src/core-dist.mjs): a manifest at its root and no .git. */
+function artifactCore(): boolean {
+  return fs.existsSync(path.join(ROOT, "dodd-release.json")) && !fs.existsSync(path.join(ROOT, ".git"));
+}
+
+/** The newest core release the release check listed (modules/updates/jobs/release-check: GitHub Releases for an artifact core). */
+function artifactLatest(): string | undefined {
+  const check = readJson<{ repos?: ReleaseCheckRepo[] }>(path.join(STATE_ROOT, "cache", "updates", "release-check.json"));
+  const core = Array.isArray(check?.repos) ? check.repos.find((r) => r?.kind === "core") : undefined;
+  return typeof core?.latest === "string" ? core.latest : undefined;
+}
+
 export async function getInstallStatus(): Promise<InstallStatus> {
   const version = coreVersion(ROOT);
   // A release folder (versions/<name>@<version>, ops/scripts/lib/versions.mjs) is detached
@@ -256,7 +270,8 @@ export async function getInstallStatus(): Promise<InstallStatus> {
     .map((t) => t.trim().replace(/^v/, ""))
     .filter((t) => /^\d+\.\d+\.\d+$/.test(t))
     .sort(compareVersions);
-  const latest = releases[releases.length - 1];
+  // A release artifact core has no tags: its newest release is the release check's (GitHub Releases).
+  const latest = artifactCore() ? artifactLatest() : releases[releases.length - 1];
   const newerRelease = version && latest && compareVersions(latest, version) > 0 ? latest : null;
 
   const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
@@ -332,8 +347,8 @@ export async function releasesWaiting(): Promise<{ name: string; from: string; t
   if (isStaging()) return [];
   const out: { name: string; from: string; to: string }[] = [];
   const version = coreVersion(ROOT);
-  const releases = versionsOf(await git(["tag", "-l", "v*"]));
-  const latest = releases[releases.length - 1];
+  const releases = artifactCore() ? [] : versionsOf(await git(["tag", "-l", "v*"]));
+  const latest = artifactCore() ? artifactLatest() : releases[releases.length - 1];
   if (version && latest && compareVersions(latest, version) > 0) out.push({ name: "Dodd core", from: version, to: latest });
   const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
   for (const p of await packReleases(moduleRoots)) if (p.newerRelease && p.version) out.push({ name: p.name, from: p.version, to: p.newerRelease });

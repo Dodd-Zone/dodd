@@ -4,9 +4,16 @@ This guide covers a new machine, from nothing to a running dashboard with the
 MCP server and the plugin registered. It also covers updating the core and moving
 a workspace.
 
+There are two ways to get the core:
+
+- **[Install](#install)** a release with the npm CLI. The core needs only Node
+  (packs still need git in this release); this is the way for everyone who uses Dodd.
+- **[From source](#from-source)**: a git clone, for contributors.
+
 In the paths below:
 
-- `<core>` is your checkout of this repository;
+- `<core>` is your core folder, `<org>/dodd-core`: an installed release or a clone of
+  this repository;
 - `<workspace>` is your workspace folder;
 - `<pack>` is an optional org pack.
 
@@ -26,13 +33,72 @@ The names are yours to choose. The workspace's relative paths (`DODD_CORE` in
 in another layout moves into this one with `move-workspace.mjs`
 ([maintenance.md](maintenance.md), "Moving folders").
 
+## Install
+
+You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon
+(macOS is unverified). Then:
+
+```bash
+npx @dodd-zone/dodd@latest setup
+```
+
+The CLI (`@dodd-zone/dodd` on npm, from the
+[Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cli) repository):
+
+1. picks the org folder, `~/dodd` or the one you pass with `--org <folder>`, and asks
+   before using a folder that exists and holds something other than Dodd;
+2. downloads the latest core release from GitHub Releases, which must carry this
+   platform's files (`--tag vX.Y.Z` for another one), and verifies it: the tag is on `main`, the
+   tarball and its manifest match the release's `SHA256SUMS`, and, when the GitHub
+   CLI (`gh`) is installed and signed in, the tarball's attestation. Without `gh`,
+   the attestation is recorded as `not-checked` and the install goes on; a failed
+   check stops it;
+3. installs the release in the [versions layout](shipping.md#updating-without-closing-sessions-the-versions-layout),
+   with no git, no pnpm and no build:
+
+   ```
+   <org>/dodd-core                  link to versions/dodd-core@X.Y.Z
+   <org>/versions/dodd-core@X.Y.Z/  the release, with its install receipt
+   <org>/versions/state.json        which release is current
+   <org>/versions/cache/            the downloaded files and what was checked
+   ```
+
+4. records the org in `~/.dodd/installs.json`, and hands over to the core's own
+   setup, which creates the workspace `<org>/dodd` and does the rest
+   ([§3](#3-create-a-workspace)).
+
+`--yes` takes the default answers; any option the CLI does not know goes to the
+core's setup. Offline, download the release files first (the platform's tarball,
+its `.dodd-release.json` and `SHA256SUMS`; [shipping.md](shipping.md#verify-a-release-by-hand))
+and pass their folder with `--from <folder>`. The receipt then records the on-`main`
+check as `not-checked-offline` and the attestation as `not-checked` (offline source).
+
+`npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
+type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
+point, `<org>/dodd-core/ops/scripts/dodd.mjs`, for the org you are in (or `--org`):
+`dodd start`, `dodd open`, `dodd update`, `dodd rollback`, `dodd doctor`. Read on
+from [§3](#3-create-a-workspace); §1 and §2 are for source installs.
+
+The installed core needs no git and no pnpm, to run or to update. Packs do in this
+release: a catalog pack installs with git ([§3](#3-create-a-workspace), step 5), and
+`dodd update` updates packs with git too. Without git it does not see them and leaves
+them as they are, with no warning. pnpm is needed only when a pack that an update
+changes has a `pnpm-lock.yaml` ([maintenance.md](maintenance.md#updating)). setup
+also offers `git init` for the workspace when it finds git.
+
+## From source
+
+Contributors run the core from a clone. It needs the tools in §1; §2 clones it
+and §3 runs setup from the clone. The dashboard then runs in development mode
+(`next dev`), and the workspace launchers install the dependencies on every start.
+
 ## 1. Prerequisites
 
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 9.15.0 | The monorepo package manager pinned in `package.json`. | `pnpm --version` in the core checkout |
-| Git | To get and update the core. | `git --version` |
+| pnpm 9.15.0, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
+| Git, source installs and packs | To get and update a clone of the core. With an installed release, the core needs no git, but packs install and update with it in this release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
 
@@ -69,17 +135,16 @@ pnpm. See [npm's guide to global install permissions](https://docs.npmjs.com/res
 
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
-| Windows | Used daily | Self-tested locally | Self-tested locally |
+| Windows | Used daily | Used daily | Used daily |
 | Linux, WSL | Self-tested | Self-tested | Self-tested |
 | macOS | Unverified | Unverified | Unverified |
 
-- **Used daily:** the maintainer runs it on this pair.
+- **Used daily:** the maintainer runs Dodd with this harness on this platform
+  every day, and the self-tests pass there too. CI has no Windows job, so there
+  is no public run to link, and no one has rehearsed a full fresh-clone install
+  on a second machine yet.
 - **Self-tested:** the self-tests and the sync scripts (`codex-sync`, `agy-sync`)
   pass on disposable workspaces, and CI runs the self-tests on Ubuntu.
-- **Self-tested locally:** the same self-tests pass on the maintainer's Windows
-  machine; CI has no Windows job, so there is no public run to link. No one has
-  rehearsed a full fresh-clone install on a second machine yet, and sessions in
-  the native Codex and Antigravity apps are not covered.
 - **Unverified:** never run. The macOS commands in this guide are written from
   the code, not from a Mac. CI has a macOS job, but it is off until the
   repository variable `MACOS_CI` is set to `1` (docs/shipping.md, "macOS CI").
@@ -87,7 +152,8 @@ pnpm. See [npm's guide to global install permissions](https://docs.npmjs.com/res
 
 ## 2. Get the core
 
-Create the org folder if it does not exist. From inside it, clone the repository:
+This step is for source installs; [Install](#install) has already put the core in
+place. Create the org folder if it does not exist. From inside it, clone the repository:
 
 ```bash
 git clone https://github.com/Dodd-Zone/dodd.git dodd-core
@@ -124,29 +190,94 @@ pnpm -r typecheck
 
 ## 3. Create a workspace
 
-Copy `templates/workspace/` to the workspace folder in the org folder (`dodd/`
-above), then edit four files:
+`setup` creates the org folder and the workspace, then offers packs, the
+harness integration and the dashboard. The npm CLI runs it for you
+(`npx @dodd-zone/dodd@latest setup`). From a clone, run it from the core:
+
+```bash
+node ops/scripts/dodd.mjs setup              # asks before each step
+node ops/scripts/dodd.mjs setup --yes        # default answers, no questions
+```
+
+In order, it:
+
+1. Checks for Node 24 or newer on Windows, Linux or macOS.
+2. Picks the org folder:
+   - `--org <folder>` if you pass one;
+   - else the folder that holds the core when the core folder is named `dodd-core`;
+   - else `~/dodd`.
+
+   It asks before using a folder that exists and is not a Dodd org. With `--yes`,
+   it uses such a folder only when `--org` names it. A folder that only holds this
+   core's clone counts as an org once it has a versions layout or is in
+   `~/.dodd/installs.json`; otherwise setup asks, and `--yes` needs `--org`. The
+   org is never the core itself or inside it, and holds the core only as
+   `dodd-core`. When the core is a clone somewhere else, setup offers to link
+   `<org>/dodd-core` to it. setup sets up the core it runs from, or `--core`; it
+   ignores `DODD_CORE` and `DODD_HOME`.
+3. Creates the workspace `<org>/dodd` (or `--ws <org>/<name>`; never `dodd-core`,
+   `versions` or `packages`) from
+   `templates/workspace/`:
+   - `.claude/settings.json` gets the absolute marketplace path of
+     `<org>/dodd-core`;
+   - `dodd.config.yaml` gets your name (`--name`);
+   - `CLAUDE.md` imports `../dodd-core/CLAUDE.core.md`;
+   - it writes `content/` and a `.gitignore`.
+
+   The `start` and `open` launchers are copied unchanged. They find the core at
+   `../dodd-core`, and the dashboard refuses launchers that differ from the
+   template. If git is installed, setup offers `git init` for the workspace
+   (`--git` / `--no-git`).
+4. Records the org in `~/.dodd/installs.json`. The `dodd` command from npm uses it
+   to find the core when you run it outside the org folder. A file setup cannot
+   read, or one of another schema, is left alone and setup stops before writing
+   anything. Another dodd run holding the record's lock stops setup at this step,
+   after the workspace is made; run setup again when it is done. Orgs are matched
+   and stored by their real path.
+5. Offers the catalog packs (`--packs github,widget`, or `none`). A pack installs
+   with `dodd packs install`, which needs the versions layout and git. setup adds
+   the pack's `moduleRoots` line and its `CLAUDE.fragment.md` import. For a core
+   outside the layout, it points you to the manual steps in §4.
+6. Connects each harness it finds: Claude Code (`~/.claude` or
+   `CLAUDE_CONFIG_DIR`), Codex (`~/.codex` or `CODEX_HOME`) and Antigravity
+   (`antigravity/` or `config/` in `~/.gemini`, or in `AGY_HOME`,
+   `ANTIGRAVITY_HOME` or `GEMINI_HOME`). It runs `claude-sync`, `codex-sync` or `agy-sync` with
+   `--dry-run`, shows the changes and applies them only after your yes. `--sync
+   claude-code,codex` picks the harnesses (`all`, `none`). With `--yes`, setup
+   changes harness config only for the harnesses `--sync` names. §6 and §7
+   describe what the sync writes.
+7. Starts the dashboard with `dodd open` and opens <http://localhost:38472>.
+   `--no-start` skips this step. With `DODD_NO_BROWSER=1`, setup starts nothing
+   and only prints the URL.
+
+Running setup again is safe. It adds the files that are missing and never
+overwrites a file the workspace already has. Only a hand-copied
+`.claude/settings.json` that still holds the template's placeholder gets the path
+filled in. setup names any template file you changed, and a changed launcher is
+worth restoring.
+
+The template ships `content/` with `content/meta/` in it, the area for Dodd's own
+work. It holds the index `README.md` and the `_template/` folders for initiatives,
+sessions and reviews. Keep it: the MCP server refuses to start without `content/`.
+The template also ships `.claude/rules/content.md`, the content conventions (the
+folder-first table and the mission and initiative lifecycle). Claude Code loads it
+only when a session touches a file under `content/`. The dashboard creates the
+other content folders and `.dodd/` when it first needs them.
+
+### By hand
+
+Without setup, copy `templates/workspace/` into the org folder and edit four
+files:
 
 | File | What to change |
 | --- | --- |
-| `start.bat` (Windows), `start.sh` (macOS, Linux) | `DODD_CORE`: the path to `<core>`. The default is right when the core is `dodd-core` in the same org folder. `open.bat` and `open.sh` have the same line. Copy the pair for your system (`chmod +x *.sh`). |
+| `start.bat` (Windows), `start.sh` (macOS, Linux) | Nothing when the core is `dodd-core` in the same org folder. Otherwise set the `DODD_CORE` environment variable; an edited launcher is refused. `open.bat` and `open.sh` work the same way. |
 | `CLAUDE.md` | The `@` import line. Point it at `<core>/CLAUDE.core.md`, relative or absolute. Add `@<pack>/CLAUDE.fragment.md` for a pack. |
 | `.claude/settings.json` | The marketplace `path`. It must be the **absolute** path of `<core>` (forward slashes work on Windows). |
 | `dodd.config.yaml` | Your `identity.name`, then any module values, the capability map, and which jobs run. See [configuration.md](configuration.md). |
 
-The template ships `content/` with `content/meta/` in it: the area for Dodd's own
-work, with its index `README.md` and the `_template/` folders for initiatives,
-sessions and reviews. Keep it: the MCP server refuses to start without `content/`.
-It also ships `.claude/rules/content.md`, the content conventions (folder-first
-table, mission and initiative lifecycle), which Claude Code loads only when a
-session touches a file under `content/`.
-
-The dashboard creates the other content folders and `.dodd/` as they are
-first needed.
-
-To keep history for your content, make the workspace its own private Git repo.
-The workspace holds secrets in `.env` and machine state in `.dodd/`, so add a
-`.gitignore` before the first commit:
+The workspace holds secrets in `.env` and machine state in `.dodd/`. If you make it
+a git repository, add this `.gitignore` before the first commit:
 
 ```
 .env
@@ -189,7 +320,8 @@ resolves the workspace and core, preserves the existing startup checks, and:
 
 1. stops this workspace's owned dashboard on the selected port, so running `start.bat`
    again is how you restart (unverified ownership refuses startup);
-2. runs `pnpm install`, `ensure-native.mjs` and `next dev`.
+2. runs `pnpm install`, `ensure-native.mjs` and `next dev`, or, for a
+   [release artifact](#a-release-artifact), `ensure-native.mjs` and `next start`.
 
 For example, `node <core>/ops/scripts/dodd.mjs start --ws <workspace> --port
 <free-port>` starts that workspace on a free loopback port. Use the same option
@@ -257,6 +389,35 @@ instead run it as a separate supervised process: a dashboard crash or a supervis
 `restart web` leaves a running job alone, while stopping or restarting Dodd stops the
 scheduler too and cancels a running job, which is recorded as interrupted and not run
 again automatically. `DODD_SUPERVISOR=0` keeps the single process.
+
+### A release artifact
+
+A core folder with `dodd-release.json` at its root, and no `.git`, is a release artifact: the
+release's files with its production `node_modules` and its built dashboard
+(`.next`), made by `build-artifact.mjs` ([shipping.md](shipping.md), "Release
+artifacts"). The same launchers start it differently:
+
+- **no `pnpm install`**: its dependencies ship inside it, so the start needs neither
+  pnpm nor git;
+- `ensure-native.mjs` still runs: when this machine's Node has another ABI than the
+  one the release was built with, it fetches the matching better-sqlite3 binary;
+- **`next start`** serves the shipped build instead of `next dev`: no compile on the
+  first request, and source edits in the folder change nothing. Every port serves
+  the same `.next` (`DODD_DIST_DIR` is ignored there).
+
+Before it takes that path the launcher checks, without hashing, that the manifest is
+valid, that it was built for this platform, and that `.next/BUILD_ID` is the
+release's build; otherwise it refuses to start and says to reinstall the release.
+A `dodd-release.json` in a git checkout is a stray file: the checkout still installs
+and runs from source, the launcher and doctor warn, and `.gitignore` lists it.
+`dodd update` updates an artifact core to a newer verified artifact, and `dodd rollback`
+goes back to the previous release ([shipping.md](shipping.md), "The update transaction");
+`move-workspace.mjs --install` refuses to run pnpm in one.
+
+`GET /api/health` reports `dist: "artifact"` for such a core and `"source"` for a
+checkout, and doctor checks its files against the manifest instead of git
+([maintenance.md](maintenance.md), "Checking an install"). [Install](#install) puts
+such a core in place ([maintenance.md](maintenance.md#updating) covers updating it).
 
 Leave the dashboard running: scheduled jobs fire only while it is up. Jobs missed
 while it was down are caught up once on the next start, as described in
@@ -443,14 +604,16 @@ job is switched on.
 ## Updating the core
 
 ```bash
-cd <core>
-git pull                          # or: git pull <path to a newer bundle> main
-pnpm install && node ops/scripts/ensure-native.mjs
+dodd update           # the newest release of the core and packs; restarts the dashboard
+dodd rollback --yes   # back to what you had before the last update
 ```
 
-Then restart the dashboard. The scheduler discovers job definitions only at
-startup, and Next.js must reload changed server code. Your workspace is not
-touched.
+Without `--yes`, `dodd rollback` only shows what it would move back.
+
+`dodd update` works for an installed release and for a clone. `dodd rollback` needs
+the versions layout, which every installed release has and a clone gets with
+`versions.mjs adopt`. [maintenance.md](maintenance.md#updating) explains both, what to
+do on a machine without access to GitHub, and how a clone moves to installed releases.
 
 ## Moving a workspace
 

@@ -29,8 +29,9 @@
 // Deep-link: ?id=<sessionId> pre-selects a session.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { getSessions, getSessionDetail } from "@/lib/api-client";
+import { createLatest } from "@/lib/latest-request";
 import type { SessionListRow, SessionDetail } from "@/lib/types";
 import { projectBase, rowLabel } from "@/lib/page-format";
 import { formatCost } from "@/lib/pulse-format";
@@ -39,21 +40,17 @@ import { SessionTracking, type TrackingState } from "@/components/sessions/Sessi
 import { Select } from "@/components/primitives/Select";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { Segmented } from "@/components/ui/Segmented";
-import { RegisterSplit, type RowProps } from "@/components/register/RegisterSplit";
+import { CompactFilters } from "@/components/ui/CompactFilters";
+import { RegisterSplit, useSplitMode, type RowProps } from "@/components/register/RegisterSplit";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/ui/StateBlocks";
+import { RecordTitle } from "@/components/shell/RecordTitle";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { dateInZone, groupByDay, whenInZone } from "@/lib/zone-time";
 import { agentPath, sessionAgent, type SessionAgent, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
 
 const SEARCH_DEBOUNCE_MS = 220;
 const LIST_LIMIT = 200;
-const BUCKET_ORDER = ["today", "yesterday", "week", "month", "older"] as const;
-const BUCKET_LABEL: Record<(typeof BUCKET_ORDER)[number], string> = {
-  today: "Today",
-  yesterday: "Yesterday",
-  week: "This week",
-  month: "This month",
-  older: "Older",
-};
 
 type Kind = "all" | "interactive" | "scheduled" | "untracked" | "yours" | "handed";
 
@@ -83,18 +80,6 @@ function isUntracked(s: SessionListRow): boolean {
   return !!t && Date.now() - t < UNTRACKED_DAYS * 86_400_000;
 }
 
-function bucketFor(mtime?: string): (typeof BUCKET_ORDER)[number] {
-  const t = mtime ? Date.parse(mtime) : 0;
-  if (!t) return "older";
-  const ms = Date.now() - t;
-  const day = 86_400_000;
-  if (ms < day) return "today";
-  if (ms < 2 * day) return "yesterday";
-  if (ms < 7 * day) return "week";
-  if (ms < 30 * day) return "month";
-  return "older";
-}
-
 /** Render the reader's **term** markers as <mark>, everything else as text. */
 function Snippet({ text }: { text: string }) {
   const parts = text.split(/\*\*(.+?)\*\*/g);
@@ -117,14 +102,8 @@ function rowState(s: SessionListRow): "failed" | "untracked" | "scheduled" | "tr
 }
 
 
-/** "08:14" today, else "Dec 6, 19:40". */
-function startedLabel(iso?: string): string {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (Number.isNaN(t)) return "";
-  const d = new Date(t);
-  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
-  return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${hm}`;
-}
+/** "08:14" today, else "6 Dec, 19:40": on the workspace's clock, like the day groups. */
+const startedLabel = (iso: string | undefined, timeZone: string | undefined) => whenInZone(iso, timeZone);
 
 /** "42m", "1h 05m", "14s": from the first to the last message. */
 function lengthLabel(s: SessionListRow): string {
@@ -166,10 +145,11 @@ function SessionRowItem({
   agent: SessionAgent;
 }) {
   const state = rowState(s);
+  const zone = useWorkspaceZone();
   return (
     <button type="button" className="ss-row" data-active={active || undefined} data-state={state} {...rowProps}>
       <span className="ss-c-title">
-        <span className="ss-item-title">{s.job ? `${s.job}${s.startTime ? ` · ${startedLabel(s.startTime)}` : ""}` : rowLabel(s)}</span>
+        <span className="ss-item-title">{s.job ? `${s.job}${s.startTime ? ` · ${startedLabel(s.startTime, zone)}` : ""}` : rowLabel(s)}</span>
         {s.matchSnippet ? (
           <span className="ss-item-snippet">
             <Snippet text={s.matchSnippet} />
@@ -185,7 +165,7 @@ function SessionRowItem({
       <span className="ss-c-proj" title={s.cwd}>{projectBase(s.cwd)}</span>
       <span className="ss-c-kind">{s.job ? "Scheduled" : "Interactive"}</span>
       <span className="ss-c-model">{s.model ?? ""}</span>
-      <span className="ss-c-start" suppressHydrationWarning>{startedLabel(s.startTime ?? s.mtime)}</span>
+      <span className="ss-c-start" suppressHydrationWarning>{startedLabel(s.startTime ?? s.mtime, zone)}</span>
       <span className="ss-c-len">{lengthLabel(s)}</span>
       <span className="ss-c-cost">{s.run?.costUsd != null ? formatCost(s.run.costUsd) : ""}</span>
       <span className="ss-c-track">{agent.id === "claude" ? <TrackingTag s={s} state={state} /> : null}</span>
@@ -203,8 +183,21 @@ function InspectedId({ id, onId }: { id: string; onId: (id: string | null) => vo
 }
 
 /** The agent switch (Claude Code, Codex, ...): one segment per agent with sessions; the page's own agent stays even with none. */
-function AgentTabs({ current, tabs }: { current: SessionAgentId; tabs: SessionAgentTab[] }) {
+function AgentTabs({ current, tabs, count }: { current: SessionAgentId; tabs: SessionAgentTab[]; count?: number }) {
+  const router = useRouter();
   const shown = tabs.some((t) => t.id === current) ? tabs : [...tabs, { id: current, label: sessionAgent(current)!.label, count: 0 }];
+  if (count != null) {
+    return (
+      <Select
+        className="ss-scope ss-agent-pick"
+        aria-label="Agent"
+        value={current}
+        disabled={shown.length === 1}
+        options={shown.map((t) => ({ value: t.id, label: t.label, hint: t.id === current ? count : t.count }))}
+        onChange={(id) => router.push(agentPath(id))}
+      />
+    );
+  }
   if (shown.length < 2) return null;
   return (
     <Segmented className="ss-agents" label="Agents" value={current} options={shown.map((t) => ({ id: t.id, label: t.label, count: t.count, href: agentPath(t.id) }))} />
@@ -213,12 +206,14 @@ function AgentTabs({ current, tabs }: { current: SessionAgentId; tabs: SessionAg
 
 export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?: SessionAgentId; tabs?: SessionAgentTab[] }) {
   const agent = sessionAgent(agentId)!;
+  const phone = useSplitMode() === "page";
   const isClaude = agent.id === "claude";
   const kinds = isClaude ? KINDS : agent.id === "codex" ? CODEX_KINDS : [{ id: "all" as Kind, label: "All", title: "Every session in the list" }];
   const searchParams = useSearchParams();
   const urlId = searchParams.get("id");
 
   const [sessions, setSessions] = useState<SessionListRow[] | null>(null);
+  const zone = useWorkspaceZone();
   const [listError, setListError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -237,6 +232,16 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Only the newest transcript search may show its answer (a slow earlier one is dropped).
+  const deepLatest = useRef(createLatest());
+  useEffect(() => {
+    const latest = deepLatest.current;
+    return () => latest.cancel();
+  }, [agent.id]);
+  const clearDeep = useCallback(() => {
+    deepLatest.current.cancel();
+    setDeep(null);
+  }, []);
 
   const loadList = useCallback(async () => {
     try {
@@ -261,12 +266,13 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
   const runDeepSearch = useCallback(async (query: string) => {
     const q = query.trim();
     if (q.length < 2) return;
+    const isCurrent = deepLatest.current.begin();
     setDeep({ query: q, rows: null, error: null });
     try {
       const rows = await getSessions({ agent: agent.id, filter: q, limit: 50 });
-      setDeep({ query: q, rows: Array.isArray(rows) ? rows : [], error: null });
+      if (isCurrent()) setDeep({ query: q, rows: Array.isArray(rows) ? rows : [], error: null });
     } catch (e) {
-      setDeep({ query: q, rows: [], error: (e as Error).message });
+      if (isCurrent()) setDeep({ query: q, rows: [], error: (e as Error).message });
     }
   }, [agent.id]);
 
@@ -329,13 +335,13 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
     return out;
   }, [sessions, deep, kind, project, debouncedSearch]);
 
-  // Groups: by job when looking at scheduled runs only, by recency otherwise,
-  // and none for deep-search results (they are ordered by relevance).
-  // Groups: interactive sessions by recency, then scheduled runs by job with
-  // their cost; none for deep-search results (they are ordered by relevance).
+  // Groups: interactive sessions by the workspace day they started on (the
+  // Started column; a session resumed today stays under its own day), then
+  // scheduled runs by job with their cost; none for deep-search results (they
+  // are ordered by relevance).
   const groups = useMemo(() => {
     if (deep) return [{ key: "matches", label: `Matches · ${filtered.length}`, rows: filtered }];
-    const byBucket = new Map<string, SessionListRow[]>();
+    const interactive: SessionListRow[] = [];
     const byJob = new Map<string, SessionListRow[]>();
     for (const s of filtered) {
       if (s.job) {
@@ -344,25 +350,29 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
         byJob.get(j)!.push(s);
         continue;
       }
-      const b = bucketFor(s.mtime);
-      if (!byBucket.has(b)) byBucket.set(b, []);
-      byBucket.get(b)!.push(s);
+      interactive.push(s);
     }
     return [
-      ...BUCKET_ORDER.filter((b) => byBucket.has(b)).map((b) => ({ key: b, label: `${BUCKET_LABEL[b]} · ${byBucket.get(b)!.length}`, rows: byBucket.get(b)! })),
+      ...groupByDay(interactive, (s) => s.startTime ?? s.mtime, dateInZone(new Date(), zone), zone).map((g) => ({ key: `day:${g.key}`, label: `${g.label} · ${g.rows.length}`, rows: g.rows })),
       ...[...byJob.entries()].map(([job, rows]) => {
         const cost = rows.reduce((n, r) => n + (r.run?.costUsd ?? 0), 0);
         return { key: `job:${job}`, label: `Scheduled · ${job} · ${rows.length} run${rows.length === 1 ? "" : "s"}${cost ? ` · ${formatCost(cost)}` : ""}`, rows };
       }),
     ];
-  }, [filtered, deep]);
+  }, [filtered, deep, zone]);
 
-  const heading = (sub: string) => <PageHeading title="Activity" sub={sub} />;
+  const heading = (sub: string) => (
+    <>
+      <RecordTitle />
+      <PageHeading title="Activity" sub={sub} />
+    </>
+  );
   if (listError && !sessions) {
     return (
       <div className="sessions-shell">
         {heading(`${agent.label} transcripts on this machine`)}
         <AgentTabs current={agent.id} tabs={tabs} />
+        <AgentTabs current={agent.id} tabs={tabs} count={tabs.find((t) => t.id === agent.id)?.count ?? 0} />
         <ErrorBlock title={`${agent.label} sessions could not be loaded`} source={agent.source}>
           {listError}. Sessions are read from {agent.source}; nothing was changed.
         </ErrorBlock>
@@ -390,56 +400,61 @@ export function SessionsView({ agent: agentId = "claude", tabs = [] }: { agent?:
       <div className="sessions-toolbar">
         <input
           type="search"
-          placeholder="Filter by label, project, id or model · Enter searches transcripts"
+          placeholder={phone ? "Filter…" : "Filter by label, project, id or model · Enter searches transcripts"}
+          title="Filter by label, project, id or model · Enter searches transcripts"
           value={search}
           onChange={(e) => {
             onSearchChange(e.target.value);
-            if (!e.target.value) setDeep(null);
+            if (!e.target.value) clearDeep();
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") runDeepSearch(search);
-            if (e.key === "Escape" && deep) setDeep(null);
+            if (e.key === "Escape" && deep) clearDeep();
           }}
           aria-label="Filter sessions; press Enter to search every transcript: your messages, replies and tool calls"
         />
-        <Select
-          aria-label="Project"
-          value={project}
-          options={projects.map((p) => ({
-            value: p,
-            label: p === "all" ? "Project: all" : p,
-            hint: p === "all" ? sessions.length : sessions.filter((s) => projectBase(s.cwd) === p).length,
-          }))}
-          onChange={setProject}
-        />
-        <Segmented
-          className="ss-kinds"
-          label="Which sessions"
-          value={kind}
-          onSelect={(id) => setKind(id as Kind)}
-          options={kinds.map((k) => ({
-            id: k.id,
-            label: k.label,
-            title: k.title,
-            count:
-              k.id === "untracked" ? untrackedCount
-              : k.id === "scheduled" ? scheduledCount
-              : k.id === "interactive" ? interactiveCount
-              : k.id === "handed" ? handedCount
-              : k.id === "yours" ? sessions.length - handedCount
-              : sessions.length,
-          }))}
-        />
+        {/* Both agent switches are drawn and CSS shows the one for the width, so a phone never paints the desktop one first. */}
+        <AgentTabs current={agent.id} tabs={tabs} count={filtered.length} />
+        <CompactFilters summary={project !== "all" || kind !== "all" ? "On" : undefined}>
+          <Select
+            aria-label="Project"
+            value={project}
+            options={projects.map((p) => ({
+              value: p,
+              label: p === "all" ? "Project: all" : p,
+              hint: p === "all" ? sessions.length : sessions.filter((s) => projectBase(s.cwd) === p).length,
+            }))}
+            onChange={setProject}
+          />
+          <Segmented
+            className="ss-kinds"
+            label="Which sessions"
+            value={kind}
+            onSelect={(id) => setKind(id as Kind)}
+            options={kinds.map((k) => ({
+              id: k.id,
+              label: k.label,
+              title: k.title,
+              count:
+                k.id === "untracked" ? untrackedCount
+                : k.id === "scheduled" ? scheduledCount
+                : k.id === "interactive" ? interactiveCount
+                : k.id === "handed" ? handedCount
+                : k.id === "yours" ? sessions.length - handedCount
+                : sessions.length,
+            }))}
+          />
+        </CompactFilters>
         <AgentTabs current={agent.id} tabs={tabs} />
         {deep ? (
-          <button type="button" className="abtn abtn--small" onClick={() => setDeep(null)}>
+          <button type="button" className="abtn abtn--small" onClick={clearDeep}>
             Clear search
           </button>
         ) : null}
       </div>
 
       {isClaude && untrackedCount > 0 && kind !== "untracked" && !deep ? (
-        <p className="jattn ss-notice" role="status">
+        <p className="jattn ss-notice" role="status" data-all={filtered.length > 0 && filtered.every(isUntracked) ? "" : undefined}>
           <span>
             {untrackedCount} session{untrackedCount === 1 ? "" : "s"} from the last {UNTRACKED_DAYS} days {untrackedCount === 1 ? "is" : "are"} not linked to a task or a session log
           </span>

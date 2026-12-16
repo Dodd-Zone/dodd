@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { builtinModules } from "node:module";
 import { aliasLegacyEnv } from "../../ops/scripts/lib/legacy-names.mjs";
+import { RuntimeImportMetaPlugin } from "./runtime-import-meta.mjs";
 
 // Pre-rename JARVIS_* variables (core 0.2.0) still apply: copied to DODD_* once,
 // here, before the server and the embedded scheduler read them.
@@ -46,6 +47,10 @@ const nextConfig = {
   // it's required normally at runtime.
   serverExternalPackages: ["better-sqlite3"],
   reactStrictMode: true,
+  // Opt-in skip for disposable verification builds (e2e / core-only smoke) when `pnpm -r typecheck` runs separately.
+  ...(process.env.DODD_SKIP_BUILD_TYPECHECK === "1"
+    ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } }
+    : {}),
   // The old addresses of the investigation workbench redirect here, in Next's router, before any route
   // (and its loading.tsx) renders: one 307, no streamed shell and no second document. The query string
   // passes through untouched. The Location is relative, so a gateway in front of the dashboard (a
@@ -54,9 +59,11 @@ const nextConfig = {
   // redirect as a fallback, and scripts/legacy-redirects.selftest.ts pins the two together.
   // Lesson approval and the knowledge-update review moved from the Library to Review in v0.53 (Q84): the
   // old addresses keep working (old session logs, the lessons CLI's printed page, bookmarks); a #lesson-id
-  // fragment stays with the browser.
+  // fragment stays with the browser. A browser that asks for /favicon.ico by habit is sent to the icon
+  // app/icon.svg serves, instead of a 404 in the console on every first load.
   async redirects() {
     return [
+      { source: "/favicon.ico", destination: "/icon.svg", permanent: false },
       ...["/investigations", "/library/investigations"].map((source) => ({ source, destination: "/missions/investigations", permanent: false })),
       { source: "/library/project-context/updates", destination: "/review/updates", permanent: false },
       { source: "/library/lessons", has: [{ type: "query", key: "tab", value: "pending" }], destination: "/review/lessons", permanent: false },
@@ -82,7 +89,13 @@ const nextConfig = {
   //   2. node: builtins — this transpilePackages setup doesn't handle the `node:`
   //      scheme ("Unhandled scheme"); @dodd/claude-runner uses node:child_process
   //      / node:fs etc. On the server target these are always external anyway.
-  webpack: (config, { isServer }) => {
+  //   3. Production server builds resolve `import.meta.url` at run time from where the
+  //      server runs, not the build folder, so a built .next can be served from another
+  //      folder (release artifacts). See runtime-import-meta.mjs.
+  webpack: (config, { isServer, dev, nextRuntime }) => {
+    if (isServer && !dev) {
+      config.plugins.push(new RuntimeImportMetaPlugin({ dashboardDir: here, coreRoot: path.join(here, "..", ".."), edge: nextRuntime === "edge" }));
+    }
     if (isServer) {
       const existing = Array.isArray(config.externals)
         ? config.externals

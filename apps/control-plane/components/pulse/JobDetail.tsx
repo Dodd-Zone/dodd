@@ -18,6 +18,7 @@ import { Icon } from "@/components/ui/Icon";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { describeCron } from "@/lib/format/display";
 import { ScheduleEditor } from "@/components/pulse/ScheduleEditor";
+import { jobIsLate } from "@/lib/job-health";
 import { formatCost, formatDuration, formatTokens, nextDueLabel, relativeTime } from "@/lib/pulse-format";
 
 // Completed, failed, interrupted, refused and missed work kept apart (plan 2.5),
@@ -46,7 +47,7 @@ function when(iso: string): string {
 function AgentSettings({ agent, jobName }: { agent: NonNullable<import("@/lib/types").JobState["agent"]>; jobName: string }) {
   const copy = async () => { await navigator.clipboard.writeText(agent.promptFile); };
   return <section className="jd-sec" aria-label="Agent settings">
-    <h4>Agent settings</h4>
+    <h3>Agent settings</h3>
     <dl className="jd-facts">
       <dt>Provider</dt><dd>{agent.harness}</dd>
       <dt>Model</dt><dd>{agent.model}</dd>
@@ -107,8 +108,10 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
   );
 }
 
-export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () => void }) {
+export function JobDetail({ job, onChanged, schedulerOff = false, paused = false }: { job: JobSummary; onChanged: () => void; schedulerOff?: boolean; paused?: boolean }) {
   const st = job.state;
+  const firing = !schedulerOff && !paused; // late needs a scheduler that is dispatching
+  const late = !!st && jobIsLate(st, firing);
   const lastRun = st?.lastRun ?? null;
   const isClaude = st?.runner === "claude";
   const elsewhere = st ? st.managedBy !== "jobs" : false;
@@ -180,7 +183,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
   const w = st?.last30d;
   const streak = st?.consecutiveFailures ?? 0;
   const local = !!st && !elsewhere && enabled;
-  const attention = !!st && local && (st.late || lastRun?.status === "failed" || !!lastRun?.degraded);
+  const attention = !!st && local && (late || lastRun?.status === "failed" || !!lastRun?.degraded);
   const head = job.invalid ? { severity: "critical" as Severity, label: "Invalid" } : lastRun ? runChip(lastRun) : null;
 
   const actions =
@@ -197,7 +200,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             title={enabled ? "Switched on: click to switch off" : "Switched off: click to switch on"}
           >
             <span className="knob" />
-            <span>Scheduled on this machine: {enabled ? "On" : "Off"}</span>
+            <span>Enabled: {enabled ? "On" : "Off"}</span>
           </button>
           <span className="jd-foot-btns">
             <button type="button" className="abtn" onClick={() => setEditing(true)} disabled={editing}>
@@ -206,7 +209,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             {confirming ? null : (
               <button
                 type="button"
-                className="abtn abtn--primary"
+                className={isClaude ? "abtn" : "abtn abtn--primary"}
                 onClick={() => (isClaude ? setConfirming(true) : void trigger())}
                 disabled={busy === "trigger"}
                 title={isClaude ? "Run now: spends tokens" : "Run now"}
@@ -229,7 +232,10 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             </button>
           </p>
         ) : (
-          <p className="jd-foot-note">{isClaude ? "Runs once with Claude and asks you to confirm." : "Runs once now; the schedule is unchanged."}</p>
+          <p className="jd-foot-note">
+            {schedulerOff && enabled ? "The scheduler is off, so this job will not run on its schedule. " : paused && enabled ? "Scheduled jobs are paused, so this job will not run on its schedule. " : ""}
+            {isClaude ? "Run now runs it once with Claude and asks you to confirm." : "Run now runs it once; the schedule is unchanged."}
+          </p>
         )}
       </div>
     ) : elsewhere ? (
@@ -254,18 +260,18 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
 
         {job.invalid ? (
           <section className="jd-sec">
-            <h4 className="jd-attn">Invalid configuration</h4>
+            <h3 className="jd-attn">Invalid configuration</h3>
             <pre className="err-pre">{job.invalid}</pre>
           </section>
         ) : null}
 
         {attention ? (
           <section className="jd-sec" aria-label="Needs attention">
-            <h4 className="jd-attn">
+            <h3 className="jd-attn">
               <span>Needs attention</span>
-              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : st?.late ? <span>Late</span> : null}
-            </h4>
-            {st?.late ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
+              {streak >= 2 ? <span>Failure streak: {streak} runs</span> : late ? <span>Late</span> : null}
+            </h3>
+            {late ? <p className="pulse-late">Due {relativeTime(st.nextDueAt)}, no run started (grace {st.graceMin}m).</p> : null}
             {lastRun?.status === "failed" && lastRun.error ? <pre className="err-pre">{lastRun.error}</pre> : null}
             {blocked.length > 0 ? (
               <p className="pulse-blocked">
@@ -290,7 +296,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
                 {st.scheduleOverride ? <span className="pulse-dim"> · changed here</span> : null}
               </dd>
               <dt>Next run</dt>
-              <dd className={st.late ? "pulse-late" : undefined}>{st.late ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled })}</dd>
+              <dd className={late ? "pulse-late" : undefined}>{late ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff, paused })}</dd>
               <dt>Source</dt>
               <dd>
                 {job.source?.label ?? "Dodd core"}
@@ -320,7 +326,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             {st.scheduleError ? <p className="pulse-late">Not scheduled: {st.scheduleError}</p> : null}
             {editing ? (
               <section className="jd-sec" aria-label="Change schedule">
-                <h4>Change schedule</h4>
+                <h3>Change schedule</h3>
                 <ScheduleEditor
                   job={job.id}
                   cron={st.cron}
@@ -367,7 +373,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             {st.agent && <AgentSettings agent={st.agent} jobName={job.id} />}
 
             <section className="jd-sec" aria-label="Last run">
-              <h4>Last run</h4>
+              <h3>Last run</h3>
               {lastRun ? (
                 <p className="lastrun">
                   <SeverityChip {...runChip(lastRun)} />{" "}
@@ -384,7 +390,7 @@ export function JobDetail({ job, onChanged }: { job: JobSummary; onChanged: () =
             </section>
 
             <section className="jd-sec" aria-label="Run history">
-              <h4>Run history</h4>
+              <h3>Run history</h3>
               <RunHistory job={job.id} runs={history.runs} error={history.error} isClaude={isClaude} />
             </section>
           </>

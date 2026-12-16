@@ -3,8 +3,46 @@
 // a private dist directory. Default launch and adapter build contracts stay put.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_DASHBOARD_PORT } from './launch-port.mjs';
+import { createRequire } from 'node:module';
+import { DEFAULT_DASHBOARD_PORT, nextDashboardArgs } from './launch-port.mjs';
 const projects = new Map();
+
+/**
+ * Next's CLI for the dashboard. A source tree's pnpm install links it into the dashboard's
+ * own node_modules; a release artifact's install is hoisted, so it sits in the core's root
+ * node_modules and is found by Node's resolution from the dashboard folder. It must be the
+ * artifact's own: a Next that resolution finds above the core folder is refused.
+ */
+export function nextBin(dashboard, dist = 'source', { resolve = (from, id) => createRequire(from).resolve(id) } = {}) {
+  const local = path.join(dashboard, 'node_modules', 'next', 'dist', 'bin', 'next');
+  if (dist !== 'artifact') return local;
+  // Both sides as canonical real paths: the core may stand behind a link (the versions layout) or
+  // on a mapped (subst) drive, which Node's resolution keeps but the native real path resolves.
+  const core = fs.realpathSync.native(path.resolve(dashboard, '..', '..'));
+  let found;
+  try {
+    found = fs.realpathSync.native(resolve(path.join(dashboard, 'package.json'), 'next/dist/bin/next'));
+  } catch {
+    throw new Error('Next is not installed in this release artifact: reinstall this release');
+  }
+  const rel = path.relative(core, found);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Next resolves outside this release artifact (${found}): reinstall this release`);
+  return found;
+}
+
+/**
+ * The dashboard's web process: { command, args, cwd }. A source tree runs `next dev`
+ * (from a private project root on a selected port); a release artifact runs `next start`
+ * on its shipped build from the dashboard folder itself: it has no sources to mirror
+ * and no compiler, and `next start` writes no next-env.d.ts.
+ */
+export function nextWebCommand(dashboard, env, port, dist = 'source') {
+  return {
+    command: process.execPath,
+    args: [nextBin(dashboard, dist), ...nextDashboardArgs(port, dist)],
+    cwd: dist === 'artifact' ? dashboard : nextProject(dashboard, env, port),
+  };
+}
 
 export function nextProject(dashboard, env, port) {
   if (port === DEFAULT_DASHBOARD_PORT) return dashboard;

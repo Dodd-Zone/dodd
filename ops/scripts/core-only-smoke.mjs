@@ -15,6 +15,13 @@
 // It builds into its own dist folder (DODD_DIST_DIR, never .next), serves it on a
 // free loopback port (never 38472 or 38473), with the scheduler and the MCP daemon
 // off and DODD_NO_BROWSER=1, and removes the build and the workspace afterwards.
+//
+// --core <release artifact> (a folder with dodd-release.json, docs/shipping.md "Release
+// artifacts"): no build. It starts the artifact through its own start-dashboard.mjs
+// (no install, `next start` on the shipped .next), checks that /api/health reports
+// dist "artifact", a production server and the manifest's build id, runs the same
+// routes, then runs the artifact's doctor and checks that its integrity row is ok
+// after the server ran (what the server wrote counts as runtime, not as a change).
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -23,11 +30,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { coreDist, RELEASE_MANIFEST } from "../../packages/core-lib/src/core-dist.mjs";
 
-const { values } = parseArgs({ options: { core: { type: "string" }, keep: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { core: { type: "string" }, keep: { type: "boolean", default: false }, "reuse-build": { type: "boolean", default: false } } });
 const CORE = path.resolve(values.core ?? fileURLToPath(new URL("../../", import.meta.url)));
 const APP = path.join(CORE, "apps", "control-plane");
-const DIST = ".next-core-only";
+const ARTIFACT = coreDist(CORE) === "artifact";
+const REUSE_DIST = ARTIFACT || (values["reuse-build"] && fs.existsSync(path.join(APP, ".next", "BUILD_ID")));
+const DIST = REUSE_DIST ? ".next" : ".next-core-only";
 const RESERVED = new Set([38472, 38473]);
 const BUILD_TIMEOUT_MS = 15 * 60_000;
 /** Branches only the old scan cache names: a page that shows one rendered that cache, whatever its wording. */
@@ -104,28 +114,64 @@ function freePort() {
   });
 }
 
+async function stopServer(server) {
+  if (!server) return;
+  const closed = server.exitCode !== null || server.signalCode !== null ? null : new Promise((r) => server.once("close", r));
+  server.kill();
+  if (process.platform === "win32" && server.pid) spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  if (closed) await Promise.race([closed, new Promise((r) => setTimeout(r, 15_000))]);
+}
+
+/** The artifact's own doctor, after its server ran: the integrity row must be ok and no git row may appear. */
+function artifactDoctor(ws, env) {
+  const r = spawnSync(process.execPath, [path.join(CORE, "ops", "scripts", "doctor.mjs"), "--ws", ws, "--quick", "--json"], { cwd: CORE, env, encoding: "utf8", windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 180_000 });
+  let rows;
+  try {
+    rows = JSON.parse(r.stdout).rows.filter((row) => row.section === "Core");
+  } catch {
+    return [`doctor gave no report (exit ${r.status}): ${(r.stderr || r.stdout || "").slice(-1500)}`];
+  }
+  for (const row of rows) console.log(`doctor Core ${row.result.padEnd(4)} ${row.check}: ${row.detail}`);
+  const out = [];
+  const integrity = rows.find((row) => row.check === "integrity");
+  if (integrity?.result !== "ok") out.push(`doctor integrity: ${integrity ? integrity.detail : "no row"}`);
+  const gitRows = rows.filter((row) => ["branch", "uncommitted changes", "checkout", "behind origin/main", "pinned to a release"].includes(row.check));
+  if (gitRows.length) out.push(`doctor still checks git for an artifact: ${gitRows.map((row) => row.check).join(", ")}`);
+  return out;
+}
+
 async function main() {
   const ws = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-core-only-")));
   residueWorkspace(ws);
   const env = {
-    ...process.env, DODD_HOME: ws, DODD_DIST_DIR: DIST, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1",
-    NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production",
+    ...process.env, DODD_HOME: ws, DODD_DIST_DIR: DIST, DODD_SUPERVISOR: undefined, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1",
+    DODD_SKIP_BUILD_TYPECHECK: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production",
   };
   const nextBin = path.join(APP, "node_modules", "next", "dist", "bin", "next");
   let server = null;
   const failures = [];
   // next build adds its dist folder's types to tsconfig.json; the checkout gets its own file back.
   const tsconfig = path.join(APP, "tsconfig.json");
-  const tsconfigBefore = fs.readFileSync(tsconfig);
+  const tsconfigBefore = REUSE_DIST ? null : fs.readFileSync(tsconfig);
+  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
   try {
-    console.log(`core-only: building into ${DIST} (core ${CORE})`);
-    const built = spawnSync(process.execPath, [nextBin, "build"], { cwd: APP, env, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: BUILD_TIMEOUT_MS });
-    if (built.error || built.status !== 0) throw new Error(`next build failed${built.error ? ` (${built.error.message})` : ""}:\n${((built.stdout ?? "") + (built.stderr ?? "")).slice(-3000)}`);
+    if (ARTIFACT) {
+      console.log(`core-only: release artifact, its shipped ${DIST} build, started by its start-dashboard.mjs (core ${CORE})`);
+    } else if (REUSE_DIST) {
+      console.log(`core-only: reusing existing ${DIST} build (core ${CORE})`);
+    } else {
+      console.log(`core-only: building into ${DIST} (core ${CORE})`);
+      const built = spawnSync(process.execPath, [nextBin, "build"], { cwd: APP, env, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: BUILD_TIMEOUT_MS });
+      if (built.error || built.status !== 0) throw new Error(`next build failed${built.error ? ` (${built.error.message})` : ""}:\n${((built.stdout ?? "") + (built.stderr ?? "")).slice(-3000)}`);
+    }
     // Whatever a Today row would say: the built server code must not read the old scan cache.
     const readers = codeNaming(path.join(APP, DIST, "server"), "wt-scan.json");
     if (readers.length) failures.push(`the built server code still names wt-scan.json: ${readers.slice(0, 5).join(", ")}`);
     const port = await freePort();
-    server = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], { cwd: APP, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    // An artifact starts the way `dodd start` starts it: start-dashboard.mjs (supervised, no install, next start).
+    server = ARTIFACT
+      ? spawn(process.execPath, [path.join(CORE, "ops", "scripts", "start-dashboard.mjs"), "--port", String(port)], { cwd: CORE, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+      : spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], { cwd: APP, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let log = "";
     server.stdout.on("data", (d) => (log += d));
     server.stderr.on("data", (d) => (log += d));
@@ -138,36 +184,53 @@ async function main() {
         /* not up yet */
       }
       if (Date.now() > deadline) throw new Error(`the dashboard did not start on ${port}:\n${log.slice(-2000)}`);
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (ARTIFACT) {
+      const manifest = JSON.parse(fs.readFileSync(path.join(CORE, RELEASE_MANIFEST), "utf8"));
+      const health = await (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(15_000) })).json();
+      const got = { dist: health.dist, dev: health.roles?.web?.dev, buildId: health.buildId };
+      const want = { dist: "artifact", dev: false, buildId: manifest.buildId };
+      const same = JSON.stringify(got) === JSON.stringify(want);
+      if (!same) failures.push(`health: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+      console.log(`${same ? "ok  " : "FAIL"} /api/health dist ${got.dist}, dev ${got.dev}, buildId ${got.buildId === manifest.buildId ? "the manifest's" : got.buildId}`);
+      if (!/release artifact: no install/.test(log)) failures.push("start-dashboard did not take the artifact path (no install skipped)");
     }
     const routes = [...pageRoutes(path.join(APP, "app")), "/api/brief"];
-    for (const route of routes) {
-      let status = 0;
-      let text = "";
-      try {
-        const res = await fetch(base + route, { signal: AbortSignal.timeout(60_000) });
-        status = res.status;
-        text = await res.text();
-      } catch (e) {
-        text = String(e);
+    const routeResults = new Array(routes.length);
+    let nextIdx = 0;
+    await Promise.all(Array.from({ length: Math.min(6, routes.length) }, async () => {
+      for (;;) {
+        const i = nextIdx++;
+        if (i >= routes.length) break;
+        const route = routes[i];
+        let status = 0;
+        let text = "";
+        try {
+          const res = await fetch(base + route, { signal: AbortSignal.timeout(60_000) });
+          status = res.status;
+          text = await res.text();
+        } catch (e) {
+          text = String(e);
+        }
+        const hits = BANNED.filter((b) => b.re.test(text)).map((b) => b.why);
+        for (const branch of SCAN_ONLY_BRANCHES) if (text.includes(branch)) hits.push(`a branch only the old scan cache names (${branch})`);
+        routeResults[i] = { route, status, hits, ok: status === 200 && !hits.length };
       }
-      const hits = BANNED.filter((b) => b.re.test(text)).map((b) => b.why);
-      for (const branch of SCAN_ONLY_BRANCHES) if (text.includes(branch)) hits.push(`a branch only the old scan cache names (${branch})`);
-      const ok = status === 200 && !hits.length;
+    }));
+    for (const { route, status, hits, ok } of routeResults) {
       if (!ok) failures.push(`${route}: ${status}${hits.length ? `, shows ${hits.join("; ")}` : ""}`);
       console.log(`${ok ? "ok  " : "FAIL"} ${route} ${status}${hits.length ? ` (${hits.join("; ")})` : ""}`);
     }
     const routeFailures = failures.filter((f) => f.startsWith("/")).length;
     console.log(`core-only: ${routes.length - routeFailures}/${routes.length} routes answer 200 with no worktree output; built server code ${readers.length ? "names" : "does not name"} wt-scan.json`);
   } finally {
-    if (server) {
-      server.kill();
-      if (process.platform === "win32" && server.pid) spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-    }
-    fs.writeFileSync(tsconfig, tsconfigBefore);
+    await stopServer(server);
+    if (ARTIFACT && !failures.some((f) => f.startsWith("the dashboard did not start"))) failures.push(...artifactDoctor(ws, env));
+    if (!REUSE_DIST) fs.writeFileSync(tsconfig, tsconfigBefore);
     if (!values.keep) {
       fs.rmSync(ws, { recursive: true, force: true });
-      fs.rmSync(path.join(APP, DIST), { recursive: true, force: true });
+      if (!REUSE_DIST) fs.rmSync(path.join(APP, DIST), { recursive: true, force: true });
     }
   }
   if (failures.length) {

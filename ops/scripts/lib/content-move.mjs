@@ -236,7 +236,7 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
 export function runningWriters() {
   if (process.platform !== 'win32') return '';
   const ps = [
-    "$p = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match 'next dev|control-plane|jobs trigger' } | ForEach-Object { \"$($_.Name) $($_.ProcessId)\" })",
+    "$p = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match 'next dev|next start|control-plane|start-dashboard|supervisor-roles|jobs trigger' } | ForEach-Object { \"$($_.Name) $($_.ProcessId)\" })",
     '$l = Get-NetTCPConnection -LocalPort 38472 -State Listen -ErrorAction SilentlyContinue',
     'if ($l) { $p += "dashboard (port 38472) $($l[0].OwningProcess)" }',
     '$p -join "`n"',

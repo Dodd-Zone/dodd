@@ -14,15 +14,18 @@ import { Stack } from "@/components/primitives/layout";
 import { Text, Mono } from "@/components/primitives/text";
 import { CopyValue } from "@/components/primitives/CopyValue";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
+import { SourceDetail } from "@/components/inbound/SourceDetail";
+import { plainProblem } from "@/lib/format/plain-problem";
 import { SeverityChip, type Severity } from "@/components/ui/Chips";
 import type { AsyncState } from "@/components/primitives/async";
-import type { InstallStatus, MigrationRow, PackRelease } from "@/lib/data/install";
+import type { InstallStatus, MigrationRow } from "@/lib/data/install";
 import type { PackStateRow } from "@/lib/pack-state";
 import { RestartButton, UpdateButton, UpdateFailureBar } from "@/components/library/UpdateButton";
 import { DetailSection, UpdatesSection, type UpdRow } from "@/components/library/UpdatesSection";
 import { VersionRow as VersionRowView, type VersionRowData } from "@/components/system/VersionRow";
+import { checkCaption, versionRows } from "@/lib/version-rows";
 import { unreleasedEmptyText, unreleasedRows } from "@/lib/unreleased";
-import { CHECK_STALE_MS, versionFactsOf, versionHealth } from "@/lib/version-tone";
+import { CHECK_STALE_MS } from "@/lib/version-tone";
 
 type KRow = { tone?: "ok" | "warn" | "danger" | "accent" };
 
@@ -34,89 +37,7 @@ const MIGRATION_ROW: Record<Exclude<MigrationRow["state"], "done">, { label: str
   error: { label: "could not check", severity: "critical", how: () => "" },
 };
 
-const PACK_WORD: Record<PackStateRow["state"], { label: string; severity: Severity }> = {
-  active: { label: "Running", severity: "success" },
-  disabled: { label: "Off", severity: "notice" },
-  incompatible: { label: "Not compatible", severity: "critical" },
-  broken: { label: "Cannot run", severity: "critical" },
-  legacy: { label: "Held", severity: "attention" },
-};
-
 type VersionRow = VersionRowData;
-
-const short = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
-
-/** What the core row says under its name: every reason it is not green (most serious first), the
- *  remote (versionHealth already names the branch, local commits and edits), a waiting release with
- *  how to take it, and the instance. */
-function coreNote(s: InstallStatus, reasons: string[]): string | null {
-  const parts = [...reasons];
-  if (s.layout !== "versions") {
-    if (s.behind == null) parts.push("no origin/main: releases arrive as bundles");
-    else if (s.behind) parts.push(`${s.behind} commit${s.behind === 1 ? "" : "s"} behind origin/main`);
-  }
-  if (s.newerRelease) parts.push("Update now above, or node ops/scripts/upgrade.mjs from a plain terminal");
-  if (s.instance?.name) parts.push(`instance ${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}`);
-  return parts.length ? [...new Set(parts)].join(" · ") : null;
-}
-
-/** The core and every pack as one table: the release facts (lib/data/install.ts) joined with the pack state (lib/pack-state.ts) on the folder. */
-export function versionRows(s: InstallStatus, packs: PackStateRow[]): VersionRow[] {
-  const core = versionHealth(versionFactsOf(s, "core"));
-  const onTag = (atTag: string | null, uncommitted: number) =>
-    s.staging ? "dev clone" : atTag ? `v${atTag}${uncommitted ? `, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : ", no local changes"}` : uncommitted ? `no, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : "no";
-  const rows: VersionRow[] = [
-    {
-      key: "core",
-      name: "dodd-core",
-      note: coreNote(s, core.reasons),
-      installed: s.version,
-      newest: s.newerRelease ?? s.version,
-      state:
-        core.tone === "danger"
-          ? { label: "Update failed", severity: "critical" }
-          : s.newerRelease
-            ? { label: "Update waiting", severity: "attention" }
-            : !s.atTag && !s.staging
-              ? { label: "Not on a release", severity: "attention" }
-              : { label: "Running", severity: core.tone === "ok" ? "success" : "notice" },
-      onTag: onTag(s.atTag, s.uncommitted),
-      pack: null,
-    },
-  ];
-  const seen = new Set<string>();
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  for (const p of s.packs as PackRelease[]) {
-    const st = packs.find((x) => same(x.dir, p.dir)) ?? null;
-    if (st) seen.add(st.id);
-    const health = versionHealth(versionFactsOf(s, p));
-    const word = st ? PACK_WORD[st.state] : PACK_WORD.active;
-    const off = st?.state === "disabled";
-    rows.push({
-      key: p.dir,
-      name: p.name,
-      note: off ? "Turned off on this machine; keeps its settings, caches and history" : st && st.state !== "active" ? st.reasons.map((r) => r.message).join("; ") || null : health.reasons.join(" · ") || null,
-      installed: p.version,
-      newest: p.newerRelease ?? p.version,
-      state: p.newerRelease && (!st || st.state === "active") ? { label: "Update waiting", severity: "attention" } : word,
-      onTag: onTag(p.atTag, p.uncommitted),
-      pack: st,
-    });
-  }
-  for (const st of packs.filter((x) => !seen.has(x.id))) {
-    rows.push({
-      key: st.dir,
-      name: st.id,
-      note: st.state === "disabled" ? "Turned off on this machine; keeps its settings, caches and history" : st.reasons.map((r) => r.message).join("; ") || short(st.dir),
-      installed: st.version,
-      newest: null,
-      state: PACK_WORD[st.state],
-      onTag: "not a release checkout",
-      pack: st,
-    });
-  }
-  return rows;
-}
 
 interface VersionNote {
   key: string;
@@ -125,17 +46,20 @@ interface VersionNote {
   severity: Severity;
 }
 
-function VersionsTable({ rows, notes }: { rows: VersionRow[]; notes: VersionNote[] }) {
+function VersionsTable({ rows, notes, caption }: { rows: VersionRow[]; notes: VersionNote[]; caption: string }) {
   return (
     <section className="ds-sec" aria-labelledby="ds-versions">
       <h2 id="ds-versions" className="ds-h">
         Versions <span>· {rows.length}</span>
       </h2>
+      <Text role="meta" tone="muted" as="p" className="ds-caption">
+        {caption}
+      </Text>
       <div className="ds-table-wrap">
         <table className="tbl ds-versions">
           <thead>
             <tr>
-              <th scope="col">Checkout</th>
+              <th scope="col">Core or pack</th>
               <th scope="col">Installed</th>
               <th scope="col">Newest release</th>
               <th scope="col">State</th>
@@ -154,13 +78,18 @@ function VersionsTable({ rows, notes }: { rows: VersionRow[]; notes: VersionNote
       </div>
       {notes.length ? (
         <ul className="ds-notes" aria-label="Packs held or outside their core version">
-          {notes.map((n) => (
-            <li key={n.key}>
-              <SeverityChip severity={n.severity} label={n.severity === "critical" ? "Not compatible" : "Note"} />
-              <Mono>{n.title}</Mono>
-              <span>{n.meta}</span>
-            </li>
-          ))}
+          {notes.map((n) => {
+            // One plain sentence; the validator's own words in a Details fold (design review S3).
+            const plain = plainProblem(n.meta, n.severity === "critical" ? "This part of the pack is not loaded." : "The pack reported a note.");
+            return (
+              <li key={n.key}>
+                <SeverityChip severity={n.severity} label={n.severity === "critical" ? "Not compatible" : "Note"} />
+                <Mono>{n.title}</Mono>
+                <span>{plain.lead}</span>
+                <SourceDetail detail={plain.detail} />
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>
@@ -341,7 +270,7 @@ export function DoddStatus({ status, error, packs, packsError }: { status?: Inst
         </Text>
       ) : null}
       {packsError ? <ErrorBlock title="The pack state could not be read" source="lib/pack-state.ts">{packsError}</ErrorBlock> : null}
-      <VersionsTable rows={rows} notes={notes} />
+      <VersionsTable rows={rows} notes={notes} caption={checkCaption(status.lastCheck)} />
       <MigrationsSection status={status} />
       <Stack gap={5}>
         <DetailSection title="Waiting for a release" rows={unreleasedRows(status.lastCheck)} emptyText={unreleasedEmptyText(status.lastCheck)} />

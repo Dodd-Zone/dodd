@@ -1,9 +1,11 @@
 {
   "actions": {
+    "setup": "setup",
     "start": null,
     "open": null,
     "update": "update",
     "upgrade": "upgrade",
+    "rollback": "versions",
     "versions": "versions",
     "release": "release",
     "publish": "publish-release",

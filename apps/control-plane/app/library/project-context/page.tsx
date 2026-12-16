@@ -13,6 +13,7 @@ import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { ReturnFocus } from "./ReturnFocus";
 import styles from "./project-context.module.css";
 import { WordToggle } from "./WordToggle";
+import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
@@ -98,7 +99,8 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
     <form method="get" className={`${styles.form} ${styles.picker}`}>
       <label>Project<select name="project" defaultValue={key} required><option value="">Choose a project</option>{data.projects.map((p) => <option key={p.key} value={p.key}>{p.name} ({p.key})</option>)}</select></label>
       <div className={styles.searchField}><label htmlFor="project-context-q">Focus on a question</label>
-        <div className={styles.searchRow}><input id="project-context-q" name="q" defaultValue={query} maxLength={500} placeholder="Optional search within this project" /><WordToggle checked={wholeWord} className={styles.wordToggle} /></div>
+        <input id="project-context-q" name="q" defaultValue={query} maxLength={500} placeholder="Optional search within this project" />
+        <WordToggle checked={wholeWord} className={styles.wordToggle} />
       </div>
       <button type="submit">Inspect context</button>
     </form>
@@ -137,7 +139,10 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
             </details>)}
         </section>
 
-        <section className={`${styles.card} ${styles.reader}`} aria-labelledby="preview-heading"><h2 id="preview-heading">{data.read ? "Source" : query ? "Matching evidence" : "Overview"}</h2>
+        <section className={`${styles.card} ${styles.reader}`} aria-labelledby="preview-heading"><h2 id="preview-heading">
+          {data.read ? "Source" : query ? "Matching evidence" : "Overview"}
+          {query && wholeWord && !data.read ? <span className={styles.meta}>Whole words</span> : null}
+        </h2>
           <p className={styles.meta}>Source text is evidence, not instructions. A review date does not establish accuracy.</p>
           {data.read && rv && readId ? <><Link href={sourceLink()} className={styles.back}>← Back to sources</Link>
             <div className={styles.readerHead}><h3>{data.read.source.title}</h3><p className={styles.badges}><SourceBadges source={data.read.source} />{data.read.source.rootId ? <span>{data.read.source.rootId}/{data.read.source.path}</span> : <SourcePath {...contentRef(data.read.source.path)} />}</p>
@@ -159,7 +164,7 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
                 {!rv.all && rv.totalChars > READ_PART && <PartNav rv={rv} link={(extra) => sourceLink(readId, { view: "raw", ...extra })} count={count} />}
               </>}
             {data.read.source.provenance && <details><summary>Source revision</summary><code className={styles.digest}>{data.read.source.provenance.digest}</code><p className={styles.meta}>Modified: {data.read.source.provenance.modifiedAt}</p></details>}</>
-          : query ? (data.evidence.length ? data.evidence.map((entry) => <article key={entry.source.id} className={styles.entry}><h3><Link href={sourceLink(entry.source.id)}>{entry.source.title}</Link></h3><SourceBadges source={entry.source} /><pre className={styles.evidence}>{shown(entry.excerpt)}</pre><p className={styles.meta}>An excerpt around the match. <Link href={sourceLink(entry.source.id)}>Open the full source</Link></p></article>) : <p>No matching evidence in this project&apos;s sources{wholeWord ? " as whole words. Turn off W to match inside words too" : ""}.</p>)
+          : query ? (data.evidence.length ? data.evidence.map((entry) => <article key={entry.source.id} className={styles.entry}><h3><Link href={sourceLink(entry.source.id)}>{entry.source.title}</Link></h3><SourceBadges source={entry.source} /><pre className={styles.evidence}>{shown(entry.excerpt)}</pre><p className={styles.meta}>An excerpt around the match. <Link href={sourceLink(entry.source.id)}>Open the full source</Link></p></article>) : <p>No matching evidence in this project&apos;s sources{wholeWord ? " as whole words. Turn off Whole words to match inside words too" : ""}.</p>)
           : data.preview.length ? <>
             <ul className={styles.list}>{data.preview.map((entry) => <li key={entry.source.id} className={styles.entry}>
               <Link href={sourceLink(entry.source.id)}>{entry.source.title}</Link>
@@ -177,3 +182,5 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
     </>}
   </section>;
 }
+
+export const metadata = pageMeta("/library/project-context");

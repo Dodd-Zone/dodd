@@ -9,7 +9,6 @@ import {
   readNotes,
   findTriaged,
   isOpen,
-  localDate,
   projectChoices as projectChoicesIn,
   linkChoices as linkChoicesIn,
   trashedNotes as trashedNotesIn,
@@ -24,6 +23,10 @@ import path from "node:path";
 import { SESSION_TOPS } from "@dodd/lessons/session-roots";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { dateInZone, validZone } from "@/lib/zone-time";
+import { makeLogger } from "@/lib/logger";
+
+const log = makeLogger("tasks");
 
 export { labelChoices } from "@dodd/tasks";
 
@@ -53,8 +56,22 @@ export function inboxNotes() {
  *  than reading the browser's clock, so both pages count overdue and due today against the same day even
  *  when the dashboard is opened from another time zone. */
 export function workspaceToday(): string {
-  return localDate();
+  return dateInZone(new Date(), workspaceTimeZone());
 }
+
+/** The workspace machine's IANA time zone: the zone workspaceToday() counts in. The root layout hands it to the
+ *  browser (components/shell/WorkspaceClock.tsx) for the same day and for capture and session times. */
+export function workspaceTimeZone(): string {
+  // The process's zone does not change while it runs (nothing here sets TZ): resolve and check it once.
+  if (resolvedZone) return resolvedZone;
+  // An unreadable TZ ("garbage", "UTC+4") makes Node report "Etc/Unknown" and keep local time in UTC: say so,
+  // once per process, so the owner can see why the dashboard's day is UTC's.
+  const reported = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = validZone(reported);
+  if (!zone) log.warn("the time zone cannot be read (check TZ); counting days and times in UTC", { TZ: process.env.TZ ?? null, reported });
+  return (resolvedZone = zone ?? "UTC");
+}
+let resolvedZone: string | undefined;
 
 /** Projects to offer: the settings' projects, then names only on tasks (see @dodd/tasks projectChoices). */
 export function projectChoices(tasks: Task[]) {

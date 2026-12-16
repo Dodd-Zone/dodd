@@ -1,3 +1,5 @@
+import type { WaitingTally } from "./waiting.ts";
+
 export type RoadmapItemStatus = "done" | "doing" | "waiting" | "blocked" | "todo";
 
 export type RoadmapKind = "program" | "phased-migration" | "release-train" | "milestone-timeline";
@@ -220,7 +222,12 @@ export interface RoadmapSummary {
   updated?: string;
   streamCount: number;
   streams: { id: string; title: string; pct: number }[];
+  /** Owner actions and open questions: tallyWaiting (waiting.ts) over the roadmap's waitingOnOwner. */
+  waiting: WaitingTally;
+  /** waiting.total. */
   waitingCount: number;
+  /** The open questions among them, so a question on a task two roadmaps use counts once across roadmaps. */
+  waitingDecisionIds?: string[];
   driftCount: number;
   readyCount: number;
   counts: StatusCounts;

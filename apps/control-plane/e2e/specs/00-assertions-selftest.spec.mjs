@@ -12,7 +12,11 @@ const ORIGIN = "http://fixture.test";
 const doc = (body, css = "") => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>t</title><style>body{margin:0;font:16px sans-serif}${css}</style></head><body>${body}</body></html>`;
 
 let browser;
-before(async () => { browser = await launchBrowser(playwright, process.env.E2E_BROWSER); });
+before(async () => {
+  const pool = process.env.E2E_BROWSER_WS_POOL ? JSON.parse(process.env.E2E_BROWSER_WS_POOL) : [];
+  const ws = pool.length ? pool[process.pid % pool.length] : process.env.E2E_BROWSER_WS;
+  browser = ws ? await playwright.chromium.connect(ws) : await launchBrowser(playwright, process.env.E2E_BROWSER);
+});
 after(async () => { await browser?.close(); });
 
 /** A page at ORIGIN/<name> whose HTML is `html`, on the phone viewport. */
@@ -38,7 +42,7 @@ function check(name, html, run, fails) {
   });
 }
 
-describe("expectNotClipped", () => {
+describe("expectNotClipped", { concurrency: true }, () => {
   const run = (page) => expectNotClipped(page);
   check("a clean page passes", doc("<main><p>short</p><button>ok</button></main>"), run, null);
   check("text cut by an overflow: hidden frame fails", doc('<main style="width:300px;overflow:hidden"><button style="white-space:nowrap;width:500px">a long label</button></main>'), run, /clipped: .*a long label.*past/);
@@ -50,7 +54,7 @@ describe("expectNotClipped", () => {
   check("the same line cut without an ellipsis fails", doc('<p style="width:100px;overflow:hidden;white-space:nowrap"><span>a long context line with <a href="#x">a link at its end</a></span></p>'), run, /clipped/);
 });
 
-describe("expectReachable", () => {
+describe("expectReachable", { concurrency: true }, () => {
   const rows = '<div style="height:2000px"></div><button id="last" style="height:48px;width:200px">Last</button>';
   const bar = '<nav style="position:fixed;left:0;right:0;bottom:0;height:80px;background:#333">tabs</nav>';
   check("the last control under a fixed bar fails", doc(rows + bar), (p) => expectReachable(p), /covered: "Last" is under .*nav/);
@@ -58,27 +62,27 @@ describe("expectReachable", () => {
   check("a stretched link over its own card is not a cover", doc(`<div style="height:2000px"></div><div style="position:relative"><a href="#a">Title</a><a href="#b" aria-label="Open" style="position:absolute;inset:0"></a></div>`), (p) => expectReachable(p), null);
 });
 
-describe("expectTargets", () => {
+describe("expectTargets", { concurrency: true }, () => {
   check("a 20px button fails on the phone", doc('<button style="height:20px;width:80px">tiny</button>'), (p) => expectTargets(p), /targets under 44px: "tiny" 80x20/);
   check("44px controls pass", doc('<button style="height:44px;width:80px">ok</button>'), (p) => expectTargets(p), null);
   check("a checkbox inside a 44px label is a 44px target", doc('<label style="display:flex;align-items:center;height:44px;width:300px"><input type="checkbox"> I reviewed it</label>'), (p) => expectTargets(p), null);
   check("an inline link in running text is exempt", doc('<p style="height:60px">Read <a href="#x">the note</a> first.</p>'), (p) => expectTargets(p), null);
 });
 
-describe("expectSingleFrame", () => {
+describe("expectSingleFrame", { concurrency: true }, () => {
   const frame = "border:1px solid #888";
   check("a card inside a framed dialog fails", doc(`<div role="dialog" style="${frame};width:300px;height:400px"><aside style="${frame};width:280px;height:380px">task</aside></div>`), (p) => expectSingleFrame(p), /double frame/);
   check("a dialog drawn once passes", doc(`<div role="dialog" style="${frame};width:300px;height:400px"><p>task</p></div>`), (p) => expectSingleFrame(p), null);
 });
 
-describe("expectPersisted", () => {
+describe("expectPersisted", { concurrency: true }, () => {
   const app = (store) => doc(`<button id="save" onclick="${store ? "localStorage.note='saved'" : "window.note='saved'"};render()">Save</button><p id="out"></p><script>function render(){out.textContent=${store ? "localStorage.note" : "window.note"}||'nothing'}render()</script>`);
   const run = (page) => expectPersisted(page, () => page.locator("#save").click(), async () => assert.equal(await page.locator("#out").innerText(), "saved"), { timeout: 1200 });
   check("a write that is stored passes", app(true), run, null);
   check("a write kept only in memory fails", app(false), run, /nothing/);
 });
 
-describe("expectDetailPattern", () => {
+describe("expectDetailPattern", { concurrency: true }, () => {
   // A list with one row. `mode` picks which rule the detail breaks.
   const detail = (mode) => doc(`<button id="row" onclick="openIt()">Row</button><div id="d" class="c-inspector" role="dialog" tabindex="-1" hidden style="position:fixed;inset:0;background:#222">detail</div>
     <script>

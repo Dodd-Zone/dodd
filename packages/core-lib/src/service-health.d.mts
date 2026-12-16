@@ -17,6 +17,8 @@ export interface HealthReport {
   mode: "supervised" | "embedded";
   version: string | null;
   buildId: string | null;
+  /** How the core was delivered; null when the caller gave no core folder. */
+  dist: "artifact" | "source" | null;
   supervisor: { pid: number | null; startedAt: string | null; updatedAt: string | null } | null;
   roles: Record<"web" | "mcp" | "scheduler", Record<string, unknown>>;
   /** Runs a scheduler stop cancelled with their process cleanup not verified (30 days). */
@@ -27,6 +29,7 @@ export function buildHealthReport(input: {
   version?: string | null;
   buildId?: string | null;
   dev?: boolean;
+  dist?: "artifact" | "source" | null;
   self: { pid: number; uptimeMs: number };
   embedded?: EmbeddedSchedulerStatus | null;
   supervisor?: any;
@@ -37,6 +40,8 @@ export function buildHealthReport(input: {
 }): HealthReport;
 export function collectHealth(input: {
   workspace: string;
+  /** The core folder: a `dodd-release.json` at its root makes `dist` "artifact". */
+  coreRoot?: string | null;
   dashboardDir: string;
   distDir?: string;
   version: string | null;

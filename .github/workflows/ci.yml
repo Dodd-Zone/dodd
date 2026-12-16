@@ -17,7 +17,7 @@ name: ci
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
 #   and then only for the release PR (stage -> main), pushes to main and manual runs;
 #   a manual run with the `macos` input runs it whatever the variable;
-# - a PR runs Node 24 only, and only the self-test steps its changed paths select
+# - a PR runs Node 26 only (the current release), and only the self-test steps its changed paths select
 #   (ops/scripts/lib/ci-paths.mjs; an unmapped path selects all, docs-only none).
 #   Pushes and manual runs run every step on Node 24 and 26;
 # - a newer push to the same PR, or to the same train branch, cancels its running
@@ -145,11 +145,12 @@ jobs:
     env:
       CI_GROUPS: ${{ needs.changes.outputs.groups }}
     # Node 24 is the supported floor, 26 the current release: the same commands on
-    # both, except on PRs (Node 24 only; the train and stage run both).
+    # both, except on PRs (Node 26 only; the train and stage run both, so the floor
+    # is tested before every release).
     strategy:
       fail-fast: false
       matrix:
-        node: ${{ fromJSON(github.event_name == 'pull_request' && '[24]' || '[24, 26]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -294,13 +295,20 @@ jobs:
         if: contains(env.CI_GROUPS, 'dashboard')
       - run: pnpm --filter @dodd/control-plane build
         if: contains(env.CI_GROUPS, 'dashboard')
-      # Core-only (v0.50 4.2): its own build and production server, with no pack, against old worktree residue.
-      - run: node ops/scripts/core-only-smoke.mjs
+      # Core-only (v0.50 4.2): production server with no pack, against old worktree residue; reuses the build just made above.
+      - run: node ops/scripts/core-only-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 20
+      # Relocatable build (release artifacts): fails if the server bundle names this folder as a file:// URL,
+      # then serves the same build moved into a copy of the core and checks /api/health and every page there.
+      - run: node ops/scripts/relocated-build-smoke.mjs --reuse-build
+        if: contains(env.CI_GROUPS, 'dashboard')
+        timeout-minutes: 15
       - run: node ops/scripts/jira-markdown.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/dodd.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/setup.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/codex-sync.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
@@ -440,6 +448,7 @@ jobs:
           node ops/scripts/stop-running.selftest.mjs
           node ops/scripts/launcher-ownership.selftest.mjs
           node ops/scripts/stock-launch-port.selftest.mjs
+          node ops/scripts/setup.selftest.mjs
           node ops/scripts/next-project.selftest.mjs
           node ops/scripts/release.selftest.mjs
           node ops/scripts/pipeline.selftest.mjs

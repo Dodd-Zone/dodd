@@ -113,12 +113,14 @@ void (async () => {
     }
   });
 
-  check("page-frame.css: the bar's title and context line end in an ellipsis; on a phone they wrap; a wide list scrolls in its own region", () => {
+  check("page-frame.css: the title wraps on phones, the context has two lines and wide lists scroll separately", () => {
     const phone = rules.slice(rules.lastIndexOf("@media (max-width: 760px)"));
-    for (const sel of ["pf-title", "pf-sub"]) {
-      assert.match(rules.match(new RegExp(`\\.${sel} \\{[^}]*\\}`))![0], /text-overflow: ellipsis/, sel);
-      assert.match(phone.match(new RegExp(`\\.${sel} \\{[^}]*\\}`))![0], /overflow-wrap: anywhere/, `${sel} on a phone`);
-    }
+    assert.match(rules.match(/\.pf-title \{[^}]*\}/)![0], /text-overflow: ellipsis/);
+    assert.match(phone.match(/\.pf-title \{[^}]*\}/)![0], /overflow-wrap: anywhere/);
+    const sub = rules.match(/\.pf-sub \{[^}]*\}/)![0];
+    assert.match(sub, /overflow-wrap: anywhere/);
+    assert.match(sub, /line-clamp: 2;/);
+    assert.doesNotMatch(sub, /white-space: nowrap/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);
   });

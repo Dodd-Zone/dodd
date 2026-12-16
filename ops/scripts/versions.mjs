@@ -39,8 +39,8 @@ import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
-  flipLink, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir, prepareVersion, readState, removeVersionDir,
-  smokeMcp, versionDirName, versionInfo, versionsRoot, writeState,
+  artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion,
+  readState, removeVersionDir, smokeMcp, versionDirName, versionInfo, versionsRoot, writeState,
 } from './lib/versions.mjs';
 
 const argv = process.argv.slice(2);
@@ -110,10 +110,10 @@ function status() {
   }
   const leases = liveLeases(ROOT);
   const plan = gcPlan(ROOT);
-  const repos = Object.entries(state.repos).map(([name, r]) => ({ name, link: r.link, target: linkTarget(r.link), junction: isJunction(r.link), current: r.current, previous: r.previous ?? null, legacy: r.legacy ?? null }));
+  const repos = Object.entries(state.repos).map(([name, r]) => ({ name, kind: r.kind ?? 'git', link: r.link, target: linkTarget(r.link), junction: isJunction(r.link), current: r.current, previous: r.previous ?? null, legacy: r.legacy ?? null }));
   if (flag('--json')) return say(JSON.stringify({ layout: 'versions', org: ORG, root: ROOT, repos, leases, keep: plan.keep, removable: plan.remove.map((r) => r.dir) }, null, 2));
   say(`Versions layout in ${ROOT}`);
-  for (const r of repos) say(`  ${r.name}: ${r.link} -> ${r.target ?? 'MISSING'}${r.junction ? '' : ' (NOT a junction)'}; current ${r.current}, previous ${r.previous ?? '-'}`);
+  for (const r of repos) say(`  ${r.name}: ${r.link} -> ${r.target ?? 'MISSING'}${r.junction ? '' : ' (NOT a junction)'}; current ${r.current}, previous ${r.previous ?? '-'}; ${r.kind === 'artifact' ? 'release artifacts' : 'git'}`);
   say('Release folders:');
   for (const k of plan.keep) say(`  keep   ${path.basename(k.dir)}: ${k.why}`);
   for (const r of plan.remove) say(`  unused ${path.basename(r.dir)} (gc --yes removes it)`);
@@ -236,12 +236,13 @@ async function selectionRollback(state, sel) {
   // A repo with no link in that selection was not in the layout yet (dodd packs add or install moved it in since).
   const unlinked = to.filter((t) => !t.link);
   if (unlinked.length) fail(`the previous selection is from before ${unlinked.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${unlinked.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
-  const rev = (dir) => { try { return execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
-  const from = to.map((t) => {
+  const rev = (dir) => { try { return folderRevision(dir); } catch { return null; } };
+  const from = to.map(({ artifact: _target, ...t }) => {
     const reg = state.repos[t.name];
     if (!reg) fail(`${t.name} is in the previous selection but not in state.json`);
     const dir = path.join(ROOT, versionDirName(t.name, reg.current));
-    return { ...t, link: reg.link, version: reg.current, dir, revision: rev(dir) ?? t.revision };
+    const artifact = artifactOf(dir);
+    return { ...t, link: reg.link, version: reg.current, dir, revision: rev(dir) ?? t.revision, ...(artifact && { artifact }) };
   });
   if (sel.previous.lock.present && !sel.previousLock) fail('the previous selection had a pack lock, but its saved bytes are missing');
   const moving = to.filter((t) => { const f = from.find((x) => x.name === t.name); return f.version !== t.version || f.revision !== t.revision; });
@@ -249,11 +250,22 @@ async function selectionRollback(state, sel) {
   for (const t of moving) say(`  ${t.name}: ${from.find((x) => x.name === t.name).version} -> ${t.version} (${fs.existsSync(t.dir) ? t.dir : 'MISSING'})`);
   if (!moving.length) say('  (every repo is at its release in that selection)');
   say(`  dodd.packs.lock.json: ${sel.previous.lock.present ? 'the bytes of that selection' : 'none, as in that selection'}`);
-  const gone = moving.filter((t) => !fs.existsSync(t.dir));
+  // A release artifact folder GC removed comes back from versions/cache, offline, re-hashed against the
+  // digest the update recorded (the cache's own receipt is not trusted for it); a git folder cannot.
+  const fromCache = moving.filter((t) => !fs.existsSync(t.dir) && t.artifact?.sha256);
+  for (const t of fromCache) say(`  ${path.basename(t.dir)} was removed: it is extracted again from the cached release artifact`);
+  const gone = moving.filter((t) => !fs.existsSync(t.dir) && !fromCache.includes(t));
   if (gone.length) fail(`prev-missing: ${gone.map((t) => t.dir).join(', ')} ${gone.length > 1 ? 'are' : 'is'} gone; nothing was changed`);
   say(flag('--revert-migrations') ? 'The migration run of that transaction is reverted too.' : 'Workspace migrations stay applied (--revert-migrations reverts the run of the transaction you leave).');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
+  for (const t of fromCache) {
+    try {
+      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256 }, log: (s) => say(`  ${s}`) });
+    } catch (e) {
+      fail(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${e.message}); nothing was changed`);
+    }
+  }
   const b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } });
   if (!b.ok) fail(`${b.code}: ${b.message}`);
   const { txn } = b;
@@ -299,25 +311,51 @@ async function rollback() {
   say('Workspace migrations are not undone; check the upgrade notes of the release you leave.');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
+  // The new state first, before anything moves (state.json written by the bootstrap CLI has no history);
+  // then the links, each put back if a later one fails; then state.json, as the update transaction orders it.
+  const next = structuredClone(state);
   for (const [name, r] of moves) {
-    flipLink(r.link, path.join(ROOT, versionDirName(name, r.previous)));
-    r.history.push({ at: new Date().toISOString(), from: r.current, to: r.previous, rollback: true });
-    [r.current, r.previous] = [r.previous, r.current];
+    const n = next.repos[name];
+    n.history = [...(r.history ?? []), { at: new Date().toISOString(), from: r.current, to: r.previous, rollback: true }];
+    n.kind = folderKind(path.join(ROOT, versionDirName(name, r.previous))) ?? r.kind;
+    [n.current, n.previous] = [r.previous, r.current];
   }
-  writeState(ROOT, state);
+  const touched = []; // every link this rollback may have changed, the one whose own flip failed included
+  let step = null;
+  try {
+    for (const [name, r] of moves) {
+      step = `move ${r.link}`;
+      touched.push([name, r]);
+      flipLink(r.link, path.join(ROOT, versionDirName(name, r.previous)));
+    }
+    step = `write ${path.join(ROOT, 'state.json')}`;
+    writeState(ROOT, next);
+  } catch (e) {
+    // Put each link back to the release state.json still names, each on its own: one that fails does not stop the rest.
+    const stuck = [];
+    for (const [name, r] of touched.reverse()) {
+      try { flipLink(r.link, path.join(ROOT, versionDirName(name, r.current))); } catch (back) { stuck.push(`${r.link} (${back.code ?? back.message})`); }
+    }
+    fail(`could not ${step} (${e.code ?? e.message}). ${stuck.length
+      ? `These links could not be put back and still point at the release rolled back to, while state.json names the one before: ${stuck.join(', ')}. Point each at its current release in ${ROOT} by hand (versions.mjs status shows them).`
+      : 'Every link is back on its current release and state.json is unchanged: nothing was rolled back.'}`);
+  }
   say('\nRolled back. Start the dashboard (start.bat).');
 }
 
 function gc() {
   if (!readState(ROOT)) fail('not in the versions layout');
-  const plan = gcPlan(ROOT, { includeLegacy: flag('--include-legacy'), named: WS ? selectionDirs(WS) : [] });
+  const named = WS ? selectionDirs(WS) : [];
+  const plan = gcPlan(ROOT, { includeLegacy: flag('--include-legacy'), named });
+  // Cached release artifacts of the current and previous releases stay (a rollback re-extracts from them).
+  const cache = cacheGcPlan(ROOT, { keep: named.map((n) => parseVersionDir(n.dir)).filter(Boolean) }).map((dir) => ({ dir, store: null }));
   for (const k of plan.keep) say(`keep   ${path.basename(k.dir)}: ${k.why}`);
-  if (!plan.remove.length) return say('Nothing to remove.');
-  for (const r of plan.remove) say(`remove ${path.basename(r.dir)}`);
+  if (!plan.remove.length && !cache.length) return say('Nothing to remove.');
+  for (const r of [...plan.remove, ...cache]) say(`remove ${path.relative(ROOT, r.dir)}`);
   if (!YES) return say('\nNothing changed. Run again with --yes to remove them.');
-  for (const r of plan.remove) {
+  for (const r of [...plan.remove, ...cache]) {
     const res = removeVersionDir(r.store, r.dir);
-    say(`${path.basename(r.dir)}: ${res.why}`);
+    say(`${path.relative(ROOT, r.dir)}: ${res.why}`);
   }
 }
 

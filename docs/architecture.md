@@ -49,6 +49,16 @@ ops/scripts/             ensure-native, leak-scan, upstream-watch, one-off migra
 docs/                    this documentation
 ```
 
+A production dashboard build is **relocatable**: a `.next` built in one folder runs
+from another (a release artifact, a moved core). Webpack would otherwise bake each
+`import.meta.url` in server code into the build as the build folder's path, and
+`ROOT`, `DASHBOARD_DIR` and the core-file lookups built on them would read the
+build folder. `apps/control-plane/runtime-import-meta.mjs` (production server
+builds only; `next dev` is unchanged) makes each one resolve at run time from the
+folder the server runs in. `ops/scripts/relocated-build-smoke.mjs` proves it in CI:
+no build-folder `file://` URL in `.next/server`, and the build served from a moved
+copy reports its own build id and version.
+
 ## Processes
 
 **The dashboard** (`apps/control-plane`) is the always-on process.
@@ -268,7 +278,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `cache/inbound/*.json` | Rows written by independently installed Inbound packs. | Yes. Refilled on the next fetch. |
 | `cache/github-inbound.json` | Last good GitHub search results. | Yes. The next Inbound load blocks on `gh` once. |
 | `cache/upstream/state.json` | upstream-watch cursors. | Not without reason: it re-baselines and drops unreported drift. |
-| `inbound/archive.json` | Rows you marked Done on Inbound. | No. |
+| `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |
 | `decisions/Q-*.json` | Questions in the decisions queue. | No. |
 | `sessions/dismissed/<id>` | Sessions you dismissed. | No, or they come back as untracked. |

@@ -11,13 +11,7 @@
 .libpage-body > .lib { margin-bottom: 0; }
 
 /* The list's toolbar: search, job, mark read. */
-.lib-search {
-  flex: 1 1 200px; min-width: 160px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg-3);
-}
-.lib-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--fg); font: inherit; font-size: 13px; }
-.lib-search input::placeholder { color: var(--fg-3); }
-.lib-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
+.lib-search { flex: 1 1 200px; min-width: 160px; }
 .lib-facets .lib-kind { display: none; }
 
 /* Rows: icon, title over one muted line, a coral dot when unread. */
@@ -69,3 +63,7 @@
 }
 .reader-body .markdown a:hover, .reader-body .markdown .wiki-link:hover { color: var(--accent); }
 .reader-body .markdown .wiki-link.broken { color: var(--danger); text-decoration-color: var(--danger); }
+
+/* The reader's actions stay one group, pushed to the end of whichever line they land on; the destructive one is last with a gap (V60-62). */
+.reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.reader-actions button[aria-label^="Delete note"] { margin-left: var(--space-4); }

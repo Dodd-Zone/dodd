@@ -58,7 +58,10 @@ export function ReviewList({ items, empty, emptyNote, label, now = new Date(), h
             <span className="rv-row-kind"><span className="rv-tag" data-kind={FILTER_OF[i.kind]}>{KIND_LABEL[i.kind]}</span></span>
             {i.ref ? <code className="rv-row-ref">{i.ref}</code> : null}
             <Link href={hrefOf ? hrefOf(i) : i.href} className="rv-row-title" aria-current={selected === i.key ? "true" : undefined}>{i.title}</Link>
-            <span className="rv-row-detail">{statusTag(i) === i.word ? i.detail : `${i.word} · ${i.detail}`}</span>
+            <span className="rv-row-detail">
+              {statusTag(i) === i.word ? i.detail : `${i.word} · ${i.detail}`}
+              {i.action ? <Link href={i.href} className="rv-row-action">{i.action} →</Link> : null}
+            </span>
             <RoleTag role={i.role} glyph={i.glyph} word={statusTag(i)} title={i.word} />
             <span className="rv-row-where">{i.where ?? ""}</span>
             {i.when ? <time className="rv-row-when" dateTime={i.when} title={i.when.slice(0, 16).replace("T", " ")}>{shortWhen(i.when, now)}</time> : <span className="rv-row-when" />}

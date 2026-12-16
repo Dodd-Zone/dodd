@@ -10,6 +10,7 @@ import { CONTRACT_PACK_ID, installContractPack, installSiblingPack, writeMachine
 const GITHUB_PACK = "fx-github";
 const BROKEN_PACK = "fx-broken-feed";
 const HUNG_PACK = "fx-hung-feed";
+const HOSTED_PACK = "fx-hosted-feed";
 const REVIEW_KEY = "fixture/project#17";
 const ROUTINE_KEY = "fixture/project#18";
 const REVIEW_URL = "https://example.invalid/reviews/17?title=fix%20docs&mode=open";
@@ -90,7 +91,7 @@ async function run(workspace) {
     await app.prepare();
     server.on("request", handler);
     const origin = `http://127.0.0.1:${port}`;
-    const get = (route) => fetch(`${origin}${route}`, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+    const get = (route, init = {}) => fetch(`${origin}${route}`, { redirect: "error", signal: AbortSignal.timeout(120_000), ...init });
 
     for (const route of ["/packs/fx-unknown", "/packs/fx-unknown/notes"]) {
       const response = await get(route);
@@ -168,15 +169,16 @@ function writeConfig(workspace, extraPacks = []) {
   }));
 }
 
-function installProvider(workspace, packId, sourceId, provider) {
+function installProvider(workspace, packId, sourceId, provider, pages) {
   const { dir, moduleRoot } = installSiblingPack(workspace, packId, "1.0.0");
-  fs.appendFileSync(path.join(dir, "dodd.pack.yaml"), "contributions:\n  - { id: feed, type: provider, entry: provider.cjs }\n");
+  fs.appendFileSync(path.join(dir, "dodd.pack.yaml"), "contributions:\n  - { id: feed, type: provider, entry: provider.cjs }\n" +
+    (pages ?? []).map(p => `  - { id: ${p.id}, type: page, entry: modules/${packId}/dodd.module.yaml }\n`).join(""));
   fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: packId }));
   fs.writeFileSync(path.join(dir, "provider.cjs"), `exports.version = 1;\n${provider}\n`);
   fs.writeFileSync(path.join(moduleRoot, packId, "dodd.module.yaml"), JSON.stringify({
     name: packId,
     dashboardProvider: { version: 1, entry: "../../provider.cjs" },
-    contributes: { inbound: [{ id: sourceId, label: sourceId, reader: "provider", renderer: "provider" }] },
+    contributes: { inbound: [{ id: sourceId, label: sourceId, reader: "provider", renderer: "provider" }], ...(pages ? { pages } : {}) },
   }));
   return dir;
 }
@@ -250,7 +252,10 @@ async function checkInbound(workspace, get, origin) {
   const bookmarked = await page(BOOKMARK);
   assert.deepEqual(rowKeys(bookmarked), [REVIEW_KEY], "saved GitHub filter selects the review row");
   assert.deepEqual(rowKeys(await page(`${BOOKMARK}&tab=broken&filter=unknown`)), [REVIEW_KEY], "first query values win");
-  assert.deepEqual(rowKeys(await page("/inbound?tab=missing&filter=unknown")), [REVIEW_KEY, ROUTINE_KEY], "unknown tab and filter use the defaults");
+  const missing = await page("/inbound?tab=missing&filter=unknown");
+  assert.deepEqual(rowKeys(missing), [REVIEW_KEY, ROUTINE_KEY], "unknown tab and filter use the defaults");
+  assert.match(missing, /No installed source is called “missing”; showing github/, "and say the asked source is not there");
+  assert.match(missing, />broken<span class="ib-seg-count">could not read<\/span>/, "a failed source's tab says so instead of a count of 0");
   assert.ok(bookmarked.includes("Review &lt;fixture&gt; &amp; details"));
   assert.ok(bookmarked.includes('href="https://example.invalid/reviews/17?title=fix%20docs&amp;mode=open"'));
   const reviewChip = bookmarked.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>Awaiting my review</);
@@ -284,7 +289,7 @@ async function checkInbound(workspace, get, origin) {
   assert.match(await page("/inbound?tab=broken"), /Synthetic sibling read failed/);
   const archived = await post("/api/inbound/archive", { source: "github", key: REVIEW_KEY, archived: true, activityAt: REVIEW_AT });
   assert.equal(archived.status, 200);
-  assert.deepEqual(await archived.json(), { ok: true, source: "github", key: REVIEW_KEY, archived: true });
+  assert.deepEqual(await archived.json(), { ok: true, source: "github", key: REVIEW_KEY, archived: true, previous: null }, "a first archive replaced no entry (Undo sends previous back)");
   const archiveFile = path.join(workspace, ".dodd", "inbound", "archive.json");
   const archive = fs.readFileSync(archiveFile, "utf8");
   assert.equal(JSON.parse(archive)[`github:${REVIEW_KEY}`].activityAt, REVIEW_AT);
@@ -323,4 +328,78 @@ async function checkInbound(workspace, get, origin) {
   assert.match(slow, /could not be read in full: [^<]*Inbound: Inbound feed did not respond within \d+ms/, "the hung provider is named as a partial state");
   assert.deepEqual(reviewIds(slow), [`inbound:github:${REVIEW_KEY}`], "the item the caches know is still listed");
   console.log("PASS Review with a provider that never answers");
+
+  await checkPackPage(workspace, page, get);
+}
+
+/** A source a pack page lists: the page applies the filter its links carry, a cell keeps its title,
+ *  and the source's old Inbound address opens the page instead of the default tab. */
+async function checkPackPage(workspace, page, get) {
+  const dir = installProvider(workspace, HOSTED_PACK, "hosted", `
+    const read = () => JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "rows.json"), "utf8"));
+    exports.createDashboardProvider = () => ({ readSource: async () => read(), cachedSource: read });
+  `, [{ id: "queue", label: "Queue", sources: ["hosted"] }]);
+  const at = "2026-01-03T00:00:00Z";
+  const hostedRows = {
+    cached: false,
+    rows: [{ key: "alpha", type: "item", age_iso: at }, { key: "beta", type: "item", age_iso: at }],
+    table: {
+      version: 1,
+      columns: [{ header: "Name", fill: true }, { header: "Path", mono: true }],
+      filters: [{ id: "", label: "All" }, { id: "mine", label: "Mine" }],
+      empty: "No hosted rows",
+      order: "source",
+      items: {
+        alpha: { group: "g", sort: at, filters: ["", "mine"], cells: [[{ text: "Alpha" }], [{ text: "…/trees/alpha", title: "/work/trees/alpha" }]] },
+        beta: { group: "g", sort: at, filters: [""], cells: [[{ text: "Beta" }], [{ text: "…/trees/beta" }]] },
+      },
+    },
+  };
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify(hostedRows));
+  writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HOSTED_PACK]);
+  await delay(2100);
+  const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
+  const current = (html) => html.match(/<a\b[^>]*aria-current="true"[^>]*>([^<]+)</)?.[1];
+  const route = `/packs/${HOSTED_PACK}/queue`;
+
+  const all = await page(route);
+  assert.deepEqual(rowKeys(all), ["alpha", "beta"]);
+  assert.equal(current(all), "All");
+  assert.ok(all.includes('title="/work/trees/alpha"'), "a cell's title is its tooltip");
+  assert.ok(all.includes('title="…/trees/beta"'), "a mono cell without one keeps its own text");
+  const mine = await page(`${route}?tab=hosted&filter=mine`);
+  assert.deepEqual(rowKeys(mine), ["alpha"], "the pack page applies ?filter=");
+  assert.equal(current(mine), "Mine", "and marks that filter as current");
+  assert.deepEqual(rowKeys(await page(`${route}?tab=other&filter=mine`)), ["alpha", "beta"], "a filter for another source leaves this one whole");
+
+  // Inbound streams behind its loading state, so the redirect may arrive in the page (a refresh meta) instead of a 307.
+  const moved = await get("/inbound?tab=hosted&filter=mine", { redirect: "manual" });
+  const body = await moved.text();
+  const target = moved.headers.get("location") ?? body.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i)?.[1]?.replaceAll("&amp;", "&");
+  assert.equal(target?.replace(/^https?:\/\/[^/]+/, ""), `${route}?tab=hosted&filter=mine`, "the old Inbound address opens the pack page");
+  assert.deepEqual(rowKeys(body), [], "and draws no Inbound tab in its place");
+
+  // A failed read: the plain error, and the provider's own message folded under it as text, never markup.
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({
+    cached: false, rows: [], error: "Hosted rows could not be read.", detail: "tool exit 4: <b>sign in</b> first",
+  }));
+  const failed = await page(route);
+  assert.ok(failed.includes("Hosted rows could not be read."));
+  assert.match(failed, /<details class="ib-detail"><summary>Details<\/summary><pre>tool exit 4: &lt;b&gt;sign in&lt;\/b&gt; first<\/pre><\/details>/, "the detail is folded and escaped");
+
+  // A read that failed part-way: the error and its detail above the rows it returned, on the pack page and on Inbound.
+  const partialRead = { error: "Only some rows could be read.", detail: "page 2: timed out" };
+  fs.writeFileSync(path.join(dir, "rows.json"), JSON.stringify({ ...hostedRows, rows: hostedRows.rows.slice(0, 1), ...partialRead }));
+  const partial = await page(route);
+  assert.ok(partial.includes(partialRead.error) && partial.includes(partialRead.detail), "a partly failed source shows its error and detail on the pack page");
+  assert.ok(partial.indexOf(partialRead.detail) < partial.indexOf('data-row-key="alpha"'), "above the rows it returned");
+  const github = path.join(path.dirname(dir), GITHUB_PACK);
+  const githubRows = JSON.parse(fs.readFileSync(path.join(github, "rows.json"), "utf8"));
+  fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify({ ...githubRows, ...partialRead }));
+  const inbound = await page("/inbound?tab=github");
+  assert.match(inbound, /github could not be read in full: Only some rows could be read\./, "Inbound warns about a partial read");
+  assert.ok(inbound.includes(partialRead.detail) && inbound.indexOf(partialRead.detail) < inbound.indexOf(`data-row-key="${REVIEW_KEY}"`), "with its detail above the rows it returned");
+  assert.match(inbound, />github<span class="ib-seg-count">2\+<\/span>/, "and its tab says there may be more");
+  fs.writeFileSync(path.join(github, "rows.json"), JSON.stringify(githubRows));
+  console.log("PASS pack page filters, cell titles, source detail and the old Inbound address");
 }

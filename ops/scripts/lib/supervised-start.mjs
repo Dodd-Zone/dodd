@@ -6,7 +6,8 @@
 //
 //   web        `next dev` on 127.0.0.1:38472 with DODD_SCHEDULER=0, from the
 //              launcher's full environment (bridge credentials included). The
-//              MCP bridge still starts inside it.
+//              MCP bridge still starts inside it. A release artifact (core-dist.mjs)
+//              runs `next start` on its shipped build instead.
 //   mcp        the shared MCP server (services/mcp/bin/dodd-mcp.mjs --http), from the
 //              environment without bridge credentials, on the prod dashboard only
 //              (not under DODD_MCP_HTTP=0); web then runs with DODD_MCP_HTTP=0, so a
@@ -32,8 +33,9 @@ import { LOOPBACK_HOST, createSupervisor } from "./service-supervisor.mjs";
 import { mcpRole, packServiceRole, probeWebHealth, schedulerRole } from "./service-roles.mjs";
 import { isManagedMcpPort, parseMcpPort } from "../../../packages/core-lib/src/mcp-ports.mjs";
 import { discoverServices } from "../pack-services.mjs";
-import { dashboardEnvironment, nextDashboardArgs } from './launch-port.mjs';
-import { nextProject } from './next-project.mjs';
+import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
+import { dashboardEnvironment } from './launch-port.mjs';
+import { nextWebCommand } from './next-project.mjs';
 
 export const DASHBOARD_PORT = 38472;
 /** `next dev` compiles on first request; the first /api/health can take minutes on a cold cache. */
@@ -80,7 +82,7 @@ export function mcpServiceFor({ env, coreRoot, workspace, port, echo = null }) {
  * The production roles: web, the shared MCP server when `mcp` ({ port }) is given, the scheduler unless
  * DODD_SCHEDULER=0, and one role per pack service given. Pure.
  */
-export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, port = DASHBOARD_PORT, webReadyTimeoutMs = WEB_READY_TIMEOUT_MS, webCommand = null, services = [], rediscover = null, mcp = null }) {
+export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, port = DASHBOARD_PORT, dist = "source", webReadyTimeoutMs = WEB_READY_TIMEOUT_MS, webCommand = null, services = [], rediscover = null, mcp = null }) {
   const dashboard = path.join(coreRoot, "apps", "control-plane");
   const web = {
     name: "web",
@@ -90,14 +92,11 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
     verifiable: false, // an HTTP answer cannot prove which pid owns the listener
     readyTimeoutMs: webReadyTimeoutMs,
     build: () => ({
-      ...(webCommand ?? {
-        command: process.execPath,
-        args: [path.join(dashboard, "node_modules", "next", "dist", "bin", "next"), ...nextDashboardArgs(port)],
-        cwd: nextProject(dashboard, dashboardEnvironment(dashboardEnv, port), port),
-      }),
+      // dist "artifact": `next start` on the shipped build (lib/next-project.mjs nextWebCommand).
+      ...(webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist)),
       baseEnv: dashboardEnv,
       // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
-      env: { ...dashboardEnvironment(dashboardEnv, port), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}) },
+      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}) },
     }),
     probe: () => probeWebHealth(port),
   };
@@ -142,7 +141,7 @@ const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"]; // SIGHUP: a closed Window
  * so a stop that arrives while web is starting stops it at once and no deferred
  * role is started after it.
  */
-export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port, echo, roles = null, supervisorOptions = {}, create = createSupervisor, signals = process, pollMs = 2000, mcp: mcpOption }) {
+export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port, dist = coreRoot ? coreDist(coreRoot) : "source", echo, roles = null, supervisorOptions = {}, create = createSupervisor, signals = process, pollMs = 2000, mcp: mcpOption }) {
   const blocked = supervisedStartBlocked(dashboardEnv);
   if (blocked) return { mode: "fallback", reason: blocked };
   const workspace = path.resolve(dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME);
@@ -176,7 +175,7 @@ export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port,
     const mcp = roles ? null : mcpOption !== undefined ? mcpOption : mcpServiceFor({ env: dashboardEnv, coreRoot, workspace, port, echo });
     supervisor = create({
       workspace,
-      roles: (roles ?? productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, port, mcp, services: packServicesFor({ workspace, coreRoot, port, echo }), rediscover: () => packServicesFor({ workspace, coreRoot, port }) })).map((r) => (r.name === "web" ? r : { ...r, deferred: true })),
+      roles: (roles ?? productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, port, dist, mcp, services: packServicesFor({ workspace, coreRoot, port, echo }), rediscover: () => packServicesFor({ workspace, coreRoot, port }) })).map((r) => (r.name === "web" ? r : { ...r, deferred: true })),
       redactRoots: [[workspace, "<workspace>"], [coreRoot, "<core>"]],
       echo,
       ...supervisorOptions,

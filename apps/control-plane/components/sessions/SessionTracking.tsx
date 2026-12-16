@@ -123,13 +123,13 @@ export function SessionTracking({
       ) : (
         <div className="ss-track-row">
           <span className="ss-track-label">Untracked</span>
-          <span className="hint">No task or mission log records this session.</span>
+          <span className="hint">Not in any task or session log.</span>
         </div>
       )}
 
       {mode === "idle" ? (
         <div className="ss-track-actions">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => setMode("link")}>
+          <button type="button" className="btn" disabled={busy} onClick={() => setMode("link")}>
             {linked ? "Link another task" : "Link to a task"}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => setMode("create")}>

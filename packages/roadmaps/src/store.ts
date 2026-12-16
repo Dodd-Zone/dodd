@@ -5,6 +5,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { openTaskStore, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
+import { tallyWaiting } from "./waiting.ts";
 import type {
   LinkedTaskSnapshot,
   LiveWorkerSnapshot,
@@ -592,11 +593,14 @@ function readRoadmapDir(
   // case-insensitive id-or-key lookup, and everything below is keyed by the resolved task id.
   const resolveTask = taskResolver(allTasks);
   const taskUse = new Map<string, number>();
+  // The first stream whose step uses a task: where a question that task asked waits.
+  const taskStream = new Map<string, RoadmapStream>();
   for (const s of rawStreams) {
     for (const p of s.phases) {
       for (const it of p.items) {
         const id = resolveTask(it.task)?.id;
         if (id) taskUse.set(id, (taskUse.get(id) ?? 0) + 1);
+        if (id && !taskStream.has(id)) taskStream.set(id, s);
       }
     }
   }
@@ -716,8 +720,10 @@ function readRoadmapDir(
     // an older Dodd asked falls back to whichever task holds the ref now.
     const taskId = d.task_id !== undefined ? d.task_id : resolveTask(d.asked_by.ref)?.id;
     if (taskId && taskUse.has(taskId)) {
+      const stream = taskStream.get(taskId);
       waitingOnOwner.push({
         kind: "decision",
+        ...(stream ? { streamId: stream.id, streamTitle: stream.title } : {}),
         title: d.question,
         task: taskId,
         decisionId: d.id,
@@ -807,6 +813,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
   return slugs
     .map((slug) => {
       const r = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache);
+      const waiting = tallyWaiting(r.waitingOnOwner);
       return {
         slug: r.slug,
         title: r.title,
@@ -816,7 +823,9 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         updated: r.updated,
         streamCount: r.streams.length,
         streams: r.streams.map((s) => ({ id: s.id, title: s.title, pct: s.counts.pct })),
-        waitingCount: r.waitingOnOwner.length,
+        waiting,
+        waitingCount: waiting.total,
+        waitingDecisionIds: r.waitingOnOwner.flatMap((w) => (w.kind === "decision" && w.decisionId ? [w.decisionId] : [])),
         driftCount: r.driftCount,
         readyCount: r.readyCount,
         counts: r.counts,

@@ -4,7 +4,7 @@ The Library's Project context tab (`/library/project-context`) inspects project
 purpose and setup, the project's knowledge-update proposals, its sources
 grouped by mission or folder, a compact overview and relationships.
 It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **W** switch for whole words only; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
+Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -95,8 +95,8 @@ title and context line; the shell draws them in the bar (`TopBar.tsx`, `PageTitl
 A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
 with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 `/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
-destination's name and the h1 stays in the page for screen readers. The context line gives
-way before the title; a cut title shows its whole text as a tooltip. At 1024px and below
+destination's name and the h1 stays in the page for screen readers. The context line wraps
+to two lines. A cut title shows its whole text as a tooltip. At 1024px and below
 search and Quick capture show only their icons.
 
 **Destination tabs.** Under the bar on Work, Knowledge, Activity and System: the
@@ -117,14 +117,15 @@ be read) and the owner with the date. Work's own pages are its chip row.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
-in the same place on every page and the list pattern does not jump sideways between pages.
+in the same place on every page. List pages stay left-aligned and stop growing at
+1720px, including the inspector.
 
 ## Look
 
 The look is Carbon, the v0.50 design system.
 - **Dark only.** There is no light theme; the dashboard ignores the OS setting.
 - **Emerald** marks what is interactive and selected, and fills the one committing
-  action on a screen; **platinum** fills Quick capture (Q89). Coral, amber, emerald and blue mean only blocked,
+  action on a screen. **Platinum** fills Quick capture and the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
   attention, done and active, and always come with an icon and a word, so a status
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
@@ -146,9 +147,13 @@ The look is Carbon, the v0.50 design system.
   on any other size in a stylesheet or inline style, and on an uppercase label.
 - **Components.** The shared Carbon pieces are in `components/ui/`: `Button`
   (32px, 44px on a phone: primary is emerald for the one action that commits a
-  decision or a write, open is platinum for the primary open action, then
+  decision or a write, open is platinum for the primary open action (at most one per
+  page, panel or dialog: the button that opens what it is for, such as Inbox's Process
+  note, a processed note's Open <key>, a Today question's Answer…, a mission's Open in
+  workbench, an error page's Try again or the not-found page's Go to Today; any other
+  open action there is secondary), then
   secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
-  `StatusTag` (a square tinted tag with a glyph and a mono word; `tagTone()` maps a
+  `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
   status word to todo, doing, blocked, waiting, done, protected or off), `Segmented`
   (a joined control for a page's views or queues) and `FilterChips` (square chips
   with counts), both buttons or links, 44px on a phone; `SegmentedProgress` (1px
@@ -177,7 +182,8 @@ The look is Carbon, the v0.50 design system.
   Pages move onto the blocks slice by slice.
 - **Icons** are an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
-- **Controls.** Form fields are 36px high (44px under 760px) and buttons 38px. Links
+- **Controls.** Single-line fields are 36px high (44px at 760px and below). They
+  share the `--surface-0` background with multiline fields. Links
   use the text color with an accent underline. Dropdowns, dates and times use the
   dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
   `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's
@@ -246,8 +252,11 @@ each part; the address does not change.
 same items as before: Broken (job problems; first when there are any, else a calm line
 at the end), questions, review requests, investigations (open or active; one untouched
 for 30 days asks "still active?" with Still active and Close) and rules from modules.
-Each row has a kind tag, its title and reason, and its buttons. The first four show;
-"Also waiting (N)" names the rest and unfolds them. "Open Review queue" links to Review.
+Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops
+(at most 820px tall). CSS makes the cut, so the server's first paint already has the final count.
+"Also waiting (N)" names the rest and unfolds them ("Show all N"). Below the list, and
+outside it, **Review changes and requests (N)** links to Review with Review's own count (the
+rail's number): it is a different list from Needs you.
 
 **Answering a question** (owner decision Q91, `lib/today-answer.ts`). A short question
 (one to three options of at most four words each) keeps its answers as buttons. A tap
@@ -272,21 +281,30 @@ today's reports, the notices sessions sent this week). A group shows its first t
 rows and "Show N more".
 
 **Open agenda** (`lib/data/today-agenda.ts`). The user's open tasks with a switch:
-**All open**, **Planned today** (a planned day on or before today), **Overdue** and
-**Blocked** (waiting or blocked), each with its count, and "Open Tasks" for the full
-list. Under the switch, the week in one line (`horizon` in `lib/data/today-plan.ts`:
-overdue, today, later this week, dated after the window) links to the weekly plan,
+**All open** (the `open` scope: the same count as Tasks), **Planned today** (the
+`planned` scope, as in the brief and `/tasks?scope=planned`: every open task, in any
+open status, with a planned day on or before today, never cut to the top picks),
+**Overdue** and **Waiting or blocked** (one filter for both; its group shows the split,
+"2 waiting · 0 blocked", from the same `waiting` and `blocked` scopes as the Board's
+columns), each with its count, and "Open Tasks" for the full list. Under the switch,
+the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, later
+this week, dated after the window) links to the weekly plan,
 which lives on Tasks (Tasks > Week). Under All open:
 - **Now**: the task to start with (the first overdue, else the first started, else the
-  first pick), with Start, Reschedule and Skip, and the tasks a Claude session is working
+  first pick), with Mark as Doing, Reschedule and Skip, and the tasks a Claude session is working
   on (presence, active in the last 10 minutes).
 - The rest in groups, each task once: **Overdue**, **In progress** (started, not late, or
-  with a live session), **Can work on** (open, by the order above; the top picks, the rest
-  in Tasks), and **Waiting or blocked**, folded and never in the plan, even when overdue.
+  with a live session), **Can work on** (open, by the order above; the top five picks,
+  marked "top 5 of N" when there are more), and **Waiting or blocked**, folded and never in
+  the plan, even when overdue.
+- When All open lists fewer tasks than its count, a line says how many it shows and what
+  it leaves out (picks beyond the top five, tasks ready for an agent or planned for a
+  later day), with a link to all open tasks.
 
 A row shows the key, priority, title, project, owner, planned day and deadline, one
 signal (a live session, a question waiting, owned by an agent), its checklist progress and
-its due or state badge. Hovering or selecting a row shows its buttons: Start, Reschedule,
+its due or state badge. Mark as Doing uses the first active status label and changes only the status.
+Hovering or selecting a row shows Mark as Doing, Reschedule and
 Done (with `ifUpdated`, so an edit made meanwhile is reported). Where there is no hover (a
 phone, or any pointer that cannot hover) the buttons are always shown as 44px targets. A
 task with a question waiting shows the question's answers instead, with the same Undo.
@@ -333,6 +351,7 @@ closes a dialog, `1`-`9` go to a page.
 ### Missions `/missions`
 
 A register of every mission, initiative and investigation, with the inspector beside it.
+On phones, **Filters** beside search opens the status and project controls. **Investigations** opens the workbench.
 The map of territories was dropped in v0.53; an old `/missions?view=map` link shows the register.
 
 **Register.** One row per mission (frames `0158`, `0105`): title with its project and folder
@@ -403,7 +422,8 @@ Work lists **Projects** after Missions (frame `0112`). `/projects` is a register
 phone) per project with its status tag, repositories, workspace, open and overdue tasks and the
 decisions waiting on you; Details opens the Inspector (above 1240px the first project is open at
 first, so the split is never empty), which shows the project's open tasks, what waits on you in
-Review and its missions, and the project's name opens its page. A project is listed
+Review and its missions, and the project's name opens its page. Above 1240px the inspector is at most as tall as
+the visible page, so its body scrolls and **Open project** stays on screen. A project is listed
 when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it (a
 legacy row: listed as "Tasks only"). A manifest that does not validate is named above the list and
 the others still load. Below the register, the open tasks that belong to no project.
@@ -449,9 +469,14 @@ back alone and is listed on the Settings tab; branding never fails a page.
 Both pages use the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`).
 The list (frames `0185`, `0134`) is the heading, a filter and status switch with a live-updates
 pill, and a register: one row per roadmap (a card on a phone) with its status, progress (done
-of total, a bar by status), streams, steps waiting on you, drift and when it was updated, then
+of total, a bar by status), streams, what waits on you, drift and when it was updated, then
 "Waiting on you" as a list across every roadmap, each step with an Open step link into its
-stream. A roadmap opens under a heading with a record key line (slug
+stream. What waits on you is owner actions plus open questions asked by the roadmap's
+tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for the register, the
+heading, each stream card ("1 decision for you") and the brief; a question belongs to the
+first stream whose step uses its task. Across roadmaps (the heading, the list, the brief)
+a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
+and page still show them. A roadmap opens under a heading with a record key line (slug
 and kind) and, on a phone, Back. Under it a summary card shows done, total and
 percent, the status, drift and ready counts, and a stacked progress bar with a
 count for each status. Streams follow as panels with their own header bar. Steps,
@@ -470,7 +495,7 @@ a step is its title and status on one row with its task under it, and the contro
 The page uses the shared page frame (frames 0113 and 0117): the heading row with the
 open, overdue and ready counts under the title, then the view tabs (Today, Board, List:
 links, so `?view=` and every filter stay in the address; a fourth, Week, is the weekly plan
-below), quick add, the filter bar and the register. A list row reads status, key, title, then priority, project, labels,
+below) with quick add on one row, then the filter bar and the register: two control rows above the first task, whether or not a task is open. A list row reads status, key, title, then priority, project, labels,
 checklist progress and due date; on a phone the key sits on the first line, the title
 under it and the facts under that. A task opens in the page frame's inspector
 beside the register (`?task=`): a side panel above 1240px, a sheet over the page below
@@ -482,10 +507,18 @@ that, a full page with Back on a phone. The old `?full=1` is ignored.
 | Board | A column per status in the task settings (closed ones show the last 14 days). Drag a card to change its status; grouped, each group is a lane, and dragging a card to another lane moves it to that project, priority or owner. |
 | List | Open, finished or all, in sections when grouped. |
 
-**The filter bar** above every view filters by task scope, project (or "No project"), label,
-owner and text (keys, titles and notes), and groups by project, status (not on
-the board), priority or owner. Rows and cards show a task's key (`CSA-12`) and
+**The filter bar** above every view is one row: the scope chips (Open, Overdue, Ready, with
+counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
+is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
+project"), label, owner, grouping by project, status (not on the board), priority or owner,
+the List's Open, Finished or All, and Clear filters. The search is written to the address as you type
+(`?q=`), so a view switch, a task opening or a reload keeps it; the box needs no Enter. Clear filters also resets the List's Finished or All. On a phone one **Add & filter** button opens quick
+add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
 its project's name and color.
+
+The List's Plan / Due column shows while the list pane is 800px wide or more; beside the inspector,
+when it is narrower, the due or late text goes under the title instead. The Board's columns are at least
+200px wide; when they still do not fit, an edge fade and a line of text under the board say it scrolls sideways.
 
 The counts for open, overdue and ready-for-an-agent tasks open the corresponding
 filtered list and keep the current project, label, owner and search filters.
@@ -497,7 +530,9 @@ each displayed count stands for. A scope is a rule over one task and today's dat
 took, so the number, the Tasks list its link opens, the brief's group and the MCP `task_list` `scope` are the
 same records. A task in two scopes counts in both. "Today" is the workspace's date, on the machine that holds
 the workspace: Today computes with it and Tasks receives it from the server, so a browser in another time
-zone sees the same overdue and due-today records on both pages.
+zone sees the same overdue and due-today records on both pages. The root layout also hands the browser that
+machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): the task inspector, Quick
+add's `today` and weekdays, Inbox capture times and the Sessions day groups all use it.
 
 | Scope | Records |
 | --- | --- |
@@ -508,7 +543,7 @@ zone sees the same overdue and due-today records on both pages.
 | `due-week` | Open, due from today to 7 days ahead, without waiting and blocked (Today's due this week). |
 | `in-progress` | Every task in the active category, late or due today included. |
 | `waiting`, `blocked` | Open tasks in that category. |
-| `planned` | Open category, planned for today or earlier. |
+| `planned` | Any open task (started, waiting or blocked included) planned for today or earlier. |
 | `ready` | Owner AI, open category, with a `## Brief`. |
 | `overdue-ready` | Overdue and ready. |
 
@@ -525,14 +560,16 @@ URL parameters:
 - `?view=today|week|board|list`;
 - `?task=T-0042` opens a task in the inspector;
 - `?scope=` one of the work scopes above (`open`, `overdue`, `overdue-workable`, `due-today`, `due-week`, `in-progress`, `waiting`, `blocked`, `planned`, `ready`, `overdue-ready`) filters the records by task scope;
-- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`.
+- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`;
+- `?show=done|all` is the List's Finished or All tasks (open tasks when it is absent), so a reload or a shared link keeps the list a task was chosen from.
 
 **Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
-counts, over the tasks the filter bar lets through. Columns: Overdue, Today, each later
-day with something on it up to seven days ahead, Later (dated beyond that), Waiting or blocked
+counts, over the tasks the filter bar lets through. A dated grid of at most seven columns
+(Overdue, Today, each later day with something on it up to seven days ahead) is followed by a
+labelled section, **Not on a day**: Later (dated beyond that), Waiting or blocked
 (every waiting or blocked task, dated or not, with its status; it is not work for a day) and
-No dates (open, no deadline, no planned day). Every open task is in exactly one column, so
-they add up to the open count under the title. A task sits on its deadline when it is close,
+No dates (open, no deadline, no planned day). The summary line links each of those counts to its
+column. Every open task is in exactly one column, so they add up to the open count under the title. A task sits on its deadline when it is close,
 else on its planned day (marked "planned day"). Nothing is capped; the page scrolls. A task button opens it in the inspector. A phone gets one
 column.
 
@@ -602,13 +639,20 @@ A `<day>` can be:
 - `2026-11-02`;
 - `11-02`, which rolls over to next year if the date has passed.
 
-A token that is not understood stays in the title and is flagged.
+A token that is not understood stays in the title and is flagged. A date the calendar lacks
+(`due:2027-02-30`, `on:04-31`) or one not written YYYY-MM-DD (`due:2027-2-3`) is refused with
+the reason and nothing is saved; the task API, the MCP tools and the task schema refuse it too
+(docs/tasks-and-mcp.md). A hand-edited task file with such a
+date shows it as written, marked "not a real date".
 
 **Task detail.**
 - A task opens in **read mode**: the title, status, priority, project, due date,
   the notes rendered as markdown, the links, and the comments. **Edit** switches
-  to the form; **Done** saves any unsaved notes and goes back. A task with an
-  unsent notes draft opens in the form.
+  to the form; **Done** saves the field being typed in and any unsaved notes,
+  waits for saves still out, and goes back in one press. It stays in the form
+  when a save it waited for failed, a text field holds an edit that did not save
+  (focus goes to that field), the title is empty or the notes are in conflict.
+  A task with an unsent notes draft opens in the form.
 - Links in read mode: a URL (a PR, a Jira issue, `pr`) opens in a new tab with a
   short label (`widgets#12`, `ABC-123`). A path on this machine (a reference,
   `repo`, `worktree`, a `[label](path)` in the notes) shows its last two segments,
@@ -618,10 +662,26 @@ A token that is not understood stays in the title and is flagged.
   the task has them (docs/tasks-and-mcp.md); the form edits the first four.
 - In the form, every field saves on change, with a version check. If the task changed
   elsewhere, you get the current version and a message instead of an overwrite.
+  A text field saves on blur, and only when you edited it: typing in one field is
+  never reset by another field's save, and a field you only tab through follows
+  the saved value. An edit that did not save (an invalid value, a lost
+  connection, a change saved elsewhere meanwhile) stays in its field, marked "Not
+  saved" with the reason, until it saves or Escape puts back the saved value;
+  leaving the field again retries it. A field the form stops showing (Waiting on,
+  once the status is no longer waiting) drops its unsaved edit and says so. A
+  single field is last writer wins: after a change saved elsewhere, leaving your
+  edited field again saves your value over it. An empty title is refused with a
+  message and "Put back" (or Escape) restores the saved one.
 - Due and "Do it on" use the date picker (Clear and Today are in it).
 - Checklist boxes (`- [ ]`) in the notes toggle and save at once.
 - Notes save on blur, Ctrl S or "Save notes". Unsaved notes survive a reload as a
-  local draft.
+  local draft, together with the saved notes they were typed over. Text typed
+  while a save is out stays unsaved until it is saved too. If the notes were
+  changed elsewhere while you had a draft (also while the tab was closed), nothing saves
+  until you choose **Keep mine** (your draft replaces them) or **Take theirs**
+  (your draft is dropped); "Show the saved notes" shows the other version. A
+  draft that already matches the saved notes (its save landed but the reply was
+  lost) is no conflict: it is dropped, and the task opens in read mode.
 - An AI task with a `## Brief` section gets "Copy launch command".
 - Comments: yours are marked "me"; ones from the MCP server or the API carry the
   agent's name.
@@ -642,7 +702,10 @@ and Dodd's own install is Dodd status.
 **Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
 At 1240px and under, opening an item replaces the list with the reader, and "Back to
 the list" (or Escape) returns to it with the list scrolled where it was and focus on
-the row that was open. On a phone the views are one scrolling row of chips (the
+the row that was open. The list drops columns by its own width: Location below 860px, Type below
+700px. With the reader open beside it, that hides Location in windows up to about 1700px wide
+and Type at about 1366px and narrower (measured: Type hidden at 1280 and 1366, Location still
+hidden at 1536). On a phone the views are one scrolling row of chips (the
 current one scrolled into view), each document is one block, and every link and button
 is a 44px target (B19 for the Knowledge pages; e2e `11-library`).
 URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?layout=feed`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
@@ -732,9 +795,11 @@ policy and links to the changes that wait for approval (lesson approval moves to
 - **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
   0129); `/library/lessons?tab=pending` redirects there, and the line above the Lessons switch links there. The waiting changes are a narrow
   list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
-  its own, with Back), with the approved and proposed value of every changed field, the
+  its own, with Back), with the approved and proposed value of every changed field (a new
+  lesson says "No approved version" once and lists each field with its proposed value), the
   evidence (the `sources:` of the lesson file the digest covers; for a removal, of the
-  last approved lesson), how sessions get it now and after approval (Advisory,
+  last approved lesson), how sessions get it now and after approval (beside the comparison when
+  the pane is wider than 960px, else below it; Advisory,
   Always, Guard: asks or refuses, Removed, or Not delivered), both digests in full, a checkbox, the line "Applies on
   this machine." and **Approve change** or **Approve removal**. The action
   block stays in reach at the foot of the window. Sessions use the last approved
@@ -754,8 +819,8 @@ first; `?layer=` and `?suggested=<action>` filter them. Each card shows the
 source session and every other session that raised it (copy the full path, or show
 it in Explorer), the idea's `detail`, and a suggestion when `dodd:improve` left one,
 with **Apply**. For each one, edit the title and summary, then:
-- **Core proposal:** opens an issue in the core repo, after a leak scan of its text
-  and a confirmation;
+- **Preview GitHub issue** shows the destination, draft and leak scan result.
+  **Create issue** posts the draft after confirmation.
 - **Make a task;**
 - **To lessons:** sends it to the lesson queue;
 - **Merge** it into another idea, or **Reject** it;
@@ -786,13 +851,16 @@ processed yet, **newest captured first** (the order of the dates the rows show; 
 with no `captured` date counts by its file time), as a register, with the open note
 beside it. The heading says how many are waiting and that items from outside are in
 Inbound, which is separate. A row is its note's file key (`note-5`), its captured
-date, its title and the start of its text.
+date and time on the workspace's clock (the zone is in the row's tooltip and the open note's heading,
+"2026-12-15 18:16 GMT+4"), its title and the start of its text.
 - **Quick capture** (the panel above the list; desktop only, a phone uses the tab
   bar's Capture) saves one line to the Inbox, the same call as the top bar
   (`POST /api/inbox`). It makes no task.
 - **Search the Inbox** matches every word, in a note's title or text (`?q=`).
 - A row opens the note in the inspector (`?note=<id>`): a side panel above 1240px
-  (the first note is open until another is chosen), a sheet below that, and a full
+  (the first note is open until another is chosen; the list and the inspector share the height
+  left under the capture and search rows, each scrolling on its own, so the note's buttons stay
+  on screen; on a window too short for that the register keeps 360px and the page scrolls), a sheet below that, and a full
   page with Back on a phone. A link to a note that has since been archived or deleted
   says so instead of opening nothing. Opening a note changes nothing. A note that
   cannot be read (a hand-written title with an unquoted colon, say) is skipped on its
@@ -837,14 +905,18 @@ or is partial, and a source that did not load, is named in one line under the co
 failure replaces its register with an error block. The toolbar has a search box (it filters the
 open source's titles and keys), the source's own filters (one joined control with counts) and an **Archived** switch.
 Each row has **Details**, which opens the record in the inspector beside the register
-(a sheet at 1240px and under, a full page with Back on a phone), and **Done**. On a phone each row
-is a card with its title in full.
+(a sheet at 1240px and under, a full page with Back on a phone), and **Archive in Dodd** (labelled on a
+phone too). On a phone each row is a card with its title in full.
 
-Archiving a row means it is done. It returns if the item gets new activity, and for
+Archiving a row means it is done in Dodd; it changes nothing at the source. A notice above the
+register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
+the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
 three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
 The archive lives in `.dodd/inbound/archive.json`. A row whose source marked it as an
 owner decision shows **Owner decision**; it is the same record as the item in Review.
-Its inspector links to Review, and archiving it here does not resolve the decision.
+Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
+until it is restored or shows new activity, without resolving the decision; the archive notice
+says so again, and Undo puts it back in both.
 Opening a record never writes anything. There is no read or unread state and no
 content digest: Inbound shows what the source reports now.
 
@@ -859,9 +931,12 @@ Interactive, Scheduled, Untracked) and the agent switch (Claude Code, Codex), th
 two as joined controls with counts. A strip says how many sessions of the last 7 days
 no task or session log records, with Show them. The sessions are one register with a
 header row (session, project, kind, model, started, length, cost, tracking):
-interactive sessions by recency, then the scheduled runs grouped by job with their
-cost; each row names the session id and, with several transcript folders, the folder.
-On a phone each is a stacked row. A list that cannot be read, is still loading, or is
+interactive sessions grouped by the day they started, on the workspace's clock ("Today · 15 Dec",
+"Yesterday · 14 Dec", a weekday and date within the week, then the month; a session resumed today stays
+under the day it started), then the scheduled runs grouped by job with their cost; each row names the session id and, with several transcript folders, the folder.
+On a phone each is a stacked row. The agent switch shows the number of visible sessions.
+**Filters** opens the project and kind controls. When every visible session is untracked,
+the count in the header replaces the notice. A list that cannot be read, is still loading, or is
 empty uses the state kit's error, loading and empty blocks. The detail of a session
 opens in the shared Inspector: beside the list above 1240px, a sheet below that, and a
 full page with Back on a phone. Escape closes it.
@@ -914,12 +989,16 @@ tab follows.
 
 **Filtering.** Type to filter by label, project, id and model. Press Enter to
 search the full text of every transcript: your messages, Claude's replies, tool
-inputs and outputs.
+inputs and outputs. A conversation of any length is searched (a short one is not
+hidden), and only the newest search's results are shown: a slower earlier answer is
+dropped.
 
 **Detail:**
-- the conversation;
+- the conversation (Conversation and Tool calls are a tablist: one Tab stop, the
+  arrow keys, Home and End move between them);
 - tool calls, with errors and blocked calls in full;
-- stats and topics;
+- one compact line of stats (turns, errors, blocked, tokens with the output share,
+  compactions) between the tracking panel and the tabs, and topics;
 - a copy-resume button (`cd "<folder>"; claude --resume <id>`, for PowerShell or
   bash).
 
@@ -958,12 +1037,21 @@ do to their Library tabs. It shows:
   or local edits;
 - the workspace migrations not yet done, with the command for each
   (`migrate.mjs --json`);
+- **Keyboard:** the "Single-key shortcuts" switch, which turns `n`, `1`-`6`, `j`, `k` and the other
+  single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
+  workspace; see "Keyboard" below). It is on until switched off;
 - modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96) for the core and every pack: the checkout (by its
-  repo name, `dodd-acme` also when it runs from `versions/dodd-acme@<version>`)
-  with one line on why its state is what it is, the installed version, the newest
-  release, the state (Running, Update waiting, Off, Not compatible, Cannot run,
-  Held), whether it sits on a release tag (prod takes only releases), and for a
+- **Versions:** one table (Q96), headed "Core or pack", for the core and every pack (a line under
+  the heading says when the newest releases were checked, or that none were): a pack by its id
+  (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
+  from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
+  branch name are told apart), with one line on why its state is what it is, the
+  installed version, the newest release (what the last release check found for that
+  repo: "Not checked yet" until one has, "Check failed" when its fetch failed, never the
+  installed version standing in), the state (Running, Update waiting, Off, Not compatible,
+  Cannot run, Held), whether it sits on a release tag (prod takes only releases; one
+  phrase for it on Status, Packs and a pack's About: "not at a release tag", or "not a
+  release checkout" for a folder with no release data), and for a
   contract pack its "Turn off" / "Turn on". Packs held or outside their
   `requires.core` are listed under the table. The button switches a
   contract pack for this machine (`packOverrides` in `.dodd/machine.yaml`,
@@ -1091,7 +1179,10 @@ the list on a desktop until you choose another, each with a state word and glyph
 selected one (`?group=<key>&state=<state>`) beside it, as a sheet below 1240px and a full page
 with Back on a phone. The inspector shows **every** file: a new or removed file in full, a
 changed one as a line diff, an unchanged one as a row with its hash (a check: the approved and the
-current command list side by side), both digests, the group's history and the line "Approval
+current command list side by side, after a summary that leads the body: each command that changed
+in place ("1 changed · <name>", old and new), was added, repeated or removed, in full, and "Order
+changed" when the shared commands run in another order, with a link to the full comparison in
+execution order; the lists are compared with repeats counted), both digests, the group's history and the line "Approval
 applies on this machine". **Approve revision**, **Approve removal** or **Approve restore** stays
 disabled, with the reason beside it, until every file is on the page and the box "I reviewed
 all N files" is ticked; the click sends both digests, and a group that changed after the page
@@ -1120,13 +1211,15 @@ paused on this machine" when lessons are held back with no approval (however man
 there are; it links to the Lessons page, where "Approve current lessons" is the way
 back); one item "Activation paused on this machine" while there is no usable approval
 state for skills, checks and apps (second, after the lessons one; it links to
-`/review/activation`); knowledge updates that are interrupted, then blocked (their base changed),
+`/review/activation`). Each paused item has a visible action, **Review initial setup** (or
+**Review and approve again** when the approval state is damaged), and while activation is paused
+the Activation tab reads **Setup** (or **Paused**) instead of a count of 0; knowledge updates that are interrupted, then blocked (their base changed),
 then pending ones, newest first; then lesson changes waiting for approval; then one item per
 skill, Stop-hook check or project app waiting for approval (`/review/activation`); then
 decision requests from Inbound providers (for example a pull request awaiting your
 review), newest first. A decision request is the same item as its Inbound row: its
 list key is `inbound:<source>:<row key>`, it links to that source's Inbound tab, and
-archiving the row there ("Done") clears it from Review until the row shows new
+archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
 activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
 Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
 for the feed. A source that fails, or a feed that does not answer in time, is named above
@@ -1167,17 +1260,29 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
 - **Header.** The top bar's context line counts the jobs (on, off, elsewhere, needing
   attention) and the 30-day Claude spend; Pause/Resume scheduled jobs and Refresh sit at
   the end of the tools row.
-- **Banners** appear when the scheduler is off, jobs are paused, or
-  `dodd.config.yaml` is broken. A strip above the table names the worst switched-on job
+- **Scheduler off.** When this dashboard's scheduler is not dispatching, a notice above the list
+  is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
+  on schedule", the reason and how to restore scheduling, and that Run now still works. While it
+  is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
+  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
+  brief), since nothing was due to start it. A switched-on job with no next due time reads "none";
+  "unavailable" means the job has no run state to read.
+  The job switch is labelled "Enabled".
+- **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
+  fold behind one line with "Show". A strip above the table names the worst switched-on job
   (late, failed, degraded or invalid) with an "Open it" link.
+- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the attempt
+  number and time, which change on each failure so it is announced again), a "Try again" button
+  that reads the jobs again and returns focus to the page, and the raw error under a closed
+  "Technical detail".
 - **Tools row.** The text filter (it also matches the group and the source), the
   state as one joined control with counts (All, Needs attention, On, Off,
   Elsewhere), category, runner (Claude or node), and the grouping: by source and group (the default), by state, by
   category (`display.category`, [jobs.md](jobs.md)) or none. Kept in the URL:
   `?jcat=`, `?jstate=`, `?jrunner=`, `?jq=`, `?jgroup=state|category|none`.
 - **Rows.** One table with a header row (Job, State, Schedule, Next run, Last runs,
-  30 days; Next run and 30 days drop while the inspector is open or the window is
-  narrow). On a phone each job is a stacked row: the name and its state, what it
+  30 days). In a narrow list, Next run sits under Schedule and the 30-day summary
+  under Last runs. On a phone each job is a stacked row with the name and state, what it
   does, then the schedule beside the run strip, which always fits (up to 20 runs).
   By default in two levels, both collapsible (remembered per browser):
   the **source**, where the definition was loaded from (Dodd core first, then
@@ -1208,7 +1313,7 @@ closes the detail; a name with no job shows "Job not found".
     trigger, outcome, duration, cost for Claude), each with its own log on demand
     (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
     recorded for one of those runs);
-  - a footer with the switch "Scheduled on this machine" (writes `jobs.<name>.enabled`;
+  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
     its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
@@ -1222,6 +1327,7 @@ job and mission changes from `.dodd/activity/`, plus job runs from run-state, as
 table grouped by day: time, area (a failed or degraded run says so in words), the
 event, its record (a link where it has one) and who did it (you in the dashboard,
 Claude through the MCP server, the scheduler, a script). 100 at a time, with Show more.
+On phones, **Filters** shows the selected area and opens both period and area controls.
 Filter with:
 - `?days=1|7|30|90` and `?area=task|inbox|decision|session|job|mission`, two joined
   controls with a count per area;
@@ -1334,7 +1440,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | `expectSingleFrame` | A dialog is drawn once, with no second bordered box filling it. |
 | `expectPersisted` | A write is still there after a reload. |
 
-**The 16 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
+**The 17 cases**, each at 390x844 (touch, Android user agent) and 1440x900 (`layout.sweep` also at
 768x1024 and 1024x768):
 
 | # | Case | Covers |
@@ -1355,6 +1461,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 14 | `empty` | Every main route in the empty workspace, and capture |
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
+| 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1382,19 +1489,32 @@ Safari, Firefox, swipe gestures, loading skeletons and `error.tsx`, the horizont
 cut words without a scroll cue (B16, B17, B18), Claude-job Run now (it costs tokens), and visual
 fidelity to the design.
 
+## Tab titles and icon
+
+Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
+then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+`scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
+`/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
+Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
+it names a record only while that record is open. A record's name or an id taken from the address is cut at
+40 characters, and the error pages are titled "This page could not be shown · Dodd" and "Something went wrong · Dodd".
+
 ## Keyboard
 
 The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
 search field to the results, arrow keys move the selection and Enter opens it.
 Escape closes a dialog and returns focus to its opener when it remains on the page.
-Letter and number shortcuts work outside text fields and dialogs.
+Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
+"Single-key shortcuts" switch on System > Status turns every one of them off in that browser (the
+choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
 
 | Key | Where | Action |
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Quick capture (the brain dump) |
 | `1`-`6` | global | Go to the nth rail destination (Today 1, Work 2, Review 3, Knowledge 4, Activity 5, System 6) |
-| `j` / `k` | Today | Next / previous stop |
+| `j` / `k` | Today | Next / previous stop, while focus is inside the open agenda (Tab to a row first) |
 | Enter | Today | Run the selected stop's primary action |
 | `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
 | `/` | Library | Focus search |
@@ -1540,7 +1660,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /inbound` | The Inbound feed. |
-| `POST /inbound/archive` | Archive or restore a row. |
+| `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /investigations`, `GET /investigations/:slug` | Investigations. |
 | `POST /investigations/:slug/triage` | Set `status`, `pinned`, `linked`, `lastReviewed`. |

@@ -7,26 +7,13 @@
 
 .missions { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--frame-pt) var(--frame-px) 0; }
 .missions .pf-tabs { margin-bottom: 0; }
+.mr-investigations-link { display: none; }
 .missions-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 12px calc(var(--frame-px) * -1) 0; border-top: 1px solid var(--line); }
 .missions-body > .rg-split { flex: 1 1 auto; min-height: 0; height: auto; }
 
 /* ---- Toolbar: filter, status switch, project (one row); .mbar is the roadmaps pages' row ---- */
 .mbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-.a-field {
-  display: flex;
-  flex: 1 1 240px;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  color: var(--fg-3);
-}
-.a-field input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--fg); font: inherit; font-size: 13px; }
-.a-field input::placeholder { color: var(--fg-3); }
-.a-field:focus-within { border-color: var(--accent); }
+.a-field { flex: 1 1 240px; min-width: 0; }
 .a-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface-1); }
 .a-seg button {
   min-height: 34px;
@@ -44,7 +31,8 @@
 .a-seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); }
 .a-seg button:hover { color: var(--fg); }
 .a-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.mr-project { min-height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); color: var(--fg); font: inherit; font-size: 13px; }
+/* The project filter is the shared Select (.sel, surfaces.css); this only bounds it. */
+.mr-project { max-width: 16rem; }
 .mr-project:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A Needs-you flag under a mission's title: its rank and severity, linked to Today. */
@@ -94,6 +82,15 @@
 .missions .mr-table .mr-st { width: 120px; }
 .missions .mr-table .mr-num { width: 100px; }
 .missions .mr-table .mr-cp { width: 108px; }
+/* A narrow list hides the Checkpoints and Next step columns and gives the name the room: what is filled in moves under
+   the name as one line (V60-16). It goes by the list's own width, not the window's, because the inspector takes a
+   different share at each window width. Below 1100px a name no longer fits on one line beside the two columns. */
+.missions .rg-list { container: mr-list / inline-size; }
+.mr-compact { display: none; margin-top: 2px; color: var(--fg-2); font: 400 12px/16px var(--font-sans); overflow-wrap: anywhere; }
+@container mr-list (max-width: 1099px) {
+  .missions .mr-table .mr-wide { display: none; }
+  .missions .mr-compact { display: block; }
+}
 .mr-title, .mr-card-title { color: var(--fg); font-weight: 600; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .mr-key { display: block; margin-top: 2px; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
 .mr-flags { display: inline-flex; flex-wrap: wrap; gap: 6px; }
@@ -105,10 +102,6 @@
 .mr-table a { color: var(--fg); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .mr-table a:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .mr-table a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mr-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--fg-2); }
-.mr-status[data-status="active"] { color: var(--info); }
-.mr-status[data-status="complete"] { color: var(--ok); }
-.mr-status[data-status="on-hold"] { color: var(--warn); }
 .mr-cards li { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .mr-card-top > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .mr-card-top, .mr-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
@@ -123,19 +116,22 @@
 .og-key { flex: none; min-width: 64px; color: var(--fg-2); font: 500 12px/16px var(--font-mono); }
 .og-title { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .og-facts { flex: none; color: var(--fg-3); font: 400 12px/16px var(--font-mono); white-space: nowrap; }
-.og-row[data-late] .og-facts { color: var(--danger); }
+.og-row[data-late] .og-facts { color: var(--warn); }
 .og-more { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
 
 @media (max-width: 760px) {
-  .missions { height: auto; padding-bottom: 0; }
-  .missions-body { margin-top: 8px; }
+  .missions { height: auto; padding-block: 0; }
+  .missions-head .pf-tabs { display: none; }
+  .mr-investigations-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--fg); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+  .missions-body { margin-top: 0; }
   .mr-wrap { display: none; }
   .mr-cards { display: grid; }
-  .missions-body .rg-toolbar { flex-wrap: nowrap; overflow-x: auto; }
-  .a-field { min-height: 44px; flex: 0 0 200px; }
-  .a-seg { flex: none; }
+  .missions-body .rg-toolbar { position: static; }
+  .a-field { min-height: 44px; flex: 1 1 0; min-width: 0; }
+  .missions-body .a-seg { flex-wrap: wrap; }
   .a-seg button { min-height: 44px; }
-  .mr-project { min-height: 44px; flex: none; }
+  .missions-body .a-seg button { flex: 1 0 auto; }
+  .mr-project { min-height: 44px; max-width: 100%; }
   .mr-card-title { min-height: 44px; }
   .missions .flag { min-height: 44px; }
   .og-row { flex-wrap: wrap; min-height: 44px; }
@@ -169,7 +165,7 @@
 .mi-unresolved { margin: 0; padding-left: 18px; color: var(--fg-2); font-size: 13px; overflow-wrap: anywhere; }
 .mi-task { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--line); }
 .mi-task:first-child { border-top: 0; }
-.mi-task[data-late] small { color: var(--danger); }
+.mi-task[data-late] small { color: var(--warn); }
 @media (max-width: 760px) {
   .mi-cp { grid-template-columns: minmax(0, 1fr); }
   .rg-ins-actions .a-link { display: inline-flex; align-items: center; min-height: 44px; }

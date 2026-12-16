@@ -12,6 +12,44 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.61.0 (2026-12-16)
+
+- **Added:** A release artifact starts without pnpm install, with next start on its shipped build; doctor checks it against its manifest.
+- **Added:** dodd update and dodd rollback work for a core installed from a release artifact, and a git core can move to release artifacts at its next release.
+- **Added:** `dodd setup` creates the org folder and a ready workspace, offers packs and the harness sync, and starts the dashboard.
+- **Added:** Release artifact builder — build-artifact.mjs packs a tag into a reproducible per-platform tarball with a dodd-release.json manifest
+- **Added:** Each published core release gets tested, attested artifacts for win32-x64, linux-x64 and darwin-arm64, with a combined SHA256SUMS.
+- **Added:** fetch-release.mjs downloads and verifies a release artifact from GitHub Releases or a local folder: tag on main, SHA-256 against SHA256SUMS, the manifest asset against the tarball's copy, an advisory attestation check, and a receipt.
+- **Changed:** Task writes refuse dates that are not on the calendar, such as 30 February, and the task inspector, date picker, Quick add, Inbox times and Sessions day groups use the workspace's day and time zone.
+- **Changed:** Single-key shortcuts can be turned off in System > Status, and Today's j and k act only inside the agenda.
+- **Changed:** The docs describe one install story: npx @dodd-zone/dodd@latest setup, then dodd start, dodd update and dodd rollback; a git clone is the contributors' install.
+- **Changed:** Speed up core test suites, CI jobs, Windows port/stop inspection, Doctor probes, and pack provenance checks
+- **Fixed:** Capturing a note no longer clears the next one; Inbound's archive says what it does and offers Undo; Review's first-run notice and Today's Review link match what they open.
+- **Fixed:** The Library register shows the Process and Delete buttons, whole status tags and times at every desktop width, and its filters and reader actions take fewer rows.
+- **Fixed:** Each dashboard page has its own browser tab title and an icon, and Inbox and Review titles show keyboard focus.
+- **Fixed:** On laptop screens Activation shows the added command first, Inbox and Projects keep their inspector buttons on screen, and a new lesson gets the reading width.
+- **Fixed:** Status names each pack beside its switch and says when releases were never checked; Jobs says when the scheduler is off and offers Try again when it cannot load.
+- **Fixed:** The task editor no longer loses typing during a slow save, never overwrites notes saved elsewhere without asking, closes on one Done press, and refuses an empty title.
+- **Fixed:** Task editor: an old stored notes draft equal to the saved notes is dropped, a repeated save of saved notes is skipped, and a dropped Waiting on edit is announced.
+- **Fixed:** The Tasks views take two control rows instead of four, keep the due dates beside an open task, and Week and the board fit at laptop widths.
+- **Fixed:** Tasks keeps a typed search when you switch view and the List's Finished choice across a reload, says only true things when empty, and shows a worktree's branch once.
+- **Fixed:** Today and Roadmaps counts now match what they name: every planned task, the Tasks page's open count, waiting and blocked apart, and release decisions as waiting on you.
+- **Fixed:** Bring dashboard tags, fields, page widths and action colors into line with Carbon
+- **Fixed:** One status vocabulary across pages: late is amber, Active is blue, Pending waits, and the Library title gets its width back.
+- **Fixed:** Pack pages: filter chips filter, the identity column stays beside the inspector, and the phone header fits.
+- **Fixed:** Phone navigation, filters and screen reader labels — Selected tabs and keyboard focus stay visible, Activity, Missions and Sessions have compact filters, and stacked tables keep their column labels. Lessons and Status fit at 320px.
+- **Fixed:** Projects, Missions, Investigations and Roadmaps: one open-task count, no cut columns, clearer progress bars.
+- **Fixed:** A dashboard built in one folder now runs from another: core files are found where the server runs, not where it was built.
+- **Fixed:** Self-test runners: Ctrl-C exits 130, failed scripts are named, and the stock launch port test no longer flakes
+- **Fixed:** Sessions: transcript search finds short conversations and ignores slow older answers, the conversation starts above the fold, and the tabs work with the arrow keys.
+- **Fixed:** Keep overdue actions and job history in view, clarify previews and search, and improve keyboard and screen reader access.
+- **Fixed:** Dashboard: plain problem sentences with raw text folded away, count-only context lines, one Sessions time format, and phone sheets that keep focus
+- **Fixed:** Dashboard cleanup: honest counts and release state, partial source reads shown, one shortcut switch, and phone and keyboard fixes
+
+### Upgrade notes
+
+None.
+
 ## 0.60.0 (2026-12-15)
 
 - **Changed:** First public release: the core moves to the Dodd-Zone GitHub org and starts its public history at 0.60.0

@@ -37,6 +37,8 @@ import type { SideGroup, SideRow, SideTab } from "@/lib/data/today-side";
 import { buildAgenda, type AgendaView } from "@/lib/data/today-agenda";
 import { answersOf, decisionIdOf, isShortAnswer } from "@/lib/today-answer";
 import { AnswerProvider, AnswerStatus, useAnswers } from "@/components/today/AnswerUndo";
+import { RecordTitle } from "@/components/shell/RecordTitle";
+import { focusWithin, singleKeyAllowed, stepAgenda } from "@/lib/shortcuts";
 
 export interface TodayMeta {
   projects: ProjectChoice[];
@@ -47,8 +49,14 @@ export interface TodayMeta {
   chips?: Record<string, DashboardTaskChip[]>;
 }
 
-/** Needs-you rows shown before the "Also waiting" line (frame 0111 shows two, 0151 three). */
+/**
+ * Needs you shows its first four rows, two on a short laptop so the first agenda action stays in reach
+ * (1280x720, 1366x768). CSS applies the cut (today.css, same query) so the server's first paint already
+ * has the right count; the script only reads it to unfold a held answer below the cut.
+ */
+const SHORT_DESKTOP = "(min-width: 1024px) and (max-height: 820px)";
 const NEED_ROWS = 4;
+const NEED_ROWS_SHORT = 2;
 /** Rows of an Agents or Dodd group before "Show N more". */
 const CAP_SIDE = 3;
 
@@ -165,7 +173,7 @@ function ActionButtons({ actions, primary = true }: { actions: AttentionAction[]
   return (
     <>
       {actions.map((a, i) => {
-        const variant = i === 0 && primary ? "open" : a.tone === "danger" ? "danger" : i > 1 ? "ghost" : undefined;
+        const variant = i === 0 && primary && a.href ? "open" : a.tone === "danger" ? "danger" : i > 1 ? "ghost" : undefined;
         return a.href ? (
           <Link key={a.label} href={a.href} className="s-btn" data-size="sm" data-variant={variant} onClick={(e) => e.stopPropagation()}>
             {a.label}
@@ -240,12 +248,12 @@ function AnswerButtons({ actions, onOpenQuestion, more = false }: { actions: Att
   );
 }
 
-/** Start (move to the first active status) and Done (the first closed one), with ifUpdated. */
+/** Move to the first active status or close the task, with ifUpdated. */
 function useTaskMoves(meta: TodayMeta) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
-  const active = meta.statuses.find((s) => s.category === "active")?.id;
+  const active = meta.statuses.find((s) => s.category === "active");
   const closed = meta.statuses.find((s) => s.id === "done")?.id ?? meta.statuses.find((s) => s.category === "closed")?.id;
   async function move(t: PlanTask, status: string | undefined) {
     if (!status || busy) return;
@@ -260,13 +268,35 @@ function useTaskMoves(meta: TodayMeta) {
       setBusy(null);
     }
   }
-  return { busy, error, start: (t: PlanTask) => move(t, active), done: (t: PlanTask) => move(t, closed), canStart: Boolean(active), canDone: Boolean(closed) };
+  return { busy, error, active, start: (t: PlanTask) => move(t, active?.id), done: (t: PlanTask) => move(t, closed), canDone: Boolean(closed) };
 }
 type Moves = ReturnType<typeof useTaskMoves>;
 
 const stuck = (t: PlanTask) => t.bucket === "waiting" || t.bucket === "blocked";
 
-/** The row's buttons: the question's answers when one waits, else Start, Reschedule or Open, Done. */
+function MarkActive({ t, moves, small }: { t: PlanTask; moves: Moves; small?: boolean }) {
+  if (t.started || t.bucket === "doing" || !moves.active) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="s-btn"
+        data-size={small ? "sm" : undefined}
+        data-variant="primary"
+        disabled={moves.busy === t.id}
+        onClick={(e) => {
+          e.stopPropagation();
+          void moves.start(t);
+        }}
+      >
+        Mark as {moves.active.label}
+      </button>
+      {t.owner === "ai" ? <span className="t-meta td-status-note">Changes task status only</span> : null}
+    </>
+  );
+}
+
+/** Show a pending question's answers in place of the task actions. */
 function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: Moves; onOpen: () => void; onOpenQuestion: (id: string) => void }) {
   if (t.signal?.kind === "question") return <AnswerButtons actions={t.signal.actions} onOpenQuestion={onOpenQuestion} />;
   const stop = (fn: () => void) => (e: React.MouseEvent) => {
@@ -276,11 +306,7 @@ function RowActions({ t, moves, onOpen, onOpenQuestion }: { t: PlanTask; moves: 
   const busy = moves.busy === t.id;
   return (
     <>
-      {!t.started && t.bucket !== "doing" && !stuck(t) && moves.canStart ? (
-        <button type="button" className="s-btn" data-size="sm" data-variant="open" disabled={busy} onClick={stop(() => void moves.start(t))}>
-          Start
-        </button>
-      ) : null}
+      {!stuck(t) ? <MarkActive t={t} moves={moves} small /> : null}
       <button type="button" className="s-btn" data-size="sm" onClick={stop(onOpen)}>
         {t.due ? "Reschedule" : "Open"}
       </button>
@@ -373,11 +399,7 @@ function Now({ plan, queue, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; q
               <AnswerButtons actions={t.signal.actions} onOpenQuestion={onOpenQuestion} />
             ) : (
               <>
-                {!t.started && t.bucket !== "doing" && moves.canStart ? (
-                  <button type="button" className="s-btn" data-variant="open" disabled={moves.busy === t.id} onClick={() => void moves.start(t)}>
-                    Start
-                  </button>
-                ) : null}
+                <MarkActive t={t} moves={moves} />
                 <button type="button" className="s-btn" onClick={() => onOpen(t.id)}>
                   {t.due ? "Reschedule" : "Open"}
                 </button>
@@ -425,30 +447,31 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
   const [view, setView] = useState<AgendaView>("all");
   const [sel, setSel] = useState(-1);
   const rows = useRef<(HTMLDivElement | null)[]>([]);
+  const agendaRef = useRef<HTMLElement | null>(null);
   const groups = agenda.groups[view];
-  const flat = groups.filter((g) => !g.folded).flatMap((g) => g.tasks);
   const h = plan.horizon;
   const todayCount = h.days.find((d) => d.today)?.tasks.length ?? 0;
   const ahead = h.days.filter((d) => !d.today).reduce((n, d) => n + d.tasks.length, 0);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
-      if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || !flat.length) return;
+      if (document.querySelector('[aria-modal="true"]') || !singleKeyAllowed(e)) return;
+      // j and k move through the agenda only while focus is in it (WCAG 2.1.4); Tab into a row to start.
+      if (!focusWithin(agendaRef.current, document.activeElement)) return;
       if (e.key === "j" || e.key === "k") {
         e.preventDefault();
-        setSel((s) => {
-          const n = Math.max(0, Math.min(flat.length - 1, s + (e.key === "j" ? 1 : -1)));
-          rows.current[n]?.focus();
-          return n;
-        });
+        // Over the rows that are shown (a closed group's rows keep their boxes but cannot take focus), from the row that
+        // has focus: a Tab or a click moves focus without touching `sel`.
+        const shown = rows.current.map((r) => ({ visible: !!r && r.getClientRects().length > 0 && !r.closest("details:not([open])"), focused: !!r && r.contains(document.activeElement) }));
+        const to = stepAgenda(shown, sel, e.key === "j" ? 1 : -1);
+        if (to === null) return;
+        rows.current[to]?.focus();
+        setSel(to);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [flat.length]);
+  }, [sel]);
 
   let i = -1;
   const row = (t: PlanTask) => {
@@ -474,14 +497,14 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
   };
 
   return (
-    <section className="s-section td-agenda" id="td-agenda" aria-labelledby="td-agenda-h">
+    <section ref={agendaRef} className="s-section td-agenda" id="td-agenda" aria-labelledby="td-agenda-h">
       <header className="s-section-head">
         <h2 id="td-agenda-h" className="t-label">
           Open agenda
         </h2>
         <div className="td-seg" role="group" aria-label="Agenda view">
           {agenda.views.map((v) => (
-            <button key={v.id} type="button" aria-pressed={v.id === view} onClick={() => setView(v.id)}>
+            <button key={v.id} type="button" aria-pressed={v.id === view} onClick={() => { setView(v.id); setSel(-1); }}>
               {v.label} ({v.count})
             </button>
           ))}
@@ -493,7 +516,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
       </header>
       <p className="td-weekline">
         <span>This week, to {shortDate(h.windowEnd)}:</span>
-        <span data-tone={h.overdue.length ? "danger" : undefined}>{h.overdue.length} overdue</span>
+        <span data-tone={h.overdue.length ? "warn" : undefined}>{h.overdue.length} overdue</span>
         <span>{todayCount} today</span>
         <span>{ahead} later this week</span>
         {h.later.length ? <span>{h.later.length} dated after</span> : null}
@@ -508,6 +531,7 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
             <details key={g.id} className="td-group" data-group={g.id}>
               <summary>
                 {g.title} · {g.tasks.length}
+                {g.detail ? <span className="t-meta"> · {g.detail}</span> : null}
               </summary>
               <div className="td-rows">{g.tasks.map(row)}</div>
             </details>
@@ -515,14 +539,23 @@ function Agenda({ plan, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; moves
             <div key={g.id} className="td-group" data-group={g.id}>
               <h3 className="td-group-h">
                 {g.title} · {g.tasks.length}
+                {g.detail ? <span className="t-meta"> · {g.detail}</span> : null}
               </h3>
               <div className="td-rows">{g.tasks.map(row)}</div>
             </div>
           ),
         )
-      ) : (
-        <p className="td-pi-empty">{view === "all" ? (agenda.now ? "Nothing else is open." : "No open tasks.") : `No ${agenda.views.find((v) => v.id === view)?.label.toLowerCase()} tasks.`}</p>
+      ) : view === "all" && (agenda.omitted || !agenda.now) ? null : ( // with no "now" task its card already says nothing is open
+        <p className="td-pi-empty">{view === "all" ? "Nothing else is open." : `No ${agenda.views.find((v) => v.id === view)?.label.toLowerCase()} tasks.`}</p>
       )}
+      {view === "all" && agenda.omitted ? (
+        <p className="td-weekline" data-omitted={agenda.omitted.count}>
+          <span>{agenda.omitted.text}</span>
+          <Link className="a-link" href={agenda.omitted.href}>
+            View all {plan.openTotal} open tasks
+          </Link>
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -570,23 +603,27 @@ function NeedRow({ r, group, onOpen, onOpenQuestion }: { r: SideRow; group: stri
   );
 }
 
-function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | undefined; onOpen: (id: string) => void; onOpenQuestion: (id: string) => void; /** Agents and Dodd, folded. */ children: ReactNode }) {
+/** The Review queue's own count (the rail's number): null when it could not be counted, partial when it is "at least". */
+type ReviewQueue = { count: number | null; partial: boolean } | null;
+
+function NeedsYou({ tab, review, onOpen, onOpenQuestion, children }: { tab: SideTab | undefined; review: ReviewQueue; onOpen: (id: string) => void; onOpenQuestion: (id: string) => void; /** Agents and Dodd, folded. */ children: ReactNode }) {
   const groups = tab?.groups ?? [];
   const rows = groups.filter((g) => g.rows.length).flatMap((g) => g.rows.map((r) => ({ r, group: g.id })));
   const calm = groups.find((g) => g.id === "broken" && !g.rows.length);
-  const shown = rows.slice(0, NEED_ROWS);
   const rest = rows.slice(NEED_ROWS);
+  const restShort = rows.slice(NEED_ROWS_SHORT);
   // An answer held or being sent from the sheet stays in view with its Undo, even when its row is below the fold.
   const answers = useAnswers();
-  const restBusy = rest.some(({ r }) => {
+  const lastBusy = rows.reduce((at, { r }, i) => {
     const id = decisionIdOf(r.actions);
-    return id ? answers.stateOf(id) !== null : false;
-  });
+    return id && answers.stateOf(id) !== null ? i : at;
+  }, -1);
   // Opened, never closed, from here: Undo puts the buttons back in the same unfolded place.
   const also = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (restBusy && also.current) also.current.open = true;
-  }, [restBusy]);
+    const cut = window.matchMedia(SHORT_DESKTOP).matches ? NEED_ROWS_SHORT : NEED_ROWS;
+    if (lastBusy >= cut && also.current) also.current.open = true;
+  }, [lastBusy]);
   return (
     <section className="s-section td-needs" id="td-need" aria-labelledby="td-need-h">
       <header className="s-section-head">
@@ -598,38 +635,40 @@ function NeedsYou({ tab, onOpen, onOpenQuestion, children }: { tab: SideTab | un
             {rows.length} waiting
           </span>
         ) : null}
-        <span className="p-spacer" />
-        <Link className="a-link t-meta" href="/review">
-          Open Review queue →
-        </Link>
       </header>
-      {shown.length ? (
+      {rows.length ? (
         <div className="td-need-list">
-          {shown.map(({ r, group }) => (
+          {rows.map(({ r, group }) => (
             <NeedRow key={r.id} r={r} group={group} onOpen={onOpen} onOpenQuestion={onOpenQuestion} />
           ))}
         </div>
       ) : (
         <p className="td-pi-empty">Nothing waits on you: no question, review or investigation is open.</p>
       )}
-      {rest.length ? (
-        <details className="td-also" ref={also}>
+      {restShort.length ? (
+        // Opening it shows every row above; with four or fewer rows it is only there on a short laptop.
+        <details className="td-also" data-short-only={rest.length ? undefined : ""} ref={also}>
           <summary>
             <span className="td-also-line">
-              Also waiting ({rest.length}): {rest.map(({ r }) => r.title).join(" · ")}
+              <span className="td-also-tall">Also waiting ({rest.length}): {rest.map(({ r }) => r.title).join(" · ")}</span>
+              <span className="td-also-short">Also waiting ({restShort.length}): {restShort.map(({ r }) => r.title).join(" · ")}</span>
             </span>
-            <span className="td-also-open">Also waiting ({rest.length})</span>
+            <span className="td-also-open">
+              <span className="td-also-tall">Also waiting ({rest.length})</span>
+              <span className="td-also-short">Also waiting ({restShort.length})</span>
+            </span>
             <span className="a-link td-also-all">Show all {rows.length}</span>
           </summary>
-          <div className="td-need-list">
-            {rest.map(({ r, group }) => (
-              <NeedRow key={r.id} r={r} group={group} onOpen={onOpen} onOpenQuestion={onOpenQuestion} />
-            ))}
-          </div>
         </details>
       ) : null}
       {calm?.empty ? <p className="td-calm">{calm.empty}</p> : null}
-      {children}
+      {/* Review is a different list (approvals and decision requests), so its link sits outside this one, named, with its own count. */}
+      <p className="td-review-link">
+        <Link className="a-link t-meta" href="/review">
+          Review changes and requests{review?.count != null ? ` (${review.count}${review.partial ? "+" : ""})` : ""} →
+        </Link>
+      </p>
+      <div className="td-folds">{children}</div>
     </section>
   );
 }
@@ -789,6 +828,7 @@ function TodayBody({
   side,
   meta,
   note,
+  review = null,
   continuity,
   workspace,
   children,
@@ -797,6 +837,7 @@ function TodayBody({
   side: SideTab[];
   meta: TodayMeta;
   note?: { text: string; tone: "warn" | "muted" } | null;
+  review?: ReviewQueue;
   continuity: ReactNode;
   workspace: ReactNode;
   children: ReactNode;
@@ -816,6 +857,7 @@ function TodayBody({
 
   return (
     <div className="today">
+      <RecordTitle />
       <PageHeading
         title="Today"
         sub={
@@ -854,7 +896,7 @@ function TodayBody({
       {/* DOM order is the reading and Tab order: Needs you, the agenda, then sessions and the workspace. A wide screen places the last two in a right column (today.css). */}
       <div className="td-cols">
         <div className="td-main">
-          <NeedsYou tab={need} onOpen={openTask} onOpenQuestion={openQuestion}>
+          <NeedsYou tab={need} review={review} onOpen={openTask} onOpenQuestion={openQuestion}>
             <MoreTabs tabs={others} onOpen={openTask} />
           </NeedsYou>
           {plan ? (
@@ -889,6 +931,8 @@ export function TodayView(props: {
   meta: TodayMeta;
   /** What could not be read. */
   note?: { text: string; tone: "warn" | "muted" } | null;
+  /** The Review queue's count, for the link to it under Needs you. */
+  review?: ReviewQueue;
   /** How many rail entries have a number key (kept for the shell's keys). */
   pageKeys: number;
   /** Session continuity, rendered on the server (it reads the harnesses' sessions). */

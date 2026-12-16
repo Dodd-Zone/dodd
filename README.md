@@ -43,31 +43,57 @@ Start with [docs/README.md](docs/README.md).
 
 ## Quick start
 
-These steps start from a fresh clone and are written for Windows.
-[docs/setup.md](docs/setup.md) has the full steps and the macOS and Linux commands.
-Dodd has no `init` command yet: you copy a template and edit a few paths.
+You need Node 24 or newer. Then run:
 
-1. Clone the repository and install it. Put the clone in an org folder of your own, next to
-   where your workspace will go:
+```bash
+npx @dodd-zone/dodd@latest setup
+```
 
-   ```bash
-   git clone https://github.com/Dodd-Zone/dodd.git dodd-core
-   cd dodd-core
-   ```
+`setup` downloads the core release for your platform and verifies it. It installs
+the core in an org folder (`~/dodd`, or the folder you pass with `--org`). Then it:
 
-   Set up Node 24 or newer and pnpm 9.15.0 using the [setup prerequisites](docs/setup.md#1-prerequisites).
-   Run `pnpm install --frozen-lockfile` in this repo, then
-   `node ops/scripts/ensure-native.mjs`. The script fetches the SQLite binary
-   when an `.npmrc` sets `ignore-scripts=true`.
-2. Copy `templates/workspace/` to a folder of your own, next to the clone, then:
-   - create `content/` in it;
-   - edit the paths in its `start.bat`, `CLAUDE.md` and `.claude/settings.json`;
-   - edit its `dodd.config.yaml`.
-3. Run the workspace's `start.bat`. It sets `DODD_HOME` and starts the dashboard
-   from this repo, and the scheduler runs inside it. Open
-   <http://localhost:38472>.
-4. Register the MCP server once, at user level:
-   `claude mcp add --scope user dodd -e DODD_HOME=<workspace folder> -- node <this checkout>/services/mcp/bin/dodd-mcp.mjs`
+- creates your workspace, `<org>/dodd`, with every path already filled in;
+- offers the catalog packs;
+- offers to connect Claude Code, Codex and Antigravity, showing each change before
+  making it;
+- starts the dashboard at <http://localhost:38472>.
+
+`--yes` takes the default answers. Running `setup` again adds what is missing and
+never overwrites your files. [docs/setup.md](docs/setup.md) has the details.
+
+After that, day to day:
+
+```bash
+dodd start            # start the dashboard, or restart it
+dodd open             # open it in the browser, starting it first if needed
+dodd update           # update the core and packs to the newest release
+dodd rollback --yes   # go back to what you had before the last update
+```
+
+Without `--yes`, `dodd rollback` only shows what it would move back.
+
+`npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
+type `npx @dodd-zone/dodd@latest <command>`. The workspace's `start` and `open`
+launchers do the same as `dodd start` and `dodd open`.
+[docs/maintenance.md](docs/maintenance.md#updating) explains updating and rolling back.
+
+### Install from source
+
+Contributors work from a clone. Make an org folder, clone into it as `dodd-core`,
+then run `setup` from the clone and name the org:
+
+```bash
+mkdir dodd && cd dodd
+git clone https://github.com/Dodd-Zone/dodd.git dodd-core
+cd dodd-core
+node ops/scripts/dodd.mjs setup --org ..
+```
+
+A source install also needs Git and pnpm 9.15.0. The
+[setup prerequisites](docs/setup.md#1-prerequisites) explain how to install them.
+The workspace's `start.bat` (or `start.sh`) installs the dependencies and runs
+the dashboard in development mode. If the clone lives somewhere else, `setup --org <folder>`
+offers to link it into that org folder as `dodd-core`.
 
 Whether a job runs is decided by `dodd.config.yaml` (`jobs.<name>.enabled`) or
 the switch on System > Jobs. Every Claude job the core ships is off by default, because they
@@ -81,7 +107,7 @@ The full table, with what each mark rests on, is in
 
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
-| Windows | Used daily | Self-tested locally | Self-tested locally |
+| Windows | Used daily | Used daily | Used daily |
 | Linux, WSL | Self-tested | Self-tested | Self-tested |
 | macOS | Unverified | Unverified | Unverified |
 
