@@ -10,6 +10,7 @@ import { configFileOf } from './legacy-names.mjs';
 import { yamlLib } from './migrations.mjs';
 import { candidateLock } from './upgrade-txn.mjs';
 import { versionDirName } from './versions.mjs';
+import { RECEIPT_FILE } from './release-artifact.mjs';
 
 // The running core: its pack gate judges the planned files, as launch-strategy.mjs does.
 const runtime = fileURLToPath(new URL('../../../', import.meta.url));
@@ -22,19 +23,26 @@ function git(dir, args, options) {
 
 export function upgradeRevisions(core, packs, versions) {
   const selections = [core, ...packs].map(repo => {
-    const head = git(repo.dir, ['rev-parse', '--verify', 'HEAD']);
+    // An artifact core has no git: its head is its manifest's commit (upgrade.mjs passes it).
+    const head = repo.head ?? git(repo.dir, ['rev-parse', '--verify', 'HEAD']);
     if (!repo.target) return { ...repo, head };
-    const ref = `refs/tags/v${repo.target}^{commit}`;
-    const revision = git(repo.dir, ['rev-parse', '--verify', ref]);
     const install = versions?.repos[repo.name];
     const destination = install ? path.join(versions.root, versionDirName(repo.name, repo.target)) : repo.dir;
+    // A release artifact: its revision is the tag commit the release source checked to be on main.
+    if (repo.dist === 'artifact') {
+      if (!install) throw new Error(`${repo.name}: a release artifact installs only into the versions layout (versions.mjs adopt)`);
+      if (!/^[0-9a-f]{40}$/.test(repo.revision ?? '')) throw new Error(`${repo.name}: release v${repo.target} has no checked tag commit`);
+      return { ...repo, head, destination, install };
+    }
+    const ref = `refs/tags/v${repo.target}^{commit}`;
+    const revision = git(repo.dir, ['rev-parse', '--verify', ref]);
     if (install && git(repo.dir, ['--git-dir', install.store, 'rev-parse', '--verify', ref]) !== revision) {
       throw new Error(`release v${repo.target} for ${repo.name} differs between its checkout and versions store`);
     }
     return { ...repo, head, revision, destination, install };
   });
   const revisions = selections.map(repo => [
-    repo.name, repo.dir, repo.head, repo.target, repo.revision, repo.install?.link, repo.install?.store,
+    repo.name, repo.dir, repo.head, repo.target, repo.revision, repo.install?.link, repo.install?.store, ...(repo.dist ? [repo.dist] : []),
   ]).sort(([a, dirA], [b, dirB]) => a.localeCompare(b) || dirA.localeCompare(dirB));
   const id = createHash('sha256').update(JSON.stringify(revisions)).digest('hex');
   return { id, core: selections[0], packs: selections.slice(1) };
@@ -63,6 +71,9 @@ function targetView({ core, packs }) {
   function checkout(repo) {
     if (!repo.revision) return repo.dir;
     if (checked.has(repo)) return checked.get(repo);
+    // A release artifact is read once it is installed (its receipt); before that, the running core's
+    // files stand in, and the prepare phase's to-core gate (packs.mjs check --what-if) judges the real ones.
+    if (repo.dist === 'artifact') return fs.existsSync(path.join(repo.destination, RECEIPT_FILE)) ? repo.destination : repo.dir;
     let output = repo.destination;
     if (repo.install && fs.existsSync(path.join(output, 'node_modules', '.dodd-prepared'))) {
       if (git(output, ['rev-parse', '--verify', 'HEAD']) !== repo.revision ||
@@ -312,7 +323,8 @@ export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped 
   try {
     const yaml = yamlLib(runtime);
     // The version the gate will see after the restart: the planned release's package.json, which must be its tag.
-    if (core.revision) {
+    // (A release artifact's version is checked against its manifest when it is fetched.)
+    if (core.revision && core.dist !== 'artifact') {
       const pkg = git(core.dir, [...(core.install ? ['--git-dir', core.install.store] : []), 'show', `${core.revision}:package.json`]);
       const version = JSON.parse(pkg).version;
       if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version) || version !== core.target) {

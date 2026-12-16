@@ -3,7 +3,8 @@
 // prepare fails before anything stops (T1, T2); a pack-only update and a phased core update commit;
 // a failed migration run rolls back (V3), and so does a pack the gate holds after the switch (V2); a crash in the switch and one in the rollback are repaired
 // by --recover, and a second recovery changes nothing (T4, T5 through the command); a pack the owner
-// turned off stays off; the single-checkout layout fast-forwards and resets (D24).
+// turned off stays off; the single-checkout layout fast-forwards and resets (D24); release artifacts
+// (part 4: update-acceptance.mjs --artifacts) update, roll back across kinds and recover from a crash at each step.
 // Disposable folders under the OS temp folder, local bare repos as origins, an ephemeral port.
 //
 //   node ops/scripts/upgrade-txn.selftest.mjs
@@ -28,7 +29,7 @@ const check = (name, cond, detail = '') => {
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
 if (!partArg) {
   const self = fileURLToPath(import.meta.url);
-  const parts = ['1', '2', '3'];
+  const parts = ['1', '2', '3', '4'];
   const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
     const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
@@ -475,6 +476,22 @@ try {
   const sOk = sUp(['--yes', '--expected-plan', s2.planId]);
   check('D24: a single checkout fast-forwards to the release and commits the transaction',
     sOk.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.2.0^{commit}') && last(sWs).state === 'committed', tail(sOk));
+  }
+
+  // ---------- release artifacts: update-acceptance.mjs --artifacts (fixture cores, offline) ----------
+  if (want('4')) {
+  const out = path.join(TMP, 'artifacts');
+  const r = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', '--out', out], { encoding: 'utf8', env, timeout: 15 * 60_000 });
+  // Its dependency links point into this checkout: removed first, never followed.
+  const nm = path.join(out, 'node_modules');
+  for (const e of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, e));
+  let report = null;
+  try { report = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8')); } catch { /* reported below */ }
+  for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache']) {
+    const row = report?.rows?.find((x) => x.id === id);
+    check(`release artifacts ${id}: ${row?.title ?? 'missing'}`, row?.ok === true, row ? JSON.stringify(row.checks.filter((c) => !c.ok).concat(row.error ? [row.error] : [])) : tail(r));
+  }
+  check('release artifacts: every row passed', r.status === 0 && report?.failed === 0, tail(r));
   }
 } finally {
   // Links into this checkout first, without following them, then the rest.

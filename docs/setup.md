@@ -343,14 +343,14 @@ valid, that it was built for this platform, and that `.next/BUILD_ID` is the
 release's build; otherwise it refuses to start and says to reinstall the release.
 A `dodd-release.json` in a git checkout is a stray file: the checkout still installs
 and runs from source, the launcher and doctor warn, and `.gitignore` lists it.
-`dodd update` and `upgrade.mjs` refuse an artifact core for now, and
+`dodd update` updates an artifact core to a newer verified artifact, and `dodd rollback`
+goes back to the previous release ([shipping.md](shipping.md), "The update transaction");
 `move-workspace.mjs --install` refuses to run pnpm in one.
 
 `GET /api/health` reports `dist: "artifact"` for such a core and `"source"` for a
 checkout, and doctor checks its files against the manifest instead of git
-([maintenance.md](maintenance.md), "Checking an install"). Installing and updating
-from published artifacts comes in a later release; until then a git checkout is
-the supported install.
+([maintenance.md](maintenance.md), "Checking an install"). Installing from published
+artifacts comes in a later release; until then a git checkout is the supported install.
 
 Leave the dashboard running: scheduled jobs fire only while it is up. Jobs missed
 while it was down are caught up once on the next start, as described in

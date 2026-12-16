@@ -1293,10 +1293,15 @@ dashboard.
 
 ### Release artifacts from GitHub
 
-`upgrade.mjs` checks git: release tags fetched from `origin`. Installs from
-[release artifacts](#release-artifacts) will check GitHub Releases instead, once the
-update path reads them (a later release). The download-and-verify step exists now,
-and runs by hand; it extracts, installs and runs nothing:
+`upgrade.mjs` checks git for a git core: release tags fetched from `origin`. A core
+installed from a [release artifact](#release-artifacts) checks GitHub Releases instead
+(`lib/releases.mjs` `releaseSource`; the release-check job and the dashboard's Update now
+read the same source): one Releases API page, the published releases that carry this
+platform's tarball, its manifest asset and `SHA256SUMS`, newest first; the newest one above
+the installed version (or `--to`) has its tag checked to be on main, and one that is not is
+listed as rejected while the next one is checked (`listReleases` in `lib/release-fetch.mjs`).
+How the update then installs it is in [The update transaction](#the-update-transaction-v052).
+The download-and-verify step also runs by hand; it extracts, installs and runs nothing:
 
 ```bash
 node ops/scripts/fetch-release.mjs --org <org> [--tag vX.Y.Z] [--platform win32-x64] [--json]
@@ -1376,7 +1381,7 @@ failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
    (`verified` or `not-checked-offline`), `attestation` (`policy`, `result`, `reason`)
    and `verifiedAt`. When step 6, 7 or 8 fails, the manifest and tarball are deleted
    too, so nothing that failed a check stays under its final name. The install step
-   will copy the receipt into the release folder as `.dodd-release-receipt.json`; its
+   copies the receipt into the release folder as `.dodd-release-receipt.json`; its
    manifest digest is `verifyTree`'s `manifestSha256`.
 
 **Offline, `--from <folder>`:** a folder holding the tarball, its manifest asset and
@@ -1422,7 +1427,8 @@ status names the recover command. A V4 rollback never runs under a listener it c
 the launcher's ownership proof: the update then ends `failed` and names the command to run once
 that process is gone. Every phase runs from the old core's real folder, never through the core link.
 
-**Rolling back by hand.** `versions.mjs rollback --ws <ws> [--yes]` goes back to the previous
+**Rolling back by hand.** `dodd rollback [--yes]` (the same command: `versions.mjs rollback --ws <ws> [--yes]`, for the
+workspace `dodd` resolves; without `--yes` it only shows what it would do) goes back to the previous
 committed selection, as a transaction of kind `rollback`: exactly the repos whose release
 differs, and that selection's lock bytes. Two repos updated at different times do not both
 go back to their own previous release. It refuses with `prev-missing` when a folder of that
@@ -1466,6 +1472,44 @@ the old core by its real path.
 nothing can be installed before the stop: commit fast-forwards and installs, and a
 rollback resets each checkout to the revision it started from and installs again.
 
+**Release artifacts** (a core installed by `dodd setup` or the bootstrap CLI, or a git core
+moved with `--dist artifact`). Only the install step of prepare differs; commit, finalize,
+rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/versions.mjs`):
+
+1. fetch and verify the release into `versions/cache/` ([Release artifacts from
+   GitHub](#release-artifacts-from-github); `--from <folder>` reads downloaded files
+   instead of a bundle), and refuse one whose tag commit is not the plan's;
+2. extract it into a temporary sibling, `versions/.dodd-core@<version>.extract-<pid>`, and
+   create the manifest's links (junctions aimed at the final folder on Windows);
+3. run the release's own `ensure-native`: it replaces better-sqlite3's binary only when this
+   Node's ABI is not the build's, and that binary's digest goes into the receipt's `repaired`;
+   any other changed native file is refused;
+4. check every file against the manifest (`verifyTree` with the manifest digest the fetch
+   pinned), write `.dodd-release-receipt.json` (schema `dodd.install-receipt/1`, the
+   bootstrap CLI's), and **rename the folder into place: the commit point**. A crash
+   before it leaves no release folder (the next install removes the temporary one of a
+   process that is gone), after it a complete one. The links are checked after the rename.
+
+An installed folder is reused only when its receipt names the same tarball and manifest digest as
+this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`
+and `.next/trace`, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
+without a receipt was not made by an installer and is left alone, and a git prepare never removes an
+artifact folder or one `state.json` names. No `pnpm
+install` and no build run, so prepare takes seconds. `versions/state.json` records each
+repo's `kind` (`git` or `artifact`, from the folder it switches to). A repo changes kind at
+an update: `upgrade.mjs --dist artifact` moves a git core to release artifacts at its next
+release, and the git folder it leaves stays as previous, its bare store with it, so
+`versions.mjs rollback` goes back to it like to any release folder (and sets `kind` back).
+The journal records an artifact repo's tarball digest; when a rollback's release folder was
+removed by GC, it is extracted again from `versions/cache/`, offline, only when the cached
+tarball, manifest and `SHA256SUMS` hash again to that digest and to the cache receipt (whose
+presence alone proves nothing); a changed cache is refused and nothing moves. GC keeps the
+cached artifacts of the current and previous releases and of the saved selections.
+`--artifacts` runs the update acceptance's release-artifact rows on fixture cores in about a
+minute (`upgrade-txn.selftest.mjs` runs it too): git to artifact, rollback across kinds,
+artifact to artifact, rollback, a crash at each step of prepare and switch with its
+recovery, and a rollback through the cache with a tampered cache refused.
+
 **The update acceptance** (`ops/scripts/update-acceptance.mjs`, contract row F10) rehearses
 all of this on disposable installs before a release that changes the updater:
 
@@ -1501,17 +1545,23 @@ folder instead, and an update no longer needs anything but the dashboard stopped
   dodd-core            -> junction to versions\dodd-core@0.26.0   (every reference keeps this path)
   packages\dodd-acme     -> junction to versions\dodd-acme@0.8.0
   versions\
-    state.json         each repo: its link, its bare store, current and previous release
-    dodd-core.git\     bare store; each release folder is a detached worktree of it
+    state.json         each repo: its kind (git or artifact), link, bare store, current and previous release
+    dodd-core.git\     bare store; each git release folder is a detached worktree of it
     dodd-core@0.25.0\  the previous release (kept: rollback, and sessions still on it)
     dodd-core@0.26.0\  the current release
     dodd-core@0.24.0-legacy\   the single checkout from before adopt (kept for undo)
+    cache\             downloaded release artifacts (current and previous kept)
     leases\<pid>.json  a running Dodd MCP server and the release folder it runs from
 ```
 
+An install from a release artifact has the same layout without a store: each release folder
+is an extracted artifact with `dodd-release.json` and `.dodd-release-receipt.json`, and
+`state.json` names `kind: "artifact"` and `store: null` (the bootstrap CLI writes it so).
+
 - **What an update does** (`upgrade.mjs`, and Update now through `update.mjs`):
   install each moving release into `versions\<name>@<version>` (worktree, `pnpm
-  install`, `ensure-native`) while everything keeps running; start the new core's Dodd
+  install`, `ensure-native`; for a release artifact: download, verify and extract, see
+  [The update transaction](#the-update-transaction-v052)) while everything keeps running; start the new core's Dodd
   MCP server once against the workspace (a smoke test); only then move the junctions
   (about 2 ms each); run the new release's migrations and `doctor.mjs`; remove release
   folders nothing uses. A failure before the junctions move changes nothing that runs.

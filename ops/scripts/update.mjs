@@ -6,6 +6,7 @@
 //   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
 //   node ops/scripts/update.mjs --check --ws <workspace> [...]   # the plan and what blocks it, as JSON; changes nothing
 //   node ops/scripts/update.mjs --restart-only --ws <workspace> [...]   # stop and start the dashboard, nothing else
+//   --from <folder>: release artifacts downloaded by hand (offline; upgrade.mjs --from)
 //   --stop-mcp: when the only blockers are Dodd MCP servers (each open Claude session
 //   runs one from the core, idle or not), stop them and go on. Those sessions lose the
 //   Dodd tools until they are restarted. Anything else still blocks.
@@ -54,6 +55,8 @@ const opt = (n) => {
 };
 // --allow-stopped <pack id> (repeatable) passes through to upgrade.mjs: the owner's consent to keep a pack no release fits installed and held.
 const allowStopped = argv.flatMap((a, i) => (a === '--allow-stopped' && argv[i + 1] !== undefined ? ['--allow-stopped', argv[i + 1]] : []));
+// --from <folder> passes through to upgrade.mjs's plan and prepare: downloaded release artifacts, offline.
+const fromArgs = opt('--from') ? ['--from', path.resolve(opt('--from'))] : [];
 const WS = opt('--ws') ? path.resolve(opt('--ws')) : null;
 let CORE = path.resolve(opt('--core') || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
 // Self-contained twin of launch-port.mjs: this coordinator is copied outside core.
@@ -133,7 +136,7 @@ function selectLaunchAdapter() {
 
 
 function plan() {
-  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped], { cwd: CORE });
+  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped, ...fromArgs], { cwd: CORE });
   try {
     return JSON.parse(r.stdout ?? '');
   } catch {
@@ -393,7 +396,7 @@ if (!flag('--restart-only')) {
   // B3: everything that can fail without touching what runs (the installs, the smoke test, the new
   // core's check of the planned packs and lock) fails here, while the dashboard is still up.
   status('preparing', { what });
-  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped]);
+  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped, ...fromArgs]);
   log(prep.output.trim());
   try { txn = JSON.parse(String(prep.stdout).trim().split('\n').at(-1)).txn ?? null; } catch { /* no transaction */ }
   if (prep.status !== 0 || !txn) {
