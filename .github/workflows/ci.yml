@@ -400,9 +400,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # macOS: the same install, typecheck and self-tests as `checks`, on a case-insensitive
-  # APFS runner with no PowerShell (docs/setup.md, "macOS"). The step's run: is a block, not
-  # a "- run:" line, so release.mjs (which replays those) does not repeat it locally.
+  # macOS: one headless baseline. Keep block steps out of the single-line
+  # commands that release.mjs and ci-local.mjs replay on the maintainer's host.
   # Only while MACOS_CI is 1, and then for the release PR (head stage, in this repo, into
   # main), pushes to main and manual runs: never on feature PRs or pushes to stage. A manual
   # run with the `macos` input ticked runs it whatever the variable (docs/shipping.md, "macOS CI").
@@ -423,35 +422,24 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Install, typecheck, self-tests
+      - name: Install and load native SQLite
         run: |
-          set -e
+          sw_vers -productVersion
+          node -p "process.platform + ' ' + process.arch + ' ' + process.version"
           pnpm install --frozen-lockfile
           node ops/scripts/ensure-native.mjs
-          pnpm -r typecheck
-          pnpm --filter @dodd/job-config selftest
-          pnpm --filter @dodd/run-state selftest
-          pnpm --filter @dodd/jobs selftest
-          pnpm --filter @dodd/tasks selftest
-          pnpm --filter @dodd/project-context selftest
-          pnpm --filter @dodd/mcp selftest
-          pnpm --filter @dodd/lessons selftest
-          node plugins/dodd/hooks/git-guard.selftest.mjs
-          node ops/scripts/migrations.selftest.mjs
-          node ops/scripts/versions.selftest.mjs
-          node ops/scripts/update-transaction.selftest.mjs
-          node ops/scripts/move-content.selftest.mjs
-          node ops/scripts/commit-content.selftest.mjs
-          node ops/scripts/publish-release.selftest.mjs
-          node ops/scripts/mcp-status.selftest.mjs
-          pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
-          node ops/scripts/stop-running.selftest.mjs
+      - name: Setup, launchers, staging pack roots and content index
+        run: |
+          unset DODD_HOME JARVIS_HOME DODD_CORE
+          node ops/scripts/setup.selftest.mjs
           node ops/scripts/launcher-ownership.selftest.mjs
           node ops/scripts/stock-launch-port.selftest.mjs
-          node ops/scripts/setup.selftest.mjs
-          node ops/scripts/next-project.selftest.mjs
-          node ops/scripts/release.selftest.mjs
-          node ops/scripts/pipeline.selftest.mjs
-          node ops/scripts/leak-scan.selftest.mjs
-          pnpm --filter @dodd/control-plane selftest
+          node ops/scripts/pipeline.selftest.mjs --part 2
+          pnpm --filter @dodd/content-index selftest
+      - name: Build once and serve the production dashboard on loopback
+        timeout-minutes: 15
+        run: |
+          unset DODD_HOME JARVIS_HOME DODD_CORE
           pnpm --filter @dodd/control-plane build
+          test -s apps/control-plane/.next/BUILD_ID
+          node ops/scripts/core-only-smoke.mjs --reuse-build
