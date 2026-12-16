@@ -1,5 +1,6 @@
 {
   "actions": {
+    "setup": "setup",
     "start": null,
     "open": null,
     "update": "update",

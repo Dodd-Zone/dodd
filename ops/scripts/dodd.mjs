@@ -95,10 +95,13 @@ export async function main(input) {
       execute = () => runNode(file, forwarded, child);
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
-    if (['start', 'open', 'update', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws) {
+    // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
+    if (action !== 'setup' && (['start', 'open', 'update', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
-    if (action === 'sync') {
+    if (action === 'setup') {
+      backend('setup', script('setup'), ['--core', core, ...(options.ws ? ['--ws', options.ws] : []), ...args]);
+    } else if (action === 'sync') {
       const host = args.shift();
       if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
       backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
