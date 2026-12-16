@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, and an MCP port that moves with dodd start --port"
+summary: "dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, an MCP port that moves with dodd start --port, and pack installs on a fresh org"
 ---
 
 ## What changed
@@ -21,6 +21,13 @@ summary: "dodd stop, a printed dodd update outcome, no leftover window after an 
   1024–65535), and that install's supervisor runs the MCP server there. `dodd doctor --port <n>`
   probes the same port instead of the default install's 38474. A staging copy or a test dashboard
   on another port still runs none.
+- **Pack installs on a fresh org:** `dodd packs install <id> --yes` (and so `setup --packs`) failed with
+  `ENOENT … symlink … <org>/packages/<repo>` when `<org>/packages` did not exist yet. Every link the
+  update transaction makes now creates its folder first (`lib/update-transaction.mjs`).
+- **`dodd packs add|install` refuse only for a dashboard of this org:** this workspace's, another
+  workspace's in the same org (it loads the same `<org>/packages`), or a listener that does not say
+  which workspace it serves. A dashboard of another org's workspace on that port (another install on
+  38472, say) no longer stops setup's pack install.
 - Docs: `dodd update --from <folder>` works; a `--from` folder may hold `<tarball>.sha256`
   instead of `SHA256SUMS`; `build-artifact.mjs --allow-local-paths` for a local test; setup has no
   `--port` (use `--no-start`, then `dodd start --port`).

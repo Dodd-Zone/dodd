@@ -9,7 +9,9 @@
 //   node ops/scripts/packs.mjs install <id> [--url <clone url>] [--yes]   install a catalog pack's release (lib/pack-install.mjs)
 //
 // `add` and `install` (contract 3.2) show what they would do and change nothing without --yes; they
-// refuse while the dashboard listens on --port (default 38472).
+// refuse while a dashboard of this org listens on --port (default 38472): this workspace's, another
+// workspace's beside it (both load <org>/packages), or a listener that does not say which it serves.
+// A dashboard of a workspace in another org is left running.
 //
 // `check` (contract 4.3) is what this core's gate decides, read only (lib/pack-check.mjs): the updater runs
 // the to-core's copy with --what-if (the candidate lock and the planned release folders) before anything
@@ -328,6 +330,34 @@ export async function main(argv, { out = console.log, err = console.error, env =
   return 0;
 }
 
+/** Fold a path for comparison: its real path when it exists, resolved, without a trailing separator; lower case on Windows. */
+function fold(p) {
+  let r = path.resolve(p);
+  try { r = fs.realpathSync.native(r); } catch { /* not there */ }
+  r = r.replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
+/**
+ * Why a listener on `port` stops `add` or `install` in the org `org`, or null. The dashboard runs from the pack
+ * folders, so a dashboard of any workspace in this org blocks (its /api/workspace-config names the workspace),
+ * and so does a listener that does not say which workspace it serves. A dashboard of another org's workspace
+ * does not: a second install beside a running one can install its packs.
+ */
+export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch }) {
+  const busy = await new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
+  if (!busy) return null;
+  let served = null;
+  try {
+    const res = await fetchImpl(`http://127.0.0.1:${port}/api/workspace-config`, { redirect: 'error', signal: AbortSignal.timeout(2500) });
+    const config = res.ok ? (await res.json())?.path : null;
+    if (typeof config === 'string' && path.isAbsolute(config)) served = path.dirname(config);
+  } catch { /* not a Dodd dashboard, or it did not answer */ }
+  if (!served) return `something listens on port ${port} and does not say which workspace it serves: stop it first (a dashboard runs from the pack folders); nothing changed`;
+  if (fold(path.dirname(served)) !== fold(org)) return null;
+  return `the dashboard of ${served} listens on port ${port}: stop it first (it runs from the pack folders); nothing changed`;
+}
+
 /** `add` and `install`: preview, then with --yes the move (one update transaction of kind install). */
 async function moveCommand(o, options, { out, err, env = process.env }) {
   const coreRoot = options.coreRoot;
@@ -339,8 +369,8 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   out(plan.oldDir ? `  ${plan.oldDir} becomes a link; the folder there is kept as ${plan.repo}@${plan.oldVersion}-legacy` : '  a fresh install: nothing is replaced');
   if (!o.yes) { out('Nothing changed. Run again with --yes.'); return 0; }
   const port = o.port ?? (Number(env.DODD_DASHBOARD_PORT) || 38472);
-  const busy = await new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
-  if (busy) { err(`the dashboard listens on port ${port}: stop it first (it runs from the pack folders); nothing changed`); return 1; }
+  const blocked = await dashboardBlocks({ port, org: plan.org });
+  if (blocked) { err(blocked); return 1; }
   const install = (dir) => {
     if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
   };

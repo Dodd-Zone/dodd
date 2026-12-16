@@ -280,6 +280,8 @@ function ensureLink(link, target, gap) {
   const was = linkState(link);
   if (was === 'link' && samePath(link, target)) return;
   if (!fs.existsSync(target)) throw coded('target-missing', `${target} does not exist`);
+  // A fresh org has no packages/ folder until its first pack: make the link's folder (a no-op when it exists).
+  fs.mkdirSync(path.dirname(link), { recursive: true });
   if (win) {
     if (was === 'link') retrying(() => fs.unlinkSync(link));
     gap();
