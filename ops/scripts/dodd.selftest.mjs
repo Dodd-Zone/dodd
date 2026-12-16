@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
@@ -133,10 +133,20 @@ const freeProbe = net.createServer();
 await new Promise(resolve => freeProbe.listen(0, '127.0.0.1', resolve));
 const freePort = freeProbe.address().port;
 await new Promise(resolve => freeProbe.close(resolve));
-const stopped = viaCli('stop', '--port', String(freePort));
-assert.equal(stopped.status, 0, stopped.stderr);
+// Nothing listens: the stopper never runs (it would stop pack services a dashboard elsewhere still uses).
+const idle = viaCli('stop', '--port', String(freePort));
+assert.equal(idle.status, 0, idle.stderr);
+assert.ok(!fs.existsSync(stopSeen), 'stop-running does not run for a port nothing listens on');
+assert.match(idle.stdout, new RegExp(`Nothing listens on port ${freePort}: no dashboard to stop`));
+// Something listens: the stopper runs for this workspace and port, with the MCP port derived from it.
+const held = net.createServer();
+await new Promise(resolve => held.listen(freePort, '127.0.0.1', resolve));
+const stopped = await new Promise(resolve => { const c = spawn(process.execPath, [entry, 'stop', '--port', String(freePort), '--core', artifactCore, '--ws', updateWs], {
+  cwd: tmp, env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin } }); let out = ''; c.stdout.on('data', d => { out += d; }); c.on('close', status => resolve({ status, stdout: out })); });
+await new Promise(resolve => held.close(resolve));
+assert.equal(stopped.status, 0, stopped.stdout);
 assert.deepEqual(JSON.parse(fs.readFileSync(stopSeen, 'utf8')), { argv: ['--port', String(freePort), '--ws', updateWs], mcp: String(freePort + 2) });
-assert.match(stopped.stdout, new RegExp(`Nothing listens on port ${freePort}: no dashboard to stop`));
+assert.match(stopped.stdout, new RegExp(`Stopped the Dodd dashboard on port ${freePort}`));
 assert.equal(JSON.parse(viaCli('start', '--plan', '--json').stdout).mcpPort, 46001, 'DODD_DASHBOARD_PORT 45999 derives MCP port 46001');
 const explicitMcp = spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', artifactCore, '--ws', updateWs], {
   cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', DODD_MCP_PORT: '41234', PATH: probeBin } });
@@ -255,13 +265,22 @@ write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
     fs.appendFileSync(${asJS(trace)}, 'upgrade\\n');
     flipLink(${asJS(coreLink)}, ${asJS(newCore)});
   } else if (process.argv.includes('rollback')) {
-    // #40: another installer holds versions/.install.lock; the rollback is refused, moves nothing, and the journal stays verified.
-    if (fs.existsSync(${asJS(busyRollback)})) {
+    // The rollback's outcomes update.mjs must tell apart (the marker names one). verified: #40's refusal, another
+    // installer holds versions/.install.lock; nothing moved. rolling-back: it stopped part-way. rollback-incomplete:
+    // the links are back, only a migration revert conflicted.
+    const mode = fs.existsSync(${asJS(busyRollback)}) ? fs.readFileSync(${asJS(busyRollback)}, 'utf8') : '';
+    if (mode) {
       const journal = ${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn/journal.json'))};
       fs.mkdirSync(journal.slice(0, -'/journal.json'.length), { recursive: true });
-      fs.writeFileSync(journal, JSON.stringify({ state: 'verified' }));
-      console.log('Upgrade problem: busy: versions/.install.lock is held by another installer');
-      process.exit(1);
+      fs.writeFileSync(journal, JSON.stringify({ state: mode }));
+      if (mode === 'verified') console.error('upgrade: another install, update or rollback runs in <versions> (process 1, dodd-cli, live): wait for it, or delete <versions>/.install.lock if none runs. Nothing was moved; transaction fixture-txn is still verified: run node ops/scripts/upgrade.mjs --recover --ws "<ws>" --yes once the other installer has finished');
+      if (mode === 'rolling-back') console.error('upgrade: fixture crash during the rollback');
+      if (mode === 'rollback-incomplete') {
+        flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
+        console.log('Transaction fixture-txn: rollback-incomplete.');
+        console.log('changed since the migration ran, so left alone: notes.md');
+      }
+      process.exit(mode === 'verified' ? 2 : 1);
     }
     flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
   }
@@ -373,20 +392,39 @@ assert.match(buildFailure.stdout, /planned: core 1\.0\.0 -> 2\.0\.0/);
 assert.ok(buildFailure.stdout.includes(`log: ${readStatus().log}`), buildFailure.stdout);
 assert.match(fs.readFileSync(readStatus().log, 'utf8'), /fixture compiler failed/);
 
-// The rollback after a failed start is refused (busy): nothing was rolled back, so nothing starts as the previous release.
-flipLink(coreLink, oldCore);
-write(trace, '');
-write(busyRollback, '');
-const busy = runUpdater();
-assert.equal(busy.status, 1, busy.stderr);
-assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0'], 'no build or start after a refused rollback');
-assert.equal(readStatus().state, 'failed');
-assert.match(readStatus().error, /nothing was rolled back and the dashboard was not started\. Once the other installer finishes, run node ".*upgrade\.mjs" --recover --ws ".*" --yes/);
-assert.match(readStatus().error, /another installer is busy/);
-assert.ok(samePathOf(coreLink, newCore), 'the selection is still the new release');
-assert.match(busy.stdout, /Update failed: the new release did not start .*nothing was rolled back/);
-fs.unlinkSync(busyRollback);
-fs.rmSync(path.join(ws, '.dodd/updates/txn'), { recursive: true, force: true });
+// The rollback after a failed start, three ways it does not end rolled-back.
+const failedRollback = (mode) => {
+  flipLink(coreLink, oldCore);
+  write(trace, '');
+  write(busyRollback, mode);
+  const r = runUpdater();
+  const seen = { r, trace: readTrace(), status: readStatus(), onNew: samePathOf(coreLink, newCore) };
+  fs.unlinkSync(busyRollback);
+  fs.rmSync(path.join(ws, '.dodd/updates/txn'), { recursive: true, force: true });
+  return seen;
+};
+// verified (#40, busy): nothing was rolled back, so nothing starts as the previous release.
+let fr = failedRollback('verified');
+assert.equal(fr.r.status, 1, fr.r.stderr);
+assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0'], 'no build or start after a refused rollback');
+assert.equal(fr.status.state, 'failed');
+assert.match(fr.status.error, /its rollback was refused \(another install, update or rollback runs in .*Nothing was moved; transaction fixture-txn is still verified/);
+assert.match(fr.status.error, /nothing was rolled back and the dashboard was not started\. Once the other installer finishes, run node ".*upgrade\.mjs" --recover --ws ".*" --yes/);
+assert.ok(fr.onNew, 'the selection is still the new release');
+assert.match(fr.r.stdout, /Update failed: the new release did not start .*nothing was rolled back/);
+// rolling-back: the rollback stopped part-way; nothing starts, recover is named, no "other installer".
+fr = failedRollback('rolling-back');
+assert.equal(fr.r.status, 1, fr.r.stderr);
+assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0']);
+assert.match(fr.status.error, /its rollback did not finish \(fixture crash during the rollback; transaction fixture-txn is rolling-back\): the dashboard was not started\. Run node ".*" --recover/);
+assert.doesNotMatch(fr.status.error, /other installer/);
+// rollback-incomplete: the links are back, so the previous release starts (as before); --keep-changes is named.
+fr = failedRollback('rollback-incomplete');
+assert.equal(fr.r.status, 1, fr.r.stderr);
+assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0'], 'the previous release starts');
+assert.equal(fr.status.state, 'rollback-incomplete');
+assert.match(fr.status.error, /the rollback left files a migration changed \(.*changed since the migration ran, so left alone: notes\.md\): restore them and run .* --recover --ws ".*" --yes, or keep them: .* --recover --ws ".*" --yes --keep-changes/);
+assert.ok(!fr.onNew, 'the previous release is the selection');
 
 flipLink(coreLink, oldCore);
 fs.unlinkSync(failBuild);
@@ -405,6 +443,8 @@ assert.match(driftedUpdate.stdout, /Not updated, nothing was stopped: no plan: T
 const updaterSource = fs.readFileSync(path.join(root, 'ops/scripts/update.mjs'), 'utf8');
 assert.match(updaterSource, /'start', '"Dodd dashboard"', '\/min', 'cmd\.exe', '\/d', '\/c', '\.\\\\start\.bat'/);
 assert.match(updaterSource, /env: \{ \.\.\.restartEnv, DODD_CONSOLE: '1' \}/);
+// Its output goes to the restart log; ^ keeps the redirection away from the START broker (it would take it otherwise).
+assert.ok(updaterSource.includes("`1^>^>\".dodd\\\\updates\\\\${restartLogName}\"`, '2^>^&1']"), 'the restart output goes to the restart log');
 
 write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n  staging: true\n');
 assert.equal((await launchStrategy(ws, root)).name, 'staging');
