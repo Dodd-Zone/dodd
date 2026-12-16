@@ -99,7 +99,11 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   check('workflows: no self-hosted runner and no runner variable',
     workflows.every((f) => {
       const wf = fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', f), 'utf8');
-      return !/vars\.[A-Z_]*RUNNER/.test(wf) && !/self-hosted/i.test(wf.replace(/^\s*#.*$/gm, '')) && (wf.match(/runs-on: (.+)/g) ?? []).every((l) => /ubuntu-latest|macos-latest/.test(l));
+      // A matrix runner (release-artifacts.yml) counts only when every `os:` value in the file is hosted.
+      const hosted = /^(ubuntu|macos|windows)-latest$/;
+      const matrixOs = [...wf.matchAll(/^\s+os: (.+)$/gm)].map((m) => m[1].trim());
+      return !/vars\.[A-Z_]*RUNNER/.test(wf) && !/self-hosted/i.test(wf.replace(/^\s*#.*$/gm, '')) && [...wf.matchAll(/runs-on: (.+)/g)].every(([, r]) =>
+        hosted.test(r.trim()) || (r.trim() === '${{ matrix.os }}' && matrixOs.length > 0 && matrixOs.every((o) => hosted.test(o))));
     }), workflows.join());
   const ciJobs = [...ci.matchAll(/\n  ([\w-]+):\n/g)].map((m) => m[1]).filter((j) => !['push', 'pull_request', 'workflow_dispatch'].includes(j));
   const jobCommands = (name) => parseCiCommands((ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0]);

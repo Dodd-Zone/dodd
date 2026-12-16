@@ -718,6 +718,17 @@ the release commit it cannot fast-forward: the script says to bring `main` into
 exits 1, the tag and GitHub release done. `--bundle <dir>` also writes a bundle
 for a PC without the remote ("Without the remote").
 
+**What publishing the release triggers.** Creating the GitHub release publishes it,
+and that starts `.github/workflows/release-artifacts.yml` ("The release workflow"
+below): it builds, checks and smokes the release artifacts on Windows, Linux and
+macOS, then attests them and uploads them, their manifests and `SHA256SUMS` to the
+release, about 20 to 30 minutes later. `--finish` itself is unchanged and does not
+wait for it. Check the run under Actions > release-artifacts: when a platform fails,
+the release has no assets (git installs are not affected); fix the cause and use
+**Re-run failed jobs** on that run. Only a release *created* by a person's token
+starts it (`gh release create` as `--finish` runs it). Editing an existing release
+(a `--finish` rerun) does not; neither does one made with a workflow's own token.
+
 The finish timing summary reports the CI wait on the merge commit and the
 publication phase, from tagging through the GitHub release, any configured
 snapshot publication, stage synchronization and the optional bundle. A finish
@@ -751,9 +762,9 @@ account override when running `--finish`.
 A release artifact is the core ready to run on one platform, without git, pnpm or a
 build on the user's machine: the tag's files, the production `node_modules` and the
 built dashboard (`.next`), in one tarball with a manifest of every file. Releases are
-built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified). Nothing
-installs from artifacts yet: the runtime mode, the release workflow and the update
-path that read them come in later releases.
+built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified) by the
+release workflow (below). Nothing installs from artifacts yet: the fetch and update
+path that reads them comes in a later release.
 
 **Build one** on the platform it is for: it always builds for the machine it runs on
 (the install and the native binaries are per OS, so there is no cross-build):
@@ -841,6 +852,60 @@ named `.dodd-release-receipt.json` in any case. Then check that the manifest ass
 hashes to its `SHA256SUMS` line and equals the `dodd-release.json` inside the
 tarball byte for byte, before trusting its links: only then `createLink` each
 manifest link, and last `verifyTree`.
+
+**Check a built artifact** the way an install will read it (the order above, without
+the attestation):
+
+```bash
+node ops/scripts/artifact-check.mjs --tarball <dir>/dodd-core-0.61.0-win32-x64.tar.gz --into <new folder>
+node <new folder>/ops/scripts/core-only-smoke.mjs --core <new folder>
+```
+
+`artifact-check.mjs` checks the tarball and the manifest asset against their
+`SHA256SUMS` lines (`--sums <file>`, default the `<tarball>.sha256` beside it),
+extracts into the new folder, checks that the `dodd-release.json` inside is the asset
+and was built for this platform, creates the links, runs `verifyTree` with the
+manifest pinned, and last runs the MCP smoke (`smokeMcp`) against a throwaway copy of
+the artifact's `templates/workspace` (`--no-mcp` skips it). It leaves the folder for
+`core-only-smoke.mjs --core`, which starts it and checks health, every page and
+doctor's integrity row (docs/setup.md).
+
+### The release workflow
+
+`.github/workflows/release-artifacts.yml` makes the artifacts of every core release.
+
+- **When:** a GitHub release is published (`release.mjs --finish` creates it;
+  "Releasing" above). A tag that is not on `main` gets none.
+- **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
+  `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
+  commit's CI typechecked it), then `artifact-check.mjs` and the extracted
+  artifact's own `core-only-smoke.mjs --core`. macOS is not gated on `MACOS_CI`:
+  hosted runners are free on this public repo, and `darwin-arm64` is a release
+  platform.
+- **Sums:** when every platform passed, one job combines the six lines into
+  `SHA256SUMS` and re-checks every file against it. A failed platform means no
+  assets at all.
+- **Publish** (release only): attests each tarball
+  (`actions/attest-build-provenance`, Sigstore; it binds the digest to this repo, the
+  workflow file and the tag; check one with `gh attestation verify <tarball> --repo
+  Dodd-Zone/dodd`) and uploads the three tarballs, the three
+  `.dodd-release.json` manifests and `SHA256SUMS` with `gh release upload
+  --clobber`, so a re-run replaces a partial upload.
+- **Dry run:** a pull request that changes the workflow, `build-artifact.mjs`,
+  `artifact-check.mjs`, `lib/release-artifact.mjs` or `core-only-smoke.mjs` runs it
+  as a check; any branch can run it by hand: Actions > release-artifacts > Run
+  workflow, or `gh workflow run release-artifacts.yml --repo Dodd-Zone/dodd --ref
+  <branch> [-f tag=v<X.Y.Z>]`. Build and Sums run as above; Publish is skipped. With
+  no `tag`, it builds the run's own commit under a local tag `v<package.json
+  version>` that is never pushed. A tag from before this workflow cannot pass: its own
+  smoke has no `--core`.
+- **Permissions:** the workflow grants nothing by default. Build and Sums can only
+  read; Publish alone has `contents: write`, `id-token: write` (the signing
+  certificate) and `attestations: write`, and checks out no code. Actions are pinned
+  by commit SHA, with the version in a comment. No secrets: the job token does it all.
+  The organization's and repository's Actions settings must not cap the token below
+  these job-level permissions, and, when they restrict which actions may run, must
+  allow `actions/*` and `pnpm/action-setup`.
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
 

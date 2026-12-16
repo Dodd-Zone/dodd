@@ -13,11 +13,13 @@ name: release-artifacts
 # tarballs (Sigstore build provenance) and upload them, their manifests and one combined
 # SHA256SUMS to the release.
 #
-# workflow_dispatch: a dry run of the same build and checks, with no attestation and no
-# upload (the `publish` job runs only on release). With `tag` empty it builds the
-# workflow's own ref, tagged locally (never pushed) as v<package.json version>, so a
-# branch's scripts can be tried before a release: Actions > release-artifacts > Run
-# workflow on the branch, or `gh workflow run release-artifacts.yml --ref <branch>`.
+# workflow_dispatch and pull_request: a dry run of the same build and checks, with no
+# attestation and no upload (the `publish` job runs only on release). With `tag` empty
+# (always, for a pull request) it builds the run's own commit, tagged locally (never
+# pushed) as v<package.json version>, so a branch's scripts are tried before a release.
+# A pull request runs it only when it changes this file or the scripts it runs; a
+# manual run: Actions > release-artifacts > Run workflow, or
+# `gh workflow run release-artifacts.yml --ref <branch>`.
 #
 # Permissions: the build jobs, which run pnpm install and next build, can only read.
 # Only `publish` can write to the release and mint the attestation's OIDC token, and it
@@ -26,6 +28,13 @@ name: release-artifacts
 on:
   release:
     types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/release-artifacts.yml
+      - ops/scripts/build-artifact.mjs
+      - ops/scripts/artifact-check.mjs
+      - ops/scripts/lib/release-artifact.mjs
+      - ops/scripts/core-only-smoke.mjs
   workflow_dispatch:
     inputs:
       tag:
@@ -37,7 +46,7 @@ permissions: {}
 
 concurrency:
   group: release-artifacts-${{ github.event.release.tag_name || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
