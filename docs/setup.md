@@ -4,9 +4,16 @@ This guide covers a new machine, from nothing to a running dashboard with the
 MCP server and the plugin registered. It also covers updating the core and moving
 a workspace.
 
+There are two ways to get the core:
+
+- **[Install](#install)** a release with the npm CLI. You need only Node; this is
+  the way for everyone who uses Dodd.
+- **[From source](#from-source)**: a git clone, for contributors.
+
 In the paths below:
 
-- `<core>` is your checkout of this repository;
+- `<core>` is your core folder, `<org>/dodd-core`: an installed release or a clone of
+  this repository;
 - `<workspace>` is your workspace folder;
 - `<pack>` is an optional org pack.
 
@@ -26,13 +33,67 @@ The names are yours to choose. The workspace's relative paths (`DODD_CORE` in
 in another layout moves into this one with `move-workspace.mjs`
 ([maintenance.md](maintenance.md), "Moving folders").
 
+## Install
+
+You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon
+(macOS is unverified). Then:
+
+```bash
+npx @dodd-zone/dodd@latest setup
+```
+
+The CLI (`@dodd-zone/dodd` on npm, from the
+[Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cli) repository):
+
+1. picks the org folder, `~/dodd` or the one you pass with `--org <folder>`, and asks
+   before using a folder that exists and holds something other than Dodd;
+2. downloads the newest core release for this platform from GitHub Releases
+   (`--tag vX.Y.Z` for another one) and verifies it: the tag is on `main`, the
+   tarball and its manifest match the release's `SHA256SUMS`, and, when the GitHub
+   CLI (`gh`) is installed and signed in, the tarball's attestation. Without `gh`,
+   the attestation is recorded as `not-checked` and the install goes on; a failed
+   check stops it;
+3. installs the release in the [versions layout](shipping.md#updating-without-closing-sessions-the-versions-layout),
+   with no git, no pnpm and no build:
+
+   ```
+   <org>/dodd-core                  link to versions/dodd-core@X.Y.Z
+   <org>/versions/dodd-core@X.Y.Z/  the release, with its install receipt
+   <org>/versions/state.json        which release is current
+   <org>/versions/cache/            the downloaded files and what was checked
+   ```
+
+4. records the org in `~/.dodd/installs.json`, and hands over to the core's own
+   setup, which creates the workspace `<org>/dodd` and does the rest
+   ([§3](#3-create-a-workspace)).
+
+`--yes` takes the default answers; any option the CLI does not know goes to the
+core's setup. Offline, download the release files first (the platform's tarball,
+its `.dodd-release.json` and `SHA256SUMS`; [shipping.md](shipping.md#verify-a-release-by-hand))
+and pass their folder with `--from <folder>`. The receipt then says the on-`main` and
+attestation checks could not run (`not-checked-offline`).
+
+`npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
+type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
+point, `<org>/dodd-core/ops/scripts/dodd.mjs`, for the org you are in (or `--org`):
+`dodd start`, `dodd open`, `dodd update`, `dodd rollback`, `dodd doctor`. Read on
+from [§3](#3-create-a-workspace); §1 and §2 are for source installs. Git is optional:
+setup offers `git init` for the workspace when it finds git, and a catalog pack
+installs with git in this release ([§3](#3-create-a-workspace), step 5).
+
+## From source
+
+Contributors run the core from a clone. It needs the tools in §1; §2 clones it
+and §3 runs setup from the clone. The dashboard then runs in development mode
+(`next dev`), and the workspace launchers install the dependencies on every start.
+
 ## 1. Prerequisites
 
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 9.15.0 | The monorepo package manager pinned in `package.json`. | `pnpm --version` in the core checkout |
-| Git | To get and update the core. | `git --version` |
+| pnpm 9.15.0, source installs | The monorepo package manager pinned in `package.json`. An installed release needs no pnpm. | `pnpm --version` in the core checkout |
+| Git, source installs | To get and update a clone of the core. Optional for an installed release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
 
@@ -86,7 +147,8 @@ pnpm. See [npm's guide to global install permissions](https://docs.npmjs.com/res
 
 ## 2. Get the core
 
-Create the org folder if it does not exist. From inside it, clone the repository:
+This step is for source installs; [Install](#install) has already put the core in
+place. Create the org folder if it does not exist. From inside it, clone the repository:
 
 ```bash
 git clone https://github.com/Dodd-Zone/dodd.git dodd-core
@@ -343,14 +405,13 @@ valid, that it was built for this platform, and that `.next/BUILD_ID` is the
 release's build; otherwise it refuses to start and says to reinstall the release.
 A `dodd-release.json` in a git checkout is a stray file: the checkout still installs
 and runs from source, the launcher and doctor warn, and `.gitignore` lists it.
-`dodd update` and `upgrade.mjs` refuse an artifact core for now, and
-`move-workspace.mjs --install` refuses to run pnpm in one.
+`move-workspace.mjs --install` refuses to run pnpm in an artifact core.
 
 `GET /api/health` reports `dist: "artifact"` for such a core and `"source"` for a
 checkout, and doctor checks its files against the manifest instead of git
-([maintenance.md](maintenance.md), "Checking an install"). Installing and updating
-from published artifacts comes in a later release; until then a git checkout is
-the supported install.
+([maintenance.md](maintenance.md), "Checking an install"). [Install](#install) puts
+such a core in place, and `dodd update` replaces it with the next release's artifact
+([maintenance.md](maintenance.md#updating)).
 
 Leave the dashboard running: scheduled jobs fire only while it is up. Jobs missed
 while it was down are caught up once on the next start, as described in
@@ -537,14 +598,14 @@ job is switched on.
 ## Updating the core
 
 ```bash
-cd <core>
-git pull                          # or: git pull <path to a newer bundle> main
-pnpm install && node ops/scripts/ensure-native.mjs
+dodd update      # the newest release of the core and packs; restarts the dashboard
+dodd rollback    # back to what you had before the last update
 ```
 
-Then restart the dashboard. The scheduler discovers job definitions only at
-startup, and Next.js must reload changed server code. Your workspace is not
-touched.
+`dodd update` works for an installed release and for a clone. `dodd rollback` needs
+the versions layout, which every installed release has and a clone gets with
+`versions.mjs adopt`. [maintenance.md](maintenance.md#updating) explains both, what to
+do on a machine without access to GitHub, and how a clone moves to installed releases.
 
 ## Moving a workspace
 

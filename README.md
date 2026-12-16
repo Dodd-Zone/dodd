@@ -61,7 +61,21 @@ the core in an org folder (`~/dodd`, or the folder you pass with `--org`). Then 
 `--yes` takes the default answers. Running `setup` again adds what is missing and
 never overwrites your files. [docs/setup.md](docs/setup.md) has the details.
 
-### From source
+After that, day to day:
+
+```bash
+dodd start       # start the dashboard, or restart it
+dodd open        # open it in the browser, starting it first if needed
+dodd update      # update the core and packs to the newest release
+dodd rollback    # go back to what you had before the last update
+```
+
+`npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
+type `npx @dodd-zone/dodd@latest <command>`. The workspace's `start` and `open`
+launchers do the same as `dodd start` and `dodd open`.
+[docs/maintenance.md](docs/maintenance.md#updating) explains updating and rolling back.
+
+### Install from source
 
 Contributors work from a clone. Make an org folder, clone into it as `dodd-core`,
 then run `setup` from the clone and name the org:

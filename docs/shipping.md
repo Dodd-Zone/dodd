@@ -728,7 +728,9 @@ the workflow's on-`main` check passes. Any token starts it, a person's or a GitH
 App installation's (`gh release create` as `--finish` runs it), except a workflow's
 own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
 it. Check the run under Actions > release-artifacts. When it fails the release has no
-assets (git installs are not affected):
+assets. Git installs are not affected; installed releases do not see it, because
+`npx @dodd-zone/dodd@latest setup` and `dodd update` list only releases that carry
+this platform's artifact:
 - **A runner or network flake:** **Re-run failed jobs** on that run, within 7 days
   (the passed platforms' files are kept that long).
 - **A failure in the workflow or the scripts themselves:** a re-run uses the tag
@@ -769,9 +771,23 @@ A release artifact is the core ready to run on one platform, without git, pnpm o
 build on the user's machine: the tag's files, the production `node_modules` and the
 built dashboard (`.next`), in one tarball with a manifest of every file. Releases are
 built for `win32-x64`, `linux-x64` and `darwin-arm64` (macOS unverified) by the
-release workflow (below). Nothing installs from artifacts yet: the update path that
-reads them comes in a later release. Downloading and verifying one already works
-("Upgrading", [Release artifacts from GitHub](#release-artifacts-from-github)).
+release workflow (below). `npx @dodd-zone/dodd@latest setup` installs one
+([setup.md](setup.md#install)), and `dodd update` replaces it with the next release's
+([The update transaction](#the-update-transaction-v052)). Git clones stay the
+contributors' install.
+
+**What each release publishes** (the release workflow uploads them to the GitHub
+release):
+
+| Asset | What it is |
+| --- | --- |
+| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, `darwin-arm64` | The artifact. |
+| `dodd-core-<version>-<platform>-<arch>.dodd-release.json`, one per platform | Its [manifest](#the-manifest-dodd-releasejson-schema-doddrelease1): every file with its SHA-256, and the links to create. The same bytes as `dodd-release.json` inside the tarball. |
+| `SHA256SUMS` | One line for each of the six files above. |
+| An attestation for each of the six | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
+
+[Verify a release by hand](#verify-a-release-by-hand) shows how to check them
+yourself; installs and updates do the same checks.
 
 **Build one** on the platform it is for: it always builds for the machine it runs on
 (the install and the native binaries are per OS, so there is no cross-build):
@@ -848,8 +864,8 @@ each one (a junction for a folder on Windows, a relative symlink elsewhere;
 `createLink`). A build refuses a link that is broken or points outside the tree.
 
 **Installing from a tarball** (`fetchRelease` in `lib/release-fetch.mjs` does the
-checks up to `readTar` and the manifest comparison; the versions layout's install step
-of a later release does the rest) goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
+checks up to `readTar` and the manifest comparison; `prepareArtifactVersion` in
+`lib/versions.mjs` does the rest) goes in this order: check the tarball's SHA-256 against `SHA256SUMS` (and its
 attestation) before reading a byte of it; gunzip it with zlib's `maxOutputLength` set
 (gunzip runs before `readTar`'s limits can apply); `readTar` it, which throws on
 anything malformed (a size that is not octal, an entry past the end of the data or
@@ -908,17 +924,8 @@ doctor's integrity row (docs/setup.md).
   (`actions/attest-build-provenance`, Sigstore build provenance), then uploads the
   six by name with `gh release upload --clobber`, so a re-run replaces a partial
   upload, and `SHA256SUMS` last.
-- **Verify a downloaded asset** against the attestation, pinned to this workflow and
-  the tag, and to hosted runners:
-
-  ```bash
-  gh attestation verify dodd-core-0.61.0-win32-x64.tar.gz --repo Dodd-Zone/dodd \
-    --signer-workflow Dodd-Zone/dodd/.github/workflows/release-artifacts.yml \
-    --source-ref refs/tags/v0.61.0 --deny-self-hosted-runners
-  ```
-
-  `--repo` alone also accepts an attestation made by any other workflow or ref of the
-  repository.
+- **Verify a downloaded asset:** [Verify a release by hand](#verify-a-release-by-hand)
+  below.
 - **Dry run:** a pull request that changes the workflow, `build-artifact.mjs`,
   `artifact-check.mjs`, `lib/release-artifact.mjs` or `core-only-smoke.mjs` runs it
   as a check; any branch can run it by hand: Actions > release-artifacts > Run
@@ -939,6 +946,31 @@ doctor's integrity row (docs/setup.md).
   release could start a release run. The on-`main` and same-commit checks limit the
   damage. A tag ruleset on the repository closes it: for `v*` tags, it blocks
   creation, update (a force-move) and deletion for everyone but release maintainers.
+
+### Verify a release by hand
+
+The install and the update check every release they take. To check one yourself,
+for example before copying it to a PC without access to GitHub, download the
+platform's files and `SHA256SUMS`, check the sums, then the attestation (with the
+[GitHub CLI](https://cli.github.com), signed in):
+
+```bash
+gh release download v0.61.0 --repo Dodd-Zone/dodd \
+  --pattern 'dodd-core-0.61.0-win32-x64.*' --pattern SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify dodd-core-0.61.0-win32-x64.tar.gz --repo Dodd-Zone/dodd \
+  --signer-workflow Dodd-Zone/dodd/.github/workflows/release-artifacts.yml \
+  --source-ref refs/tags/v0.61.0 --deny-self-hosted-runners
+```
+
+`sha256sum` comes with Git for Windows' Bash; on a Mac, use `shasum -a 256 --check
+--ignore-missing SHA256SUMS`. The attestation check pins the repository, this
+workflow, the tag and GitHub-hosted runners: `--repo` alone also accepts an
+attestation made by any other workflow or ref of the repository. Run it on the
+`.dodd-release.json` as well when you want the manifest's attestation too.
+`fetch-release.mjs --from <folder>` then runs the install's own checks on the folder
+without installing anything ([Release artifacts from
+GitHub](#release-artifacts-from-github)).
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
 
@@ -1721,16 +1753,29 @@ pack adds it only once every install it runs on is at 0.3.0 or later.
 
 ## Without the remote
 
-A PC that cannot reach the core repo gets a bundle:
+**An installed release** (or a new install) takes the release files from a folder:
+
+1. On a machine with access, download the platform's tarball, its `.dodd-release.json`
+   and `SHA256SUMS` from the release page into one folder, and check them there
+   ([Verify a release by hand](#verify-a-release-by-hand)).
+2. Copy the folder over.
+3. On that PC, a new install runs `dodd setup --from <folder>`. The CLI has to get
+   there too: `npm install -g @dodd-zone/dodd` needs npm's registry, or install the
+   package file `npm pack @dodd-zone/dodd` made on the other machine. An installed
+   core runs
+   `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --from <folder>` with the
+   dashboard stopped.
+
+The same checks run as online, except the two that need GitHub: whether the tag is
+on `main` and the attestation. The receipt records them as `not-checked-offline`.
+`fetch-release.mjs --from <folder>` runs the checks alone, without installing
+([Release artifacts from GitHub](#release-artifacts-from-github)).
+
+**A clone** gets a bundle:
 1. `node ops/scripts/release.mjs <version> --finish --bundle <dir>` writes
    `dodd-core-<version>.bundle` (every release tag) and an `UPGRADE.md`.
 2. Copy both over.
 3. On that PC, run `node ops/scripts/upgrade.mjs --from <bundle>`.
-
-For a release artifact, download the platform's tarball, its `.dodd-release.json` and
-`SHA256SUMS` from the release page into one folder, copy it over, and check it there
-with `fetch-release.mjs --from <folder>` ([Release artifacts from
-GitHub](#release-artifacts-from-github)).
 
 ## Two GitHub accounts on one machine
 
