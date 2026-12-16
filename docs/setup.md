@@ -47,8 +47,8 @@ The CLI (`@dodd-zone/dodd` on npm, from the
 
 1. picks the org folder, `~/dodd` or the one you pass with `--org <folder>`, and asks
    before using a folder that exists and holds something other than Dodd;
-2. downloads the newest core release for this platform from GitHub Releases
-   (`--tag vX.Y.Z` for another one) and verifies it: the tag is on `main`, the
+2. downloads the latest core release from GitHub Releases, which must carry this
+   platform's files (`--tag vX.Y.Z` for another one), and verifies it: the tag is on `main`, the
    tarball and its manifest match the release's `SHA256SUMS`, and, when the GitHub
    CLI (`gh`) is installed and signed in, the tarball's attestation. Without `gh`,
    the attestation is recorded as `not-checked` and the install goes on; a failed
@@ -70,8 +70,8 @@ The CLI (`@dodd-zone/dodd` on npm, from the
 `--yes` takes the default answers; any option the CLI does not know goes to the
 core's setup. Offline, download the release files first (the platform's tarball,
 its `.dodd-release.json` and `SHA256SUMS`; [shipping.md](shipping.md#verify-a-release-by-hand))
-and pass their folder with `--from <folder>`. The receipt then says the on-`main` and
-attestation checks could not run (`not-checked-offline`).
+and pass their folder with `--from <folder>`. The receipt then records the on-`main`
+check as `not-checked-offline` and the attestation as `not-checked` (offline source).
 
 `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
 type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
@@ -598,9 +598,11 @@ job is switched on.
 ## Updating the core
 
 ```bash
-dodd update      # the newest release of the core and packs; restarts the dashboard
-dodd rollback    # back to what you had before the last update
+dodd update           # the newest release of the core and packs; restarts the dashboard
+dodd rollback --yes   # back to what you had before the last update
 ```
+
+Without `--yes`, `dodd rollback` only shows what it would move back.
 
 `dodd update` works for an installed release and for a clone. `dodd rollback` needs
 the versions layout, which every installed release has and a clone gets with

@@ -226,14 +226,14 @@ takes the newest release from GitHub. For anything else, stop the dashboard and 
 `upgrade.mjs` from the core yourself, then `dodd start`:
 
 ```bash
-node <core>/ops/scripts/upgrade.mjs --check --ws <workspace>    # what an update would do; changes nothing
+node <core>/ops/scripts/upgrade.mjs --check --ws <workspace>    # what an update would do; changes nothing but the fetch
 node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to 0.61.0
-node <core>/ops/scripts/upgrade.mjs --ws <workspace> --from <folder>
+node <core>/ops/scripts/upgrade.mjs --ws <workspace> --from <folder or bundle>
 node <core>/ops/scripts/upgrade.mjs --ws <workspace> --dist artifact
 ```
 
 - `--to <version>` picks a release other than the newest.
-- `--from <folder>` installs from files copied over: for an installed release, a
+- `--from <folder or bundle>` installs from files copied over: for an installed release, a
   folder with the platform's tarball, its `.dodd-release.json` and `SHA256SUMS`; for
   a clone, a bundle ([shipping.md](shipping.md#without-the-remote)).
 - `--dist artifact` moves a clone in the versions layout to installed releases at
@@ -254,11 +254,12 @@ closing sessions").
 workspace migrations this core has that the workspace lacks; `--apply` applies
 them ([shipping.md](shipping.md), "Workspace migrations").
 
-Then restart the dashboard. On Windows that is running `start.bat` again: it
-stops the running dashboard first and does the install steps on every start.
+Then restart the dashboard (`dodd start`). In a clone on Windows, running `start.bat`
+again does the same: it stops the running dashboard first and does the install steps
+on every start.
 
-**Pack:** `git pull` in the pack, then `pnpm install` if it has a
-`package.json`. Restart the dashboard.
+**Pack (a single checkout, added by hand as in [setup.md](setup.md#4-optional-a-pack)):** `git pull` in the pack, then
+`pnpm install` if it has a `package.json`. Restart the dashboard.
 
 **MCP server:** nothing to do. Claude Code starts a fresh server for each session,
 from the current code. In the versions layout a session that was already open keeps

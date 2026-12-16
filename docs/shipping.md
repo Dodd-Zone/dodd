@@ -728,9 +728,10 @@ the workflow's on-`main` check passes. Any token starts it, a person's or a GitH
 App installation's (`gh release create` as `--finish` runs it), except a workflow's
 own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
 it. Check the run under Actions > release-artifacts. When it fails the release has no
-assets. Git installs are not affected; installed releases do not see it, because
-`npx @dodd-zone/dodd@latest setup` and `dodd update` list only releases that carry
-this platform's artifact:
+assets. Git installs are not affected. `dodd update` lists only releases that carry
+this platform's artifact, so installed releases do not see it. A new install does:
+`npx @dodd-zone/dodd@latest setup` takes the latest release and fails (`no-asset`)
+while that release has no files, unless you pass `--tag <previous release>`:
 - **A runner or network flake:** **Re-run failed jobs** on that run, within 7 days
   (the passed platforms' files are kept that long).
 - **A failure in the workflow or the scripts themselves:** a re-run uses the tag
@@ -968,8 +969,9 @@ gh attestation verify dodd-core-0.61.0-win32-x64.tar.gz --repo Dodd-Zone/dodd \
 workflow, the tag and GitHub-hosted runners: `--repo` alone also accepts an
 attestation made by any other workflow or ref of the repository. Run it on the
 `.dodd-release.json` as well when you want the manifest's attestation too.
-`fetch-release.mjs --from <folder>` then runs the install's own checks on the folder
-without installing anything ([Release artifacts from
+`fetch-release.mjs --cache <dir> --from <folder>` (or `--org <org>` in place of
+`--cache`) then runs the install's own checks on the folder without installing
+anything ([Release artifacts from
 GitHub](#release-artifacts-from-github)).
 
 ### The manifest, `dodd-release.json` (schema `dodd.release/1`)
@@ -1767,8 +1769,10 @@ pack adds it only once every install it runs on is at 0.3.0 or later.
    dashboard stopped.
 
 The same checks run as online, except the two that need GitHub: whether the tag is
-on `main` and the attestation. The receipt records them as `not-checked-offline`.
-`fetch-release.mjs --from <folder>` runs the checks alone, without installing
+on `main` and the attestation. The receipt records the first as `not-checked-offline`
+and the attestation as `not-checked` (offline source).
+`fetch-release.mjs --org <org> --from <folder>` (or `--cache <dir>`) runs the checks
+alone, without installing
 ([Release artifacts from GitHub](#release-artifacts-from-github)).
 
 **A clone** gets a bundle:

@@ -64,11 +64,13 @@ never overwrites your files. [docs/setup.md](docs/setup.md) has the details.
 After that, day to day:
 
 ```bash
-dodd start       # start the dashboard, or restart it
-dodd open        # open it in the browser, starting it first if needed
-dodd update      # update the core and packs to the newest release
-dodd rollback    # go back to what you had before the last update
+dodd start            # start the dashboard, or restart it
+dodd open             # open it in the browser, starting it first if needed
+dodd update           # update the core and packs to the newest release
+dodd rollback --yes   # go back to what you had before the last update
 ```
+
+Without `--yes`, `dodd rollback` only shows what it would move back.
 
 `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
 type `npx @dodd-zone/dodd@latest <command>`. The workspace's `start` and `open`
