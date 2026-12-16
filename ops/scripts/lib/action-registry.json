@@ -2,6 +2,7 @@
   "actions": {
     "setup": "setup",
     "start": null,
+    "stop": null,
     "open": null,
     "update": "update",
     "upgrade": "upgrade",

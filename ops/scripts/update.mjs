@@ -38,7 +38,10 @@
 //    and started again. Then --phase finalize records the commit.
 //    Every phase runs from the from-core's real folder (--owner-pid holds the update lock).
 // Each step is written to <workspace>/.dodd/updates/status.json, which the Install
-// tab reads when the dashboard is back, and to a log beside it.
+// tab reads when the dashboard is back, and to a log beside it. The outcome is also
+// printed (dodd update): the state, from -> to, the core folder, the log and how to
+// roll back. On Windows the dashboard restarts in a minimised window that closes when
+// the dashboard stops (DODD_CONSOLE=1 skips start.bat's cmd /k).
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,11 +84,33 @@ const attempt = opt('--attempt-id') || `${stamp}-${process.pid}`;
 const startedAt = new Date().toISOString();
 let statusSequence = 0;
 const logFile = path.join(dir, `${stamp}.log`);
+// The restarted dashboard's own output (start.bat or start.sh, an adapter's start), one file per attempt:
+// <stamp>-restart-<n>.log, and <stamp>-restart-previous-<n>.log for the start after a rollback. On Windows the
+// attempt's cmd holds its file open (no sharing) as long as that dashboard runs, so this process writes only
+// before the spawn and never touches a file an earlier attempt holds. A failed start names the last one.
+let restartLabel = 'restart';
+let restartLog = null;
+const KEEP_RESTART_LOGS = 10;
+// How long one attempt waits for the port (default 30 s). DODD_UPDATE_START_WAIT_MS is for tests only.
+const START_WAIT_MS = Number(process.env.DODD_UPDATE_START_WAIT_MS) > 0 ? Number(process.env.DODD_UPDATE_START_WAIT_MS) : 30000;
+const startWait = `${Math.round(START_WAIT_MS / 1000)} seconds`;
+/** Keep the newest restart logs; one still held by a running dashboard stays (its delete fails). */
+function pruneRestartLogs() {
+  const logs = fs.readdirSync(dir).filter((n) => /-restart(?:-previous)?(?:-\d+)?\.log$/.test(n)).sort().reverse();
+  for (const n of logs.slice(KEEP_RESTART_LOGS)) { try { fs.rmSync(path.join(dir, n)); } catch { /* in use: kept */ } }
+}
 const lines = [];
 const log = (s = '') => {
   lines.push(s);
   if (!flag('--check')) fs.appendFileSync(logFile, s + '\n');
 };
+/** A line for the log and for the person who ran `dodd update` (stdout is ignored when the dashboard starts it). */
+const say = (s = '') => {
+  log(s);
+  if (!flag('--check')) console.log(s);
+};
+// The commands `dodd` takes for this dashboard: the port only when it is not the default.
+const portHint = PORT === 38472 ? '' : ` --port ${PORT}`;
 
 function status(state, extra = {}) {
   if (flag('--check')) return;
@@ -279,44 +304,77 @@ async function startDashboard() {
   if (!launchAdapter && !fs.existsSync(bat)) throw new Error(`no ${bat}: start the dashboard by hand${win ? '' : ' (copy start.sh from templates/workspace)'}`);
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1) {
-      log(`dashboard did not listen on port ${PORT} within 30 seconds; retrying (${attempt}/${attempts})...`);
+      log(`dashboard did not listen on port ${PORT} within ${startWait}; retrying (${attempt}/${attempts})...`);
       const stopped = stopDashboard();
       if (!stopped.ok) throw new Error(stopped.why);
       for (let i = 0; i < 20 && (await listening(PORT)); i++) await sleep(250);
     }
-    // Its own window, detached from this process: start.bat installs and runs next dev.
+    // Detached from this process: start.bat installs and runs next dev. Its output (prerequisites, ownership
+    // refusals, ensure-native, the dashboard) goes to the restart log, so a failed start leaves its reason.
+    // On Windows it runs in a minimised window that closes with the dashboard: DODD_CONSOLE=1 tells start.bat
+    // not to reopen itself under cmd /k, which kept an empty window open after every update. Only the
+    // short-lived START broker is hidden. The log is named relative to the workspace (the cwd), so no
+    // workspace path goes through cmd's parsing; ^ keeps the redirection from the broker for the inner cmd.
+    const restartLogName = `${stamp}-${restartLabel}-${attempt}.log`;
+    restartLog = path.join(dir, restartLogName);
+    fs.writeFileSync(restartLog, `--- ${restartLabel} attempt ${attempt}/${attempts}, ${new Date().toISOString()}\n`);
+    const out = win && !launchAdapter ? null : fs.openSync(restartLog, 'a');
     const child = launchAdapter
-      ? spawn(process.execPath, adapterArgs('start'), { cwd: WS, detached: true, stdio: 'ignore', windowsHide: true })
+      ? spawn(process.execPath, adapterArgs('start'), { cwd: WS, detached: true, stdio: ['ignore', out, out], windowsHide: true })
       : win
-      ? spawn('cmd.exe', ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/c', '.\\start.bat', ...restartArgs], { cwd: WS, env: restartEnv, detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: false })
-      : spawn(bat, restartArgs, { cwd: WS, env: restartEnv, detached: true, stdio: 'ignore' });
+      ? spawn('cmd.exe', ['/d', '/c', 'start', '"Dodd dashboard"', '/min', 'cmd.exe', '/d', '/c', '.\\start.bat', ...restartArgs, `1^>^>".dodd\\updates\\${restartLogName}"`, '2^>^&1'], { cwd: WS, env: { ...restartEnv, DODD_CONSOLE: '1' }, detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true })
+      : spawn(bat, restartArgs, { cwd: WS, env: restartEnv, detached: true, stdio: ['ignore', out, out] });
+    if (out !== null) fs.closeSync(out);
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
     log(launchAdapter ? `started ${launchAdapter}` : `started ${bat} (attempt ${attempt}/${attempts})`);
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < Math.ceil(START_WAIT_MS / 500); i++) {
       if (await listening(PORT)) {
         const svc = launchAdapter ? { ok: true } : runPackServices('start');
         if (!svc.ok) throw new Error(svc.why);
         return;
       }
       if (launchAdapter && (child.exitCode !== null || child.signalCode !== null)) {
-        throw new Error(`launch adapter exited before the dashboard started (${child.exitCode ?? child.signalCode})`);
+        throw new Error(`launch adapter exited before the dashboard started (${child.exitCode ?? child.signalCode}); its output is in ${restartLog}`);
       }
       await sleep(500);
     }
   }
-  throw new Error(`dashboard did not listen on port ${PORT} within 30 seconds (after ${attempts} attempts); inspect its startup output`);
+  throw new Error(`dashboard did not listen on port ${PORT} within ${startWait} (after ${attempts} attempts); the last attempt's startup output is in ${restartLog}`);
 }
 
 
 /** The error to show for a failed upgrade.mjs: its "Upgrade problem:" line, else its
- *  last two lines without Node's own warnings (a DeprecationWarning is not the cause). */
+ *  last two lines without Node's own warnings (a DeprecationWarning is not the cause) or the "upgrade: " prefix. */
 function upgradeError(output) {
   const lines = String(output).replace(/\r/g, '').trim().split('\n');
   const problem = lines.findLast((l) => l.startsWith('Upgrade problem: '));
   if (problem) return problem.slice('Upgrade problem: '.length);
   const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l));
-  return own.slice(-2).join(' ');
+  // upgrade.mjs's fail() prints "upgrade: <reason>".
+  return own.slice(-2).map((l) => l.replace(/^upgrade: /, '')).join(' ');
+}
+
+/** What `dodd update` prints at the end: the state, from -> to, the core folder, the log and how to roll back. */
+function outcome(r) {
+  const real = (dir) => { try { return fs.realpathSync.native(dir); } catch { return dir; } };
+  const head = {
+    updated: 'Updated', restarted: `Restarted the dashboard on port ${PORT}`, 'rolled-back': 'Not updated: the update was rolled back',
+    'rollback-incomplete': 'Not updated: the rollback did not finish', failed: flag('--restart-only') ? 'Restart failed' : 'Update failed',
+  }[r.state] ?? r.state;
+  const out = [`\n${head}${r.error ? `: ${r.error}` : '.'}`];
+  if (r.what?.length && r.state !== 'restarted') out.push(`  ${r.state === 'updated' ? 'changed' : 'planned'}: ${r.what.join(', ')}`);
+  const now = real(CORE);
+  if (r.state === 'updated') out.push(`  core folder: ${now}${now !== FROM ? ` (was ${FROM})` : ''}`);
+  if (r.unfinalized) out.push(`  not finalized: ${r.unfinalized}; with the dashboard running, finish it: ${recoverCommand()}`);
+  out.push(`  log: ${logFile}`);
+  if (restartLog) out.push(`  dashboard output: ${restartLog}`);
+  if (r.state === 'updated') {
+    out.push(p.layout === 'versions'
+      ? `  roll back: dodd stop${portHint}, then dodd rollback --yes${portHint}, then dodd start${portHint}`
+      : '  roll back: this core is a single checkout; see docs/maintenance.md, "Updating"');
+  }
+  return out.join('\n');
 }
 
 // ------------------------------------------------------------------ main
@@ -349,27 +407,29 @@ if (flag('--check')) {
 }
 
 log(`Dodd update ${stamp}: workspace ${WS}, core ${CORE}, port ${PORT}`);
+try { pruneRestartLogs(); } catch { /* the logs folder is best effort */ }
+console.log(`Dodd update: workspace ${WS}, port ${PORT}. Log: ${logFile}`);
 for (const w of p.warnings ?? []) log(`warning: ${w}`);
 if (p.error) {
   status('failed', { error: p.error });
-  log(`no plan: ${p.error}`);
+  say(`Not updated, nothing was stopped: no plan: ${p.error}`);
   process.exit(1);
 }
 if (p.blockers?.length) {
   const error = `Upgrade preflight found blockers:\n- ${p.blockers.join('\n- ')}`;
   status('failed', { error });
-  log(error);
+  say(`Not updated, nothing was stopped. ${error}`);
   process.exit(1);
 }
 const what = [p.core?.target ? `core ${p.core.current} -> ${p.core.target}` : null, ...(p.packs ?? []).filter((x) => x.target).map((x) => `${x.name} ${x.current} -> ${x.target}`)].filter(Boolean);
 if (!flag('--restart-only') && !what.length) {
   status('up-to-date');
-  log('Up to date: nothing to do, the dashboard is left running.');
+  say(`Up to date (core ${p.core?.current ?? 'unknown'}): nothing to do, the dashboard is left running.`);
   process.exit(0);
 }
 if (held.length && flag('--stop-mcp') && held.every((h) => h.mcp)) {
   try { selectLaunchAdapter(); }
-  catch (error) { status('failed', { error: error.message }); log(error.message); process.exit(1); }
+  catch (error) { status('failed', { error: error.message }); say(`Not updated, nothing was stopped: ${error.message}`); process.exit(1); }
   log(`Stopping ${held.length} Dodd MCP server(s); their Claude sessions lose the Dodd tools until restarted.`);
   const left = stopMcp(held);
   await sleep(500);
@@ -379,7 +439,7 @@ if (held.length && flag('--stop-mcp') && held.every((h) => h.mcp)) {
 if (held.length) {
   const still = held.map(describe);
   status('blocked', { blockers: still, what });
-  log(`Not updating, nothing else was stopped. These hold the checkouts; close them first:\n${still.join('\n')}`);
+  say(`Not updating, nothing else was stopped. These hold the checkouts; close them first:\n${still.join('\n')}`);
   process.exit(3);
 }
 
@@ -402,7 +462,7 @@ if (!flag('--restart-only')) {
   if (prep.status !== 0 || !txn) {
     const error = upgradeError(prep.output) || `upgrade.mjs --phase prepare exited ${prep.status}`;
     status('failed', { what, error, phase: 'prepare' });
-    log(`\nNot updated; the dashboard was not stopped: ${error}`);
+    say(`\nNot updated; the dashboard was not stopped: ${error}`);
     process.exit(1);
   }
 }
@@ -430,8 +490,16 @@ try {
   result = { state: 'failed', what, error: e.message };
   log(`failed: ${e.message}`);
 }
-// A transaction that never reached its switch is abandoned, not left prepared.
-if (txn && !stopped) log(phase(['--phase', 'rollback', '--txn', txn]).output.trim());
+/** upgrade.mjs refused because another installer holds versions/.install.lock: #40's refusal text (lib/versions.mjs takeInstallLock). */
+const busyOutput = (output) => /another install, update or rollback runs in /.test(String(output));
+const recoverCommand = () => `node "${path.join(FROM, 'ops', 'scripts', 'upgrade.mjs')}" --recover --ws "${WS}" --yes`;
+// A transaction that never reached its switch is abandoned, not left prepared. A refused rollback (another
+// installer holds versions/.install.lock: busy) leaves it prepared; the running release is untouched.
+if (txn && !stopped) {
+  const abandon = phase(['--phase', 'rollback', '--txn', txn]);
+  log(abandon.output.trim());
+  if (abandon.status !== 0 && unfinished(txn)) result = { ...result, error: `${result.error ?? 'the update stopped before the switch'}; its prepared transaction ${txn} could not be abandoned (${upgradeError(abandon.output) || unfinished(txn)}). The running release is untouched. ${busyOutput(abandon.output) ? 'Once the other installer finishes, run' : 'Run'} ${recoverCommand()}` };
+}
 
 /** The transaction's journal state when it is not finished (committed, rolled-back, abandoned), else null. */
 function unfinished(id) {
@@ -440,7 +508,6 @@ function unfinished(id) {
     return ['committed', 'rolled-back', 'abandoned'].includes(state) ? null : state;
   } catch { return 'unreadable'; }
 }
-const recoverCommand = () => `node "${path.join(FROM, 'ops', 'scripts', 'upgrade.mjs')}" --recover --ws "${WS}" --yes`;
 // A commit that died (killed, or its own rollback threw) leaves a half-switched selection: recover it
 // while the dashboard is still stopped (4.6), and start nothing unless the previous selection is back.
 let noStart = false;
@@ -488,26 +555,47 @@ if (committed && startError) {
     committed = false;
     result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and what holds port ${PORT} could not be stopped (${blocked}): nothing was rolled back. Stop it, then run ${recoverCommand()}` };
     status(result.state, result);
-    log(`\n${result.state}: ${result.error}`);
+    say(`\n${result.state}: ${result.error}`);
     process.exit(1);
   }
   const back = phase(['--phase', 'rollback', '--txn', txn]);
   log(back.output.trim());
   committed = false;
-  const upgradeState = back.status === 0 ? 'rolled-back' : failedState(back.output);
-  let oldError = null;
-  try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; }
-  result = oldError
-    ? { state: 'failed', what, upgradeState, error: `the new release did not start (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release.` }
-    : { state: upgradeState, what, error: `the new release did not start: ${startError.message}` };
+  // A refused or unfinished rollback (#40: busy, another installer holds versions/.install.lock) moved nothing: the
+  // selection on disk is still the release that did not start, so it is not started again as "the previous one".
+  // `verified`: the rollback was refused before it moved anything (#40: another installer holds the lock);
+  // `rolling-back`: it stopped part-way; `unreadable`: its journal cannot be read. None leaves the previous selection
+  // known to be on disk, so nothing starts.
+  // `rollback-incomplete`: the links are back and only a migration revert conflicted: the previous release starts.
+  const left = back.status !== 0 ? unfinished(txn) : null;
+  const reason = upgradeError(back.output) || `upgrade.mjs --phase rollback exited ${back.status}`;
+  if (left === 'verified') {
+    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and its rollback was refused (${reason}): nothing was rolled back and the dashboard was not started. ${busyOutput(back.output) ? 'Once the other installer finishes, run' : 'Run'} ${recoverCommand()}, then dodd start${portHint}` };
+  } else if (left === 'rolling-back' || left === 'unreadable') {
+    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and its rollback did not finish (${reason}; transaction ${txn} is ${left}): the dashboard was not started. Run ${recoverCommand()}, then dodd start${portHint}` };
+  } else {
+    const upgradeState = back.status === 0 ? 'rolled-back' : failedState(back.output);
+    const incomplete = upgradeState === 'rollback-incomplete' || left === 'rollback-incomplete'
+      ? `; the rollback left files a migration changed (${reason}): restore them and run ${recoverCommand()}, or keep them: ${recoverCommand()} --keep-changes` : '';
+    let oldError = null;
+    restartLabel = 'restart-previous';
+    try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; }
+    result = oldError
+      ? { state: 'failed', what, upgradeState, error: `the new release did not start (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release${incomplete}.` }
+      : { state: upgradeState, what, error: `the new release did not start: ${startError.message}${incomplete}` };
+  }
 } else if (startError) {
   result = { ...result, upgradeState: result.state, state: 'failed', error: [result.error, `restart failed: ${startError.message}`].filter(Boolean).join('; ') };
 }
 if (committed) {
   const fin = phase(['--phase', 'finalize', '--txn', txn]);
   log(fin.output.trim());
-  if (fin.status !== 0) log(`finalize did not finish (${upgradeError(fin.output)}); upgrade.mjs --recover --ws "${WS}" --yes completes it`);
+  if (fin.status !== 0) {
+    result = { ...result, unfinalized: upgradeError(fin.output) || `upgrade.mjs --phase finalize exited ${fin.status}` };
+    say(`The update runs, but it was not finalized (${result.unfinalized}); with the dashboard running, ${recoverCommand()} finishes it.`);
+  }
 }
 status(result.state, result);
 log(`\n${result.state}${result.error ? `: ${result.error}` : ''}`);
+console.log(outcome(result));
 process.exit(result.state === 'updated' || result.state === 'restarted' ? 0 : 1);

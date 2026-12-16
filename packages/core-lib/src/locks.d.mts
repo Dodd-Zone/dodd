@@ -11,4 +11,5 @@ export function takeLock<R extends LockRecord>(
 ): { ok: true; record: R; previous: LockHolder | null } | { ok: false; holder: LockHolder | null; why: string };
 export function updateLock(file: string, record: LockRecord): void;
 export function releaseLock(file: string): boolean;
+export function retrying<T>(fn: () => T, options?: { retries?: number }): T;
 export function pruneTombstones(dir: string, maxAgeMs?: number, now?: number): void;

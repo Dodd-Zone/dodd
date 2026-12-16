@@ -76,8 +76,13 @@ check as `not-checked-offline` and the attestation as `not-checked` (offline sou
 `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
 type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
 point, `<org>/dodd-core/ops/scripts/dodd.mjs`, for the org you are in (or `--org`):
-`dodd start`, `dodd open`, `dodd update`, `dodd rollback`, `dodd doctor`. Read on
+`dodd start`, `dodd stop`, `dodd open`, `dodd update`, `dodd rollback`, `dodd doctor`. Read on
 from [§3](#3-create-a-workspace); §1 and §2 are for source installs.
+
+Setup has no `--port`: it starts the dashboard on 38472 when it is done. For a second
+install beside a running one, pass `--no-start` (or set `DODD_NO_BROWSER=1`, which
+starts nothing), then `dodd start --port <free-port>`
+([§5](#5-start-the-dashboard)).
 
 The installed core needs no git and no pnpm, to run or to update. Packs do in this
 release: a catalog pack installs with git ([§3](#3-create-a-workspace), step 5), and
@@ -325,7 +330,7 @@ resolves the workspace and core, preserves the existing startup checks, and:
 
 For example, `node <core>/ops/scripts/dodd.mjs start --ws <workspace> --port
 <free-port>` starts that workspace on a free loopback port. Use the same option
-for `open` and `update`; the updater carries it through restart. Workspace and
+for `stop`, `open`, `update` and `doctor`; the updater carries it through restart. Workspace and
 application shims forward it too (`start.bat --port <free-port>` on Windows,
 `./start.sh --port <free-port>` on POSIX). Global `--ws`, `--core` and `--port`
 options may also precede the command. A workspace has one stock launcher owner:
@@ -333,6 +338,26 @@ stop its existing instance before selecting another port. To run another
 workspace alongside it, select a different port. Non-default starts use
 `.next-port-<port>` for Next output unless `DODD_DIST_DIR` is explicitly set.
 No port preference is saved in workspace config.
+
+A start on another port also moves the [MCP server](#6-register-the-mcp-server): it
+runs on the dashboard port plus 2 (`--port 48472` serves MCP on 48474), so a second
+install never shares the first one's server on 38474. Keep two installs at least 3
+ports apart (48472 and 48572, say), so neither's MCP port is the other's dashboard port.
+`DODD_MCP_PORT` set in the shell that starts it wins when it is a port from 1024 to
+65535 outside 38472–38475; on 38472–38475 that install runs no MCP server. With no
+`DODD_MCP_PORT`, an install whose port plus 2 would leave that range or land on
+38472–38475 (`--port 38473`, say) runs none either: the start plan and `dodd doctor` say
+`none`. `dodd start` records which dashboard the port belongs to (`DODD_MCP_PORT_FOR`, also
+38472 for the default install), so a start of install B from a shell or dashboard of
+install A ignores A's MCP port. `DODD_MCP_PORT` takes a decimal port only.
+`dodd doctor --port <n>` probes the same pair.
+
+`dodd stop` (`node <core>/ops/scripts/dodd.mjs stop --ws <workspace> [--port <n>]`)
+is the stop half of `start`: it stops this workspace's dashboard on the selected port,
+with the same ownership checks, and leaves any other listener alone. It says when
+nothing listens there, and names the port when this workspace's dashboard runs on
+another one. In a staging copy it stops the staging dashboard (`staging.mjs stop`);
+a pack launch adapter gets its own `stop`.
 
 The launcher attempts an exclusive private, transient ownership claim in
 `.dodd/run/dashboard-owner.json` for both supervised and direct starts. A
@@ -348,7 +373,10 @@ such as a standalone remote-access pack retain their own stop behavior. See
 [launcher ownership](launcher-stop-ownership.md) for the evidence and limits.
 
 The window stays open after the dashboard stops or fails, so its last lines stay
-readable. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
+readable. After `dodd update` restarts the dashboard, it runs in a minimised window
+that closes when the dashboard stops, and its output (the launcher's checks,
+`ensure-native`, the dashboard) goes to `.dodd/updates/<time>-restart-<n>.log` instead,
+one file per attempt, which the update names when the start fails (the newest 10 are kept). When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
 with `ignore-scripts=true` never gets its native binary), the script runs pnpm's
 Node entry point instead.
 
@@ -400,7 +428,10 @@ artifacts"). The same launchers start it differently:
 - **no `pnpm install`**: its dependencies ship inside it, so the start needs neither
   pnpm nor git;
 - `ensure-native.mjs` still runs: when this machine's Node has another ABI than the
-  one the release was built with, it fetches the matching better-sqlite3 binary;
+  one the release was built with, it fetches the matching better-sqlite3 binary and
+  records its digest in the install receipt's `repaired`, so the folder still
+  verifies. Setup does the same right after the install, so `dodd doctor` and the jobs
+  work before the first start (with `--no-start` too);
 - **`next start`** serves the shipped build instead of `next dev`: no compile on the
   first request, and source edits in the folder change nothing. Every port serves
   the same `.next` (`DODD_DIST_DIR` is ignored there).
@@ -430,7 +461,14 @@ set `DODD_SCHEDULER=0` before starting.
 
 By default Dodd runs a shared stateless Streamable HTTP MCP server alongside the
 prod dashboard at `http://127.0.0.1:38474/mcp` (loopback-only; set
-`DODD_MCP_HTTP=0` or `DODD_MCP_PORT=<port>` to disable or move it). In a
+`DODD_MCP_HTTP=0` or `DODD_MCP_PORT=<port>` to disable or move it). An install
+started with `dodd start --port <n>` runs its own on `<n>` + 2 ([§5](#5-start-the-dashboard)).
+The registration below is per user, not per install: there is one `dodd` server entry for
+all of your Claude Code (or Codex, or Antigravity) sessions. Running the sync with a second
+install's port (`DODD_MCP_PORT=<n + 2> node <core>/ops/scripts/claude-sync.mjs --ws <its workspace>`)
+moves **every** session of this OS user to that install's server, the first install's
+included. To switch back, run the sync again without `DODD_MCP_PORT` (38474), with the
+first install's core and workspace. In a
 supervised start on 38472 the supervisor owns it as the `mcp` role; otherwise the
 dashboard starts it. Register it
 once at user level via `claude-sync.mjs` (which also sets up the Claude

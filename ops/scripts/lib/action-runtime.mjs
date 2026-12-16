@@ -41,7 +41,7 @@ export function runNode(file, args, env, options) {
   return run(process.execPath, [fs.realpathSync(file), ...args], { env, ...options });
 }
 
-function listening(port) {
+export function listening(port) {
   return new Promise(resolve => {
     const socket = net.connect(port, '127.0.0.1');
     socket.setTimeout(1000);

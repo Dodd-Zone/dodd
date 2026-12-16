@@ -19,6 +19,9 @@ import { yamlLib } from './lib/migrations.mjs';
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
+import http from 'node:http';
+import { dashboardBlocks, main as packsMain } from './packs.mjs';
+import { registerDashboardOwner } from './lib/dashboard-ownership.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '..', '..');
@@ -127,6 +130,13 @@ try {
   check('I4: a failure after the rename puts the folder back at its path; no link, no state entry, journal rolled-back',
     p4.ok && p4.version === '1.2.0' && !i4.ok && /rolled back \(rolled-back\)/.test(i4.message) && !isLink(fx) && fs.existsSync(path.join(fx, 'modules', 'fx-beta')) &&
     !fs.existsSync(path.join(V, 'dodd-pack-fx@0.9.0-legacy')) && !readState(V).repos['dodd-pack-fx'] && !pendingTransaction(ws), JSON.stringify(i4));
+  // versions/.install.lock held by a live process (the bootstrap CLI's dodd setup): the move refuses and moves nothing.
+  const installLock = path.join(V, '.install.lock');
+  fs.writeFileSync(installLock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
+  const held = await applyMove(planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog }), opts);
+  check('install refuses while dodd setup holds versions/.install.lock; nothing moved, no transaction begun',
+    !held.ok && held.code === 'busy' && !isLink(fx) && !readState(V).repos['dodd-pack-fx'] && !pendingTransaction(ws), JSON.stringify(held));
+  fs.rmSync(installLock);
   const ok = await applyMove(planInstall({ ...opts, id: 'fx-two', url: url('dodd-pack-fx'), catalog }), opts);
   const release12 = path.join(V, 'dodd-pack-fx@1.2.0');
   check('install replaces the non-Git copy with the release behind a link; the copy is kept as -legacy',
@@ -193,6 +203,67 @@ try {
     fs.existsSync(path.join(V2, 'dodd-pack-workspace-automation@0.1.0-legacy')) && readState(V2).repos['dodd-pack-fz']?.current === '1.0.0');
   const m2 = packMoves(ctx);
   check('after the moves nothing is listed (doctor is quiet)', m2 && !m2.add.length && !m2.install.length && !m2.unknown.length, JSON.stringify(m2));
+
+  // A fresh install: the org has no packages/ folder yet (the CLI makes only dodd-core, versions/ and the
+  // workspace). `dodd packs install` makes it for the pack's link instead of failing with ENOENT.
+  const org3 = path.join(TMP, 'fresh org');
+  const V3 = path.join(org3, 'versions');
+  const core3 = path.join(V3, 'dodd-core@0.52.0');
+  put(core3, 'package.json', JSON.stringify({ name: 'dodd-core', version: '0.52.0' }));
+  fs.mkdirSync(path.join(core3, 'modules'));
+  put(core3, 'packages/job-config/package.json', '{}');
+  flipLink(path.join(core3, 'packages', 'job-config', 'node_modules'), path.join(CORE, 'packages', 'job-config', 'node_modules'));
+  outward.push(path.join(core3, 'packages', 'job-config', 'node_modules'));
+  writeState(V3, { repos: { 'dodd-core': { link: path.join(org3, 'dodd-core'), store: path.join(V3, 'dodd-core.git'), current: '0.52.0', previous: null } } });
+  flipLink(path.join(org3, 'dodd-core'), core3);
+  const ws3 = path.join(org3, 'dodd');
+  put(ws3, 'content/.keep', '');
+  put(ws3, 'dodd.config.yaml', 'instance:\n  kind: personal\n');
+  const opts3 = { ws: ws3, coreRoot: core3, coreVersion: '0.52.0' };
+  const fresh = await applyMove(planInstall({ ...opts3, id: 'fx-two', url: url('dodd-pack-fx'), catalog }), opts3);
+  const freshLink = path.join(org3, 'packages', 'dodd-pack-fx');
+  check('install into a fresh org with no packages/ folder makes it and links the release there',
+    fresh.ok && isLink(freshLink) && fs.existsSync(path.join(freshLink, 'modules', 'fx-alpha')) && readState(V3).repos['dodd-pack-fx']?.current === '1.2.0' && !pendingTransaction(ws3), JSON.stringify(fresh));
+
+  // add/install refuse only for a dashboard that runs from this org's pack folders: a stand-in dashboard on an
+  // ephemeral port answers /api/workspace-config with the workspace it serves.
+  let serves = null;
+  const stand = http.createServer((req, res) => {
+    if (serves === 'not-json') { res.end('hello'); return; }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ path: serves.endsWith('.txt') ? serves : path.join(serves, 'dodd.config.yaml') }));
+  });
+  await new Promise((resolve) => stand.listen(0, '127.0.0.1', resolve));
+  const standPort = stand.address().port;
+  try {
+    serves = path.join(TMP, 'another org', 'dodd');
+    check('a dashboard of a workspace in another org does not block a pack install', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+    serves = ws3;
+    check('this workspace\'s dashboard blocks it', /the dashboard of .* listens on port \d+: stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    serves = path.join(org3, 'second');
+    check('another workspace of the same org blocks it (it loads the same packages/)', /stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    serves = path.join(path.dirname(org3), 'elsewhere', 'notes.txt');
+    check('a listener whose config path is not a Dodd config file is not taken at its word', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    serves = 'not-json';
+    check('a listener that does not say which workspace it serves blocks it', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+  } finally { await new Promise((resolve) => stand.close(resolve)); }
+  check('nothing listening does not block it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+  // A second install of this org moved to another port (its launcher's claim) blocks it, whatever port was probed.
+  const moved = await dashboardBlocks({ port: standPort, org: org3, claimed: () => ({ ws: ws3, port: 48472 }) });
+  check('a dashboard of this org claimed on another port blocks it', /the dashboard of .* listens on port 48472: stop it first/.test(moved ?? ''), moved);
+  // A live claim of this org's workspace on the probed port itself, before anything listens (a startup build).
+  const releaseClaim = registerDashboardOwner(ws3, standPort);
+  try {
+    const building = await dashboardBlocks({ port: standPort, org: org3 });
+    check('a live claim on the probed port blocks it before anything listens', releaseClaim.claimed && new RegExp(`listens on port ${standPort}: stop it first`).test(building ?? ''), building);
+  } finally { releaseClaim(); }
+  check('a released claim no longer blocks it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+  const errs = [];
+  for (const bad of ['0', 'abc', '70000', '0xBB82']) {
+    const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });
+    check(`packs --port ${bad} is refused before anything runs`, code === 2 && /a port number from 1 to 65535/.test(errs.at(-1) ?? ''), errs.at(-1));
+  }
+
 } finally {
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.log(`(cleanup: ${e.message})`); }

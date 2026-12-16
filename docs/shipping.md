@@ -797,6 +797,10 @@ yourself; installs and updates do the same checks.
 node ops/scripts/build-artifact.mjs --tag v0.61.0 --out <dir>
 ```
 
+To test it on a personal machine, add `--allow-local-paths` (the local-path check
+below refuses such a build otherwise), and never publish what it builds.
+`dodd update --from <dir>` and the CLI's `setup --from <dir>` take the `--out` folder.
+
 It works from the tag in `--repo` (default: this checkout), never from the working
 tree, and refuses when `package.json` at the tag carries another version or a
 `NEXT_PUBLIC_*` variable is set (Next would bake it into the build). The export
@@ -1472,7 +1476,16 @@ run of the transaction you leave. It refuses right after a rollback (a second on
 forward: Update moves forward again), and when the previous selection is from before a pack moved
 into the layout (`dodd packs add` or `install`, whose transactions name the whole selection):
 that pack has no release folder to go back to. Before the first committed selection, rollback
-still moves each repo to its own previous release.
+still moves each repo to its own previous release. Before it switches to a release-artifact
+folder it checks that folder: its receipt must name the tarball and pin the manifest the
+update's journal recorded (else, when the release is cached, the cached manifest; before any
+recorded update, only the receipt itself), and every file must match that manifest, as an
+install checks a folder before reusing it. A changed folder is refused with nothing moved.
+`--reextract --yes` moves it aside, extracts the release again from `versions/cache/`, and
+puts the changed folder back if that fails; when the release is not cached, the refusal names
+`fetch-release.mjs --org <org> --tag v<version>` to put it there first. A `--ws` that is no workspace (no
+`content/` and no `dodd.config.yaml`) is refused rather than read as "no saved selections". The
+refusal while the dashboard runs names the port it checked (`--port`, else 38472).
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted
@@ -1513,22 +1526,46 @@ rollback and recovery are the ones above. `prepareArtifactVersion` (`lib/version
 1. fetch and verify the release into `versions/cache/` ([Release artifacts from
    GitHub](#release-artifacts-from-github); `--from <folder>` reads downloaded files
    instead of a bundle), and refuse one whose tag commit is not the plan's;
-2. extract it into a temporary sibling, `versions/.dodd-core@<version>.extract-<pid>`, and
-   create the manifest's links (junctions aimed at the final folder on Windows);
+2. remove what interrupted installs left (`versions/.<name>@<any version>.extract-*`, a stray
+   file of that name too; one a process still holds is skipped and logged), extract it into a
+   temporary sibling,
+   `versions/.dodd-core@<version>.extract-<pid>`, and create the manifest's links (junctions
+   aimed at the final folder on Windows);
 3. run the release's own `ensure-native`: it replaces better-sqlite3's binary only when this
    Node's ABI is not the build's, and that binary's digest goes into the receipt's `repaired`;
    any other changed native file is refused;
 4. check every file against the manifest (`verifyTree` with the manifest digest the fetch
    pinned), write `.dodd-release-receipt.json` (schema `dodd.install-receipt/1`, the
-   bootstrap CLI's), and **rename the folder into place: the commit point**. A crash
+   bootstrap CLI's), and **rename the folder into place: the commit point** (retried for about a
+   second while Windows refuses it with EPERM, EBUSY or EACCES, as a scanner reading the new files
+   makes it do: `locks.mjs` `retrying`; still refused, the install fails with that error and the
+   temporary folder goes when it can, at the latest at the next install or `gc --yes`). A crash
    before it leaves no release folder (the next install removes the temporary one of a
    process that is gone), after it a complete one. The links are checked after the rename.
+
+**One installer or switch at a time: `versions/.install.lock`.** It is taken, with the core's
+`locks.mjs` protocol (record `{ pid, startedAt, by }`, stale once that process is gone; a record the
+core writes also carries its holder's `birth`, an exact start identity that never follows the wall
+clock, and a running pid whose birth differs is a reused pid; the CLI's records stay pid-only), by an
+artifact install, by an update's switch for all of commit (switch, migrations, verify, and the
+rollback of a failed one), by `--phase rollback` when it moves links (refused `busy`, the journal
+stays as it was), by `--recover` (after checking that the transaction's updater is gone), by
+`versions.mjs rollback --yes` and `gc --yes`, and by the GC after an update. The bootstrap CLI's
+`dodd setup` takes the same file for its whole run (fetch, install, `state.json`, the core link).
+So a setup and a core switch exclude each other: whichever comes second is refused (`busy`,
+naming the holder) and changes nothing; a commit refused that way is abandoned, so the running
+release stays. A setup that ran between an update's prepare and its commit is caught too: under
+the lock, commit first checks that the links and `state.json` still are the transaction's *from*
+selection, and abandons it otherwise (`selection-moved`). Within one process the lock is
+re-entrant (a rollback that extracts from the cache, a commit that rolls back).
 
 An installed folder is reused only when its receipt names the same tarball and manifest digest as
 this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`
 and `.next/trace`, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
 without a receipt was not made by an installer and is left alone, and a git prepare never removes an
-artifact folder or one `state.json` names. No `pnpm
+artifact folder or one `state.json` names. A folder with only one of the receipt and the manifest is
+half an artifact: it is refused, never removed as a failed git prepare, and its revision is never read
+with git (no folder without `.git` is: git would answer for a repository around it). No `pnpm
 install` and no build run, so prepare takes seconds. `versions/state.json` records each
 repo's `kind` (`git` or `artifact`, from the folder it switches to). A repo changes kind at
 an update: `upgrade.mjs --dist artifact` moves a git core to release artifacts at its next
@@ -1542,7 +1579,13 @@ cached artifacts of the current and previous releases and of the saved selection
 `--artifacts` runs the update acceptance's release-artifact rows on fixture cores in about a
 minute (`upgrade-txn.selftest.mjs` runs it too): git to artifact, rollback across kinds,
 artifact to artifact, rollback, a crash at each step of prepare and switch with its
-recovery, and a rollback through the cache with a tampered cache refused.
+recovery, a rollback through the cache with a tampered cache refused, `versions/.install.lock`
+held as `dodd setup` holds it (commit, rollback and recovery refused; a setup between prepare and
+commit), a rollback to a changed artifact folder (refused, then `--reextract`), and a commit
+rename Windows refuses twice (retried). An artifact core outside the versions layout cannot be
+adopted: `upgrade.mjs` tells it to reinstall with the bootstrap CLI. `--check` on an artifact
+target says the core's upgrade notes come after the download (`core.notes: "after-download"` in
+the JSON plan; `"in-plan"` for a git target).
 
 **The update acceptance** (`ops/scripts/update-acceptance.mjs`, contract row F10) rehearses
 all of this on disposable installs before a release that changes the updater:
@@ -1628,7 +1671,7 @@ is an extracted artifact with `dodd-release.json` and `.dodd-release-receipt.jso
 node ops/scripts/versions.mjs status            # the links, the release folders and why each is kept
 node ops/scripts/versions.mjs adopt --ws <ws>   # what adopting would do; --yes does it
 node ops/scripts/versions.mjs rollback --ws <ws> --yes   # back to the previous committed selection
-node ops/scripts/versions.mjs gc --yes          # remove release folders nothing uses
+node ops/scripts/versions.mjs gc --yes          # remove release folders nothing uses, and leftovers of interrupted installs
 node ops/scripts/versions.mjs undo --yes        # back to single checkouts (the -legacy folders)
 ```
 
@@ -1662,6 +1705,14 @@ done as one update transaction of kind `install` that a failure or `upgrade.mjs 
   (`modules-missing`) when that release lacks a module the folder there has. A non-Git copy at
   `<org>/packages/<repo>` is replaced; with nothing there it is a fresh install, and the command
   prints the `moduleRoots` line to add.
+
+Both refuse while a dashboard of this org runs: one on `--port` (default `DODD_DASHBOARD_PORT`,
+else 38472) that serves this workspace or another workspace in the same org (they load the same
+`<org>/packages`), one a workspace of this org has claimed on any other port (its launcher's
+claim, `.dodd/run/dashboard-owner.json`), or a listener on `--port` that does not name a Dodd
+config file it serves (`/api/workspace-config`). A dashboard of a workspace in another org is left
+running, so a second install can add its packs. `--port` takes 1–65535. The first pack of a fresh
+org also makes `<org>/packages`.
 
 Either way the old folder is kept as `versions\<repo>@<version>-legacy` until `versions.mjs gc
 --include-legacy`, and a pinned or newly installed pack's entry in `dodd.packs.lock.json` follows.

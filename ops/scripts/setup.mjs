@@ -25,6 +25,7 @@ import { noBrowser } from './lib/action-runtime.mjs';
 import { versionInfo } from './lib/versions.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
+import { ensureNativeRecorded } from './lib/native-repair.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
@@ -363,6 +364,16 @@ export async function setup(o, io) {
 
   // 6. Packs, the existing git way (`dodd packs install`), which needs the versions layout.
   const childEnv = { ...env, DODD_HOME: L.ws, DODD_CORE: L.coreLink };
+
+  // A release artifact ships better-sqlite3 built for the release's Node. On another Node ABI the first
+  // `dodd start` repairs it; do it now, so doctor, the jobs and the packs work before that start too. The
+  // repair is recorded in the install receipt (`repaired`), as the core's own artifact install does.
+  if (kind === 'artifact') {
+    const native = ensureNativeRecorded(core, () => run(path.join(core, 'ops', 'scripts', 'ensure-native.mjs'), [], { env: childEnv, capture: true }).status);
+    if (native.status !== 0) out(`Native SQLite: better-sqlite3 does not load on Node ${io.nodeVersion ?? process.versions.node} yet; run node ${path.join(core, 'ops', 'scripts', 'ensure-native.mjs')} (dodd start runs it too).`);
+    else if (native.recorded) out(`Native SQLite: better-sqlite3 rebuilt for Node ${io.nodeVersion ?? process.versions.node}; recorded in the install receipt.`);
+    if (native.note) out(`Native SQLite: ${native.note}.`);
+  }
   await installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog });
 
   // 7. Harness sync: preview each change and apply it only with a yes.
