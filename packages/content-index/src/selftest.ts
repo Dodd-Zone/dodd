@@ -1,12 +1,13 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  clearContentIndexCache,
   contentPayload,
   indexedNonmatches,
   MAX_FILE_BYTES,
@@ -291,6 +292,20 @@ try {
   runMove("--rollback", join(trashBackup, "manifest.json"));
   checkHit(moved);
 
+  // Set up steady-state freshness fixture before the 512/1024 rebuilds so its files age past the racy window naturally.
+  const steadyRoot = join(root, "steady-freshness");
+  const steadyAlpha = join(steadyRoot, "content", "missions", "alpha", "README.md");
+  const steadyBeta = join(steadyRoot, "content", "missions", "beta", "README.md");
+  const steadySame = join(steadyRoot, "content", "missions", "alpha", "same.md");
+  mkdirSync(join(steadyAlpha, ".."), { recursive: true });
+  mkdirSync(join(steadyBeta, ".."), { recursive: true });
+  writeFileSync(steadyAlpha, "# Alpha\nalpha steadyold token\n");
+  writeFileSync(steadyBeta, "# Beta\nbeta steadybeta token\n");
+  writeFileSync(steadySame, "oldmark");
+  utimesSync(steadySame, 10000, 10000);
+  const steadyCreatedAt = Date.now();
+  assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
+
   for (const fixture of [
     { name: "software-project", count: 512, kind: "design_note", tags: "implementation build deploy" },
     { name: "document-project", count: 1024, kind: "field_report", tags: "measurement evidence report" },
@@ -308,7 +323,184 @@ try {
     assert.equal(warm.refreshed, fixture.count);
     console.log(`index rebuild ${fixture.name} (${fixture.count} Markdown files): ${cold.elapsedMs} ms cold, ${warm.elapsedMs} ms repeat`);
   }
+
+  // Ensure steady-state fixture is past the 2s racy-clean window, then settle its verifiedAt once.
+  const remainMs = 2150 - (Date.now() - steadyCreatedAt);
+  if (remainMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, remainMs);
+  assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
+
+  // 1. Steady-state fast path skips workspace directory walks (0 readdirSync calls).
+  {
+    let readdirCalls = 0;
+    const origReaddir = fs.readdirSync;
+    fs.readdirSync = ((...a: Parameters<typeof origReaddir>) => {
+      readdirCalls++;
+      return origReaddir(...a);
+    }) as typeof origReaddir;
+    try {
+      const res = searchContent(steadyRoot, { query: "steadyold" });
+      assert.equal(res.hits.length, 1);
+      assert.equal(res.refreshed, 0);
+      assert.equal(res.incomplete, false);
+      assert.equal(readdirCalls, 0);
+    } finally {
+      fs.readdirSync = origReaddir;
+    }
+  }
+
+  // 2. Immediate same-tick edit on steady-state cache is reflected synchronously.
+  writeFileSync(steadyAlpha, "# Alpha\nalpha immediate edit\n");
+  const edited = searchContent(steadyRoot, { query: "immediate edit" });
+  assert.equal(edited.hits.length, 1);
+  assert.equal(edited.refreshed, 1);
+  assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 0);
+
+  // 3. Same-size / same-mtime edits: post-racy (via ctimeMs) and same-tick (via racy-clean digest).
+  writeFileSync(steadySame, "newmark");
+  utimesSync(steadySame, 10000, 10000);
+  assert.equal(searchContent(steadyRoot, { query: "newmark" }).hits.length, 1);
+  assert.equal(searchContent(steadyRoot, { query: "oldmark" }).hits.length, 0);
+  writeFileSync(steadySame, "endmark");
+  utimesSync(steadySame, 10000, 10000);
+  assert.equal(searchContent(steadyRoot, { query: "endmark" }).hits.length, 1);
+  assert.equal(searchContent(steadyRoot, { query: "newmark" }).hits.length, 0);
+
+  // 4. Immediate create, rename (including case-only rename and directory rename), and delete on cached workspace.
+  const createdFile = join(steadyRoot, "content", "missions", "alpha", "created.md");
+  const renamedFile = join(steadyRoot, "content", "missions", "alpha", "renamed.md");
+  const renamedUpper = join(steadyRoot, "content", "missions", "alpha", "RENAMED.md");
+  writeFileSync(createdFile, "# Created\ncreatedfresh token\n");
+  const createdRes = searchContent(steadyRoot, { query: "createdfresh" });
+  assert.equal(createdRes.hits.length, 1);
+  assert.equal(createdRes.refreshed, 1);
+  renameSync(createdFile, renamedFile);
+  const renamedRes = searchContent(steadyRoot, { query: "createdfresh" });
+  assert.equal(renamedRes.hits.length, 1);
+  assert.equal(renamedRes.hits[0].path, "content/missions/alpha/renamed.md");
+  renameSync(renamedFile, renamedUpper);
+  const upperRes = searchContent(steadyRoot, { query: "createdfresh" });
+  assert.equal(upperRes.hits.length, 1);
+  assert.equal(upperRes.hits[0].path, "content/missions/alpha/RENAMED.md");
+  rmSync(renamedUpper);
+  assert.equal(searchContent(steadyRoot, { query: "createdfresh" }).hits.length, 0);
+  const movedDirFrom = join(steadyRoot, "content", "missions", "gamma");
+  const movedDirTo = join(steadyRoot, "content", "missions", "gamma-moved");
+  mkdirSync(movedDirFrom, { recursive: true });
+  writeFileSync(join(movedDirFrom, "README.md"), "# Gamma\ngammamovetoken\n");
+  assert.equal(searchContent(steadyRoot, { query: "gammamovetoken" }).hits[0]?.path, "content/missions/gamma/README.md");
+  renameSync(movedDirFrom, movedDirTo);
+  assert.equal(searchContent(steadyRoot, { query: "gammamovetoken" }).hits[0]?.path, "content/missions/gamma-moved/README.md");
+  rmSync(movedDirTo, { recursive: true, force: true });
+  assert.equal(searchContent(steadyRoot, { query: "gammamovetoken" }).hits.length, 0);
+
+  // 5. Visibility / config changes invalidate cached freshness immediately and fail closed on invalid config.
+  const steadyConfig = join(steadyRoot, "dodd.config.yaml");
+  writeFileSync(steadyConfig, "contentIndex:\n  ownerPrivateFolders: [missions/beta]\n");
+  assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 0);
+  writeFileSync(steadyConfig, "contentIndex:\n  ownerPrivateFolders: []\n");
+  assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
+  writeFileSync(steadyConfig, "contentIndex: [broken: yaml: :\n");
+  assert.throws(() => searchContent(steadyRoot, { query: "steadybeta" }), /configuration/);
+  writeFileSync(steadyConfig, "contentIndex:\n  ownerPrivateFolders: []\n");
+  assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
+
+  // 6. External SQLite DML mutation (without version change) is caught via header counter signature.
+  const steadyDb = join(steadyRoot, ".dodd", "index", "content.db");
+  {
+    const ext = new Database(steadyDb);
+    ext.exec(
+      "DELETE FROM knowledge_terms WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/beta/README.md');" +
+        "DELETE FROM docs_fts WHERE rowid=(SELECT rowid FROM docs WHERE path='content/missions/beta/README.md');" +
+        "DELETE FROM docs WHERE path='content/missions/beta/README.md';" +
+        "DELETE FROM links WHERE from_path='content/missions/beta/README.md';",
+    );
+    ext.close();
+  }
+  const recoveredExt = searchContent(steadyRoot, { query: "steadybeta" });
+  assert.equal(recoveredExt.hits.length, 1);
+  assert.equal(recoveredExt.refreshed, 1);
+
+  // 7. Active lock is still honored even when a snapshot is cached.
+  const steadyLock = `${steadyDb}.lock`;
+  writeFileSync(steadyLock, JSON.stringify({ pid: process.pid, started: Date.now() }));
+  assert.throws(() => searchContent(steadyRoot, { query: "steadybeta" }), /being refreshed/);
+  rmSync(steadyLock);
+
+  // 8. New link boundary inside a cached directory fails closed with incomplete=true.
+  if (madeLink) {
+    const cachedLink = join(steadyRoot, "content", "missions", "alpha", "ext-link");
+    symlinkSync(outside, cachedLink, process.platform === "win32" ? "junction" : "dir");
+    try {
+      const linkRes = searchContent(steadyRoot, { query: "escape" });
+      assert.equal(linkRes.hits.length, 0);
+      assert.equal(linkRes.incomplete, true);
+    } finally {
+      rmSync(cachedLink, { recursive: true, force: true });
+    }
+    assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).incomplete, false);
+  }
+
+  // 9. Unreadable directory error on cached workspace falls back cleanly and recovers.
+  {
+    const betaDir = join(steadyRoot, "content", "missions", "beta");
+    const fsMut = fs as unknown as { lstatSync: typeof fs.lstatSync };
+    const origLstat = fs.lstatSync;
+    const origReaddir = fs.readdirSync;
+    fsMut.lstatSync = ((p: fs.PathLike, opts?: any) => {
+      if (p === betaDir) throw new Error("simulated lstat EACCES");
+      return origLstat(p, opts);
+    }) as typeof origLstat;
+    fs.readdirSync = ((p: fs.PathLike, opts?: any) => {
+      if (p === betaDir) throw new Error("simulated readdir EACCES");
+      return origReaddir(p, opts);
+    }) as typeof origReaddir;
+    try {
+      const failRes = searchContent(steadyRoot, { query: "steadybeta" });
+      assert.equal(failRes.incomplete, true);
+      assert.equal(failRes.hits.length, 0);
+    } finally {
+      fsMut.lstatSync = origLstat;
+      fs.readdirSync = origReaddir;
+    }
+    assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
+  }
+
+  // 10. Workspace isolation, bounded LRU eviction (>16 workspaces), and explicit cache clear.
+  const isoA = join(root, "iso-a");
+  const isoB = join(root, "iso-b");
+  mkdirSync(join(isoA, "content", "missions", "shared"), { recursive: true });
+  mkdirSync(join(isoB, "content", "missions", "shared"), { recursive: true });
+  writeFileSync(join(isoA, "content", "missions", "shared", "README.md"), "# Shared\nisoAlphaOnly\n");
+  writeFileSync(join(isoB, "content", "missions", "shared", "README.md"), "# Shared\nisoBetaOnly\n");
+  assert.equal(searchContent(isoA, { query: "isoAlphaOnly" }).hits.length, 1);
+  assert.equal(searchContent(isoB, { query: "isoBetaOnly" }).hits.length, 1);
+  assert.equal(searchContent(isoA, { query: "isoBetaOnly" }).hits.length, 0);
+  assert.equal(searchContent(isoB, { query: "isoAlphaOnly" }).hits.length, 0);
+  if (madeLink) {
+    const isoAlias = join(root, "iso-a-alias");
+    symlinkSync(isoA, isoAlias, process.platform === "win32" ? "junction" : "dir");
+    try {
+      assert.equal(searchContent(isoAlias, { query: "isoAlphaOnly" }).hits.length, 1);
+      writeFileSync(join(isoA, "content", "missions", "shared", "README.md"), "# Shared\nisoAlphaUpdated\n");
+      assert.equal(searchContent(isoAlias, { query: "isoAlphaUpdated" }).hits.length, 1);
+      assert.equal(searchContent(isoAlias, { query: "isoAlphaOnly" }).hits.length, 0);
+    } finally {
+      rmSync(isoAlias, { recursive: true, force: true });
+    }
+  }
+  for (let i = 0; i < 18; i++) {
+    const lruWs = join(root, `lru-${i}`);
+    mkdirSync(join(lruWs, "content", "missions", "one"), { recursive: true });
+    writeFileSync(join(lruWs, "content", "missions", "one", "README.md"), `# LRU ${i}\nlruMarker${i}\n`);
+    assert.equal(searchContent(lruWs, { query: `lruMarker${i}` }).hits.length, 1);
+  }
+  assert.equal(searchContent(join(root, "lru-0"), { query: "lruMarker0" }).hits.length, 1);
+  clearContentIndexCache(steadyRoot);
+  assert.equal(searchContent(steadyRoot, { query: "steadybeta" }).hits.length, 1);
+  clearContentIndexCache();
+
   console.log("content-index selftest passed");
 } finally {
+  clearContentIndexCache();
   rmSync(root, { recursive: true, force: true });
 }
