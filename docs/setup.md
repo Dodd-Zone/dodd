@@ -6,8 +6,8 @@ a workspace.
 
 There are two ways to get the core:
 
-- **[Install](#install)** a release with the npm CLI. You need only Node; this is
-  the way for everyone who uses Dodd.
+- **[Install](#install)** a release with the npm CLI. The core needs only Node
+  (packs still need git in this release); this is the way for everyone who uses Dodd.
 - **[From source](#from-source)**: a git clone, for contributors.
 
 In the paths below:
@@ -77,9 +77,14 @@ check as `not-checked-offline` and the attestation as `not-checked` (offline sou
 type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
 point, `<org>/dodd-core/ops/scripts/dodd.mjs`, for the org you are in (or `--org`):
 `dodd start`, `dodd open`, `dodd update`, `dodd rollback`, `dodd doctor`. Read on
-from [§3](#3-create-a-workspace); §1 and §2 are for source installs. Git is optional:
-setup offers `git init` for the workspace when it finds git, and a catalog pack
-installs with git in this release ([§3](#3-create-a-workspace), step 5).
+from [§3](#3-create-a-workspace); §1 and §2 are for source installs.
+
+The installed core needs no git and no pnpm, to run or to update. Packs do in this
+release: a catalog pack installs with git ([§3](#3-create-a-workspace), step 5), and
+`dodd update` updates packs with git too. Without git it does not see them and leaves
+them as they are, with no warning. pnpm is needed only when a pack that an update
+changes has a `pnpm-lock.yaml` ([maintenance.md](maintenance.md#updating)). setup
+also offers `git init` for the workspace when it finds git.
 
 ## From source
 
@@ -92,8 +97,8 @@ and §3 runs setup from the clone. The dashboard then runs in development mode
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 9.15.0, source installs | The monorepo package manager pinned in `package.json`. An installed release needs no pnpm. | `pnpm --version` in the core checkout |
-| Git, source installs | To get and update a clone of the core. Optional for an installed release. | `git --version` |
+| pnpm 9.15.0, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
+| Git, source installs and packs | To get and update a clone of the core. With an installed release, the core needs no git, but packs install and update with it in this release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
 

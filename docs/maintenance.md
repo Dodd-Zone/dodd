@@ -207,11 +207,18 @@ again. Where the core's release comes from depends on how it was installed:
 - **An installed release** (`npx @dodd-zone/dodd@latest setup`): the newest GitHub
   Release that carries this platform's artifact, checked like at install (its tag on
   `main`, `SHA256SUMS`, the attestation when `gh` is installed;
-  [shipping.md](shipping.md#release-artifacts-from-github)). Nothing is built and no
-  pnpm runs.
+  [shipping.md](shipping.md#release-artifacts-from-github)). Nothing is built. The
+  core's update needs Node and the platform's tools to stop the dashboard
+  (PowerShell on Windows), not pnpm or git.
 - **A clone:** the newest release tag fetched from `origin`, then `pnpm install`.
 
-`dodd rollback` runs `versions.mjs rollback`. It puts back the previous committed
+**Packs** update the git way in this release, with either kind of core: each pack
+moves to its newest release tag whose range fits the core. **That needs git.**
+Without git, `dodd update` does not see the packs and leaves them as they are, with
+no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
+when it is missing, the update fails while preparing, before anything is switched.
+
+`dodd rollback` runs `versions.mjs rollback` and needs no tools beyond Node. It puts back the previous committed
 selection: the core and pack releases and the pack lock as they were before the
 last update. Migrations stay applied unless you add `--revert-migrations`. It refuses
 while the dashboard runs, so stop the dashboard first (Ctrl+C in the window that runs it), and run
