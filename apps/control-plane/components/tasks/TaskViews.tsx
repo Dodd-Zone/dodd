@@ -84,7 +84,7 @@ function Meta({ t, today, meta, hideProject }: { t: Task; today: string; meta: T
       {categoryOfTask(t) === "waiting" && t.waiting_on ? <span className="tk-meta-item">waiting on {t.waiting_on}</span> : null}
       <DueBadge due={isOpen(t) ? t.due : undefined} today={today} scheduled={isOpen(t) ? t.scheduled : undefined} compact />
       {(t.labels ?? []).slice(0, 3).map((l) => (
-        <span key={l} className="tk-chip">#{l}</span>
+        <span key={l} className="tk-chip tk-label">#{l}</span>
       ))}
       <TaskChips chips={meta.chips?.[t.id]} />
     </span>
@@ -101,7 +101,7 @@ function CardFoot({ t, today, meta, hideProject }: { t: Task; today: string; met
       {cl.total ? <span className="tk-meta-item" title={`Checklist ${cl.done} of ${cl.total}`}>{cl.done}/{cl.total}</span> : null}
       {categoryOfTask(t) === "waiting" && t.waiting_on ? <span className="tk-meta-item">on {t.waiting_on}</span> : null}
       {(t.labels ?? []).slice(0, 2).map((l) => (
-        <span key={l} className="tk-chip">#{l}</span>
+        <span key={l} className="tk-chip tk-label">#{l}</span>
       ))}
       <span className="tk-spacer" />
       <DueBadge due={isOpen(t) ? t.due : undefined} today={today} compact />
@@ -205,7 +205,7 @@ function TodayBuckets({ tasks, today, onOpen, selected, meta, hideProject }: Omi
   const props = { today, onOpen, selected, meta, hideProject };
   return (
     <>
-      <Group title="Overdue" tone="danger" tasks={g.overdue} {...props} />
+      <Group title="Overdue" tone="warn" tasks={g.overdue} {...props} />
       <Group title="Doing" tasks={g.doing} {...props} />
       <Group title="Due this week" tone="warn" tasks={g.soon} {...props} />
       <Group title="Planned for today" tasks={g.scheduled} {...props} />

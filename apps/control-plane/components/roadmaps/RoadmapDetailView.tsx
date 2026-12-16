@@ -12,7 +12,7 @@ import type {
 } from "@dodd/roadmaps/types";
 import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
 import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
-import { Icon, type IconName } from "@/components/ui/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { TaskDetail } from "@/components/tasks/TaskDetail";
@@ -24,6 +24,7 @@ import { TaskChip, safeHref, shortLink } from "./TaskChip";
 import { RoadmapLive, useRoadmapLive } from "./RoadmapLive";
 import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
+import { StatusTag } from "@/components/ui/StatusTag";
 
 export interface RoadmapTaskMeta {
   projects: ProjectChoice[];
@@ -37,12 +38,12 @@ export interface RoadmapTaskMeta {
 const STATUS_ORDER: RoadmapItemStatus[] = ["doing", "waiting", "blocked", "todo", "done"];
 /** The summary card reads done first, as frame 0104 and the list cards do. */
 const SUMMARY_ORDER: RoadmapItemStatus[] = ["done", "doing", "waiting", "blocked", "todo"];
-const STATUS_META: Record<RoadmapItemStatus, { label: string; icon: IconName }> = {
-  done: { label: "Done", icon: "success" },
-  doing: { label: "In progress", icon: "play" },
-  waiting: { label: "Waiting", icon: "clock" },
-  blocked: { label: "Blocked", icon: "error" },
-  todo: { label: "To do", icon: "task" },
+const STATUS_META: Record<RoadmapItemStatus, { label: string }> = {
+  done: { label: "Done" },
+  doing: { label: "Doing" },
+  waiting: { label: "Waiting" },
+  blocked: { label: "Blocked" },
+  todo: { label: "To do" },
 };
 
 type FilterMode = "open" | "you" | "all" | "done";
@@ -521,9 +522,9 @@ export function RoadmapDetailView({
                         const meta = STATUS_META[it.effectiveStatus];
                         return (
                           <li key={`${it.id ?? it.title}-${idx}`} className="rm-item" data-status={it.effectiveStatus}>
-                            <span className={`rm-pill rm-p-${it.ready ? "ready" : it.effectiveStatus}`}>
-                              <Icon name={it.ready ? "success" : meta.icon} size={12} /> {it.ready ? "Ready" : meta.label}
-                            </span>
+                            <StatusTag tone={it.ready ? "todo" : it.effectiveStatus} className="rm-pill">
+                              {it.ready ? "Ready" : meta.label}
+                            </StatusTag>
                             <div className="rm-item-body">
                               <div className="rm-item-title">
                                 {it.title}

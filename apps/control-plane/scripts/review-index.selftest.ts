@@ -34,6 +34,7 @@ void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { ReviewList, KIND_LABEL, shortWhen } = await import("../app/review/ReviewList");
 const { ReviewScreen } = await import("../app/review/ReviewScreen");
+const { RoleTag } = await import("../app/review/RoleTag");
 
 let passed = 0;
 const failed: string[] = [];
@@ -203,6 +204,12 @@ check("the list: the title is the link, the word has a glyph, an empty list says
   assert.equal(statusTag({ kind: "update", word: "Pending: not attempted" }), "Pending");
   assert.equal(statusTag({ kind: "activation", word: "Removal waiting for approval" }), "Removed");
   assert.equal(statusTag({ kind: "lessons-paused", word: "Lessons paused: not approved on this machine" }), "Paused");
+  // v0.61 S4: one status vocabulary. Pending waits on you (amber ◷); New, Changed and Removed are to do (○); none is blue.
+  const tag = (word: string) => renderToStaticMarkup(h(RoleTag, { role: "info", glyph: "○", word }));
+  assert.match(tag("Pending"), /data-tone="waiting".*◷/);
+  for (const w of ["New", "Changed", "Removed", "New: waiting for approval"]) assert.match(tag(w), /data-tone="todo".*○/, w);
+  assert.match(tag("Decision requested"), /data-tone="waiting".*◷/, "a decision request waits on you");
+  assert.match(tag("Running"), /data-tone="doing"/, "other info words keep their role");
   // A short time that never wraps; the full time is its title.
   assert.match(out, /<time class="rv-row-when" dateTime="2026-12-02T10:00:00Z" title="2026-12-02 10:00">Dec 2<\/time>/);
   assert.match(out, /<code class="rv-row-ref">a-int<\/code>/, "the record key is shown before the title");

@@ -42,7 +42,7 @@ function Column({ id, level = 2, label, kind, tasks, planned = [], note, selecte
     <section id={id} className="wk-col" data-kind={kind} aria-label={`${label}, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}>
       <Heading className="wk-col-h">
         <span>{label}</span>
-        <span className="s-count" data-tone={kind === "overdue" && tasks.length ? "danger" : undefined}>{tasks.length}</span>
+        <span className="s-count" data-tone={kind === "overdue" && tasks.length ? "warn" : undefined}>{tasks.length}</span>
       </Heading>
       {note ? <p className="wk-col-note">{note}</p> : null}
       {tasks.map((t) => (
