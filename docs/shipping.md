@@ -24,7 +24,7 @@ Ask these in order and stop at the first yes:
 | --- | --- | --- |
 | 1 | Is it about another project's code or repo? | That repo, not Dodd |
 | 2 | Is it knowledge: a fact, a gotcha, a how-to sessions should know? | A **lesson** (`docs/lessons.md`); `portable: true` when it is not tied to one install |
-| 3 | Is it content: a mission, an initiative, a note, a report, a task? | The **workspace**; never shipped |
+| 3 | Is it content: a mission, a note, a report, a task? | The **workspace**; never shipped |
 | 4 | Does it name an org, a person, an internal host, a ticket project, or need org credentials? | That org's **pack**, or a personal pack for personal-only logic ([modules-and-packs.md](modules-and-packs.md)) |
 | 5 | Is it a value for something generic: a schedule, a channel, a repo, a path? | **Workspace config** (`dodd.config.yaml`, module config, `.env`); the mechanism it configures goes in the core |
 | 6 | Is it machinery any install could use: code, a schema, a job, a skill, an agent, a hook, a doc, a `CLAUDE.core.md` rule, a template, a launcher? | The **core** |
@@ -273,9 +273,8 @@ person to say where they go.
    same block into their reports. `lessons.mjs logs` validates it.
 2. **The `proposals-intake` job** (node, daily 07:35, on by default, free) reads
    new logs and reports into `<state>/proposals/queue.json`. Logs come from every
-   session folder (missions, meta initiatives, `meta/sessions/`, `meta/reviews/`);
-   a review's report is any session folder's `report.md`, normally
-   `content/meta/reviews/<session>/report.md`.
+   mission's session folders; a report is any session folder's `report.md` or a
+   job report under `content/ops-runs/`.
    - A candidate's source and full draft determine its identity. Reordering the
      source preserves prior reviews; changed content is a new pending revision,
      linked to earlier same-source/title drafts without inheriting their decisions.
@@ -1822,7 +1821,7 @@ here: the pre-0.2.0 names (`jarvis.config.yaml`, `.jarvis/`, the `jarvis@jarvis`
 plugin, the `jarvis` MCP server), and a `metaMission` key or meta mission from
 before 0.5.0. The code that read those names stays, so such a workspace still
 starts; rename them with `ops/scripts/migrate-dodd-rename.mjs` (`--user` for
-the user settings) and move Dodd's own sessions into `content/meta/` with
+the user settings) and move Dodd's own sessions into a mission with
 `move-content.mjs`.
 
 An install on such a core cannot reach 0.60.0 with Update now or `upgrade.mjs`: the public

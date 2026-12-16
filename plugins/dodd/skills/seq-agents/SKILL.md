@@ -3,7 +3,7 @@ name: seq-agents
 description: Run a synthesis task through N sequential sub-agents using the Sequential coordination protocol from Dochkina (arXiv:2603.28990) — fixed order, loose roles, explicit abstention, optional judge synthesis. Use for research synthesis, code review, investigations, audits — any task where later agents' work should build on earlier agents' findings. DO NOT use for independent parallel lookups (reading unrelated files, separate API calls).
 status: graduated
 graduated: 2026-04-19
-location: plugins/dodd/skills/seq-agents (lab copy retained at labs/sequential-agent-harness/ as development head)
+location: plugins/dodd/skills/seq-agents
 ---
 
 # Dodd Sequential Agents
@@ -91,14 +91,14 @@ If all workers abstained or `with_judge=false`, return the raw history formatted
 
 ### Step 5 — log the run
 
-Write to `labs/sequential-agent-harness/runs/YYYY-MM-DD-<slug>/run.md`:
+Write to the current mission's `evidence/seq-agents/YYYY-MM-DD-<slug>.md` (with no mission, `content/missions/general/evidence/seq-agents/`):
 - Task (verbatim)
 - Per-worker: role chosen (or PASS + reason), output token count estimate, wall time
 - Judge scorecard
 - Abstention rate
 - Notes on parsing failures or anomalies
 
-Keep this log — it's the evidence for whether the pattern is paying its cost. Review after 5 runs against the graduation criterion in the lab README.
+Keep this log — it's the evidence for whether the pattern is paying its cost. Review after 5 runs against the graduation criterion below.
 
 ## History Format
 
@@ -132,7 +132,7 @@ These are load-bearing. Do not drift:
 
 ## Graduation Criterion
 
-**Graduated 2026-04-19** on Phase-5 mission criterion (≥1 new High-severity finding vs single-agent baseline — actual: 8 new Highs on bank Phase-D A/B). Full log at `labs/sequential-agent-harness/runs/2026-04-19-bank-phase-d-variant/run.md`.
+**Graduated 2026-04-19** on Phase-5 mission criterion (≥1 new High-severity finding vs single-agent baseline — actual: 8 new Highs on bank Phase-D A/B).
 
 **Still-open sub-criteria** (for confidence in the pattern, not blocking use):
 

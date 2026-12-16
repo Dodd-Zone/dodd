@@ -227,7 +227,7 @@ gh attestation verify dodd-core-X.Y.Z-win32-x64.tar.gz --repo Dodd-Zone/dodd \
 
 The core has four parts:
 
-- a Markdown content tier: missions, sessions, vault, intel, labs, projects, the inbox (brain dump)
+- a Markdown content tier: missions, sessions, vault, projects, the inbox (brain dump)
   and tasks;
 - a scheduler for recurring jobs, which runs Node scripts and `claude -p` runs;
 - a Next.js dashboard to read and drive all of it;

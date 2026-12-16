@@ -1,7 +1,7 @@
 ---
 name: session-summary
 description: |
-  Log the current session in one file, `summary.md`, under its mission or initiative (a short friction list included), then commit it; the full log (learnings and interaction log) only when asked. Use when the user says "summarize this session", "save session", "log this", "what did we do", "wrap up", or at the end of a substantial Dodd session.
+  Log the current session in one file, `summary.md`, under its mission (a short friction list included), then commit it; the full log (learnings and interaction log) only when asked. Use when the user says "summarize this session", "save session", "log this", "what did we do", "wrap up", or at the end of a substantial Dodd session.
 metadata:
   version: "3.0.0"
   domain: dodd
@@ -26,17 +26,16 @@ If `<workspace>/.dodd/sessions/<session_id>/checkpoint.md` exists, the session w
 
 ## 3. Where it goes
 
-Prefer the Dodd MCP tool **`session_log_write`** (`kind: "summary"`): it finds the folder from the session's existing folder, its task's linked mission or initiative, or its parent session, and works from any working folder (a worktree, Codex, Antigravity). Pass `task` when the session worked on one, `home` when you know better, and `slug` (2-4 words) for a new folder.
+Prefer the Dodd MCP tool **`session_log_write`** (`kind: "summary"`): it finds the folder from the session's existing folder, its task's linked mission, or its parent session (else the general mission), and works from any working folder (a worktree, Codex, Antigravity). Pass `task` when the session worked on one, `home` when you know better, and `slug` (2-4 words) for a new folder.
 
 Without the tool, write it yourself:
 
 | Case | Folder |
 |---|---|
-| The user's work on a mission | `content/missions/<mission>/sessions/YYYY-MM-DD-<slug>/` |
-| Dodd's own work for an initiative | `content/meta/initiatives/<initiative>/sessions/YYYY-MM-DD-<slug>/` |
-| Other Dodd work, or no task | `content/meta/sessions/YYYY-MM-DD-<slug>/` |
+| Work on a mission (work on Dodd itself included) | `content/missions/<mission>/sessions/YYYY-MM-DD-<slug>/` |
+| No mission, or no task | `content/missions/general/sessions/YYYY-MM-DD-<slug>/` |
 
-Reuse the folder that already records this session (`session_id` in its `summary.md` or `handoff.md`). If none fits and the work warrants a new mission or initiative, propose it rather than creating it. There is no top-level `content/sessions/`.
+Reuse the folder that already records this session (`session_id` in its `summary.md` or `handoff.md`). If none fits and the work warrants a new mission, propose it rather than creating it. There is no top-level `content/sessions/`.
 
 ## 4. Write `summary.md`
 
