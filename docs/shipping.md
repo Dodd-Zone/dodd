@@ -1209,54 +1209,76 @@ node ops/scripts/fetch-release.mjs --org <org> --from <folder>    # offline
 
 `fetchRelease` in `lib/release-fetch.mjs` does it in this order, and stops at the first
 failure with a code (`rate-limit`, `off-main`, `no-asset`, `digest`, `manifest`,
-`oversize`, `attestation`, …):
+`oversize`, `attestation`, `busy`, …):
 
 1. **Find the release** through the Releases API: `--tag`, else the latest published
-   one, of a `Dodd-Zone` repository only. The API needs no sign-in, but allows 60
-   requests an hour without a token; one fetch makes three or four (downloads do not count). When a token is at
-   hand (`GH_TOKEN`, `GITHUB_TOKEN`, else `gh auth token`) it is used, and sent to
-   `api.github.com` only, never to a download host. At the limit the message says when
-   it resets, and suggests `gh auth login`, `GH_TOKEN` or `--from`.
-2. **The tag is on main:** the tag's commit (an annotated tag is peeled), then the
-   compare API: `main...<commit>` must be `behind` or `identical`. This runs before
-   anything downloads.
-3. **Pick this platform's assets** (`--platform` overrides): the tarball
+   one that is not a prerelease, of a `Dodd-Zone` repository only; a draft or a tag
+   that is not `v<X.Y.Z>` is refused. The API needs no sign-in, but allows 60 requests
+   an hour without a token; one fetch makes three or four (downloads do not count). When
+   a token is at hand (`GH_TOKEN`, `GITHUB_TOKEN`, else `gh auth token --hostname
+   github.com`) it is used, and sent to `api.github.com` only, never to a download host.
+   At the limit the message says when it resets, and suggests `gh auth login`,
+   `GH_TOKEN` or `--from`. A 5xx from the API is retried once.
+2. **Take the artifact's cache folder,** `<org>/versions/cache/<artifact>/` (the
+   tarball's name without `.tar.gz`): an exclusive lock file, `.fetch.lock`, for the
+   whole run (another run is refused with `busy`; the lock of a process that no longer
+   runs is taken over), and the old `receipt.json` is deleted. A receipt exists only
+   while the files beside it passed every check of the run that wrote it.
+3. **The tag is on main:** the tag's commit (an annotated tag is peeled), then the
+   compare API against the fully qualified branch, `refs/heads/main...<commit>`, so a
+   tag named `main` cannot stand in for it: the status must be `behind` or `identical`
+   with the commit as merge base. This runs before anything downloads.
+4. **Pick this platform's assets** (`--platform` overrides): the tarball
    `dodd-core-<version>-<platform>-<arch>.tar.gz`, its manifest asset
    `<…>.dodd-release.json`, and `SHA256SUMS` (or the tarball's `.sha256`). Each must be
-   served from `github.com/<repo>/releases/download/<tag>/`. A release without this
-   platform's tarball is refused with the platforms it has.
-4. **Download** into `<org>/versions/cache/<artifact>/` (the folder name is the tarball's
-   without `.tar.gz`). An interrupted tarball download resumes from its `.part` file
-   (HTTP Range): up to three tries in one run, and a later run resumes what is left. A
-   resumed file that fails its digest is downloaded once more from the start. More bytes
-   than the release lists are refused, and a redirect never leaves HTTPS. A tarball
-   already in the cache that matches is not downloaded again.
-5. **Digests:** the manifest asset and the tarball must hash to their `SHA256SUMS` lines,
-   and to the digest the Releases API lists for the asset when it has one. A file that
-   does not is deleted. The manifest must be valid and name this repo, name, version,
-   tag commit, platform and tarball.
-6. **Attestation** (owner question Q3; the default is advisory, `ATTESTATION_POLICY`):
+   served from `github.com/<repo>/releases/download/<tag>/` and not be empty. A release
+   without this platform's tarball is refused with the platforms it has.
+5. **Download** into the cache folder. An interrupted tarball download (or a 5xx)
+   resumes from its `.part` file (HTTP Range): up to three tries in one run, and a later
+   run resumes what is left. A resumed file that fails its digest is downloaded once
+   more from the start. More bytes than the release lists are refused, a redirect never
+   leaves HTTPS, a download that sends nothing for 60 s is cut, and the whole fetch
+   stops after 30 minutes. A tarball already in the cache that matches is not
+   downloaded again.
+6. **Digests:** `SHA256SUMS`, the manifest asset and the tarball must hash to the
+   digest the Releases API lists for each when it has one, and the manifest asset and
+   tarball to their `SHA256SUMS` lines. A file that does not is deleted. The manifest
+   must be valid and name this repo, name, version, tag commit, platform and tarball.
+7. **Attestation** (owner question Q3; the default is advisory, `ATTESTATION_POLICY`):
    `gh attestation verify` with the release workflow
    (`.github/workflows/release-artifacts.yml`) as signer and `refs/tags/<tag>` as
-   source, when gh is installed and a token is at hand. Without them the result is
-   `not-checked` and the fetch goes on; when gh runs and rejects the tarball (no
-   attestation counts), the fetch stops.
-7. **Read the tarball,** only now: gunzip with zlib's `maxOutputLength` set from the
-   manifest (its files, their headers and the end marker), then `readTar`. The
-   `dodd-release.json` inside must equal the manifest asset byte for byte, and the files
-   must be exactly the manifest's (path, size, SHA-256).
-8. **Write the receipt,** `receipt.json` beside the cached files (schema
-   `dodd.release-receipt/1`): repo, name, version, tag, commit, platform, arch, `source`
-   (`github` or `folder`), each asset's name, size and SHA-256, `onMain` (`verified` or
-   `not-checked-offline`), `attestation` (`policy`, `result`, `reason`) and `verifiedAt`.
-   The install step will copy it into the release folder as
-   `.dodd-release-receipt.json`; its manifest digest is `verifyTree`'s `manifestSha256`.
+   source, always against github.com (`GH_HOST` is set for the call). gh is found
+   by its absolute path from the absolute `PATH` entries only, never in the current
+   folder (where Windows would look first, so a planted `gh.exe` could receive the token
+   and answer "verified") or through an empty or relative entry; on Windows only
+   `gh.exe` counts. The token lookup uses the same path. Only "gh cannot
+   do the check" is `not-checked` and lets the fetch go on: gh not installed, too old
+   for `--source-ref`, or no token. Anything else that is not verified stops it: gh
+   rejects the tarball, finds no attestation, times out or overflows its output.
+   **Without an attestation, only the release's own `SHA256SUMS` ties the bytes to the
+   repository** (anyone who can upload release assets can replace both); the CLI says
+   so when the result is `not-checked`.
+8. **Read the tarball,** only now: the bytes read are hashed again, gunzipped with
+   zlib's `maxOutputLength` set from the manifest (its files, their headers and the end
+   marker; at most 2 GiB, in memory; tarballs up to 1 GiB), then `readTar`. The
+   `dodd-release.json` inside must equal the manifest asset byte for byte, and the
+   entries must be exactly the manifest's files: regular files only (a link or folder
+   entry is refused), with its path, size and SHA-256.
+9. **Write the receipt,** `receipt.json` (schema `dodd.release-receipt/1`, written
+   atomically): repo, name, version, tag, commit, platform, arch, `source` (`github`
+   or `folder`), each asset's name, size and SHA-256 as read and checked, `onMain`
+   (`verified` or `not-checked-offline`), `attestation` (`policy`, `result`, `reason`)
+   and `verifiedAt`. When step 6, 7 or 8 fails, the manifest and tarball are deleted
+   too, so nothing that failed a check stays under its final name. The install step
+   will copy the receipt into the release folder as `.dodd-release-receipt.json`; its
+   manifest digest is `verifyTree`'s `manifestSha256`.
 
 **Offline, `--from <folder>`:** a folder holding the tarball, its manifest asset and
-`SHA256SUMS`, as downloaded from the release page. Nothing goes to the network: the
-files are copied into the cache and get the same digest, manifest and tarball checks;
-`onMain` is `not-checked-offline` and the attestation `not-checked`. When the folder
-holds more than one version, pass `--tag`.
+`SHA256SUMS`, as downloaded from the release page (regular files; a link is not taken).
+Nothing goes to the network: the files are copied into the cache and get the same
+digest, manifest and tarball checks; `onMain` is `not-checked-offline` and the
+attestation `not-checked`. When the folder holds more than one version, pass `--tag`.
+The folder may not be the cache folder itself.
 
 ### The update transaction (v0.52)
 
