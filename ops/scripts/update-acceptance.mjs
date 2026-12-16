@@ -1127,7 +1127,7 @@ async function artifactRows() {
     check(back.status === 0 && at('0.61.0'), 'on 0.61.0 again, 0.61.2 installed beside it', tailOf(back));
     const from = real(LINK);
     const statusFile = path.join(AWS, '.dodd', 'updates', 'status.json');
-    const u = cmd('update.mjs', node(path.join(from, 'ops', 'scripts', 'update.mjs'), ['--ws', AWS, '--core', LINK, '--port', String(PORT)], { cwd: AWS, label: 'update-busy',
+    const u = cmd('update.mjs', node(path.join(from, 'ops', 'scripts', 'update.mjs'), ['--ws', AWS, '--core', LINK, '--port', String(PORT), '--from', DL], { cwd: AWS, label: 'update-busy',
       extraEnv: { DODD_FIXTURE_HOLD_LOCK: installLock, DODD_FIXTURE_HOLD_PID: String(process.pid) } }));
     const status = (() => { try { return JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch { return {}; } })();
     check(u.status === 1 && status.state === 'failed' && /nothing was rolled back and the dashboard was not started/.test(status.error ?? '') && /another install, update or rollback runs/.test(status.error ?? '') && /--recover --ws/.test(status.error ?? ''),
