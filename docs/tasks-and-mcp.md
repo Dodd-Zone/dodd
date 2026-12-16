@@ -880,10 +880,11 @@ incrementally, and a full scan repeats once a day. Each completed index write pu
 atomic commit witness at `.dodd/index/content.db.state` under the index lock so multiple
 Dodd processes sharing one workspace (such as shared HTTP and stdio MCP servers) can adopt
 a legitimate generation incrementally with zero writes on unchanged reads instead of
-rebuilding. If the witness is missing, malformed, mismatched, or publication was
-interrupted — or if an external tool modified or restored the SQLite database — Dodd fails
-closed, refuses to reuse the unwitnessed database, and rebuilds authoritatively from
-workspace Markdown files. Upgrading an existing pre-witness index incurs a one-time full
+rebuilding. An absent, invalid, or mismatched witness causes Dodd to rebuild the index
+from workspace Markdown files. This covers interrupted publication and database changes
+detected between index operations. Stop all Dodd index users before restoring the SQLite
+file with an external tool. Make content edits in Markdown. Upgrading an existing
+pre-witness index incurs a one-time full
 rebuild to create `.dodd/index/content.db.state` (the same cost as a cold build, recorded
 in `rebuildMs`, typically under a second for ~1,000 files and ~8 s for 10,000 files on
 Windows). Doctor reads the last complete build duration and warns above 2,000 ms.
