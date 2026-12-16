@@ -308,7 +308,7 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
     check(`artifact install: a crash at ${step} leaves no folder and no temporary one`, e?.message === `crash at ${step}` && !fs.existsSync(path.join(AV, 'dodd-core@1.0.0')) && !leftovers().length, `${e?.message} ${leftovers()}`);
   }
   // A killed install leaves its temporary folder: the next install removes it (its process is gone).
-  fs.mkdirSync(path.join(AV, '.dodd-core@1.0.0.extract-999999999', 'x'), { recursive: true });
+  fs.mkdirSync(path.join(AV, `.${'dodd-core@1.0.0'}.extract-999999999`, 'x'), { recursive: true });
   const a100 = await prep('1.0.0');
   const d100 = path.join(AV, 'dodd-core@1.0.0');
   const rc = readReceipt(d100);
