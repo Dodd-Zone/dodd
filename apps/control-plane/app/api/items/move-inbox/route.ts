@@ -21,11 +21,11 @@ export async function POST(req: Request) {
   } catch {
     body = {};
   }
-  const { id, toKind, toSlug, toIntelDomain } = body as {
+  const { id, toKind, toSlug, toDomain } = body as {
     id?: string;
     toKind?: string;
     toSlug?: string;
-    toIntelDomain?: string;
+    toDomain?: string;
   };
 
   if (!id || !toKind) return NextResponse.json({ error: "missing id / toKind" }, { status: 400 });
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
 
   let result: ScaffoldResult;
   try {
-    result = scaffoldItem(toKind, { slug, title, intelDomain: toIntelDomain }, existingBody);
+    result = scaffoldItem(toKind, { slug, title, domain: toDomain }, existingBody);
   } catch (err) {
     const message = (err as Error).message;
     log.warn(`move-inbox failed`, { id, toKind, error: message });

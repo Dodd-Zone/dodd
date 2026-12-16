@@ -71,7 +71,7 @@ await new Promise((r) => feeds.listen(0, "127.0.0.1", r));
 const feedBase = `http://127.0.0.1:${feeds.address().port}`;
 
 fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "moduleRoots: []\nidentity:\n  name: Acceptance Owner\n");
-for (const d of ["content/inbox", "content/vault/lessons", "content/meta"]) fs.mkdirSync(path.join(ws, d), { recursive: true });
+for (const d of ["content/inbox", "content/vault/lessons", "content/missions"]) fs.mkdirSync(path.join(ws, d), { recursive: true });
 projectHubFixture(ws, { base: feedBase });
 const TOKEN = "fixture-deploy-token-41c7";
 const env = { ...process.env, DODD_HOME: ws, DODD_DIST_DIR: DIST, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0", DODD_NO_BROWSER: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_ENV: "production", DODD_FIXTURE_DEPLOY_TOKEN: TOKEN };

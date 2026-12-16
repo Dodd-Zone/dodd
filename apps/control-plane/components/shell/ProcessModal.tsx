@@ -41,7 +41,7 @@ const processKinds = () => contentView().captureKinds.filter((k) => k !== "inbox
 export function ProcessModal() {
   const { processOpen, processId, closeProcess, fireRefresh } = useShellUI();
   const [toKind, setToKind] = useState("");
-  const [intelDomain, setIntelDomain] = useState("tech");
+  const [domainPick, setDomainChoice] = useState("");
   const [toSlug, setToSlug] = useState("");
   const [busy, setBusy] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
@@ -52,7 +52,7 @@ export function ProcessModal() {
   useEffect(() => {
     if (!processOpen) return;
     setToKind(TASK);
-    setIntelDomain("tech");
+    setDomainChoice("");
     setToSlug("");
     setTaskTitle("");
     setOriginal(null);
@@ -76,7 +76,7 @@ export function ProcessModal() {
   if (!processOpen) return null;
 
   const domains = contentView().captureDomains[toKind];
-  const domain = domains?.includes(intelDomain) ? intelDomain : domains?.[0];
+  const domain = domains?.includes(domainPick) ? domainPick : domains?.[0];
 
   const asTask = toKind === TASK;
 
@@ -93,7 +93,7 @@ export function ProcessModal() {
           id: processId,
           toKind,
           toSlug: toSlug.trim() || undefined,
-          ...(domains ? { toIntelDomain: domain } : {}),
+          ...(domains ? { toDomain: domain } : {}),
         });
         setResult({ what: "item", key: r.id, id: r.id, title: kindLabel(toKind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false });
       }
@@ -182,9 +182,9 @@ export function ProcessModal() {
             ) : (
               <>
                 {domains && (
-                  <label id="process-intel-row">
+                  <label id="process-domain-row">
                     Domain
-                    <Select id="process-intel-domain" aria-label="Domain" value={domain} options={domains.map((d) => ({ value: d, label: d }))} onChange={setIntelDomain} />
+                    <Select id="process-domain" aria-label="Domain" value={domain} options={domains.map((d) => ({ value: d, label: d }))} onChange={setDomainChoice} />
                   </label>
                 )}
                 <label>

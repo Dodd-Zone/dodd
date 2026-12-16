@@ -198,7 +198,6 @@ export default async function TodayPage() {
 
   const side = buildSide({
     attention,
-    investigations: (ny.investigations.status === "fulfilled" ? ny.investigations.value : []).map((i) => ({ slug: i.slug, title: displayTitle({ title: i.title, slug: i.slug }), date: i.date, status: i.triage.status, lastReviewed: i.triage.lastReviewed })),
     agentRunning: plan ? plan.doing.filter((t) => t.owner === "ai") : [],
     agentReady: plan?.agent ?? [],
     agentReadyTotal: plan?.readyTotal ?? 0,

@@ -15,11 +15,11 @@ export async function POST(req: Request) {
   } catch {
     body = {};
   }
-  const { kind, slug, title, intelDomain } = body as {
+  const { kind, slug, title, domain } = body as {
     kind?: string;
     slug?: string;
     title?: string;
-    intelDomain?: string;
+    domain?: string;
   };
 
   if (!kind || !slug) return NextResponse.json({ error: "missing kind / slug" }, { status: 400 });
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     );
   }
   try {
-    const result = scaffoldItem(kind, { slug, title, intelDomain });
+    const result = scaffoldItem(kind, { slug, title, domain });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     const message = (err as Error).message;

@@ -63,8 +63,8 @@ reason, checked, confidence }], clusters: [...] }.
 Read <core>/docs/shipping.md ("Where a change goes", "Ideas from sessions"). For each proposal in
 scope (.dodd/proposals/queue.json), including the ones sent to an issue or a task: recommend done
 (built: cite the file and line, the CHANGELOG line, the commit or the release; "probably" is not done) |
-merge-into:<cid> (the clearest, most-mentioned item of a cluster) | initiative:<slug> (an open
-initiative's plan covers it; name the unit) | lesson (knowledge, not machinery) | build (layer core,
+merge-into:<cid> (the clearest, most-mentioned item of a cluster) | mission:<slug> (an open
+mission's plan covers it; name the unit) | lesson (knowledge, not machinery) | build (layer core,
 pack, workspace or another repo; one concrete change; effort and impact) | obsolete (what it is about
 no longer exists; evidence) | keep (the question). Check the core and pack CHANGELOGs, the code, task
 files and earlier reviews' Applied sections. Write <scratch>/maintenance/proposals.json:
@@ -97,7 +97,7 @@ read a project's knowledge through project_get, knowledge_search, knowledge_read
    the new text and the reason, one entry or row each.
 2. Each project's own sources in scope: search for the changed facts and the report's stale phrases;
    report hits that would mislead an agent today. Old session summaries are records: flag one only when
-   it states a current instruction that is wrong; prefer fixing READMEs and intel.
+   it states a current instruction that is wrong; prefer fixing READMEs.
 3. Coverage: untagged content that belongs to a project, projects without a purpose, knowledge several
    projects need that one owns (a candidate for sharing), missing relationships.
 4. Lessons and projects: which lessons each project's agents most need, and whether a source should

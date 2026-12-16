@@ -74,7 +74,7 @@ async function main() {
     assert.match(feed.sources.broken.error ?? "", /provider is unavailable/);
     assert.doesNotThrow(() => inboundCachedCount(), "a cache callback cannot break the shell");
     const attention = buildAttention({
-      jobs: [], reports: [], inbound: feed, ci: null, investigations: [], rules: installed.attention,
+      jobs: [], reports: [], inbound: feed, ci: null, rules: installed.attention,
     });
     assert.ok(attention.some(item => item.title === "Package attention check failed"));
 

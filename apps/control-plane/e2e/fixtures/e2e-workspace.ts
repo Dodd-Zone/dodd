@@ -190,7 +190,7 @@ ${rows}
   askDecision(path.join(root, ".dodd"), { question: "Approve the evidence retention policy for imported statements?", options: ["yes", "no", "later"], asked_by: { kind: "task", ref: made[12].id } }, { resolveTask: (ref: string) => store.get(ref)?.id ?? null });
   askDecision(path.join(root, ".dodd"), { question: "Ship Orbit 2.8.1 on Friday or wait for the crash fix?", options: ["Friday", "wait"], asked_by: { kind: "task", ref: made[7].id } }, { resolveTask: (ref: string) => store.get(ref)?.id ?? null });
 
-  // ---- missions, investigations, sessions filed under them -----------------------------------------
+  // ---- missions, sessions filed under them ---------------------------------------------------------
   const mission = (slug: string, title: string, status: string, project: string, prio: string, objective: string) =>
     put(`content/missions/${slug}/README.md`, `---\ntype: mission\nschema_version: 1\nstatus: ${status}\ncreated: "${slug.slice(0, 10)}"\npriority: ${prio}\ntags: [ops, reports]\nproject: ${project}\n---\n\n# Mission: ${title}\n\n## Objective\n\n${objective}\n\n## Status\n\n${"Progress is tracked in the roadmap; the open questions are with the owner. ".repeat(3)}\n`);
   mission("2026-12-01-atlas-hardening", "Atlas deployment hardening and recovery readiness", "active", "ATLAS", "P1", "Harden the deploy path and prove the rollback works under a real incident drill.");
@@ -200,7 +200,6 @@ ${rows}
   mission("2026-12-10-draft-export-review", "Review the export design", "draft", "", "P2", "A draft mission with no project yet.");
   put("content/missions/2026-12-01-atlas-hardening/sessions/2026-12-02-first-drill/summary.md", `---\nschema: 3\ntitle: "Session: First rollback drill"\ndate: "2026-12-02"\nharness: claude-code\n---\n\n# First rollback drill\n\nRan the drill against staging; the rollback took nine minutes.\n`);
   put("content/missions/2026-12-03-orbit-release-train/sessions/2026-12-05-cache-spike/summary.md", `---\nschema: 3\ntitle: "Session: Offline cache spike"\ndate: "2026-12-05"\nharness: codex\n---\n\n# Offline cache spike\n\nFound the empty-cache crash.\n`);
-  put("content/vault/investigations/2026-12-06-export-slowdown/README.md", `---\ntype: investigation\nstatus: active\ncreated: "2026-12-06"\nproject: ATLAS\n---\n\n# Why the nightly export slowed down\n\nThe export doubled in duration after the storage move.\n\n## Findings\n\n- Checksums are computed twice.\n`);
 
   // ---- roadmaps ---------------------------------------------------------------------------------------
   put("content/roadmaps/2026-q4-atlas-recovery/README.md", `---\ntype: roadmap\ntitle: Atlas recovery readiness\nstatus: active\n---\n\n# Atlas recovery readiness\n\nGet from an untested rollback to a practised one.\n`);
@@ -238,16 +237,12 @@ phases:
   put("content/roadmaps/2026-q4-orbit-release/README.md", `---\ntype: roadmap\ntitle: Orbit 2.8 release train\nstatus: active\n---\n\n# Orbit 2.8 release train\n`);
   put("content/roadmaps/2026-q4-orbit-release/streams/train.yaml", `stream: train\ntitle: Release train\nphases:\n  - id: "1"\n    title: Candidate\n    items:\n      - { step: "1.1", title: Cut 2.8.1, status: doing, task: ${made[7].id} }\n      - { step: "1.2", title: Fix the cold start crash, status: todo, task: ${made[6].id} }\n`);
 
-  // ---- library: knowledge, intel, decisions, learnings --------------------------------------------------
+  // ---- library: knowledge, decisions, learnings ---------------------------------------------------------
   const note = (rel: string, type: string, title: string, extra = "") => put(rel, `---\ntype: ${type}\ntitle: ${title}\ncreated: 2026-12-0${1 + (rel.length % 8)}\ntags: [export, ops]\n${extra}---\n\n# ${title}\n\n${"This record explains what was found, how it was checked, and what to do next. ".repeat(6)}\n\n## Details\n\n- A first detail.\n- A second detail.\n`);
   note("content/vault/learnings/export-checksums/README.md", "learning", "Export checksums are computed twice");
   note("content/vault/learnings/known-issues/README.md", "learning", "Known issues and tool gotchas");
   note("content/vault/decisions/storage-account-move/README.md", "decision", "Move exports to the new storage account");
   note("content/vault/decisions/retention-policy/README.md", "decision", "Retention policy for imported statements");
-  note("content/intel/tech/object-storage-pricing/README.md", "intel", "Object storage pricing, December", "source: https://example.test/pricing\n");
-  note("content/intel/tech/offline-cache-patterns/README.md", "intel", "Offline cache patterns for mobile clients", "source: https://example.test/cache\n");
-  note("content/intel/internal/incident-review-oct/README.md", "intel", "October rollback incident review");
-  note("content/labs/dashboard-widgets/README.md", "lab", "Dashboard widget experiments");
 
   // ---- lessons (approved baseline, then pending changes) ----------------------------------------------
   const lessonsDir = path.join(root, "content", "vault", "lessons");
@@ -336,7 +331,7 @@ phases:
   if (examples) {
     // Use the same local intake and activation paths as the dashboard tests.
     // Only our fixed synthetic view is approved. It receives no runtime grants.
-    const log = `content/meta/sessions/${ymd(0)}-example/interaction-log.md`;
+    const log = `content/missions/general/sessions/${ymd(0)}-example/interaction-log.md`;
     put(log, [
       "---", "date: " + ymd(0), "---", "", "```yaml",
       "lesson-candidates:",

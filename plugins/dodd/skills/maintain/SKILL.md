@@ -36,7 +36,7 @@ The learning loop collects lessons, candidates and proposals; projects collect k
 ### 1. Start from the report
 
 - **Read** the newest `content/ops-runs/maintenance-review/YYYY-MM/YYYY-MM-DD-maintenance-review.json`, or run `node <core>/ops/scripts/lessons.mjs review --json` for a fresh one.
-- **Find the previous review:** the newest `content/meta/reviews/*-dodd-maintenance-review/`. Its date is `<since>`.
+- **Find the previous review:** the newest `content/ops-runs/dodd-maintain/*/*-dodd-maintain.md`. Its date is `<since>`.
 - **Build the reference facts:** what changed since `<since>`:
   - lessons rewritten, superseded or retired (`git log --since <since> -- content/vault/lessons`);
   - decisions in `content/vault/decisions/`;
@@ -99,7 +99,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
 
 ### 7. Write the report
 
-- **Where:** `content/meta/reviews/YYYY-MM-DD-dodd-maintenance-review/report.md`, plus a `summary.md` and an `evidence/` folder for the suggestion and correction files.
+- **Where:** `content/ops-runs/dodd-maintain/YYYY-MM/YYYY-MM-DD-dodd-maintain.md`, like other job reports. The suggestion and correction files stay in `<scratch>/maintenance/`; the report names what they held.
 - **What it holds:**
   - **findings by area,** each with its evidence;
   - **what was suggested** (counts by action);
@@ -127,7 +127,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
 
 | Output | Where |
 | --- | --- |
-| The report, summary, evidence | `content/meta/reviews/YYYY-MM-DD-dodd-maintenance-review/` |
+| The report | `content/ops-runs/dodd-maintain/YYYY-MM/YYYY-MM-DD-dodd-maintain.md` |
 | Suggestions | On the queue items (the Lessons and Proposals pages show them) |
 | Knowledge-update proposals | `/library/project-context` (review and apply) |
 | Applied changes | Lessons, queue decisions, content, `project-context.yaml`, committed |

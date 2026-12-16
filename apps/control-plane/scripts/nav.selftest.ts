@@ -8,8 +8,7 @@
 //   - display.pages still hides workspace pages (Work then opens Missions),
 //     keeps its order inside a destination, drops retired ids quietly and
 //     reports unknown ones; Library and Sessions can't be hidden;
-//   - each path lands on its destination and page (/missions/investigations,
-//     /investigations, /roadmaps/x, /status, /activity, /pulse, /sessions/codex,
+//   - each path lands on its destination and page (/missions/x, /roadmaps/x, /status, /activity, /pulse, /sessions/codex,
 //     /library/lessons, /packs/x), the longest match winning; /api/ belongs to none;
 //   - a destination's tab paths are tab pages; a page under one is not;
 //   - phone tabs are Today, Review, Capture, Work, More (the frames' order),
@@ -114,8 +113,7 @@ check("paths land on their destination and page", () => {
   assert.equal(at("/"), "today");
   assert.equal(at("/tasks"), "work/tasks");
   assert.equal(at("/missions"), "work/missions");
-  assert.equal(at("/missions/investigations"), "work/missions");
-  assert.equal(at("/investigations"), "work/missions");
+  assert.equal(at("/missions/x"), "work/missions");
   assert.equal(at("/roadmaps/atlas"), "work/roadmaps");
   assert.equal(at("/inbound"), "work/inbound");
   assert.equal(at("/inbox"), "work/inbox");
@@ -127,7 +125,7 @@ check("paths land on their destination and page", () => {
   assert.equal(at("/library/project-context/updates"), "knowledge/project-context", "the longest match wins over /library");
   assert.equal(at("/review/updates"), at("/review"), "a knowledge update is reviewed under Review (Q84)");
   assert.equal(at("/review/lessons"), at("/review"), "lesson approval is under Review (Q84)");
-  assert.equal(at("/library/investigations"), "knowledge", "an old Library address with no tab still lands in Knowledge");
+  assert.equal(at("/library/old-tab"), "knowledge", "an old Library address with no tab still lands in Knowledge");
   assert.equal(at("/sessions"), "activity/sessions");
   assert.equal(at("/sessions/codex"), "activity/sessions");
   assert.equal(at("/activity"), "activity/feed", "the feed is Activity's (Q90)");

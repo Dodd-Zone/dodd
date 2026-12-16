@@ -3,7 +3,7 @@
 // Missions: the register (frame 0158) in the R4 RegisterSplit, with the mission inspector (0103/0105)
 // beside it at 1241px and up (the first row by default), a sheet at 761-1240px, a detail page on a
 // phone. The map was dropped in v0.53 (Q92). One toolbar row: a filter, a status switch (Active by
-// default) and a project filter; the three groups (missions, Dodd itself, investigations) follow.
+// default) and a project filter; the missions follow.
 // "Open ground" (what needs you and belongs to no mission) closes the list on the Active view as
 // labelled rows, so nothing that needs you is hidden.
 
@@ -12,17 +12,16 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Select } from "@/components/primitives/Select";
 import { CompactFilters } from "@/components/ui/CompactFilters";
-import { InvestigationInspector, MissionInspector } from "@/components/missions/MissionInspector";
-import { INV_PREFIX, MissionRegister, rowId } from "@/components/missions/MissionRegister";
+import { MissionInspector } from "@/components/missions/MissionInspector";
+import { MissionRegister, rowId } from "@/components/missions/MissionRegister";
 import { RegisterSplit, useSplitMode } from "@/components/register/RegisterSplit";
-import { PageHeading, PageTabs } from "@/components/ui/PageFrame";
+import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { StatusTag } from "@/components/ui/StatusTag";
 import type { MissionInspect } from "@/lib/mission-checkpoints";
 import { keepCards as keep, showOpenGround } from "@/lib/missions-filter";
 import { DueBadge } from "@/components/ui/Badges";
 import type { MissionCard, MissionFlag, MissionsData } from "@/lib/data/missions";
-import { INVESTIGATIONS_PATH } from "@/lib/investigation-routes";
 import { RecordTitle } from "@/components/shell/RecordTitle";
 
 const STATUSES = [
@@ -43,7 +42,7 @@ function OpenGround({ ground, today }: { ground: MissionsData["openGround"]; tod
   return (
     <section className="mr-region mr-ground" aria-labelledby="mr-ground-h">
       <h2 className="region-title" id="mr-ground-h">
-        Open ground <small>not in any mission or initiative</small>
+        Open ground <small>not in any mission</small>
       </h2>
       <ul className="og-list">
         {ground.flags.map((f) => (
@@ -89,14 +88,8 @@ function Region({ id, title, note, children }: { id: string; title: string; note
   );
 }
 
-/** The inspector for a register id: `inv:<slug>` is an investigation (its workbench link), any other id a
- *  mission or initiative by slug (a deep link to one that does not exist says so). */
-export function inspectorFor(id: string, data: MissionsData, inspects: Record<string, MissionInspect>, unreadableRoadmaps: number): ReactNode {
-  if (id.startsWith(INV_PREFIX)) {
-    const slug = id.slice(INV_PREFIX.length);
-    const inv = data.investigations.find((m) => m.slug === slug);
-    if (inv) return <InvestigationInspector card={inv} />;
-  }
+/** The inspector for a register id: a mission by slug (a deep link to one that does not exist says so). */
+export function inspectorFor(id: string, inspects: Record<string, MissionInspect>, unreadableRoadmaps: number): ReactNode {
   return <MissionInspector inspect={inspects[id] ?? { slug: id, card: null, checkpoints: [], unreadableRoadmaps }} closeHref="/missions" />;
 }
 
@@ -107,18 +100,15 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
   const [query, setQuery] = useState("");
   const [project, setProject] = useState("");
 
-  const all = useMemo(() => [...data.missions, ...data.initiatives, ...data.investigations], [data.missions, data.initiatives, data.investigations]);
+  const all = data.missions;
   const counts = useMemo(() => Object.fromEntries(STATUSES.map((s) => [s.id, all.filter((m) => m.status === s.id).length])), [all]);
   const q = query.trim().toLowerCase();
   const projects = useMemo(() => [...new Set(all.map((m) => m.project).filter((k): k is string => !!k))].sort(), [all]);
   const needing = all.filter((m) => m.flags.length > 0).length;
-  const initiatives = data.initiatives.filter((m) => m.kind === "initiative").length;
   const showGround = showOpenGround(data, status, q, project);
 
   const missions = keep(data.missions, status, q, project);
-  const metas = keep(data.initiatives, status, q, project);
-  const invs = keep(data.investigations, status, q, project);
-  const ids = [...missions, ...metas, ...invs].map(rowId);
+  const ids = missions.map(rowId);
   const filtered = !!(q || project);
   // The empty view's action: a status that has rows (with only drafts, Active would show the same empty view).
   const withRows = STATUSES.find((s) => s.id !== status && counts[s.id] > 0);
@@ -128,9 +118,8 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
     <>
       <label className="a-field">
         <Icon name="search" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={phone ? "Filter…" : `Filter ${all.length} records…`} aria-label="Filter missions, initiatives and investigations" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={phone ? "Filter…" : `Filter ${all.length} records…`} aria-label="Filter missions" />
       </label>
-      <Link className="mr-investigations-link" href={INVESTIGATIONS_PATH}>Investigations</Link>
       <CompactFilters summary={project || (!q && status !== "active") ? "On" : undefined}>
         <div className="a-seg" role="group" aria-label="Status">
           {STATUSES.map((s) => (
@@ -170,7 +159,7 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
             ) : null
           }
         >
-          {filtered ? "No mission, initiative or investigation matches." : "Every record has another status."}
+          {filtered ? "No mission matches." : "Every mission has another status."}
         </EmptyBlock>
       )}
       {showGround ? <OpenGround ground={data.openGround} today={today} /> : null}
@@ -183,21 +172,13 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
       <div className="missions-head">
         <PageHeading
           title="Missions"
-          sub={`${data.missions.length} mission${data.missions.length === 1 ? "" : "s"}${initiatives ? ` · ${initiatives} initiative${initiatives === 1 ? "" : "s"}` : ""} · ${needing} with something that needs you`}
-        />
-        <PageTabs
-          label="Missions views"
-          current="missions"
-          tabs={[
-            { id: "missions", label: "Missions", href: "/missions" },
-            { id: "investigations", label: "Investigations", href: INVESTIGATIONS_PATH },
-          ]}
+          sub={`${data.missions.length} mission${data.missions.length === 1 ? "" : "s"} · ${needing} with something that needs you`}
         />
       </div>
 
       <div className="missions-body">
         <RegisterSplit
-          label="Missions, initiatives and investigations"
+          label="Missions"
           param="mission"
           shallow
           keepUnlisted
@@ -211,18 +192,10 @@ export function MissionsView({ data, tasksUnreadable, inspects, unreadableRoadma
               <Region id="mr-missions" title="Missions" note={`${missions.length} shown`}>
                 <MissionRegister label="Missions" noun="mission" cards={missions} empty={none("mission", data.missions, "No missions yet.")} />
               </Region>
-              {data.initiatives.length ? (
-                <Region id="mr-meta" title="Dodd itself" note="initiatives and Dodd's own tasks">
-                  <MissionRegister label="Dodd itself" noun="initiative" cards={metas} empty={none("initiative", data.initiatives, "No initiatives yet.")} />
-                </Region>
-              ) : null}
-              <Region id="mr-investigations" title="Investigations" note={<>open is Draft, resolved is Complete · <Link href={INVESTIGATIONS_PATH}>open the workbench</Link></>}>
-                <MissionRegister label="Investigations" noun="investigation" cards={invs} empty={none("investigation", data.investigations, "No investigations yet.")} />
-              </Region>
               {showGround ? <OpenGround ground={data.openGround} today={today} /> : null}
             </>
           )}
-          inspector={(id) => inspectorFor(id, data, inspects, unreadableRoadmaps)}
+          inspector={(id) => inspectorFor(id, inspects, unreadableRoadmaps)}
         />
       </div>
     </div>

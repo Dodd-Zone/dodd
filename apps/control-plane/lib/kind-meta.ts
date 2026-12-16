@@ -2,7 +2,7 @@
 // view (content.yaml, or lib/content-model-defaults.ts). The kind/status COLORS
 // themselves live in globals.css as CSS custom properties (--kind-*, --status-*)
 // keyed off [data-kind] / status class; a kind with no token of its own names
-// another kind's token as its `dot` (investigation uses decision's).
+// another kind's token as its `dot` (roadmap uses mission's).
 
 import { contentView } from "./content-model-client";
 

@@ -474,8 +474,8 @@
   flex: 0 0 auto;
   background: var(--fg-4);
 }
-/* min-width, not width. A fixed 8ch clipped "Investigation" to
-   "Investiga…", and widening the column to fit it would have spent 13ch of
+/* min-width, not width. A fixed 8ch clipped a long kind label such as
+   "Inbox item", and widening the column to fit it would have spent 13ch of
    gutter on every row to accommodate 7 items out of 316. A minimum aligns the
    titles of every common kind (Report, Session, Mission, Project — all ≤7ch)
    and lets the rare long one push its own title right, which costs alignment
@@ -483,13 +483,10 @@
 .lib-kind[data-kind="report"] { background: var(--kind-report); }
 .lib-kind[data-kind="mission"] { background: var(--kind-mission); }
 .lib-kind[data-kind="session"] { background: var(--kind-session); }
-.lib-kind[data-kind="lab"] { background: var(--kind-lab); }
-.lib-kind[data-kind="intel"] { background: var(--kind-intel); }
 .lib-kind[data-kind="decision"] { background: var(--kind-decision); }
 .lib-kind[data-kind="learning"] { background: var(--kind-learning); }
 .lib-kind[data-kind="project"] { background: var(--kind-project); }
 .lib-kind[data-kind="inbox-item"] { background: var(--kind-inbox-item); }
-.lib-kind[data-kind="investigation"] { background: var(--kind-investigation); }
 .lib-kind[data-kind="ops-job"] { background: var(--kind-ops-job); }
 .lib-kind[data-kind="doc"] { background: var(--kind-doc); }
 

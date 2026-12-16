@@ -230,8 +230,7 @@ priorities:                       # highest first
   names a project keeps it. A backlog project ("BACKLOG") is the usual choice, so
   nothing is left unfiled. Removing that project clears the default. A
   hand-edited `defaultProject` that names no project is ignored.
-- **Projects on content.** A mission, initiative, lab, intel entry or project
-  folder can carry `project: <KEY>` in its README frontmatter; the Missions page
+- **Projects on content.** A mission or project folder can carry `project: <KEY>` in its README frontmatter; the Missions page
   shows it and its filter matches it. Sessions belong to their mission's project.
 - **Removing** a status, priority or project that tasks use moves those tasks,
   when the settings are saved, to the one you pick, else to the first open status,
@@ -239,8 +238,7 @@ priorities:                       # highest first
 - A free-text project (one not in the settings, such as a mission slug from
   before the file existed) is kept and offered as "not in the settings" until the
   task moves to a real project. A project's `link` choices come from
-  `content/projects/{work,personal}/*` and active and draft missions and
-  initiatives.
+  `content/projects/{work,personal}/*` and active and draft missions.
 
 **Comments** are the task's conversation. They are stored in
 `content/tasks/comments/<id>.jsonl`, one JSON object per line. The author is:
@@ -554,8 +552,7 @@ A Claude Code session counts as **tracked** when any of these holds:
 
 - a task lists it in `sessions`;
 - a session log records its id as `session_id` (or an older `claude_session`, `codex_session` or `antigravity_session`) in the first 2000
-  characters of `summary.md`, `handoff.md` or `interaction-log.md`, in any session folder: under a mission, under a
-  meta initiative, in `content/meta/sessions/` or in `content/meta/reviews/`;
+  characters of `summary.md`, `handoff.md` or `interaction-log.md`, in any mission's session folder;
 - it was dismissed (`.dodd/sessions/dismissed/<id>`);
 - it is a scheduled job run.
 
@@ -590,17 +587,17 @@ the workspace the server runs for (`DODD_HOME`):
 
 - **Input:** `session_id`, `kind` (`summary`, `handoff`, `checkpoint`,
   `interaction-log` or `learnings`), `content` (the whole file), and optionally
-  `home` (`missions/<m>`, `meta/initiatives/<i>` or `meta`), `slug`, `task`,
+  `home` (`missions/<m>`), `slug`, `task`,
   `date` and `dry_run`.
 - **The folder** (`packages/lessons/src/session-home.mjs`, shared with the
   checkpoint hook), first match wins:
   1. the folder that already records this session;
   2. the `home` given;
   3. the session's task (the presence record's `task`, else a task whose
-     `sessions:` lists the id): its first `links:` entry that names a mission
-     or initiative, else `meta` for project META;
+     `sessions:` lists the id): its first `links:` entry that names a mission;
   4. the parent session's home (presence `parent`);
-  5. `content/meta/sessions/`.
+  5. the general mission, `content/missions/general/sessions/`. Its `README.md`
+     is written on the first log there when the workspace has none.
 
   A new folder is `YYYY-MM-DD-<slug>`, or `YYYY-MM-DD-s-<first 8 of the id>`.
 - **Checks:**
@@ -776,7 +773,7 @@ workspace points at the core checkout.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions and initiatives (an initiative is marked `meta:`). The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
+| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
 | `task_list` | Filtered task list. `scope` (the work scopes in [dashboard.md](dashboard.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. |
 | `task_create` | Create a task. |
@@ -924,7 +921,7 @@ workspace's `.claude/settings.json`.
 
 | Skill | For |
 | --- | --- |
-| `dodd:session-summary` | Log a session under its mission, or Dodd's own work in `content/meta/`: one `summary.md` (schema 3, with a short friction list) through `session_log_write`; the full log (`learnings.md`, `interaction-log.md`) on request. |
+| `dodd:session-summary` | Log a session under its mission (else the general mission): one `summary.md` (schema 3, with a short friction list) through `session_log_write`; the full log (`learnings.md`, `interaction-log.md`) on request. |
 | `dodd:handoff` | A briefing for the next session. |
 | `dodd:improve` | Review session logs for recurring friction and propose fixes. |
 | `dodd:maintain` | The monthly maintenance review: lessons, both queues, rules and memories, project knowledge, stale content and cleanup, from the `maintenance-review` job's report; suggestions on every queued item, changes only with your yes ([lessons.md](lessons.md), "The monthly maintenance review"). |

@@ -38,7 +38,7 @@ void (async () => {
   const stream = (id: string, mission: string | undefined, items: ResolvedRoadmapItem[], over: Record<string, unknown> = {}) =>
     ({ id, title: `Stream ${id}`, mission, phases: [{ id: "p1", title: "Phase 1", items }], ...over }) as unknown as ResolvedRoadmap["streams"][number];
   const roadmap = (slug: string, streams: ResolvedRoadmap["streams"], over: Partial<ResolvedRoadmap> = {}): ResolvedRoadmap =>
-    ({ slug, title: `Roadmap ${slug}`, missions: [], initiatives: [], streams, ...over }) as ResolvedRoadmap;
+    ({ slug, title: `Roadmap ${slug}`, missions: [], streams, ...over }) as ResolvedRoadmap;
 
   const A = "2026-11-03-deploy";
   const roadmaps = [
@@ -50,7 +50,7 @@ void (async () => {
         item("Evidence retention", "blocked", { blockers: [{ ref: "T-0005", kind: "task", status: "open", resolved: false }, { ref: "1", kind: "step", resolved: true }] }),
       ]),
       stream("tele", `missions/${A}`, [item("Spans", "done")]),
-      stream("other", "meta/initiatives/2026-12-01-core/README.md", [item("Core step", "done")]),
+      stream("other", "missions/2026-12-01-core/README.md", [item("Core step", "done")]),
       stream("bad", `missions/${A}/README.md`, [item("never shown", "todo")], { error: "bad json" }),
     ]),
     roadmap("r2", [stream("loose", undefined, [item("Owned by the roadmap", "todo")])], { missions: ["missions/2026-11-20-relay/README.md"] }),
@@ -61,7 +61,6 @@ void (async () => {
   check("a mission is named by a path, a folder or a bare slug", () => {
     assert.equal(lib.missionSlugOf(`content/missions/${A}/README.md`), A);
     assert.equal(lib.missionSlugOf(`missions\\${A}\\README.md`), A);
-    assert.equal(lib.missionSlugOf("meta/initiatives/2026-12-01-core"), "2026-12-01-core");
     assert.equal(lib.missionSlugOf(A), A);
     assert.equal(lib.missionSlugOf(undefined), null);
     assert.equal(lib.missionSlugOf("some/other/place.md"), null);
@@ -70,7 +69,7 @@ void (async () => {
   const by = lib.checkpointsBySlug(roadmaps);
   check("checkpoints are the steps of the streams that name the mission, in order, across roadmaps", () => {
     assert.deepEqual(by.get(A)?.map((c) => c.title), ["Scheduler restart", "Health checks", "Rollback dry-run", "Evidence retention", "Spans"]);
-    assert.deepEqual(by.get("2026-12-01-core")?.map((c) => c.title), ["Core step"], "an initiative is a mission for this");
+    assert.deepEqual(by.get("2026-12-01-core")?.map((c) => c.title), ["Core step"], "another mission keeps its own steps");
   });
 
   check("a stream without a mission goes to its roadmap's one mission, and to nobody's when it names several", () => {
@@ -96,18 +95,16 @@ void (async () => {
     tasks: [{ id: "T-9", title: "Verify the probes", owner: "me", status: "todo", due: "2026-12-20", late: false }], next: null,
     flags: [{ rank: 2, severity: "attention", title: "Answer Q-017", href: "/?need=2" }], recent: false, ...over,
   });
-  const data: MissionsData = { missions: [card(), card({ id: "q", slug: "quiet", title: "Quiet" })], initiatives: [], investigations: [], openGround: { flags: [], tasks: [], moreTasks: 0 } };
+  const data: MissionsData = { missions: [card(), card({ id: "q", slug: "quiet", title: "Quiet" })], openGround: { flags: [], tasks: [], moreTasks: 0 } };
   const joined = lib.withCheckpoints(data, by);
   const html = (slug: string, unreadable = 0) => {
     const p = inspectorParts(lib.inspectMission(slug, joined, by, unreadable), "/missions");
     return { p, markup: renderToStaticMarkup(h(Fragment, null, p.children, p.actions)) };
   };
 
-  check("the register's cards carry their counts; investigations do not", () => {
+  check("the register's cards carry their counts", () => {
     assert.deepEqual(joined.missions[0].checkpoints, { done: 2, total: 5 });
     assert.deepEqual(joined.missions[1].checkpoints, { done: 0, total: 0 });
-    const inv = lib.withCheckpoints({ ...data, investigations: [card({ kind: "investigation" })] }, by);
-    assert.equal(inv.investigations[0].checkpoints, undefined);
   });
 
   const { p, markup } = html(A);
@@ -176,7 +173,7 @@ void (async () => {
   check("an unknown slug says so and offers the way back", () => {
     const u = html("nope");
     assert.equal(u.p.title, "Mission not found");
-    assert.match(u.markup, /No mission or initiative called nope/);
+    assert.match(u.markup, /No mission called nope/);
     assert.match(u.markup, /href="\/missions">Back to the register/);
   });
 

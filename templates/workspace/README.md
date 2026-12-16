@@ -8,10 +8,9 @@ checkout. Then:
 3. `.claude/settings.json`: set the marketplace path to the core checkout, as an
    absolute path.
 4. `dodd.config.yaml`: your name, module values, capability map, which jobs run.
-5. `content/`: the template ships it with `content/meta/`, the area for Dodd's
-   own work (its index `README.md` and the `_template/` folders for initiatives,
-   sessions and reviews), so copying this folder brings it. The MCP server
-   refuses to start without `content/`.
+5. `content/`: the template ships it with one mission, `content/missions/general/`,
+   where session logs go when no other mission fits, so copying this folder
+   brings it. The MCP server refuses to start without `content/`.
 6. Optional `.env` (see the core's `.env.example`).
 
 The dashboard creates the other folders inside `content/`, and `.dodd/`, as it

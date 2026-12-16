@@ -292,7 +292,7 @@ export function buildAgyPluginFiles({
       "---",
       "trigger: glob",
       'globs: "**/content/**"',
-      'description: "Dodd content folder conventions and mission/initiative lifecycle"',
+      'description: "Dodd content folder conventions and mission lifecycle"',
       "---",
       "",
       body.trimStart(),

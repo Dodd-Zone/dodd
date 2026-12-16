@@ -35,17 +35,17 @@ export async function loadProjects(): Promise<ProjectsRead> {
         projectOf: projectResolver(settings),
         statusLabels: Object.fromEntries(settings.statuses.map((s) => [s.id, s.label])),
         missions: items
-          .filter((i) => i.kind === "mission" || i.kind === "initiative")
+          .filter((i) => i.kind === "mission")
           .map((i) => ({
             id: i.id,
             slug: (i as { slug?: string }).slug ?? i.id.split("/").slice(-2, -1)[0] ?? i.id,
-            title: displayTitle(i).replace(/^(Mission|Initiative):\s*/i, ""),
+            title: displayTitle(i).replace(/^Mission:\s*/i, ""),
             status: i.status,
             project: (i as { project?: string }).project,
             mtime: i.mtime,
           })),
         sessions: items.flatMap((i) => {
-          const home = i.kind === "session" ? /^(?:missions|meta\/initiatives)\/([^/]+)\/sessions\//.exec(i.id)?.[1] : undefined;
+          const home = i.kind === "session" ? /^missions\/([^/]+)\/sessions\//.exec(i.id)?.[1] : undefined;
           return home ? [{ id: i.id, title: displayTitle(i).replace(/^Session:\s*/i, ""), mission: home, mtime: i.mtime }] : [];
         }),
         questions: questions.map((q) => ({ id: q.id, question: q.question, taskId: q.task_id })),

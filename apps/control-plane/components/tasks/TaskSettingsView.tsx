@@ -246,7 +246,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
             <Icon name="plus" size={14} /> Add project
           </button>
         </header>
-        <p>Each task in a project gets the project&apos;s key and a number, like <code>CSA-12</code>. The key of a saved project is fixed. A project can point at a content folder (a project, a mission or an initiative), and has a working directory and other directories on this machine; a task&apos;s references open in its project&apos;s working directory.</p>
+        <p>Each task in a project gets the project&apos;s key and a number, like <code>CSA-12</code>. The key of a saved project is fixed. A project can point at a content folder (a project or a mission), and has a working directory and other directories on this machine; a task&apos;s references open in its project&apos;s working directory.</p>
         {projects.length ? (
           <table className="ts-table">
             <thead>

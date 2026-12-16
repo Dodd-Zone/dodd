@@ -42,7 +42,7 @@ const EXCLUDED_DIRS = new Set([
   "owner_private",
   "personal",
 ]);
-const ALLOWED_AREAS = new Set(["projects", "missions", "meta", "intel", "vault", "labs", "ops-runs"]);
+const ALLOWED_AREAS = new Set(["projects", "missions", "vault", "ops-runs"]);
 
 export interface ContentEligibilityPolicy {
   ownerPrivateFolders?: string[];
