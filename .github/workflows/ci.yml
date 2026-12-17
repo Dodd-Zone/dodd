@@ -357,6 +357,7 @@ jobs:
           node ops/scripts/stock-launch-port.selftest.mjs
           node ops/scripts/pipeline.selftest.mjs --part 2
           pnpm --filter @dodd/content-index selftest
+          node plugins/dodd/hooks/installed-claude.selftest.mjs
       - name: Build once and serve the production dashboard on loopback
         timeout-minutes: 15
         run: |

@@ -44,6 +44,7 @@ const suites = [
   'update-transaction.selftest.mjs',
   'conversion-preview.selftest.mjs',
   'release-artifact.selftest.mjs',
+  'pack-artifact.selftest.mjs',
   'artifact-check.selftest.mjs',
   'start-dashboard.selftest.mjs',
   'ci-parallel-selftests.selftest.mjs',

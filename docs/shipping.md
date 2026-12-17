@@ -599,6 +599,27 @@ The script must run on the branch `stage` itself, not on a branch made from it.
 `worktree add ... stage` fails when another worktree already has `stage` checked
 out (`git -C <dev clone> worktree list` shows it): use that one.
 
+Preparation and its dry run report **pack compatibility** for the proposed core version.
+The dry run uses the checked `stage` HEAD before the version bump. The PR uses
+the actual release commit. Neither needs the future core tag. To check a
+specific source, pass `--dir <stage checkout> --candidate-ref <ref>`. The ref
+must resolve to that checkout's HEAD at the start of preparation.
+`--ws <workspace>` selects the workspace for pack evidence only. Otherwise
+prepare uses the same workspace discovery as the release lock below.
+
+The preview uses the updater's selection and range checks on installed packs
+and locally known release tags, without fetching packs. A missing compatible
+release means none is known locally. Refresh release data before concluding
+that one must be published. An incompatible adopted pin stays blocked even
+when a newer tag fits. Disabled packs are omitted. Missing workspace inputs,
+a skipped production plan or no enabled packs leave evidence absent. A pack
+without a tested range cannot establish readiness.
+
+The local output names the packs. The PR numbers them and lists installed and
+selected versions, source, tested core range and result without repository
+addresses. These findings inform review. They do not prevent opening the PR
+or replace the updater's checkout, launch, provenance and transaction checks.
+
 It refuses unless the checkout is on `stage`, clean and level with `origin/stage`
 (it names the fix); the version is above `package.json`'s; there is something to
 release (a valid fragment, or content under `## Unreleased`); without fragments,
@@ -1018,6 +1039,84 @@ lists the native binaries `ensure-native` replaced: a changed file listed in `na
 passes only when it hashes to its entry. `validateManifest` checks the schema alone.
 The library also reads tar (`readTar`, `writeEntries`), so nothing depends on a
 system `tar`.
+
+### Pack release assets
+
+Run `node ops/scripts/pack-artifact.selftest.mjs` for a local example with
+synthetic tags, an offline fetch, extraction and checks after tampering. A
+maintainer with an exact HTTPS checkout, fetched tags and `origin/main` can run
+the following from a core with its dependencies installed. Supply the reviewed
+event commit and CI result. The parent of the new output folder must exist.
+
+```sh
+node ops/scripts/build-pack-artifact.mjs --dir ../dodd-pack-github --out ../assets \
+  --repo Dodd-Zone/dodd-pack-github --tag v1.2.3 --commit "$EVENT_SHA" --dist "$DIST"
+```
+
+The version above is illustrative. Add `--dry-run` to rehearse an untagged HEAD
+at its declared version. This skips only the local tag and main ancestry checks.
+Neither mode publishes. Only Git blobs enter the archive. Dirty checkout files,
+filters, generated folders and local dependencies cannot supply bytes. The
+producer requires the catalog mapping, exact origin, HEAD and release identity.
+For bundled packs `--dist` is the lowercase SHA-256 of compact UTF-8 JSON
+`[[relativePath,sha256],...]` with no final newline, from a **fresh build** on
+the pack's release core. Paths below `dist/` use slash separators and byte
+order. An omitted, different or obsolete file changes the digest. Omit the
+option for source-only packs.
+
+For the example, `SHA256SUMS` contains exactly two lowercase SHA-256 lines,
+two spaces before the name and LF after each line, in this order.
+
+1. `dodd-pack-github-1.2.3.tar.gz`
+2. `dodd-pack-github-1.2.3.dodd-release.json`
+
+The sidecar equals the embedded `dodd-release.json` byte for byte. The table
+above applies with `kind: "pack"`, `name: "dodd-pack-github"`,
+`repo: "Dodd-Zone/dodd-pack-github"`, `tag: "v1.2.3"`, the peeled commit
+and its timestamp. Platform, arch, node and buildId are null. Links, native
+and pruned are empty. The file list covers all tracked regular files, including
+source, docs and committed bundles. Modes come from Git plus the shared
+shebang rule. The pack path policy in `lib/pack-artifact.mjs` rejects unknown
+roots, hidden state, nonportable paths, aliases and special entries. Both
+packed and expanded sizes are capped at 64 MiB and the sidecar at 1 MiB.
+
+#### Consumer handoff
+
+Resolve the catalog source, stable published release, tag commit and main
+ancestry independently. A checksum or local fixture alone cannot establish
+origin. Use the existing fetcher's `platform: null, arch: null`, canonical
+GitHub URLs and API digests. Its default signer targets the core workflow.
+Supply a pack-specific attestation verifier before online use. For example,
+the [reusable workflow is the signer](https://cli.github.com/manual/gh_attestation_verify).
+
+```sh
+gh attestation verify "$ARCHIVE" --repo Dodd-Zone/dodd-pack-github \
+  --signer-workflow Dodd-Zone/.github/.github/workflows/pack-release.yml \
+  --source-ref refs/tags/v1.2.3 --source-digest "$EVENT_SHA" --deny-self-hosted-runners
+```
+
+Preserve advisory policy for unavailable verification and fail on rejected
+evidence. Before extraction call the independent reader with trusted inputs.
+
+```js
+const verified = verifyPackAssets(dir, {
+  repo: 'Dodd-Zone/dodd-pack-github', tag: 'v1.2.3', commit: resolvedCommit,
+});
+writeEntries(emptyFolder, verified.entries);
+const result = verifyTree(emptyFolder, verified.manifest, {
+  manifestSha256: verified.manifestSha256,
+});
+if (!result.ok) throw Error('pack tree mismatch');
+```
+
+The reader returns `sha256` for the archive, `manifestSha256` for the sidecar
+and `pack` parsed from `dodd.pack.yaml`. Enforce host.core, pack API, platforms,
+capabilities and the existing activation gate separately. A neutral Widget
+archive still requires Windows. Pin both hashes and the provenance result in
+the receipt for offline checks. Preserve the installed identity in the lock,
+distinct from these transport hashes. The planned lock v3 release entry keeps
+source, repo, commit, modules and artifact and adds `dist: "artifact"` or
+`"git"`. Installer, lock migration, rollback and activation remain separate work.
 
 ## Publishing to a release repo
 
@@ -1676,10 +1775,12 @@ is an extracted artifact with `dodd-release.json` and `.dodd-release-receipt.jso
   helpers using the checkout still block. New client registrations use shared
   HTTP by default, so the legacy stdio case applies only to older open sessions
   and clients configured for stdio.
-- **Hooks and instructions** are read through the junction: an old session gets the
-  new hook scripts on its next call, with the hook wiring (`hooks.json`) it loaded at
-  start. So a hook script is never removed or renamed within a release; keep a stub
-  for one release.
+- **Hooks and instructions** follow the stable junction. From plugin 0.16.1,
+  Claude's cached launcher resolves the handlers through its registered directory
+  marketplace on every call. The launcher and `hooks.json` themselves stay in
+  the plugin cache. After a wiring change, update `dodd@dodd` in each Claude
+  profile and restart Claude Code. Keep a stub for one release when replacing a
+  hook script so that a session with older wiring can still call it.
 - **Tool changes stay additive.** A session that already loaded a tool's schema keeps
   it until it restarts (Claude Code re-reads the tool list, but the model keeps
   the schema it has). New tools and new optional fields are safe; a removed tool, a

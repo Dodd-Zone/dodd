@@ -88,6 +88,11 @@ agent opens the file when the summary is not enough.
 | Stop (the end of every turn) | **Log reminder.** In the workspace, when the session has made 20 or more tool calls and has no `summary.md` or `handoff.md` for its exact session ID, Claude continues once to offer `dodd:session-summary`, "now or later". Older matching logs count after a move or resume. If the event has no usable session ID, any log modified since the session started counts. The reminder re-arms only after 40 more tool calls with still no log, at most 3 times a session. **Self-check,** with `DODD_LESSONS_SELFCHECK=1`: a last message that claims done, fixed, verified or safe gets one self-check, naming the evidence for each claim, once a session. The reply to it is logged as `stop:self-check:corrected` (it softened, corrected or flagged a claim) or `stop:self-check:confirmed`, so `lessons.mjs stats` shows what the extra turn bought. | one continuation per reminder |
 | PreCompact, PostCompact, SessionStart (compact), Stop and SessionEnd (`checkpoint-hook.mjs`) | The pre-compaction checkpoint and the session facts ("The pre-compaction checkpoint", "Session facts"). Prints only the fixed PreCompact instruction and, after a compaction, one line naming the checkpoint. | — |
 
+In Claude Code, a T3 child skips only the session-log reminder. This requires
+`T3CODE_THREAD_ID` and T3's assignment header at the start of the first user
+prompt in the transcript. A later handoff in an owner session leaves the reminder
+enabled. The opt-in self-check, facts and worktree verification still run.
+
 **In Antigravity and Codex.** `agy-hook.mjs` and `codex-hook.mjs` run these modes
 with each harness's payload (docs/antigravity.md, docs/codex.md, "The hooks
 piece"). In Codex, PreToolUse covers Bash, `apply_patch` (each target file as
@@ -310,6 +315,16 @@ Tests: `node plugins/dodd/hooks/model-advisor.selftest.mjs`,
 `node ops/scripts/claude-sync.selftest.mjs` (CI runs all four).
 
 ### Where the hooks run
+
+Claude Code copies just `plugins/dodd` into its versioned plugin cache. Each
+command there starts `run-hook.mjs`, which reads the **same profile's**
+`plugins/known_marketplaces.json` and follows the absolute directory registered
+for `dodd`. It runs the corresponding handler under that core's `plugins/dodd`,
+alongside the installed packages. From the source plugin it uses that core
+directly. Neither route searches the current project for executable code.
+If the registration, marketplace or handler cannot load, the command stays
+silent and exits successfully. Restore the local marketplace and update the
+plugin in that profile ([setup](setup.md#7-the-plugin)).
 
 Wherever the `dodd` plugin is enabled:
 

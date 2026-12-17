@@ -2,113 +2,36 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img src="docs/assets/banner-light.svg" width="100%" alt="Dōdd: many agents, one plan. Plan, review and carry work across coding agent sessions in one local workspace. Install with npx @dodd-zone/dodd@latest setup.">
+  <img src="docs/assets/banner-light.svg" width="100%" alt="Dōdd. Many projects. One starting point.">
 </picture>
 
 <p>
-  <a href="https://dodd.zone"><b>Website</b></a> ·
-  <a href="#quick-start"><b>Install</b></a> ·
+  <a href="https://dodd.zone/"><b>Website</b></a> ·
+  <a href="#quick-start"><b>Setup</b></a> ·
   <a href="docs/README.md"><b>Docs</b></a> ·
   <a href="https://github.com/Dodd-Zone/dodd/releases"><b>Releases</b></a> ·
   <a href="CHANGELOG.md"><b>Changelog</b></a>
 </p>
 
-<a href="https://github.com/Dodd-Zone/dodd/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/Dodd-Zone/dodd/ci.yml?branch=main&style=flat-square&label=ci"></a>
-<a href="https://github.com/Dodd-Zone/dodd/actions/workflows/release-artifacts.yml"><img alt="Release build status" src="https://img.shields.io/github/actions/workflow/status/Dodd-Zone/dodd/release-artifacts.yml?event=release&style=flat-square&label=release%20build"></a>
-<a href="https://github.com/Dodd-Zone/dodd/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Dodd-Zone/dodd?style=flat-square&label=release"></a>
-<a href="https://www.npmjs.com/package/@dodd-zone/dodd"><img alt="Installer on npm" src="https://img.shields.io/npm/v/@dodd-zone/dodd?style=flat-square&label=npm%20%40dodd-zone%2Fdodd"></a>
-<a href="docs/setup.md#1-prerequisites"><img alt="Node 24 or newer" src="https://img.shields.io/badge/node-%3E%3D24-5f6b69?style=flat-square"></a>
-<a href="docs/shipping.md#verify-a-release-by-hand"><img alt="Release builds for win32-x64, linux-x64 and darwin-arm64" src="https://img.shields.io/badge/builds-win32--x64%20%C2%B7%20linux--x64%20%C2%B7%20darwin--arm64-5f6b69?style=flat-square"></a>
-<a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/Dodd-Zone/dodd?style=flat-square"></a>
-
-<br><br>
-
-<img src="docs/assets/screens/today.jpg" width="100%" alt="The Dōdd dashboard's Today page with sample data: questions from agent sessions waiting for an answer, with yes, no and option buttons, and the open agenda below.">
-
-<sub>Today, with sample data: questions waiting for you and the open agenda.</sub>
-
 </div>
 
-Dōdd is an open-source, local workspace for one person's AI-assisted work. Tasks, missions, notes
-and session logs live in a Markdown folder you own; a dashboard, a scheduler, an MCP server and a
-Claude Code plugin let you and your coding agents plan, review and hand work over in one place.
-This repository is the **core**: code only. Your content, config and machine state stay in a
-separate **workspace** folder, and **packs** add optional features.
+Start each coding session in one local workspace. A connected agent can look up the project,
+read its rules and linked tasks, and resume from a saved handoff.
 
-**Contents:** [What you get](#what-you-get) · [Quick start](#quick-start) · [How it works](#how-it-works) ·
+<picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/assets/workspace-compact-dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/assets/workspace-compact-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workspace-dark.svg">
+  <img src="docs/assets/workspace-light.svg" width="100%" alt="Claude Code, Codex, Antigravity and an agent running in T3 Code can read project context and work records using local MCP or workspace access. They can record progress and handoffs, and suggest lessons for your review.">
+</picture>
+
+This repository is the MIT-licensed core. Project notes, tasks and session logs live in a separate
+workspace on your machine. The dashboard shows what needs your attention, and optional packs add
+integrations and tools.
+
+**Contents:** [Quick start](#quick-start) · [What you get](#what-you-get) · [How it works](#how-it-works) ·
 [Update and roll back](#update-and-roll-back) · [Documentation](#documentation) ·
 [Platform support](#platform-and-harness-support) · [Packs](#packs) · [Contributing](#contributing-and-security)
-
-## What you get
-
-<table>
-<tr>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/route.svg" width="40" alt=""><br>
-<b>Plans that outlast a session</b><br>
-<sub>Missions, roadmaps and tasks in a Markdown workspace that every session can read.</sub>
-</td>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/agents.svg" width="40" alt=""><br>
-<b>One workspace for your agents</b><br>
-<sub>The Claude Code plugin and the MCP server connect sessions; <code>dodd sync</code> sets up Claude Code, Codex and Antigravity.</sub>
-</td>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/doc.svg" width="40" alt=""><br>
-<b>Summaries and handoffs</b><br>
-<sub>A session log records what changed, what was checked and where the next session starts.</sub>
-</td>
-</tr>
-<tr>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/question.svg" width="40" alt=""><br>
-<b>Questions that wait for you</b><br>
-<sub>Agents ask; you answer on Today, and copy a command to resume a session in its own tool.</sub>
-</td>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
-<b>One review queue</b><br>
-<sub>Project knowledge updates and lesson candidates wait in Review until you approve them.</sub>
-</td>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/bulb.svg" width="40" alt=""><br>
-<b>Lessons that come back</b><br>
-<sub>Approved lessons are surfaced by the plugin's hooks when a later session matches them.</sub>
-</td>
-</tr>
-<tr>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/clock.svg" width="40" alt=""><br>
-<b>Scheduled jobs</b><br>
-<sub>The scheduler runs Node scripts and <code>claude -p</code> jobs. Every Claude job ships switched off.</sub>
-</td>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/layers.svg" width="40" alt=""><br>
-<b>Optional packs</b><br>
-<sub>GitHub, Worktrees, Agent integration, Workspace Automation and the Windows Health Widget.</sub>
-</td>
-<td width="33%" valign="top">
-<img src="docs/assets/icons/lock.svg" width="40" alt=""><br>
-<b>Local by default</b><br>
-<sub>The dashboard listens on loopback, <code>127.0.0.1:38472</code>, and your content stays in your folder.</sub>
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="40%" valign="top"><img src="docs/assets/screens/questions.jpg" width="100%" alt="Today on a phone with sample data: three questions from sessions, one with yes and no buttons and two with options to choose from."></td>
-<td width="60%" valign="top">
-<img src="docs/assets/screens/review.jpg" width="100%" alt="The Review queue with sample data: two knowledge updates pending for the ORBIT and ATLAS projects and a new lesson waiting for approval.">
-<br><br>
-<img src="docs/assets/screens/resume.jpg" width="100%" alt="A Claude Code session in the Sessions inspector with sample data and its Copy resume command button.">
-</td>
-</tr>
-<tr>
-<td><sub>Answer questions from your phone.</sub></td>
-<td><sub>Approve knowledge and lesson changes in Review, and resume any session in its own tool.</sub></td>
-</tr>
-</table>
 
 ## Quick start
 
@@ -131,14 +54,7 @@ org folder (`~/dodd`, or the folder you pass with `--org`). Then it:
 `--yes` takes the default answers. Running `setup` again adds what is missing and never
 overwrites your files. [docs/setup.md](docs/setup.md) has the details.
 
-After that, day to day:
-
-```bash
-dodd start            # start the dashboard, or restart it
-dodd open             # open it in the browser, starting it first if needed
-dodd update           # update the core and packs to the newest release
-dodd rollback --yes   # go back to what you had before the last update
-```
+To start the dashboard again, run `npx @dodd-zone/dodd@latest start`.
 
 > [!TIP]
 > `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or type
@@ -200,8 +116,8 @@ The install receipt then records the on-`main` check as `not-checked-offline` an
 
 The install and the update check every release they take. To check one yourself, download the
 platform's files and `SHA256SUMS`, check the sums, then the attestation (with the
-[GitHub CLI](https://cli.github.com), signed in). Put the release's version in place of `X.Y.Z`, for
-example `0.61.0` from the [latest release](https://github.com/Dodd-Zone/dodd/releases/latest):
+[GitHub CLI](https://cli.github.com), signed in). Put the release's version in place of `X.Y.Z`, from
+the [latest release](https://github.com/Dodd-Zone/dodd/releases/latest):
 
 ```bash
 gh release download vX.Y.Z --repo Dodd-Zone/dodd \
@@ -218,12 +134,74 @@ gh attestation verify dodd-core-X.Y.Z-win32-x64.tar.gz --repo Dodd-Zone/dodd \
 
 </details>
 
+## What you get
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/route.svg" width="40" alt=""><br>
+<b>Find the right project</b><br>
+<sub>Look up repository context and project rules by key, linked task or known path.</sub>
+</td>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/agents.svg" width="40" alt=""><br>
+<b>Connect your agents</b><br>
+<sub>Use the local MCP server. <code>dodd sync</code> configures Claude Code, Codex and Antigravity.</sub>
+</td>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/doc.svg" width="40" alt=""><br>
+<b>Save a handoff</b><br>
+<sub>Record what changed, what was checked and where the next session can start.</sub>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/question.svg" width="40" alt=""><br>
+<b>Track the work</b><br>
+<sub>Link sessions and tasks to a plan, update roadmap steps and review decisions that need you.</sub>
+</td>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
+<b>Review proposed changes</b><br>
+<sub>Review suggested lessons and project knowledge updates before they are applied.</sub>
+</td>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/bulb.svg" width="40" alt=""><br>
+<b>Reuse approved lessons</b><br>
+<sub>Configured hooks can surface approved lessons when a later session matches.</sub>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/clock.svg" width="40" alt=""><br>
+<b>Scheduled jobs</b><br>
+<sub>The scheduler runs Node scripts and <code>claude -p</code> jobs. Every Claude job ships switched off.</sub>
+</td>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/layers.svg" width="40" alt=""><br>
+<b>Optional packs</b><br>
+<sub>GitHub, Worktrees, Agent integration, Workspace Automation and the Windows Health Widget.</sub>
+</td>
+<td width="33%" valign="top">
+<img src="docs/assets/icons/lock.svg" width="40" alt=""><br>
+<b>Local by default</b><br>
+<sub>The dashboard listens on loopback, <code>127.0.0.1:38472</code>, and your content stays in your folder.</sub>
+</td>
+</tr>
+</table>
+
 ## How it works
+
+1. [Set up project context](docs/project-context.md) for a repository you already work in.
+2. Link work through [missions, roadmaps and tasks](docs/dashboard.md#roadmaps-roadmaps-roadmapsslug), and record progress as sessions and reviews move it forward.
+3. Save a [summary or handoff](docs/tasks-and-mcp.md#writing-a-session-log-from-anywhere-session_log_write) so another session can pick it up. Review [lessons](docs/lessons.md) and proposed [project knowledge changes](docs/project-context.md) as they come up.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-dark.png">
   <img src="docs/assets/workflow-light.png" width="100%" alt="The Dōdd workflow: plan, link work, build and test, then code and process reviews in parallel, update work, owner review, and summarize or hand off. Review findings loop back to building; saved context carries into the next session.">
 </picture>
+
+<img src="docs/assets/screens/today.jpg" width="100%" alt="The Today dashboard shows questions awaiting an answer and the open agenda.">
 
 The core has four parts:
 
@@ -322,8 +300,9 @@ what each mark rests on, is in [docs/setup.md](docs/setup.md#platform-and-harnes
 
 ## Packs
 
-Packs are optional. `setup` offers them. To add one later, stop the dashboard and run
-`dodd packs install <id> --yes` (without `--yes` it only previews).
+Setup offers compatible packs when Git is available. To add one later in a versions-layout install,
+stop the dashboard and run `dodd packs install <id> --yes`. Run it without `--yes` to preview.
+Follow the pack’s instructions to activate it.
 
 | Pack | What it adds | |
 | --- | --- | --- |

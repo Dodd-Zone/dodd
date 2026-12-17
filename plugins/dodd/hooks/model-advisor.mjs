@@ -67,6 +67,7 @@ import {
   targetForModel,
 } from "../../../packages/core-lib/src/models.mjs";
 import { enrich, estimateWeight } from "./advisor-context.mjs";
+import { isT3Assignment } from "./t3-delegation.mjs";
 
 export const RECHECK_EVERY = 6;
 export const MAX_SUGGESTIONS = 2;
@@ -844,7 +845,7 @@ export function adviseForHook(input, env = process.env, { now = new Date().toISO
   if (!input || input.agent_id) return null; // a subagent's prompt: the main session gets the advice
   // T3 delivers a delegation as an ordinary prompt without agent_id. Only
   // the delegating session can act on model advice for this assignment.
-  if (env.T3CODE_THREAD_ID && /^\[T3 Code: the agent in T3 thread "[^"\r\n]+" sent this message, not the user\.\](?:\r?\n|$)/.test(input.prompt)) return null;
+  if (isT3Assignment(input.prompt, env)) return null;
   const sessionId = input.session_id;
   if (!sessionId) return null;
   const home = workspace(input.cwd, env);
