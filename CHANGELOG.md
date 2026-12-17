@@ -12,6 +12,14 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.62.1 (2026-12-17)
+
+- **Changed:** Release files publish without macOS when its build fails or gets no GitHub runner — Windows and Linux are no longer held back.
+
+### Upgrade notes
+
+None.
+
 ## 0.62.0 (2026-12-17)
 
 - **Added:** Pack maintainers can build and verify platform-neutral release archives from tagged Git objects
