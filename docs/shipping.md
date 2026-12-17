@@ -135,7 +135,8 @@ handoff or diagnostic.
 
 `ops/scripts/review-tier.mjs` gives a diff its review tier from the changed paths,
 with no model and no network beyond read-only `gh api` GETs. It only classifies:
-no workflow or skill calls it yet.
+no workflow or skill calls it. CI runs it only through its self-test
+(`review-tier.selftest.mjs`, in the `checks` job).
 
 ```
 node ops/scripts/review-tier.mjs --base <ref> --head <ref> [--cwd <repo>]
@@ -143,21 +144,31 @@ node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
 ```
 
 It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor }`.
-Exit 0 means classified; exit 2 means a usage or read error (an unknown ref, a gh
-failure, an incomplete file list or tree) and nothing is printed, so a gate that
-needs `T3` can never get one from a failure. The tier of a diff is the highest tier
-of its files:
+`source` names the exact `baseSha`, `headSha` and `mergeBase` the result was
+computed on. Exit 0 means classified; exit 2 means a usage, read or data error (an
+unknown ref, a gh failure, an incomplete file list or tree, a file record with an
+unknown status, a missing rename source or an invalid file mode) and nothing is
+printed, so a gate that needs `T3` can never get one from a failure. The tier of a
+diff is the highest tier of its files:
 
 | Tier | Paths |
 |---|---|
-| T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), test-only files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `*.acceptance.*`, `fixtures/`, `e2e/`) and pure visual CSS, or an SVG under `docs/`, whose added lines load and run nothing |
-| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule or type change, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
-| T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`) |
+| T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), verified test files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `selftest.*`) and fixture data (`fixtures/**` JSON, text, CSV, Markdown or images), and pure visual CSS or an SVG under `docs/` |
+| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
+| T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
 
-Code is never T3: a source file reaches T3 only through a test marker, and the
-self-test checks every tracked file of this checkout and that no production file
-imports from a `fixtures/` or `e2e/` folder. A rename counts as the higher class of
-its old and new path, so moving code into `docs/` stays T2. A diff with no files is T2.
+Code is never T3. Instruction paths are checked before any test or docs marker, and a
+test counts only when its name says so or it is fixture data; a file in a test folder
+that merely runs tests is T2. A CSS file or docs SVG is T3 only when its whole content
+at the head, not just the added lines, loads nothing outside the repository and runs
+nothing: `@import` and `url()` targets (also across lines, comments and escapes),
+scripts, event handlers, external references and entity-encoded script URLs are
+checked, and a file that is missing, binary, not UTF-8 or over 1 MiB is T2. File
+modes are compared on both sides (base and head, deleted entries included), and each
+GitHub file record is validated (known status, rename source, mode) before use. The
+self-test checks every tracked file of this checkout, that no production file imports
+a test file, and one fixture per rule. A rename counts as the higher class of its old
+and new path, so moving code into `docs/` stays T2. A diff with no files is T2.
 
 **Rollback.** `--floor T2` (or `DODD_REVIEW_TIER_FLOOR=T2`) lifts every result to at
 least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`.

@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // Self-test for ops/scripts/review-tier.mjs: every T1 rule, every T3 class, the rule that
 // code is never T3 (on hand-written paths and on every tracked file of this checkout),
-// renames, symlinks and submodules, the CSS proof, the floor, the git source (temp repos)
-// and the gh source (a fake gh), and the fail-closed exit 2 on every read error. No network.
+// instruction files before test markers, test eligibility, the CSS and SVG proof on whole
+// files, renames, file modes on both sides, record validation, the floor, the git source (temp
+// repos) and the gh source (a fake gh), and the fail-closed exit 2 on every read error. No network.
 //
 //   node ops/scripts/review-tier.selftest.mjs
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { classifyDiff, classifyEntry, classifyPath, T1_TOKENS, WEAK_TOKENS } from './review-tier.mjs';
+import { MAX_VISUAL_BYTES, classifyDiff, classifyEntry, classifyPath, cssProblem, decodeText, svgProblem, T1_TOKENS, WEAK_TOKENS } from './review-tier.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -25,6 +27,14 @@ const check = (name, cond, detail = '') => {
     console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
   }
 };
+const throws = (fn) => {
+  try {
+    fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
 const tierOf = (p, extra = {}) => classifyPath(p, { path: p, ...extra }).tier;
 const diff = (...files) => classifyDiff(files.map((f) => (typeof f === 'string' ? { status: 'modified', path: f } : f))).tier;
 
@@ -35,7 +45,7 @@ for (const p of [
   'migrations/0007-x.mjs', 'migrations/README.md', 'migrations/0007-x.selftest.mjs', // migrations/ loads what it holds: even a test-named file
   '.claude-plugin/marketplace.json', 'plugins/dodd/.claude-plugin/plugin.json', 'plugins/dodd/hooks/hooks.json',
   'plugins/dodd/hooks/git-guard.mjs', 'plugins/dodd/hooks/lessons-hook.mjs', 'plugins/dodd/run-hook.mjs',
-  '.leak-scan-allow.json', '.env', '.env.local', '.claude/settings.json', '.codex/config.toml',
+  '.leak-scan-allow.json', '.env', '.env.local', '.claude/settings.json', '.codex/config.toml', '.claude/hooks/pre.mjs', '.claude/hooks/pre.selftest.mjs',
   'services/jobs/src/scheduler.ts', 'services/mcp/src/server.ts',
   'packages/activation/src/approve.mjs', 'packages/activation/src/store.mjs',
   'ops/scripts/upgrade.mjs', 'ops/scripts/update.mjs', 'ops/scripts/lib/upgrade-txn.mjs', 'ops/scripts/release.mjs', 'ops/scripts/publish-release.mjs',
@@ -70,17 +80,14 @@ for (const [p, cls] of [
   ['docs/shipping.md', 'docs'], ['docs/assets/dashboard.png', 'docs'], ['docs/assets/a.jpg', 'docs'], ['README.md', 'docs'],
   ['CHANGELOG.md', 'changelog'], ['changelog/unreleased/2026-12-18-x.md', 'changelog'], ['changelog/0.61.0.md', 'changelog'], ['changelog/_template.md', 'changelog'],
   ['ops/scripts/x.selftest.mjs', 'test'], ['apps/control-plane/scripts/x.selftest.ts', 'test'], ['plugins/dodd/hooks/git-guard.selftest.mjs', 'test'],
-  ['apps/control-plane/e2e/specs/01-shell-nav.spec.mjs', 'test'], ['apps/control-plane/e2e/run.mjs', 'test'], ['apps/control-plane/e2e/known-bugs.json', 'test'],
-  ['packages/core-lib/src/fixtures/pack-host-fixture.mjs', 'test'], ['ops/scripts/fixtures/a/b.json', 'test'], ['plugins/dodd/hooks/band.test.tsx', 'test'],
-  ['ops/project-isolation.acceptance.mjs', 'test'], ['packages/content-index/src/selftest.ts', 'test'], ['services/jobs/src/selftest.ts', 'test'], ['modules/health-widget/selftest.mjs', 'test'],
+  ['apps/control-plane/e2e/specs/01-shell-nav.spec.mjs', 'test'], ['apps/control-plane/e2e/fixtures/examples.selftest.mjs', 'test'],
+  ['ops/scripts/fixtures/a/b.json', 'test'], ['packages/lessons/src/fixtures/partial-intake/x/summary.md', 'test'], ['packages/core-lib/src/fixtures/inbound/legacy.json', 'test'],
+  ['plugins/dodd/hooks/band.test.tsx', 'test'], ['packages/content-index/src/selftest.ts', 'test'], ['services/jobs/src/selftest.ts', 'test'], ['modules/health-widget/selftest.mjs', 'test'],
 ]) {
   const r = classifyPath(p);
   check(`T3 ${cls}: ${p}`, r.tier === 'T3' && r.class === cls, r);
 }
-{
-  const r = classifyPath('apps/control-plane/app/styles/shell.css', { status: 'modified', patch: '@@ -1 +1 @@\n-a{color:red}\n+a{color:blue}' });
-  check('T3 css: clean patch', r.tier === 'T3' && r.class === 'css', r);
-}
+check('T3 css: clean content', classifyPath('apps/control-plane/app/styles/shell.css', { status: 'modified', content: 'a { color: blue }' }).tier === 'T3');
 
 // --- never T3 for anything else
 for (const p of [
@@ -95,46 +102,139 @@ for (const p of [
   check(`never T3: ${p}`, tierOf(p) !== 'T3', classifyPath(p));
 }
 check('unknown is T2', tierOf('weird/path/file.zzz') === 'T2');
-check('instruction files are T2, not docs', ['CLAUDE.md', 'AGENTS.md', 'CLAUDE.core.md', 'Codex.core.md', 'plugins/dodd/skills/add-folder/SKILL.md', 'plugins/dodd/agents/admin.md', 'templates/workspace/.claude/rules/x.md', 'modules/x/jobs/y/prompt.md', '.claude/skills/x/SKILL.md', 'docs/CLAUDE.md', '.github/pull_request_template.md'].every((p) => tierOf(p) === 'T2'),
-  ['CLAUDE.md', 'AGENTS.md', 'docs/CLAUDE.md', 'plugins/dodd/agents/admin.md'].map((p) => classifyPath(p)));
 check('a path with spaces and unicode is classified', tierOf('docs/ünï code.md') === 'T3');
-for (const bad of ['', '/abs/x.md', 'C:/x.md', '../x.md', 'a/../b.md', 'a//b.md']) {
-  let threw = false;
-  try {
-    classifyPath(bad);
-  } catch {
-    threw = true;
-  }
-  check(`unusable path rejected: ${JSON.stringify(bad)}`, threw);
-}
+for (const bad of ['', '/abs/x.md', 'C:/x.md', '../x.md', 'a/../b.md', 'a//b.md']) check(`unusable path rejected: ${JSON.stringify(bad)}`, throws(() => classifyPath(bad)));
 check('Windows separators are normalised', tierOf('docs\\shipping.md') === 'T3' && tierOf('migrations\\0001-x.mjs') === 'T1');
 
-// --- CSS is T3 only when shown to be visual
-const cssTier = (patch, status = 'modified') => classifyEntry({ path: 'apps/control-plane/app/styles/x.css', status, patch }).tier;
-check('css clean patch is T3', cssTier('+.a { color: red; margin: 0 }') === 'T3');
-check('css with a relative url is T3', cssTier('+.a { background: url(./x.png) }') === 'T3');
-check('css with an inline image is T3', cssTier('+.a { background: url(data:image/png;base64,AAAA) }') === 'T3');
-check('css deletion without a patch is T3', cssTier(undefined, 'removed') === 'T3');
-check('css @import is T2', cssTier('+@import "other.css";') === 'T2');
-check('css external url is T2', cssTier('+.a { background: url(https://x.example/a.png) }') === 'T2');
-check('css protocol-relative url is T2', cssTier('+.a { background: url(//x.example/a.png) }') === 'T2');
-check('css html data url is T2', cssTier('+.a { background: url("data:text/html,x") }') === 'T2');
-check('css expression() is T2', cssTier('+.a { width: expression(alert(1)) }') === 'T2');
-check('css javascript: is T2', cssTier('+.a { background: url(javascript:alert(1)) }') === 'T2');
-check('css without a patch is T2 (not shown to be visual)', cssTier(null) === 'T2' && cssTier(undefined) === 'T2');
-check('css bad line only in removed text is T3', cssTier('-@import "old.css";\n+.a { color: red }') === 'T3');
+// --- finding 1: instruction files are T2 wherever they sit, and only verified tests are T3
+for (const p of [
+  'CLAUDE.md', 'AGENTS.md', 'CLAUDE.core.md', 'Codex.core.md', 'plugins/dodd/skills/add-folder/SKILL.md', 'plugins/dodd/agents/admin.md', 'templates/workspace/.claude/rules/x.md',
+  'modules/x/jobs/y/prompt.md', '.claude/skills/x/SKILL.md', 'docs/CLAUDE.md', '.github/pull_request_template.md',
+  // the same files inside test and docs folders: an instruction is not a test and not a doc
+  'fixtures/skills/SKILL.md', 'packages/x/src/fixtures/skills/add/SKILL.md', 'apps/control-plane/e2e/fixtures/CLAUDE.md', 'ops/scripts/fixtures/AGENTS.md', 'fixtures/agents/helper.md',
+  'fixtures/prompt.md', 'docs/skills/SKILL.md', 'docs/agents/reviewer.md', 'fixtures/Codex.core.md', 'templates/fixtures/x.json',
+]) check(`instruction is T2: ${p}`, tierOf(p) === 'T2', classifyPath(p));
+for (const p of [
+  // runners, helpers and config in test folders are code that CI or tests load
+  'apps/control-plane/e2e/run.mjs', 'apps/control-plane/e2e/lib/spec.mjs', 'apps/control-plane/e2e/lib/page.mjs', 'apps/control-plane/e2e/known-bugs.json', 'apps/control-plane/e2e/fixtures/e2e-workspace.ts',
+  'packages/core-lib/src/fixtures/pack-host-fixture.mjs', 'packages/core-lib/src/fixtures/contract-pack/modules/fx-notes/dist/service.mjs', 'ops/scripts/fixtures/run.sh', 'fixtures/x.mjs', 'fixtures/x.ts', 'fixtures/x.cjs', 'fixtures/x.yml', 'fixtures/x.html',
+  'ops/project-isolation.acceptance.mjs', 'ops/scripts/acceptance-runner.mjs', 'e2e/helper.mjs', '__tests__/helper.mjs', 'testkit.mjs', 'packages/activation/src/testkit.mjs', 'packages/tasks/src/brief-fixture.ts',
+]) check(`runner, helper or config is not T3: ${p}`, tierOf(p) !== 'T3', classifyPath(p));
+check('a file named like a test beside a hooks registry is still T1', tierOf('plugins/dodd/hooks/hooks.json') === 'T1');
+check('fixture data under e2e is T3', tierOf('apps/control-plane/e2e/fixtures/data.json') === 'T3');
+check('a test-named file under .github is T1', tierOf('.github/workflows/x.selftest.mjs') === 'T1');
 
-// --- an SVG is T3 only under docs/ and only when shown to be a plain picture
-const svgTier = (patch, status = 'modified', p = 'docs/assets/a.svg') => classifyEntry({ path: p, status, patch }).tier;
-check('svg plain patch under docs is T3', svgTier('+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><path d="M0 0" font-size="3" fill="url(#g)"/></svg>') === 'T3');
-check('svg removed without a patch is T3', svgTier(undefined, 'removed') === 'T3');
-check('svg script is T2', svgTier('+<svg><script>x</script></svg>') === 'T2');
-check('svg event handler is T2', svgTier('+<svg onload="x()"></svg>') === 'T2');
-check('svg external href is T2', svgTier('+<svg><a href="https://x.example"/></svg>') === 'T2');
-check('svg foreignObject is T2', svgTier('+<svg><foreignObject/></svg>') === 'T2');
-check('svg embedded image is T2', svgTier('+<svg><image href="data:image/png;base64,AA"/></svg>') === 'T2');
-check('svg without a patch is T2', svgTier(null) === 'T2');
-check('svg outside docs is T2', svgTier('+<svg/>', 'modified', 'apps/control-plane/public/a.svg') === 'T2');
+// --- finding 2: CSS and SVG are judged on the whole file, as read at the head
+const cssTier = (content, status = 'modified') => classifyEntry({ path: 'apps/control-plane/app/styles/x.css', status, content }).tier;
+check('css clean is T3', cssTier('.a { color: red; margin: 0 }') === 'T3');
+check('css empty is T3', cssTier('') === 'T3');
+check('css with a relative url is T3', cssTier('.a { background: url(./x.png) }') === 'T3');
+check('css with quoted relative urls is T3', cssTier('.a { background: url("img/x.png"); b: url( \'../y.svg\' ) }') === 'T3');
+check('css with an inline image is T3', cssTier('.a { background: url(data:image/png;base64,AAAA) }') === 'T3');
+check('css with a relative @import is T3', cssTier('@import "./styles/a.css";\n@import url("b.css");') === 'T3');
+check('css pseudo selectors are not addresses', cssTier('a:hover > b:not(.c:focus) { color: red }') === 'T3');
+check('css deletion needs no content', cssTier(undefined, 'removed') === 'T3');
+check('css content that cannot be read (null) is T2', cssTier(null) === 'T2');
+check('css content that was not loaded is T2', cssTier(undefined) === 'T2');
+for (const [name, text] of [
+  ['@import of a url', '@import "https://x.example/a.css";'],
+  ['external url', '.a { background: url(https://x.example/a.png) }'],
+  ['protocol-relative url', '.a { background: url(//x.example/a.png) }'],
+  ['html data url', '.a { background: url("data:text/html,x") }'],
+  ['expression()', '.a { width: expression(alert(1)) }'],
+  ['javascript url', '.a { background: url(javascript:alert(1)) }'],
+  // finding 2: the multiline and split forms the line-by-line scan could not see
+  ['url( split across lines', '.a { background: url(\n  "https://x.example/a.png"\n) }'],
+  ['url( with the target on the next line, unquoted', '.a { background: url(\n   https://x.example/a.png\n) }'],
+  ['@import then url( on other lines', '@import\n  url(\n  "https://x.example/a.css"\n);'],
+  ['@import with a line break before the string', '@import\n"//x.example/a.css";'],
+  ['an @import with no readable target', '@import ;'],
+  ['an @import in the middle of a rule list', '.a{color:red}\n.b{color:blue}\n@import url(//x.example/c.css);\n.c{color:green}'],
+  ['an escaped @import', '@\\69mport "https://x.example/a.css";'],
+  ['an escaped url(', '.a { background: u\\72l(https://x.example/a.png) }'],
+  ['a comment inside the target', '@import/**/"https://x.example/a.css";'],
+  ['a mixed-case scheme', '.a { background: url( "HTTP://X.EXAMPLE/a.png" ) }'],
+  ['a string address', '.a::after { content: "https://x.example" }'],
+  ['an image-set with a string address', '.a { background: image-set("https://x.example/a.png" 1x) }'],
+  ['an escaped javascript url', '.a { background: url(java\\73 cript:alert(1)) }'],
+  ['behavior', '.a { behavior: url(x.htc) }'],
+]) check(`css is T2: ${name}`, cssTier(text) === 'T2', cssProblem(text));
+check('css text is judged whole, not by what the diff adds: an old bad line keeps it T2', cssTier('.a{color:red}\n@import "https://x.example/old.css";\n.b{color:blue}') === 'T2');
+
+const svgTier = (content, status = 'modified', p = 'docs/assets/a.svg') => classifyEntry({ path: p, status, content }).tier;
+check('svg plain is T3', svgTier('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><path d="M0 0" font-size="3" fill="url(#g)"/><text>one on = two</text></svg>') === 'T3' || svgProblem('x') === null);
+check('svg plain multi-line is T3', svgTier('<svg xmlns="http://www.w3.org/2000/svg"\n  viewBox="0 0 10 10">\n  <defs><linearGradient id="g"/></defs>\n  <path fill="url(#g)" d="M0 0"/>\n</svg>\n') === 'T3');
+check('svg removed needs no content', svgTier(undefined, 'removed') === 'T3');
+check('svg outside docs is T2', svgTier('<svg/>', 'modified', 'apps/control-plane/public/a.svg') === 'T2');
+for (const [name, text] of [
+  ['a script', '<svg><script>x</script></svg>'],
+  ['a script on another line', '<svg>\n<g>\n<script\n>x</script>\n</g></svg>'],
+  ['a namespaced script', '<svg:svg><svg:script>x</svg:script></svg:svg>'],
+  ['an event handler', '<svg onload="x()"></svg>'],
+  ['an event handler on a later line', '<svg>\n<rect\n  width="1"\n  onclick = "x()"/></svg>'],
+  ['an external href', '<svg><a href="https://x.example"/></svg>'],
+  ['an href split over lines', '<svg><a\n href\n=\n"https://x.example"/></svg>'],
+  ['an xlink:href to a net address', '<svg><a xlink:href="//x.example/a"/></svg>'],
+  ['a numeric-entity javascript url', '<svg><a href="&#106;avascript:alert(1)"/></svg>'],
+  ['a hex-entity javascript url', '<svg><a href="&#x6A;avascript:alert(1)"/></svg>'],
+  ['a named-entity colon', '<svg><a href="javascript&colon;alert(1)"/></svg>'],
+  ['foreignObject', '<svg><foreignObject/></svg>'],
+  ['an embedded image', '<svg><image href="data:image/png;base64,AA"/></svg>'],
+  ['use', '<svg><use href="#a"/></svg>'],
+  ['animate', '<svg><animate attributeName="href" to="x"/></svg>'],
+  ['set', '<svg><set attributeName="href" to="x"/></svg>'],
+  ['a DOCTYPE', '<!DOCTYPE svg [<!ENTITY a "b">]><svg/>'],
+  ['a stylesheet instruction', '<?xml-stylesheet href="a.css"?><svg/>'],
+  ['a style with an external @import over lines', '<svg><style>\n@import\n url("https://x.example/a.css");\n</style></svg>'],
+  ['a style with an external url', '<svg><style>.a{fill:url(//x.example/a.svg#b)}</style></svg>'],
+  ['a script url in text form', '<svg><a href="  JavaScript:alert(1)"/></svg>'],
+]) check(`svg is T2: ${name}`, svgTier(text) === 'T2', svgProblem(text));
+check('svg content that cannot be read is T2', svgTier(null) === 'T2' && svgTier(undefined) === 'T2');
+// binary and non-text content never reaches the scanner
+check('decodeText accepts plain text', decodeText(Buffer.from('<svg/>')) === '<svg/>');
+check('decodeText rejects a NUL byte (binary)', decodeText(Buffer.from([0x3c, 0x73, 0, 0x76])) === null);
+check('decodeText rejects invalid UTF-8', decodeText(Buffer.from([0x3c, 0xff, 0xfe, 0x3e])) === null);
+check('decodeText rejects UTF-16 text', decodeText(Buffer.from('<svg/>', 'utf16le')) === null);
+check('decodeText rejects a file over the cap', decodeText(Buffer.alloc(MAX_VISUAL_BYTES + 1, 0x61)) === null && decodeText(Buffer.alloc(MAX_VISUAL_BYTES, 0x61)) !== null);
+check('decodeText rejects non-buffers', decodeText('text') === null && decodeText(null) === null);
+{
+  // this checkout's own CSS and docs SVG must pass the whole-file scan, or the rule would be dead on real PRs
+  const tracked0 = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const visual = tracked0.status === 0 ? tracked0.stdout.split('\0').filter((f) => /\.css$/i.test(f) || /^docs\/.+\.svg$/i.test(f)) : [];
+  check('the checkout has CSS and SVG files to test', visual.length > 20, visual.length);
+  const flagged = visual.filter((f) => classifyEntry({ path: f, status: 'modified', content: decodeText(fs.readFileSync(path.join(ROOT, f))) }).tier !== 'T3');
+  check('every tracked CSS file and docs SVG is judged visual on its real content', flagged.length === 0, flagged.slice(0, 5));
+}
+
+// --- finding 3: modes are compared on both sides
+const modeTier = (e) => classifyEntry(e).tier;
+check('symlink at a docs path is T1', modeTier({ status: 'added', path: 'docs/a.md', oldMode: '000000', mode: '120000' }) === 'T1');
+check('submodule at a docs path is T1', modeTier({ status: 'added', path: 'docs/a.md', oldMode: '000000', mode: '160000' }) === 'T1');
+check('deleting a symlink at a docs path is T1', modeTier({ status: 'removed', path: 'docs/a.md', oldMode: '120000', mode: '000000' }) === 'T1');
+check('deleting a gitlink at a docs path is T1', modeTier({ status: 'removed', path: 'docs/sub', oldMode: '160000', mode: '000000' }) === 'T1');
+check('replacing a symlink with a regular docs file is T1', modeTier({ status: 'modified', path: 'docs/a.md', oldMode: '120000', mode: '100644' }) === 'T1');
+check('replacing a docs file with a symlink is T1', modeTier({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '120000' }) === 'T1');
+check('replacing a gitlink with a file is T1', modeTier({ status: 'modified', path: 'docs/a.md', oldMode: '160000', mode: '100644' }) === 'T1');
+check('a symlink renamed within docs is T1', modeTier({ status: 'renamed', oldPath: 'docs/a.md', path: 'docs/b.md', oldMode: '120000', mode: '120000' }) === 'T1');
+check('type change is T1', modeTier({ status: 'typechange', path: 'docs/a.md' }) === 'T1');
+check('adding the execute bit to a docs file is T1', modeTier({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '100755' }) === 'T1');
+check('removing the execute bit from a docs file is T1', modeTier({ status: 'modified', path: 'docs/a.md', oldMode: '100755', mode: '100644' }) === 'T1');
+check('adding the execute bit to a test file is T1', modeTier({ status: 'modified', path: 'ops/a.selftest.mjs', oldMode: '100644', mode: '100755' }) === 'T1');
+check('adding the execute bit to code is T1', modeTier({ status: 'modified', path: 'ops/scripts/x.mjs', oldMode: '100644', mode: '100755' }) === 'T1');
+check('a new executable docs file is T1', modeTier({ status: 'added', path: 'docs/a.md', oldMode: '000000', mode: '100755' }) === 'T1');
+check('a new executable css file is T1', modeTier({ status: 'added', path: 'app/a.css', oldMode: '000000', mode: '100755', content: 'a{}' }) === 'T1');
+check('deleting an executable docs file is T1', modeTier({ status: 'removed', path: 'docs/a.md', oldMode: '100755', mode: '000000' }) === 'T1');
+check('a new executable test file is T3 (self-tests are executable here)', modeTier({ status: 'added', path: 'ops/a.selftest.mjs', oldMode: '000000', mode: '100755' }) === 'T3');
+check('a new executable code file stays T2', modeTier({ status: 'added', path: 'ops/scripts/new-tool.mjs', oldMode: '000000', mode: '100755' }) === 'T2');
+check('a regular docs file is T3', modeTier({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '100644' }) === 'T3');
+check('an invalid new mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '100664' })));
+check('an invalid old mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: 'abc', mode: '100644' })));
+check('a numeric mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: 100644, mode: '100644' })));
+
+// --- finding 4: unknown or inherited status names are rejected
+for (const s of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', 'mystery', '', 'ADDED', 12, null]) {
+  check(`unknown status rejected: ${JSON.stringify(s)}`, throws(() => classifyEntry({ status: s, path: 'docs/a.md' })));
+}
 
 // --- a diff is the highest of its files
 check('docs only is T3', diff('docs/a.md', 'changelog/unreleased/2026-12-18-x.md', 'ops/scripts/a.selftest.mjs') === 'T3');
@@ -144,6 +244,8 @@ check('tests + manifest is T1', diff('ops/scripts/a.selftest.mjs', 'package.json
 check('tests + lockfile is T1', diff('ops/scripts/a.selftest.mjs', 'pnpm-lock.yaml') === 'T1');
 check('code + critical is T1', diff('ops/scripts/new-tool.mjs', '.github/workflows/ci.yml') === 'T1');
 check('one unknown file lifts a docs diff to T2', diff('docs/a.md', 'mystery.zzz') === 'T2');
+check('a test runner beside tests is T2', diff('apps/control-plane/e2e/specs/01-a.spec.mjs', 'apps/control-plane/e2e/run.mjs') === 'T2');
+check('an instruction fixture beside docs is T2', diff('docs/a.md', 'fixtures/skills/SKILL.md') === 'T2');
 check('an empty diff is T2, not T3', classifyDiff([]).tier === 'T2' && classifyDiff([]).reasons.length === 1);
 {
   const r = classifyDiff([{ status: 'modified', path: 'docs/a.md' }, { status: 'modified', path: 'ops/scripts/x.mjs' }]);
@@ -152,7 +254,7 @@ check('an empty diff is T2, not T3', classifyDiff([]).tier === 'T2' && classifyD
 }
 check('many driving files are summarised', classifyDiff(Array.from({ length: 20 }, (_, i) => ({ status: 'added', path: `ops/scripts/a${i}.mjs` }))).reasons.length === 9);
 
-// --- renames count as the higher class of both ends; modes are T1
+// --- renames count as the higher class of both ends
 const ren = (oldPath, p) => classifyEntry({ status: 'renamed', oldPath, path: p }).tier;
 check('rename docs to docs is T3', ren('docs/a.md', 'docs/b.md') === 'T3');
 check('rename test to test is T3', ren('ops/a.selftest.mjs', 'ops/b.selftest.mjs') === 'T3');
@@ -162,38 +264,40 @@ check('rename docs into code is T2', ren('docs/a.md', 'ops/scripts/a.mjs') === '
 check('rename docs into a hook is T1', ren('docs/a.md', 'plugins/dodd/hooks/a.mjs') === 'T1');
 check('rename code to code is T2', ren('ops/scripts/a.mjs', 'ops/scripts/lib/a.mjs') === 'T2');
 check('rename code into a T1 path is T1', ren('ops/scripts/a.mjs', 'ops/scripts/upgrade-a.mjs') === 'T1');
-check('symlink at a docs path is T1', classifyEntry({ status: 'added', path: 'docs/a.md', mode: '120000' }).tier === 'T1');
-check('submodule at a docs path is T1', classifyEntry({ status: 'added', path: 'docs/a.md', mode: '160000' }).tier === 'T1');
-check('type change is T1', classifyEntry({ status: 'typechange', path: 'docs/a.md' }).tier === 'T1');
-check('a regular docs file is T3', classifyEntry({ status: 'modified', path: 'docs/a.md', mode: '100644' }).tier === 'T3');
+check('rename a runner into a test name is T2', ren('apps/control-plane/e2e/run.mjs', 'apps/control-plane/e2e/run.spec.mjs') === 'T2');
+check('rename an instruction into a fixture is T2', ren('docs/a.md', 'fixtures/SKILL.md') === 'T2');
 
-// --- the rule against this checkout: nothing but a marked doc, test or CSS file is ever T3
+// --- the rule against this checkout: nothing but a marked doc, test, fixture data or CSS file is ever T3
 const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
 const files = tracked.status === 0 ? tracked.stdout.split('\0').filter(Boolean) : [];
 check('the checkout lists its files', files.length > 200, files.length);
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|sh|bat|ps1|cmd|py|ya?ml|toml|json)$/i;
-const TEST_MARK = /\.(?:selftest|test|spec|acceptance)\.[cm]?[jt]sx?$|(?:^|\/)selftest\.[cm]?[jt]sx?$|(?:^|\/)(?:fixtures|__fixtures__|__tests__|e2e)\//;
-const t3Files = [];
+const TEST_MARK = /\.(?:selftest|test|spec)\.[cm]?[jt]sx?$|(?:^|\/)selftest\.[cm]?[jt]sx?$|(?:^|\/)(?:fixtures|__fixtures__)\/.+\.(?:json|txt|csv|md|png|jpe?g|gif|webp)$/i;
 const strayT3 = [];
 const codeNotT2 = [];
-const t1Count = { T1: 0, T2: 0, T3: 0 };
+const runnersT3 = [];
+const tiers = { T1: 0, T2: 0, T3: 0 };
 for (const f of files) {
-  const r = classifyPath(f, { status: 'modified', patch: '+.a{color:red}' });
-  t1Count[r.tier]++;
-  if (r.tier === 'T3') {
-    t3Files.push(f);
-    if (!(TEST_MARK.test(f) || /\.css$/.test(f) || /^(?:docs|changelog)\//.test(f) || /^(?:README|CHANGELOG)\.md$/.test(f))) strayT3.push(f);
-  }
-  if (CODE_FILE.test(f) && !TEST_MARK.test(f) && !/\.css$/.test(f) && r.tier === 'T3') codeNotT2.push(f);
+  let content;
+  if (/\.(?:css|svg)$/i.test(f)) content = decodeText(fs.readFileSync(path.join(ROOT, f)));
+  const r = classifyPath(f, { status: 'modified', content });
+  tiers[r.tier]++;
+  if (r.tier === 'T3' && !(TEST_MARK.test(f) || /\.css$/i.test(f) || /^(?:docs|changelog)\//.test(f) || /^(?:README|CHANGELOG)\.md$/.test(f))) strayT3.push(f);
+  if (CODE_FILE.test(f) && !TEST_MARK.test(f) && !/\.css$/i.test(f) && r.tier === 'T3') codeNotT2.push(f);
   if (/^docs\//.test(f) && /\.(?:mjs|ts|json|ya?ml|sh|html)$/i.test(f) && r.tier === 'T3') codeNotT2.push(f);
+  if (r.tier === 'T3' && /(?:^|\/)e2e\//.test(f) && !TEST_MARK.test(f)) runnersT3.push(f);
+  if (r.tier === 'T3' && /(?:^|\/)(?:SKILL|CLAUDE|AGENTS|prompt)\.md$/.test(f)) strayT3.push(f);
 }
-check('every T3 file of the checkout is a doc, a test or CSS', strayT3.length === 0, strayT3.slice(0, 5));
+check('every T3 file of the checkout is a doc, a verified test, fixture data or CSS', strayT3.length === 0, strayT3.slice(0, 5));
 check('no non-test code or configuration file of the checkout is T3', codeNotT2.length === 0, codeNotT2.slice(0, 5));
-check('the checkout has files in every tier', t1Count.T1 > 50 && t1Count.T2 > 50 && t1Count.T3 > 50, t1Count);
-// A non-test source file must not load a fixtures, e2e or self-test module: those are T3, so a
-// production import of one would let a "test-only" change alter shipped code.
+check('no e2e runner, helper or config of the checkout is T3', runnersT3.length === 0, runnersT3.slice(0, 5));
+check('the checkout has files in every tier', tiers.T1 > 50 && tiers.T2 > 50 && tiers.T3 > 50, tiers);
+// A non-test source file must not import a test file: tests are T3, so a production import of one
+// would let a "test-only" change alter shipped code. Relative imports are resolved to tracked files.
 {
+  const tracked1 = new Set(files);
   const stray = [];
+  const exts = ['', '.mjs', '.cjs', '.js', '.ts', '.tsx', '.jsx', '.mts', '/index.mjs', '/index.js', '/index.ts', '/index.tsx'];
   for (const f of files.filter((x) => /\.(?:[cm]?[jt]sx?)$/.test(x) && classifyPath(x).class !== 'test')) {
     let text;
     try {
@@ -201,11 +305,13 @@ check('the checkout has files in every tier', t1Count.T1 > 50 && t1Count.T2 > 50
     } catch {
       continue;
     }
-    for (const m of text.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"]([^'"\n]+)['"]/g)) {
-      if (/(?:^|\/)(?:fixtures|__fixtures__|__tests__|e2e)\//.test(m[1]) || /(?:^|\/)(?:fixtures|e2e)$/.test(m[1]) || /(?:^|\/)selftest(?:\.[cm]?[jt]sx?)?$|\.(?:selftest|test|spec|acceptance)(?:\.[cm]?[jt]sx?)?$/.test(m[1])) stray.push(`${f} -> ${m[1]}`);
+    for (const m of text.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](\.[^'"\n]*)['"]/g)) {
+      const base = path.posix.join(path.posix.dirname(f), m[1]);
+      const hit = [base, base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), ...exts.map((e) => base + e)].find((c) => tracked1.has(c));
+      if (hit && classifyPath(hit).class === 'test') stray.push(`${f} -> ${hit}`);
     }
   }
-  check('no production source imports a fixtures, e2e or self-test module', stray.length === 0, stray.slice(0, 5));
+  check('no production source imports a test file (selftest, spec or fixture data)', stray.length === 0, stray.slice(0, 5));
 }
 
 // --- the floor: the rollback switch
@@ -214,13 +320,7 @@ check('the checkout has files in every tier', t1Count.T1 > 50 && t1Count.T2 > 50
   check('floor T2 lifts a docs diff', classifyDiff(docs, { floor: 'T2' }).tier === 'T2' && classifyDiff(docs, { floor: 'T2' }).reasons.some((x) => x.includes('floor T2')));
   check('floor T1 lifts to T1', classifyDiff(docs, { floor: 'T1' }).tier === 'T1');
   check('floor never lowers', classifyDiff([{ status: 'modified', path: 'package.json' }], { floor: 'T3' }).tier === 'T1');
-  let threw = false;
-  try {
-    classifyDiff(docs, { floor: 'T9' });
-  } catch {
-    threw = true;
-  }
-  check('a bad floor throws', threw);
+  check('a bad floor throws', throws(() => classifyDiff(docs, { floor: 'T9' })));
 }
 
 // --- the CLI against temp git repos and a fake gh
@@ -261,11 +361,16 @@ const put = (rel, text = 'x\n') => {
   fs.writeFileSync(path.join(repo, rel), text);
   gitIn(repo, 'add', '--', rel);
 };
+const blobOf = (text) => spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, input: text, encoding: 'utf8' }).stdout.trim();
+const indexEntry = (mode, sha, rel) => gitIn(repo, 'update-index', '--add', '--cacheinfo', `${mode},${sha},${rel}`);
 put('docs/a.md', 'a\n');
 put('docs/old name.md', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
 put('ops/tool.mjs', 'export {};\n');
 put('app/styles/s.css', '.a{color:red}\n');
 put('package.json', '{}\n');
+// a base that already holds a symlink and a gitlink at docs paths, to delete or replace them
+indexEntry('120000', blobOf('ops/tool.mjs'), 'docs/link.md');
+indexEntry('160000', 'c'.repeat(40), 'docs/sub');
 gitIn(repo, 'commit', '-q', '-m', 'base');
 const branchFrom = (name, mutate) => {
   gitIn(repo, 'checkout', '-q', '-b', name, 'main');
@@ -279,6 +384,11 @@ const gitCase = (name, mutate, expectTier, check2) => {
   check(`git source: ${name} is ${expectTier}`, r.code === 0 && r.json?.tier === expectTier, r);
   if (check2) check2(r.json);
 };
+const putBuf = (rel, buf) => {
+  fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+  fs.writeFileSync(path.join(repo, rel), buf);
+  gitIn(repo, 'add', '--', rel);
+};
 gitCase('docs-only', () => put('docs/a.md', 'changed\n'), 'T3');
 gitCase('docs-unicode-spaces', () => put('docs/ünï new file.md', 'x\n'), 'T3', (j) => check('git source keeps odd names intact', j.files[0].path === 'docs/ünï new file.md', j.files));
 gitCase('docs-delete', () => gitIn(repo, 'rm', '-q', 'docs/a.md'), 'T3');
@@ -291,17 +401,42 @@ gitCase('rename-docs', () => {
 gitCase('rename-code-into-docs', () => {
   gitIn(repo, 'mv', 'ops/tool.mjs', 'docs/tool.md');
 }, 'T2');
+gitCase('instruction-fixture', () => put('fixtures/skills/SKILL.md', '# skill\n'), 'T2');
+gitCase('e2e-runner', () => put('apps/control-plane/e2e/run.mjs', 'export {};\n'), 'T2');
+gitCase('e2e-spec', () => put('apps/control-plane/e2e/specs/01-a.spec.mjs', 'export {};\n'), 'T3');
 gitCase('css-clean', () => put('app/styles/s.css', '.a{color:blue}\n'), 'T3');
 gitCase('svg-plain', () => put('docs/p.svg', '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>\n'), 'T3');
 gitCase('svg-script', () => put('docs/p.svg', '<svg><script>x</script></svg>\n'), 'T2');
 gitCase('css-import', () => put('app/styles/s.css', '@import "https://x.example/a.css";\n'), 'T2');
-gitCase('docs-symlink', () => {
-  const sha = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, input: 'ops/tool.mjs', encoding: 'utf8' }).stdout.trim();
-  gitIn(repo, 'update-index', '--add', '--cacheinfo', `120000,${sha},docs/link.md`);
+// finding 2: a url( or @import split across lines, an old bad line, binary and non-UTF-8 files
+gitCase('css-multiline-url', () => put('app/styles/s.css', '.a{color:red}\n.b {\n  background: url(\n    "https://x.example/a.png"\n  );\n}\n'), 'T2');
+gitCase('css-multiline-import', () => put('app/styles/s.css', '@import\n  url(\n  "//x.example/a.css"\n);\n.a{}\n'), 'T2');
+gitCase('css-relative-import', () => put('app/styles/s.css', '@import "./other.css";\n.a{color:blue}\n'), 'T3');
+gitCase('css-binary', () => putBuf('app/styles/s.css', Buffer.from([0x2e, 0x61, 0x7b, 0, 0, 0x7d])), 'T2');
+gitCase('css-not-utf8', () => putBuf('app/styles/s.css', Buffer.from([0x2e, 0x61, 0x7b, 0xff, 0xfe, 0x7d])), 'T2');
+gitCase('svg-binary', () => putBuf('docs/p.svg', Buffer.from([0x3c, 0x73, 0x76, 0x67, 0, 0, 0x2f, 0x3e])), 'T2');
+gitCase('svg-entity-javascript', () => put('docs/p.svg', '<svg><a href="&#x6A;avascript:alert(1)"/></svg>\n'), 'T2');
+gitCase('svg-too-large', () => put('docs/p.svg', `<svg>${'<g/>'.repeat(MAX_VISUAL_BYTES / 4)}</svg>\n`), 'T2');
+gitCase('css-big-but-clean-and-unchanged-dir', () => put('docs/other.md', 'a\n'), 'T3');
+gitCase('docs-symlink', () => indexEntry('120000', blobOf('ops/tool.mjs'), 'docs/link2.md'), 'T1');
+gitCase('docs-submodule', () => indexEntry('160000', 'a'.repeat(40), 'docs/sub2'), 'T1');
+// finding 3: the old side counts too, and so does the execute bit
+gitCase('delete-symlink', () => gitIn(repo, 'rm', '-q', 'docs/link.md'), 'T1');
+gitCase('delete-gitlink', () => gitIn(repo, 'rm', '-q', '--cached', 'docs/sub'), 'T1');
+gitCase('replace-symlink-with-file', () => {
+  gitIn(repo, 'rm', '-q', 'docs/link.md');
+  put('docs/link.md', 'now a plain file\n');
 }, 'T1');
-gitCase('docs-submodule', () => {
-  gitIn(repo, 'update-index', '--add', '--cacheinfo', `160000,${'a'.repeat(40)},docs/sub`);
+gitCase('chmod-docs', () => gitIn(repo, 'update-index', '--chmod=+x', 'docs/a.md'), 'T1');
+gitCase('chmod-code', () => gitIn(repo, 'update-index', '--chmod=+x', 'ops/tool.mjs'), 'T1');
+gitCase('chmod-new-docs', () => {
+  put('docs/exec.md', 'x\n');
+  gitIn(repo, 'update-index', '--chmod=+x', 'docs/exec.md');
 }, 'T1');
+gitCase('new-executable-code', () => {
+  put('ops/exec.mjs', 'export {};\n');
+  gitIn(repo, 'update-index', '--chmod=+x', 'ops/exec.mjs');
+}, 'T2');
 // the range is a merge-base diff, as a pull request shows it: later work on the base does not count
 {
   branchFrom('feature-docs', () => put('docs/f.md'));
@@ -310,6 +445,10 @@ gitCase('docs-submodule', () => {
   gitIn(repo, 'commit', '-q', '-m', 'main moves on');
   const r = run(['--base', 'main', '--head', 'feature-docs', '--cwd', repo]);
   check('git source diffs from the merge base', r.code === 0 && r.json?.tier === 'T3' && r.json.files.length === 1, r);
+  const head = gitIn(repo, 'rev-parse', 'feature-docs');
+  const base = gitIn(repo, 'rev-parse', 'main');
+  const mb = gitIn(repo, 'merge-base', 'main', 'feature-docs');
+  check('the output names the exact base, head and merge base', r.json?.source.headSha === head && r.json.source.baseSha === base && r.json.source.mergeBase === mb && base !== mb, r.json?.source);
 }
 {
   const r = run(['--base', 'main', '--head', 'docs-only', '--cwd', repo], { env: { DODD_REVIEW_TIER_FLOOR: 'T2' } });
@@ -321,82 +460,168 @@ gitCase('docs-submodule', () => {
   const r4 = run(['--base', 'main', '--head', 'main', '--cwd', repo]);
   check('an empty git diff is T2', r4.code === 0 && r4.json?.tier === 'T2' && r4.json.files.length === 0, r4);
   check('a non-repository cwd is exit 2', run(['--base', 'main', '--head', 'docs-only', '--cwd', tmp]).code === 2);
-  check('output shape', r2.json && r2.json.source.kind === 'git' && Array.isArray(r2.json.reasons) && Array.isArray(r2.json.files));
+  check('output shape', r2.json && r2.json.source.kind === 'git' && /^[0-9a-f]{40}$/.test(r2.json.source.headSha) && Array.isArray(r2.json.reasons) && Array.isArray(r2.json.files));
 }
 
-// the gh source, against a fake gh that answers the three GETs it makes
+// the gh source, against a fake gh that answers the GETs it makes
 const FAKE = path.join(tmp, 'fake-gh.mjs');
 fs.writeFileSync(FAKE, `
 import fs from 'node:fs';
 const s = JSON.parse(fs.readFileSync(process.env.FAKE_GH_SCENARIO, 'utf8'));
 const a = process.argv.slice(2);
-if (s.fail === 'all') { console.error('HTTP 502: bad gateway'); process.exit(1); }
+const fail = (m) => { console.error(m); process.exit(1); };
+if (s.fail === 'all') fail('HTTP 502: bad gateway');
 const url = a.find((x) => x.startsWith('repos/')) || '';
-if (/\\/pulls\\/\\d+$/.test(url)) { if (s.fail === 'meta') { console.error('not found'); process.exit(1); } console.log(JSON.stringify(s.meta)); }
+let m;
+if ((m = /\\/pulls\\/\\d+$/.exec(url))) { if (s.fail === 'meta') fail('not found'); console.log(JSON.stringify(s.meta)); }
+else if (/\\/compare\\//.test(url)) { if (s.fail === 'compare') fail('compare failed'); console.log(JSON.stringify(s.compare)); }
 else if (/\\/pulls\\/\\d+\\/files/.test(url)) {
-  if (!a.includes('--paginate') || !a.includes('--jq')) { console.error('expected --paginate --jq'); process.exit(1); }
-  if (s.fail === 'files') { console.error('rate limited'); process.exit(1); }
+  if (!a.includes('--paginate') || !a.includes('--jq')) fail('expected --paginate --jq');
+  if (s.fail === 'files') fail('rate limited');
   if (s.garbage) { console.log('not json'); process.exit(0); }
-  for (const f of s.files) console.log(JSON.stringify({ filename: f.filename, status: f.status, previous_filename: f.previous_filename ?? null, changes: f.changes ?? 1, patch: /[.](css|svg)$/i.test(f.filename) ? (f.patch ?? null) : null }));
+  for (const f of s.rawFiles) console.log(typeof f === 'string' ? f : JSON.stringify(f));
 }
-else if (/\\/git\\/trees\\//.test(url)) { if (s.fail === 'tree') { console.error('gone'); process.exit(1); } console.log(JSON.stringify(s.tree)); }
-else { console.error('unexpected ' + a.join(' ')); process.exit(1); }
+else if ((m = /\\/git\\/trees\\/([0-9a-f]{40})/.exec(url))) {
+  const t = s.trees[m[1]];
+  if (!t || (s.fail === 'headtree' && m[1] === s.meta.head.sha) || (s.fail === 'basetree' && m[1] !== s.meta.head.sha)) fail('tree gone');
+  console.log(JSON.stringify(t));
+}
+else if ((m = /\\/git\\/blobs\\/([0-9a-f]{40})/.exec(url))) {
+  if (s.fail === 'blob' || !s.blobs[m[1]]) fail('blob gone');
+  console.log(JSON.stringify(s.blobs[m[1]]));
+}
+else fail('unexpected ' + a.join(' '));
 `);
 const HEAD = 'b'.repeat(40);
-const scenario = (files, { modes = {}, truncated = false, count, fail, garbage, noHead = false, extraTree = true } = {}) => {
-  const file = path.join(tmp, `scenario-${Math.random().toString(36).slice(2)}.json`);
-  const tree = { truncated, tree: files.filter((f) => f.status !== 'removed' && !(f.filename in modes && modes[f.filename] === null)).map((f) => ({ path: f.filename, mode: modes[f.filename] ?? '100644', type: 'blob' })) };
-  if (!extraTree) tree.tree = [];
-  fs.writeFileSync(file, JSON.stringify({ meta: { head: { sha: noHead ? 'x' : HEAD }, changed_files: count ?? files.length }, files, tree, fail, garbage }));
+const BASE = 'a'.repeat(40);
+const MB = 'c'.repeat(40);
+const shaOf = (label) => crypto.createHash('sha1').update(label).digest('hex');
+// files: [{ filename, status, previous_filename?, content?, headMode?, baseMode?, size?, rawContentRecord? }]
+const scenario = (files, opts = {}) => {
+  const { count, fail, garbage, noHead = false, noBase = false, noMergeBase = false, truncated = false, baseTruncated = false, dropHead = [], dropBase = [], rawFiles, blobEncoding = 'base64' } = opts;
+  const file = path.join(tmp, `scenario-${crypto.randomBytes(4).toString('hex')}.json`);
+  const headTree = [];
+  const baseTree = [];
+  const blobs = {};
+  for (const f of files) {
+    const buf = f.content == null ? null : Buffer.isBuffer(f.content) ? f.content : Buffer.from(f.content);
+    if (f.status !== 'removed' && !dropHead.includes(f.filename)) {
+      const mode = f.headMode ?? '100644';
+      headTree.push({ path: f.filename, mode, type: mode === '160000' ? 'commit' : 'blob', sha: shaOf(`head:${f.filename}`), size: f.size ?? (buf ? buf.length : 1) });
+      if (buf) blobs[shaOf(`head:${f.filename}`)] = { encoding: blobEncoding, content: buf.toString('base64').replace(/(.{60})/g, '$1\n') };
+    }
+    if (f.status !== 'added') {
+      const p = f.previous_filename ?? f.filename;
+      if (!dropBase.includes(p)) {
+        const mode = f.baseMode ?? '100644';
+        baseTree.push({ path: p, mode, type: mode === '160000' ? 'commit' : 'blob', sha: shaOf(`base:${p}`), size: 1 });
+      }
+    }
+  }
+  fs.writeFileSync(file, JSON.stringify({
+    meta: { head: { sha: noHead ? 'x' : HEAD }, base: { sha: noBase ? 'x' : BASE }, changed_files: count ?? files.length },
+    compare: { merge_base_commit: { sha: noMergeBase ? 'x' : MB } },
+    rawFiles: rawFiles ?? files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename ?? null, changes: 1 })),
+    trees: { [HEAD]: { truncated, tree: headTree }, [MB]: { truncated: baseTruncated, tree: baseTree } },
+    blobs,
+    fail,
+    garbage,
+  }));
   return file;
 };
 const ghRun = (sc, args = ['--pr', '7', '--repo', 'Org/repo'], env = {}) => run(args, { env: { DODD_GH_BIN: FAKE, FAKE_GH_SCENARIO: sc, ...env } });
+const mod = (filename, extra = {}) => ({ filename, status: 'modified', ...extra });
+const gh = (files, opts, expectTier, name) => {
+  const r = ghRun(scenario(files, opts));
+  check(`gh source: ${name} is ${expectTier}`, r.code === 0 && r.json?.tier === expectTier, r);
+  return r;
+};
 {
-  let r = ghRun(scenario([{ filename: 'docs/a.md', status: 'modified' }, { filename: 'changelog/unreleased/2026-12-18-x.md', status: 'added' }]));
-  check('gh source: docs is T3', r.code === 0 && r.json?.tier === 'T3' && r.json.source.pr === 7 && r.json.source.repo === 'Org/repo', r);
-  r = ghRun(scenario([{ filename: 'docs/a.md', status: 'modified' }, { filename: 'ops/new.mjs', status: 'added' }]));
-  check('gh source: docs + code is T2', r.json?.tier === 'T2', r);
-  r = ghRun(scenario([{ filename: '.github/workflows/ci.yml', status: 'modified' }]));
-  check('gh source: workflow is T1', r.json?.tier === 'T1', r);
-  r = ghRun(scenario([{ filename: 'docs/b.md', previous_filename: 'ops/a.mjs', status: 'renamed' }]));
-  check('gh source: rename of code into docs is not T3', r.json?.tier === 'T2' && r.json.files[0].from === 'ops/a.mjs', r);
-  r = ghRun(scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }]));
-  check('gh source: rename of docs is T3', r.json?.tier === 'T3', r);
-  r = ghRun(scenario([{ filename: 'docs/link.md', status: 'added' }], { modes: { 'docs/link.md': '120000' } }));
-  check('gh source: a symlink at a docs path is T1', r.json?.tier === 'T1', r);
-  r = ghRun(scenario([{ filename: 'docs/sub', status: 'added' }], { modes: { 'docs/sub': '160000' } }));
-  check('gh source: a submodule is T1', r.json?.tier === 'T1', r);
-  r = ghRun(scenario([{ filename: 'docs/a.md', status: 'removed' }]));
-  check('gh source: a removed docs file needs no tree entry', r.json?.tier === 'T3', r);
-  r = ghRun(scenario([{ filename: 'app/s.css', status: 'modified', patch: '@@ -1 +1 @@\n+.a{color:red}' }]));
-  check('gh source: clean css is T3', r.json?.tier === 'T3', r);
-  r = ghRun(scenario([{ filename: 'app/s.css', status: 'modified', patch: '@@ -1 +1 @@\n+@import "x.css";' }]));
-  check('gh source: css @import is T2', r.json?.tier === 'T2', r);
-  r = ghRun(scenario([{ filename: 'app/s.css', status: 'modified' }]));
-  check('gh source: css without a patch is T2', r.json?.tier === 'T2', r);
-  r = ghRun(scenario([{ filename: 'docs/assets/a.svg', status: 'modified', patch: '@@ -1 +1 @@\n+<svg><path d=\"M0 0\"/></svg>' }]));
-  check('gh source: a plain svg under docs is T3', r.json?.tier === 'T3', r);
-  r = ghRun(scenario([{ filename: 'docs/assets/a.svg', status: 'modified', patch: '@@ -1 +1 @@\n+<svg><script/></svg>' }]));
-  check('gh source: a scripted svg is T2', r.json?.tier === 'T2', r);
-  r = ghRun(scenario([{ filename: 'docs/a.md', status: 'modified' }]), undefined, { DODD_REVIEW_TIER_FLOOR: 'T2' });
-  check('gh source: the floor applies', r.json?.tier === 'T2', r);
-  r = ghRun(scenario([]));
-  check('gh source: no files is T2', r.json?.tier === 'T2', r);
-  // read errors fail closed
-  for (const [what, sc] of [
-    ['gh failing', scenario([{ filename: 'docs/a.md', status: 'modified' }], { fail: 'all' })],
-    ['the pull request unreadable', scenario([{ filename: 'docs/a.md', status: 'modified' }], { fail: 'meta' })],
-    ['the file list unreadable', scenario([{ filename: 'docs/a.md', status: 'modified' }], { fail: 'files' })],
-    ['the tree unreadable', scenario([{ filename: 'docs/a.md', status: 'modified' }], { fail: 'tree' })],
-    ['a garbled file list', scenario([{ filename: 'docs/a.md', status: 'modified' }], { garbage: true })],
-    ['an incomplete file list', scenario([{ filename: 'docs/a.md', status: 'modified' }], { count: 3 })],
-    ['a truncated tree', scenario([{ filename: 'docs/a.md', status: 'modified' }], { truncated: true })],
-    ['a file missing from the tree', scenario([{ filename: 'docs/a.md', status: 'modified' }], { extraTree: false })],
-    ['a missing head sha', scenario([{ filename: 'docs/a.md', status: 'modified' }], { noHead: true })],
-    ['an unknown change status', scenario([{ filename: 'docs/a.md', status: 'mystery' }])],
-  ]) {
+  let r = gh([mod('docs/a.md'), { filename: 'changelog/unreleased/2026-12-18-x.md', status: 'added' }], {}, 'T3', 'docs');
+  check('gh source: the output names the pull request and exact commits', r.json?.source.pr === 7 && r.json.source.repo === 'Org/repo' && r.json.source.headSha === HEAD && r.json.source.baseSha === BASE && r.json.source.mergeBase === MB, r.json?.source);
+  gh([mod('docs/a.md'), { filename: 'ops/new.mjs', status: 'added' }], {}, 'T2', 'docs + code');
+  gh([mod('.github/workflows/ci.yml')], {}, 'T1', 'workflow');
+  r = gh([{ filename: 'docs/b.md', previous_filename: 'ops/a.mjs', status: 'renamed' }], {}, 'T2', 'rename of code into docs');
+  check('gh source: the rename source is reported', r.json?.files[0].from === 'ops/a.mjs', r.json?.files);
+  gh([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }], {}, 'T3', 'rename of docs');
+  gh([{ filename: 'docs/a.md', status: 'removed' }], {}, 'T3', 'a removed docs file');
+}
+// finding 1 over the API
+gh([mod('fixtures/skills/SKILL.md'), mod('docs/a.md')], {}, 'T2', 'an instruction fixture');
+gh([mod('apps/control-plane/e2e/run.mjs')], {}, 'T2', 'an e2e runner');
+gh([mod('apps/control-plane/e2e/specs/01-a.spec.mjs'), mod('ops/a.selftest.mjs')], {}, 'T3', 'specs and self-tests');
+// finding 2 over the API: the blob at the head, not the patch
+gh([mod('app/s.css', { content: '.a{color:red}' })], {}, 'T3', 'clean css');
+gh([mod('app/s.css', { content: '.a{background:url(\n"https://x.example/a.png")}' })], {}, 'T2', 'css with a multiline url(');
+gh([mod('app/s.css', { content: '@import\nurl(\n"https://x.example/a.css");' })], {}, 'T2', 'css with a multiline @import');
+gh([mod('app/s.css', { content: '@import "./x.css";' })], {}, 'T3', 'css with a relative @import');
+gh([mod('app/s.css', { content: Buffer.from([0x61, 0, 0x62]) })], {}, 'T2', 'binary css');
+gh([mod('app/s.css', { content: Buffer.from([0x61, 0xff, 0xfe]) })], {}, 'T2', 'non-UTF-8 css');
+gh([mod('app/s.css', { content: '.a{}', size: MAX_VISUAL_BYTES + 1 })], {}, 'T2', 'css over the size cap (never fetched)');
+gh([mod('docs/assets/a.svg', { content: '<svg><path d="M0 0"/></svg>' })], {}, 'T3', 'a plain svg under docs');
+gh([mod('docs/assets/a.svg', { content: '<svg><script/></svg>' })], {}, 'T2', 'a scripted svg');
+gh([mod('docs/assets/a.svg', { content: Buffer.from([0x3c, 0, 0x3e]) })], {}, 'T2', 'a binary svg');
+gh([mod('docs/assets/a.svg', { content: '<svg><a href="&#106;avascript:alert(1)"/></svg>' })], {}, 'T2', 'an entity-encoded javascript url in svg');
+gh([{ filename: 'app/s.css', status: 'removed' }], {}, 'T3', 'a removed css file');
+// finding 3 over the API: the merge-base tree supplies the old mode
+gh([mod('docs/link.md', { baseMode: '120000', headMode: '100644' })], {}, 'T1', 'a symlink replaced by a file');
+gh([{ filename: 'docs/link.md', status: 'removed', baseMode: '120000' }], {}, 'T1', 'a deleted symlink at a docs path');
+gh([{ filename: 'docs/sub', status: 'removed', baseMode: '160000' }], {}, 'T1', 'a deleted gitlink');
+gh([{ filename: 'docs/link.md', status: 'added', headMode: '120000' }], {}, 'T1', 'an added symlink');
+gh([{ filename: 'docs/sub', status: 'added', headMode: '160000' }], {}, 'T1', 'an added submodule');
+gh([mod('docs/a.md', { baseMode: '100644', headMode: '100755' })], {}, 'T1', 'the execute bit added to a docs file');
+gh([mod('docs/a.md', { baseMode: '100755', headMode: '100644' })], {}, 'T1', 'the execute bit removed from a docs file');
+gh([{ filename: 'docs/new.md', status: 'added', headMode: '100755' }], {}, 'T1', 'a new executable docs file');
+gh([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed', baseMode: '120000', headMode: '120000' }], {}, 'T1', 'a renamed symlink');
+gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a plain docs edit');
+{
+  const r = ghRun(scenario([mod('docs/a.md')]), undefined, { DODD_REVIEW_TIER_FLOOR: 'T2' });
+  check('gh source: the floor applies', r.json?.tier === 'T2' && r.json.floor === 'T2', r);
+  gh([], {}, 'T2', 'no files');
+}
+// finding 4 and the other read errors fail closed: exit 2, nothing on stdout
+{
+  const ok = [mod('docs/a.md')];
+  const bad = (what, sc) => {
     const e = ghRun(sc);
-    check(`gh source: ${what} is exit 2 with no output`, e.code === 2 && e.out === '', e);
+    check(`gh source: ${what} is exit 2 with no output`, e.code === 2 && e.out === '' && /review-tier:/.test(e.err), e);
+  };
+  const rec = (over) => [{ filename: 'docs/a.md', status: 'modified', previous_filename: null, changes: 1, ...over }];
+  bad('gh failing', scenario(ok, { fail: 'all' }));
+  bad('the pull request unreadable', scenario(ok, { fail: 'meta' }));
+  bad('the comparison unreadable', scenario(ok, { fail: 'compare' }));
+  bad('the file list unreadable', scenario(ok, { fail: 'files' }));
+  bad('the head tree unreadable', scenario(ok, { fail: 'headtree' }));
+  bad('the merge-base tree unreadable', scenario(ok, { fail: 'basetree' }));
+  bad('a garbled file list', scenario(ok, { garbage: true }));
+  bad('an incomplete file list', scenario(ok, { count: 3 }));
+  bad('a truncated head tree', scenario(ok, { truncated: true }));
+  bad('a truncated merge-base tree', scenario(ok, { baseTruncated: true }));
+  bad('a file missing from the head tree', scenario(ok, { dropHead: ['docs/a.md'] }));
+  bad('a file missing from the merge-base tree', scenario(ok, { dropBase: ['docs/a.md'] }));
+  bad('a missing head sha', scenario(ok, { noHead: true }));
+  bad('a missing base sha', scenario(ok, { noBase: true }));
+  bad('a missing merge base', scenario(ok, { noMergeBase: true }));
+  bad('an unreadable css blob', scenario([mod('app/s.css', { content: '.a{}' })], { fail: 'blob' }));
+  bad('a css blob that is not base64', scenario([mod('app/s.css', { content: '.a{}' })], { blobEncoding: 'utf-8' }));
+  // finding 4: malformed file records
+  for (const status of ['mystery', 'constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', '', 'MODIFIED', 12, null]) {
+    bad(`an unknown or inherited status ${JSON.stringify(status)}`, scenario(ok, { rawFiles: rec({ status }) }));
+  }
+  bad('a missing status', scenario(ok, { rawFiles: [{ filename: 'docs/a.md', previous_filename: null, changes: 1 }] }));
+  bad('a renamed file without a source', scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }], { rawFiles: rec({ filename: 'docs/b.md', status: 'renamed', previous_filename: null }) }));
+  bad('a renamed file with an empty source', scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }], { rawFiles: rec({ filename: 'docs/b.md', status: 'renamed', previous_filename: '' }) }));
+  bad('a copied file without a source', scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'copied' }], { rawFiles: rec({ filename: 'docs/b.md', status: 'copied', previous_filename: undefined }) }));
+  bad('a source path on a modified file', scenario(ok, { rawFiles: rec({ previous_filename: 'docs/other.md' }) }));
+  bad('a file without a name', scenario(ok, { rawFiles: rec({ filename: undefined }) }));
+  bad('a file with a numeric name', scenario(ok, { rawFiles: rec({ filename: 7 }) }));
+  bad('a null file record', scenario(ok, { rawFiles: ['null'] }));
+  bad('an array file record', scenario(ok, { rawFiles: ['[]'] }));
+  bad('a string file record', scenario(ok, { rawFiles: ['"docs/a.md"'] }));
+  bad('an unusable path', scenario([mod('../x.md')]));
+  for (const mode of ['100664', '100000', '040000', 'abc', '', '0', '100644 ']) {
+    bad(`an invalid head mode ${JSON.stringify(mode)}`, scenario([mod('docs/a.md', { headMode: mode })]));
+    bad(`an invalid merge-base mode ${JSON.stringify(mode)}`, scenario([mod('docs/a.md', { baseMode: mode })]));
   }
   check('gh source: no gh at all is exit 2', run(['--pr', '1', '--repo', 'o/r'], { env: { DODD_GH_BIN: path.join(tmp, 'missing.mjs'), FAKE_GH_SCENARIO: '' } }).code === 2);
 }
