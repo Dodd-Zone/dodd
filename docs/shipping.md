@@ -131,6 +131,39 @@ the thread or tool's repository binding. Use an available supported route with
 the required authorization and linking behavior; do not place credentials in a
 handoff or diagnostic.
 
+### Review tier classifier
+
+`ops/scripts/review-tier.mjs` gives a diff its review tier from the changed paths,
+with no model and no network beyond read-only `gh api` GETs. It only classifies:
+no workflow or skill calls it yet.
+
+```
+node ops/scripts/review-tier.mjs --base <ref> --head <ref> [--cwd <repo>]
+node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
+```
+
+It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor }`.
+Exit 0 means classified; exit 2 means a usage or read error (an unknown ref, a gh
+failure, an incomplete file list or tree) and nothing is printed, so a gate that
+needs `T3` can never get one from a failure. The tier of a diff is the highest tier
+of its files:
+
+| Tier | Paths |
+|---|---|
+| T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), test-only files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `*.acceptance.*`, `fixtures/`, `e2e/`) and pure visual CSS, or an SVG under `docs/`, whose added lines load and run nothing |
+| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule or type change, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
+| T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`) |
+
+Code is never T3: a source file reaches T3 only through a test marker, and the
+self-test checks every tracked file of this checkout and that no production file
+imports from a `fixtures/` or `e2e/` folder. A rename counts as the higher class of
+its old and new path, so moving code into `docs/` stays T2. A diff with no files is T2.
+
+**Rollback.** `--floor T2` (or `DODD_REVIEW_TIER_FLOOR=T2`) lifts every result to at
+least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`.
+A floor can raise a tier, never lower one. Run `node ops/scripts/review-tier.selftest.mjs`
+after changing a rule.
+
 ## The life of a core change
 
 The `dodd:ship` skill walks a session through these steps; the `dodd:admin` agent
