@@ -13,6 +13,7 @@ const suites = [
   'pack-services.selftest.mjs',
   'council-status.selftest.mjs',
   'council-gate.selftest.mjs',
+  'ci-summary.selftest.mjs',
   'attach.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
   'state-inventory.selftest.mjs',

@@ -2,61 +2,93 @@
 // The `council-gate` job of ci.yml (merge_group runs only): the merge queue asks
 // GitHub for the required `dodd/council` status on the merge-group commit, and a
 // group commit is made by GitHub, so nobody could have posted it. This script
-// posts it: success only when every PR in the group still has `dodd/council` =
-// success on its CURRENT head (docs/shipping.md, "Landing: merge queue").
+// posts it: success only when every PR the group merged was merged at a head that
+// carries a trusted council PASS (docs/shipping.md, "Landing: merge queue").
 //
 //   node ops/scripts/council-gate.mjs --repo <owner/name> --base <sha> --head <sha> [--dry-run]
-//   (--base/--head: github.event.merge_group.base_sha / head_sha; GH_TOKEN in env,
-//    statuses: write, pull-requests: read)
+//   (--base/--head: github.event.merge_group.base_sha / head_sha; GH_TOKEN in env, statuses: write,
+//    pull-requests: read; COUNCIL_STATUS_POSTERS = the repository variable, passed by the workflow)
 //
-// The PRs of a group are the "Merge pull request #<n> from ..." commits GitHub
-// makes (merge method MERGE) between base and head. A group with no such commit,
-// or a PR that is not open at the head the council passed, fails: unknown is not a pass.
+// The entries of a group are the merge commits on the FIRST-PARENT chain from head to base
+// (merge method MERGE: "Merge pull request #<n> from ...", parents = previous tip + the PR head
+// at the time). Commits inside a PR's own history (a lower stacked PR merged into its branch,
+// a PR number in a message) are on the second-parent side and never read. For each entry:
+//   - the PR is open and its CURRENT head equals the entry's second parent (the head the group
+//     tested is the head that was reviewed: a push after the PASS fails the group), and
+//   - that head has `dodd/council` = success created by a login in COUNCIL_STATUS_POSTERS (empty
+//     or unset trusts nobody) that is not github-actions[bot].
+// A first-parent commit that is not such a merge, a chain that does not reach the base, a group
+// with no entry, or any failed lookup fails: unknown is not a pass.
 // Exit 0 success posted, 1 failure posted (or a lookup failed), 2 usage.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
-import { REPO_RE, SHA_RE, councilStatusOf, postCouncilStatus, prNow } from './lib/council.mjs';
+import { REPO_RE, SHA_RE, councilStatusOf, parsePosters, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
 
 const USAGE = 'usage: council-gate.mjs --repo <owner/name> --base <sha> --head <sha> [--dry-run]';
 
-/** PR numbers named by "Merge pull request #<n> from ..." subjects, in order, no repeats. */
-export function prNumbersFromSubjects(subjects) {
-  const seen = new Set();
-  for (const s of subjects) {
-    const m = /^Merge pull request #(\d+) from /.exec(s);
-    if (m) seen.add(Number(m[1]));
-  }
-  return [...seen];
+/** "<sha>\t<parent>[,<parent>]\t<subject>" lines to [{ sha, parents, subject }]. */
+export function parseCommitLines(text) {
+  return String(text ?? '').split('\n').filter((l) => l.trim()).map((line) => {
+    const [sha, parents = '', ...subject] = line.split('\t');
+    return { sha, parents: parents.split(',').filter(Boolean), subject: subject.join('\t') };
+  });
 }
 
-/** First lines of the commit messages between base and head (paged, so any group size). */
-export function groupSubjects(repo, base, head, env) {
-  const r = runGh(['api', '--paginate', `repos/${repo}/compare/${base}...${head}?per_page=100`, '--jq', '.commits[].commit.message | split("\n")[0]'], { env, timeoutMs: 60_000 });
+/** The commits between base and head with their parents (paged, so any group size). */
+export function groupCommits(repo, base, head, env) {
+  const jq = '.commits[] | [.sha, (.parents | map(.sha) | join(",")), (.commit.message | split("\\n")[0])] | @tsv';
+  const r = runGh(['api', '--paginate', `repos/${repo}/compare/${base}...${head}?per_page=100`, '--jq', jq], { env, timeoutMs: 60_000 });
   if (r.status !== 0) throw new Error(`cannot list the group's commits: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
-  return r.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+  return parseCommitLines(r.stdout);
 }
 
-/** Judge every PR of the group. Returns { ok, prs: [{ number, head, council, problem }], summary }. */
-export function judgeGroup({ repo, base, head, env, subjects = groupSubjects(repo, base, head, env), pr = prNow, council = councilStatusOf }) {
-  const numbers = prNumbersFromSubjects(subjects);
-  const prs = numbers.map((number) => {
+/**
+ * Walk the first-parent chain head -> base. Returns { entries: [{ sha, number, second }] (oldest
+ * first), problems }. Only a two-parent "Merge pull request #<n> from ..." commit is an entry.
+ */
+export function queueEntries(commits, base, head) {
+  const byId = new Map(commits.map((c) => [c.sha, c]));
+  const entries = [];
+  const problems = [];
+  const seen = new Set();
+  for (let cur = head; cur !== base;) {
+    const c = byId.get(cur);
+    if (!c || seen.has(cur)) {
+      problems.push(`the first-parent chain does not reach the group base (stopped at ${String(cur).slice(0, 7)})`);
+      break;
+    }
+    seen.add(cur);
+    const m = /^Merge pull request #(\d+) from /.exec(c.subject);
+    if (c.parents.length === 2 && m) entries.push({ sha: c.sha, number: Number(m[1]), second: c.parents[1] });
+    else problems.push(`${c.sha.slice(0, 7)} on the group's first-parent chain is not a merge of one pull request ("${c.subject.slice(0, 50)}")`);
+    cur = c.parents[0];
+  }
+  return { entries: entries.reverse(), problems };
+}
+
+/** Judge a group. Returns { ok, prs: [{ number, head, problem }], summary }. */
+export function judgeGroup({ repo, base, head, env, posters = parsePosters(env?.COUNCIL_STATUS_POSTERS), commits, pr = prNow, council = councilStatusOf }) {
+  const { entries, problems } = queueEntries(commits ?? groupCommits(repo, base, head, env), base, head);
+  const prs = entries.map(({ number, second }) => {
     try {
       const p = pr(repo, number, env);
-      const c = p.head ? council(repo, p.head, env) : null;
       let problem = null;
       if (p.state !== 'open') problem = `is ${p.state}, not open`;
-      else if (!c) problem = `has no dodd/council status on its head ${p.head.slice(0, 7)}`;
-      else if (c.state !== 'success') problem = `council is ${c.state} on its head ${p.head.slice(0, 7)}`;
-      return { number, head: p.head, council: c?.state ?? null, problem };
+      else if (p.head !== second) problem = `was merged at ${second.slice(0, 7)} but its head is now ${String(p.head).slice(0, 7)} (a push after the council PASS)`;
+      else {
+        const t = trustedCouncilPass(council(repo, p.head, env), posters);
+        if (!t.ok) problem = `${t.reason} (head ${p.head.slice(0, 7)})`;
+      }
+      return { number, head: p.head, problem };
     } catch (e) {
-      return { number, head: null, council: null, problem: `lookup failed (${e.message})` };
+      return { number, head: null, problem: `lookup failed (${e.message})` };
     }
   });
   const bad = prs.filter((p) => p.problem);
-  const ok = prs.length > 0 && bad.length === 0;
-  const summary = !prs.length
-    ? 'no pull request found in the merge group'
-    : ok ? `council PASS on ${prs.map((p) => `#${p.number}`).join(', ')}` : `not passed: ${bad.map((p) => `#${p.number} ${p.problem}`).join('; ')}`;
+  const ok = prs.length > 0 && bad.length === 0 && problems.length === 0;
+  const summary = ok
+    ? `council PASS on ${prs.map((p) => `#${p.number}`).join(', ')}`
+    : `not passed: ${[...problems, ...(prs.length ? [] : ['no pull request merge found in the group']), ...bad.map((p) => `#${p.number} ${p.problem}`)].join('; ')}`;
   return { ok, prs, summary };
 }
 

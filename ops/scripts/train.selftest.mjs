@@ -86,6 +86,17 @@ put(stub, [
   "  const inStage = spawnSync('git', ['--git-dir', process.env.STUB_ORIGIN, 'merge-base', '--is-ancestor', p.headRefOid, 'stage']).status === 0;",
   "  out({ number: Number(args[2]), state: p.state ?? (inStage ? 'MERGED' : 'OPEN'), baseRefName: 'stage', headRefOid: p.headRefOid, title: p.title, url: 'https://github.com/o/r/pull/' + args[2] });",
   '}',
+  // The council status of a head (state.council[sha]: 'none' or { state, login }; default: a success from "coordinator")
+  // and the poster allowlist variable (state.posters, default "coordinator"; null: unreadable).
+  "if (args[0] === 'api' && /\\/commits\\/[0-9a-f]+\\/statuses/.test(args[1])) {",
+  "  const sha = /\\/commits\\/([0-9a-f]+)\\/statuses/.exec(args[1])[1];",
+  "  const c = st.council?.[sha] ?? { state: 'success', login: 'coordinator' };",
+  "  out(c === 'none' ? [] : [{ context: 'dodd/council', state: c.state, description: 'PASS', creator: { login: c.login } }]);",
+  '}',
+  "if (args[0] === 'api' && args[1].includes('/actions/variables/COUNCIL_STATUS_POSTERS')) {",
+  "  if (st.posters === null) { process.stderr.write('HTTP 404\\n'); process.exit(1); }",
+  "  out({ name: 'COUNCIL_STATUS_POSTERS', value: st.posters ?? 'coordinator' });",
+  '}',
   "if (args[0] === 'api' && args[1].includes('/workflows/ci.yml/runs?')) {",
   "  const q = new URLSearchParams(args[1].split('?')[1]);",
   "  const sha = q.get('head_sha');",
@@ -238,6 +249,30 @@ try {
   r = train('land', '1');
   check('land refuses when a member PR moved', r.status === 1 && /#11 head is/.test(r.out) && ref('stage') === stage1, r);
   gh.prs[11].headRefOid = A;
+  saveGh();
+
+  // --- land needs the council bar of the merge queue on every member's pinned head
+  const refuseCouncil = (name, council, posters, re) => {
+    gh.council = council;
+    gh.posters = posters;
+    saveGh();
+    r = train('land', '1');
+    check(`land refuses: ${name}`, r.status === 1 && re.test(r.out) && ref('stage') === stage1 && ref('train/1') === t1c, r);
+  };
+  refuseCouncil('a member with no dodd/council status', { [A]: 'none' }, 'coordinator', /#11 has no dodd\/council status/);
+  refuseCouncil('a council FIX', { [A]: { state: 'failure', login: 'coordinator' } }, 'coordinator', /#11 council is failure/);
+  refuseCouncil('a PASS posted by a login outside COUNCIL_STATUS_POSTERS', { [A]: { state: 'success', login: 'mallory' } }, 'coordinator', /posted by mallory, who is not in COUNCIL_STATUS_POSTERS/);
+  refuseCouncil('a PASS posted by github-actions[bot], even when listed', { [A]: { state: 'success', login: 'github-actions[bot]' } }, 'coordinator github-actions[bot]', /posted by github-actions\[bot\]/);
+  refuseCouncil('an empty COUNCIL_STATUS_POSTERS (nobody is trusted)', {}, '', /COUNCIL_STATUS_POSTERS is empty or unset/);
+  refuseCouncil('an unreadable COUNCIL_STATUS_POSTERS', {}, null, /COUNCIL_STATUS_POSTERS is empty or unset/);
+  r = trainEnv({ COUNCIL_STATUS_POSTERS: 'mallory' }, 'land', '1');
+  check('land reads the allowlist from the environment first (COUNCIL_STATUS_POSTERS=mallory: the coordinator PASS is not trusted)', r.status === 1 && /not in COUNCIL_STATUS_POSTERS/.test(r.out), r);
+  gh.council = { [A]: 'none' };
+  gh.posters = 'coordinator';
+  saveGh();
+  r = train('land', '1', '--no-council-check', '--dry-run');
+  check('--no-council-check skips the council check, loudly', r.status === 0 && /NOT checked/.test(r.out) && /dry run/.test(r.out) && ref('stage') === stage1, r);
+  gh.council = {};
   saveGh();
 
   // --- land

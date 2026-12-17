@@ -5,7 +5,7 @@
 //
 //   node ops/scripts/train.mjs create <n> --prs <pr>[@<sha>],... [--replace] [--dry-run]
 //   node ops/scripts/train.mjs status <n>
-//   node ops/scripts/train.mjs land <n> [--dry-run]
+//   node ops/scripts/train.mjs land <n> [--dry-run] [--no-council-check]
 //   node ops/scripts/train.mjs drop <n> <pr> [--dry-run]
 //   common: [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]
 //
@@ -15,7 +15,10 @@
 //          trailer: the train branch itself is the record of its members and base.
 // status   the members, whether stage moved, and the ci run on the train head.
 // land     only when stage is still the train's base, every member is open at its
-//          pinned head, and a full ci run passed on the train head: merge train/<n>
+//          pinned head with a trusted `dodd/council` success on it (the same bar as the merge
+//          queue's gate: created by a login in the repository variable COUNCIL_STATUS_POSTERS,
+//          never github-actions[bot]; --no-council-check skips it, loudly), and a full ci
+//          run passed on the train head: merge train/<n>
 //          into stage (a merge commit, the same tree), push stage, delete the train
 //          branch, then check that GitHub marked each member merged.
 // drop     rebuild train/<n> from the current stage without <pr> (deleted if empty).
@@ -31,9 +34,10 @@ import { fileURLToPath } from 'node:url';
 import { runGh } from './lib/gh.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { STAGE, passedPushChecks, sleepSync } from './lib/release-flow.mjs';
+import { councilStatusOf, loadPosters, trustedCouncilPass } from './lib/council.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
+const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--no-council-check] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
 
 class Refusal extends Error {}
 const refuse = (msg) => {
@@ -41,7 +45,7 @@ const refuse = (msg) => {
 };
 
 function parseArgs(argv) {
-  const o = { pos: [], dir: SELF, remote: 'origin', repo: null, prs: null, replace: false, dryRun: false };
+  const o = { pos: [], dir: SELF, remote: 'origin', repo: null, prs: null, replace: false, dryRun: false, noCouncil: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => {
@@ -55,6 +59,7 @@ function parseArgs(argv) {
     else if (a === '--prs') o.prs = val();
     else if (a === '--replace') o.replace = true;
     else if (a === '--dry-run') o.dryRun = true;
+    else if (a === '--no-council-check') o.noCouncil = true;
     else if (a.startsWith('--')) throw new Refusal(`unknown option ${a}`);
     else o.pos.push(a);
   }
@@ -152,6 +157,28 @@ function checkMembers(repo, list) {
     if (pin && !head.startsWith(pin)) refuse(`PR #${pr} head is ${head.slice(0, 12)}, not the pinned ${pin.slice(0, 12)}: it moved since it was pinned (review the new commits, then pin the new head)`);
     return { pr, pin: head, title: info.title };
   });
+}
+
+/**
+ * Every member's pinned head must carry a trusted council PASS (lib/council.mjs, trustedCouncilPass):
+ * the fallback honours the bar the merge queue's gate enforces. Refuses naming each failing PR.
+ */
+function requireCouncil(repo, members, o) {
+  if (o.noCouncil) {
+    console.log('note: --no-council-check: the council status of the members was NOT checked');
+    return;
+  }
+  const posters = loadPosters(repo, process.env);
+  const bad = members.map((m) => {
+    let t;
+    try {
+      t = trustedCouncilPass(councilStatusOf(repo, m.pin, process.env), posters);
+    } catch (e) {
+      t = { ok: false, reason: `council status lookup failed (${e.message})` };
+    }
+    return t.ok ? null : `#${m.pr} ${t.reason} (head ${m.pin.slice(0, 7)})`;
+  }).filter(Boolean);
+  if (bad.length) refuse(`no trusted dodd/council success on every member's pinned head:\n${bad.map((b) => `  - ${b}`).join('\n')}\nRecord the PASS with ops/scripts/council-status.mjs (see docs/shipping.md, "Council verdict as a commit status").`);
 }
 
 /** Run fn(worktree) in a temporary detached worktree at <at>, always removed after. */
@@ -276,6 +303,7 @@ function land(o, repo) {
       `  node ops/scripts/train.mjs create ${n} --replace --prs ${pinsArg(members)}`);
   }
   const checked = checkMembers(repo, members);
+  requireCouncil(repo, checked, o);
   // The branch must be exactly base + the pinned merges: rebuild it and compare trees.
   const rebuilt = build(o, n, base, checked);
   if (git(o.dir, 'rev-parse', `${rebuilt}^{tree}`) !== git(o.dir, 'rev-parse', `${head}^{tree}`)) {

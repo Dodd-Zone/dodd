@@ -331,11 +331,16 @@ jobs:
           retention-days: 7
 
   # Merge queue only: GitHub makes the merge-group commit, so nobody could have posted the
-  # required `dodd/council` status on it. This job does, after confirming that every PR in
-  # the group still has a council success on its current head (ops/scripts/council-gate.mjs).
-  # It runs the script of the base the group is built on, never one a PR in the group
-  # changed. Its steps are named steps with a `run:` key, so release.mjs and ci-local.mjs
-  # (which replay "- run:" lines) skip it.
+  # required `dodd/council` status on it. This job does, after confirming that every PR the
+  # group merged was merged at its current head and that head carries a council success from a
+  # login in the repository variable COUNCIL_STATUS_POSTERS (ops/scripts/council-gate.mjs;
+  # empty or unset fails closed). Trust boundary, stated plainly: in merge_group the job
+  # definition comes from the group's own ci.yml, and the script is checked out from the group's
+  # base (the stage tip, or for a stacked group the group ahead of it), which holds only PRs that
+  # were already gated. What makes the gate binding is the ruleset (it requires this check), and
+  # a PR that edits ci.yml or council-gate.mjs is tier T1: the council always reviews it. The
+  # steps are named steps with a `run:` key, so release.mjs and ci-local.mjs (which replay
+  # "- run:" lines) skip them.
   council-gate:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
@@ -356,23 +361,35 @@ jobs:
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          COUNCIL_STATUS_POSTERS: ${{ vars.COUNCIL_STATUS_POSTERS }}
         run: node ops/scripts/council-gate.mjs --repo "$REPO" --base "$BASE_SHA" --head "$HEAD_SHA"
 
-  # The required check: one name for the whole workflow. Red when any job failed or was
-  # cancelled; a skipped job (a group the change did not select, macOS, the changelog
-  # check outside a PR) counts as passed. `if: always()` so it reports even when a job
-  # failed. Add every new job to `needs`.
+  # The required check: one name for the whole workflow. Red when a job failed or was cancelled
+  # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
+  # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
+  # of the `checks` matrix the run must have is missing or not success: GitHub can report the
+  # matrix as success when a leg was cancelled before a runner was assigned, so the needs result is
+  # not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
+  # Add every new job to `needs`.
   ci-summary:
     if: ${{ always() }}
     needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, dashboard-e2e, council-gate, macos]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: No job failed
+      - uses: actions/checkout@v4
+      - name: No job failed and every matrix leg ran
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "job results: $RESULTS"
-          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          CODE: ${{ needs.changes.outputs.code }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node ops/scripts/ci-summary.mjs
 
   # macOS: one headless baseline. Keep block steps out of the single-line
   # commands that release.mjs and ci-local.mjs replay on the maintainer's host.

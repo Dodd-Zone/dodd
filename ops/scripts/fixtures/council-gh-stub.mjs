@@ -6,6 +6,8 @@
 //   GET .../commits/<sha>/status               the combined status (newest status of each context)
 //   POST .../statuses/<sha>                    recorded in state.posts, put first in state.statuses[sha] with
 //                                              creator STUB_CREATOR (default "coordinator")
+//   GET .../compare/<a>...<b> --jq ...       state.commits = [{ sha, parents: [..], subject }], printed as the
+//                                              "sha<TAB>parents<TAB>subject" lines the gate's jq produces
 //   GET .../actions/variables/<name>           state.variables[name]
 // STUB_FAIL=<substring> fails any call whose endpoint contains it.
 import fs from 'node:fs';
@@ -33,6 +35,7 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
   st.statuses[m[1]] = [{ context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'coordinator' } }, ...(st.statuses[m[1]] ?? [])];
   fs.writeFileSync(file, JSON.stringify(st)); out({ id: 1 });
 }
+if (/\/compare\//.test(endpoint)) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(",")}\t${c.subject}`).join("\n") + "\n");
 if ((m = /^repos\/[^/]+\/[^/]+\/actions\/variables\/([A-Z_]+)$/.exec(endpoint))) {
   const v = st.variables?.[m[1]];
   if (v === undefined) { process.stderr.write('HTTP 404\n'); process.exit(1); }
