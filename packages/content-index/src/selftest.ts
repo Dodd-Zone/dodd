@@ -362,7 +362,10 @@ try {
   const g1HoldFile = join(g1HoldSub, "page.md");
   for (const [p, body] of [
     [g1FileA, "---\ntype: mission\nproject: DEMO\nstatus: active\n---\n# Alpha\nalphaPeriodicTok [[projects/beta]]\n"],
-    [g1FileB, "---\nkind: design_note\nproject: DEMO\n---\n# Beta\nbetaPeriodicTok cafe\u0301\n"],
+    [
+      g1FileB,
+      "---\nkind: design_note\nproject: DEMO\n---\n# Beta\nbetaPeriodicTok ZebraMixedTok CAF\u00c9 \u00dcBER [Alpha](../../missions/alpha/README.md)\n",
+    ],
     [g1HoldFile, "# Held\nheldPeriodicTok\n"],
   ] as const) {
     mkdirSync(join(p, ".."), { recursive: true });
@@ -1140,18 +1143,60 @@ try {
     const holdSub = g1HoldSub;
     const g1Db = join(g1Root, ".dodd", "index", "content.db");
     const g1State = `${g1Db}.state`;
+    const g1KnowledgeProbes = [
+      "alphaperiodictok",
+      "alphaPeriodicTok",
+      "zebramixedtok",
+      "ZebraMixedTok",
+      "caf\u00e9",
+      "CAF\u00c9",
+      "\u00fcber",
+      "\u00dcBER",
+      "heldperiodictok",
+      "noSuchKnowledgeTerm",
+    ];
+    const trigramsExpr = (term: string) => {
+      const chars = [...term];
+      const parts: string[] = [];
+      for (let i = 0; i <= chars.length - 3; i++) {
+        parts.push(`"${chars.slice(i, i + 3).join("").replaceAll('"', '""')}"`);
+      }
+      return parts.join(" AND ");
+    };
     const g1Logical = () => {
       const c = new Database(g1Db, { readonly: true });
       try {
-        return [
-          c.prepare("SELECT path, kind, project, title, date, status, size, stamp, digest FROM docs ORDER BY path").all(),
-          c.prepare("SELECT path, kind, title, body FROM docs_fts ORDER BY path").all(),
-          c.prepare("SELECT from_path, to_path, type FROM links ORDER BY from_path, to_path, type").all(),
-        ];
+        c.exec("CREATE VIRTUAL TABLE temp.kt_vocab USING fts5vocab(main, knowledge_terms, row)");
+        const ktMatch = c.prepare(
+          "SELECT d.path FROM knowledge_terms JOIN docs d ON d.rowid = knowledge_terms.rowid WHERE knowledge_terms MATCH ? ORDER BY d.path",
+        );
+        return {
+          docs: c
+            .prepare("SELECT path, kind, project, title, date, status, size, stamp, digest FROM docs ORDER BY path")
+            .all(),
+          fts: c.prepare("SELECT path, kind, title, body FROM docs_fts ORDER BY path").all(),
+          links: c.prepare("SELECT from_path, to_path, type FROM links ORDER BY from_path, to_path, type").all() as Array<{
+            from_path: string;
+            to_path: string;
+            type: string;
+          }>,
+          knowledgeVocab: c.prepare("SELECT term, doc FROM kt_vocab ORDER BY term").all(),
+          knowledgeTerms: g1KnowledgeProbes.map(
+            (term): [string, string[]] => [term, ktMatch.pluck().all(trigramsExpr(term)) as string[]],
+          ),
+        };
       } finally {
         c.close();
       }
     };
+    const g1RelPaths = ["missions/alpha/README.md", "projects/beta/README.md", "missions/held-periodic/page.md"];
+    const g1Nonmatches = () => ({
+      asciiLower: [...indexedNonmatches(g1Root, g1RelPaths, ["zebramixedtok"])].sort(),
+      nonAsciiCafe: [...indexedNonmatches(g1Root, g1RelPaths, ["caf\u00e9"])].sort(),
+      nonAsciiUber: [...indexedNonmatches(g1Root, g1RelPaths, ["\u00fcber"])].sort(),
+      upperCaseMiss: [...indexedNonmatches(g1Root, g1RelPaths, ["\u00dcBER"])].sort(),
+      absent: [...indexedNonmatches(g1Root, g1RelPaths, ["zzznomatch"])].sort(),
+    });
     const resignWitness = (wsRoot: string, dbFilePath: string) => {
       const stateFilePath = `${dbFilePath}.state`;
       const realWs = fs.realpathSync.native(wsRoot);
@@ -1176,12 +1221,28 @@ try {
       writeFileSync(stateFilePath, JSON.stringify({ v: 1, wsHash, dbSignature: sig, dbNonce }) + "\n", "utf8");
     };
 
-    // 14a. Sync vs async explicit rebuild exact logical parity + warm search parity + cross-process adoption.
+    // 14a. Sync vs async explicit rebuild exact logical parity (docs, FTS, wiki + markdown links,
+    //      knowledge_terms lowercasing & indexedNonmatches) + warm search parity + cross-process adoption.
     const syncBuilt = rebuildContentIndex(g1Root);
     assert.equal(syncBuilt.indexed, 3);
     assert.equal(syncBuilt.refreshed, 3);
     assert.equal(syncBuilt.incomplete, false);
     const syncSnap = g1Logical();
+    assert(syncSnap.links.some((l) => l.type === "wiki"), "corpus must exercise wiki links");
+    assert(syncSnap.links.some((l) => l.type === "markdown"), "corpus must exercise markdown links");
+    const ktByTerm = new Map(syncSnap.knowledgeTerms);
+    assert.deepEqual(ktByTerm.get("zebramixedtok"), ["content/projects/beta/README.md"]);
+    assert.deepEqual(ktByTerm.get("ZebraMixedTok"), []);
+    assert.deepEqual(ktByTerm.get("caf\u00e9"), ["content/projects/beta/README.md"]);
+    assert.deepEqual(ktByTerm.get("CAF\u00c9"), []);
+    assert.deepEqual(ktByTerm.get("\u00fcber"), ["content/projects/beta/README.md"]);
+    assert.deepEqual(ktByTerm.get("\u00dcBER"), []);
+    const syncNonmatches = g1Nonmatches();
+    assert.deepEqual(syncNonmatches.asciiLower, ["missions/alpha/README.md", "missions/held-periodic/page.md"]);
+    assert.deepEqual(syncNonmatches.nonAsciiCafe, ["missions/alpha/README.md", "missions/held-periodic/page.md"]);
+    assert.deepEqual(syncNonmatches.nonAsciiUber, ["missions/alpha/README.md", "missions/held-periodic/page.md"]);
+    assert.deepEqual(syncNonmatches.upperCaseMiss, [...g1RelPaths].sort());
+    assert.deepEqual(syncNonmatches.absent, [...g1RelPaths].sort());
 
     clearContentIndexCache(g1Root);
     const asyncBuilt = await rebuildContentIndexAsync(g1Root);
@@ -1189,9 +1250,10 @@ try {
     assert.equal(asyncBuilt.refreshed, 3);
     assert.equal(asyncBuilt.incomplete, false);
     assert.deepEqual(g1Logical(), syncSnap);
+    assert.deepEqual(g1Nonmatches(), syncNonmatches);
     assert.equal(fs.existsSync(g1State), true);
 
-    // Warm sync and async searches hit read-only fast path (0 readdirSync calls) and return backlinks.
+    // Warm sync and async searches hit read-only fast path (0 readdirSync calls) and return wiki + markdown backlinks.
     const warmSync = countReaddirs(() => searchContent(g1Root, { query: "betaPeriodicTok" }));
     assert.equal(warmSync.calls, 0);
     assert.equal(warmSync.value.hits.length, 1);
@@ -1200,6 +1262,86 @@ try {
     assert.equal(asyncQuery.hits.length, 1);
     assert.equal(asyncQuery.refreshed, 0);
     assert.deepEqual(asyncQuery.hits[0].linkedFrom, ["content/missions/alpha/README.md"]);
+    const alphaSyncMdBacklink = searchContent(g1Root, { query: "alphaPeriodicTok" });
+    assert.deepEqual(alphaSyncMdBacklink.hits[0]?.linkedFrom, ["content/projects/beta/README.md"]);
+    const alphaAsyncMdBacklink = await searchContentAsync(g1Root, { query: "alphaPeriodicTok" });
+    assert.deepEqual(alphaAsyncMdBacklink.hits[0]?.linkedFrom, ["content/projects/beta/README.md"]);
+
+    // Equal-score tie-break parity: sync vs async must return the identical hit set and order
+    // for limit 1 and limit 8 regardless of filesystem readdir order vs sorted async walk order.
+    {
+      const tieRoot = join(root, "tie-order-parity");
+      const tieDir = join(tieRoot, "content", "missions", "ties");
+      mkdirSync(tieDir, { recursive: true });
+      const tieNames = ["a", "a-b", "a.c", "B", "Z", "a0", "aa", "A1", "a_z", "c d", "\u00e9"];
+      const tieBody = "---\nkind: note\n---\n# Tie Doc\nequalScoreTieTok identical body text\n";
+      for (const name of tieNames) {
+        const f = join(tieDir, `${name}.md`);
+        writeFileSync(f, tieBody, "utf8");
+        utimesSync(f, pastTime, pastTime);
+      }
+      const expectedPaths = tieNames.map((n) => `content/missions/ties/${n}.md`).sort();
+
+      rebuildContentIndex(tieRoot);
+      const syncL1 = searchContent(tieRoot, { query: "equalScoreTieTok", limit: 1 });
+      const syncL8 = searchContent(tieRoot, { query: "equalScoreTieTok", limit: 8 });
+      const syncOrL8 = searchContent(tieRoot, { query: "equalScoreTieTok nonexistentOrTerm", limit: 8 });
+
+      rmSync(join(tieRoot, ".dodd", "index"), { recursive: true, force: true });
+      clearContentIndexCache(tieRoot);
+      await rebuildContentIndexAsync(tieRoot);
+      const asyncL1 = await searchContentAsync(tieRoot, { query: "equalScoreTieTok", limit: 1 });
+      const asyncL8 = await searchContentAsync(tieRoot, { query: "equalScoreTieTok", limit: 8 });
+      const asyncOrL8 = await searchContentAsync(tieRoot, { query: "equalScoreTieTok nonexistentOrTerm", limit: 8 });
+      const syncOnAsyncL8 = searchContent(tieRoot, { query: "equalScoreTieTok", limit: 8 });
+
+      assert.deepEqual(syncL1.hits.map((h) => h.path), expectedPaths.slice(0, 1));
+      assert.deepEqual(asyncL1.hits, syncL1.hits);
+      assert.deepEqual(syncL8.hits.map((h) => h.path), expectedPaths.slice(0, 8));
+      assert.deepEqual(asyncL8.hits, syncL8.hits);
+      assert.deepEqual(syncOnAsyncL8.hits, syncL8.hits);
+      assert.deepEqual(syncOrL8.hits.map((h) => h.path), expectedPaths.slice(0, 8));
+      assert.deepEqual(asyncOrL8.hits, syncOrL8.hits);
+    }
+
+    // Same-stamp racy edit re-read on the async path (both changed digest -> re-index and unchanged digest -> 0 refresh).
+    {
+      const sameStampRoot = join(root, "g1-async-same-stamp");
+      const sameStampDb = join(sameStampRoot, ".dodd", "index", "content.db");
+      const sameStampFile = join(sameStampRoot, "content", "missions", "alpha", "same-stamp.md");
+      mkdirSync(join(sameStampFile, ".."), { recursive: true });
+      writeFileSync(sameStampFile, "# Same Stamp\nsameStampV1\n", "utf8");
+      const initAsync = await searchContentAsync(sameStampRoot, { query: "sameStampV1" });
+      assert.equal(initAsync.hits.length, 1);
+      assert.equal(initAsync.refreshed, 1);
+
+      // Overwrite with identical byte length and force docs.stamp to match the current stat fingerprint
+      // within the 2s racy window so refreshAsync deterministically enters the old.stamp === stamp && fileRacy branch.
+      writeFileSync(sameStampFile, "# Same Stamp\nsameStampV2\n", "utf8");
+      const st = fs.lstatSync(sameStampFile, { bigint: true });
+      const forcedStamp = `${st.dev}/${st.ino}/${st.size}/${st.mtimeNs}/${st.ctimeNs}`;
+      const stampConn = new Database(sameStampDb);
+      try {
+        stampConn
+          .prepare("UPDATE docs SET stamp=? WHERE path='content/missions/alpha/same-stamp.md'")
+          .run(forcedStamp);
+      } finally {
+        stampConn.close();
+      }
+      resignWitness(sameStampRoot, sameStampDb);
+      clearContentIndexCache(sameStampRoot);
+
+      const racyChanged = await searchContentAsync(sameStampRoot, { query: "sameStampV2" });
+      assert.equal(racyChanged.hits.length, 1);
+      assert.equal(racyChanged.refreshed, 1);
+      assert.equal((await searchContentAsync(sameStampRoot, { query: "sameStampV1" })).hits.length, 0);
+
+      // Still inside the 2s racy window with unchanged bytes: async refresh must re-read and keep refreshed=0.
+      clearContentIndexCache(sameStampRoot);
+      const racyUnchanged = await searchContentAsync(sameStampRoot, { query: "sameStampV2" });
+      assert.equal(racyUnchanged.hits.length, 1);
+      assert.equal(racyUnchanged.refreshed, 0);
+    }
 
     clearContentIndexCache(g1Root);
     const adoptedQueries = await Promise.all([
@@ -1305,20 +1447,35 @@ try {
     const nulFile = join(g1Root, "content", "missions", "alpha", "nul.md");
     writeFileSync(badUtf8, Buffer.from([0xff, 0xfe, 0x80]));
     writeFileSync(nulFile, Buffer.from("hello\0world"));
-    assert.throws(() => rebuildContentIndex(g1Root), /Incomplete rebuild/);
+    let syncIncompleteMsg = "";
+    assert.throws(
+      () => rebuildContentIndex(g1Root),
+      (err: unknown) => {
+        assert(err instanceof Error && /Incomplete rebuild/.test(err.message));
+        syncIncompleteMsg = err.message;
+        return true;
+      },
+    );
     assert.equal(fs.readFileSync(g1State, "utf8"), stateBeforeFail);
     assert.deepEqual(fs.readFileSync(g1Db), dbBeforeFail);
-    await assert.rejects(() => rebuildContentIndexAsync(g1Root), /Incomplete rebuild/);
+    await assert.rejects(
+      () => rebuildContentIndexAsync(g1Root),
+      (err: unknown) => {
+        assert(err instanceof Error && err.message === syncIncompleteMsg);
+        return true;
+      },
+    );
     assert.equal(fs.readFileSync(g1State, "utf8"), stateBeforeFail);
     assert.deepEqual(fs.readFileSync(g1Db), dbBeforeFail);
 
-    // Cold non-force reset with failing files (no DB on disk): commits valid files with incomplete=true.
+    // Cold non-force reset with failing files (no DB on disk): commits valid files with incomplete=true and sorted failures.
     rmSync(join(g1Root, ".dodd", "index"), { recursive: true, force: true });
     clearContentIndexCache(g1Root);
     const coldPartialAsync = await searchContentAsync(g1Root, { query: "alphaAsyn24hTok" });
     assert.equal(coldPartialAsync.incomplete, true);
     assert.equal(coldPartialAsync.indexed, 3);
     assert.equal(coldPartialAsync.hits.length, 1);
+    assert.deepEqual(coldPartialAsync.failures, [...coldPartialAsync.failures].sort());
     rmSync(badUtf8);
     rmSync(nulFile);
     assert.equal((await rebuildContentIndexAsync(g1Root)).incomplete, false);

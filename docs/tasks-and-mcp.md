@@ -883,8 +883,10 @@ detected between index operations. Stop all Dodd index users before restoring th
 file with an external tool. Make content edits in Markdown. Upgrading an existing
 pre-witness index incurs a one-time full
 rebuild to create `.dodd/index/content.db.state` (the same cost as a cold build, recorded
-in `rebuildMs`, typically under a second for ~1,000 files and ~8 s for 10,000 files on
-Windows). Doctor reads the last complete build duration and warns above 2,000 ms.
+in `rebuildMs`; on Windows, typically under a second for ~1,000 files, and for 10,000
+files roughly 4–8 s on the bounded async path used by MCP `content_search` depending on
+file size and link density, vs. ~12+ s on the synchronous path). Doctor reads the last
+complete build duration and warns above 2,000 ms.
 Zero-result searches on complete scans append the query and filters to
 `.dodd/index/misses.jsonl`. Set `DODD_CONTENT_INDEX=0` to disable content tools
 and use the original project search path. After stopping index users, the index

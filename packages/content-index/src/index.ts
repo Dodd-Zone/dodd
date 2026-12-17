@@ -28,7 +28,8 @@ const REQUIRED_TABLE_COUNT = 5;
 const STATE_WITNESS_VERSION = 1;
 const MAX_WITNESS_BYTES = 4096;
 const IO_CONCURRENCY = 8;
-const IO_BATCH_SIZE = 32;
+const IO_MAX_IN_FLIGHT_FILES = 64;
+const IO_MAX_IN_FLIGHT_BYTES = 32 * 1024 * 1024;
 const BULK_CACHE_SIZE_KIB = 32_000;
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
 const HEX_NONCE = /^[0-9a-f]{32}$/;
@@ -737,11 +738,16 @@ interface PreparedDoc {
 
 const lowerForKnowledge = (text: string) => (NON_ASCII.test(text) ? text.toLocaleLowerCase("en-US") : text.toLowerCase());
 
-function prepareDocFromBytes(file: string, rel: string, stat: fs.BigIntStats, buf: Buffer): PreparedDoc {
+function prepareDocFromBytes(
+  file: string,
+  rel: string,
+  stat: fs.BigIntStats,
+  buf: Buffer,
+  fileDigest = digest(buf),
+): PreparedDoc {
   const text = UTF8_DECODER.decode(buf);
   const fm = frontmatter(text);
   const fileStamp = fingerprint(stat);
-  const fileDigest = digest(buf);
   const row = {
     path: rel,
     kind: kindFor(rel, fm),
@@ -865,8 +871,9 @@ function refresh(
           unchanged = true;
         } else {
           const buf = readValidBytes(physical, file, stat);
-          if (digest(buf) === old.digest) unchanged = true;
-          else prepared = prepareDocFromBytes(file, rel, stat, buf);
+          const fileDigest = digest(buf);
+          if (fileDigest === old.digest) unchanged = true;
+          else prepared = prepareDocFromBytes(file, rel, stat, buf, fileDigest);
         }
       } else {
         prepared = prepareDocFromBytes(file, rel, stat, readValidBytes(physical, file, stat));
@@ -891,6 +898,7 @@ function refresh(
 
   const deleted = reset ? 0 : deleteStaleDocs(db, stmts, physical, scan.unreadableDirs, compiled);
   const indexed = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
+  scan.failures.sort();
   return {
     stats: { indexed, refreshed, incomplete: scan.incomplete, failures: scan.failures.slice(0, 50) },
     dirs: scan.dirs,
@@ -899,9 +907,9 @@ function refresh(
   };
 }
 
-type AsyncPreparedItem =
+type AsyncReadItem =
   | { kind: "unchanged"; file: string; rel: string; stat: fs.BigIntStats; verifiedAt: number; stamp: string; digest: string }
-  | { kind: "prepared"; file: string; rel: string; stat: fs.BigIntStats; verifiedAt: number; hadOld: boolean; doc: PreparedDoc }
+  | { kind: "read"; file: string; rel: string; stat: fs.BigIntStats; verifiedAt: number; hadOld: boolean; buf: Buffer; fileDigest?: string }
   | { kind: "failed"; file: string; error: string };
 
 async function refreshAsync(
@@ -925,96 +933,184 @@ async function refreshAsync(
   const trackedFiles = new Map<string, FileEntry>();
   let refreshed = 0;
 
-  const prepareBatch = async (batchFiles: string[]): Promise<AsyncPreparedItem[]> => {
-    const out = new Array<AsyncPreparedItem>(batchFiles.length);
-    let next = 0;
-    const worker = async () => {
-      for (;;) {
-        const i = next++;
-        if (i >= batchFiles.length) break;
-        const file = batchFiles[i];
-        const rel = `content/${relPath(physical, file)}`;
-        try {
-          const verifiedAt = Date.now();
-          const stat = await checkFileAsync(physical, file);
-          const stamp = fingerprint(stat);
-          const old = existing?.get(rel);
-          const fileRacy =
-            Boolean(racyPaths?.has(rel)) || isRacy(verifiedAt, verifiedAt, Number(stat.mtimeMs), Number(stat.ctimeMs));
-          if (!full && old && old.stamp === stamp) {
-            if (!fileRacy) {
-              out[i] = { kind: "unchanged", file, rel, stat, verifiedAt, stamp: old.stamp, digest: old.digest };
-              continue;
-            }
-            const buf = await readValidBytesAsync(physical, file, stat);
-            if (digest(buf) === old.digest) {
-              out[i] = { kind: "unchanged", file, rel, stat, verifiedAt, stamp: old.stamp, digest: old.digest };
-              continue;
-            }
-            out[i] = {
-              kind: "prepared",
-              file,
-              rel,
-              stat,
-              verifiedAt,
-              hadOld: true,
-              doc: prepareDocFromBytes(file, rel, stat, buf),
-            };
-            continue;
-          }
-          const buf = await readValidBytesAsync(physical, file, stat);
-          out[i] = {
-            kind: "prepared",
-            file,
-            rel,
-            stat,
-            verifiedAt,
-            hadOld: Boolean(old),
-            doc: prepareDocFromBytes(file, rel, stat, buf),
-          };
-        } catch (e) {
-          out[i] = { kind: "failed", file, error: e instanceof Error ? e.message : "read failed" };
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(IO_CONCURRENCY, batchFiles.length) }, () => worker()));
-    return out;
+  // Bounded ordered sliding window: overlap up to IO_CONCURRENCY async file reads while
+  // capping both in-flight file count and raw bytes (and decoding/lowercasing one doc at a
+  // time on write so large non-ASCII files never accumulate multiple UTF-16 copies in heap).
+  const total = scan.files.length;
+  const ready = new Map<number, { item: AsyncReadItem; bytes: number }>();
+  const activeWorkers = new Set<Promise<void>>();
+  let nextToStart = 0;
+  let nextToWrite = 0;
+  let inFlightBytes = 0;
+  let aborted = false;
+
+  let notifyConsumer: (() => void) | null = null;
+  const wakeConsumer = () => {
+    const fn = notifyConsumer;
+    notifyConsumer = null;
+    fn?.();
   };
 
-  let pendingBatch: Promise<AsyncPreparedItem[]> | null = scan.files.length
-    ? prepareBatch(scan.files.slice(0, IO_BATCH_SIZE))
-    : null;
+  const budgetWaiters: Array<() => void> = [];
+  const wakeBudgetWaiters = () => {
+    while (budgetWaiters.length) budgetWaiters.shift()!();
+  };
+
+  const reserveBytes = async (index: number, bytes: number): Promise<boolean> => {
+    if (bytes <= 0) return true;
+    while (!aborted && index !== nextToWrite && inFlightBytes + bytes > IO_MAX_IN_FLIGHT_BYTES) {
+      await new Promise<void>((resolve) => {
+        budgetWaiters.push(resolve);
+      });
+    }
+    if (aborted) return false;
+    inFlightBytes += bytes;
+    return true;
+  };
+
+  const runOne = async (index: number, file: string): Promise<void> => {
+    const rel = `content/${relPath(physical, file)}`;
+    let reserved = 0;
+    try {
+      const stat = await checkFileAsync(physical, file);
+      if (aborted) return;
+      const stamp = fingerprint(stat);
+      const old = existing?.get(rel);
+      const statCheckedAt = Date.now();
+      const fileRacy =
+        Boolean(racyPaths?.has(rel)) ||
+        isRacy(statCheckedAt, statCheckedAt, Number(stat.mtimeMs), Number(stat.ctimeMs));
+      if (!full && old && old.stamp === stamp) {
+        if (!fileRacy) {
+          ready.set(index, {
+            item: { kind: "unchanged", file, rel, stat, verifiedAt: statCheckedAt, stamp: old.stamp, digest: old.digest },
+            bytes: 0,
+          });
+          return;
+        }
+        const size = Number(stat.size);
+        if (!(await reserveBytes(index, size))) return;
+        reserved = size;
+        const verifiedAt = Date.now();
+        const buf = await readValidBytesAsync(physical, file, stat);
+        if (aborted) return;
+        const fileDigest = digest(buf);
+        if (fileDigest === old.digest) {
+          inFlightBytes -= reserved;
+          reserved = 0;
+          wakeBudgetWaiters();
+          ready.set(index, {
+            item: { kind: "unchanged", file, rel, stat, verifiedAt, stamp: old.stamp, digest: old.digest },
+            bytes: 0,
+          });
+          return;
+        }
+        ready.set(index, {
+          item: { kind: "read", file, rel, stat, verifiedAt, hadOld: true, buf, fileDigest },
+          bytes: reserved,
+        });
+        reserved = 0;
+        return;
+      }
+      const size = Number(stat.size);
+      if (!(await reserveBytes(index, size))) return;
+      reserved = size;
+      const verifiedAt = Date.now();
+      const buf = await readValidBytesAsync(physical, file, stat);
+      if (aborted) return;
+      ready.set(index, {
+        item: { kind: "read", file, rel, stat, verifiedAt, hadOld: Boolean(old), buf },
+        bytes: reserved,
+      });
+      reserved = 0;
+    } catch (e) {
+      if (!aborted) {
+        ready.set(index, {
+          item: { kind: "failed", file, error: e instanceof Error ? e.message : "read failed" },
+          bytes: 0,
+        });
+      }
+    } finally {
+      if (reserved > 0) {
+        inFlightBytes -= reserved;
+        reserved = 0;
+        wakeBudgetWaiters();
+      }
+    }
+  };
+
+  const pump = () => {
+    while (
+      !aborted &&
+      nextToStart < total &&
+      activeWorkers.size < IO_CONCURRENCY &&
+      (nextToStart === nextToWrite ||
+        (activeWorkers.size + ready.size < IO_MAX_IN_FLIGHT_FILES && inFlightBytes < IO_MAX_IN_FLIGHT_BYTES))
+    ) {
+      const index = nextToStart++;
+      const file = scan.files[index];
+      const p = runOne(index, file).finally(() => {
+        activeWorkers.delete(p);
+        if (!aborted) pump();
+        wakeConsumer();
+      });
+      activeWorkers.add(p);
+    }
+  };
+
   try {
-    for (let offset = 0; offset < scan.files.length; offset += IO_BATCH_SIZE) {
-      const batch = await pendingBatch!;
-      const nextOffset = offset + IO_BATCH_SIZE;
-      pendingBatch =
-        nextOffset < scan.files.length
-          ? prepareBatch(scan.files.slice(nextOffset, nextOffset + IO_BATCH_SIZE))
-          : null;
-      for (const item of batch) {
+    pump();
+    while (nextToWrite < total) {
+      if (!ready.has(nextToWrite)) {
+        if (activeWorkers.size === 0) pump();
+        await new Promise<void>((resolve) => {
+          notifyConsumer = resolve;
+        });
+        continue;
+      }
+      while (ready.has(nextToWrite)) {
+        const entry = ready.get(nextToWrite)!;
+        ready.delete(nextToWrite);
+        nextToWrite++;
+        if (entry.bytes > 0) inFlightBytes -= entry.bytes;
+        if (budgetWaiters.length) wakeBudgetWaiters();
+        pump();
+        const { item } = entry;
         if (item.kind === "failed") {
           scan.incomplete = true;
           scan.failures.push(`${relPath(physical, item.file)}: ${item.error}`);
           continue;
         }
-        if (insertVisible) insertVisible.run(item.rel);
         if (item.kind === "unchanged") {
+          if (insertVisible) insertVisible.run(item.rel);
           trackedFiles.set(item.file, makeFileEntry(item.stamp, item.stat, item.verifiedAt, item.digest));
           continue;
         }
-        writePreparedDoc(stmts, item.doc, item.hadOld);
+        let doc: PreparedDoc;
+        try {
+          doc = prepareDocFromBytes(item.file, item.rel, item.stat, item.buf, item.fileDigest);
+        } catch (e) {
+          scan.incomplete = true;
+          scan.failures.push(`${relPath(physical, item.file)}: ${e instanceof Error ? e.message : "read failed"}`);
+          continue;
+        }
+        if (insertVisible) insertVisible.run(item.rel);
+        writePreparedDoc(stmts, doc, item.hadOld);
         refreshed++;
-        trackedFiles.set(item.file, makeFileEntry(item.doc.row.stamp, item.stat, item.verifiedAt, item.doc.row.digest));
+        trackedFiles.set(item.file, makeFileEntry(doc.row.stamp, item.stat, item.verifiedAt, doc.row.digest));
       }
     }
   } finally {
-    // Wait for any in-flight prefetch batch to finish closing its file handles before unwinding.
-    if (pendingBatch) await pendingBatch.catch(() => {});
+    // Abort any queued work and wait for active workers to close file handles before unwinding.
+    aborted = true;
+    ready.clear();
+    wakeBudgetWaiters();
+    if (activeWorkers.size) await Promise.allSettled([...activeWorkers]);
   }
 
   const deleted = reset ? 0 : deleteStaleDocs(db, stmts, physical, scan.unreadableDirs, compiled);
   const indexed = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
+  scan.failures.sort();
   return {
     stats: { indexed, refreshed, incomplete: scan.incomplete, failures: scan.failures.slice(0, 50) },
     dirs: scan.dirs,
@@ -1734,7 +1830,7 @@ function executeSearchQuery(
   const limit = Math.max(1, Math.min(args.limit ?? 8, 8));
   const visibleJoin = useDocsAsVisible ? "" : "JOIN visible v ON v.path=docs_fts.path ";
   const visibleTable = useDocsAsVisible ? "docs" : "visible";
-  const sql = `SELECT d.path,d.title,d.kind,d.project,d.status,d.date,d.modified,d.digest, substr(snippet(docs_fts, 3, '[', ']', ' … ', 40), 1, 1001) AS snippet FROM docs_fts ${visibleJoin}JOIN docs d ON d.path=docs_fts.path WHERE ${where.join(" AND ")} ORDER BY bm25(docs_fts, 0.0, 2.0, 4.0, 1.0) LIMIT ?`;
+  const sql = `SELECT d.path,d.title,d.kind,d.project,d.status,d.date,d.modified,d.digest, substr(snippet(docs_fts, 3, '[', ']', ' … ', 40), 1, 1001) AS snippet FROM docs_fts ${visibleJoin}JOIN docs d ON d.path=docs_fts.path WHERE ${where.join(" AND ")} ORDER BY bm25(docs_fts, 0.0, 2.0, 4.0, 1.0), d.path LIMIT ?`;
   let rows = db.prepare(sql).all(...values, limit) as Array<Record<string, unknown>>;
   if (!rows.length && terms.length > 1)
     rows = db.prepare(sql).all(escaped.join(" OR "), ...values.slice(1), limit) as Array<Record<string, unknown>>;
