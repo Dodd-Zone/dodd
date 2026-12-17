@@ -97,7 +97,7 @@ stdout schema. `agy-hook.mjs` adapts these to Dodd's hook pipeline:
   `injectSteps`.
 - **`PreToolUse`**: maps Antigravity tool names (`run_command` to `Bash`,
   `edit_file` to `Edit`, `write_file` to `Write`, `call_mcp_tool` to
-  `mcp__<server>__<tool>`) and runs `git-guard.mjs` and guard lessons, returning
+  `mcp__<server>__<tool>`) and runs the git checks and guard lessons in the adapter process, returning
   `{ decision: "deny" | "ask", reason }` when gated.
 - **`Stop`**: runs `verify-hook.mjs` (with the Worktrees pack installed,
   `dodd wt hook-stop`: `verify --quick --if-changed` on any worktree linked to the

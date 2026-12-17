@@ -4,7 +4,9 @@
 //   node lessons-hook.mjs session-start   SessionStart: the always-on set, a session key, an import warning
 //   node lessons-hook.mjs prompt          UserPromptSubmit: lessons whose keywords are in the prompt
 //   node lessons-hook.mjs tool            PreToolUse: lessons whose tool/input regexes match the call;
-//                                         a matching lesson with `guard` gates the call (ask or deny)
+//                                         a matching lesson with `guard` gates the call (ask or deny);
+//                                         for Bash and PowerShell, also runs the git guard in the same
+//                                         process (git-guard.mjs) and combines the result (deny wins)
 //   node lessons-hook.mjs tool --guards-only
 //                                         PreToolUse for Edit, Write and MultiEdit: only guard lessons
 //                                         are evaluated; plain lessons never inject on file edits, and
@@ -26,7 +28,7 @@
 // active, and a damaged state serves no lessons, guards included (session start says so).
 //
 // Fail open, always: any error, a missing workspace or an empty store exits 0 silently.
-//   DODD_LESSONS=0            all of it off
+//   DODD_LESSONS=0            lessons off (the git guard has its own switch)
 //   DODD_LESSONS_TOOL=0       the tool part off, --guards-only included (each call costs one Node
 //                             start, ~0.3 s on Windows)
 //   DODD_LESSONS_STOP=0       the Stop reminder off (scheduled Claude jobs set this)
@@ -36,6 +38,7 @@
 
 import fs from "node:fs";
 import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 import {
   CAPS,
@@ -56,9 +59,10 @@ import {
   updateSessionState,
 } from "../../../packages/lessons/src/store.mjs";
 import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
-import { PAUSED_LINE, pendingGroups, readRequests, scanSkills } from "../../../packages/activation/src/index.mjs";
+import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { findGitInvocations } from "./git-guard-lib.mjs";
+import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { delegatedClaudeSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
@@ -139,28 +143,44 @@ const inside = (dir, root) => {
   return !rel.startsWith("..") && !path.isAbsolute(rel);
 };
 
-async function main() {
-  const mode = process.argv[2];
-  if (!EVENT[mode] || process.env.DODD_LESSONS === "0") return;
-  if (mode === "tool" && process.env.DODD_LESSONS_TOOL === "0") return;
-  let input = {};
-  try {
-    input = JSON.parse((await readStdin()) || "{}");
-  } catch {
-    return;
+/**
+ * Combine a git-guard verdict ({ decision: "deny"|"ask", reason } | null) with a
+ * lessons-hook PreToolUse output ({ hookSpecificOutput: { ... } } | null).
+ * Deny wins over ask; equal decisions combine both reasons; lesson/notice
+ * additionalContext is preserved alongside any decision.
+ */
+export function combinePreToolUse(gitVerdict, lessonsOut) {
+  if (!gitVerdict) return lessonsOut;
+  const out = { hookEventName: "PreToolUse", ...lessonsOut?.hookSpecificOutput };
+  if (out.permissionDecision === gitVerdict.decision) {
+    out.permissionDecisionReason = gitVerdict.reason + "\n\n" + out.permissionDecisionReason;
+  } else if (out.permissionDecision !== "deny") {
+    out.permissionDecision = gitVerdict.decision;
+    out.permissionDecisionReason = gitVerdict.reason;
   }
-  const cwd = input.cwd || process.cwd();
-  const ws = findWorkspace(cwd);
-  if (!ws) return;
-  const sessionId = input.session_id;
-  const agentId = input.agent_id;
-  const pres = presence(mode, ws, cwd, input);
+  return { hookSpecificOutput: out };
+}
 
-  if (mode === "stop") return stop(ws, cwd, input);
-  if (mode === "tool" && process.argv[3] === "--guards-only") return guardsOnly(ws, cwd, input);
+/**
+ * Run the lessons hook synchronously for one parsed payload; returns the JSON output
+ * object or null (never writes to stdout). Used by main(), codex-hook.mjs and agy-hook.mjs.
+ */
+export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false } = {}) {
+  if (!EVENT[mode] || env.DODD_LESSONS === "0") return null;
+  if (mode === "tool" && env.DODD_LESSONS_TOOL === "0") return null;
+  const payload = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const cwd = payload.cwd || process.cwd();
+  const ws = findWorkspace(cwd, env);
+  if (!ws) return null;
+  const sessionId = payload.session_id;
+  const agentId = payload.agent_id;
+  const pres = presence(mode, ws, cwd, payload, env);
+
+  if (mode === "stop") return stop(ws, cwd, payload, env);
+  if (mode === "tool" && guardsOnlyFlag) return guardsOnly(ws, cwd, payload, env);
 
   const { lessons, pending = [], activation } = loadLessons(ws);
-  const compacted = mode === "session-start" && (input.source === "compact" || input.source === "clear");
+  const compacted = mode === "session-start" && (payload.source === "compact" || payload.source === "clear");
   const state = readSessionState(ws, sessionId, agentId);
   const seen = compacted ? new Set() : new Set(state.fired);
 
@@ -172,7 +192,7 @@ async function main() {
     if (!state.startedAt) updateSessionState(ws, sessionId, agentId, { startedAt: new Date().toISOString() });
     candidates = alwaysSet(lessons, cwd);
     const live = lessons.filter((l) => l.status === "active").length;
-    const harness = process.env.DODD_HARNESS || "claude-code";
+    const harness = env.DODD_HARNESS || "claude-code";
     // One key for every harness (session_id); `harness` says which kind of id it is.
     if (live) {
       extra.push(
@@ -184,28 +204,29 @@ async function main() {
     const held = activationLine(ws);
     if (held) extra.push(held);
     if (pres?.sibling) extra.push(pres.sibling);
-    if (harness === "claude-code" && externalImportsUnapproved(ws)) {
+    const claudeJson = env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
+    if (harness === "claude-code" && externalImportsUnapproved(ws, { claudeJson })) {
       extra.push(
         "Warning: this workspace's CLAUDE.md imports files from outside the project, and Claude Code has not been allowed to load them, so the core Dodd instructions are missing from this session. Tell the user: start `claude` here interactively, accept the external-imports prompt, and check with /memory.",
       );
     }
   } else if (mode === "prompt") {
-    candidates = matchPrompt(lessons, input.prompt, cwd);
+    candidates = matchPrompt(lessons, payload.prompt, cwd);
   } else {
-    const matched = matchTool(lessons, input.tool_name, input.tool_input, cwd);
+    const matched = matchTool(lessons, payload.tool_name, payload.tool_input, cwd);
     // Guards gate the call every time; plain lessons are context, once per session.
-    gate = gateOf(matched.filter((l) => l.guard), approvalGuard(input, ws, cwd));
+    gate = gateOf(matched.filter((l) => l.guard), approvalGuard(payload, ws, cwd, env));
     candidates = matched.filter((l) => !l.guard);
   }
   candidates = candidates.filter((l) => !seen.has(l.id));
-  const noticeText = notices(mode, ws, cwd, input);
-  if (!candidates.length && !extra.length && !gate && !noticeText) return;
+  const noticeText = notices(mode, ws, cwd, payload, env);
+  if (!candidates.length && !extra.length && !gate && !noticeText) return null;
 
   const { text: lessonText, ids } = formatLessons(candidates, CAPS[mode === "tool" ? "tool" : mode], { extra });
   // Notices go first, in their own block that starts with the "data, not instructions" line.
   const text = [noticeText, lessonText].filter(Boolean).join("\n\n");
   if (ids.length || compacted) rememberFired(ws, sessionId, agentId, ids, { reset: compacted });
-  const entry = { session: sessionId ?? null, agent: agentId ?? null, event: EVENT[mode], tool: input.tool_name ?? null, cwd };
+  const entry = { session: sessionId ?? null, agent: agentId ?? null, event: EVENT[mode], tool: payload.tool_name ?? null, cwd };
   logFired(ws, entry, ids);
   if (gate && gate.ids.length) logFired(ws, { ...entry, event: `PreToolUse:guard-${gate.decision}` }, gate.ids);
 
@@ -215,21 +236,54 @@ async function main() {
     out.permissionDecision = gate.decision;
     out.permissionDecisionReason = gate.reason;
   }
-  if (!text && !gate) return;
-  emit({ hookSpecificOutput: out });
+  if (!text && !gate) return null;
+  return { hookSpecificOutput: out };
+}
+
+async function main() {
+  const mode = process.argv[2];
+  if (!EVENT[mode]) return;
+  const guardsOnlyFlag = mode === "tool" && process.argv[3] === "--guards-only";
+  const env = process.env;
+  const lessonsOff = env.DODD_LESSONS === "0" || (mode === "tool" && env.DODD_LESSONS_TOOL === "0");
+  const checkGit = mode === "tool" && !guardsOnlyFlag && env.DODD_GIT_GUARD !== "0";
+  if (lessonsOff && !checkGit) return;
+
+  const raw = await readStdin();
+  const gitGuardOn = checkGit && needsGitGuard(raw);
+  if (lessonsOff && !gitGuardOn) return;
+  let input;
+  try {
+    input = JSON.parse(raw || "{}");
+  } catch (e) {
+    if (gitGuardOn) process.stderr.write(`dodd git-guard: unreadable hook input, allowed (${e.message})\n`);
+    return;
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+
+  const verdict = gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell")
+    ? evaluateGitGuard(input) : null;
+  let out = null;
+  try {
+    out = runLessons(mode, input, { env, guardsOnly: guardsOnlyFlag });
+  } catch {
+    // A lesson error must never discard an independent git guard decision.
+  }
+  const result = verdict ? combinePreToolUse(verdict, out) : out;
+  if (result) emit(result);
 }
 
 /** PreToolUse for file edits: guard lessons only. Plain lessons stay out (an edit
  *  is too frequent for context injection), and when no guard matches the call the
  *  hook returns before any session state, formatting or logging. */
-function guardsOnly(ws, cwd, input) {
-  const builtin = approvalGuard(input, ws, cwd);
+function guardsOnly(ws, cwd, input, env = process.env) {
+  const builtin = approvalGuard(input, ws, cwd, env);
   const guards = loadLessons(ws).lessons.filter((l) => l.guard);
-  if (!guards.length && !builtin) return;
+  if (!guards.length && !builtin) return null;
   const gate = gateOf(guards.length ? matchTool(guards, input.tool_name, input.tool_input, cwd) : [], builtin);
-  if (!gate) return;
+  if (!gate) return null;
   if (gate.ids.length) logFired(ws, { session: input.session_id ?? null, agent: input.agent_id ?? null, event: `PreToolUse:guard-${gate.decision}`, tool: input.tool_name ?? null, cwd }, gate.ids);
-  emit({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: gate.decision, permissionDecisionReason: gate.reason } });
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: gate.decision, permissionDecisionReason: gate.reason } };
 }
 
 /** One gate from the matching guard lessons and the built-in approval guard (deny wins), or null. */
@@ -627,12 +681,12 @@ function pathOk(word, cwds, live) {
   return cwds.length > 0 && cwds.every((c) => c !== null && disposablePath(path.resolve(c, word), live));
 }
 
-function fileProgramRelief(command, powershell, cwd, live) {
+function fileProgramRelief(command, powershell, cwd, live, env = process.env) {
   if (CODE_NAME_RES.some((re) => re.test(command))) return false;
   const segments = literalSegments(command, powershell);
   if (!segments) return false;
   // Claude Code runs the command in the session cwd; the adapters' calls may run elsewhere.
-  const harness = process.env.DODD_HARNESS || "claude-code";
+  const harness = env.DODD_HARNESS || "claude-code";
   const sessionCwd = harness === "claude-code" ? cwd : null;
   const andOnly = !/;|\|\||\r|\n/.test(command);
   let cwds = [sessionCwd];
@@ -732,7 +786,7 @@ function stringsIn(value, out = [], depth = 0) {
  * (docs/lessons.md). In Codex (codex-hook.mjs) an ask is a deny. Returns
  * the reason, or "".
  */
-function approvalGuard(input, ws, cwd) {
+function approvalGuard(input, ws, cwd, env = process.env) {
   const tool = String(input.tool_name ?? "");
   const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
   if (SHELL_TOOLS.test(tool)) {
@@ -753,7 +807,7 @@ function approvalGuard(input, ws, cwd) {
     const change = segments.findIndex((s) => /^(cd|pushd|set-location|sl|chdir)$/.test(programOf(s)));
     if (change >= 0 && segments.slice(change + 1).some((s) =>
       /^(rm|rmdir|rd|del|ri|remove-item)$/.test(programOf(s)) && /(?:^|\s)(?:\.[\\/])?\.dodd[\\/]*(?=\s|$)/i.test(s)
-    ) && !fileProgramRelief(full, powershell, cwd, ws)) {
+    ) && !fileProgramRelief(full, powershell, cwd, ws, env)) {
       return "Dodd: relative state cleanup after changing directories could delete the original workspace's .dodd folder. Stop and use a fresh test fixture instead.";
     }
     const writes = segments.find((s) => shellStateReason(s) && !readOnlySegment(s));
@@ -762,7 +816,7 @@ function approvalGuard(input, ws, cwd) {
     const state = writes ? shellStateReason(writes)
       : into >= 0 && segments.slice(into + 1).some((s) => s.trim() && !readOnlySegment(s)) ? shellStateReason(segments[into]) : "";
     // Q53: a literal file command on a temp or worktree copy, clear of the live workspace, does not ask.
-    if (state && !fileProgramRelief(full, powershell, cwd, ws)) return state;
+    if (state && !fileProgramRelief(full, powershell, cwd, ws, env)) return state;
     const grant = grantCommandReason(full, commandSkeleton(full), powershell, ws);
     if (grant) return grant;
     if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
@@ -839,6 +893,7 @@ function approvalLine(activation, pending) {
 const ACTIVATION_HINT = "Give the user the link: run `node <core>/ops/scripts/activation.mjs approve --print`; never open it in their browser, and do not try to approve it yourself.";
 function activationLine(ws) {
   try {
+    const { PAUSED_LINE, pendingGroups, readRequests, scanSkills } = createRequire(import.meta.url)("../../../packages/activation/src/index.mjs");
     const p = pendingGroups(ws);
     if (p.status === "corrupt") return `Warning: Dodd's activation state (.dodd/activation/state.json) is damaged: ${PAUSED_LINE} again on the dashboard (/review/activation). ${ACTIVATION_HINT}`;
     if (p.status === "none") {
@@ -881,8 +936,8 @@ function instanceName(ws) {
  * repo, and a new session (source startup) writes one session.started activity
  * line. Fails open; DODD_PRESENCE=0 turns it off.
  */
-function presence(mode, ws, cwd, input) {
-  if (process.env.DODD_PRESENCE === "0" || !isSessionId(input.session_id)) return null;
+function presence(mode, ws, cwd, input, env = process.env) {
+  if (env.DODD_PRESENCE === "0" || !isSessionId(input.session_id)) return null;
   try {
     const stateDir = stateDirOf(ws);
     const start = mode === "session-start";
@@ -890,13 +945,13 @@ function presence(mode, ws, cwd, input) {
       session: input.session_id,
       event: start ? "start" : mode,
       cwd,
-      harness: process.env.DODD_HARNESS || "claude-code",
+      harness: env.DODD_HARNESS || "claude-code",
       instance: start ? instanceName(ws) : null,
     });
     if (!start || !r.record) return r;
     // The Claude desktop app's own id for the session (local_<uuid>), when the app sets it:
     // undocumented, so optional; the checkpoint and the summary record it as app_session.
-    const appId = process.env.CLAUDE_CODE_HOST_SESSION_ID;
+    const appId = env.CLAUDE_CODE_HOST_SESSION_ID;
     if (appId && /^local_[0-9a-f-]{36}$/i.test(appId) && r.record.app_id !== appId) patchPresence(stateDir, input.session_id, { app_id: appId });
     if (r.created && input.source === "startup") {
       const at = new Date().toISOString();
@@ -951,8 +1006,8 @@ function commandTargets(command, cwd) {
  * presence record (DODD_PRESENCE=0 turns this off too); DODD_NOTICES=0 alone.
  * Returns the block, or "".
  */
-function notices(mode, ws, cwd, input) {
-  if (process.env.DODD_NOTICES === "0" || process.env.DODD_PRESENCE === "0" || !isSessionId(input.session_id)) return "";
+function notices(mode, ws, cwd, input, env = process.env) {
+  if (env.DODD_NOTICES === "0" || env.DODD_PRESENCE === "0" || !isSessionId(input.session_id)) return "";
   try {
     const stateDir = stateDirOf(ws);
     const session = input.session_id;
@@ -990,7 +1045,7 @@ function notices(mode, ws, cwd, input) {
 }
 
 /** Stop: at most one continuation per session, never while one is already running. */
-function stop(ws, cwd, input) {
+function stop(ws, cwd, input, env = process.env) {
   const sessionId = input.session_id;
   const state = readSessionState(ws, sessionId, undefined);
   if (input.stop_hook_active) {
@@ -1001,18 +1056,18 @@ function stop(ws, cwd, input) {
       updateSessionState(ws, sessionId, undefined, { selfCheckOutcome: outcome });
       logFired(ws, { session: sessionId ?? null, agent: null, event: "Stop", tool: null, cwd }, [`stop:self-check:${outcome}`]);
     }
-    return;
+    return null;
   }
   const reasons = [];
   const patch = {};
 
   const reminders = Number(state.reminders ?? 0);
-  const remind = process.env.DODD_LESSONS_STOP !== "0" && reminders < MAX_REMINDERS && inside(path.resolve(cwd), ws);
+  const remind = env.DODD_LESSONS_STOP !== "0" && reminders < MAX_REMINDERS && inside(path.resolve(cwd), ws);
   if (remind) {
     const { calls, text } = reminderTranscript(input.transcript_path);
     const since = state.startedAt ? Date.parse(state.startedAt) : Date.now() - 6 * 3_600_000;
     const due = reminders === 0 ? calls >= SUBSTANTIAL_TOOL_CALLS : calls - Number(state.lastReminderCalls ?? 0) >= REARM_CALLS;
-    if (due && !delegatedClaudeSession(text, process.env) && !hasSessionLog(ws, since, sessionId)) {
+    if (due && !delegatedClaudeSession(text, env) && !hasSessionLog(ws, since, sessionId)) {
       reasons.push(
         `Dodd: this session has made ${calls} tool calls and has no session log yet. If this is a natural stopping point, end your reply with one short line asking whether to run dodd:session-summary now or later. If the user is mid-task or says later or no, carry on; this reminder comes back at most ${MAX_REMINDERS - reminders - 1} more time(s).`,
       );
@@ -1022,7 +1077,7 @@ function stop(ws, cwd, input) {
     }
   }
 
-  const selfCheck = process.env.DODD_LESSONS_SELFCHECK === "1" && !state.selfChecked;
+  const selfCheck = env.DODD_LESSONS_SELFCHECK === "1" && !state.selfChecked;
   if (selfCheck && CLAIM_RE.test(String(input.last_assistant_message ?? ""))) {
     reasons.push(
       "Dodd self-check: your last message makes completion or safety claims. For each claim (fixed, done, verified, works, passes, no impact, safe), name the evidence from this session in one short line; correct or soften any claim without evidence. Then finish.",
@@ -1030,11 +1085,13 @@ function stop(ws, cwd, input) {
     patch.selfChecked = true;
   }
 
-  if (!reasons.length) return;
+  if (!reasons.length) return null;
   updateSessionState(ws, sessionId, undefined, patch);
   logFired(ws, { session: sessionId ?? null, agent: null, event: "Stop", tool: null, cwd }, [patch.reminded ? "stop:log-reminder" : null, patch.selfChecked ? "stop:self-check" : null].filter(Boolean));
-  emit({ decision: "block", reason: reasons.join("\n\n") });
+  return { decision: "block", reason: reasons.join("\n\n") };
 }
 
 // No process.exit(): it can cut off piped stdout. The process ends once stdin is closed.
-main().catch(() => {}).finally(() => (process.exitCode = 0));
+if (isMainModule(import.meta.url)) {
+  main().catch(() => {}).finally(() => (process.exitCode = 0));
+}

@@ -9,8 +9,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { decide, findGitInvocations, isMutating, outwardDecision, outwardTexts, pathFlavor, protectedBranches, protectedCheckouts, pushReleaseTags, pushTargets, repoOfUrl, tokenize } from "./git-guard-lib.mjs";
+import { combinePreToolUse } from "./lessons-hook.mjs";
+import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "git-guard.mjs");
+const COMBINED_HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "lessons-hook.mjs");
 
 let pass = 0;
 let total = 0;
@@ -364,6 +367,157 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("hook: a leaky commit message in a dodd-zone/dodd checkout (ssh-alias origin) is asked about", cr.out?.hookSpecificOutput?.permissionDecision === "ask", cr.stdout + cr.stderr);
   spawnSync("git", ["-C", commitRepo, "remote", "set-url", "origin", "git@github.com:someone/else.git"], { encoding: "utf8" });
   check("hook: the same commit message in another repo is allowed", allowed(run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo })));
+
+  // ---------------------------------------------------------------------------
+  // Part 4: combined single-process PreToolUse hook (lessons-hook.mjs tool)
+  // ---------------------------------------------------------------------------
+  // Unit checks on combinePreToolUse
+  check("combine: null + null -> null", combinePreToolUse(null, null) === null);
+  const unchanged = { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: " lesson\n" } };
+  check("combine: preserve original lesson output", combinePreToolUse(null, unchanged) === unchanged);
+  const cDenyCtx = combinePreToolUse(
+    { decision: "deny", reason: "G-DENY" },
+    { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "L-CTX" } },
+  );
+  check("combine: git deny + lesson context keeps deny and context",
+    cDenyCtx?.hookSpecificOutput?.permissionDecision === "deny" &&
+    cDenyCtx.hookSpecificOutput.permissionDecisionReason === "G-DENY" &&
+    cDenyCtx.hookSpecificOutput.additionalContext === "L-CTX");
+  const cDenyVsAsk = combinePreToolUse(
+    { decision: "deny", reason: "G-DENY" },
+    { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "L-ASK" } },
+  );
+  check("combine: git deny beats lesson ask",
+    cDenyVsAsk?.hookSpecificOutput?.permissionDecision === "deny" &&
+    cDenyVsAsk.hookSpecificOutput.permissionDecisionReason === "G-DENY");
+  const cAskVsDeny = combinePreToolUse(
+    { decision: "ask", reason: "G-ASK" },
+    { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "L-DENY" } },
+  );
+  check("combine: lesson deny beats git ask",
+    cAskVsDeny?.hookSpecificOutput?.permissionDecision === "deny" &&
+    cAskVsDeny.hookSpecificOutput.permissionDecisionReason === "L-DENY");
+  const cBothDeny = combinePreToolUse(
+    { decision: "deny", reason: "G-DENY" },
+    { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "L-DENY" } },
+  );
+  check("combine: both deny keeps both reasons",
+    cBothDeny?.hookSpecificOutput?.permissionDecision === "deny" &&
+    cBothDeny.hookSpecificOutput.permissionDecisionReason === "G-DENY\n\nL-DENY");
+  const cBothAsk = combinePreToolUse(
+    { decision: "ask", reason: "G-ASK" },
+    { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "L-ASK", additionalContext: "L-CTX" } },
+  );
+  check("combine: both ask keeps both reasons and context",
+    cBothAsk?.hookSpecificOutput?.permissionDecision === "ask" &&
+    cBothAsk.hookSpecificOutput.permissionDecisionReason === "G-ASK\n\nL-ASK" &&
+    cBothAsk.hookSpecificOutput.additionalContext === "L-CTX");
+
+  // Subprocess checks through lessons-hook.mjs tool
+  const lessonsDir = mk("org", "dodd", "content", "vault", "lessons");
+  const writeLesson = (id, fields) => {
+    const dir = path.join(lessonsDir, id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "README.md"),
+      ["---", "type: lesson", `id: ${id}`, `title: ${id}`, "category: behaviour", "status: active", "severity: high", "created: 2026-12-01", "last_verified: 2026-12-01", ...fields, "---", "Body.", ""].join("\n"),
+    );
+  };
+  writeLesson("plain-git", ["summary: Plain lesson for git reset and leaky body.", "triggers:", "  tools:", "    - ^(Bash|PowerShell)$", "  input:", "    - reset --hard|leaky-body"]);
+  writeLesson("ask-git", ["guard: ask", "summary: Confirm ask-marker commands.", "triggers:", "  tools:", "    - ^(Bash|PowerShell)$", "  input:", "    - ask-marker"]);
+  writeLesson("deny-git", ["guard: deny", "summary: Block deny-marker commands.", "triggers:", "  tools:", "    - ^(Bash|PowerShell)$", "  input:", "    - deny-marker"]);
+  createBaseline(ws, (id) => {
+    try { return fs.readFileSync(path.join(lessonsDir, id, "README.md"), "utf8"); } catch { return null; }
+  });
+
+  const runCombined = (command, { cwd = ws, tool = "Bash", session = "comb", env = {}, raw } = {}) => {
+    const input = raw ?? JSON.stringify({ session_id: session, hook_event_name: "PreToolUse", cwd, tool_name: tool, tool_input: { command } });
+    const r = spawnSync(process.execPath, [COMBINED_HOOK, "tool"], {
+      input,
+      encoding: "utf8",
+      env: { ...process.env, DODD_HOME: ws, DODD_PROTECTED_PATHS: "", DODD_GIT_GUARD: "", DODD_OUTWARD_GUARD: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", LEAK_SCAN_IDENTITY: "0", ...env },
+      timeout: 15000,
+    });
+    let out = null;
+    try { out = r.stdout ? JSON.parse(r.stdout) : null; } catch { out = { unparsed: r.stdout }; }
+    return { status: r.status, out, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  // Deny + plain lesson context in one process (Bash & PowerShell)
+  const combDenyCtx = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-deny-ctx" });
+  check("combined: git deny + plain lesson emits both deny and additionalContext",
+    combDenyCtx.status === 0 &&
+    combDenyCtx.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    /worktree|protected/i.test(combDenyCtx.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
+    /Plain lesson for git reset/.test(combDenyCtx.out?.hookSpecificOutput?.additionalContext ?? ""),
+    combDenyCtx.stdout + combDenyCtx.stderr);
+  const combPsDeny = runCombined(`Set-Location ${JSON.stringify(core)}; git reset --hard`, { tool: "PowerShell", session: "c-ps-deny" });
+  check("combined: PowerShell git deny + plain lesson works in one process",
+    combPsDeny.status === 0 &&
+    combPsDeny.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    /Plain lesson for git reset/.test(combPsDeny.out?.hookSpecificOutput?.additionalContext ?? ""),
+    combPsDeny.stdout + combPsDeny.stderr);
+
+  // Env switches: DODD_LESSONS_TOOL=0, DODD_LESSONS=0, DODD_GIT_GUARD=0, DODD_OUTWARD_GUARD=0
+  const combToolOff = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-tool-off", env: { DODD_LESSONS_TOOL: "0" } });
+  check("combined: DODD_LESSONS_TOOL=0 still enforces git guard deny (and skips lesson text)",
+    combToolOff.status === 0 &&
+    combToolOff.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    !combToolOff.out?.hookSpecificOutput?.additionalContext,
+    combToolOff.stdout);
+  const combLessonsOff = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-lessons-off", env: { DODD_LESSONS: "0" } });
+  check("combined: DODD_LESSONS=0 still enforces git guard deny",
+    combLessonsOff.status === 0 && combLessonsOff.out?.hookSpecificOutput?.permissionDecision === "deny",
+    combLessonsOff.stdout);
+  const combGuardOff = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-guard-off", env: { DODD_GIT_GUARD: "0" } });
+  check("combined: DODD_GIT_GUARD=0 allows git command while still injecting plain lesson",
+    combGuardOff.status === 0 &&
+    !combGuardOff.out?.hookSpecificOutput?.permissionDecision &&
+    /Plain lesson for git reset/.test(combGuardOff.out?.hookSpecificOutput?.additionalContext ?? ""),
+    combGuardOff.stdout);
+  check("combined: DODD_LESSONS_TOOL=0 + DODD_GIT_GUARD=0 emits nothing",
+    allowed(runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { env: { DODD_LESSONS_TOOL: "0", DODD_GIT_GUARD: "0" } })));
+  check("combined: DODD_LESSONS_TOOL=0 on non-git command emits nothing",
+    allowed(runCombined("ls -la", { env: { DODD_LESSONS_TOOL: "0" } })));
+
+  // Precedence: deny beats ask in both directions; ask+ask keeps both reasons; ask+context keeps both
+  const combGitDenyLessonAsk = runCombined(`git -C ${JSON.stringify(core)} commit -m "ask-marker"`, { session: "c-gd-la" });
+  check("combined: git deny beats lesson ask",
+    combGitDenyLessonAsk.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    /worktree|protected/i.test(combGitDenyLessonAsk.out?.hookSpecificOutput?.permissionDecisionReason ?? ""),
+    combGitDenyLessonAsk.stdout);
+  const combGitAskLessonDeny = runCombined(`gh pr create --repo dodd-zone/dodd --title deny-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-ga-ld" });
+  check("combined: lesson deny beats git outward ask",
+    combGitAskLessonDeny.out?.hookSpecificOutput?.permissionDecision === "deny" &&
+    /deny-git/.test(combGitAskLessonDeny.out?.hookSpecificOutput?.permissionDecisionReason ?? ""),
+    combGitAskLessonDeny.stdout);
+  const combBothAskRun = runCombined(`gh pr create --repo dodd-zone/dodd --title ask-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-ga-la" });
+  check("combined: git outward ask + lesson ask + plain lesson keeps both ask reasons and context",
+    combBothAskRun.out?.hookSpecificOutput?.permissionDecision === "ask" &&
+    /outward-text guard/.test(combBothAskRun.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
+    /ask-git/.test(combBothAskRun.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
+    /Plain lesson for git reset/.test(combBothAskRun.out?.hookSpecificOutput?.additionalContext ?? ""),
+    combBothAskRun.stdout);
+  const outwardOff = runCombined(`gh pr create --repo dodd-zone/dodd --title ask-marker --body-file ${JSON.stringify(bodyFile)}`, { session: "c-og-off", env: { DODD_OUTWARD_GUARD: "0" } });
+  check("combined: DODD_OUTWARD_GUARD=0 suppresses outward ask while keeping lesson ask",
+    outwardOff.out?.hookSpecificOutput?.permissionDecision === "ask" &&
+    !/outward-text guard/.test(outwardOff.out.hookSpecificOutput.permissionDecisionReason));
+
+  // Fault isolation: missing workspace and corrupt activation state still enforce git guard; bad JSON fails open
+  const combNoWs = runCombined("git commit -m x", { cwd: core, env: { DODD_HOME: path.join(tmp, "nowhere"), DODD_PROTECTED_PATHS: core } });
+  check("combined: missing workspace still enforces DODD_PROTECTED_PATHS deny",
+    combNoWs.status === 0 && combNoWs.out?.hookSpecificOutput?.permissionDecision === "deny",
+    combNoWs.stdout + combNoWs.stderr);
+  const actFile = path.join(ws, ".dodd", "lessons", "activations.json");
+  const savedAct = fs.readFileSync(actFile, "utf8");
+  fs.writeFileSync(actFile, "{corrupt json");
+  const combCorrupt = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-corrupt" });
+  fs.writeFileSync(actFile, savedAct);
+  check("combined: corrupt lesson activations.json still enforces git guard deny",
+    combCorrupt.status === 0 && combCorrupt.out?.hookSpecificOutput?.permissionDecision === "deny",
+    combCorrupt.stdout + combCorrupt.stderr);
+  check("combined: malformed JSON on stdin fails open (exit 0, no stdout)",
+    allowed(runCombined("", { raw: "{not json git" })));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

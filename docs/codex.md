@@ -198,10 +198,11 @@ so the adapter builds every answer from the known fields only:
 - PreCompact and PostCompact: nothing (`continue: false` would stop Codex).
 
 The adapter always exits 0 and writes nothing on stderr; unreadable input gets no
-answer (`{}` on Stop). Each mode but `verify` stays inside its timeout: the
-lessons-hook runs of one event share a budget, and the files of a large patch past
-it are not checked (it fails open). Only the `stop` and `precompact` handlers
-write the session facts.
+answer (`{}` on Stop). Lessons run in the adapter process. The adapter checks
+the event budget before each call and skips remaining files in a large patch
+when time runs out (it fails open). A synchronous check already underway can
+run until the harness timeout. Only the `stop` and `precompact` handlers write
+the session facts.
 
 - **The facts and the checkpoint.** PreCompact and Stop append the session facts
   to `<workspace>/.dodd/sessions/<thread id>/facts.jsonl` (tools, agents,
