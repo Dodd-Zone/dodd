@@ -102,7 +102,7 @@ and §3 runs setup from the clone. The dashboard then runs in development mode
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 9.15.0, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
+| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
 | Git, source installs and packs | To get and update a clone of the core. With an installed release, the core needs no git, but packs install and update with it in this release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
@@ -120,7 +120,7 @@ the version in the core checkout. [Node.js stopped bundling Corepack in v25](htt
 If Corepack is absent, install the pinned version with npm:
 
 ```bash
-npm install --global pnpm@9.15.0
+npm install --global pnpm@10.33.2
 ```
 
 On macOS or Linux, the official Node installer can leave npm's global prefix
@@ -129,7 +129,7 @@ install fails with `EACCES`, use Node from a user-level version manager, or
 install pnpm into a prefix you own:
 
 ```bash
-npm install --global --prefix "$HOME/.local" pnpm@9.15.0
+npm install --global --prefix "$HOME/.local" pnpm@10.33.2
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -171,7 +171,7 @@ on another machine with `git bundle create dodd-core.bundle --all`:
 git clone dodd-core.bundle dodd-core
 ```
 
-Then check that pnpm reports `9.15.0` and install the dependencies:
+Then check that pnpm reports `10.33.2` and install the dependencies:
 
 ```bash
 cd dodd-core
@@ -179,6 +179,14 @@ pnpm --version
 pnpm install --frozen-lockfile
 node ops/scripts/ensure-native.mjs
 ```
+
+The first install in a checkout that used pnpm 9 may ask to recreate
+`node_modules` for the new store. Stop any processes using that checkout
+before confirming. Other checkouts can continue using their existing store.
+
+The root `package.json` allows only `better-sqlite3` to run dependency build
+scripts. It skips the `esbuild` install script because the platform binary
+ships as an optional dependency. Keep optional dependencies enabled.
 
 `ensure-native.mjs` matters when your `~/.npmrc` (or a project `.npmrc`) sets
 `ignore-scripts=true`. pnpm then skips the install script that downloads
