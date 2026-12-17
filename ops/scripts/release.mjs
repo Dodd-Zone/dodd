@@ -2,7 +2,7 @@
 // Release the core in two steps, through a reviewed PR from stage into main.
 // docs/shipping.md, "Releasing", has the flow; lib/release-flow.mjs the checks.
 //
-//   node ops/scripts/release.mjs <version> --prepare [--gh-user <login>] [--dry-run] [--no-smoke] [--ci-timeout <minutes>]
+//   node ops/scripts/release.mjs <version> --prepare [--ws <workspace>] [--candidate-ref <ref>] [--gh-user <login>] [--dry-run] [--no-smoke] [--ci-timeout <minutes>]
 //   node ops/scripts/release.mjs <version> --finish  [--gh-user <login>] [--dry-run] [--bundle <dir>] [--ci-timeout <minutes>]
 //   both also take --dir <checkout> (default: this script's), --remote <name> (default
 //   origin) and --repo <owner/name> (default: read from the remote's URL)
@@ -76,6 +76,7 @@ import { ciCommands, runCiCommand } from './lib/ci-commands.mjs';
 import { runGh } from './lib/gh.mjs';
 import { publishGithubRelease, releaseGhAccount, releaseGhEnv } from './lib/gh-release.mjs';
 import { previousTag, releaseNotes, releasePrs } from './lib/release-notes.mjs';
+import { releasePackEvidence } from './lib/release-packs.mjs';
 import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, evidence, gitIn, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
 import { MARKER, SERVING_FILE, STAGING_PORT, layoutOf, pidAlive, resolveOrg, samePath } from './lib/staging.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
@@ -98,13 +99,14 @@ const fail = (msg) => {
   process.exit(2);
 };
 const step = (t) => console.log(`\n== ${t}`);
-const USAGE = 'usage: release.mjs <version> --prepare|--finish [--gh-user <login>] [--session <id>] [--dry-run] [--no-smoke] [--no-publish] [--bundle <dir>] [--ci-timeout <minutes>] [--dir <checkout>] [--remote <name>] [--repo <owner/name>]';
+const USAGE = 'usage: release.mjs <version> --prepare|--finish [--ws <workspace>] [--candidate-ref <ref>] [--gh-user <login>] [--session <id>] [--dry-run] [--no-smoke] [--no-publish] [--bundle <dir>] [--ci-timeout <minutes>] [--dir <checkout>] [--remote <name>] [--repo <owner/name>]';
 
-for (const n of ['--gh-user', '--dir', '--remote', '--repo', '--bundle', '--ci-timeout', '--session']) if (flag(n) && !opt(n)) fail(`${n} needs a value`);
+for (const n of ['--gh-user', '--dir', '--remote', '--repo', '--bundle', '--ci-timeout', '--session', '--ws', '--candidate-ref']) if (flag(n) && !opt(n)) fail(`${n} needs a value`);
 const version = argv.find((a) => parseVersion(a)) || fail(USAGE);
 const PREPARE = flag('--prepare');
 const FINISH = flag('--finish');
 if (PREPARE && FINISH) fail('pass --prepare or --finish, not both');
+if (!PREPARE && (flag('--ws') || flag('--candidate-ref'))) fail('--ws and --candidate-ref go with --prepare');
 if (!PREPARE && !FINISH) {
   console.error([
     `release: the one-shot release on main is retired. A release now goes stage -> main through a reviewed PR (docs/shipping.md, "Releasing"):`,
@@ -336,6 +338,10 @@ async function prepare() {
   const remoteStage = g.try('rev-parse', `${REMOTE}/${STAGE}`) ?? fail(`${REMOTE}/${STAGE} does not exist`);
   const remoteMain = g.try('rev-parse', `${REMOTE}/${MAIN}`) ?? fail(`${REMOTE}/${MAIN} does not exist`);
   const head = g.run('rev-parse', 'HEAD');
+  const candidate = opt('--candidate-ref');
+  if (candidate && g.try('rev-parse', '--verify', '--end-of-options', `${candidate}^{commit}`) !== head) {
+    fail('--candidate-ref must resolve to the checked stage HEAD');
+  }
   const pkg = readJson(path.join(DIR, 'package.json'));
   const changelogFile = path.join(DIR, 'CHANGELOG.md');
   const changelog = fs.readFileSync(changelogFile, 'utf8');
@@ -414,8 +420,19 @@ async function prepare() {
   step('Checks (the leak scan with the denylist and the CI commands)');
   // A resumed commit may contain edits besides release metadata. Check HEAD itself.
   const rows = runChecks(head);
+  const where = resolveOrg(DIR);
+  const L = where.error ? null : layoutOf(where.base, undefined, { org: where.org });
+  // An explicit preview workspace never redirects the release lock or notices.
+  const ws = opt('--ws') ? path.resolve(opt('--ws')) : workspaceRootDir();
+  const packPlan = async (ref, prodCore) => {
+    const row = await releasePackEvidence({ ws, prodCore, target: version, ref, log: console.log });
+    console.log(`  ${row.check}: ${row.result} (${row.detail.split('\n')[0]})`);
+    return row;
+  };
 
   if (DRY) {
+    step('Pack compatibility preview (read-only)');
+    await packPlan(head, L?.prodCore);
     step('Dry run: stopping before any change');
     if (!resumed) {
       if (fragments.length) {
@@ -494,8 +511,6 @@ async function prepare() {
 
   step('Staging and prod evidence (informational, nothing changes)');
   beginTiming('Evidence');
-  const where = resolveOrg(DIR);
-  const L = where.error ? null : layoutOf(where.base, undefined, { org: where.org });
   const releasedChangelog = fs.readFileSync(changelogFile, 'utf8');
   // Fresh prepares fold fragments after reading Unreleased; resume already has
   // the dated section. Render both paths from the written release body.
@@ -511,6 +526,7 @@ async function prepare() {
   }
   const evidenceRows = rows.slice(-3);
   const [doctor, prod, smoke] = evidenceRows.map((r) => r.result);
+  rows.push(await packPlan(releaseCommit, prod === 'skipped' ? null : L.prodCore));
   endTiming(`doctor ${doctor}, prod plan ${prod}, smoke ${smoke}`);
   for (const r of evidenceRows) console.log(`  ${r.check}: ${r.result}${r.detail ? ` (${r.detail.split('\n')[0]})` : ''}`);
 
