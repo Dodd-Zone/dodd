@@ -123,16 +123,13 @@ Exit 0 when every case passes, 1 when one fails.
 | Case | What it asserts |
 | --- | --- |
 | `entry-via-junction` | `state-inventory`, `dodd doctor --plan` and `doctor` reached through a junction or symlink to the core still run and print JSON (the `isMainModule` check compares real paths). |
-| `roots-roundtrip` | A workspace under a folder with spaces, unicode, a decomposed accent, `## Checking an install
-`/`$1` sequences, quotes, a leading dash, `%VAR%`, `=` and `,`, or a path past 260 characters is found, named back exactly and read (`state-inventory`, `state-backup` plan, create and verify, `doctor`) with no stack trace. Names the OS refuses are skipped and reported. |
+| `roots-roundtrip` | A workspace under a folder with spaces, unicode, a decomposed accent, `$&`/`$1` sequences, quotes, a leading dash, `%VAR%`, `=` and `,`, or a path past 260 characters is found, named back exactly and read (`state-inventory`, `state-backup` plan, create and verify, `doctor`) with no stack trace. Names the OS refuses are skipped and reported. |
 | `no-secret-echo` | With secret-shaped values in the environment, `.env`, `dodd.config.yaml` and a log, none of `doctor` (text and JSON), `dodd` (plan and unknown action), `state-inventory`, `state-backup`, `leak-scan --text` or `move-content` prints a value, in plain, JSON-escaped, percent-encoded or base64 form. The report names the variable, never the value. |
 | `move-content-confined` | `move-content --apply` refuses a source or target that leaves `content/` lexically (`..`, a drive) or through a junction inside it, and never changes the folder a junction points to. |
-| `move-content-literal-names` | A folder named with `## Checking an install
-`, `$1`, `$`, spaces and unicode moves, its references are rewritten character for character, and `--rollback` restores the tree byte for byte. |
+| `move-content-literal-names` | A folder named with `$&`, `$1`, `$$`, spaces and unicode moves, its references are rewritten character for character, and `--rollback` restores the tree byte for byte. |
 | `backup-links-not-followed` | `state-backup create` refuses a junction standing in for state, and with `--allow-links` never copies what it points to. |
 | `setup-hostile-names` | `dodd setup` under an org folder with `$&`, `$1`, spaces and unicode creates the workspace, links `dodd-core`, records that exact path in `installs.json` and is idempotent; a workspace name with a trailing dot or space, a path that leaves the org, and an org folder inside the core are refused before anything is created. |
-| `move-workspace-literal` | (Windows) `move-workspace` to a path with `## Checking an install
-` rewrites a stored transcript and a file in the moved folder to that exact path, and `--rollback` restores them. |
+| `move-workspace-literal` | (Windows) `move-workspace` to a path with `$&` rewrites a stored transcript and a file in the moved folder to that exact path, and `--rollback` restores them. |
 
 Each case lists the council findings of its class in `refs` (`hostile-harness.mjs`). The fixtures
 (`lib/hostile-fixtures.mjs`) build secret shapes from fragments at run time, so the repository holds no token
