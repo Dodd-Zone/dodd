@@ -700,14 +700,7 @@
       "handlers": {
         "claude-code": "git-guard"
       },
-      "native": [
-        {
-          "event": "PreToolUse",
-          "handler": "git-guard",
-          "matcher": "^(Bash|PowerShell)$",
-          "args": ""
-        }
-      ],
+      "native": [],
       "profile": "hook-facts"
     },
     {
