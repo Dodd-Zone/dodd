@@ -111,7 +111,7 @@ export function appToken(cfg) {
   const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: 60_000, windowsHide: true });
   if (r.error || r.status !== 0) throw new Error(`the council app token command failed (${r.error ? r.error.message : `exit ${r.status}`})`);
   const token = String(r.stdout).trim();
-  if (!/^[A-Za-z0-9_.-]{10,255}$/.test(token)) throw new Error('the council app token command printed something that is not a token');
+  if (!/^[A-Za-z0-9_.-]{10,2048}$/.test(token)) throw new Error('the council app token command printed something that is not a token');
   return token;
 }
 
