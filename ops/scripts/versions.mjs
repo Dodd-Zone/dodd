@@ -18,7 +18,8 @@
 // folders being switched. rollback and gc --yes hold versions/.install.lock, as an update's switch and the
 // bootstrap CLI's dodd setup do (lib/versions.mjs takeInstallLock): they refuse while one of those runs.
 // Before rollback switches to a release artifact folder it checks the folder against its receipt and
-// manifest; a changed one is refused, and --reextract replaces it from the cached release artifact.
+// manifest. --reextract replaces a changed folder from the cache. An unrecorded SQLite repair
+// alone can trigger the same replacement automatically when the saved selection pins the cache.
 // gc also lists (and with --yes removes) the temporary folders of interrupted artifact installs.
 // Open Claude sessions may stay open: a session's Dodd MCP server keeps the release folder it
 // started from; new sessions get the new one.
@@ -39,14 +40,14 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
-import { advance, begin, ensureSelection, loadSelection, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
+import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
-  artifactFolderProblems, artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, isJunction, linkTarget, liveLeases, parseVersionDir,
+  artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
   prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
-  versionsRoot, writeState,
+  samePath, versionsRoot, writeState,
 } from './lib/versions.mjs';
 import { verifyCached } from './lib/release-fetch.mjs';
 
@@ -94,7 +95,7 @@ function holdInstallLock() {
   process.on('exit', release);
 }
 /**
- * The artifact folders a rollback would switch to that no longer match their release: [{ t, problems, cached }].
+ * The artifact folders a rollback would switch to that no longer match their release: [{ t, problems, cached, recover }].
  * The anchors are what the update's journal recorded (tarball and, since this check, manifest digest), else
  * the receipt; a cached release (versions/cache, checked against the tarball digest) also pins the manifest.
  * `cached`: --reextract can replace the folder from there.
@@ -105,34 +106,83 @@ async function changedArtifacts(targets) {
     if (!fs.existsSync(t.dir)) continue;
     let kind;
     try { kind = folderKind(t.dir); } catch (e) { fail(`${e.message}; nothing was changed`); }
-    if (kind !== 'artifact') continue;
+    if (kind !== 'artifact') {
+      if (t.artifact) fail(`${t.name}: the saved selection names an artifact but its folder is not an installed artifact. Nothing was changed.`);
+      continue;
+    }
     const anchor = t.artifact ?? artifactOf(t.dir);
-    let cachedManifest = null;
-    if (anchor) try { cachedManifest = (await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } })).receipt.assets.manifest.sha256; } catch { /* not in the cache, or changed there */ }
-    const problems = artifactFolderProblems(t.dir, { sha256: t.artifact?.sha256 ?? null, manifestSha256: t.artifact?.manifestSha256 ?? cachedManifest });
-    if (problems.length) out.push({ t: { ...t, artifact: anchor }, problems, cached: !!cachedManifest });
+    let cached = null;
+    if (anchor) try {
+      cached = (await verifyCached({ cacheDir: path.join(ROOT, 'cache'), name: anchor.name, version: t.version, expect: { sha256: anchor.sha256 } })).receipt;
+    } catch { /* not in the cache, or changed there */ }
+    if (cached && ((t.revision && cached.commit !== t.revision)
+      || (t.artifact?.manifestSha256 !== undefined && cached.assets.manifest.sha256 !== t.artifact.manifestSha256))) {
+      fail(`${t.name}: the saved revision or manifest pin disagrees with the verified cache. Nothing was changed.`);
+    }
+    const { problems, unrecordedRepair } = inspectArtifactFolder(t.dir, {
+      sha256: t.artifact?.sha256, manifestSha256: cached?.assets.manifest.sha256 ?? t.artifact?.manifestSha256, revision: t.revision,
+    });
+    if (!problems.length) continue;
+    // 0.61.0 saved the commit and tarball digest only. verifyCached requires the
+    // manifest asset to match the one inside that exact tarball byte for byte.
+    // A folder's own receipt alone cannot authorize automatic replacement.
+    const recover = unrecordedRepair && cached && t.role === 'core' && t.name === 'dodd-core'
+      && t.artifact?.name === t.name && t.artifact.sha256 === cached.assets.tarball.sha256
+      && t.revision && t.revision === cached.commit;
+    const artifact = cached ? { ...anchor, manifestSha256: cached.assets.manifest.sha256 } : anchor;
+    out.push({ t: { ...t, artifact }, problems, cached: !!cached, recover });
   }
   return out;
 }
-/** Refuse a changed artifact folder, or (--reextract) say it is replaced. Returns the ones to replace. */
-function judgeChanged(changed) {
-  for (const c of changed) say(`  ${path.basename(c.t.dir)} no longer matches its release (${c.problems.slice(0, 3).join(', ')})${flag('--reextract') && c.cached ? ': it is replaced by a fresh copy from the cached release artifact' : ''}`);
-  const stuck = changed.filter((c) => !flag('--reextract') || !c.cached);
+function checkReplacements(replacements, state) {
+  if (!replacements.length) return;
+  const leases = liveLeases(ROOT, { pruneDead: false });
+  for (const { t } of replacements) {
+    const target = path.join(ROOT, versionDirName(t.name, t.version));
+    const link = t.role === 'core' ? path.join(ORG, t.name) : path.join(ORG, 'packages', t.name);
+    const registered = state.repos[t.name]?.link;
+    const entry = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (path.relative(ROOT, path.dirname(target)) || path.relative(target, t.dir)
+      || !registered || !t.link || path.relative(link, t.link) || path.relative(link, registered)
+      || !isJunction(link) || !entry?.isDirectory() || entry.isSymbolicLink()) {
+      throw new Error(`${t.name}: refusing to replace a release outside its registered versions layout`);
+    }
+    if ([link, SCRIPT_CORE, SELF_CORE].some((dir) => samePath(dir, target))) {
+      throw new Error(`${t.name}: refusing to replace an active core or pack folder`);
+    }
+    if (leases.some((lease) => samePath(lease.dir, target))) {
+      throw new Error(`${t.dir} is still in use by a Dodd session. Close the session using that release before replacing it.`);
+    }
+  }
+}
+
+/** Decide every replacement before moving any folder, including in a preview. */
+function judgeChanged(changed, state) {
+  for (const c of changed) {
+    const action = c.recover ? ': unrecorded SQLite repair, will replace the folder from the verified cache'
+      : flag('--reextract') && c.cached ? ': it is replaced by a fresh copy from the cached release artifact' : '';
+    say(`  ${path.basename(c.t.dir)} no longer matches its release (${c.problems.slice(0, 3).join(', ')})${action}`);
+  }
+  const stuck = changed.filter((c) => !c.recover && (!flag('--reextract') || !c.cached));
   if (stuck.length) {
     const offer = stuck.filter((c) => c.cached);
     fail(`not rolling back to a changed release folder: ${stuck.map((c) => c.t.dir).join(', ')}. Nothing was changed. ${offer.length && !flag('--reextract')
       ? 'Run the rollback again with --reextract --yes (dodd rollback --reextract --yes) to replace it with a fresh copy from the cached release artifact (the changed folder is deleted).'
       : `Its release artifact is not in versions/cache with the recorded digest. Download and check it into the cache (node ops/scripts/fetch-release.mjs --org "${ORG}" --tag v${stuck[0].t.version}, or --from <folder of downloaded files>), then run the rollback again with --reextract --yes; or put the folder's files back as its dodd-release.json lists them.`}`);
   }
-  return changed.map((c) => c.t);
+  try { checkReplacements(changed, state); }
+  catch (error) { fail(`${error.message} Nothing was changed.`); }
+  return changed;
 }
-/** --reextract --yes: replace each changed folder from the cache (moved aside first, put back on a failure). */
-async function reextract(list) {
-  for (const t of list) {
+/** Replace from the cache under the install lock, putting the original back on failure. */
+async function reextract(list, state) {
+  for (const replacement of list) {
+    const { t, recover } = replacement;
     try {
-      await replaceFromCache(ROOT, t, { log: (s) => say(`  ${s}`) });
+      checkReplacements([replacement], state);
+      await replaceFromCache(ROOT, t, { requireRepair: recover, log: (s) => say(`  ${s}`) });
     } catch (e) {
-      fail(`${t.dir} could not be replaced from the cache (${e.message}); nothing was switched`);
+      throw new Error(`${t.dir} could not be replaced from the cache (${e.message})`, { cause: e });
     }
   }
 }
@@ -285,6 +335,17 @@ function savedSelections() {
   return previous ? { previous: JSON.parse(previous), current: JSON.parse(read('current.json') ?? 'null'), previousLock: read('previous.lock.json') } : null;
 }
 
+function checkArtifactPins(targets) {
+  const digest = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  for (const { name, artifact } of targets) {
+    if (artifact == null) continue;
+    if (typeof artifact.name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(artifact.name)
+      || !digest(artifact.sha256) || (Object.hasOwn(artifact, 'manifestSha256') && !digest(artifact.manifestSha256))) {
+      fail(`${name}: invalid artifact pins in the saved selection. Nothing was changed.`);
+    }
+  }
+}
+
 /** 4.6: back to the previous committed selection, as one transaction of kind rollback. */
 async function selectionRollback(state, sel) {
   // Rolling back twice would roll forward: the rollback's own commit saved the selection it left as "previous".
@@ -292,6 +353,7 @@ async function selectionRollback(state, sel) {
   try { lastKind = JSON.parse(fs.readFileSync(path.join(txnRoot(WS), sel.current?.txn ?? '-', 'journal.json'), 'utf8')).kind; } catch { /* no journal */ }
   if (lastKind === 'rollback') fail('already at the previous selection: the last transaction was a rollback. Update (upgrade.mjs) moves forward again; nothing was changed');
   const to = sel.previous.repos.map((r) => ({ ...r }));
+  checkArtifactPins(to);
   // A repo with no link in that selection was not in the layout yet (dodd packs add or install moved it in since).
   const unlinked = to.filter((t) => !t.link);
   if (unlinked.length) fail(`the previous selection is from before ${unlinked.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${unlinked.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
@@ -300,6 +362,10 @@ async function selectionRollback(state, sel) {
     const reg = state.repos[t.name];
     if (!reg) fail(`${t.name} is in the previous selection but not in state.json`);
     const dir = path.join(ROOT, versionDirName(t.name, reg.current));
+    const expected = linkTarget(dir);
+    if (!expected || !isJunction(reg.link) || linkTarget(reg.link) !== expected) {
+      fail(`${t.name}: the registered link ${reg.link} does not point to its current release ${dir}. Restore the current link before rolling back. Nothing was changed.`);
+    }
     const artifact = artifactOf(dir);
     return { ...t, link: reg.link, version: reg.current, dir, revision: rev(dir) ?? t.revision, ...(artifact && { artifact }) };
   });
@@ -315,23 +381,31 @@ async function selectionRollback(state, sel) {
   for (const t of fromCache) say(`  ${path.basename(t.dir)} was removed: it is extracted again from the cached release artifact`);
   const gone = moving.filter((t) => !fs.existsSync(t.dir) && !fromCache.includes(t));
   if (gone.length) fail(`prev-missing: ${gone.map((t) => t.dir).join(', ')} ${gone.length > 1 ? 'are' : 'is'} gone; nothing was changed`);
+  const toLock = sel.previous.lock.present ? sel.previousLock : null;
+  try { checkSelection({ repos: to, lock: sel.previous.lock, lockBytes: toLock }, ROOT, { allowMissing: fromCache.map((t) => t.dir) }); }
+  catch (error) { fail(`${error.message}. Nothing was changed.`); }
   // A release artifact folder is checked before anything switches to it: a changed one is refused.
-  const replace = judgeChanged(await changedArtifacts(moving));
+  const replace = judgeChanged(await changedArtifacts(moving), state);
   say(flag('--revert-migrations') ? 'The migration run of that transaction is reverted too.' : 'Workspace migrations stay applied (--revert-migrations reverts the run of the transaction you leave).');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
-  await reextract(replace);
-  for (const t of fromCache) {
-    try {
-      await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256 }, log: (s) => say(`  ${s}`) });
-    } catch (e) {
-      fail(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${e.message}); nothing was changed`);
-    }
-  }
   const b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } });
   if (!b.ok) fail(`${b.code}: ${b.message}`);
   const { txn } = b;
-  advance(txn, 'prepared', { to: { repos: to }, toLock: sel.previous.lock.present ? sel.previousLock : null });
+  try {
+    await reextract(replace, state);
+    for (const t of fromCache) {
+      try {
+        await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256, manifestSha256: t.artifact.manifestSha256 }, log: (s) => say(`  ${s}`) });
+      } catch (error) {
+        throw new Error(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${error.message})`, { cause: error });
+      }
+    }
+    advance(txn, 'prepared', { to: { repos: to }, toLock });
+  } catch (error) {
+    advance(txn, 'abandoned', { result: { code: 'rollback-prepare-failed' } });
+    fail(`${error.message}. Nothing was switched.`);
+  }
   advance(txn, 'switching');
   try {
     const target = loadSelection(txn, 'to');
@@ -374,11 +448,19 @@ async function rollback() {
     say(`  ${name}: ${r.current} -> ${r.previous} (${fs.existsSync(dir) ? dir : 'MISSING'})`);
     if (!fs.existsSync(dir)) fail(`${dir} is gone`);
   }
-  const replace = judgeChanged(await changedArtifacts(moves.map(([name, r]) => ({ name, version: r.previous, dir: path.join(ROOT, versionDirName(name, r.previous)), artifact: null, revision: null }))));
+  const targets = moves.map(([name, r]) => ({
+    name, version: r.previous, dir: path.join(ROOT, versionDirName(name, r.previous)),
+    role: name === 'dodd-core' ? 'core' : 'pack', link: r.link, artifact: null, revision: null,
+  }));
+  const replace = judgeChanged(await changedArtifacts(targets), state);
   say('Workspace migrations are not undone; check the upgrade notes of the release you leave.');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
-  await reextract(replace);
+  const held = lockLegacyRollback({ workspace: WS, root: ROOT });
+  if (!held.ok) fail(`${held.code}: ${held.message}`);
+  process.on('exit', held.release);
+  try { await reextract(replace, state); }
+  catch (error) { fail(`${error.message}. Nothing was switched.`); }
   // The new state first, before anything moves (state.json written by the bootstrap CLI has no history);
   // then the links, each put back if a later one fails; then state.json, as the update transaction orders it.
   const next = structuredClone(state);

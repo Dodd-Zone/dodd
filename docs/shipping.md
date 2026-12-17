@@ -90,11 +90,17 @@ Unrelated workspace content edits follow the local path above.
 
 ### macOS CI
 
-`ci.yml` has a `macos` job on hosted `macos-latest` (case-insensitive APFS, no
-PowerShell). It installs, typechecks, runs the core self-tests that `checks` runs plus
-the launcher, update, release and dashboard ones, and builds the dashboard. It is the
-only macOS evidence a PR can cite; with no run, macOS stays **pending** in the
-support table.
+`ci.yml` runs a focused Node 24 check on hosted `macos-latest`. It records the
+OS and Node architecture, installs from the frozen lockfile, loads native SQLite,
+and tests setup, launcher ownership and ports, staging pack roots (pipeline
+part 2) and the content index. It builds the dashboard once. The existing
+`core-only-smoke.mjs --reuse-build` serves that build on loopback, checks
+`/api/health`, pages and `/api/brief`, then stops the server and removes its
+temporary workspace. The scheduler, MCP daemon and browser stay off.
+
+Cite the run and revision in the support table. Without a run, macOS stays
+**pending**. The [CLI install smoke](https://github.com/Dodd-Zone/dodd-cli/actions/workflows/install-smoke.yml)
+checks published installation and Doctor separately.
 
 - **`MACOS_CI`**, a repository variable, switches the job on. While it is `1`, the job
   runs for the release PR (head `stage`, in this repo, into `main`), pushes to `main`
@@ -105,11 +111,9 @@ support table.
 - **Cost.** On this private repo a hosted macOS minute is billed at about 10 Linux
   minutes against the Actions allowance (about 2,000 a month on the Free plan).
   Once the repository is public, standard hosted runners, macOS included, are free
-  and this cost no longer applies. A run's macOS time is not measured yet. The Linux jobs it mirrors take 3 to 5
-  minutes each on hosted runners, and the macOS job runs their steps one after
-  another plus a dashboard build. Expect roughly 15 to 25 macOS minutes, about 150
-  to 250 minutes of allowance, per run; replace this with a measured run. With `MACOS_CI=1`
-  that is one run per release PR push and per push to `main`, plus each manual run.
+  and this cost no longer applies. Use the job duration from the run for the
+  cost of this baseline. With `MACOS_CI=1` there is one run per release PR
+  push and per push to `main`, plus each manual run.
   When the allowance runs out GitHub refuses every job, `release.mjs` included
   ([maintenance.md](maintenance.md), "CI cost and the runner").
 - **One-off check of a branch without the variable:** a manual run with the `macos`
@@ -1479,12 +1483,31 @@ still moves each repo to its own previous release. Before it switches to a relea
 folder it checks that folder: its receipt must name the tarball and pin the manifest the
 update's journal recorded (else, when the release is cached, the cached manifest; before any
 recorded update, only the receipt itself), and every file must match that manifest, as an
-install checks a folder before reusing it. A changed folder is refused with nothing moved.
+install checks a folder before reusing it.
+
+An older core may have repaired better-sqlite3 at startup for a different Node ABI
+and left its receipt's `repaired` map empty. If that binary is the only change and
+the saved core selection pins the verified cache's commit and tarball, the preview
+announces a replacement. The manifest must match the copy inside that tarball and
+any separate manifest digest the selection recorded. With `--yes`, rollback moves the old folder
+aside and installs a fresh copy from the cache. It never loads the changed binary.
+The release's own `ensure-native` may need to download a prebuild. The fresh
+install must verify and record the repair or rollback restores the old folder
+and stops before switching. A mismatched recorded repair never qualifies.
+Close any Dodd session still using the previous release before replacing its folder.
+
+Other changed folders are refused with nothing moved.
 `--reextract --yes` moves it aside, extracts the release again from `versions/cache/`, and
 puts the changed folder back if that fails; when the release is not cached, the refusal names
-`fetch-release.mjs --org <org> --tag v<version>` to put it there first. A `--ws` that is no workspace (no
+`fetch-release.mjs --org <org> --tag v<version>` to put it there first. Rollback
+refuses invalid or conflicting artifact digests and saved artifact targets that
+no longer identify as installed artifacts. A `--ws` that is no workspace (no
 `content/` and no `dodd.config.yaml`) is refused rather than read as "no saved selections". The
 refusal while the dashboard runs names the port it checked (`--port`, else 38472).
+The versions root's update lock protects both saved-selection and legacy rollback
+from concurrent or unfinished updates, including updates from another workspace.
+With a saved selection, the registered links must point to the current releases
+in `versions/state.json` before rollback can prepare a switch.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted
