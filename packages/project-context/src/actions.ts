@@ -145,7 +145,7 @@ export const projectFeedReadAction = defineAction({
 /** `project.trigger`: sends one configured request, after the owner confirms it in host chrome. */
 export const projectTriggerAction = defineAction({
   metadata: { id: "project.trigger", actors: ["granted"], scope: "project", effect: "outward", approval: "owner-confirm" },
-  parse: (input) => z.object({ name: NAME, input: z.record(z.unknown()).default({}) }).strict().parse(input),
+  parse: (input) => z.object({ name: NAME, input: z.record(z.string(), z.unknown()).default({}) }).strict().parse(input),
   resolve: (ctx: ProjectActionContext, { name }) => {
     const project = viewProject(ctx), schema = ctx.view?.triggers[name];
     if (!project || !schema || !Object.hasOwn(ctx.view!.triggers, name)) return null;

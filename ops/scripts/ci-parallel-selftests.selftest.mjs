@@ -13,6 +13,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SUITE_TIMEOUT_MS, main, runSuites, suiteConcurrency, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
+import { partEntries, runBatch } from './lib/parallel-runner.mjs';
+import { buildPackageSuites, expandPackageSelftest } from './ci-parallel-packages.mjs';
 import { isPidAlive } from './pack-services.mjs';
 
 let passed = 0;
@@ -115,6 +117,76 @@ try {
   const rs = spawnSync(process.execPath, [path.join(HERE, 'run-scripts.mjs'), ok, bad], { encoding: 'utf8', windowsHide: true });
   const summary = rs.stderr.split(/\r?\n/).find((l) => l.startsWith('run-scripts: ')) ?? '';
   check('run-scripts: the final summary names the failed script, not the passing one', rs.status === 1 && summary.includes('1/2 passed, 1 failed') && summary.endsWith(`: ${bad}`) && !summary.includes(ok), `${rs.status} ${summary}`);
+
+  // partEntries flattens --part scripts cleanly and runBatch reports failed suite names.
+  const parts = partEntries('demo.selftest.mjs', [2, 1]);
+  check('partEntries expands each part into an explicit --part entry',
+    parts.length === 2 && parts[0].name === 'demo.selftest.mjs --part 2' && parts[0].args.join(' ') === 'demo.selftest.mjs --part 2' && parts[1].args.join(' ') === 'demo.selftest.mjs --part 1');
+  const batchErrs = [];
+  const batchCode = await runBatch([{ name: 'ok-one', cwd: TMP, args: [ok] }, { name: 'bad-one', cwd: TMP, args: [bad] }], {
+    label: 'test-batch', baseDir: TMP, timeoutMs: 10_000, stdio: 'ignore', log: () => {}, error: (m) => batchErrs.push(m),
+  });
+  check('runBatch fails with exit 1 and names the failing suite', batchCode === 1 && batchErrs.some((m) => m.includes('test-batch: failed (1/2): bad-one')), batchErrs.join(' | '));
+
+  // ci-parallel-packages flattens package.json selftests without dropping files.
+  const pkgSuites = buildPackageSuites();
+  const tasksExpanded = expandPackageSelftest('packages/tasks');
+  check('ci-parallel-packages expands every package selftest script',
+    pkgSuites.length >= 30 && tasksExpanded.length >= 10 && tasksExpanded.every((s) => s.args.includes('--import') && s.args.includes('tsx')),
+    `total=${pkgSuites.length} tasks=${tasksExpanded.length}`);
+
+  // The default (prefixed, piped) output path: a suite that exits but leaves a
+  // descendant holding its stdout must not hold the run, and a hung suite with such
+  // a descendant must still end at its limit. Partial last lines are flushed.
+  {
+    const leakPid = path.join(TMP, 'leak.pid');
+    const leaky = put('leaky.mjs', `import { spawn } from 'node:child_process'; import fs from 'node:fs';
+const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit', detached: true });
+fs.writeFileSync(${JSON.stringify(leakPid)}, String(c.pid)); c.unref();
+process.stdout.write('leaky done without newline');\n`);
+    const hungPid = path.join(TMP, 'hung.pid');
+    const hung = put('hung.mjs', `import { spawn } from 'node:child_process'; import fs from 'node:fs';
+const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit', detached: true });
+fs.writeFileSync(${JSON.stringify(hungPid)}, String(c.pid));
+setInterval(() => {}, 1000);\n`);
+    const t0 = Date.now();
+    const [leak] = await runSuites([leaky], { timeoutMs: 20_000, concurrency: 1, log: () => {}, error: () => {} });
+    const leakSeconds = (Date.now() - t0) / 1000;
+    check('a suite that exits leaving a descendant on its output passes within the pipe grace', leak.ok && leakSeconds < 10, `ok=${leak.ok} ${leakSeconds}s`);
+    const t1 = Date.now();
+    const [stuck] = await runSuites([hung], { timeoutMs: 3_000, concurrency: 1, log: () => {}, error: () => {} });
+    const stuckSeconds = (Date.now() - t1) / 1000;
+    check('a hung suite whose descendant holds its output still ends at the limit', stuck.timedOut && !stuck.ok && stuckSeconds < 10, `timedOut=${stuck.timedOut} ${stuckSeconds}s`);
+    for (const f of [leakPid, hungPid]) {
+      try { const pid = Number(fs.readFileSync(f, 'utf8')); if (isPidAlive(pid)) process.kill(pid); } catch {}
+    }
+  }
+
+  const emptyErrs = [];
+  const emptyCode = await runBatch([], { label: 'test-empty', log: () => {}, error: (m) => emptyErrs.push(m) });
+  check('runBatch refuses an empty suite list', emptyCode === 1 && emptyErrs.some((m) => m.includes('no suites')), emptyErrs.join(' | '));
+
+  // Every --part a runner schedules must match the parts the script itself fans out to
+  // when run whole; otherwise a new part runs locally but never in CI (or a runner
+  // schedules a part that runs zero checks and passes).
+  const scheduled = new Map();
+  for (const runner of ['ci-parallel-selftests.mjs', 'ci-parallel-dashboard-scripts.mjs']) {
+    const text = fs.readFileSync(path.join(HERE, runner), 'utf8');
+    for (const m of text.matchAll(/partEntries\('([^']+)',\s*\[([^\]]*)\]/g)) {
+      const set = scheduled.get(m[1]) ?? new Set();
+      for (const p of m[2].split(',').map((x) => x.trim()).filter(Boolean)) set.add(p);
+      scheduled.set(m[1], set);
+    }
+  }
+  check('the runners schedule --part entries for the multi-part scripts', scheduled.size >= 7, [...scheduled.keys()].join(' '));
+  for (const [script, set] of scheduled) {
+    const text = fs.readFileSync(path.join(HERE, script), 'utf8');
+    const own = /(?:const parts = |Promise\.all\()\[((?:\s*['"]\d+['"],?)+)\s*\]/.exec(text);
+    const parts = own ? [...own[1].matchAll(/\d+/g)].map((x) => x[0]) : [];
+    const want = [...parts].sort().join(',');
+    const got = [...set].sort().join(',');
+    check(`${script}: the runners schedule exactly its own parts`, parts.length > 0 && want === got, `script=${want || 'none found'} runners=${got}`);
+  }
 } finally {
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`warning: could not remove ${TMP}: ${e.code}`); }
 }

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import Database from "better-sqlite3";
@@ -26,8 +27,14 @@ const MAX_SNAPSHOT_IDLE_MS = 10 * 60_000;
 const REQUIRED_TABLE_COUNT = 5;
 const STATE_WITNESS_VERSION = 1;
 const MAX_WITNESS_BYTES = 4096;
+const IO_CONCURRENCY = 8;
+const IO_MAX_IN_FLIGHT_FILES = 64;
+const IO_MAX_IN_FLIGHT_BYTES = 32 * 1024 * 1024;
+const BULK_CACHE_SIZE_KIB = 32_000;
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
 const HEX_NONCE = /^[0-9a-f]{32}$/;
+const NON_ASCII = /[^\x00-\x7f]/;
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const SECRET_NAME =
   /(^|[-_.])(secrets?|credentials?|passwords?|tokens?|private[-_]?keys?)([-_.]|$)|^id_(rsa|dsa|ecdsa|ed25519)(\.|$)/i;
 const EXCLUDED_DIRS = new Set([
@@ -290,6 +297,16 @@ function checkFile(physical: string, file: string): fs.BigIntStats {
   return stat;
 }
 
+async function checkFileAsync(physical: string, file: string): Promise<fs.BigIntStats> {
+  if (!within(physical, file)) throw new Error("path alias refused");
+  const real = await fsp.realpath(file);
+  if (path.relative(file, real) !== "") throw new Error("path alias refused");
+  const stat = await fsp.lstat(file, { bigint: true });
+  if (!stat.isFile()) throw new Error("regular file required");
+  if (stat.size > BigInt(MAX_FILE_BYTES)) throw new Error("file exceeds maximum size");
+  return stat;
+}
+
 const fingerprint = (s: fs.BigIntStats) => `${s.dev}/${s.ino}/${s.size}/${s.mtimeNs}/${s.ctimeNs}`;
 const dirFingerprint = (s: fs.BigIntStats) => `${s.dev}/${s.ino}/${s.mtimeNs}/${s.ctimeNs}`;
 
@@ -461,11 +478,43 @@ function readChunks(physical: string, file: string, stat: fs.BigIntStats, consum
 }
 
 function readValidBytes(physical: string, file: string, stat: fs.BigIntStats): Buffer {
-  const buf = Buffer.alloc(Number(stat.size));
-  let pos = 0;
-  readChunks(physical, file, stat, (chunk) => {
-    pos += chunk.copy(buf, pos);
-  });
+  const expected = fingerprint(stat);
+  const size = Number(stat.size);
+  const buf = Buffer.allocUnsafe(size);
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  try {
+    if (fingerprint(fs.fstatSync(fd, { bigint: true })) !== expected) throw new Error("file changed");
+    let used = 0;
+    while (used < size) {
+      const n = fs.readSync(fd, buf, used, size - used, null);
+      if (!n) throw new Error("file changed");
+      used += n;
+    }
+    if (fingerprint(checkFile(physical, file)) !== expected) throw new Error("file changed");
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (buf.includes(0)) throw new Error("invalid text");
+  return buf;
+}
+
+async function readValidBytesAsync(physical: string, file: string, stat: fs.BigIntStats): Promise<Buffer> {
+  const expected = fingerprint(stat);
+  const size = Number(stat.size);
+  const buf = Buffer.allocUnsafe(size);
+  const fh = await fsp.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  try {
+    if (fingerprint(await fh.stat({ bigint: true })) !== expected) throw new Error("file changed");
+    let used = 0;
+    while (used < size) {
+      const { bytesRead } = await fh.read(buf, used, size - used, null);
+      if (!bytesRead) throw new Error("file changed");
+      used += bytesRead;
+    }
+    if (fingerprint(await checkFileAsync(physical, file)) !== expected) throw new Error("file changed");
+  } finally {
+    await fh.close();
+  }
   if (buf.includes(0)) throw new Error("invalid text");
   return buf;
 }
@@ -524,6 +573,76 @@ function walk(contentRoot: string, compiled: CompiledPolicy) {
     }
   };
   visit(contentRoot, "");
+  return result;
+}
+
+async function walkAsync(contentRoot: string, compiled: CompiledPolicy) {
+  const result = {
+    files: [] as string[],
+    dirs: [] as DirEntry[],
+    unreadableDirs: [] as string[],
+    failures: [] as string[],
+    incomplete: false,
+  };
+  const queue: Array<{ dir: string; dirRel: string }> = [{ dir: contentRoot, dirRel: "" }];
+
+  const visitOne = async (dir: string, dirRel: string): Promise<Array<{ dir: string; dirRel: string }>> => {
+    let entries: fs.Dirent[];
+    let dirStat: fs.BigIntStats;
+    let verifiedAt: number;
+    try {
+      const real = await fsp.realpath(dir);
+      if (path.relative(dir, real) !== "") throw new Error("directory alias refused");
+      dirStat = await fsp.lstat(dir, { bigint: true });
+      if (!dirStat.isDirectory()) throw new Error("directory required");
+      verifiedAt = Date.now();
+      entries = await fsp.readdir(dir, { withFileTypes: true });
+    } catch (e) {
+      result.incomplete = true;
+      result.unreadableDirs.push(dir);
+      result.failures.push(`${relPath(contentRoot, dir)}: ${e instanceof Error ? e.message : "read failed"}`);
+      return [];
+    }
+    const dirEntry: DirEntry = {
+      abs: dir,
+      rel: dirRel,
+      stamp: dirFingerprint(dirStat),
+      mtimeMs: Number(dirStat.mtimeMs),
+      ctimeMs: Number(dirStat.ctimeMs),
+      verifiedAt,
+      subdirCount: 0,
+      fileCount: 0,
+    };
+    result.dirs.push(dirEntry);
+    const subdirs: Array<{ dir: string; dirRel: string }> = [];
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      const rel = dirRel ? `${dirRel}/${entry.name}` : entry.name;
+      if (!isEligibleWithCompiled(rel, compiled)) continue;
+      if (entry.isSymbolicLink()) {
+        result.incomplete = true;
+        result.failures.push(`${rel}: link skipped`);
+        continue;
+      }
+      if (entry.isDirectory()) {
+        dirEntry.subdirCount++;
+        subdirs.push({ dir: abs, dirRel: rel });
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+        dirEntry.fileCount++;
+        result.files.push(abs);
+      }
+    }
+    return subdirs;
+  };
+
+  while (queue.length) {
+    const slice = queue.splice(0, IO_CONCURRENCY);
+    const nested = await Promise.all(slice.map((item) => visitOne(item.dir, item.dirRel)));
+    for (const subdirs of nested) {
+      for (const s of subdirs) queue.push(s);
+    }
+  }
+  result.files.sort();
   return result;
 }
 
@@ -598,19 +717,37 @@ function deleteDocWith(stmts: IndexStatements, rel: string): void {
   stmts.delLinks.run(rel);
 }
 
-function indexFileIntoDb(
-  stmts: IndexStatements,
-  physical: string,
+interface PreparedDoc {
+  row: {
+    path: string;
+    kind: string;
+    project: string | undefined;
+    title: string;
+    date: string | undefined;
+    status: string | undefined;
+    modified: string;
+    size: number;
+    stamp: string;
+    digest: string;
+  };
+  text: string;
+  lowered: string;
+  wikiLinks: string[];
+  mdLinks: string[];
+}
+
+const lowerForKnowledge = (text: string) => (NON_ASCII.test(text) ? text.toLocaleLowerCase("en-US") : text.toLowerCase());
+
+function prepareDocFromBytes(
   file: string,
   rel: string,
   stat: fs.BigIntStats,
-  hadOld: boolean,
-): { stamp: string; digest: string } {
-  const buf = readValidBytes(physical, file, stat);
-  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf);
+  buf: Buffer,
+  fileDigest = digest(buf),
+): PreparedDoc {
+  const text = UTF8_DECODER.decode(buf);
   const fm = frontmatter(text);
   const fileStamp = fingerprint(stat);
-  const fileDigest = digest(buf);
   const row = {
     path: rel,
     kind: kindFor(rel, fm),
@@ -623,20 +760,30 @@ function indexFileIntoDb(
     stamp: fileStamp,
     digest: fileDigest,
   };
-  if (hadOld) deleteDocWith(stmts, rel);
-  const inserted = stmts.insertDoc.run(row);
-  stmts.insertKnowledge.run(inserted.lastInsertRowid, text.toLocaleLowerCase("en-US"));
-  stmts.insertFts.run(inserted.lastInsertRowid, rel, row.kind, row.title, text);
-  for (const match of text.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)) {
-    const to = normalizedLink(match[1]);
-    if (to) stmts.insertLink.run(rel, to, "wiki");
+  const wikiLinks: string[] = [];
+  if (text.includes("[[")) {
+    for (const match of text.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)) {
+      const to = normalizedLink(match[1]);
+      if (to) wikiLinks.push(to);
+    }
   }
-  for (const target of markdownTargets(text)) {
-    const link = relativeMarkdownTarget(target, rel);
-    if (link?.resolved.startsWith("content/") && /\.md$/i.test(link.resolved))
-      stmts.insertLink.run(rel, link.resolved, "markdown");
+  const mdLinks: string[] = [];
+  if (text.includes("](") || text.includes("]:")) {
+    for (const target of markdownTargets(text)) {
+      const link = relativeMarkdownTarget(target, rel);
+      if (link?.resolved.startsWith("content/") && /\.md$/i.test(link.resolved)) mdLinks.push(link.resolved);
+    }
   }
-  return { stamp: fileStamp, digest: fileDigest };
+  return { row, text, lowered: lowerForKnowledge(text), wikiLinks, mdLinks };
+}
+
+function writePreparedDoc(stmts: IndexStatements, doc: PreparedDoc, hadOld: boolean): void {
+  if (hadOld) deleteDocWith(stmts, doc.row.path);
+  const inserted = stmts.insertDoc.run(doc.row);
+  stmts.insertKnowledge.run(inserted.lastInsertRowid, doc.lowered);
+  stmts.insertFts.run(inserted.lastInsertRowid, doc.row.path, doc.row.kind, doc.row.title, doc.text);
+  for (const to of doc.wikiLinks) stmts.insertLink.run(doc.row.path, to, "wiki");
+  for (const to of doc.mdLinks) stmts.insertLink.run(doc.row.path, to, "markdown");
 }
 
 function makeFileEntry(stamp: string, stat: fs.BigIntStats, verifiedAt: number, fileDigest: string): FileEntry {
@@ -646,74 +793,324 @@ function makeFileEntry(stamp: string, stat: fs.BigIntStats, verifiedAt: number, 
   return { stamp, mtimeMs, ctimeMs, verifiedAt, ...(keepDigest ? { digest: fileDigest } : {}) };
 }
 
-function refresh(
-  root: string,
+function deleteStaleDocs(
   db: Database.Database,
-  rebuild: boolean,
+  stmts: IndexStatements,
+  physical: string,
+  unreadableDirs: string[],
   compiled: CompiledPolicy,
-  racyPaths?: ReadonlySet<string>,
-): { stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry>; deleted: number } {
-  const { physical } = checkedRoot(root);
-  const scan = walk(physical, compiled);
-  db.exec("CREATE TEMP TABLE visible(path TEXT PRIMARY KEY)");
-  const stmts = prepareIndexStatements(db);
-  const insertVisible = db.prepare("INSERT INTO visible VALUES (?)");
-  const existing = new Map<string, { stamp: string; digest: string }>();
-  if (!rebuild) {
-    for (const row of db.prepare("SELECT path, stamp, digest FROM docs").all() as Array<{
-      path: string;
-      stamp: string;
-      digest: string;
-    }>)
-      existing.set(row.path, { stamp: row.stamp, digest: row.digest });
-  }
-  const trackedFiles = new Map<string, FileEntry>();
-  let refreshed = 0;
+): number {
   let deleted = 0;
-
-  const upsertOne = db.transaction((file: string, rel: string, stat: fs.BigIntStats, hadOld: boolean) => {
-    insertVisible.run(rel);
-    return indexFileIntoDb(stmts, physical, file, rel, stat, hadOld);
-  });
-
-  for (const file of scan.files) {
-    const rel = `content/${relPath(physical, file)}`;
-    try {
-      const verifiedAt = Date.now();
-      const stat = checkFile(physical, file);
-      const stamp = fingerprint(stat);
-      const old = existing.get(rel);
-      const fileRacy =
-        Boolean(racyPaths?.has(rel)) || isRacy(verifiedAt, verifiedAt, Number(stat.mtimeMs), Number(stat.ctimeMs));
-      if (
-        !rebuild &&
-        old &&
-        old.stamp === stamp &&
-        (!fileRacy || digest(readValidBytes(physical, file, stat)) === old.digest)
-      ) {
-        insertVisible.run(rel);
-        trackedFiles.set(file, makeFileEntry(stamp, stat, verifiedAt, old.digest));
-        continue;
-      }
-      const indexed = upsertOne(file, rel, stat, Boolean(old));
-      refreshed++;
-      trackedFiles.set(file, makeFileEntry(indexed.stamp, stat, verifiedAt, indexed.digest));
-    } catch (e) {
-      scan.incomplete = true;
-      scan.failures.push(`${relPath(physical, file)}: ${e instanceof Error ? e.message : "read failed"}`);
-    }
-  }
   for (const row of db.prepare("SELECT path FROM docs WHERE path NOT IN (SELECT path FROM visible)").all() as Array<{
     path: string;
   }>) {
     const rel = row.path.slice("content/".length);
-    const uncertain = scan.unreadableDirs.some((dir) => within(dir, path.join(physical, rel)));
+    const uncertain = unreadableDirs.some((dir) => within(dir, path.join(physical, rel)));
     if (!uncertain || !isEligibleWithCompiled(rel, compiled)) {
       deleteDocWith(stmts, row.path);
       deleted++;
     }
   }
+  return deleted;
+}
+
+function loadExistingDocs(db: Database.Database): Map<string, { stamp: string; digest: string }> {
+  const existing = new Map<string, { stamp: string; digest: string }>();
+  for (const row of db.prepare("SELECT path, stamp, digest FROM docs").all() as Array<{
+    path: string;
+    stamp: string;
+    digest: string;
+  }>) {
+    existing.set(row.path, { stamp: row.stamp, digest: row.digest });
+  }
+  return existing;
+}
+
+function refresh(
+  root: string,
+  db: Database.Database,
+  reset: boolean,
+  full: boolean,
+  compiled: CompiledPolicy,
+  racyPaths?: ReadonlySet<string>,
+): { stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry>; deleted: number } {
+  const { physical } = checkedRoot(root);
+  const scan = walk(physical, compiled);
+  const stmts = prepareIndexStatements(db);
+  // On a clean reset all tables start empty inside the outer transaction, so every row
+  // inserted into `docs` is visible from this scan and no temp `visible` table or stale
+  // sweep is needed. On a populated index (`!reset`, including 24h periodic `full` scans),
+  // keep `visible` and `existing` so unreadable directories stay hidden without deletion
+  // and existing rows are replaced rather than colliding on primary key.
+  let insertVisible: Database.Statement | null = null;
+  let existing: Map<string, { stamp: string; digest: string }> | null = null;
+  if (!reset) {
+    db.exec("CREATE TEMP TABLE visible(path TEXT PRIMARY KEY)");
+    insertVisible = db.prepare("INSERT INTO visible VALUES (?)");
+    existing = loadExistingDocs(db);
+  }
+  const trackedFiles = new Map<string, FileEntry>();
+  let refreshed = 0;
+
+  for (const file of scan.files) {
+    const rel = `content/${relPath(physical, file)}`;
+    let verifiedAt: number;
+    let stat: fs.BigIntStats;
+    let old: { stamp: string; digest: string } | undefined;
+    let unchanged = false;
+    let prepared: PreparedDoc | undefined;
+    try {
+      verifiedAt = Date.now();
+      stat = checkFile(physical, file);
+      const stamp = fingerprint(stat);
+      old = existing?.get(rel);
+      const fileRacy =
+        Boolean(racyPaths?.has(rel)) || isRacy(verifiedAt, verifiedAt, Number(stat.mtimeMs), Number(stat.ctimeMs));
+      if (!full && old && old.stamp === stamp) {
+        if (!fileRacy) {
+          unchanged = true;
+        } else {
+          const buf = readValidBytes(physical, file, stat);
+          const fileDigest = digest(buf);
+          if (fileDigest === old.digest) unchanged = true;
+          else prepared = prepareDocFromBytes(file, rel, stat, buf, fileDigest);
+        }
+      } else {
+        prepared = prepareDocFromBytes(file, rel, stat, readValidBytes(physical, file, stat));
+      }
+    } catch (e) {
+      scan.incomplete = true;
+      scan.failures.push(`${relPath(physical, file)}: ${e instanceof Error ? e.message : "read failed"}`);
+      continue;
+    }
+
+    // All filesystem checks, decoding, YAML parsing and link extraction succeeded before
+    // any DB write. Any SQLite error here propagates out to roll back the outer transaction.
+    if (insertVisible) insertVisible.run(rel);
+    if (unchanged && old) {
+      trackedFiles.set(file, makeFileEntry(old.stamp, stat, verifiedAt, old.digest));
+      continue;
+    }
+    writePreparedDoc(stmts, prepared!, Boolean(old));
+    refreshed++;
+    trackedFiles.set(file, makeFileEntry(prepared!.row.stamp, stat, verifiedAt, prepared!.row.digest));
+  }
+
+  const deleted = reset ? 0 : deleteStaleDocs(db, stmts, physical, scan.unreadableDirs, compiled);
   const indexed = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
+  scan.failures.sort();
+  return {
+    stats: { indexed, refreshed, incomplete: scan.incomplete, failures: scan.failures.slice(0, 50) },
+    dirs: scan.dirs,
+    files: trackedFiles,
+    deleted,
+  };
+}
+
+type AsyncReadItem =
+  | { kind: "unchanged"; file: string; rel: string; stat: fs.BigIntStats; verifiedAt: number; stamp: string; digest: string }
+  | { kind: "read"; file: string; rel: string; stat: fs.BigIntStats; verifiedAt: number; hadOld: boolean; buf: Buffer; fileDigest?: string }
+  | { kind: "failed"; file: string; error: string };
+
+async function refreshAsync(
+  root: string,
+  db: Database.Database,
+  reset: boolean,
+  full: boolean,
+  compiled: CompiledPolicy,
+  racyPaths?: ReadonlySet<string>,
+): Promise<{ stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry>; deleted: number }> {
+  const { physical } = checkedRoot(root);
+  const scan = await walkAsync(physical, compiled);
+  const stmts = prepareIndexStatements(db);
+  let insertVisible: Database.Statement | null = null;
+  let existing: Map<string, { stamp: string; digest: string }> | null = null;
+  if (!reset) {
+    db.exec("CREATE TEMP TABLE visible(path TEXT PRIMARY KEY)");
+    insertVisible = db.prepare("INSERT INTO visible VALUES (?)");
+    existing = loadExistingDocs(db);
+  }
+  const trackedFiles = new Map<string, FileEntry>();
+  let refreshed = 0;
+
+  // Bounded ordered sliding window: overlap up to IO_CONCURRENCY async file reads while
+  // capping both in-flight file count and raw bytes (and decoding/lowercasing one doc at a
+  // time on write so large non-ASCII files never accumulate multiple UTF-16 copies in heap).
+  const total = scan.files.length;
+  const ready = new Map<number, { item: AsyncReadItem; bytes: number }>();
+  const activeWorkers = new Set<Promise<void>>();
+  let nextToStart = 0;
+  let nextToWrite = 0;
+  let inFlightBytes = 0;
+  let aborted = false;
+
+  let notifyConsumer: (() => void) | null = null;
+  const wakeConsumer = () => {
+    const fn = notifyConsumer;
+    notifyConsumer = null;
+    fn?.();
+  };
+
+  const budgetWaiters: Array<() => void> = [];
+  const wakeBudgetWaiters = () => {
+    while (budgetWaiters.length) budgetWaiters.shift()!();
+  };
+
+  const reserveBytes = async (index: number, bytes: number): Promise<boolean> => {
+    if (bytes <= 0) return true;
+    while (!aborted && index !== nextToWrite && inFlightBytes + bytes > IO_MAX_IN_FLIGHT_BYTES) {
+      await new Promise<void>((resolve) => {
+        budgetWaiters.push(resolve);
+      });
+    }
+    if (aborted) return false;
+    inFlightBytes += bytes;
+    return true;
+  };
+
+  const runOne = async (index: number, file: string): Promise<void> => {
+    const rel = `content/${relPath(physical, file)}`;
+    let reserved = 0;
+    try {
+      const stat = await checkFileAsync(physical, file);
+      if (aborted) return;
+      const stamp = fingerprint(stat);
+      const old = existing?.get(rel);
+      const statCheckedAt = Date.now();
+      const fileRacy =
+        Boolean(racyPaths?.has(rel)) ||
+        isRacy(statCheckedAt, statCheckedAt, Number(stat.mtimeMs), Number(stat.ctimeMs));
+      if (!full && old && old.stamp === stamp) {
+        if (!fileRacy) {
+          ready.set(index, {
+            item: { kind: "unchanged", file, rel, stat, verifiedAt: statCheckedAt, stamp: old.stamp, digest: old.digest },
+            bytes: 0,
+          });
+          return;
+        }
+        const size = Number(stat.size);
+        if (!(await reserveBytes(index, size))) return;
+        reserved = size;
+        const verifiedAt = Date.now();
+        const buf = await readValidBytesAsync(physical, file, stat);
+        if (aborted) return;
+        const fileDigest = digest(buf);
+        if (fileDigest === old.digest) {
+          inFlightBytes -= reserved;
+          reserved = 0;
+          wakeBudgetWaiters();
+          ready.set(index, {
+            item: { kind: "unchanged", file, rel, stat, verifiedAt, stamp: old.stamp, digest: old.digest },
+            bytes: 0,
+          });
+          return;
+        }
+        ready.set(index, {
+          item: { kind: "read", file, rel, stat, verifiedAt, hadOld: true, buf, fileDigest },
+          bytes: reserved,
+        });
+        reserved = 0;
+        return;
+      }
+      const size = Number(stat.size);
+      if (!(await reserveBytes(index, size))) return;
+      reserved = size;
+      const verifiedAt = Date.now();
+      const buf = await readValidBytesAsync(physical, file, stat);
+      if (aborted) return;
+      ready.set(index, {
+        item: { kind: "read", file, rel, stat, verifiedAt, hadOld: Boolean(old), buf },
+        bytes: reserved,
+      });
+      reserved = 0;
+    } catch (e) {
+      if (!aborted) {
+        ready.set(index, {
+          item: { kind: "failed", file, error: e instanceof Error ? e.message : "read failed" },
+          bytes: 0,
+        });
+      }
+    } finally {
+      if (reserved > 0) {
+        inFlightBytes -= reserved;
+        reserved = 0;
+        wakeBudgetWaiters();
+      }
+    }
+  };
+
+  const pump = () => {
+    while (
+      !aborted &&
+      nextToStart < total &&
+      activeWorkers.size < IO_CONCURRENCY &&
+      (nextToStart === nextToWrite ||
+        (activeWorkers.size + ready.size < IO_MAX_IN_FLIGHT_FILES && inFlightBytes < IO_MAX_IN_FLIGHT_BYTES))
+    ) {
+      const index = nextToStart++;
+      const file = scan.files[index];
+      const p = runOne(index, file).finally(() => {
+        activeWorkers.delete(p);
+        if (!aborted) pump();
+        wakeConsumer();
+      });
+      activeWorkers.add(p);
+    }
+  };
+
+  try {
+    pump();
+    while (nextToWrite < total) {
+      if (!ready.has(nextToWrite)) {
+        if (activeWorkers.size === 0) pump();
+        await new Promise<void>((resolve) => {
+          notifyConsumer = resolve;
+        });
+        continue;
+      }
+      while (ready.has(nextToWrite)) {
+        const entry = ready.get(nextToWrite)!;
+        ready.delete(nextToWrite);
+        nextToWrite++;
+        if (entry.bytes > 0) inFlightBytes -= entry.bytes;
+        if (budgetWaiters.length) wakeBudgetWaiters();
+        pump();
+        const { item } = entry;
+        if (item.kind === "failed") {
+          scan.incomplete = true;
+          scan.failures.push(`${relPath(physical, item.file)}: ${item.error}`);
+          continue;
+        }
+        if (item.kind === "unchanged") {
+          if (insertVisible) insertVisible.run(item.rel);
+          trackedFiles.set(item.file, makeFileEntry(item.stamp, item.stat, item.verifiedAt, item.digest));
+          continue;
+        }
+        let doc: PreparedDoc;
+        try {
+          doc = prepareDocFromBytes(item.file, item.rel, item.stat, item.buf, item.fileDigest);
+        } catch (e) {
+          scan.incomplete = true;
+          scan.failures.push(`${relPath(physical, item.file)}: ${e instanceof Error ? e.message : "read failed"}`);
+          continue;
+        }
+        if (insertVisible) insertVisible.run(item.rel);
+        writePreparedDoc(stmts, doc, item.hadOld);
+        refreshed++;
+        trackedFiles.set(item.file, makeFileEntry(doc.row.stamp, item.stat, item.verifiedAt, doc.row.digest));
+      }
+    }
+  } finally {
+    // Abort any queued work and wait for active workers to close file handles before unwinding.
+    aborted = true;
+    ready.clear();
+    wakeBudgetWaiters();
+    if (activeWorkers.size) await Promise.allSettled([...activeWorkers]);
+  }
+
+  const deleted = reset ? 0 : deleteStaleDocs(db, stmts, physical, scan.unreadableDirs, compiled);
+  const indexed = (db.prepare("SELECT count(*) as n FROM docs").get() as { n: number }).n;
+  scan.failures.sort();
   return {
     stats: { indexed, refreshed, incomplete: scan.incomplete, failures: scan.failures.slice(0, 50) },
     dirs: scan.dirs,
@@ -814,6 +1211,36 @@ function withLock<T>(root: string, fn: () => T): T {
     return fn();
   } finally {
     releaseLock(lock);
+  }
+}
+
+const asyncRefreshTails = new Map<string, Promise<void>>();
+
+async function withLockAsync<T>(root: string, wsKey: string, fn: () => Promise<T>): Promise<T> {
+  // Let this process's calls take turns before competing for the on-disk lock.
+  const previous = asyncRefreshTails.get(wsKey);
+  let finish!: () => void;
+  const tail = new Promise<void>((resolve) => { finish = resolve; });
+  asyncRefreshTails.set(wsKey, tail);
+  try {
+    if (previous) await previous;
+    const file = dbPath(root);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const lock = `${file}.lock`;
+    const got = takeLock(
+      lock,
+      { pid: process.pid, started: Date.now() },
+      { isStale: (h) => !processAlive((h as { pid?: unknown }).pid) },
+    );
+    if (!got.ok) throw new Error("content index is being refreshed");
+    try {
+      return await fn();
+    } finally {
+      releaseLock(lock);
+    }
+  } finally {
+    if (asyncRefreshTails.get(wsKey) === tail) asyncRefreshTails.delete(wsKey);
+    finish();
   }
 }
 
@@ -948,6 +1375,178 @@ function tryFastSearch<T>(
   }
 }
 
+interface TxPlan {
+  start: number;
+  reset: boolean;
+  full: boolean;
+  fullScanAt: number;
+  hashMismatch: boolean;
+  witnessMatchesDb: boolean;
+  existingNonce: string | undefined;
+}
+
+interface TxOutcome {
+  stats: RefreshStats;
+  candidate: Omit<WorkspaceSnapshot, "dbSignature"> | null;
+  wrote: boolean;
+  dbNonce: string;
+  useDocsAsVisible: boolean;
+}
+
+function openIndexConnection(file: string, preInfo: DbHeaderInfo | null): Database.Database {
+  const db = new Database(file);
+  try {
+    // Check schema version before switching journal_mode or writing anything so a newer core's DB is never altered.
+    assertCompatibleSchemaVersion(db);
+    if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) {
+      try {
+        db.pragma("journal_mode = DELETE");
+      } catch {
+        /* If another reader blocks leaving WAL mode, rebuild still runs and caching stays disabled. */
+      }
+    }
+    return db;
+  } catch (e) {
+    try {
+      db.close();
+    } catch {
+      /* ignore close errors on damaged handles */
+    }
+    throw e;
+  }
+}
+
+function planTransaction(
+  db: Database.Database,
+  wsHash: string,
+  force: boolean,
+  untrustedDb: boolean,
+  dbExisted: boolean,
+  preWitnessMatchesFile: boolean,
+  preWitness: DbCommitWitness | null,
+): TxPlan {
+  const start = Date.now();
+  const storedHash = readMeta(db, "workspaceHash");
+  const existingNonce = readMeta(db, "snapshotNonce");
+  const hashMismatch = storedHash !== wsHash;
+  const witnessMatchesDb =
+    preWitnessMatchesFile &&
+    !hashMismatch &&
+    typeof existingNonce === "string" &&
+    HEX_NONCE.test(existingNonce) &&
+    existingNonce === preWitness!.dbNonce;
+  const forceReset = force || untrustedDb || hashMismatch || (dbExisted && !witnessMatchesDb);
+  const reset = schema(db, forceReset);
+  const lastRaw = readMeta(db, "fullScanAt");
+  const fullScanAt = lastRaw ? Number(lastRaw) : 0;
+  const full =
+    reset ||
+    !lastRaw ||
+    !Number.isFinite(fullScanAt) ||
+    fullScanAt <= 0 ||
+    Date.now() - fullScanAt >= FULL_SCAN_INTERVAL_MS;
+  if (full) {
+    db.pragma(`cache_size = -${BULK_CACHE_SIZE_KIB}`);
+  }
+  return { start, reset, full, fullScanAt, hashMismatch, witnessMatchesDb, existingNonce };
+}
+
+function finalizeTransaction(
+  db: Database.Database,
+  file: string,
+  realRoot: string,
+  wsKey: string,
+  wsHash: string,
+  compiled: CompiledPolicy,
+  force: boolean,
+  plan: TxPlan,
+  refreshed: { stats: RefreshStats; dirs: DirEntry[]; files: Map<string, FileEntry>; deleted: number },
+): TxOutcome {
+  if (force && refreshed.stats.incomplete)
+    throw new Error("Incomplete rebuild: " + refreshed.stats.failures.slice(0, 3).join(", "));
+  const wrote =
+    plan.reset ||
+    plan.full ||
+    plan.hashMismatch ||
+    !plan.witnessMatchesDb ||
+    refreshed.stats.refreshed > 0 ||
+    refreshed.deleted > 0;
+  let fullScanAt = plan.fullScanAt;
+  let dbNonce: string;
+  if (wrote) {
+    const put = db.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)");
+    dbNonce = randomBytes(16).toString("hex");
+    put.run("snapshotNonce", dbNonce);
+    put.run("workspaceHash", wsHash);
+    if (plan.full && !refreshed.stats.incomplete) {
+      pruneTombstones(path.dirname(file));
+      fullScanAt = Date.now();
+      put.run("fullScanAt", String(fullScanAt));
+      put.run("rebuildMs", String(Date.now() - plan.start));
+    }
+  } else {
+    dbNonce = plan.existingNonce!;
+  }
+  const cand =
+    !refreshed.stats.incomplete && fullScanAt > 0
+      ? {
+          key: wsKey,
+          physical: path.join(realRoot, "content"),
+          dbFile: file,
+          dbNonce,
+          policyKey: compiled.key,
+          fullScanAt,
+          indexedCount: refreshed.stats.indexed,
+          dirs: refreshed.dirs,
+          dirSet: new Set(refreshed.dirs.map((d) => d.abs)),
+          files: refreshed.files,
+          entryCount: refreshed.dirs.length + refreshed.files.size,
+          lastUsedAt: Date.now(),
+        }
+      : null;
+  return { stats: refreshed.stats, candidate: cand, wrote, dbNonce, useDocsAsVisible: plan.reset };
+}
+
+function publishAfterClose(
+  file: string,
+  stateFile: string,
+  wsKey: string,
+  wsHash: string,
+  preInfo: DbHeaderInfo | null,
+  didWrite: boolean,
+  committedNonce: string | null,
+  snapshotCandidate: Omit<WorkspaceSnapshot, "dbSignature"> | null,
+): void {
+  if (didWrite) {
+    const postInfo = inspectDbFile(file);
+    if (!postInfo.signature || !committedNonce) {
+      removeRegularWitnessQuietly(stateFile);
+      deleteSnapshot(wsKey);
+    } else {
+      try {
+        publishWitness(stateFile, {
+          v: STATE_WITNESS_VERSION,
+          wsHash,
+          dbSignature: postInfo.signature,
+          dbNonce: committedNonce,
+        });
+      } catch (e) {
+        deleteSnapshot(wsKey);
+        removeRegularWitnessQuietly(stateFile);
+        throw e;
+      }
+      if (snapshotCandidate) {
+        putSnapshot({ ...snapshotCandidate, dbSignature: postInfo.signature }, Date.now());
+      }
+    }
+  } else if (snapshotCandidate && preInfo?.signature) {
+    const postInfo = inspectDbFile(file);
+    if (postInfo.signature === preInfo.signature) {
+      putSnapshot({ ...snapshotCandidate, dbSignature: postInfo.signature }, Date.now());
+    }
+  }
+}
+
 function withIndex<T>(
   root: string,
   policy: ContentEligibilityPolicy,
@@ -986,85 +1585,16 @@ function withIndex<T>(
     let committedNonce: string | null = null;
     let snapshotCandidate: Omit<WorkspaceSnapshot, "dbSignature"> | null = null;
     try {
-      db = new Database(file);
-      // Check schema version before switching journal_mode or writing anything so a newer core's DB is never altered.
-      assertCompatibleSchemaVersion(db);
-      if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) {
-        try {
-          db.pragma("journal_mode = DELETE");
-        } catch {
-          /* If another reader blocks leaving WAL mode, rebuild still runs and caching stays disabled. */
-        }
-      }
+      db = openIndexConnection(file, preInfo);
       const tx = db.transaction(() => {
-        const start = Date.now();
-        const storedHash = readMeta(db!, "workspaceHash");
-        const existingNonce = readMeta(db!, "snapshotNonce");
-        const hashMismatch = storedHash !== wsHash;
-        const witnessMatchesDb =
-          preWitnessMatchesFile &&
-          !hashMismatch &&
-          typeof existingNonce === "string" &&
-          HEX_NONCE.test(existingNonce) &&
-          existingNonce === preWitness!.dbNonce;
-        const forceReset = force || untrustedDb || hashMismatch || (dbExisted && !witnessMatchesDb);
-        const reset = schema(db!, forceReset);
-        const lastRaw = readMeta(db!, "fullScanAt");
-        let fullScanAt = lastRaw ? Number(lastRaw) : 0;
-        const full =
-          reset ||
-          !lastRaw ||
-          !Number.isFinite(fullScanAt) ||
-          fullScanAt <= 0 ||
-          Date.now() - fullScanAt >= FULL_SCAN_INTERVAL_MS;
-        const refreshed = refresh(root, db!, full, compiled, full ? undefined : racyPaths);
-        if (force && refreshed.stats.incomplete)
-          throw new Error("Incomplete rebuild: " + refreshed.stats.failures.slice(0, 3).join(", "));
-        const wrote =
-          reset ||
-          full ||
-          hashMismatch ||
-          !witnessMatchesDb ||
-          refreshed.stats.refreshed > 0 ||
-          refreshed.deleted > 0;
-        let dbNonce: string;
-        if (wrote) {
-          const put = db!.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)");
-          dbNonce = randomBytes(16).toString("hex");
-          put.run("snapshotNonce", dbNonce);
-          put.run("workspaceHash", wsHash);
-          if (full && !refreshed.stats.incomplete) {
-            pruneTombstones(path.dirname(file));
-            fullScanAt = Date.now();
-            put.run("fullScanAt", String(fullScanAt));
-            put.run("rebuildMs", String(Date.now() - start));
-          }
-        } else {
-          dbNonce = existingNonce!;
-        }
-        const cand =
-          !refreshed.stats.incomplete && fullScanAt > 0
-            ? {
-                key: wsKey,
-                physical: path.join(realRoot, "content"),
-                dbFile: file,
-                dbNonce,
-                policyKey: compiled.key,
-                fullScanAt,
-                indexedCount: refreshed.stats.indexed,
-                dirs: refreshed.dirs,
-                dirSet: new Set(refreshed.dirs.map((d) => d.abs)),
-                files: refreshed.files,
-                entryCount: refreshed.dirs.length + refreshed.files.size,
-                lastUsedAt: Date.now(),
-              }
-            : null;
-        return { stats: refreshed.stats, candidate: cand, wrote, dbNonce };
+        const plan = planTransaction(db!, wsHash, force, untrustedDb, dbExisted, preWitnessMatchesFile, preWitness);
+        const refreshed = refresh(root, db!, plan.reset, plan.full, compiled, plan.full ? undefined : racyPaths);
+        return finalizeTransaction(db!, file, realRoot, wsKey, wsHash, compiled, force, plan, refreshed);
       })();
       didWrite = tx.wrote;
       committedNonce = tx.dbNonce;
       snapshotCandidate = tx.candidate;
-      result = query(db, tx.stats, false);
+      result = query(db, tx.stats, tx.useDocsAsVisible);
     } finally {
       try {
         db?.close();
@@ -1073,34 +1603,90 @@ function withIndex<T>(
       }
     }
 
-    if (didWrite) {
-      const postInfo = inspectDbFile(file);
-      if (!postInfo.signature || !committedNonce) {
-        removeRegularWitnessQuietly(stateFile);
-        deleteSnapshot(wsKey);
-      } else {
-        try {
-          publishWitness(stateFile, {
-            v: STATE_WITNESS_VERSION,
-            wsHash,
-            dbSignature: postInfo.signature,
-            dbNonce: committedNonce,
-          });
-        } catch (e) {
-          deleteSnapshot(wsKey);
-          removeRegularWitnessQuietly(stateFile);
-          throw e;
+    publishAfterClose(file, stateFile, wsKey, wsHash, preInfo, didWrite, committedNonce, snapshotCandidate);
+    return result;
+  });
+}
+
+async function withIndexAsync<T>(
+  workspace: string,
+  policy: ContentEligibilityPolicy,
+  force: boolean,
+  query: (db: Database.Database, stats: RefreshStats, useDocsAsVisible: boolean) => T,
+): Promise<T> {
+  if (process.env.DODD_CONTENT_INDEX === "0") throw new Error("Content index disabled");
+  const root = canonicalRoot(workspace);
+  const wsKey = normalizeWorkspaceKey(root);
+  const wsHash = workspaceHashOf(wsKey);
+  return withLockAsync(root, wsKey, async () => {
+    const compiled = compilePolicy(workspacePolicy(root, policy));
+    const file = dbPath(root);
+    const stateFile = statePathOf(file);
+    let untrustedDb = false;
+    let racyPaths: Set<string> | undefined;
+    if (!force) {
+      const fast = tryFastSearch(root, wsKey, wsHash, file, compiled, query);
+      if (fast.ok) return fast.value;
+      untrustedDb = fast.untrustedDb;
+      racyPaths = fast.racyPaths;
+    }
+    deleteSnapshot(wsKey);
+
+    const dbExisted = fs.existsSync(file);
+    const preInfo = dbExisted ? inspectDbFile(file) : null;
+    const preWitness = dbExisted ? readWitness(stateFile) : null;
+    const preWitnessMatchesFile = Boolean(
+      preInfo?.signature && preWitness && preWitness.wsHash === wsHash && preWitness.dbSignature === preInfo.signature,
+    );
+    if (preInfo && (preInfo.walFormat || preInfo.walOrJournalPresent)) untrustedDb = true;
+
+    let db: Database.Database | undefined;
+    let result: T;
+    let didWrite = false;
+    let committedNonce: string | null = null;
+    let snapshotCandidate: Omit<WorkspaceSnapshot, "dbSignature"> | null = null;
+    try {
+      db = openIndexConnection(file, preInfo);
+      let inTx = false;
+      let tx: TxOutcome;
+      try {
+        db.exec("BEGIN");
+        inTx = true;
+        const plan = planTransaction(db, wsHash, force, untrustedDb, dbExisted, preWitnessMatchesFile, preWitness);
+        const refreshed = await refreshAsync(
+          root,
+          db,
+          plan.reset,
+          plan.full,
+          compiled,
+          plan.full ? undefined : racyPaths,
+        );
+        tx = finalizeTransaction(db, file, root, wsKey, wsHash, compiled, force, plan, refreshed);
+        db.exec("COMMIT");
+        inTx = false;
+      } catch (e) {
+        if (inTx) {
+          try {
+            db.exec("ROLLBACK");
+          } catch {
+            /* ignore rollback errors on damaged handles */
+          }
         }
-        if (snapshotCandidate) {
-          putSnapshot({ ...snapshotCandidate, dbSignature: postInfo.signature }, Date.now());
-        }
+        throw e;
       }
-    } else if (snapshotCandidate && preInfo?.signature) {
-      const postInfo = inspectDbFile(file);
-      if (postInfo.signature === preInfo.signature) {
-        putSnapshot({ ...snapshotCandidate, dbSignature: postInfo.signature }, Date.now());
+      didWrite = tx.wrote;
+      committedNonce = tx.dbNonce;
+      snapshotCandidate = tx.candidate;
+      result = query(db, tx.stats, tx.useDocsAsVisible);
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        /* ignore close errors on damaged handles */
       }
     }
+
+    publishAfterClose(file, stateFile, wsKey, wsHash, preInfo, didWrite, committedNonce, snapshotCandidate);
     return result;
   });
 }
@@ -1108,6 +1694,11 @@ function withIndex<T>(
 export function rebuildContentIndex(root: string, policy: ContentEligibilityPolicy = {}) {
   const start = Date.now();
   return withIndex(root, policy, true, (_db, stats) => ({ ...stats, elapsedMs: Date.now() - start }));
+}
+
+export async function rebuildContentIndexAsync(root: string, policy: ContentEligibilityPolicy = {}) {
+  const start = Date.now();
+  return withIndexAsync(root, policy, true, (_db, stats) => ({ ...stats, elapsedMs: Date.now() - start }));
 }
 
 /**
@@ -1206,70 +1797,89 @@ function boundedSearchResult(base: Omit<ContentSearchResult, "characters" | "est
   }
 }
 
+function executeSearchQuery(
+  root: string,
+  args: ContentSearchArgs,
+  start: number,
+  db: Database.Database,
+  stats: RefreshStats,
+  useDocsAsVisible: boolean,
+): ContentSearchResult {
+  const terms = queryTerms(args.query);
+  if (!terms.length)
+    return boundedSearchResult({ notice: CONTENT_NOTICE, hits: [], ...stats, elapsedMs: Date.now() - start });
+  const escaped = terms.map((t) => `"${t.replaceAll('"', '""')}"`);
+  const where = ["docs_fts MATCH ?"];
+  const values: unknown[] = [escaped.join(" AND ")];
+  if (args.kind) {
+    where.push("d.kind = ?");
+    values.push(args.kind);
+  }
+  if (args.project) {
+    where.push("d.project = ?");
+    values.push(args.project);
+  }
+  if (args.status) {
+    where.push("d.status = ?");
+    values.push(args.status);
+  }
+  if (args.since) {
+    where.push("d.modified >= ?");
+    values.push(args.since);
+  }
+  const limit = Math.max(1, Math.min(args.limit ?? 8, 8));
+  const visibleJoin = useDocsAsVisible ? "" : "JOIN visible v ON v.path=docs_fts.path ";
+  const visibleTable = useDocsAsVisible ? "docs" : "visible";
+  const sql = `SELECT d.path,d.title,d.kind,d.project,d.status,d.date,d.modified,d.digest, substr(snippet(docs_fts, 3, '[', ']', ' … ', 40), 1, 1001) AS snippet FROM docs_fts ${visibleJoin}JOIN docs d ON d.path=docs_fts.path WHERE ${where.join(" AND ")} ORDER BY bm25(docs_fts, 0.0, 2.0, 4.0, 1.0), d.path LIMIT ?`;
+  let rows = db.prepare(sql).all(...values, limit) as Array<Record<string, unknown>>;
+  if (!rows.length && terms.length > 1)
+    rows = db.prepare(sql).all(escaped.join(" OR "), ...values.slice(1), limit) as Array<Record<string, unknown>>;
+  // A folder note can be addressed as a wiki page or by its README.
+  // When a flat page actually exists, the flat path resolves to that page.
+  const backlinks = db.prepare(
+    `SELECT DISTINCT from_path FROM links JOIN ${visibleTable} ON ${visibleTable}.path=links.from_path WHERE to_path=? OR (type='wiki' AND to_path=? AND NOT EXISTS (SELECT 1 FROM ${visibleTable} WHERE path=?)) ORDER BY from_path LIMIT 20`,
+  );
+  function linkedFrom(target: string) {
+    const alias = target.replace(/\/README\.md$/i, ".md");
+    return backlinks.pluck().all(target, alias, alias) as string[];
+  }
+  const hits = rows.map((r) => ({
+    path: String(r.path),
+    kind: String(r.kind),
+    ...(r.project ? { project: String(r.project) } : {}),
+    title: cap(String(r.title), MAX_TITLE_CHARS),
+    ...(r.date ? { date: String(r.date) } : {}),
+    ...(r.status ? { status: String(r.status) } : {}),
+    snippet: cap(String(r.snippet), MAX_SNIPPET_CHARS),
+    linkedFrom: linkedFrom(String(r.path)),
+    freshness: freshness(r.modified as string),
+    modified: String(r.modified),
+    digest: String(r.digest),
+  }));
+  if (!rows.length && !stats.incomplete) {
+    const { query, kind, project, since, status } = args;
+    const missFile = path.join(path.dirname(dbPath(root)), "misses.jsonl");
+    if (fs.lstatSync(missFile, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw new Error("index state alias refused");
+    fs.appendFileSync(missFile, JSON.stringify({ query, kind, project, since, status }) + "\n", { mode: 0o600 });
+  }
+  return boundedSearchResult({ notice: CONTENT_NOTICE, hits, ...stats, elapsedMs: Date.now() - start });
+}
+
 export function searchContent(root: string, args: ContentSearchArgs): ContentSearchResult {
   if (!args.query.trim() || args.query.length > 500) throw new Error("query must be between 1 and 500 characters");
   const start = Date.now();
-  return withIndex(root, args, false, (db, stats, useDocsAsVisible) => {
-    const terms = queryTerms(args.query);
-    if (!terms.length)
-      return boundedSearchResult({ notice: CONTENT_NOTICE, hits: [], ...stats, elapsedMs: Date.now() - start });
-    const escaped = terms.map((t) => `"${t.replaceAll('"', '""')}"`);
-    const where = ["docs_fts MATCH ?"];
-    const values: unknown[] = [escaped.join(" AND ")];
-    if (args.kind) {
-      where.push("d.kind = ?");
-      values.push(args.kind);
-    }
-    if (args.project) {
-      where.push("d.project = ?");
-      values.push(args.project);
-    }
-    if (args.status) {
-      where.push("d.status = ?");
-      values.push(args.status);
-    }
-    if (args.since) {
-      where.push("d.modified >= ?");
-      values.push(args.since);
-    }
-    const limit = Math.max(1, Math.min(args.limit ?? 8, 8));
-    const visibleJoin = useDocsAsVisible ? "" : "JOIN visible v ON v.path=docs_fts.path ";
-    const visibleTable = useDocsAsVisible ? "docs" : "visible";
-    const sql = `SELECT d.path,d.title,d.kind,d.project,d.status,d.date,d.modified,d.digest, substr(snippet(docs_fts, 3, '[', ']', ' … ', 40), 1, 1001) AS snippet FROM docs_fts ${visibleJoin}JOIN docs d ON d.path=docs_fts.path WHERE ${where.join(" AND ")} ORDER BY bm25(docs_fts, 0.0, 2.0, 4.0, 1.0) LIMIT ?`;
-    let rows = db.prepare(sql).all(...values, limit) as Array<Record<string, unknown>>;
-    if (!rows.length && terms.length > 1)
-      rows = db.prepare(sql).all(escaped.join(" OR "), ...values.slice(1), limit) as Array<Record<string, unknown>>;
-    // A folder note can be addressed as a wiki page or by its README.
-    // When a flat page actually exists, the flat path resolves to that page.
-    const backlinks = db.prepare(
-      `SELECT DISTINCT from_path FROM links JOIN ${visibleTable} ON ${visibleTable}.path=links.from_path WHERE to_path=? OR (type='wiki' AND to_path=? AND NOT EXISTS (SELECT 1 FROM ${visibleTable} WHERE path=?)) ORDER BY from_path LIMIT 20`,
-    );
-    function linkedFrom(target: string) {
-      const alias = target.replace(/\/README\.md$/i, ".md");
-      return backlinks.pluck().all(target, alias, alias) as string[];
-    }
-    const hits = rows.map((r) => ({
-      path: String(r.path),
-      kind: String(r.kind),
-      ...(r.project ? { project: String(r.project) } : {}),
-      title: cap(String(r.title), MAX_TITLE_CHARS),
-      ...(r.date ? { date: String(r.date) } : {}),
-      ...(r.status ? { status: String(r.status) } : {}),
-      snippet: cap(String(r.snippet), MAX_SNIPPET_CHARS),
-      linkedFrom: linkedFrom(String(r.path)),
-      freshness: freshness(r.modified as string),
-      modified: String(r.modified),
-      digest: String(r.digest),
-    }));
-    if (!rows.length && !stats.incomplete) {
-      const { query, kind, project, since, status } = args;
-      const missFile = path.join(path.dirname(dbPath(root)), "misses.jsonl");
-      if (fs.lstatSync(missFile, { throwIfNoEntry: false })?.isSymbolicLink())
-        throw new Error("index state alias refused");
-      fs.appendFileSync(missFile, JSON.stringify({ query, kind, project, since, status }) + "\n", { mode: 0o600 });
-    }
-    return boundedSearchResult({ notice: CONTENT_NOTICE, hits, ...stats, elapsedMs: Date.now() - start });
-  });
+  return withIndex(root, args, false, (db, stats, useDocsAsVisible) =>
+    executeSearchQuery(root, args, start, db, stats, useDocsAsVisible),
+  );
+}
+
+export async function searchContentAsync(root: string, args: ContentSearchArgs): Promise<ContentSearchResult> {
+  if (!args.query.trim() || args.query.length > 500) throw new Error("query must be between 1 and 500 characters");
+  const start = Date.now();
+  return withIndexAsync(root, args, false, (db, stats, useDocsAsVisible) =>
+    executeSearchQuery(root, args, start, db, stats, useDocsAsVisible),
+  );
 }
 
 export function readContent(

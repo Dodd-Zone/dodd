@@ -16,7 +16,7 @@ import { httpProviders } from "./project-feeds.ts";
 export const VIEW_ACTIONS = ["task.get", "task.update", "knowledge.propose", "project.data.save", "project.feed.read", "project.trigger"] as const;
 const NAME = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/i);
 const MEMBER = z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/).refine((p) => !p.split("/").some((s) => s === "." || s === ".."));
-const schemaRef = z.object({ schema: z.unknown() }).strict().refine((s) => checkToolInputSchema(s.schema).length === 0, "a closed input schema");
+const schemaRef = z.object({ schema: z.unknown().optional() }).strict().refine((s) => checkToolInputSchema(s.schema).length === 0, "a closed input schema");
 
 export const ViewManifestSchema = z.object({
   schema: z.literal("dodd.view/1"),
@@ -69,7 +69,7 @@ const ViewGrantSchema = z.object({
 const DocumentSchema = z.object({
   version: z.literal(1),
   workspace: digest,
-  changeId: z.string().uuid(),
+  changeId: z.guid(),
   views: z.array(ViewGrantSchema).max(256).refine((v) => new Set(v.map((g) => g.project)).size === v.length),
 }).strict();
 export type ViewGrant = z.infer<typeof ViewGrantSchema>;

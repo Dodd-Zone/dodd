@@ -11,7 +11,7 @@
     "typecheck": "node scripts/typecheck.mjs",
     "acceptance": "node ../../ops/scripts/acceptance-runner.mjs",
     "e2e": "node e2e/run.mjs",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs scripts/typecheck.selftest.mjs scripts/runtime-import-meta.selftest.mjs ../../ops/scripts/acceptance-runner.selftest.mjs scripts/mcp-launch.selftest.ts scripts/mcp-bridge-launch.selftest.ts scripts/dashboard-startup.selftest.ts scripts/render-safety.selftest.ts scripts/middleware.selftest.ts scripts/task-links.selftest.ts scripts/session-readers.selftest.mjs scripts/latest-request.selftest.ts scripts/frontmatter-patch.selftest.ts scripts/frontmatter-safety.selftest.ts scripts/proposals-gh.selftest.ts scripts/status-jobs.selftest.ts scripts/today.selftest.ts scripts/zone-time.selftest.ts scripts/related-review.selftest.ts scripts/instrumentation-runs.selftest.ts scripts/registry-removed.selftest.ts scripts/pack-routes.selftest.mjs scripts/activation-page.selftest.ts scripts/project-register.selftest.ts scripts/projects-view.selftest.ts scripts/project-routes.selftest.ts scripts/project-branding.selftest.ts --rs scripts/render-routes.selftest.ts scripts/state-outcomes.acceptance.selftest.ts scripts/provider-loading.selftest.ts scripts/pack-snapshot.selftest.ts scripts/fs-browse.selftest.ts scripts/job-late.selftest.ts scripts/task-action.selftest.ts scripts/slug-safety.selftest.ts scripts/pack-state.selftest.ts scripts/producer-state.selftest.ts scripts/decision-routes.selftest.ts scripts/decision-claim-routes.selftest.ts scripts/project-hub.selftest.ts scripts/project-access.selftest.ts"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs scripts/typecheck.selftest.mjs scripts/pack-routes.selftest.mjs --rs scripts/decision-claim-routes.selftest.ts scripts/project-access.selftest.ts scripts/decision-routes.selftest.ts scripts/state-outcomes.acceptance.selftest.ts scripts/pack-state.selftest.ts scripts/provider-loading.selftest.ts scripts/project-hub.selftest.ts scripts/render-routes.selftest.ts scripts/producer-state.selftest.ts scripts/slug-safety.selftest.ts scripts/task-action.selftest.ts scripts/pack-snapshot.selftest.ts scripts/job-late.selftest.ts scripts/fs-browse.selftest.ts --std scripts/mcp-bridge-launch.selftest.ts scripts/activation-page.selftest.ts scripts/instrumentation-runs.selftest.ts scripts/mcp-launch.selftest.ts scripts/session-readers.selftest.mjs scripts/dashboard-startup.selftest.ts scripts/frontmatter-safety.selftest.ts scripts/proposals-gh.selftest.ts scripts/zone-time.selftest.ts scripts/project-routes.selftest.ts scripts/render-safety.selftest.ts scripts/today.selftest.ts scripts/project-branding.selftest.ts scripts/projects-view.selftest.ts scripts/middleware.selftest.ts scripts/frontmatter-patch.selftest.ts scripts/project-register.selftest.ts scripts/status-jobs.selftest.ts scripts/related-review.selftest.ts scripts/registry-removed.selftest.ts scripts/task-links.selftest.ts scripts/latest-request.selftest.ts scripts/runtime-import-meta.selftest.mjs ../../ops/scripts/acceptance-runner.selftest.mjs"
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",
@@ -23,13 +23,13 @@
     "@dodd/tasks": "workspace:*",
     "@dodd/view-kit": "workspace:*",
     "better-sqlite3": "^12.10.1",
-    "js-yaml": "^4.1.1",
+    "js-yaml": "^4.3.3",
     "marked": "^18.0.3",
-    "next": "^15.1.0",
+    "next": "^15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "server-only": "^0.0.1",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",

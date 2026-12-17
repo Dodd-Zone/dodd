@@ -1,0 +1,16 @@
+---
+type: Changed
+summary: "Faster cold content-index rebuilds — skip clean-reset temp visibility bookkeeping, add deterministic tie-broken ranking and a byte-bounded concurrent async rebuild/search path (`rebuildContentIndexAsync`, `searchContentAsync`) wired into MCP `content_search`."
+---
+
+## What changed
+
+- Separated clean table resets (`reset`) from periodic 24-hour full scans (`full`) in `packages/content-index/src/index.ts`. Clean resets skip the temporary `visible` table and stale-row sweep.
+- Removed per-file savepoints on all refresh paths (`reset`, periodic 24-hour `full`, and incremental): filesystem, UTF-8/NUL, YAML, and link preparation complete before any SQLite write (recording per-file read/validation errors in `failures[]`), while a SQLite write error on any file now fails and rolls back the entire refresh transaction atomically instead of being caught per file.
+- Fixed 24-hour periodic full refreshes on populated indexes (`!reset && full`) so existing rows are replaced cleanly while preserving unreadable-directory visibility behavior.
+- Added bounded concurrent async rebuild and search (`rebuildContentIndexAsync` and `searchContentAsync`) using an ordered sliding window (concurrency 8, capped at 64 in-flight files and 32 MiB of raw bytes in flight, decoding and lowercasing one document at a time on write so large non-ASCII files stay close to sync RSS), taking `verifiedAt` immediately before each read, sorting `failures` / `"Incomplete rebuild"` messages deterministically, and queueing concurrent in-process calls per workspace in `withLockAsync`.
+- Added a deterministic `, d.path` tie-break to `ORDER BY bm25(...)` in `executeSearchQuery` so equal-score hits return the same set and order across sync, async, and platforms regardless of `readdir` order.
+- Configured a 32,000 KiB (~31.25 MiB) connection-local SQLite `cache_size` during full scans and eliminated double-buffer copies, per-file `TextDecoder` allocations, redundant ASCII locale-lowering, and unnecessary link regex scans.
+- Measured Windows cold-rebuild speedups depend on corpus weight and host load: ~0.35× of baseline at 2k files (11.66 MB) and ~0.22× at 10k standard files on the async path (~0.70–0.77× sync), and ~0.40× at 2k / ~0.44× at 10k async (~0.77–0.79× sync) in independent interleaved re-measurements on a loaded PC with a heavier link-dense corpus (9.5 KB/file).
+- Wired MCP `content_search` (`services/mcp/src/content-tools.ts`) to `searchContentAsync` while keeping existing synchronous exports (`rebuildContentIndex`, `searchContent`, `readContent`, `indexedNonmatches`) compatible, and updated `docs/tasks-and-mcp.md` rebuild timing guidance for the async path.
+- Added regression coverage in `packages/content-index/src/selftest.ts` and `services/mcp/src/selftest.ts` for sync/async parity on `docs`, `docs_fts`, wiki and Markdown `links`, `knowledge_terms` trigram vocabulary/lowercasing and `indexedNonmatches`, equal-score tie-break ordering (`limit` 1 and 8 across an 11-doc tie corpus), async same-stamp racy re-reads, sorted failure reporting, parallel cold/warm/edit and index-adoption searches, 24-hour periodic refresh (sync and async), failed reads and link boundaries, mid-refresh SQLite rollback durability, active lock refusal, and cross-process adoption.
