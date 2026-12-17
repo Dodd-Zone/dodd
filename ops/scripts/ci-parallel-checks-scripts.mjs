@@ -1,0 +1,26 @@
+// Bounded parallel runner for the `scripts`-gated selftests in CI's `checks` job
+// (runs on Node 24 and 26). migrations.selftest.mjs stays standalone in ci.yml
+// because ci-select.selftest.mjs pins its direct command.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { runBatch } from './lib/parallel-runner.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+// Longest-first (LPT) order.
+const suites = [
+  'pack-services.selftest.mjs',
+  'attach.selftest.mjs',
+  'agent-integration-fixture.selftest.mjs',
+  'state-inventory.selftest.mjs',
+  'agent-integration-shim.selftest.mjs',
+  'claude-sync.selftest.mjs',
+];
+
+if (isMainModule(import.meta.url)) {
+  process.exitCode = await runBatch(suites, {
+    label: 'ci-parallel-checks-scripts',
+    baseDir: HERE,
+  });
+}
