@@ -120,6 +120,7 @@ export const ENTRY_SPECS = {
     }],
   },
   'ops/scripts/move-workspace.mjs': {
+    platforms: ['win32'], // it rewrites Windows-style stored records; on Linux and macOS it reads a drive-less path as missing
     cases: [{
       name: 'dry run',
       setup: (e) => fs.mkdirSync(path.join(e.dir, 'old'), { recursive: true }),
