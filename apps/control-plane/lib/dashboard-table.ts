@@ -51,7 +51,7 @@ export const dashboardTableSchema = z.object({
   empty: z.string(),
   order: z.literal("source").optional(),
   note: z.string().optional(),
-  items: z.record(z.object({
+  items: z.record(z.string(), z.object({
     group: z.string(), sort: z.string(), filters: z.array(z.string()), cells: z.array(z.array(cell)),
     detail: dashboardDetailSchema.optional(),
   }).strict()),

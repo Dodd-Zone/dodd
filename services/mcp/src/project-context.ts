@@ -69,7 +69,7 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
   server.registerTool("knowledge_update_get", {
     title: "Review a knowledge update",
     description: "Read the proposal diff, reason, current revision and application status for this project. Proposal history contains the recoverable before image on disk.",
-    inputSchema: { project, proposalId: z.string().uuid() }, annotations,
+    inputSchema: { project, proposalId: z.guid() }, annotations,
   }, (args) => result(() => service.getUpdate(args)));
   server.registerTool("knowledge_update_list", {
     title: "List a project's knowledge updates",
@@ -79,19 +79,19 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
   server.registerTool("knowledge_propose_restore", {
     title: "Propose restoring previous knowledge",
     description: "Prepare a new reviewable proposal using a historical before image. Requires the current source digest and a reason; does not immediately restore or overwrite anything.",
-    inputSchema: { project, ...projectWriteSignals, proposalId: z.string().uuid(), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), reason: z.string().trim().min(1).max(2000) },
+    inputSchema: { project, ...projectWriteSignals, proposalId: z.guid(), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), reason: z.string().trim().min(1).max(2000) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => result(() => service.proposeRestore(args)));
   server.registerTool("knowledge_reconcile_update", {
     title: "Reconcile an interrupted knowledge update",
     description: "Inspect and persist per-file outcomes for an interrupted related update. All files at the approved text: reconciled. All files back at their originals: the set returns to Review. Anything else remains in Needs decision.",
-    inputSchema: { project, ...projectWriteSignals, proposalId: z.string().uuid() },
+    inputSchema: { project, ...projectWriteSignals, proposalId: z.guid() },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, (args) => result(() => service.reconcileUpdate(args)));
   server.registerTool("knowledge_propose_related_restore", {
     title: "Propose restoring related project knowledge",
     description: "Prepare a new reviewable proposal that restores the files of an applied or interrupted related update that differ from their originals (a single-file proposal when only one differs). It does not overwrite anything.",
-    inputSchema: { project, ...projectWriteSignals, proposalId: z.string().uuid(), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), reason: z.string().trim().min(1).max(2000) },
+    inputSchema: { project, ...projectWriteSignals, proposalId: z.guid(), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), reason: z.string().trim().min(1).max(2000) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => result(() => service.proposeRelatedRestore(args)));
 }
