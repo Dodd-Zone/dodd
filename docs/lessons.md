@@ -132,7 +132,7 @@ pay one Node start and the index read only for the guard check.
 The git guard (`git-guard.mjs`, logic in `git-guard-lib.mjs`) runs in the same
 PreToolUse Node process as `lessons-hook.mjs tool` before every Bash and
 PowerShell call (combining outputs so a deny wins over ask, equal decisions keep
-both reasons, and matched lesson text is still injected; `git-guard.mjs` also
+both reasons, and matched lesson text is still injected unless the guard denies, which skips lessons; `git-guard.mjs` also
 remains runnable standalone). It denies a mutating git command that
 would run inside a protected checkout or a repo's base clone, and its reason
 points at a worktree: `wt create`, or `git -C <base> worktree add ...` plus

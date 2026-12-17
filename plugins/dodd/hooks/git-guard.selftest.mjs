@@ -445,17 +445,17 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
 
   // Deny + plain lesson context in one process (Bash & PowerShell)
   const combDenyCtx = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-deny-ctx" });
-  check("combined: git deny + plain lesson emits both deny and additionalContext",
+  check("combined: git deny skips lessons (the refused call gets no lesson context)",
     combDenyCtx.status === 0 &&
     combDenyCtx.out?.hookSpecificOutput?.permissionDecision === "deny" &&
     /worktree|protected/i.test(combDenyCtx.out?.hookSpecificOutput?.permissionDecisionReason ?? "") &&
-    /Plain lesson for git reset/.test(combDenyCtx.out?.hookSpecificOutput?.additionalContext ?? ""),
+    !combDenyCtx.out?.hookSpecificOutput?.additionalContext,
     combDenyCtx.stdout + combDenyCtx.stderr);
   const combPsDeny = runCombined(`Set-Location ${JSON.stringify(core)}; git reset --hard`, { tool: "PowerShell", session: "c-ps-deny" });
-  check("combined: PowerShell git deny + plain lesson works in one process",
+  check("combined: PowerShell git deny skips lessons in one process",
     combPsDeny.status === 0 &&
     combPsDeny.out?.hookSpecificOutput?.permissionDecision === "deny" &&
-    /Plain lesson for git reset/.test(combPsDeny.out?.hookSpecificOutput?.additionalContext ?? ""),
+    !combPsDeny.out?.hookSpecificOutput?.additionalContext,
     combPsDeny.stdout + combPsDeny.stderr);
 
   // Env switches: DODD_LESSONS_TOOL=0, DODD_LESSONS=0, DODD_GIT_GUARD=0, DODD_OUTWARD_GUARD=0
