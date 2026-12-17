@@ -1865,6 +1865,11 @@ It changes nothing ([maintenance.md](maintenance.md), "Checking an install").
 
 ## Packs and core versions
 
+Before publishing a core minor, use the [official pack batch](pack-batch.md)
+to inspect published compatibility, review affected pack heads together and
+publish their independent releases. This is a separate maintainer action.
+Core patch releases never start it automatically.
+
 A pack's module manifests may say which cores they work with:
 
 ```yaml

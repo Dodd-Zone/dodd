@@ -34,6 +34,7 @@ const suites = [
   'upgrade-txn.selftest.mjs',
   'supervised-start.selftest.mjs',
   'pack-lock-write.selftest.mjs',
+  'pack-batch.selftest.mjs',
   'pack-provenance.selftest.mjs',
   'pack-install.selftest.mjs',
   'activation-acceptance.selftest.mjs',
