@@ -68,6 +68,7 @@ node ops/scripts/next-project.selftest.mjs # real Next setup/typegen/dev on two 
 node ops/scripts/start-dashboard.selftest.mjs # the launcher's two modes: a source tree installs and runs next dev; a release artifact skips the install, keeps ensure-native and runs next start; /api/health dist
 node ops/scripts/scheduler-lease.selftest.mjs # concurrent acquire, stalled and dead owners, unreadable lease state; embedded and supervised schedulers on one lease (hard-kill handover), DODD_SCHEDULER=0, no node:sqlite; /api/health shape and leaks
 node ops/scripts/agy-sync.selftest.mjs        # agy-sync: the Antigravity dodd plugin and AGENTS.md sync (temp Antigravity home)
+node plugins/dodd/hooks/installed-claude.selftest.mjs # Claude directory marketplace cache, approvals and delegated Stop
 node plugins/dodd/hooks/agy-hook.selftest.mjs # Antigravity hook adapter (SessionStart, PreInvocation, PreToolUse, Stop)
 node plugins/dodd/hooks/codex-hook.selftest.mjs # Codex hook adapter's lessons modes (SessionStart, UserPromptSubmit, PreToolUse with apply_patch and MCP, Stop, verify; Codex's output schema)
 ```

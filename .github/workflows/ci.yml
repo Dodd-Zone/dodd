@@ -187,6 +187,8 @@ jobs:
         if: contains(env.CI_GROUPS, 'packages')
       - run: pnpm --filter @dodd/activation selftest
         if: contains(env.CI_GROUPS, 'packages')
+      - run: node plugins/dodd/hooks/installed-claude.selftest.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
       - run: node plugins/dodd/hooks/git-guard.selftest.mjs
         if: contains(env.CI_GROUPS, 'hooks')
       - run: node plugins/dodd/hooks/verify-hook.selftest.mjs
@@ -436,6 +438,7 @@ jobs:
           node ops/scripts/stock-launch-port.selftest.mjs
           node ops/scripts/pipeline.selftest.mjs --part 2
           pnpm --filter @dodd/content-index selftest
+          node plugins/dodd/hooks/installed-claude.selftest.mjs
       - name: Build once and serve the production dashboard on loopback
         timeout-minutes: 15
         run: |
