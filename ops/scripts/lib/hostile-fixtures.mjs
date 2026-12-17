@@ -145,10 +145,26 @@ export function hostileEnv(ws, { secrets = secretValues(), extra = {} } = {}) {
 }
 
 /** A fresh scratch folder under the OS temp folder, removed by the returned `dispose`. */
+/** Remove a folder without ever following a link: links are removed as links first, then the rest. */
+export function removeTree(dir) {
+  const walk = (d) => {
+    let entries;
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      let st;
+      try { st = fs.lstatSync(p); } catch { continue; }
+      if (st.isSymbolicLink()) { try { fs.unlinkSync(p); } catch { fs.rmdirSync(p); } } else if (st.isDirectory()) walk(p);
+    }
+  };
+  walk(dir);
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
 export function scratch(label) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `dodd-hostile-${label}-`));
   const real = fs.realpathSync.native(dir);
-  return { dir: real, dispose: () => fs.rmSync(real, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) };
+  return { dir: real, dispose: () => removeTree(real) };
 }
 
 /** True when a folder name survives a create-and-list round trip here (some names are refused by the OS). */
