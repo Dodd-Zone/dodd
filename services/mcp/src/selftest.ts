@@ -74,6 +74,21 @@ try {
   check("session_find registration stays within the shared MCP schema budget",
     !!sessionFindRegistration && JSON.stringify(sessionFindRegistration).length <= 4_000,
     String(JSON.stringify(sessionFindRegistration ?? {}).length));
+
+  const searchDir = join(contentDir, "vault", "reference");
+  const searchNote = join(searchDir, "parallel-check.md");
+  mkdirSync(searchDir, { recursive: true });
+  writeFileSync(searchNote, "# Parallel search\n\nparallelColdMarker\n");
+  for (const phase of ["cold", "warm", "edit"]) {
+    const query = phase === "edit" ? "parallelEditMarker" : "parallelColdMarker";
+    if (phase === "edit") writeFileSync(searchNote, `# Parallel search\n\n${query}\n`);
+    const results = await Promise.all([call("content_search", { query }), call("content_search", { query })]);
+    check(`parallel content_search calls both return the ${phase} note`, results.every(result =>
+      !result.isError && body(result)?.hits?.some((hit: { path: string }) => hit.path === "content/vault/reference/parallel-check.md")),
+    JSON.stringify(results.map(body)));
+  }
+  rmSync(searchNote);
+
   // A workspace that still lists the retired exchange pack gets no exchange_* tools: the pack is inert here.
   const exchangeModule = join(ws, "optional-modules", "exchange");
   const exchangeConfig = join(ws, "dodd.config.yaml");

@@ -1,12 +1,20 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { MAX_CONTENT_PATH, contentPayload, readContent, searchContent } from "@dodd/content-index";
+import { MAX_CONTENT_PATH, contentPayload, readContent, searchContentAsync } from "@dodd/content-index";
 import { z } from "zod";
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const errorResult = (error: unknown): CallToolResult => ({
+  isError: true,
+  content: [{ type: "text", text: JSON.stringify({ error: error instanceof Error ? error.message.slice(0, 500) : "content operation failed" }) }],
+});
 const result = (fn: () => unknown): CallToolResult => {
   try { return contentPayload(fn()); }
-  catch (error) { return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: error instanceof Error ? error.message.slice(0, 500) : "content operation failed" }) }] }; }
+  catch (error) { return errorResult(error); }
+};
+const resultAsync = async (fn: () => Promise<unknown>): Promise<CallToolResult> => {
+  try { return contentPayload(await fn()); }
+  catch (error) { return errorResult(error); }
 };
 
 export function registerContentTools(server: McpServer, workspaceRoot: string): void {
@@ -21,7 +29,7 @@ export function registerContentTools(server: McpServer, workspaceRoot: string): 
       status: z.string().trim().min(1).max(80).optional(),
       limit: z.number().int().min(1).max(8).optional(),
     }, annotations,
-  }, (args) => result(() => searchContent(workspaceRoot, args)));
+  }, (args) => resultAsync(() => searchContentAsync(workspaceRoot, args)));
 
   server.registerTool("content_read", {
     title: "Read indexed workspace content",
