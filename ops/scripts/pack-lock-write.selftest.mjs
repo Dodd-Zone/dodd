@@ -251,7 +251,10 @@ try {
       let stderr = '';
       child.stdout.on('data', (d) => { stdout += d; });
       child.stderr.on('data', (d) => { stderr += d; });
+      // The same 120 s limit the serial doctor call had, so a hung doctor fails here, not at the suite limit.
+      const timer = setTimeout(() => child.kill(), 120_000);
       child.on('close', () => {
+        clearTimeout(timer);
         try { resolve(JSON.parse(stdout)); } catch { resolve({ raw: stdout + stderr }); }
       });
     });

@@ -55,8 +55,30 @@ try {
   fx.cleanup();
 }
 
+// Reuse a production build only when it is newer than every tracked file in the
+// repository (CI and release --prepare build first), so a stale local .next can
+// never stand in for the current dashboard. Anything uncertain falls back to dev.
+function currentProductionBuild() {
+  const buildId = path.join(process.cwd(), ".next", "BUILD_ID");
+  if (process.env.DODD_PACK_ROUTES_DEV === "1" || !fs.existsSync(buildId)) return false;
+  const built = fs.statSync(buildId).mtimeMs;
+  const listed = spawnSync("git", ["ls-files", "-z", "--full-name", "--", ":/"], { encoding: "utf8", windowsHide: true });
+  if (listed.status !== 0) return false;
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
+  if (top.status !== 0) return false;
+  const root = top.stdout.trim();
+  for (const file of listed.stdout.split("\0")) {
+    if (!file) continue;
+    let stat;
+    try { stat = fs.statSync(path.join(root, file)); } catch { continue; }
+    if (stat.mtimeMs > built) return false;
+  }
+  return true;
+}
+
 async function run(workspace) {
-  const reuseProd = process.env.DODD_PACK_ROUTES_DEV !== "1" && fs.existsSync(path.join(process.cwd(), ".next", "BUILD_ID"));
+  const reuseProd = currentProductionBuild();
+  console.log(reuseProd ? "pack-routes: reusing the current production build in .next" : "pack-routes: running next dev (no current production build)");
   Object.assign(process.env, {
     DODD_HOME: workspace,
     DODD_SCHEDULER: "0",

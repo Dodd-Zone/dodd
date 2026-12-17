@@ -37,6 +37,8 @@ export function expandPackageSelftest(pkgRel) {
   const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
   const cmd = String(pkg.scripts?.selftest ?? '').trim();
   if (!cmd) throw new Error(`${pkgRel}/package.json has no scripts.selftest`);
+  // Commands are split on spaces, not run by a shell: refuse anything a shell would chain or redirect.
+  if (/[;&|<>`$()]/.test(cmd)) throw new Error(`${pkgRel}: selftest script uses shell syntax the runner cannot run: "${cmd}"`);
   const tokens = cmd.split(/\s+/);
   if (tokens[0] !== 'node') throw new Error(`${pkgRel}: unsupported selftest runner "${cmd}"`);
   if (tokens[1]?.endsWith('run-scripts.mjs')) {
@@ -46,7 +48,11 @@ export function expandPackageSelftest(pkgRel) {
       const a = tokens[i];
       if (a === '--rs') reactServer = true;
       else if (a === '--std') reactServer = false;
-      else if (a === '--concurrency') i++;
+      else if (a === '--concurrency') {
+        // The shared pool runs every file concurrently; a package that limits its own
+        // concurrency (shared state) cannot be flattened silently.
+        throw new Error(`${pkgRel}: selftest sets --concurrency ${tokens[i + 1]}; run it as its own step instead`);
+      }
       else {
         const args = [];
         if (reactServer) args.push('--conditions=react-server');

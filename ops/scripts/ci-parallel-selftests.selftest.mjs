@@ -134,6 +134,32 @@ try {
   check('ci-parallel-packages expands every package selftest script',
     pkgSuites.length >= 30 && tasksExpanded.length >= 10 && tasksExpanded.every((s) => s.args.includes('--import') && s.args.includes('tsx')),
     `total=${pkgSuites.length} tasks=${tasksExpanded.length}`);
+
+  const emptyErrs = [];
+  const emptyCode = await runBatch([], { label: 'test-empty', log: () => {}, error: (m) => emptyErrs.push(m) });
+  check('runBatch refuses an empty suite list', emptyCode === 1 && emptyErrs.some((m) => m.includes('no suites')), emptyErrs.join(' | '));
+
+  // Every --part a runner schedules must match the parts the script itself fans out to
+  // when run whole; otherwise a new part runs locally but never in CI (or a runner
+  // schedules a part that runs zero checks and passes).
+  const scheduled = new Map();
+  for (const runner of ['ci-parallel-selftests.mjs', 'ci-parallel-dashboard-scripts.mjs']) {
+    const text = fs.readFileSync(path.join(HERE, runner), 'utf8');
+    for (const m of text.matchAll(/partEntries\('([^']+)',\s*\[([^\]]*)\]/g)) {
+      const set = scheduled.get(m[1]) ?? new Set();
+      for (const p of m[2].split(',').map((x) => x.trim()).filter(Boolean)) set.add(p);
+      scheduled.set(m[1], set);
+    }
+  }
+  check('the runners schedule --part entries for the multi-part scripts', scheduled.size >= 7, [...scheduled.keys()].join(' '));
+  for (const [script, set] of scheduled) {
+    const text = fs.readFileSync(path.join(HERE, script), 'utf8');
+    const own = /(?:const parts = |Promise\.all\()\[((?:\s*['"]\d+['"],?)+)\s*\]/.exec(text);
+    const parts = own ? [...own[1].matchAll(/\d+/g)].map((x) => x[0]) : [];
+    const want = [...parts].sort().join(',');
+    const got = [...set].sort().join(',');
+    check(`${script}: the runners schedule exactly its own parts`, parts.length > 0 && want === got, `script=${want || 'none found'} runners=${got}`);
+  }
 } finally {
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`warning: could not remove ${TMP}: ${e.code}`); }
 }

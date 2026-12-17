@@ -12,6 +12,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
 import { gitIn, reusablePushRun, trainCandidate } from './lib/release-flow.mjs';
+import { buildPackageSuites } from './ci-parallel-packages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -192,10 +193,17 @@ const walkDir = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   if (SKIP.test(`${rel(p)}/`)) return [];
   return e.isDirectory() ? walkDir(p) : CODE.test(e.name) ? [p] : [];
 });
+// Runners that build their suite list at run time (from package.json), which the
+// static import walk cannot see. Each maps to the files it will actually run.
+const suiteFiles = (suites) => suites.map((s) => (typeof s === 'string' ? path.resolve(HERE, s) : path.resolve(s.cwd, s.args.at(-1))));
+const RUNTIME_SUITES = { 'ops/scripts/ci-parallel-packages.mjs': () => suiteFiles(buildPackageSuites()) };
 /** The files a ci.yml command starts from. */
 function roots(command) {
   const filter = /^pnpm --filter (\S+) (.+)$/.exec(command);
-  if (!filter) return [path.join(ROOT, command.split(/\s+/)[1])];
+  if (!filter) {
+    const file = command.split(/\s+/)[1];
+    return [path.join(ROOT, file), ...(RUNTIME_SUITES[file]?.() ?? [])];
+  }
   const dir = path.join(ROOT, pkgDirs[filter[1]]);
   const [verb, ...rest] = filter[2].split(/\s+/);
   if (verb === 'exec') return [path.join(dir, rest.at(-1))];
@@ -216,6 +224,13 @@ function closure(command) {
     stack.push(...reach.get(f));
   }
   return seen;
+}
+// Pinned: the package runner's run-time suite list stays inside the guard.
+{
+  const pkgClosure = [...closure('node ops/scripts/ci-parallel-packages.mjs')].map(rel);
+  for (const f of ['services/jobs/src/selftest.ts', 'services/mcp/src/selftest.ts', 'packages/content-index/src/selftest.ts', 'packages/core-lib/src/quotas.selftest.mjs']) {
+    check(`the import guard follows the package runner into ${f}`, pkgClosure.includes(f));
+  }
 }
 const gaps = new Map();
 for (const j of HEAVY) {

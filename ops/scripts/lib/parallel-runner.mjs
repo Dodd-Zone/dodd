@@ -75,13 +75,29 @@ export async function runSuites(
     // DODD_NO_BROWSER=1: no suite may open a browser tab or start a dashboard.
     // Its own process group off Windows, so killTree can stop its children too.
     const env = { ...process.env, ...(typeof suite === 'object' && suite.env ? suite.env : null), DODD_NO_BROWSER: '1' };
+    // 'inherit' means: to this console, each line prefixed with the suite's name, so
+    // the output of suites running at the same time stays attributable.
+    const prefixed = stdio === 'inherit';
     const child = spawn(process.execPath, args, {
       cwd,
-      stdio,
+      stdio: prefixed ? ['ignore', 'pipe', 'pipe'] : stdio,
       windowsHide: true,
       detached: process.platform !== 'win32',
       env,
     });
+    const flushers = [];
+    if (prefixed) {
+      for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+        let rest = '';
+        from.setEncoding('utf8');
+        from.on('data', (chunk) => {
+          const lines = (rest + chunk).split('\n');
+          rest = lines.pop();
+          if (lines.length) to.write(lines.map((l) => `[${name}] ${l}\n`).join(''));
+        });
+        flushers.push(() => { if (rest) to.write(`[${name}] ${rest}\n`); rest = ''; });
+      }
+    }
     live.add(child);
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -93,6 +109,7 @@ export async function runSuites(
       error(`${name}: ${e.message}`);
     });
     child.once('close', (code, signal) => {
+      for (const flush of flushers) flush();
       clearTimeout(timer);
       live.delete(child);
       const seconds = (Date.now() - started) / 1000;
@@ -145,6 +162,10 @@ export async function runBatch(
   process.once('SIGINT', note);
   process.once('SIGTERM', note);
   try {
+    if (!list.length) {
+      error(`${label}: no suites to run`);
+      return 1;
+    }
     log(`${label}: ${list.length} suites, concurrency ${concurrency}, ${(timeoutMs / 1000).toFixed(0)} s limit each`);
     const results = await runSuites(list, { baseDir, timeoutMs, concurrency, stdio, log, error });
     const timedOut = results.filter((r) => r.timedOut).map((r) => r.name);

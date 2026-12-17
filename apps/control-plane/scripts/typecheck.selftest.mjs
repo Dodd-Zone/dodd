@@ -147,7 +147,12 @@ async function runErrorsAndCancellation() {
   const { fixture, write, runAsync, pass, snapshot, scratchDirs, startTypecheck } = createFixture("dodd-next-types-b-");
   try {
     write("app/(today)/page.tsx", route);
-    const paths = ["tsconfig.json", "tsconfig.build.json"];
+    // Placeholders the error and cancellation paths must leave untouched, as on a
+    // developer checkout: the dashboard's next-env.d.ts and each output's validator.
+    write("next-env.d.ts", '/// <reference types="next" />\n// dodd typecheck selftest placeholder\n');
+    const validators = outputs.map((dir) => `${dir}/types/validator.ts`);
+    for (const file of validators) write(file, "// dodd typecheck selftest placeholder\nexport {};\n");
+    const paths = ["tsconfig.json", "tsconfig.build.json", "next-env.d.ts", ...validators];
     const before = snapshot(paths);
 
     write("lib/source-error.ts", "export const value: string = 1;\n");

@@ -135,7 +135,10 @@ jobs:
   # release.mjs's reuse of a stage push looks for each command in any passed job
   # (lib/release-flow.mjs, passedStageChecks). Keep each command in exactly one
   # job, as a "- run:" line; the repeated ensure-native step is named instead, so
-  # it is replayed once. Balance new self-tests by their time in the CI log.
+  # it is replayed once. Most self-tests run inside one of five parallel runners
+  # (ops/scripts/ci-parallel-*.mjs, a bounded pool from lib/parallel-runner.mjs):
+  # add a new self-test to the runner list of the job with the least time in the
+  # CI log, not as its own "- run:" line, unless ci-select.selftest pins it.
   # Each step but install, ensure-native and typecheck is gated on one group
   # (ops/scripts/lib/ci-paths.mjs); a job runs when a group of its steps is selected.
   checks:
