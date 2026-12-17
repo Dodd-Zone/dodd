@@ -1479,12 +1479,31 @@ still moves each repo to its own previous release. Before it switches to a relea
 folder it checks that folder: its receipt must name the tarball and pin the manifest the
 update's journal recorded (else, when the release is cached, the cached manifest; before any
 recorded update, only the receipt itself), and every file must match that manifest, as an
-install checks a folder before reusing it. A changed folder is refused with nothing moved.
+install checks a folder before reusing it.
+
+An older core may have repaired better-sqlite3 at startup for a different Node ABI
+and left its receipt's `repaired` map empty. If that binary is the only change and
+the saved core selection pins the verified cache's commit and tarball, the preview
+announces a replacement. The manifest must match the copy inside that tarball and
+any separate manifest digest the selection recorded. With `--yes`, rollback moves the old folder
+aside and installs a fresh copy from the cache. It never loads the changed binary.
+The release's own `ensure-native` may need to download a prebuild. The fresh
+install must verify and record the repair or rollback restores the old folder
+and stops before switching. A mismatched recorded repair never qualifies.
+Close any Dodd session still using the previous release before replacing its folder.
+
+Other changed folders are refused with nothing moved.
 `--reextract --yes` moves it aside, extracts the release again from `versions/cache/`, and
 puts the changed folder back if that fails; when the release is not cached, the refusal names
-`fetch-release.mjs --org <org> --tag v<version>` to put it there first. A `--ws` that is no workspace (no
+`fetch-release.mjs --org <org> --tag v<version>` to put it there first. Rollback
+refuses invalid or conflicting artifact digests and saved artifact targets that
+no longer identify as installed artifacts. A `--ws` that is no workspace (no
 `content/` and no `dodd.config.yaml`) is refused rather than read as "no saved selections". The
 refusal while the dashboard runs names the port it checked (`--port`, else 38472).
+The versions root's update lock protects both saved-selection and legacy rollback
+from concurrent or unfinished updates, including updates from another workspace.
+With a saved selection, the registered links must point to the current releases
+in `versions/state.json` before rollback can prepare a switch.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted
