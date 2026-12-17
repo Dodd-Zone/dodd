@@ -79,29 +79,50 @@ const inside = (child, parent) => { const r = path.relative(parent, child); retu
 
 // The evidence (reports and logs) outlives the install. It is copied by an exit hook registered before
 // the scratch folder's own, so it runs first on every way out: the end of the run, an error, a signal.
+// The hook is independent of the scratch cleanup, so it also runs with --keep-install and an explicit --out.
 let EVIDENCE = argv.includes('--evidence') ? path.resolve(opt('--evidence', '')) : null;
 let evidenceSaved = false;
+let evidenceFailed = false;
+let dashStarted = false; // a dashboard this run started and has not stopped
+let fakeDash = null; // self-test only (DODD_UPDATE_ACCEPTANCE_FAULT)
+/** Copy report.md, report.json and logs/ out. True when there is nothing to copy or it worked; on failure the install is kept and the exit code is 1. */
 function saveEvidence() {
-  if (evidenceSaved || !EVIDENCE) return;
+  if (!EVIDENCE) return true;
+  if (evidenceSaved) return !evidenceFailed;
   evidenceSaved = true;
   try {
     fs.mkdirSync(EVIDENCE, { recursive: true });
     for (const f of ['report.md', 'report.json']) if (fs.existsSync(path.join(OUT, f))) fs.copyFileSync(path.join(OUT, f), path.join(EVIDENCE, f));
     if (fs.existsSync(path.join(OUT, 'logs'))) fs.cpSync(path.join(OUT, 'logs'), path.join(EVIDENCE, 'logs'), { recursive: true });
     console.log(`update-acceptance: evidence copied to ${EVIDENCE}`);
-  } catch (e) { console.error(`update-acceptance: could not copy the evidence to ${EVIDENCE}: ${e.message}`); }
+    return true;
+  } catch (e) {
+    evidenceFailed = true;
+    process.exitCode = 1;
+    // The only copy of the reports and logs is in the install: do not delete it.
+    scratch?.keep(new Date(Date.now() + 7 * 24 * 3_600_000));
+    console.error(`update-acceptance: could not copy the evidence to ${EVIDENCE}: ${e.message}\nupdate-acceptance: the install, with its reports and logs, is kept at ${OUT}${scratch ? ' (the scratch sweeper leaves it for 7 days)' : ''}`);
+    return false;
+  }
 }
-process.on('exit', saveEvidence);
+/** Stop the dashboard this run started, if any, before the folder it runs from is deleted. */
+function stopLeftover() {
+  if (!dashStarted) return;
+  try { stopDash(); } catch { /* the folder goes next either way */ }
+}
+process.on('exit', () => { stopLeftover(); saveEvidence(); });
+// A signal ends the run through 'exit', so the hook above runs: stop the dashboard, copy the evidence, then the scratch cleanup.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', ...(win ? ['SIGBREAK'] : [])]) process.on(sig, () => process.exit(128 + (os.constants.signals[sig] ?? 0)));
 
 // Default: one folder under the scratch root, removed when the run ends. An explicit --out is the caller's.
 const scratch = argv.includes('--out') ? null : createScratch('update-acceptance', {
   keepUntil: KEEP_INSTALL ? new Date(Date.now() + 7 * 24 * 3_600_000) : null,
-  beforeRemove: saveEvidence,
 });
 const OUT = scratch ? scratch.dir : path.resolve(opt('--out', ''));
 if (scratch && !EVIDENCE) EVIDENCE = path.join(os.tmpdir(), 'dodd-evidence', path.basename(OUT));
 const refuse = (msg) => { console.error(`update-acceptance: ${msg}`); evidenceSaved = true; scratch?.remove(); process.exit(2); };
 if (argv.includes('--out') && !opt('--out', '')) refuse('--out needs a folder');
+if (!scratch && inside(OUT, scratchRoot())) refuse(`--out ${OUT} is inside the scratch root, where the sweeper would remove it: use a folder outside it, or omit --out`);
 if (EVIDENCE && (inside(EVIDENCE, scratchRoot()) || inside(EVIDENCE, OUT) || inside(OUT, EVIDENCE))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
 if (EVIDENCE && fs.existsSync(EVIDENCE) && fs.readdirSync(EVIDENCE).length) refuse(`the evidence folder ${EVIDENCE} is not empty`);
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).filter((n) => n !== MARKER_FILE).length) refuse(`${OUT} is not empty`);
@@ -275,11 +296,28 @@ if (ARTIFACTS) {
   console.log(`update-acceptance: ${OUT} (artifact rows only)`);
   if (scratch) console.log(`update-acceptance: the install is deleted at the end${KEEP_INSTALL ? ' (--keep-install: kept for 7 days)' : ''}; reports and logs go to ${EVIDENCE}`);
   await artifactRows();
+  await injectFault(process.env.DODD_UPDATE_ACCEPTANCE_FAULT);
   if (ONLY_ROWS && !rows.length) { console.error(`update-acceptance: --rows ${[...ONLY_ROWS].join(',')} names no row`); process.exit(2); }
   const passed = rows.filter((r) => r.ok).length;
   fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
-  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && !KEEP_INSTALL ? EVIDENCE : OUT, 'report.json')}`);
-  process.exit(passed === rows.length ? 0 : 1);
+  const copied = saveEvidence();
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && copied ? EVIDENCE : OUT, 'report.json')}`);
+  process.exit(passed === rows.length && copied ? 0 : 1);
+}
+
+// Self-test only (upgrade-txn.selftest.mjs): end the run as a crash or a signal would, with a stand-in
+// dashboard process running, to prove the way out stops it and still copies the evidence.
+//   dash-crash | dash-signal | signal | crash
+async function injectFault(kind) {
+  if (!kind) return;
+  if (kind.startsWith('dash')) {
+    fakeDash = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    fakeDash.unref();
+    fs.writeFileSync(path.join(LOGS, 'fake-dash.pid'), String(fakeDash.pid));
+    dashStarted = true;
+  }
+  if (kind.endsWith('crash')) throw new Error('fault injected: crash');
+  process.emit('SIGTERM', 'SIGTERM');
 }
 
 // ------------------------------------------------------------------ fixture packs
@@ -629,6 +667,7 @@ function listenerPid() {
 let dashChild = null;
 async function startDash() {
   if (FORBIDDEN.has(PORT)) throw new Error('refusing a production port');
+  dashStarted = true; // before it starts: whatever got started is stopped on the way out
   const file = path.join(LOGS, `dashboard-${Date.now()}.log`);
   const args = [path.join(CORE_LINK, 'ops', 'scripts', 'dodd.mjs'), 'start', '--ws', WS, '--port', String(PORT)];
   if (win) {
@@ -644,6 +683,8 @@ async function startDash() {
   dashChild.unref();
 }
 function stopDash() {
+  dashStarted = false;
+  if (fakeDash) { try { process.kill(fakeDash.pid); } catch { /* gone */ } fakeDash = null; return { status: 0 }; }
   const r = win
     ? sh('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(CORE_LINK, 'apps', 'control-plane', 'stop-running.ps1'), '-Port', String(PORT), '-Ws', WS], { label: 'stop-running' })
     : sh(process.execPath, [path.join(CORE_LINK, 'apps', 'control-plane', 'stop-running.mjs'), '--port', String(PORT), '--ws', WS], { label: 'stop-running' });
@@ -916,8 +957,9 @@ function finish() {
     ]),
   ].join('\n');
   fs.writeFileSync(path.join(OUT, 'report.md'), md);
-  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && !KEEP_INSTALL ? EVIDENCE : OUT, 'report.md')}`);
-  process.exit(passed === rows.length ? 0 : 1);
+  const copied = saveEvidence();
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && copied ? EVIDENCE : OUT, 'report.md')}`);
+  process.exit(passed === rows.length && copied ? 0 : 1);
 }
 
 // ------------------------------------------------------------------ release artifacts (--artifacts)

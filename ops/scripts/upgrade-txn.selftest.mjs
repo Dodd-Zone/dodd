@@ -486,7 +486,7 @@ try {
   fs.mkdirSync(tmpRoot);
   const scratchRoot = path.join(tmpRoot, 'dodd-scratch');
   const scratchEnv = { ...env, TMPDIR: tmpRoot, TEMP: tmpRoot, TMP: tmpRoot };
-  const acc = (extra, timeout = 15 * 60_000) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: scratchEnv, timeout });
+  const acc = (extra, timeout = 15 * 60_000, more = {}) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
   const folderOf = (r) => /^update-acceptance: (.+?) \(/m.exec(r.stdout)?.[1];
   // A kept install's dependency links point into this checkout: removed first at the end, never followed.
   const linksOf = (dir) => { const nm = path.join(dir, 'node_modules'); for (const n of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, n)); };
@@ -525,6 +525,48 @@ try {
   check('update-acceptance: an evidence folder under the scratch root is refused before any work', d3.status === 2 && /outside the scratch root/.test(d3.stderr) && !fs.existsSync(path.join(scratchRoot, 'inside')), tail(d3));
   const d4 = acc(['--evidence', ev]);
   check('update-acceptance: a non-empty evidence folder is refused and leaves no install behind', d4.status === 2 && /is not empty/.test(d4.stderr) && fs.readdirSync(scratchRoot).every((n) => path.join(scratchRoot, n) === kdir), tail(d4));
+
+  // Council round 1 on the evidence and cleanup paths.
+  const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const dead = (pid) => { for (let i = 0; i < 40 && pidAlive(pid); i++) sleepMs(100); return !pidAlive(pid); };
+  const logsOf = (evDir) => { try { return fs.readdirSync(path.join(evDir, 'logs')); } catch { return []; } };
+  const keptDirs = () => fs.readdirSync(scratchRoot).map((n) => path.join(scratchRoot, n));
+  // A failed evidence copy keeps the install (marked for 7 days), says where, and exits nonzero.
+  const blocker = path.join(TMP, 'blocker');
+  fs.writeFileSync(blocker, 'a file where the evidence folder\'s parent should be');
+  const f1 = acc(['--rows', 'a-setup', '--evidence', path.join(blocker, 'ev')]);
+  const f1dir = folderOf(f1);
+  if (f1dir) linksOf(f1dir);
+  let f1mk = null;
+  try { f1mk = JSON.parse(fs.readFileSync(path.join(f1dir, '.dodd-scratch-owner.json'), 'utf8')); } catch { /* reported below */ }
+  const f1report = /Report: (.+report\.(?:json|md))/.exec(f1.stdout)?.[1];
+  check('update-acceptance: a failed evidence copy keeps the install (keep_until about 7 days), names it, and exits nonzero', f1.status === 1 && !!f1dir && fs.existsSync(path.join(f1dir, 'report.json')) && Date.parse(f1mk?.keep_until) - Date.now() > 6 * 24 * 3_600_000 && f1.stderr.includes(f1dir), tail(f1));
+  check('update-acceptance: the Report line of a failed copy points at a file that exists', !!f1report && fs.existsSync(f1report), tail(f1));
+
+  // A signal ends the run through the same way out: evidence is copied whether or not the install is kept.
+  const sig = (extra, more) => acc(['--rows', 'a-setup', ...extra], 5 * 60_000, { DODD_UPDATE_ACCEPTANCE_FAULT: 'signal', ...more });
+  const evS2 = path.join(TMP, 'evidence-sig-keep');
+  const s2 = sig(['--keep-install', '--evidence', evS2]);
+  const s2dir = folderOf(s2);
+  if (s2dir) linksOf(s2dir);
+  check('update-acceptance --keep-install: on SIGTERM the evidence is still copied and the install stays', s2.status === 143 && logsOf(evS2).length > 0 && !!s2dir && fs.existsSync(s2dir), tail(s2));
+  const evS3 = path.join(TMP, 'evidence-sig-out');
+  const ownS = path.join(TMP, 'own-out-sig');
+  const s3 = sig(['--out', ownS, '--evidence', evS3]);
+  linksOf(ownS);
+  check('update-acceptance --out: on SIGTERM the evidence is still copied and the caller\'s folder stays', s3.status === 143 && logsOf(evS3).length > 0 && fs.existsSync(ownS), tail(s3));
+  const inScratch = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, 'mine')]);
+  check('update-acceptance: an --out inside the scratch root is refused (the sweeper would remove it), nothing created', inScratch.status === 2 && /inside the scratch root/.test(inScratch.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(inScratch));
+
+  // A dashboard the run started is stopped on the way out, on a crash and on a signal, before the install is deleted.
+  for (const [fault, code] of [['dash-crash', 1], ['dash-signal', 143]]) {
+    const evD = path.join(TMP, `evidence-${fault}`);
+    const before = new Set(keptDirs());
+    const dd = acc(['--rows', 'a-setup', '--evidence', evD], 5 * 60_000, { DODD_UPDATE_ACCEPTANCE_FAULT: fault });
+    const pid = Number(fs.readFileSync(path.join(evD, 'logs', 'fake-dash.pid'), 'utf8'));
+    check(`update-acceptance --dashboard (${fault}): the dashboard process the run started is gone, the evidence is copied and the install is deleted`, dd.status === code && Number.isInteger(pid) && dead(pid) && keptDirs().every((p) => before.has(p)), tail(dd));
+  }
   }
 } finally {
   // Links into this checkout first, without following them, then the rest.

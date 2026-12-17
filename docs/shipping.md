@@ -1745,8 +1745,8 @@ window opens on Windows). Everything stays in one new folder under the scratch r
 (`<os temp>/dodd-scratch/<run-id>-update-acceptance`, [maintenance.md](maintenance.md), "Scratch folders"),
 which is deleted when the run ends, however it ends. `report.md`, `report.json` and `logs/` are copied first
 to an evidence folder (`--evidence <dir>`, default `<os temp>/dodd-evidence/<folder name>`; it must be outside
-the scratch root). `--keep-install` keeps the install too, for 7 days. An explicit `--out <dir>` is yours: it is
-not deleted. `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
+the scratch root). If that copy fails the install is kept for 7 days and the run exits nonzero. `--keep-install` keeps the install too, for 7 days. A dashboard started by `--dashboard` is stopped before the install is deleted, on a crash or a signal too. An explicit `--out <dir>` is yours: it is
+not deleted, and it may not be inside the scratch root. `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
 the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
 
 ### Updating without closing sessions (the versions layout)
