@@ -13,7 +13,6 @@
 // `trigger` (without --dry) and `start` spend real tokens — they are operator
 // actions, not test paths.
 
-import { aliasLegacyEnv } from "@dodd/core-lib/legacy-names";
 import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, runOutcome } from "./service.ts";
 import { renderPrompt } from "./render.ts";
 import { resolveCapabilities } from "./capabilities.ts";
@@ -23,9 +22,6 @@ import { buildNodeInvocation } from "./run-node.ts";
 import { buildClaudeInvocation } from "@dodd/claude-runner";
 import { readFileSync, writeFileSync } from "node:fs";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./parity.ts";
-
-// Pre-rename JARVIS_* variables (core 0.2.0) still apply.
-aliasLegacyEnv();
 
 function pad(s: string, n: number): string {
   return s.length >= n ? s : s + " ".repeat(n - s.length);

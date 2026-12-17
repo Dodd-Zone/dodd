@@ -135,7 +135,10 @@ jobs:
   # release.mjs's reuse of a stage push looks for each command in any passed job
   # (lib/release-flow.mjs, passedStageChecks). Keep each command in exactly one
   # job, as a "- run:" line; the repeated ensure-native step is named instead, so
-  # it is replayed once. Balance new self-tests by their time in the CI log.
+  # it is replayed once. Most self-tests run inside one of five parallel runners
+  # (ops/scripts/ci-parallel-*.mjs, a bounded pool from lib/parallel-runner.mjs):
+  # add a new self-test to the runner list of the job with the least time in the
+  # CI log, not as its own "- run:" line, unless ci-select.selftest pins it.
   # Each step but install, ensure-native and typecheck is gated on one group
   # (ops/scripts/lib/ci-paths.mjs); a job runs when a group of its steps is selected.
   checks:
@@ -167,59 +170,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node ops/scripts/ensure-native.mjs
       - run: pnpm -r typecheck
-      - run: pnpm --filter @dodd/job-config selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/run-state selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/claude-runner selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/jobs selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/tasks selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/project-context selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/content-index selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/mcp selftest
+      - run: node ops/scripts/ci-parallel-packages.mjs
         if: contains(env.CI_GROUPS, 'packages')
       - run: pnpm --filter @dodd/lessons selftest
         if: contains(env.CI_GROUPS, 'packages')
-      - run: pnpm --filter @dodd/activation selftest
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: node plugins/dodd/hooks/git-guard.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/verify-hook.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/model-advisor.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/presence.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/notices.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/agy-hook.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/codex-hook.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node plugins/dodd/hooks/advisor-context.selftest.mjs
-        if: contains(env.CI_GROUPS, 'hooks')
-      - run: node packages/core-lib/src/quotas.selftest.mjs
-        if: contains(env.CI_GROUPS, 'packages')
       - run: node packages/core-lib/src/state-layout.selftest.mjs
         if: contains(env.CI_GROUPS, 'packages')
-      - run: node packages/core-lib/src/outcomes.selftest.mjs
-        if: contains(env.CI_GROUPS, 'packages')
-      - run: node ops/scripts/state-inventory.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/agent-integration-fixture.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/agent-integration-shim.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/claude-sync.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/attach.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/pack-services.selftest.mjs
+      - run: node ops/scripts/ci-parallel-hooks.mjs
+        if: contains(env.CI_GROUPS, 'hooks')
+      - run: node ops/scripts/ci-parallel-checks-scripts.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/migrations.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
@@ -253,17 +212,11 @@ jobs:
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/ci-select.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/train.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/move-workspace.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/ci-parallel-selftests.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/move-content.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/commit-content.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/service-supervisor.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
 
   checks-dashboard:
@@ -289,11 +242,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Native modules
         run: node ops/scripts/ensure-native.mjs
-      - run: node ops/scripts/scheduler-lease.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: pnpm --filter @dodd/control-plane selftest
-        if: contains(env.CI_GROUPS, 'dashboard')
+      # Build first so control-plane selftest (pack-routes) and both smoke steps reuse .next.
       - run: pnpm --filter @dodd/control-plane build
+        if: contains(env.CI_GROUPS, 'dashboard')
+      - run: pnpm --filter @dodd/control-plane selftest
         if: contains(env.CI_GROUPS, 'dashboard')
       # Core-only (v0.50 4.2): production server with no pack, against old worktree residue; reuses the build just made above.
       - run: node ops/scripts/core-only-smoke.mjs --reuse-build
@@ -304,37 +256,9 @@ jobs:
       - run: node ops/scripts/relocated-build-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 15
-      - run: node ops/scripts/jira-markdown.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/dodd.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/setup.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/codex-sync.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/agy-sync.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/gh-release.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/release.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/publish-release.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/stop-running.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/launcher-ownership.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/stock-launch-port.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/next-project.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/doctor-dashboard.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
-      - run: node ops/scripts/mcp-status.selftest.mjs
-        if: contains(env.CI_GROUPS, 'scripts')
       - run: pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
         if: contains(env.CI_GROUPS, 'dashboard')
-      - run: node ops/scripts/doctor-install.selftest.mjs
+      - run: node ops/scripts/ci-parallel-dashboard-scripts.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/ci-local.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
@@ -436,6 +360,7 @@ jobs:
           node ops/scripts/stock-launch-port.selftest.mjs
           node ops/scripts/pipeline.selftest.mjs --part 2
           pnpm --filter @dodd/content-index selftest
+          node plugins/dodd/hooks/installed-claude.selftest.mjs
       - name: Build once and serve the production dashboard on loopback
         timeout-minutes: 15
         run: |

@@ -160,6 +160,8 @@ if (!partArg) {
 }
 const want = (p) => partArg === 'all' || partArg === p;
 
+if (want('1')) await import('./release-packs.selftest.mjs');
+
 let passed = 0;
 let failed = 0;
 const check = (name, cond, detail = '') => {

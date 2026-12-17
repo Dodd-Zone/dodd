@@ -72,7 +72,7 @@ async function main() {
   if (strayManifest(coreRoot)) console.warn(`[dodd] ${RELEASE_MANIFEST} in a git checkout is ignored (installing and running from source); delete it`);
   const { dashboard, dashboardEnv, helperEnv } = prepareStartup({ env: dashboardEnvironment(process.env, port, dist), dist });
   if (dist === "artifact") console.log("[dodd] release artifact: no install; next start on the shipped build");
-  const workspace = dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME;
+  const workspace = dashboardEnv.DODD_HOME;
   const releaseOwner = workspace ? registerDashboardOwner(workspace, port) : () => {};
   if (releaseOwner.heldPort !== undefined && releaseOwner.heldPort !== port) throw new Error(`workspace already has a live launcher on port ${releaseOwner.heldPort}`);
   if (workspace && !releaseOwner.claimed) console.warn(`[dodd] fallback stop unavailable: ${releaseOwner.reason}; continuing startup`);

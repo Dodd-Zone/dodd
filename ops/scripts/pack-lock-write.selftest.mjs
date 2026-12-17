@@ -4,7 +4,7 @@
 // two-module pack, not a Git checkout, is adopted and written, both modules load, it is turned off and on
 // again, and a failing worker changes nothing. A dodd-zone release of the same fixture sits beside it.
 //   node ops/scripts/pack-lock-write.selftest.mjs
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -106,7 +106,7 @@ try {
       && refused.blockers.some((b) => b.id === 'my-pack' && b.code === 'needs-adoption') && lockText() === L1, JSON.stringify(refused));
     const bare = await preview('--adopt', 'my-pack');
     check('Q70 --adopt without the hash is refused, naming the hash to confirm', bare.blockers.some((b) => b.code === 'adopt-needs-hash'));
-    const A = await confirmOf('my-pack');
+    const A = `my-pack@${plain.rows.find((x) => x.id === 'my-pack').artifact.digest.slice(0, 12)}`;
     const plan = await preview('--adopt', A);
     const shownRow = plan.rows.find((x) => x.id === 'my-pack');
     check('Q70 the --adopt preview shows the hash it pins, in JSON and in text', shownRow.action === 'add-adopted' && A.endsWith(shownRow.artifact.digest.slice(0, 12)) && shownRow.files > 3
@@ -153,7 +153,7 @@ try {
     check('W5 the preview asks for a new adoption', p.rows.find((x) => x.id === 'my-pack').action === 'needs-adoption' && p.blockers.length === 1);
     const stale = await preview('--adopt', `my-pack@${JSON.parse(lockText()).packs['my-pack'].artifact.digest.slice(0, 12)}`);
     check('Q70 confirming the old hash for changed bytes is refused: adopt-hash-mismatch', stale.blockers.some((b) => b.id === 'my-pack' && b.code === 'adopt-hash-mismatch'));
-    const A = await confirmOf('my-pack');
+    const A = `my-pack@${p.rows.find((x) => x.id === 'my-pack').artifact.digest.slice(0, 12)}`;
     const plan = await preview('--adopt', A);
     const r = await write(plan.planId, '--adopt', A);
     check('W5 adopting again is explicit, and the pack is active afterwards', r.ok && plan.rows.find((x) => x.id === 'my-pack').action === 'update' && gate().states['my-pack'] === 'active', JSON.stringify(r));
@@ -189,15 +189,14 @@ try {
       && r4.message.includes('packs-write-before.json') && saved.before === L4, JSON.stringify(r4));
     fs.rmSync(LOCK, { recursive: true });
     fs.writeFileSync(LOCK, saved.before); // the documented manual restore
-    const A5 = await confirmOf('my-pack');
-    const plan5 = await preview('--adopt', A5);
-    check('after the manual restore the write goes through', (await write(plan5.planId, '--adopt', A5)).ok && gate().states['my-pack'] === 'active');
+    const plan5 = await preview('--adopt', A4);
+    check('after the manual restore the write goes through', (await write(plan5.planId, '--adopt', A4)).ok && gate().states['my-pack'] === 'active');
   }
 
   // ------------------------------------------------------------------ W7 a duplicate folder at write time
   {
     const before = lockText();
-    installRelease(origin.bare, path.join(org, 'packages', 'fx-two-copy'), { url: 'https://github.com/dodd-zone/dodd-pack-fx-two.git' });
+    fs.cpSync(path.join(org, 'packages', 'dodd-pack-fx-two'), path.join(org, 'packages', 'fx-two-copy'), { recursive: true });
     config(ROOTS.release, ROOTS.mine, ROOTS.copy);
     const plan = await preview('--remove', 'nothing-here');
     const p = await preview();
@@ -246,20 +245,34 @@ try {
   {
     const env = { ...process.env, DODD_NO_BROWSER: '1' };
     delete env.DODD_HOME;
-    const doctor = (args = []) => {
-      const r = spawnSync(process.execPath, [path.join(HERE, 'doctor.mjs'), '--ws', ws, '--quick', '--json', ...args], { env, encoding: 'utf8', timeout: 120000 });
-      try { return JSON.parse(r.stdout); } catch { return { raw: r.stdout + r.stderr }; }
-    };
+    const doctorAsync = (wsDir, args = []) => new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(HERE, 'doctor.mjs'), '--ws', wsDir, '--quick', '--json', ...args], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => { stdout += d; });
+      child.stderr.on('data', (d) => { stderr += d; });
+      // The same 120 s limit the serial doctor call had, so a hung doctor fails here, not at the suite limit.
+      const timer = setTimeout(() => child.kill(), 120_000);
+      child.on('close', () => {
+        clearTimeout(timer);
+        try { resolve(JSON.parse(stdout)); } catch { resolve({ raw: stdout + stderr }); }
+      });
+    });
     const rowOf = (d, label) => (d.rows ?? []).find((x) => x.check === label);
-    const d1 = doctor();
+    const ws2 = path.join(org, 'dodd-doc-held');
+    const ws3 = path.join(org, 'dodd-doc-nolock');
+    fs.cpSync(ws, ws2, { recursive: true });
+    fs.cpSync(ws, ws3, { recursive: true });
+    touch('dodd.pack.yaml', '# drift\n');
+    fs.writeFileSync(path.join(ws2, 'dodd.config.yaml'), `moduleRoots:\n  - ${ROOTS.release}\n  - ${ROOTS.mine}\n`);
+    fs.writeFileSync(path.join(ws3, 'dodd.config.yaml'), `moduleRoots:\n  - ${ROOTS.release}\n  - ${ROOTS.mine}\n`);
+    fs.rmSync(path.join(ws3, 'dodd.packs.lock.json'));
+    const [d1, d2, d3] = await Promise.all([doctorAsync(ws), doctorAsync(ws2), doctorAsync(ws3)]);
     const pinned = rowOf(d1, 'pack lock');
     check('doctor shows the lock schema and pin count', /dodd\.packs\.lock\/2, 1 pin/.test(JSON.stringify(pinned ?? d1)), JSON.stringify(pinned ?? d1).slice(0, 400));
-    touch('dodd.pack.yaml', '# drift\n');
-    config(ROOTS.release, ROOTS.mine);
-    const held = rowOf(doctor(), 'pack my-pack');
+    const held = rowOf(d2, 'pack my-pack');
     check('doctor names the preview for a pack held because the lock does not pin it', /dodd packs lock --preview/.test(JSON.stringify(held)), JSON.stringify(held));
-    fs.renameSync(LOCK, `${LOCK}.aside`);
-    check('doctor says when there is no lock', /none \(optional\)/.test(JSON.stringify(rowOf(doctor(), 'pack lock'))));
+    check('doctor says when there is no lock', /none \(optional\)/.test(JSON.stringify(rowOf(d3, 'pack lock'))));
   }
 } finally {
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });

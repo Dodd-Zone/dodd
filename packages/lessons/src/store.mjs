@@ -53,9 +53,9 @@ const PROMPT_MAX_LESSONS = 5;
 
 // ------------------------------------------------------------------ workspace
 
-/** The workspace root: DODD_HOME (or the pre-rename JARVIS_HOME) when it holds
+/** The workspace root: DODD_HOME when it holds
  *  content/, else the nearest folder above `cwd` with both a workspace config
- *  (dodd.config.yaml or the old jarvis.config.yaml) and content/. Null when there is none. */
+ *  (dodd.config.yaml) and content/. Null when there is none. */
 export function findWorkspace(cwd, env = process.env) {
   const isWorkspace = (dir) => {
     try {
@@ -64,7 +64,7 @@ export function findWorkspace(cwd, env = process.env) {
       return false;
     }
   };
-  const homeVar = env.DODD_HOME ?? env.JARVIS_HOME;
+  const homeVar = env.DODD_HOME;
   if (homeVar) {
     const home = path.resolve(homeVar);
     // The core checkout is never a workspace (the MCP server applies the same rule).
@@ -610,7 +610,7 @@ export function formatLessons(lessons, cap, { header = HEADER, extra = [] } = {}
  * .hasClaudeMdExternalIncludesApproved). Without that approval the imported core
  * instructions are silently skipped. `claudeJson` overrides the file (for tests).
  */
-export function externalImportsUnapproved(ws, { claudeJson = process.env.DODD_CLAUDE_JSON || process.env.JARVIS_CLAUDE_JSON || path.join(os.homedir(), ".claude.json") } = {}) {
+export function externalImportsUnapproved(ws, { claudeJson = process.env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json") } = {}) {
   let text;
   try {
     text = fs.readFileSync(path.join(ws, "CLAUDE.md"), "utf8");

@@ -3,10 +3,8 @@ import { register } from "tsx/esm/api";
 import { resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
 
 register();
-const { aliasLegacyEnv } = await import("@dodd/core-lib/legacy-names");
 const { startLoopbackProxy, validateBridgeConfig } = await import("../src/loopback.ts");
 const env = process.env;
-aliasLegacyEnv(env);
 try {
   const port = resolveMcpBridgePort(env);
   if (port === undefined) throw new Error("invalid port");

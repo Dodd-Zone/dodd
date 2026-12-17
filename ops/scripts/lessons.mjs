@@ -91,14 +91,11 @@ import {
   writeFileAtomic,
   yamlLib,
 } from "../../packages/lessons/src/index.mjs";
-import { aliasLegacyEnv } from "../../packages/lessons/src/names.mjs";
 import { publishOutcome } from "../../packages/core-lib/src/outcomes.mjs";
 import { pendingApprovals, readActivationState } from "../../packages/lessons/src/activation.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { projectContextDetail, proposalIssueStates, reviewSettings, workspaceConfig } from "./lib/maintenance-inputs.mjs";
-
-aliasLegacyEnv(); // pre-rename JARVIS_* names still work (core 0.2.0)
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];

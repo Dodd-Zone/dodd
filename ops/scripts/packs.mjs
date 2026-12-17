@@ -361,7 +361,7 @@ export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch,
   try {
     const res = await fetchImpl(`http://127.0.0.1:${port}/api/workspace-config`, { redirect: 'error', signal: AbortSignal.timeout(2500) });
     const config = res.ok ? (await res.json())?.path : null;
-    if (typeof config === 'string' && path.isAbsolute(config) && /^(?:dodd|jarvis)\.config\.yaml$/i.test(path.basename(config))) served = path.dirname(config);
+    if (typeof config === 'string' && path.isAbsolute(config) && /^dodd\.config\.yaml$/i.test(path.basename(config))) served = path.dirname(config);
   } catch { /* not a Dodd dashboard, or it did not answer */ }
   if (!served) return `something listens on port ${port} and does not say which workspace it serves: stop it first (a dashboard runs from the pack folders); nothing changed`;
   if (fold(path.dirname(served)) !== fold(org)) return null;

@@ -334,7 +334,7 @@ async function main() {
         /* not up yet */
       }
       if (Date.now() > deadline) throw new Error(`the moved dashboard did not start on ${port}:\n${log.slice(-2000)}`);
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 100));
     }
     const web = health?.roles?.web ?? {};
     const checks = [
@@ -346,11 +346,18 @@ async function main() {
     const rows = Array.isArray(jobs) ? jobs : Object.values(jobs ?? {}).flat();
     const row = rows.find((r) => r && (r.id === "dodd-improve-weekly" || r.name === "dodd-improve-weekly"));
     checks.push(["/api/jobs shows the copy's marked job description: the jobs service's repoRoot", String(row?.state?.description ?? "").includes(marker), `description ${JSON.stringify(row?.state?.description ?? null)?.slice(0, 80)}`]);
+    const routes = [...pageRoutes(path.join(copyApp, "app")), "/api/brief", "/api/lessons"];
     const bad = [];
-    for (const route of [...pageRoutes(path.join(copyApp, "app")), "/api/brief", "/api/lessons"]) {
-      const status = await fetch(base + route, { signal: AbortSignal.timeout(60_000) }).then((r) => r.status, (e) => String(e));
-      if (status !== 200) bad.push(`${route} ${status}`);
-    }
+    let nextIdx = 0;
+    await Promise.all(Array.from({ length: Math.min(6, routes.length) }, async () => {
+      for (;;) {
+        const i = nextIdx++;
+        if (i >= routes.length) break;
+        const route = routes[i];
+        const status = await fetch(base + route, { signal: AbortSignal.timeout(60_000) }).then((r) => r.status, (e) => String(e));
+        if (status !== 200) bad.push(`${route} ${status}`);
+      }
+    }));
     checks.push(["every page route, /api/brief and /api/lessons answer 200", bad.length === 0, bad.join(", ")]);
     const named = [CORE, CORE.replace(/\\/g, "/"), ...urls].filter((n) => log.includes(n));
     checks.push(["server log does not name the build folder", named.length === 0, "the log names it"]);

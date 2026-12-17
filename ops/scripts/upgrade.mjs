@@ -73,7 +73,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';
-import { stateDirOf } from './lib/legacy-names.mjs';
+import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
@@ -148,7 +148,7 @@ const nodeNote = nodeFloor();
 if (nodeNote.level !== 'ok') console.error(`upgrade: warning: Node ${nodeNote.text}`);
 
 const current = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 'utf8')).version;
-const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const wsArg = opt('--ws') || process.env.DODD_HOME;
 const WS = wsArg && fs.existsSync(path.join(wsArg, 'content')) ? path.resolve(wsArg) : null;
 const receiptStarted = new Date().toISOString();
 const receiptRepos = [installedRevision(CORE)];
@@ -174,13 +174,10 @@ if (WS && !flag('--check') && !PHASE && !flag('--recover')) {
 }
 const instance = (() => {
   if (!WS) return null;
-  for (const f of ['dodd.config.yaml', 'jarvis.config.yaml']) {
-    const p = path.join(WS, f);
-    if (!fs.existsSync(p)) continue;
-    const m = /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(fs.readFileSync(p, 'utf8'));
-    return m ? m[1] : null;
-  }
-  return null;
+  const p = configFileOf(WS);
+  if (!fs.existsSync(p)) return null;
+  const m = /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(fs.readFileSync(p, 'utf8'));
+  return m ? m[1] : null;
 })();
 
 // ------------------------------------------------------------------ transaction steps

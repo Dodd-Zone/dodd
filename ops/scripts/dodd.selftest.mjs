@@ -28,6 +28,20 @@ function jsonPlan(...args) {
   return JSON.parse(result.stdout);
 }
 
+// A stale shell must neither select a workspace nor override an explicit one.
+function startPlan(env, ...args) {
+  const base = { ...process.env, DODD_NO_BROWSER: '1' };
+  delete base.DODD_HOME;
+  return spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', root, ...args],
+    { cwd: tmp, encoding: 'utf8', env: { ...base, ...env } });
+}
+const stale = startPlan({ JARVIS_HOME: ws });
+assert.equal(stale.status, 2);
+assert.match(stale.stdout + stale.stderr, /workspace-required/);
+const missing = path.join(tmp, 'missing');
+assert.equal(startPlan({ DODD_HOME: ws, JARVIS_HOME: missing }).status, 0);
+assert.equal(startPlan({ DODD_HOME: missing, JARVIS_HOME: missing }, '--ws', ws).status, 0);
+
 const plan = jsonPlan('versions', 'status');
 assert.equal(plan.action, 'versions');
 assert.equal(plan.status, 'ready');

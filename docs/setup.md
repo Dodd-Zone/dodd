@@ -532,6 +532,13 @@ Claude Code session that starts in the workspace folder, through the workspace's
 Check it in a Claude Code session started in the workspace: `/plugin` should list
 `dodd` as enabled, and the `dodd:*` skills should be available.
 
+Use the absolute directory of the installed core (the stable `dodd-core` link
+for a versions install) as the marketplace. The cached command hooks load their
+handlers from this registration. For each profile with an older cache, run
+`claude plugin update dodd@dodd` at its installed scope and restart Claude Code.
+Check that an approved always-on lesson appears in a new session. See
+[Where the hooks run](lessons.md#where-the-hooks-run) for attachment outside the workspace.
+
 The plugin also ships hooks that inject lessons from
 `<workspace>/content/vault/lessons/` into sessions ([lessons.md](lessons.md)).
 They do nothing until the workspace has lessons. To get them in sessions started

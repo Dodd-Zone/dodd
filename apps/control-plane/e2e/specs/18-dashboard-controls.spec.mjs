@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { flow } from "../lib/spec.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, settle } from "../lib/page.mjs";
 
 flow("Add project validation and color selection", {}, async ({ page, go }) => {
   await go("/tasks/settings");
@@ -103,6 +103,7 @@ flow("Whole words filters project context and keeps the query", {}, async ({ pag
   await page.getByText("An excerpt around the match.", { exact: false }).first().waitFor();
   await toggle.check();
   await page.getByText(/No matching evidence/).waitFor();
+  await settle(page);
   assert.equal(await page.locator("#project-context-q").inputValue(), "Atla");
   assert.ok(await toggle.isChecked());
   await toggle.uncheck();

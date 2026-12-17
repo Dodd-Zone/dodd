@@ -8,7 +8,7 @@ import { flow } from "../lib/spec.mjs";
 
 const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,[role=dialog]";
 
-flow("tasks.drafts", { server: "rw", timeout: 180_000 }, async ({ page, kind, phone, base, go, write }) => {
+flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async ({ page, kind, phone, base, go, write }) => {
   let n = 0;
   const api = `${base}/api/tasks`;
   const read = async (id) => (await page.request.get(`${api}/${id}`)).json();

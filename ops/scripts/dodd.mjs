@@ -40,7 +40,7 @@ function parse(action, argv) {
   return options;
 }
 function workspace(core, explicit) {
-  const selected = explicit || process.env.DODD_HOME || process.env.JARVIS_HOME;
+  const selected = explicit || process.env.DODD_HOME;
   if (selected) return path.resolve(selected);
   return [process.cwd(), path.resolve(core, '../dodd')].find(p => fs.existsSync(configFileOf(p)));
 }

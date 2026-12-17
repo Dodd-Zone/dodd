@@ -6,51 +6,51 @@
       {
         "matcher": "startup|resume|clear|compact",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lessons-hook.mjs\" session-start", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/lessons-hook.mjs\" session-start", "timeout": 10 }
         ]
       },
       {
         "matcher": "compact",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/checkpoint-hook.mjs\" session-start", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/checkpoint-hook.mjs\" session-start", "timeout": 10 }
         ]
       }
     ],
     "PreCompact": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/checkpoint-hook.mjs\" precompact", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/checkpoint-hook.mjs\" precompact", "timeout": 10 }
         ]
       }
     ],
     "PostCompact": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/checkpoint-hook.mjs\" postcompact", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/checkpoint-hook.mjs\" postcompact", "timeout": 10 }
         ]
       }
     ],
     "SessionEnd": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/checkpoint-hook.mjs\" facts session-end", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/checkpoint-hook.mjs\" facts session-end", "timeout": 10 }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lessons-hook.mjs\" prompt", "timeout": 10 },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/model-advisor.mjs\"", "timeout": 5 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/lessons-hook.mjs\" prompt", "timeout": 10 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/model-advisor.mjs\"", "timeout": 5 }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lessons-hook.mjs\" stop", "timeout": 10 },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/checkpoint-hook.mjs\" facts stop", "timeout": 10 },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/verify-hook.mjs\"", "timeout": 600 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/lessons-hook.mjs\" stop", "timeout": 10 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/checkpoint-hook.mjs\" facts stop", "timeout": 10 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/verify-hook.mjs\"", "timeout": 600 }
         ]
       }
     ],
@@ -58,19 +58,19 @@
       {
         "matcher": "^(Bash|PowerShell|Grep|WebFetch|mcp__.*)$",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lessons-hook.mjs\" tool", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/lessons-hook.mjs\" tool", "timeout": 10 }
         ]
       },
       {
         "matcher": "^(Bash|PowerShell)$",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/git-guard.mjs\"", "timeout": 5 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/git-guard.mjs\"", "timeout": 5 }
         ]
       },
       {
         "matcher": "^(Edit|Write|MultiEdit)$",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lessons-hook.mjs\" tool --guards-only", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/run-hook.mjs\" \"./hooks/lessons-hook.mjs\" tool --guards-only", "timeout": 10 }
         ]
       }
     ]

@@ -24,7 +24,7 @@ function workspace(name, legacy = false) {
   if (legacy) fs.mkdirSync(path.join(ws, ".jarvis"));
   return ws;
 }
-const state = (ws) => path.join(ws, fs.existsSync(path.join(ws, ".jarvis")) ? ".jarvis" : ".dodd");
+const state = (ws) => path.join(ws, ".dodd");
 const queue = (ws) => path.join(state(ws), "lessons", "queue.json");
 const bytes = (ws) => fs.readFileSync(queue(ws), "utf8");
 const item = (ws, cid) => readQueue(ws).items.find((i) => i.cid === cid);
@@ -80,7 +80,7 @@ try {
     if (beforeModel !== null) assert.equal(fs.readFileSync(model, "utf8"), beforeModel);
     if (mode === "missing") assert.equal(fs.existsSync(model), false);
     if (mode === "unreadable") assert.equal(fs.statSync(model).isDirectory(), true);
-    if (mode === "custom") assert.equal(fs.existsSync(path.join(ws, ".dodd")), false);
+    if (mode === "custom") assert.deepEqual(fs.readdirSync(path.join(ws, ".jarvis")), []);
   }
   console.log("CLI: missing, malformed, custom and unreadable models do not affect private rejection; replay preserves queue bytes, approval state and content.");
 

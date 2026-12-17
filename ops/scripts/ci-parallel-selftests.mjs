@@ -1,57 +1,52 @@
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { killTree } from './lib/service-supervisor.mjs';
+import {
+  DEFAULT_SUITE_TIMEOUT_MS,
+  partEntries,
+  runBatch,
+  runSuites as runPoolSuites,
+  suiteConcurrency,
+  suiteTimeoutMs,
+} from './lib/parallel-runner.mjs';
 
-// Each suite gets a time limit. A suite that outlives it (one that printed "passed" and then
-// never exited was seen once, spinning a core) has its process tree killed and fails, named.
-// The slowest suite, pipeline, takes about 260 s on a loaded PC; the default is a few times that.
-export const DEFAULT_SUITE_TIMEOUT_MS = 15 * 60_000;
-/** The per-suite limit: DODD_SELFTEST_TIMEOUT_MS when it is a positive number, else the default. */
-export function suiteTimeoutMs(env = process.env) {
-  const v = Number(env.DODD_SELFTEST_TIMEOUT_MS);
-  return Number.isFinite(v) && v > 0 ? v : DEFAULT_SUITE_TIMEOUT_MS;
-}
-
-/** Max suites running at once: bounded to avoid OS process/filesystem thrashing while keeping CPUs busy. */
-export function suiteConcurrency(env = process.env) {
-  const v = Number(env.DODD_SELFTEST_CONCURRENCY);
-  if (Number.isInteger(v) && v > 0) return v;
-  const cores = os.availableParallelism ? os.availableParallelism() : os.cpus().length;
-  return Math.max(4, Math.min(6, cores));
-}
+export { DEFAULT_SUITE_TIMEOUT_MS, suiteConcurrency, suiteTimeoutMs };
 
 // These suites use independent temporary trees and loopback ports. Keep them
 // in one CI job so they share the checkout and install on a single runner.
 // Ordered longest-first (LPT) so slow suites start immediately and do not sit at the tail.
+// Multi-part scripts are flattened via partEntries() so the pool bounds total processes
+// without nested oversubscription.
 // A plain name is a script beside this file, run with bare node. An object
 // runs `node <args>` in `cwd` (relative to this folder), for a package's
 // TypeScript self-test that needs its own node_modules (tsx).
 const suites = [
-  'pipeline.selftest.mjs',
-  'upgrade-txn.selftest.mjs',
-  'supervised-start.selftest.mjs',
+  // Heaviest flattened --part items first (ordered by measured solo part time).
+  ...partEntries('upgrade-txn.selftest.mjs', [4, 2, 1]),
+  ...partEntries('pipeline.selftest.mjs', [4, 3, 5, 2, 1]),
   'pack-lock-write.selftest.mjs',
   'pack-provenance.selftest.mjs',
   'pack-install.selftest.mjs',
-  'activation-acceptance.selftest.mjs',
-  'pack-service-roles.selftest.mjs',
+  ...partEntries('supervised-start.selftest.mjs', [3, 2, 1]),
   '../../plugins/dodd/hooks/guard-relief.selftest.mjs',
+  ...partEntries('train.selftest.mjs', [2, 1, 3]),
   '../../packages/lessons/src/approval.selftest.mjs',
-  'versions.selftest.mjs',
-  'release-artifact.selftest.mjs',
+  'activation-acceptance.selftest.mjs',
+  ...partEntries('commit-content.selftest.mjs', [1, 2, 3, 4]),
+  'pack-service-roles.selftest.mjs',
   'release-fetch.selftest.mjs',
-  'artifact-check.selftest.mjs',
-  'start-dashboard.selftest.mjs',
-  'packs.selftest.mjs',
+  'service-supervisor.selftest.mjs',
   'supervised-mcp-role.selftest.mjs',
   'changelog-fragments.selftest.mjs',
-  'update-transaction.selftest.mjs',
+  ...partEntries('upgrade-txn.selftest.mjs', [3]),
+  'packs.selftest.mjs',
   '../../plugins/dodd/hooks/activation-guard.selftest.mjs',
-  'conversion-preview.selftest.mjs',
   '../../plugins/dodd/hooks/knowledge-guard.selftest.mjs',
+  'update-transaction.selftest.mjs',
+  'conversion-preview.selftest.mjs',
+  'release-artifact.selftest.mjs',
+  'pack-artifact.selftest.mjs',
+  'artifact-check.selftest.mjs',
+  'start-dashboard.selftest.mjs',
   'ci-parallel-selftests.selftest.mjs',
   'state-backup-hardening.selftest.mjs',
   {
@@ -149,6 +144,8 @@ const suites = [
   'pack-lock-plan.selftest.mjs',
   'ensure-native.selftest.mjs',
   '../../packages/core-lib/src/inbound-contract.selftest.mjs',
+  // Scheduled last so its Windows rename-blocker spawn runs after heavy git/artifact suites finish.
+  'versions.selftest.mjs',
 ];
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -157,88 +154,17 @@ const here = fileURLToPath(new URL('.', import.meta.url));
  * Resolves to one { name, ok, code, timedOut, seconds } per suite in input order.
  * A suite path or cwd that is not absolute is relative to this folder.
  */
-export async function runSuites(list, { timeoutMs = suiteTimeoutMs(), concurrency = suiteConcurrency(), stdio = 'inherit', log = console.log, error = console.error } = {}) {
-  const live = new Set();
-  let stopped = false;
-  const stopAll = () => {
-    stopped = true;
-    for (const child of live) killTree(child.pid);
-  };
-  process.once('SIGINT', stopAll);
-  process.once('SIGTERM', stopAll);
-  const runOne = (suite) => new Promise((resolve) => {
-    const started = Date.now();
-    const name = typeof suite === 'string' ? suite : suite.name;
-    const args = typeof suite === 'string' ? [path.resolve(here, suite)] : suite.args;
-    const cwd = typeof suite === 'string' ? undefined : path.resolve(here, suite.cwd);
-    // DODD_NO_BROWSER=1: no suite may open a browser tab or start a dashboard.
-    // Its own process group off Windows, so killTree can stop its children too.
-    const child = spawn(process.execPath, args, { cwd, stdio, windowsHide: true, detached: process.platform !== 'win32', env: { ...process.env, DODD_NO_BROWSER: '1' } });
-    live.add(child);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      error(`${name}: TIMED OUT after ${(timeoutMs / 1000).toFixed(0)} s: killing its process tree (pid ${child.pid}). A suite that printed "passed" above still fails. Set DODD_SELFTEST_TIMEOUT_MS to change the limit.`);
-      killTree(child.pid);
-    }, timeoutMs);
-    child.once('error', (e) => {
-      error(`${name}: ${e.message}`);
-    });
-    child.once('close', (code, signal) => {
-      clearTimeout(timer);
-      live.delete(child);
-      const seconds = (Date.now() - started) / 1000;
-      log(`${name}: ${seconds.toFixed(1)}s (${timedOut ? 'timed out' : `exit ${code ?? signal ?? 'unavailable'}`})`);
-      resolve({ name, ok: code === 0 && !timedOut, code, timedOut, seconds });
-    });
-  });
-  try {
-    const results = new Array(list.length);
-    const workers = Math.min(Math.max(1, concurrency), list.length);
-    let next = 0;
-    await Promise.all(Array.from({ length: workers }, async () => {
-      while (!stopped) {
-        const idx = next++;
-        if (idx >= list.length) break;
-        results[idx] = await runOne(list[idx]);
-      }
-    }));
-    return results.map((r, i) => r ?? {
-      name: typeof list[i] === 'string' ? list[i] : list[i].name,
-      ok: false,
-      code: null,
-      timedOut: false,
-      seconds: 0,
-    });
-  } finally {
-    process.off('SIGINT', stopAll);
-    process.off('SIGTERM', stopAll);
-  }
+export function runSuites(list, opts = {}) {
+  return runPoolSuites(list, { baseDir: here, ...opts });
 }
 
 /**
  * Run `list` and return the exit code: 0 when every suite passed, 1 when one failed, and
  * 128 + the signal number when Ctrl-C (SIGINT, 130) or SIGTERM (143) stopped the run.
  */
-export async function main(list = suites, { timeoutMs = suiteTimeoutMs(), concurrency = suiteConcurrency(), stdio = 'inherit', log = console.log, error = console.error } = {}) {
-  let signal = null;
-  const note = (name) => { signal ??= name; };
-  process.once('SIGINT', note);
-  process.once('SIGTERM', note);
-  try {
-    log(`ci-parallel-selftests: ${list.length} suites, concurrency ${concurrency}, ${(timeoutMs / 1000).toFixed(0)} s limit each`);
-    const results = await runSuites(list, { timeoutMs, concurrency, stdio, log, error });
-    const timedOut = results.filter((r) => r.timedOut).map((r) => r.name);
-    if (timedOut.length) error(`ci-parallel-selftests: timed out (killed): ${timedOut.join(', ')}`);
-    if (signal) {
-      error(`ci-parallel-selftests: stopped by ${signal}`);
-      return 128 + os.constants.signals[signal];
-    }
-    return results.some((r) => !r.ok) ? 1 : 0;
-  } finally {
-    process.off('SIGINT', note);
-    process.off('SIGTERM', note);
-  }
+export function main(list = suites, opts = {}) {
+  const concurrency = opts.concurrency ?? (list === suites ? suiteConcurrency(process.env, { max: 8 }) : suiteConcurrency());
+  return runBatch(list, { label: 'ci-parallel-selftests', baseDir: here, concurrency, ...opts });
 }
 
 if (isMainModule(import.meta.url)) process.exitCode = await main();

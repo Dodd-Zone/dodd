@@ -1,12 +1,7 @@
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { builtinModules } from "node:module";
-import { aliasLegacyEnv } from "../../ops/scripts/lib/legacy-names.mjs";
 import { RuntimeImportMetaPlugin } from "./runtime-import-meta.mjs";
-
-// Pre-rename JARVIS_* variables (core 0.2.0) still apply: copied to DODD_* once,
-// here, before the server and the embedded scheduler read them.
-aliasLegacyEnv();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

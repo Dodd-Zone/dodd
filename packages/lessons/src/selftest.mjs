@@ -145,6 +145,11 @@ const ws = makeWorkspace("ws");
   fs.mkdirSync(deep, { recursive: true });
   check("finds the workspace above cwd", findWorkspace(deep, {}) === ws);
   check("DODD_HOME wins when it holds content/", findWorkspace(os.tmpdir(), { DODD_HOME: ws }) === ws);
+  check("a stale JARVIS_HOME cannot select a hook workspace", findWorkspace(os.tmpdir(), { JARVIS_HOME: ws }) === null);
+  const stale = path.join(ws, "stale");
+  fs.mkdirSync(path.join(stale, "content"), { recursive: true });
+  fs.writeFileSync(path.join(stale, "jarvis.config.yaml"), "{}");
+  check("hook discovery skips a nested legacy config", findWorkspace(stale, {}) === ws);
   check("no workspace outside one", findWorkspace(os.tmpdir(), {}) === null);
 }
 

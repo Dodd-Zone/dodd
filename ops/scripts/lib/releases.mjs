@@ -306,8 +306,8 @@ export function upgradeNotesBetween(dir, from, to, { name, sections } = {}) {
 /** The workspace's packs: each moduleRoots folder's git checkout that has a
  *  package.json (its version) and release tags or an origin. `yaml` parses the config. */
 export function packRepos(ws, yaml) {
-  const cfg = ['dodd.config.yaml', 'jarvis.config.yaml'].map((f) => path.join(ws, f)).find((f) => fs.existsSync(f));
-  if (!cfg || !yaml) return [];
+  const cfg = path.join(ws, 'dodd.config.yaml');
+  if (!yaml || !fs.existsSync(cfg)) return [];
   let roots = [];
   try {
     roots = yaml.parse(fs.readFileSync(cfg, 'utf8'))?.moduleRoots ?? [];
