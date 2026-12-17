@@ -619,21 +619,26 @@ the sweeper treats a folder it cannot attribute as possibly live.
   a link while it is being removed.
 - **From a shell or an agent:** `DIR=$(node ops/scripts/scratch.mjs new <label> [--keep-until 12h])`
   makes the marked folder and prints its path; `node ops/scripts/scratch.mjs rm "$DIR"` removes it
-  (only a folder directly under the root). The marker names the shell that ran the command as the
-  owner (`--owner-pid` overrides it): the sweeper leaves the folder while that process runs and for
-  24 hours after; `--keep-until` holds it longer.
+  (only an absolute path of a folder directly under the root; an empty or relative argument, a link
+  and a folder whose owner process is still running are refused, `--force` overrides the last).
+  The marker names the shell that ran the command as the owner (`--owner-pid` overrides it), but
+  that shell is often gone a second later (one per tool call), so the folder is also kept until
+  `--keep-until`, 24 hours from now by default.
 - **The root must be ours:** a `dodd-scratch` that is a link, or belongs to another user on a
   shared `/tmp`, is refused by the helper, the CLI and the sweeper.
 - **What a hard kill leaves behind** (SIGKILL, power loss, "End task") is removed by
   `ops/scripts/scratch-sweep.mjs`. It prints a dry run by default; `--apply` removes. A folder
   with a valid marker goes when its owner pid is gone and it is older than `--max-age-hours` (24)
   or its `keep_until` has passed; then, oldest first, the folders whose owner is gone go until the
-  root fits `--cap-gib` (20), and it stops the moment it fits. A running owner and a `keep_until`
+  root fits `--cap-gib` (20), and it stops the moment it fits (the size is measured again before
+  each removal). The cap never takes a folder younger than `--cap-min-age-hours` (default
+  `--max-age-hours`), so at the defaults it adds nothing to the age rule. A running owner and a `keep_until`
   in the future are never removed, even over the cap. A marker written on another platform (a
   Windows pid seen from WSL) cannot be checked, so that folder waits 7 days. **A folder with no
   valid marker** (missing, unreadable, a non-numeric pid, a bad time) has an unknown owner: it may be
   a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
-  inside it has changed for 7 days. Links and files directly in the root are left alone. The
+  inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
+  so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone. The
   `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
   it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you
   expect.
