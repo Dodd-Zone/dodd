@@ -356,6 +356,8 @@ const gitIn = (cwd, ...args) => {
 const repo = path.join(tmp, 'repo');
 fs.mkdirSync(repo);
 gitIn(repo, 'init', '-q', '-b', 'main');
+// mode changes are staged with update-index only: the working files keep their mode, so git must not compare it (as on Windows)
+gitIn(repo, 'config', 'core.fileMode', 'false');
 const put = (rel, text = 'x\n') => {
   fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
   fs.writeFileSync(path.join(repo, rel), text);
