@@ -19,6 +19,7 @@ import { productionRoles, startSupervised } from './lib/supervised-start.mjs';
 import { artifactStartProblem } from './lib/doctor-artifact.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, sha256File } from './lib/release-artifact.mjs';
 import { ensureNativeRecorded } from './lib/native-repair.mjs';
+import { runPnpm } from './lib/pnpm.mjs';
 import { RELEASE_MANIFEST, coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { buildHealthReport, collectHealth } from '../../packages/core-lib/src/service-health.mjs';
 
@@ -80,6 +81,39 @@ try {
   check('source: reports dist source', src.res?.dist === 'source');
   const failedInstall = prepare(source, 3);
   check('source: a failed install stops the start before ensure-native', /dependency installation failed \(3\)/.test(failedInstall.error?.message ?? '') && failedInstall.calls.length === 1);
+
+  // Exercise the real launcher and pnpm wrapper with an isolated npm installation.
+  const appData = path.join(tmp, 'appdata');
+  const entry = path.join(appData, 'npm', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, `
+    import fs from 'node:fs';
+    if (process.argv[2] === '--version') console.log(process.env.FIXTURE_PNPM_VERSION);
+    else fs.writeFileSync('pnpm-installed', process.argv.slice(2).join(' '));
+  `);
+  const env = { ...process.env, APPDATA: appData, FIXTURE_PNPM_VERSION: '9.15.0' };
+  const manifest = path.join(source, 'package.json');
+  const marker = path.join(source, 'pnpm-installed');
+  fs.writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@10.33.2' }));
+  let nativeRan = false;
+  let versionError;
+  const start = (fixtureEnv) => prepareStartup({ root: source, env: fixtureEnv, nativeRunner: () => { nativeRan = true; } });
+  try { start(env); } catch (e) { versionError = e; }
+  check('source: the wrong pnpm version stops before install and native repair',
+    /requires pnpm 10\.33\.2.*found 9\.15\.0.*npm install --global pnpm@10\.33\.2/.test(versionError?.message ?? '')
+    && !nativeRan && !fs.existsSync(marker), versionError?.message);
+  fs.rmSync(marker, { force: true });
+  start({ ...env, FIXTURE_PNPM_VERSION: '10.33.2' });
+  check('source: the pinned pnpm version installs and runs native repair', nativeRan && fs.existsSync(marker));
+  fs.rmSync(marker);
+
+  // The same install wrapper runs for checked-out versions and packs, whose pins can differ.
+  fs.writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@9.15.0+sha512.0123' }));
+  const install = () => runPnpm(['install', '--frozen-lockfile'], { cwd: source, env });
+  check('version install: uses the target manifest pin, including an integrity suffix', install() === 0 && fs.readFileSync(marker, 'utf8') === 'install --frozen-lockfile');
+  fs.rmSync(marker);
+  fs.writeFileSync(manifest, '{}');
+  check('version install: historical manifests without a pin still install', install() === 0 && fs.existsSync(marker));
 
   const art = prepare(artifact, 3);
   check('artifact: no pnpm install (even when pnpm would fail)', !art.calls.some((c) => c.tool === 'pnpm') && !art.error, art.calls);

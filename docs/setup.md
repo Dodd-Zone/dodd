@@ -181,8 +181,18 @@ node ops/scripts/ensure-native.mjs
 ```
 
 The first install in a checkout that used pnpm 9 may ask to recreate
-`node_modules` for the new store. Stop any processes using that checkout
-before confirming. Other checkouts can continue using their existing store.
+`node_modules` for the new store. Stop any processes using that checkout and
+run the install in an interactive terminal so you can confirm the prompt.
+Other checkouts can continue using their existing store.
+
+The dashboard launcher and maintenance scripts check the pnpm version before
+installing source dependencies. They read the `packageManager` pin from the
+checkout being installed, including when an updater prepares another version
+or a pack. If the selected pnpm reports a different version, enable Corepack
+or use the `npm install --global pnpm@<version>` command from the error, then
+retry from that checkout. On Windows the scripts prefer the installed npm
+entry point when available, so update that installation if it reports an older
+version.
 
 The root `package.json` allows only `better-sqlite3` to run dependency build
 scripts. It skips the `esbuild` install script because the platform binary

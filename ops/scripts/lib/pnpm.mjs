@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
-function entryPoint() {
+function entryPoint(env = process.env) {
   const candidates = [];
-  if (process.env.APPDATA) candidates.push(path.join(process.env.APPDATA, 'npm', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'));
-  if (process.env.npm_config_prefix) candidates.push(path.join(process.env.npm_config_prefix, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'));
+  if (env.APPDATA) candidates.push(path.join(env.APPDATA, 'npm', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'));
+  if (env.npm_config_prefix) candidates.push(path.join(env.npm_config_prefix, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'));
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
@@ -22,29 +22,48 @@ function spawnFallback(args, opts) {
   return spawnSync(['pnpm.cmd', ...args.map(winQuote)].join(' '), { ...opts, shell: true });
 }
 
-/** Run pnpm with `args` in `cwd`, output to this terminal. Returns the exit code. */
-export function runPnpm(args, { cwd, env } = {}) {
-  const entry = entryPoint();
-  const r = entry
-    ? spawnSync(process.execPath, [entry, ...args], { cwd, env, stdio: 'inherit' })
-    : spawnFallback(args, { cwd, env, stdio: 'inherit' });
+function spawnPnpmSync(entry, args, opts) {
+  return entry ? spawnSync(process.execPath, [entry, ...args], opts) : spawnFallback(args, opts);
+}
+
+function pinnedVersion(cwd) {
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+  return /^pnpm@([^+\s]+)(?:\+\S+)?$/.exec(manifest.packageManager)?.[1] ?? null;
+}
+
+/** Run pnpm with `args` in `cwd`, output to this terminal. Installs honor that project's pin. */
+export function runPnpm(args, { cwd = process.cwd(), env } = {}) {
+  const entry = entryPoint(env);
+  const required = args[0] === 'install' ? pinnedVersion(cwd) : null;
+  if (required) {
+    const probe = spawnPnpmSync(entry, ['--version'], { cwd, env, encoding: 'utf8' });
+    const actual = probe.status === 0 ? probe.stdout?.trim() : null;
+    if (actual !== required) {
+      const detail = actual ? `found ${actual}` : 'could not determine its version';
+      throw new Error(`This checkout requires pnpm ${required} (${detail}). Enable Corepack or run npm install --global pnpm@${required}, then retry.`);
+    }
+  }
+  const r = spawnPnpmSync(entry, args, { cwd, env, stdio: 'inherit' });
   if (r.error) throw new Error(`could not run pnpm: ${r.error.message}`);
   return r.status ?? 1;
 }
 
 /** Run pnpm and capture its output instead: { status, output } (stdout and stderr together). */
 export function capturePnpm(args, { cwd, env } = {}) {
-  const entry = entryPoint();
-  const r = entry
-    ? spawnSync(process.execPath, [entry, ...args], { cwd, env, encoding: 'utf8' })
-    : spawnFallback(args, { cwd, env, encoding: 'utf8' });
+  const r = spawnPnpmSync(entryPoint(env), args, { cwd, env, encoding: 'utf8' });
   if (r.error) return { status: null, output: r.error.message };
   return { status: r.status ?? 1, output: `${r.stdout || ''}${r.stderr || ''}` };
 }
 
 /** Async version of capturePnpm so callers can overlap pnpm probes with other subprocesses. */
 export function capturePnpmAsync(args, { cwd, env } = {}) {
-  const entry = entryPoint();
+  const entry = entryPoint(env);
   const child = entry
     ? spawn(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     : process.platform !== 'win32'
