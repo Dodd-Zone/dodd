@@ -126,6 +126,12 @@ check('the scheduler passes the repository, the bot and the token command in the
 put(world());
 r = run(['--repo', REPO, '--dry-run']);
 check('--dry-run decides and posts nothing', r.status === 0 && get().posts.length === 0 && /would-post success/.test(r.stdout), r);
+const ws = path.join(tmp, 'ws');
+fs.mkdirSync(ws);
+put(world());
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws });
+const rec = JSON.parse(fs.readFileSync(path.join(ws, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
+check('under the scheduler the run is recorded without a token (the job\'s declared output)', r.status === 0 && rec.repo === REPO && rec.failed === false && rec.groups.length === 2 && !JSON.stringify(rec).includes(TOKEN) && /council-queue-reporter\/last-run\.json/.test(fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'jobs', 'council-queue-reporter', 'config.yaml'), 'utf8')), { r, rec });
 check('an unknown argument is a usage error', run(['--repo', REPO, '--force']).status === 2);
 check('statusFor: success or failure with the verdict summary', statusFor({ ok: true, summary: 'council PASS on #1' }).state === 'success' && statusFor({ ok: false, summary: 'x' }).state === 'failure' && statusFor({ ok: false, summary: 'y'.repeat(300) }).description.length === 140);
 

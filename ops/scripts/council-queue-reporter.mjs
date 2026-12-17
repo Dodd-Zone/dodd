@@ -19,7 +19,11 @@
 // status differs from what the app already posted there. A failed lookup posts nothing (the entry
 // would be ejected for a transient error) and the next run tries again; the queue waits up to its
 // check timeout (60 minutes in the ruleset).
+// Under the scheduler (DODD_WORKSPACE_ROOT) it also writes the run's outcome, without any token, to
+// <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
 // Exit 0 every group judged (or no group), 1 a lookup or post failed, 2 usage or no council app.
+import fs from 'node:fs';
+import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
 import { judgeGroup } from './council-gate.mjs';
@@ -115,6 +119,15 @@ export function reportOnce({ repo, env, dryRun = false, now = () => Date.now(), 
   return { groups: out, failed };
 }
 
+/** Write the outcome of a run under <root>/.dodd/cache/council-queue-reporter/last-run.json. Returns the path. */
+export function writeLastRun(root, repo, res, at = new Date()) {
+  const dir = path.join(root, '.dodd', 'cache', 'council-queue-reporter');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'last-run.json');
+  fs.writeFileSync(file, JSON.stringify({ at: at.toISOString(), repo, failed: res.failed, groups: res.groups }, null, 2) + '\n');
+  return file;
+}
+
 if (isMainModule(import.meta.url)) {
   const argv = process.argv.slice(2);
   const o = { repo: null, dryRun: false };
@@ -138,6 +151,13 @@ if (isMainModule(import.meta.url)) {
     const usage = /council app|token command|not a bot|not a token|bot account/.test(e.message);
     console.error(`council-queue-reporter: ${e.message}`);
     process.exit(usage ? 2 : 1);
+  }
+  if (process.env.DODD_WORKSPACE_ROOT) {
+    try {
+      writeLastRun(process.env.DODD_WORKSPACE_ROOT, repo, res);
+    } catch (e) {
+      console.error(`council-queue-reporter: could not write the run record (${e.message})`);
+    }
   }
   if (!res.groups.length) console.log(`council-queue-reporter: no merge-queue group on ${repo} (${INTEGRATION_BRANCH})`);
   for (const g of res.groups) {

@@ -30,4 +30,5 @@ timeoutMin: 2
 enabled: false
 ingestsExternalContent: false
 managedBy: jobs
-outputs: []
+outputs:
+  - .dodd/cache/council-queue-reporter/last-run.json
