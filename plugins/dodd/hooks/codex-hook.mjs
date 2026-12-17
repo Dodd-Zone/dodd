@@ -61,9 +61,11 @@ import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
 import { decide as decideGitGuard, holdDecision, outwardDecision } from "./git-guard-lib.mjs";
-import { runLessons, STAGE_CHECK_BUDGET_MS } from "./lessons-hook.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
+
+// A rejected lessons import still leaves the adapter's own git guard available.
+const lessons = await import("./lessons-hook.mjs").catch(() => null);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, "..", "..", "..");
@@ -118,8 +120,9 @@ function recordPayloadShape(ws, sessionId, mode, input) {
 
 /** Run lessons-hook in-process with a Claude-shaped payload; its JSON answer, or null. Never throws. */
 function runLessonsHook(args, payload, env, deadline) {
-  if (deadline - Date.now() < 300) return null; // out of time: fail open
+  if (!lessons || deadline - Date.now() < 300) return null;
   try {
+    const { runLessons, STAGE_CHECK_BUDGET_MS } = lessons;
     const mode = args[0];
     const guardsOnly = args.includes("--guards-only");
     // The remote checks of a push are synchronous and the self-stop timer cannot cut them: they

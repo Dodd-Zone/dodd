@@ -10,14 +10,20 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { test } from "node:test";
+import { readHeads } from "../../../packages/core-lib/src/notices.mjs";
+import { readPresence } from "../../../packages/core-lib/src/presence.mjs";
+import { runCodexHook } from "./codex-hook.mjs";
 
 const core = path.resolve(import.meta.dirname, "../../..");
 const hooks = path.join(core, "plugins/dodd/hooks");
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-timing-")));
 const ws = path.join(tmp, "workspace");
+const state = path.join(ws, ".dodd");
 const TARGETS = 4;
 const SESSION = "timing-session-1";
 const git = (...args) => execFileSync("git", args, { stdio: "ignore", windowsHide: true });
+const clearState = () => fs.rmSync(state, { recursive: true, force: true });
 
 try {
   fs.mkdirSync(path.join(ws, "content"), { recursive: true });
@@ -45,7 +51,7 @@ try {
 
   function run(args, command, env = {}, tool = "Bash") {
     // A fresh presence/heads state each time: no throttle record, so every call checks the remote.
-    fs.rmSync(path.join(ws, ".dodd"), { recursive: true, force: true });
+    clearState();
     const input = JSON.stringify({
       cwd: tmp, session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: { command },
     });
@@ -80,9 +86,20 @@ try {
   r = run(codex, push("feat-x") + outward, { DODD_HARNESS: "codex" });
   assert.equal(r.decision, "deny", "codex deny (from an ask) with slow remotes");
   assert.ok(r.ms < 9000, `codex ask->deny took ${r.ms} ms`);
+  assert.ok(Object.keys(readHeads(state).heads).length, "Codex checks a stage head with a full deadline");
   r = run(codex, push("main"), { ...protectedEnv, DODD_HARNESS: "codex" });
   assert.equal(r.decision, "deny", "codex protected deny with slow remotes");
   assert.ok(r.ms < 9000, `codex deny took ${r.ms} ms`);
+
+  // Less than the 2 s reserve remains, so even the first stage lookup must be skipped.
+  await test("Codex skips stage lookups near its deadline", () => {
+    clearState();
+    runCodexHook("tool", {
+      cwd: tmp, session_id: SESSION, tool_name: "Bash", tool_input: { command: push("feat-x") },
+    }, { ws, env: { ...baseEnv, DODD_GIT_GUARD: "0" }, started: Date.now() - 9250 });
+    assert.ok(readPresence(state, SESSION)?.targets?.length, "lessons still tracks the push targets");
+    assert.deepEqual(readHeads(state).heads, {}, "no stage lookup ran");
+  });
 
   // The cap leaves the stage check working when the remote answers (covered by notices.selftest).
 
@@ -109,8 +126,31 @@ try {
     recursive: true,
     filter: (src) => !/[\\/](\.git|node_modules|\.evidence)([\\/]|$)/.test(src),
   });
-  fs.appendFileSync(path.join(broken, "packages/lessons/src/store.mjs"), "\nthrow new Error('boom');\n");
   const viaRunHook = [path.join(broken, "plugins/dodd/run-hook.mjs"), "./hooks/lessons-hook.mjs", "tool"];
+  const viaCodex = [path.join(broken, "plugins/dodd/hooks/codex-hook.mjs"), "tool", "--ws", ws];
+  const boom = "\nthrow new Error('boom');\n";
+  for (const module of [
+    "plugins/dodd/hooks/lessons-hook.mjs",
+    "plugins/dodd/hooks/t3-delegation.mjs",
+    "packages/lessons/src/session-roots.mjs",
+  ]) {
+    const file = path.join(broken, module);
+    const source = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, boom + source);
+    try {
+      await test(`Claude guard survives an evaluation error in ${path.basename(file)}`, () => {
+        assert.equal(run(viaRunHook, push("main"), protectedEnv).decision, "deny");
+      });
+      if (module === "plugins/dodd/hooks/lessons-hook.mjs") {
+        await test("Codex guard survives a lessons evaluation error", () => {
+          assert.equal(run(viaCodex, push("main"), protectedEnv).decision, "deny");
+        });
+      }
+    } finally {
+      fs.writeFileSync(file, source);
+    }
+  }
+  fs.appendFileSync(path.join(broken, "packages/lessons/src/store.mjs"), boom);
   r = run(viaRunHook, push("main"), protectedEnv);
   assert.equal(r.decision, "deny", "guard runs although the lessons modules fail to load");
   r = run(viaRunHook, "git status", protectedEnv);
@@ -118,7 +158,7 @@ try {
   // A scanner that cannot load turns the outward guard into an ask, not into silence.
   const clean = 'gh pr create -R dodd-zone/dodd --title t --body "clean"';
   assert.equal(run(viaRunHook, clean).decision, "allow", "clean outward text passes with a working scanner");
-  fs.appendFileSync(path.join(broken, "ops/scripts/lib/leak-rules.mjs"), "\nthrow new Error('boom');\n");
+  fs.appendFileSync(path.join(broken, "ops/scripts/lib/leak-rules.mjs"), boom);
   r = run(viaRunHook, clean);
   assert.equal(r.decision, "ask", "outward text asks when the scanner cannot load");
   assert.match(r.out.permissionDecisionReason, /scanner could not load/);

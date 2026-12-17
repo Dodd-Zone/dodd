@@ -47,8 +47,8 @@ try {
   if (source && carriesGitGuard) {
     try {
       const guard = path.join(source, "hooks", "git-guard.mjs");
-      process.argv[1] = guard; // its main-module check
-      await import(pathToFileURL(guard).href);
+      const { runStandalone } = await import(pathToFileURL(guard).href);
+      await runStandalone();
     } catch {
       /* the guard itself cannot load either: fail open */
     }

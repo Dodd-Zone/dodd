@@ -137,7 +137,7 @@ export function evaluateGitGuard(input) {
   return { decision: verdict.decision === "ask" ? "ask" : "deny", reason: verdict.reason };
 }
 
-async function main() {
+export async function runStandalone() {
   if (process.env.DODD_GIT_GUARD === "0") return;
   const raw = await readStdin();
   // Fast path: nothing to look at without "git" (or a gh call) in the payload.
@@ -164,7 +164,7 @@ async function main() {
 
 // No process.exit(): it can cut off piped stdout.
 if (isMainModule(import.meta.url)) {
-  main()
+  runStandalone()
     .catch((e) => process.stderr.write(`dodd git-guard: ${e?.message ?? e}, allowed\n`))
     .finally(() => (process.exitCode = 0));
 }
