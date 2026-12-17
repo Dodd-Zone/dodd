@@ -3,7 +3,9 @@ name: ci
 # push: main takes only release merges, stage every change (and the "Release
 # x.y.z" commit, whose CI release.mjs --prepare waits for), train/** a merge train
 # (ops/scripts/train.mjs). pull_request: every PR, into stage or main
-# (release-pr.yml adds the gate for PRs into main). workflow_dispatch: a manual
+# (release-pr.yml adds the gate for PRs into main). merge_group: the merge queue's
+# build of a PR (or a few) on top of stage, the full suite like a train
+# (docs/shipping.md, "Landing: merge queue"). workflow_dispatch: a manual
 # run (it also runs the macOS job when MACOS_CI is 1, or when its `macos` input is
 # ticked: a one-off macOS check of any branch without setting the variable).
 #
@@ -19,15 +21,19 @@ name: ci
 #   a manual run with the `macos` input runs it whatever the variable;
 # - a PR runs Node 26 only (the current release), and only the self-test steps its changed paths select
 #   (ops/scripts/lib/ci-paths.mjs; an unmapped path selects all, docs-only none).
-#   Pushes and manual runs run every step on Node 24 and 26;
+#   Pushes, merge-queue runs and manual runs run every step on Node 24 and 26;
 # - a newer push to the same PR, or to the same train branch, cancels its running
 #   run. Pushes to main and stage and manual runs are never cancelled: each has a
 #   group of its own (the commit).
 # The skipped jobs leave the workflow green, which is what release.mjs waits for.
+# The stage ruleset requires two checks: `ci-summary` (the last job here, green when
+# no job failed) and the `dodd/council` status (council-status.mjs on a PR head,
+# the `council-gate` job on a merge-queue commit).
 on:
   push:
     branches: [main, stage, 'train/**']
   pull_request:
+  merge_group:
   workflow_dispatch:
     inputs:
       macos:
@@ -323,6 +329,50 @@ jobs:
           path: ${{ runner.temp }}/e2e-out
           if-no-files-found: ignore
           retention-days: 7
+
+  # Merge queue only: GitHub makes the merge-group commit, so nobody could have posted the
+  # required `dodd/council` status on it. This job does, after confirming that every PR in
+  # the group still has a council success on its current head (ops/scripts/council-gate.mjs).
+  # It runs the script of the base the group is built on, never one a PR in the group
+  # changed. Its steps are named steps with a `run:` key, so release.mjs and ci-local.mjs
+  # (which replay "- run:" lines) skip it.
+  council-gate:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Council gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: node ops/scripts/council-gate.mjs --repo "$REPO" --base "$BASE_SHA" --head "$HEAD_SHA"
+
+  # The required check: one name for the whole workflow. Red when any job failed or was
+  # cancelled; a skipped job (a group the change did not select, macOS, the changelog
+  # check outside a PR) counts as passed. `if: always()` so it reports even when a job
+  # failed. Add every new job to `needs`.
+  ci-summary:
+    if: ${{ always() }}
+    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, dashboard-e2e, council-gate, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: No job failed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
 
   # macOS: one headless baseline. Keep block steps out of the single-line
   # commands that release.mjs and ci-local.mjs replay on the maintainer's host.

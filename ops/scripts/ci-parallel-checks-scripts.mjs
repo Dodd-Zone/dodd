@@ -12,6 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const suites = [
   'pack-services.selftest.mjs',
   'council-status.selftest.mjs',
+  'council-gate.selftest.mjs',
   'attach.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
   'state-inventory.selftest.mjs',

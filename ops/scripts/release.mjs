@@ -619,10 +619,11 @@ function runChecks(head) {
   } catch (e) {
     fail(e.message);
   }
-  // A merge train's landing reuses the train's run: the same tree (lib/release-flow.mjs, trainCandidate).
+  // A merge train's landing reuses the train's run (the same tree, lib/release-flow.mjs, trainCandidate), a merge-queue landing the group's run (the same commit).
   const run = reusablePushRun({ g, repo, sha: head, commands, env: ghEnv });
   const reused = Boolean(run);
-  const from = run && run.branch !== STAGE ? `${run.branch} push CI on ${run.sha.slice(0, 7)}, the same tree as ${head.slice(0, 7)}` : `stage push CI on ${head.slice(0, 7)}`;
+  const from = run?.event === 'merge_group' ? `merge-queue CI on ${run.sha.slice(0, 7)}, the commit pushed to stage`
+    : run && run.branch !== STAGE ? `${run.branch} push CI on ${run.sha.slice(0, 7)}, the same tree as ${head.slice(0, 7)}` : `stage push CI on ${head.slice(0, 7)}`;
   if (reused) {
     console.log(`  reusing passed ${from}`);
   } else {
