@@ -231,7 +231,7 @@ function workspaceRootDir() {
       return false;
     }
   };
-  const home = (process.env.DODD_HOME ?? process.env.JARVIS_HOME)?.trim();
+  const home = process.env.DODD_HOME?.trim();
   if (home && isWs(path.resolve(home))) return path.resolve(home);
   const where = resolveOrg(DIR);
   if (!where.error) {

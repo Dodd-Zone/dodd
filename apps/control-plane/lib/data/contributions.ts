@@ -49,8 +49,7 @@ const mtime = (p: string): string => {
 };
 
 function stampOf(moduleRoots: string[]): string {
-  // Both names: a workspace not yet migrated still has jarvis.config.yaml (core 0.2.0 rename).
-  const parts = [mtime(path.join(WORKSPACE_ROOT, "dodd.config.yaml")), mtime(path.join(WORKSPACE_ROOT, "jarvis.config.yaml"))];
+  const parts = [mtime(path.join(WORKSPACE_ROOT, "dodd.config.yaml"))];
   for (const root of moduleRoots) {
     let entries: string[] = [];
     try {
@@ -58,7 +57,7 @@ function stampOf(moduleRoots: string[]): string {
     } catch {
       /* missing root: nothing installed there */
     }
-    for (const e of entries.sort()) parts.push(`${e}:${mtime(path.join(root, e, "dodd.module.yaml"))}:${mtime(path.join(root, e, "jarvis.module.yaml"))}`);
+    for (const e of entries.sort()) parts.push(`${e}:${mtime(path.join(root, e, "dodd.module.yaml"))}`);
   }
   // The pack host's inputs: pack manifests, dodd.packs.lock.json and .dodd/machine.yaml (packOverrides).
   for (const f of packGateFiles(WORKSPACE_ROOT, moduleRoots)) {

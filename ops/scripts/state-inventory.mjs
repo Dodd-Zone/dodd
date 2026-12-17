@@ -24,7 +24,7 @@ import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 export function run(argv, env = process.env, cwd = process.cwd()) {
   const json = argv.includes('--json');
   const i = argv.indexOf('--ws');
-  const home = i >= 0 ? argv[i + 1] : (env.DODD_HOME ?? env.JARVIS_HOME)?.trim();
+  const home = i >= 0 ? argv[i + 1] : env.DODD_HOME?.trim();
   if (i >= 0 && !home) return { code: 2, out: 'state-inventory: --ws needs a folder\n' };
   const ws = path.resolve(cwd, home || '.');
   const doc = inventoryState(stateDirOf(ws));

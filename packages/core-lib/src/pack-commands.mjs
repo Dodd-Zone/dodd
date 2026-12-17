@@ -25,15 +25,11 @@ import path from "node:path";
 import { parseSimpleYaml } from "./models.mjs";
 import { gatePacks } from "./pack-gate.mjs";
 
-const MODULE_MANIFESTS = ["dodd.module.yaml", "jarvis.module.yaml"];
-const CONFIG_FILES = ["dodd.config.yaml", "jarvis.config.yaml"];
-
 /** The module roots discovery uses: the core's own `modules/` and the workspace's `moduleRoots`. */
 export function moduleRootsOf(workspaceRoot, coreRoot) {
   const roots = coreRoot ? [path.join(coreRoot, "modules")] : [];
-  for (const name of CONFIG_FILES) {
-    const file = path.join(workspaceRoot, name);
-    if (!fs.existsSync(file)) continue;
+  const file = path.join(workspaceRoot, "dodd.config.yaml");
+  if (fs.existsSync(file)) {
     try {
       const cfg = parseSimpleYaml(fs.readFileSync(file, "utf8"));
       if (Array.isArray(cfg?.moduleRoots)) {
@@ -42,7 +38,6 @@ export function moduleRootsOf(workspaceRoot, coreRoot) {
     } catch {
       // a malformed config declares no roots
     }
-    break;
   }
   return [...new Set(roots)].filter((r) => fs.existsSync(r));
 }
@@ -59,8 +54,8 @@ export function moduleCandidates(roots) {
     }
     for (const entry of entries) {
       const dir = path.join(root, entry);
-      const mf = MODULE_MANIFESTS.map((n) => path.join(dir, n)).find((p) => fs.existsSync(p));
-      if (!mf) continue;
+      const mf = path.join(dir, "dodd.module.yaml");
+      if (!fs.existsSync(mf)) continue;
       let name = entry;
       try {
         const m = parseSimpleYaml(fs.readFileSync(mf, "utf8"));

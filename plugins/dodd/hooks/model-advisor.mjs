@@ -95,13 +95,13 @@ const isDir = (p) => {
   }
 };
 
-/** DODD_HOME (or JARVIS_HOME) when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
+/** DODD_HOME when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
 export function workspace(cwd, env) {
-  const homeVar = env.DODD_HOME || env.JARVIS_HOME;
+  const homeVar = env.DODD_HOME;
   if (homeVar && isDir(path.join(homeVar, "content"))) return path.resolve(homeVar);
   let dir = cwd ? path.resolve(cwd) : null;
   while (dir) {
-    if ((fs.existsSync(path.join(dir, "dodd.config.yaml")) || fs.existsSync(path.join(dir, "jarvis.config.yaml"))) && isDir(path.join(dir, "content"))) return dir;
+    if (fs.existsSync(path.join(dir, "dodd.config.yaml")) && isDir(path.join(dir, "content"))) return dir;
     const up = path.dirname(dir);
     if (up === dir) break;
     dir = up;

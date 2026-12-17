@@ -63,8 +63,8 @@ const refuse = (msg) => {
 /** `release.publishRepos` from <ws>/dodd.config.yaml: a list of owner/name, [] when unset. Throws on a bad value. */
 export function configuredRepos(ws, yaml) {
   if (!ws) return [];
-  const file = ['dodd.config.yaml', 'jarvis.config.yaml'].map((f) => path.join(ws, f)).find((f) => fs.existsSync(f));
-  if (!file) return [];
+  const file = path.join(ws, 'dodd.config.yaml');
+  if (!fs.existsSync(file)) return [];
   const list = yaml.parse(fs.readFileSync(file, 'utf8'))?.release?.publishRepos ?? [];
   if (!Array.isArray(list) || list.some((s) => typeof s !== 'string' || !SPEC.test(s))) throw new Error(`${file}: release.publishRepos must be a list of owner/name`);
   return list;
@@ -242,7 +242,7 @@ async function main(argv) {
   let version = null;
   let dir = SELF;
   let remote = 'origin';
-  let ws = (process.env.DODD_HOME ?? process.env.JARVIS_HOME)?.trim() || null;
+  let ws = process.env.DODD_HOME?.trim() || null;
   let dryRun = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];

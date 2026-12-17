@@ -1,10 +1,7 @@
 import { resolveMcpBridgePort } from '../../../packages/core-lib/src/mcp-ports.mjs';
-import { aliasLegacyEnv } from './legacy-names.mjs';
 
 /** Read-only probe. Never include environment values or exception messages in diagnostics. */
 export async function checkMcpBridge({ env = process.env, fetch: fetcher = globalThis.fetch } = {}) {
-  env = { ...env };
-  aliasLegacyEnv(env);
   if (env.DODD_MCP_BRIDGE !== '1') return { result: 'skip', detail: 'optional bridge is disabled in this environment' };
   const port = resolveMcpBridgePort(env);
   if (port === undefined) return { result: 'fail', detail: 'invalid or reserved bridge port' };

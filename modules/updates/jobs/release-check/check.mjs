@@ -24,7 +24,7 @@ import { yamlLib } from "../../../../ops/scripts/lib/migrations.mjs";
 import { artifactRepoState, compareUrl, fetchReleaseBranch, fetchTags, packRepos, releaseSource, repoState, unreleasedChanges } from "../../../../ops/scripts/lib/releases.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-const WS = process.env.DODD_HOME || process.env.JARVIS_HOME;
+const WS = process.env.DODD_HOME;
 if (!WS || !fs.existsSync(path.join(WS, "content"))) {
   console.error("release-check: DODD_HOME is not a workspace");
   process.exit(2);

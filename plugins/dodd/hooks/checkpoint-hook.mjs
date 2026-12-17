@@ -21,11 +21,9 @@ import { collectFacts } from "../../../packages/lessons/src/facts.mjs";
 import { CHECKPOINT_INSTRUCTION, writeCheckpoint } from "../../../packages/lessons/src/checkpoint.mjs";
 import { checkpointFile } from "../../../packages/lessons/src/session-home.mjs";
 import { findWorkspace } from "../../../packages/lessons/src/store.mjs";
-import { aliasLegacyEnv } from "../../../packages/lessons/src/names.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
-aliasLegacyEnv();
 // Never hold up the harness: whatever is still running after 3 s is abandoned.
 setTimeout(() => process.exit(0), 3000).unref();
 

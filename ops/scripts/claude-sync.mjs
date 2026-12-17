@@ -193,7 +193,7 @@ function mcpEntriesMatch(current, desired) {
   }
   const args = Array.isArray(current.args) ? current.args : [];
   const desiredArgs = desired.args || [];
-  const home = current.env?.DODD_HOME || current.env?.JARVIS_HOME;
+  const home = current.env?.DODD_HOME;
   return (
     (!current.type || current.type === "stdio") &&
     current.command === desired.command &&
@@ -250,7 +250,7 @@ export function checkClaudeMcp({
   const current = cfg?.mcpServers?.dodd ?? null;
   const desired = desiredClaudeMcp({ transport, ws, coreDir, port, env });
   const configured = mcpEntriesMatch(current, desired);
-  const legacyStdio = Boolean(current && typeof current === "object" && !isLocalDoddMcpUrl(current.url) && (current.command || current.env?.DODD_HOME || current.env?.JARVIS_HOME));
+  const legacyStdio = Boolean(current && typeof current === "object" && !isLocalDoddMcpUrl(current.url) && (current.command || current.env?.DODD_HOME));
   return {
     claudeJsonPath: jsonPath,
     exists: cfg !== null,
@@ -377,7 +377,7 @@ async function main() {
   const claudeDir = path.resolve(argVal(argv, "--claude-config-dir") || argVal(argv, "--claude-dir") || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"));
   const claudeJson = argVal(argv, "--claude-json");
   const coreDir = argVal(argv, "--core") || DEFAULT_CORE;
-  const ws = argVal(argv, "--ws") || process.env.DODD_HOME || process.env.JARVIS_HOME || null;
+  const ws = argVal(argv, "--ws") || process.env.DODD_HOME || null;
   const only = argVal(argv, "--only");
   if (only && !["statusline", "mcp", "attach"].includes(only)) {
     throw new Error("--only takes statusline, mcp or attach");

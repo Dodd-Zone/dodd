@@ -19,7 +19,7 @@ function hostnameOf(hostHeader: string | null): string {
 /** The existing dashboard transport boundary, shared by middleware and action adapters. */
 export function dashboardRequestError(req: Request): string | undefined {
   const safe = SAFE_METHODS.has(req.method);
-  const remoteWrites = process.env.DODD_ALLOW_REMOTE_WRITES === "1" || process.env.JARVIS_ALLOW_REMOTE_WRITES === "1";
+  const remoteWrites = process.env.DODD_ALLOW_REMOTE_WRITES === "1";
   if (!safe && remoteWrites) return;
 
   const host = req.headers.get("host");
