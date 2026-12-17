@@ -14,12 +14,10 @@ const writeJson = (file, value) => writeFileAtomic(file, JSON.stringify(value, n
 
 export async function runInboundFetcher(fetcher, readConfig) {
   const { values } = parseArgs({ options: { workspace: { type: "string" }, dry: { type: "boolean" } } });
-  const home = values.workspace || process.env.DODD_WORKSPACE_ROOT || process.env.DODD_HOME || process.env.JARVIS_HOME;
+  const home = values.workspace || process.env.DODD_WORKSPACE_ROOT || process.env.DODD_HOME;
   if (!home) throw new Error("Pass --workspace for a manual run.");
   const root = path.resolve(home);
-  const current = path.join(root, ".dodd");
-  const legacy = path.join(root, ".jarvis");
-  const state = !fs.existsSync(current) && fs.existsSync(legacy) ? legacy : current;
+  const state = path.join(root, ".dodd");
   const env = envAt(root);
   const cache = path.join(state, "cache", fetcher.cache);
   const status = cache.replace(/\.json$/, ".status.json");
@@ -34,8 +32,7 @@ export async function runInboundFetcher(fetcher, readConfig) {
     return;
   }
   try {
-    const configName = fs.existsSync(path.join(root, "dodd.config.yaml")) ? "dodd.config.yaml" : "jarvis.config.yaml";
-    const configFile = path.join(root, configName);
+    const configFile = path.join(root, "dodd.config.yaml");
     const config = fs.existsSync(configFile)
       ? readConfig(fs.readFileSync(configFile, "utf8"))?.modules?.[fetcher.module ?? fetcher.id]?.config
       : {};

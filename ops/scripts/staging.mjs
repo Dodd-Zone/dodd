@@ -114,7 +114,7 @@ async function listenerOn(p, record) {
     const response = await fetch(`http://127.0.0.1:${p}/api/workspace-config`, { redirect: 'error', signal: AbortSignal.timeout(2500) });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return listener;
     const config = (await response.json())?.path;
-    if (typeof config !== 'string' || !path.isAbsolute(config) || !/^(?:dodd|jarvis)\.config\.yaml$/i.test(path.basename(config))) return listener;
+    if (typeof config !== 'string' || !path.isAbsolute(config) || !/^dodd\.config\.yaml$/i.test(path.basename(config))) return listener;
     const checked = identifyListener({ ...data, reportedWorkspace: path.dirname(config) });
     if (checked.kind !== 'unknown' && listenerProcesses(p).pids.join() === listener.pids.join()) return checked;
   } catch {

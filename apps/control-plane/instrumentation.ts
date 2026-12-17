@@ -33,9 +33,6 @@ export async function register(): Promise<void> {
   // Keep a private copy for the bridge supervisor, including re-entry and restarts.
   // Spawn sites also filter explicitly because Next dev can reload the environment.
   Object.assign(bridgeCredentials, takeMcpBridgeCredentials(process.env));
-  // Pre-rename JARVIS_* variables (core 0.2.0) still apply.
-  const { aliasLegacyEnv } = await import("@dodd/core-lib/legacy-names");
-  aliasLegacyEnv();
 
   // Installed dashboard startup extensions run even with the scheduler off.
   try {
@@ -78,7 +75,6 @@ export async function register(): Promise<void> {
     const { ROOT, WORKSPACE_ROOT, PORT } = await import("@/lib/config");
     const { startMcpBridge } = await import("@/lib/mcp-bridge-launch");
     const env = { ...process.env, ...bridgeCredentials };
-    aliasLegacyEnv(env);
     void startMcpBridge({ coreRoot: ROOT, workspace: WORKSPACE_ROOT, dashboardPort: PORT, env }).catch(() => {
       console.error("[dodd] MCP bridge launch failed (dashboard still serving)");
     });

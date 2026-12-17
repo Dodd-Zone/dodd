@@ -20,11 +20,11 @@ import { isAbsolute, join, resolve } from "node:path";
 import { stateDirOf } from "./legacy-names.ts";
 
 export interface WorkspacePaths {
-  /** Workspace root: DODD_HOME (or the old JARVIS_HOME) if set, else the code root. */
+  /** Workspace root: DODD_HOME if set, else the code root. */
   root: string;
   /** <root>/content */
   contentDir: string;
-  /** <root>/.dodd (the old <root>/.jarvis while only that exists) */
+  /** <root>/.dodd */
   stateDir: string;
   /** <root>/.dodd/jobs */
   jobsDir: string;
@@ -36,8 +36,7 @@ export function resolveWorkspace(
   codeRoot: string,
   env: NodeJS.ProcessEnv = process.env,
 ): WorkspacePaths {
-  // DODD_HOME, or the pre-rename JARVIS_HOME (legacy-names.ts).
-  const home = (env.DODD_HOME ?? env.JARVIS_HOME)?.trim();
+  const home = env.DODD_HOME?.trim();
   // resolve() normalizes separators, so the root reads the same however the
   // caller spelled the code root (it is rendered into prompts as {{workspace.root}}).
   const root = home ? (isAbsolute(home) ? resolve(home) : resolve(codeRoot, home)) : resolve(codeRoot);

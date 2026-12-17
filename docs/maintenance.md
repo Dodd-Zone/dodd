@@ -526,10 +526,6 @@ again with `--already-moved` (dry run, then `--apply`, apps closed). It finishes
 what that version missed, and gives back the bytes it removed from Codex session
 files, so Codex's thread history lines up again. A second pass reports zeros.
 
-`ops/scripts/migrate-dodd-rename.mjs` is the 0.2.0 rename of a workspace's own
-names (see `CHANGELOG.md`). It works the same way: a dry run first, `--apply`,
-`--rollback`, and `--user` for the user-level Claude settings.
-
 ## Moving content
 
 `move-workspace.mjs` moves whole checkouts and workspaces on disk. Moving folders

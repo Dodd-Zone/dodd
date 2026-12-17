@@ -288,7 +288,6 @@ export function listModules(moduleRoots: string[], opts: ListModulesOptions = {}
     for (const entry of readdirSync(root).sort()) {
       const dir = join(root, entry);
       if (!statSync(dir).isDirectory()) continue;
-      // dodd.module.yaml, or the pre-rename jarvis.module.yaml (packs not yet renamed).
       const mf = manifestFileOf(dir);
       if (mf.exists) found.push({ root, entry, dir, mf });
     }
@@ -304,14 +303,6 @@ export function listModules(moduleRoots: string[], opts: ListModulesOptions = {}
     : null;
   for (const { root, entry, dir, mf } of found) {
     if (gate?.byDir.get(folderKey(dir))?.held) continue;
-    if (mf.both) {
-      errors.push({
-        job: `module:${entry}`,
-        configPath: mf.path,
-        message: `module folder '${entry}' has both dodd.module.yaml and jarvis.module.yaml; delete the old one`,
-      });
-      continue;
-    }
     let manifest: ModuleManifest;
     try {
       manifest = loadManifest(dir);

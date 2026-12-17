@@ -69,7 +69,7 @@ const fail = (msg, code = 1) => {
 };
 const wsArg = opt('--ws') || process.env.DODD_HOME;
 // A workspace has content/ or its config (a new one may not have content/ yet).
-const isWorkspace = (d) => ['content', 'dodd.config.yaml', 'jarvis.config.yaml'].some((f) => fs.existsSync(path.join(d, f)));
+const isWorkspace = (d) => ['content', 'dodd.config.yaml'].some((f) => fs.existsSync(path.join(d, f)));
 const WS = wsArg && isWorkspace(wsArg) ? path.resolve(wsArg) : null;
 const PORT = Number(opt('--port') || 38472);
 

@@ -10,7 +10,7 @@ import { conflictingDashboardPort, inspectDashboardOwner, listenerPids, terminat
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
 const PORT = Number(opt('--port', 38472));
-const WS = opt('--ws', process.env.DODD_HOME || process.env.JARVIS_HOME || '');
+const WS = opt('--ws', process.env.DODD_HOME || '');
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

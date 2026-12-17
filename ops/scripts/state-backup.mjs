@@ -88,7 +88,7 @@ export async function run(argv, env = process.env, cwd = process.cwd()) {
   if (a.error) return { code: 2, out: `state-backup: ${a.error}\n${USAGE}\n` };
   const json = a.flags.has('--json');
   const optional = !a.flags.has('--required-only');
-  const home = a.ws ?? (COMMANDS[a.cmd].ws === 'fallback' ? (env.DODD_HOME ?? env.JARVIS_HOME)?.trim() : undefined);
+  const home = a.ws ?? (COMMANDS[a.cmd].ws === 'fallback' ? env.DODD_HOME?.trim() : undefined);
   const stateDir = stateDirOf(path.resolve(cwd, home || '.'));
   const target = a.folder && path.resolve(cwd, a.folder);
   const out = (code, doc, text) => ({ code, out: json ? `${JSON.stringify(doc, null, 2)}\n` : `${text}\n` });

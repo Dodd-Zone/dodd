@@ -307,10 +307,13 @@ Where a variable is read decides where you set it:
 Nothing else loads `.env`: not the dashboard, not the scheduler, not Claude jobs,
 not the MCP server.
 
-Until 0.5.0 every `DODD_*` variable is also read under its name from before the
-rename, `JARVIS_*`, when the new one is unset, and scheduled node jobs get both.
-The same goes for `jarvis.config.yaml` and `.jarvis/` while a workspace has only
-those. See `CHANGELOG.md`.
+Only the `DODD_*` names configure Dodd. Update old launchers, harness registrations
+and job scripts that use `JARVIS_*`. Node jobs receive Dodd metadata under the
+`DODD_*` names only.
+
+Automatic discovery uses `dodd.config.yaml`, `.dodd/` and `dodd.module.yaml`.
+Migrate pre-rename files before starting the dashboard or writing state.
+See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 
 ### Where things are
 

@@ -340,19 +340,15 @@ function namesOf(m) {
 }
 
 /**
- * The names of the module in a module folder: the folder's own name and the `name` in its dodd.module.yaml (or the
- * pre-rename jarvis.module.yaml). Reads the manifest tolerantly: an unreadable or invalid one only has the folder name.
+ * The folder name and any name declared by its readable Dodd manifest.
  */
 export function moduleNamesOfFolder(moduleDir) {
   const names = [path.basename(moduleDir)];
-  for (const f of ["dodd.module.yaml", "jarvis.module.yaml"]) {
-    try {
-      const raw = YAML.parse(fs.readFileSync(path.join(moduleDir, f), "utf8"));
-      if (isMapping(raw) && typeof raw.name === "string" && raw.name.trim()) names.push(raw.name.trim());
-      break;
-    } catch (e) {
-      if (e.code !== "ENOENT") break;
-    }
+  try {
+    const raw = YAML.parse(fs.readFileSync(path.join(moduleDir, "dodd.module.yaml"), "utf8"));
+    if (isMapping(raw) && typeof raw.name === "string" && raw.name.trim()) names.push(raw.name.trim());
+  } catch {
+    // Missing or invalid manifest. Only the folder name is available.
   }
   return names;
 }

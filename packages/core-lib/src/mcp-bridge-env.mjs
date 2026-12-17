@@ -6,7 +6,8 @@ export function takeMcpBridgeCredentials(env) {
   for (const key of Object.keys(env)) {
     if (!credentialKey.test(key)) continue;
     const name = key.toUpperCase();
-    if (key === name || credentials[name] === undefined) credentials[name] = env[key];
+    // Strip stale credentials too, but only restore current ones to the bridge.
+    if (name.startsWith("DODD_") && (key === name || credentials[name] === undefined)) credentials[name] = env[key];
     delete env[key];
   }
   return credentials;
