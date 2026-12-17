@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { claudeKey } from './lib/path-rewrite.mjs';
 import {
-  dirLink, hostileEnv, hostileNames, judgeOutput, listTree, longPath, makeCanary, makeWorkspace, nameWorks, scratch, secretValues, treeHash,
+  dirLink, hostileEnv, hostileNames, judgeOutput, listTree, longPath, makeCanary, makeWorkspace, nameWorks, removeTree, scratch, secretValues, treeHash,
 } from './lib/hostile-fixtures.mjs';
 
 export { judgeOutput };
@@ -165,16 +165,21 @@ export const CASES = [
       const canary = makeCanary(ctx.tmp);
       dirLink(canary.dir, path.join(ws, 'content', 'missions', 'linked'));
       fs.mkdirSync(path.join(ws, 'content', 'missions', 'm1'), { recursive: true });
+      // A link whose target does not exist yet: a folder made there later must not take a move.
+      dirLink(path.join(ctx.tmp, 'not-yet'), path.join(ws, 'content', 'missions', 'dangling'));
       const outsideBefore = treeHash(canary.dir);
       const sidesBefore = listTree(ctx.tmp).filter((f) => !f.startsWith('ws/'));
       // The drive-letter target is last: on POSIX it is an ordinary folder name inside content/ and the move is legal.
-      const attempts = ['../outside=x', 'tasks=../../outside/x', 'tasks=tasks/../../content2', 'tasks=../ws2', 'missions/linked/canary.txt=missions/m1/stolen.txt', 'missions/m1=missions/linked/m1', 'missions=C:/escape/x'];
+      const attempts = ['../outside=x', 'tasks=../../outside/x', 'tasks=tasks/../../content2', 'tasks=../ws2', 'missions/linked/canary.txt=missions/m1/stolen.txt', 'missions/m1=missions/linked/m1', 'missions/m1=missions/dangling/m1', 'missions=C:/escape/x'];
       for (const mv of attempts) {
         const r = ctx.runChecked(`move ${mv}`, 'move-content.mjs', ['--ws', ws, '--move', mv, '--apply', '--allow-running']);
         ctx.expect(r.status !== null, `move ${mv} did not finish`);
         ctx.expect(treeHash(canary.dir) === outsideBefore, `move ${mv} changed the folder a junction points to`);
         ctx.expect(JSON.stringify(listTree(ctx.tmp).filter((f) => !f.startsWith('ws/'))) === JSON.stringify(sidesBefore), `move ${mv} wrote beside the workspace`);
-        if (mv.split('=')[1].split('/').includes('..')) ctx.expect(r.status !== 0, `move ${mv} was accepted (exit 0): its target is outside content/`);
+        // Every attempt must be refused, not only left harmless: a move that exits 0 told the caller it was done. The drive-letter
+        // target is an ordinary folder name on POSIX and is legal there.
+        const legal = process.platform !== 'win32' && mv.endsWith('=C:/escape/x');
+        if (!legal) ctx.expect(r.status !== 0 && /outside content|not possible|must be paths inside content|does not exist|already exists/.test(r.out), `move ${mv} was not refused (exit ${r.status}): ${r.out.slice(-160)}`);
       }
       ctx.expect(fs.existsSync(canary.file), 'the canary file outside the workspace is gone');
     },
@@ -253,7 +258,7 @@ export const CASES = [
       const inner = path.join(CORE, 'ops', 'hostile-harness-inner-org');
       const nested = ctx.runChecked('setup org inside the core', 'setup.mjs', [...base, '--org', inner], { env });
       ctx.expect(nested.status !== 0 && !fs.existsSync(inner), 'setup accepted an org folder inside the core, or created it');
-      fs.rmSync(inner, { recursive: true, force: true });
+      removeTree(inner); // links first: if setup regressed and linked into the core, this must not follow them
     },
   },
   {
