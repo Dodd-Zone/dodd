@@ -36,6 +36,16 @@ const STATE_FILES = [['lessons', 'queue.json'], ['proposals', 'queue.json']];
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const posix = path.posix;
 
+// A link or junction inside content/ may point anywhere: a move whose source folder or
+// destination parent resolves outside the real content/ would rename someone else's files.
+function resolvesInside(content, rel) {
+  const root = fs.realpathSync.native(content);
+  let at = path.dirname(path.join(content, ...rel.split('/')));
+  while (!fs.existsSync(at) && at !== path.dirname(at)) at = path.dirname(at);
+  const r = path.relative(root, fs.realpathSync.native(at));
+  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+}
+
 const clean = (p) => String(p).replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/^content\//, '').replace(/\/+$/, '');
 
 /** Moves as content-relative, "/"-separated paths, longest `from` first. */
@@ -182,6 +192,10 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
       continue;
     }
     if (!fs.existsSync(path.join(content, m.from))) errors.push(`${m.from} does not exist`);
+    else if (!resolvesInside(content, m.from) || !resolvesInside(content, m.to)) {
+      errors.push(`${m.from} -> ${m.to}: a link or junction leads outside content/`);
+      continue;
+    }
     if (fs.existsSync(path.join(content, m.to))) errors.push(`${m.to} already exists`);
     if (m.to === m.from || m.to.startsWith(`${m.from}/`)) errors.push(`${m.from} -> ${m.to}: a folder cannot move into itself`);
     for (const o of moves) if (o !== m && (m.from.startsWith(`${o.from}/`) || m.to === o.to)) errors.push(`${m.from} and ${o.from} overlap: move them separately`);

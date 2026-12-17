@@ -15,6 +15,7 @@
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
+| Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
 
 The standalone dashboard typecheck generates Next.js route types for the current
@@ -109,6 +110,35 @@ a fork would run on that machine. macOS stays hosted and follows the rules above
 The Dodd band (a mod of the `dodd` plugin) has its own tests, which need the `claude`
 CLI and are not in CI: `claude plugin test plugins/dodd`, and `claude plugin validate
 plugins/dodd`. Run both after changing `plugins/dodd/hooks/band.tsx`.
+
+### Hostile-input harness
+
+Run `node ops/scripts/hostile-harness.mjs` before opening a PR that touches `ops/scripts/`, `packages/core-lib/`
+or any code that resolves, compares or prints a path or a configuration value. It is also in CI as
+`hostile-harness.selftest.mjs`. Everything happens under one temporary folder: no network, no port, no
+dashboard, and the real user profile is never read (`move-workspace` gets a fake `--home`). Options:
+`--list` (the cases and what each guards), `--case <id>[,<id>]`, `--json`, `--keep` (keep the temp folder of a failing case).
+Exit 0 when every case passes, 1 when one fails.
+
+| Case | What it asserts |
+| --- | --- |
+| `entry-via-junction` | `state-inventory`, `dodd doctor --plan` and `doctor` reached through a junction or symlink to the core still run and print JSON (the `isMainModule` check compares real paths). |
+| `roots-roundtrip` | A workspace under a folder with spaces, unicode, a decomposed accent, `## Checking an install
+`/`$1` sequences, quotes, a leading dash, `%VAR%`, `=` and `,`, or a path past 260 characters is found, named back exactly and read (`state-inventory`, `state-backup` plan, create and verify, `doctor`) with no stack trace. Names the OS refuses are skipped and reported. |
+| `no-secret-echo` | With secret-shaped values in the environment, `.env`, `dodd.config.yaml` and a log, none of `doctor` (text and JSON), `dodd` (plan and unknown action), `state-inventory`, `state-backup`, `leak-scan --text` or `move-content` prints a value, in plain, JSON-escaped, percent-encoded or base64 form. The report names the variable, never the value. |
+| `move-content-confined` | `move-content --apply` refuses a source or target that leaves `content/` lexically (`..`, a drive) or through a junction inside it, and never changes the folder a junction points to. |
+| `move-content-literal-names` | A folder named with `## Checking an install
+`, `$1`, `$`, spaces and unicode moves, its references are rewritten character for character, and `--rollback` restores the tree byte for byte. |
+| `backup-links-not-followed` | `state-backup create` refuses a junction standing in for state, and with `--allow-links` never copies what it points to. |
+| `setup-hostile-names` | `dodd setup` under an org folder with `$&`, `$1`, spaces and unicode creates the workspace, links `dodd-core`, records that exact path in `installs.json` and is idempotent; a workspace name with a trailing dot or space, a path that leaves the org, and an org folder inside the core are refused before anything is created. |
+| `move-workspace-literal` | (Windows) `move-workspace` to a path with `## Checking an install
+` rewrites a stored transcript and a file in the moved folder to that exact path, and `--rollback` restores them. |
+
+Each case lists the council findings of its class in `refs` (`hostile-harness.mjs`). The fixtures
+(`lib/hostile-fixtures.mjs`) build secret shapes from fragments at run time, so the repository holds no token
+shape. To cover a new command, add a case that runs it through `ctx.runChecked` (which applies the secret and
+stack-trace checks) and asserts what must stay true of the files around it. A case never leaves the
+temp folder; `hostile-harness.selftest.mjs` aims the detectors at planted leaks and checks every case.
 
 ## Checking an install
 
