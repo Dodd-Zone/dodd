@@ -135,10 +135,13 @@ const OUT = scratch ? scratch.dir : path.resolve(opt('--out', ''));
 if (scratch && !EVIDENCE) EVIDENCE = path.join(os.tmpdir(), 'dodd-evidence', path.basename(OUT));
 const refuse = (msg) => { console.error(`update-acceptance: ${msg}`); evidenceSaved = true; scratch?.remove(); process.exit(2); };
 if (argv.includes('--out') && !opt('--out', '')) refuse('--out needs a folder');
-// Compared by real path: a junction or symlink into the scratch root is the scratch root.
+// Refused when the path as given OR where it really leads is under the scratch root: a junction or symlink into the
+// root is the root, and a link inside a folder the sweeper may remove is gone with that folder, wherever it points.
 const REAL = { root: realish(scratchRoot()), out: realish(OUT), evidence: EVIDENCE ? realish(EVIDENCE) : null };
-if (!scratch && inside(REAL.out, REAL.root)) refuse(`--out ${OUT} is inside the scratch root, where the sweeper would remove it: use a folder outside it, or omit --out`);
-if (EVIDENCE && (inside(REAL.evidence, REAL.root) || inside(REAL.evidence, REAL.out) || inside(REAL.out, REAL.evidence))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
+const roots = [path.resolve(scratchRoot()), REAL.root];
+const underRoot = (given, real) => [given, real].some((p) => roots.some((r) => inside(p, r)));
+if (!scratch && underRoot(OUT, REAL.out)) refuse(`--out ${OUT} is inside the scratch root, where the sweeper would remove it: use a folder outside it, or omit --out`);
+if (EVIDENCE && (underRoot(EVIDENCE, REAL.evidence) || inside(REAL.evidence, REAL.out) || inside(REAL.out, REAL.evidence) || inside(EVIDENCE, OUT) || inside(OUT, EVIDENCE))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
 if (EVIDENCE && fs.existsSync(EVIDENCE) && fs.readdirSync(EVIDENCE).length) refuse(`the evidence folder ${EVIDENCE} is not empty`);
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).filter((n) => n !== MARKER_FILE).length) refuse(`${OUT} is not empty`);
 for (const d of ['remotes', 'src', 'org/packages', 'home', 'logs', 'evidence']) fs.mkdirSync(path.join(OUT, d), { recursive: true });

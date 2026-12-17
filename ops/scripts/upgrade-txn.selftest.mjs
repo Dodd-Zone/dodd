@@ -571,6 +571,18 @@ try {
     check('update-acceptance: an --evidence folder that reaches the scratch root through a link is refused', l2.status === 2 && /outside the scratch root/.test(l2.stderr) && !fs.existsSync(path.join(scratchRoot, 'ev')) && !fs.existsSync(path.join(TMP, 'own-out-link')), tail(l2));
     const l3 = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, '..caller')]);
     check('update-acceptance: a child of the scratch root named ..caller is inside it (only a whole .. component leaves it)', l3.status === 2 && /inside the scratch root/.test(l3.stderr) && !fs.existsSync(path.join(scratchRoot, '..caller')), tail(l3));
+    // A link inside a sweepable folder that leads outside: the supplied path is under the root, so the sweeper would break it.
+    const targetOut = path.join(TMP, 'link-target-out');
+    fs.mkdirSync(targetOut, { recursive: true });
+    const sweepable = path.join(scratchRoot, 'sweepable');
+    fs.mkdirSync(sweepable, { recursive: true });
+    const inner = path.join(sweepable, 'link');
+    fs.symlinkSync(targetOut, inner, LINK);
+    outward.push(inner);
+    const l4 = acc(['--rows', 'a-setup', '--out', path.join(inner, 'run')]);
+    check('update-acceptance: an --out through a link inside a folder of the scratch root is refused although it leads outside it, nothing created', l4.status === 2 && /inside the scratch root/.test(l4.stderr) && fs.readdirSync(targetOut).length === 0, tail(l4));
+    const l5 = acc(['--rows', 'a-setup', '--out', path.join(TMP, 'own-out-link2'), '--evidence', path.join(inner, 'ev')]);
+    check('update-acceptance: an --evidence through such a link is refused too', l5.status === 2 && /outside the scratch root/.test(l5.stderr) && fs.readdirSync(targetOut).length === 0 && !fs.existsSync(path.join(TMP, 'own-out-link2')), tail(l5));
   }
 
   // A dashboard the run started is stopped on the way out, on a crash and on a signal, before the install is deleted.

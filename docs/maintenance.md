@@ -646,7 +646,7 @@ the sweeper treats a folder it cannot attribute as possibly live.
   `report.json` and `logs/` to an evidence folder (`--evidence <dir>`, default
   `<os temp>/dodd-evidence/<folder name>`) and deletes the install at the end unless `--keep-install`
   (then it stays 7 days). If the copy fails, the install is kept (7 days) and the run exits nonzero.
-  An explicit `--out` is the caller's, is never deleted, and may not be inside the scratch root (compared by real path: a junction or symlink into it counts).
+  An explicit `--out` is the caller's, is never deleted, and may not be inside the scratch root (refused when the path as given or where it really leads is under it, so a junction or symlink into it, or one inside a folder of it, counts).
 
 ## Troubleshooting
 
