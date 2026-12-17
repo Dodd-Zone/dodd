@@ -5,7 +5,7 @@ summary: "A delegated child no longer ends its run with the Dodd session-log rem
 
 ## What changed
 - `plugins/dodd/hooks/t3-delegation.mjs` adds `delegatedCodexSession` and `delegatedSession`; `lessons-hook.mjs` Stop uses `delegatedSession`, so the Claude Code check (T3 assignment header) is unchanged and Codex (`DODD_HARNESS=codex`, set by `codex-hook.mjs`) now has its own.
-- Codex marks a spawned child `thread_source: "subagent"` in the first row of its rollout (T3 delegated tasks and Codex-native sub-agents). A T3 header later in an owner thread (a child reporting back) leaves `thread_source` `user`, so an owner thread keeps the reminder.
-- Antigravity leaves no transcript marker, so a `T3CODE_THREAD_ID` that starts with `thread:delegated-task:` skips the reminder there; owner threads do not match.
+- Codex marks a spawned child `thread_source: "subagent"` in the first row of its rollout (T3 delegated tasks and Codex-native sub-agents). Owner metadata (`thread_source: "user"`) keeps the reminder. When the source is unknown, the hook skips the reminder if `T3CODE_THREAD_ID` starts with `thread:delegated-task:`.
+- Antigravity sets its own harness and uses the same T3 thread ID prefix to identify delegated children.
 - The opt-in self-check (`DODD_LESSONS_SELFCHECK=1`) and the verify handler still run in a child, as before.
-- `codex-hook.selftest.mjs` covers a child, an owner thread, a child's report inside an owner thread, a rollout with no `session_meta`, and `DODD_LESSONS_STOP=0`.
+- The hook selftests cover Codex children, owner precedence, damaged rollout metadata with and without a delegated T3 thread ID, an inherited harness on Antigravity, and `DODD_LESSONS_STOP=0`.

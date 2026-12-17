@@ -172,12 +172,12 @@ try {
     workspacePaths: [ws],
     cwd: ws,
     hookEventName: "SessionStart",
-  });
+  }, ["--ws", ws], { DODD_HARNESS: "codex" });
   const startMsg = rStart.out?.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
   check("SessionStart returns injectSteps with systemMessage", rStart.status === 0 && startMsg.includes(`session_id: ${SESSION}`) && startMsg.includes("always-one"), rStart.out);
   check("SessionStart omits Claude external-imports warning under Antigravity", !startMsg.includes("accept the external-imports prompt"), startMsg);
   const pres = readPresence(path.join(ws, ".dodd"), SESSION);
-  check("SessionStart records presence with harness=antigravity", pres?.harness === "antigravity" && pres?.lastEvent === "start", pres);
+  check("SessionStart records presence as Antigravity despite an inherited Codex harness", pres?.harness === "antigravity" && pres?.lastEvent === "start", pres);
 
   // 3. PreInvocation
   const rPrompt = runHook("pre-invocation", {

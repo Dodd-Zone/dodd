@@ -62,7 +62,7 @@ lesson("mcp-one", ["summary: Read the task before updating it.", "triggers:", " 
 /** The parent's environment minus what a live Dodd session sets (DODD_HOME would beat --ws). */
 function cleanEnv(extra = {}) {
   const env = { ...process.env, DODD_CLAUDE_JSON: path.join(tmp, "no-claude.json"), CODEX_HOME: path.join(tmp, "codex-home") };
-  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_HARNESS", "DODD_LESSONS", "DODD_LESSONS_TOOL", "DODD_LESSONS_STOP", "DODD_PRESENCE", "DODD_NOTICES", "DODD_MODEL_ADVICE", "DODD_CHECKPOINT", "DODD_GIT_GUARD", "DODD_OUTWARD_GUARD", "DODD_VERIFY_ON_STOP", "DODD_PROTECTED_PATHS"]) delete env[k];
+  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_HARNESS", "DODD_LESSONS", "DODD_LESSONS_TOOL", "DODD_LESSONS_STOP", "DODD_PRESENCE", "DODD_NOTICES", "DODD_MODEL_ADVICE", "DODD_CHECKPOINT", "DODD_GIT_GUARD", "DODD_OUTWARD_GUARD", "DODD_VERIFY_ON_STOP", "DODD_PROTECTED_PATHS", "T3CODE_THREAD_ID"]) delete env[k];
   return { ...env, ...extra };
 }
 
@@ -214,20 +214,38 @@ try {
   // gets the reminder, so its last message stays its result; an owner thread keeps it.
   const meta = (thread_source) => JSON.stringify({ timestamp: "2026-12-13T00:00:00Z", type: "session_meta", payload: { id: "x", originator: "T3 Code", source: "vscode", thread_source } });
   const report = ri({ type: "message", role: "user", content: [{ type: "input_text", text: '[T3 Code: the agent in T3 thread "child" sent this message, not the user.]\nresult' }] });
-  const rolloutWith = (name, lines) => { const p = path.join(tmp, name); fs.writeFileSync(p, `${lines.join("\n")}\n`); return p; };
-  const sidN = (n) => `019b0000-aaaa-4bbb-8ccc-00000000010${n}`;
+  const rolloutWith = (name, lines) => {
+    const file = path.join(tmp, name);
+    fs.writeFileSync(file, `${lines.join("\r\n")}\r\n`);
+    return file;
+  };
+  const sidN = (n) => `019b0000-aaaa-4bbb-8ccc-0000000001${String(n).padStart(2, "0")}`;
   const stopWith = (n, file, opts) => runHook("stop", base("Stop", { session_id: sidN(n), transcript_path: file }), opts);
+  const delegatedId = { env: { T3CODE_THREAD_ID: "thread:delegated-task:synthetic" } };
   const childStop = stopWith(1, rolloutWith("child.jsonl", [meta("subagent"), ...calls]));
   check("stop: a delegated child (thread_source subagent) with 22 calls and no log gets no reminder", childStop.status === 0 && childStop.raw === "{}", childStop.raw);
   const ownerFile = rolloutWith("owner.jsonl", [meta("user"), ...calls]);
   const ownerStop = stopWith(2, ownerFile);
   check("stop: an owner thread (thread_source user) with 22 calls still gets the reminder", ownerStop.out?.decision === "block" && /22 tool calls/.test(ownerStop.out?.reason ?? ""), ownerStop.raw);
-  const reported = stopWith(3, rolloutWith("report.jsonl", [meta("user"), ...calls, report]));
-  check("stop: a child's report inside an owner thread (T3 header, thread_source user) does not silence the reminder", reported.out?.decision === "block", reported.raw);
-  const noMeta = stopWith(4, rolloutWith("nometa.jsonl", calls));
-  check("stop: a rollout with no session_meta row keeps the reminder", noMeta.out?.decision === "block", noMeta.raw);
+  const reported = stopWith(3, rolloutWith("report.jsonl", [meta("user"), ...calls, report]), delegatedId);
+  check("stop: owner metadata takes precedence over a T3 report and a delegated ID", reported.status === 0 && reported.out?.decision === "block", reported.raw);
   const ownerOff = stopWith(5, ownerFile, { env: { DODD_LESSONS_STOP: "0" } });
   check("stop: DODD_LESSONS_STOP=0 silences an owner thread", ownerOff.raw === "{}", ownerOff.raw);
+  for (const [index, [name, firstRows]] of [
+    ["malformed-metadata", ["{"]],
+    ["missing-metadata", []],
+    ["missing-thread-source", [meta()]],
+  ].entries()) {
+    const file = rolloutWith(`${name}.jsonl`, [...firstRows, ...calls]);
+    const owner = stopWith(6 + index * 2, file);
+    const child = stopWith(7 + index * 2, file, delegatedId);
+    check(
+      `stop: ${name} with CRLF keeps the reminder without a delegated ID and skips it with one`,
+      owner.status === 0 && owner.out?.decision === "block" && /22 tool calls/.test(owner.out?.reason ?? "") &&
+        child.status === 0 && child.raw === "{}",
+      { withoutId: owner.raw, withId: child.raw },
+    );
+  }
 
   // 6. verify: no Worktrees pack here
   const verify = runHook("verify", base("Stop", { transcript_path: rollout }));

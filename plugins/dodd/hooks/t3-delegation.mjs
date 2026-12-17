@@ -20,22 +20,23 @@ export function delegatedClaudeSession(transcript, env) {
   return false;
 }
 
-// A Codex rollout opens with a session_meta row. Codex marks a spawned child
-// there with thread_source "subagent": T3 delegated tasks and Codex-native
-// sub-agents alike. A T3 assignment header later in an owner thread (a child
-// reporting back) leaves thread_source "user", so it never matches.
-export function delegatedCodexSession(transcript) {
+// Codex marks spawned children with thread_source "subagent" in session_meta.
+// A recognized source wins over the T3 ID, including "user" for an owner.
+export function delegatedCodexSession(transcript, env = {}) {
   const first = String(transcript).split(/\r?\n/, 1)[0];
+  let row;
   try {
-    const row = JSON.parse(first);
-    return row?.type === "session_meta" && row.payload?.thread_source === "subagent";
+    row = JSON.parse(first);
   } catch {
-    return false;
+    // Unreadable metadata leaves the source unknown.
   }
+  const source = row?.type === "session_meta" ? row.payload?.thread_source : undefined;
+  if (source === "subagent") return true;
+  if (source === "user") return false;
+  return delegatedThreadId(env);
 }
 
-// T3 names a delegated task's thread "thread:delegated-task:...". Used only where the harness
-// leaves no transcript marker (Antigravity), so an owner thread is never matched.
+// T3 names a delegated task's thread "thread:delegated-task:...".
 export function delegatedThreadId(env) {
   return /^thread:delegated-task:/.test(String(env.T3CODE_THREAD_ID ?? ""));
 }
@@ -44,6 +45,6 @@ export function delegatedThreadId(env) {
 export function delegatedSession(transcript, env) {
   const harness = env.DODD_HARNESS || "claude-code";
   if (harness === "claude-code") return delegatedClaudeSession(transcript, env);
-  if (harness === "codex") return delegatedCodexSession(transcript);
+  if (harness === "codex") return delegatedCodexSession(transcript, env);
   return delegatedThreadId(env);
 }
