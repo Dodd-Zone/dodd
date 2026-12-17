@@ -55,7 +55,7 @@ export const WorkspaceConfigSchema = z
       .strict()
       .optional(),
     jobs: z
-      .record(
+      .record(z.string(),
         z
           .object({
             enabled: z.boolean().optional(),
@@ -85,10 +85,10 @@ export const WorkspaceConfigSchema = z
     launch: z.object({ strategy: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) }).strict().optional(),
     /** Per-module settings: values for the module manifest's config fields. */
     modules: z
-      .record(z.object({ config: z.record(z.unknown()).optional() }).strict())
+      .record(z.string(), z.object({ config: z.record(z.string(), z.unknown()).optional() }).strict())
       .optional(),
     /** Logical capability -> the tool ID this machine's Claude Code exposes. */
-    capabilities: z.record(z.string()).optional(),
+    capabilities: z.record(z.string(), z.string()).optional(),
     /** Retired in core 0.5.0. */
     metaMission: z
       .unknown()
@@ -124,9 +124,9 @@ export const WorkspaceConfigSchema = z
         models: z
           .object({
             /** Regular expressions are checked by doctor (a bad one is skipped, never fails the file). Aliases for "written by <alias>" in a review prompt, per vendor; added to the built-in ones. */
-            authorVendors: z.record(z.array(z.string().min(1))).optional(),
+            authorVendors: z.record(z.string(), z.array(z.string().min(1))).optional(),
             harnesses: z
-              .record(
+              .record(z.string(),
                 z
                   .object({
                     models: z
@@ -139,13 +139,13 @@ export const WorkspaceConfigSchema = z
                             tier: z.number().int().min(1).max(4),
                             pool: z.enum(["5h", "7d", "5h+7d", "credits"]),
                             scarce: z.string().optional(),
-                            effortTiers: z.record(z.number().int().min(1).max(4)).optional(),
+                            effortTiers: z.record(z.string(), z.number().int().min(1).max(4)).optional(),
                           })
                           .strict(),
                       )
                       .optional(),
                     targets: z
-                      .record(
+                      .record(z.string(),
                         z
                           .object({
                             label: z.string().min(1),
@@ -157,8 +157,8 @@ export const WorkspaceConfigSchema = z
                       )
                       .optional(),
                     authorOverrides: z
-                      .record(
-                        z.record(
+                      .record(z.string(),
+                        z.record(z.string(),
                           z
                             .object({
                               label: z.string().min(1),

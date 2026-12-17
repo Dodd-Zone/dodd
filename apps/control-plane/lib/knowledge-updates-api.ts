@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createProjectContextService, ProjectContextError, projectWriteSignals } from "@dodd/project-context";
 
 const project = z.string().trim().min(1).max(200);
-const id = z.string().uuid();
+const id = z.guid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("get"), project, proposalId: id }).strict(),
