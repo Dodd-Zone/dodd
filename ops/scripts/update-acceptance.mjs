@@ -938,9 +938,9 @@ async function artifactRows(faultsOnly = false) {
       const r = cmd('rollback, state write fails', versionsCli(['rollback', '--yes'], inject([{ op: 'renameSync', match: 'versions/state.json', code: 'EIO', times: 100 }])));
       check(fired() > 0, 'the injected fault fired (otherwise this row proves nothing)', `fired ${fired()}`);
       check(r.status !== 0 && !stackTrace(r) && /nothing changed|nothing was rolled back|--recover/.test(r.out), 'exit non-zero with a plain sentence, not a stack trace', tailOf(r));
-      if (!at('0.61.0')) cmd('recover', upgradeIn(real(LINK), ['--recover', '--yes']));
-      oneRelease('after the failed rollback', '0.61.0');
+      oneRelease('after the failed rollback, before any recovery', '0.61.0');
       check(digestOf(stateFile) === before, 'state.json is byte for byte what it was');
+      if (!at('0.61.0')) cmd('recover, so the next row starts from 0.61.0', upgradeIn(real(LINK), ['--recover', '--yes']));
     });
 
     await row('f-journal-write', 'rollback while the update journal cannot be written (EIO on its first snapshot): refused in words, nothing switched, the next rollback is not blocked', async () => {
