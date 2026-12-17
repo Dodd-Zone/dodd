@@ -5,11 +5,13 @@
 //   node ops/scripts/scratch.mjs new <label> [--keep-until <ISO date | 12h | 3d>] [--owner-pid <pid>]
 //        prints the new folder's path (and nothing else), for  DIR=$(node ops/scripts/scratch.mjs new review)
 //        The folder stays until you remove it. Its owner is --owner-pid, default the process that ran
-//        this command (your shell): the sweeper leaves it while that process runs and for 24 h after.
-//        --keep-until protects it from the sweeper until then, however old it gets.
-//   node ops/scripts/scratch.mjs rm <folder>
+//        this command (your shell), which may be gone a second later (one shell per tool call), so it is
+//        also kept until --keep-until, default 24h from now: the sweeper does not touch it before then.
+//   node ops/scripts/scratch.mjs rm [--force] <absolute folder>
 //        removes a folder made by `new` (or any folder directly under the scratch root); refuses
-//        anything else, links included.
+//        an empty or relative path, anything else, links included, and a folder whose owner process is
+//        still running (unless it is the shell that runs this command, or --force). --force keeps every
+//        other check.
 //   node ops/scripts/scratch.mjs root
 //        prints the scratch root.
 //
@@ -19,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { createScratch, ensureRoot, removeTree, scratchRoot } from './lib/scratch.mjs';
+import { createScratch, ensureRoot, isPidAlive, ownerPlatform, readMarker, removeTree, scratchRoot } from './lib/scratch.mjs';
 
 const usage = () => fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n');
 
@@ -46,18 +48,28 @@ export function main(argv = process.argv.slice(2), out = console.log) {
         else throw new Error('one label only');
       }
       if (!o.label) throw new Error('new needs a label');
-      // keep: true: this command exits at once, the folder must outlive it.
-      out(createScratch(o.label, { keep: true, keepUntil: o.keepUntil, ownerPid: o.ownerPid }).dir);
+      // keep: true: this command exits at once, the folder must outlive it. Its owner (the caller's shell) may be gone
+      // as soon as this tool call ends, so it is protected for 24 h unless the caller says otherwise.
+      out(createScratch(o.label, { keep: true, keepUntil: o.keepUntil ?? new Date(Date.now() + 86_400_000), ownerPid: o.ownerPid }).dir);
       return 0;
     }
     if (cmd === 'rm') {
-      if (rest.length !== 1) throw new Error('rm needs one folder');
+      const force = rest.includes('--force');
+      const args = rest.filter((a) => a !== '--force');
+      if (args.length !== 1) throw new Error('rm needs one folder');
+      // An unset variable gives an empty string, which path.resolve turns into the working folder.
+      if (args[0].trim() === '' || !path.isAbsolute(args[0])) throw new Error(`rm needs the absolute path of a folder, got "${args[0]}"`);
       const root = ensureRoot();
-      const dir = path.resolve(rest[0]);
+      const dir = path.resolve(args[0]);
       let st;
       try { st = fs.lstatSync(dir); } catch (e) { if (e.code === 'ENOENT') return 0; throw e; }
       if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${dir} is not a plain folder: refusing`);
       if (path.dirname(fs.realpathSync.native(dir)) !== fs.realpathSync.native(root)) throw new Error(`${dir} is not directly under ${root}: refusing`);
+      const m = readMarker(dir);
+      const here = ownerPlatform();
+      if (!force && m && m.platform === here.platform && (m.wsl ?? null) === here.wsl && m.pid !== process.ppid && isPidAlive(m.pid)) {
+        throw new Error(`${dir} belongs to the running process ${m.pid}: refusing (--force removes it anyway)`);
+      }
       removeTree(dir);
       return 0;
     }

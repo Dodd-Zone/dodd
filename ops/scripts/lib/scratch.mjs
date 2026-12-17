@@ -81,15 +81,27 @@ const normReal = (p) => {
 
 const changed = (p) => new Error(`${p} changed while it was being removed (replaced by a link?): left alone`);
 
-function removeDir(p, expectedReal, opts) {
-  opts.beforeList?.(p);
-  const names = fs.readdirSync(p);
-  // The folder we meant, still: not swapped for a link (junction, symlink) between the check and the listing.
-  // Re-checked after the listing, so a link that was listed is never emptied.
+/** The folder we meant, still: not swapped for a link (junction, symlink) or moved elsewhere. */
+function verifyDir(p, expectedReal) {
   const st = fs.lstatSync(p);
   if (st.isSymbolicLink() || !st.isDirectory()) throw changed(p);
   if (normReal(fs.realpathSync.native(p)) !== normReal(expectedReal)) throw changed(p);
-  for (const name of names) removeEntry(path.join(p, name), path.join(expectedReal, name), opts);
+}
+
+function removeDir(p, expectedReal, opts) {
+  opts.beforeList?.(p);
+  const names = fs.readdirSync(p);
+  // Checked after the listing, so a link that was listed is never emptied, and again before every entry
+  // and before the rmdir: a junction swapped in half way through is noticed before the next unlink.
+  // (A swap between a check and the unlink right after it cannot be ruled out without openat.)
+  verifyDir(p, expectedReal);
+  for (const name of names) {
+    const entry = path.join(p, name);
+    opts.beforeEntry?.(entry);
+    verifyDir(p, expectedReal);
+    removeEntry(entry, path.join(expectedReal, name), opts);
+  }
+  verifyDir(p, expectedReal);
   retry(() => fs.rmdirSync(p), p);
 }
 
@@ -105,8 +117,8 @@ function removeEntry(p, expectedReal, opts) {
  * Remove a file or folder tree. Never follows a symlink or junction: a link is removed as a link and
  * its target stays; a folder that turns into a link while it is being removed is left alone with an
  * error (each folder is checked, by lstat and real path, after it is listed and before anything in
- * it goes). Retries EBUSY/EPERM, clears read-only files and uses the long-path form on Windows. A
- * missing path is not an error. `opts.beforeList(folder)` runs before each folder is listed (a test hook).
+ * it goes, and again before each entry and before the folder itself). Retries EBUSY/EPERM, clears read-only files and uses the long-path form on Windows. A
+ * missing path is not an error. `opts.beforeList(folder)` and `opts.beforeEntry(path)` run before a folder is listed and before each of its entries is removed (test hooks).
  */
 export function removeTree(target, opts = {}) {
   const p = longPath(target);
@@ -117,15 +129,22 @@ export function removeTree(target, opts = {}) {
   removeDir(p, fs.realpathSync.native(p), opts);
 }
 
-/** Bytes, files and the newest modification time of a tree, from lstat (links count as themselves and are never entered). */
-export function treeSize(target) {
+/**
+ * When an entry last changed: the newest of mtime, ctime and birthtime. A copy that keeps old modification
+ * times (cp -a, tar, robocopy, git checkout of an old tree) is new by its ctime and birthtime.
+ */
+export const newestChange = (st) => Math.max(st.mtimeMs, st.ctimeMs, st.birthtimeMs || 0);
+
+/** Bytes, files and the newest change of a tree, from lstat (links count as themselves and are never entered). */
+export function treeSize(target, newest = newestChange) {
   let bytes = 0;
   let files = 0;
   let newestMs = 0;
   const walk = (p) => {
     let st;
     try { st = fs.lstatSync(p); } catch { return; }
-    if (st.mtimeMs > newestMs) newestMs = st.mtimeMs;
+    const n = newest(st);
+    if (n > newestMs) newestMs = n;
     if (st.isSymbolicLink() || !st.isDirectory()) { bytes += st.size; files++; return; }
     let names = [];
     try { names = fs.readdirSync(p); } catch { return; }

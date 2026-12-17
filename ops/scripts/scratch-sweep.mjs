@@ -3,7 +3,7 @@
 // run owns any more, then hold it under a size cap. It touches nothing outside that root.
 //
 //   node ops/scripts/scratch-sweep.mjs [--dry-run | --apply] [--cap-gib 20] [--max-age-hours 24]
-//        [--root <folder named dodd-scratch>] [--json]
+//        [--cap-min-age-hours <n>] [--root <folder named dodd-scratch>] [--json]
 //
 // Dry run is the default: it prints what --apply would remove and why, and removes nothing.
 //
@@ -11,13 +11,18 @@
 //   1. its owner is gone (the marker's pid is not running, on the platform that wrote it) and
 //      it is older than --max-age-hours, or its keep_until has passed; or
 //   2. the root is still over --cap-gib afterwards: the oldest such folders whose owner is gone
-//      go first, and it stops the moment the root fits.
+//      go first, and it stops the moment the root fits (the size is measured again before each
+//      removal). The cap never takes a folder younger than --cap-min-age-hours, which defaults to
+//      --max-age-hours: a folder made a minute ago by a shell that has already exited is not
+//      surplus; at the default the cap therefore only ever sees folders the age rule already took.
 // It is never removed while its owner runs, while keep_until is in the future (the cap
 // respects both, so the root can stay over the cap), or when the marker comes from another
 // platform (a Windows pid says nothing on WSL) and it is younger than 7 days.
 // A folder with no valid marker (missing, unreadable, a non-numeric pid or bad times) has an unknown
 // owner: it may be a live run's folder, written a moment ago. It counts toward the cap but is never
-// removed for it, and goes only when nothing anywhere inside it has changed for 7 days.
+// removed for it, and goes only when nothing anywhere inside it has changed for 7 days. "Changed" is the
+// newest of mtime, ctime and birthtime of anything inside, so a copy that keeps old modification times
+// (cp -a, tar, robocopy) still counts as new.
 // Links, files and anything that is not a folder are left alone, and no link is ever followed: a symlink
 // or junction inside a scratch folder is removed as a link, never entered, and a folder that turns into
 // a link while it is being removed is left alone.
@@ -28,7 +33,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { SCRATCH_DIRNAME, isPidAlive, ownerPlatform, readMarker, removeTree, scratchRoot, treeSize } from './lib/scratch.mjs';
+import { SCRATCH_DIRNAME, isPidAlive, newestChange, ownerPlatform, readMarker, removeTree, scratchRoot, treeSize } from './lib/scratch.mjs';
 
 const HOUR = 3_600_000;
 const GIB = 1024 ** 3;
@@ -41,15 +46,15 @@ const ms = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? t : nul
  * owner marker or null (missing, unreadable or not valid: the owner is then unknown). `newestMs` is the
  * newest change anywhere in the tree.
  */
-function inspect(root, name) {
+function inspect(root, name, newest = newestChange) {
   const dir = path.join(root, name);
   let st;
   try { st = fs.lstatSync(dir); } catch { return null; }
   if (st.isSymbolicLink()) return { name, dir, kind: 'link' };
   if (!st.isDirectory()) return { name, dir, kind: 'file' };
   const marker = readMarker(dir);
-  const { bytes, files, newestMs: inner } = treeSize(dir);
-  const newestMs = Math.max(st.mtimeMs, inner);
+  const { bytes, files, newestMs: inner } = treeSize(dir, newest);
+  const newestMs = Math.max(newest(st), inner);
   return { name, dir, kind: 'dir', marker, bytes, files, newestMs, createdMs: ms(marker?.created) ?? newestMs };
 }
 
@@ -61,7 +66,7 @@ function inspect(root, name) {
  * written a moment ago by a tool that does not know the marker. It goes only when nothing in it has changed
  * for `unknownAgeMs` (7 days), and never for the cap.
  */
-export function decide(entry, { now, maxAgeMs, foreignAgeMs, unknownAgeMs = DEFAULTS.unknownAgeHours * HOUR, here = ownerPlatform() }) {
+export function decide(entry, { now, maxAgeMs, foreignAgeMs, unknownAgeMs = DEFAULTS.unknownAgeHours * HOUR, capMinAgeMs = maxAgeMs, here = ownerPlatform() }) {
   if (entry.kind !== 'dir') return { keep: entry.kind === 'link' ? 'link, left alone' : 'not a folder, left alone' };
   const m = entry.marker;
   if (!m) {
@@ -78,18 +83,19 @@ export function decide(entry, { now, maxAgeMs, foreignAgeMs, unknownAgeMs = DEFA
     if (age < foreignAgeMs) return { keep: `owner ${m.pid} is on ${m.wsl ? `WSL ${m.wsl}` : m.platform}, not checkable here` };
   } else if (isPidAlive(m.pid)) return { keep: `owner ${m.pid} is running` };
   if (expired) return { remove: keepUntil != null && keepUntil <= now ? 'keep_until passed' : `owner gone, ${Math.floor(age / HOUR)} h old` };
-  return { capCandidate: true, keep: 'recent, owner gone' };
+  if (age >= capMinAgeMs) return { capCandidate: true, keep: 'recent, owner gone' };
+  return { keep: 'recent, owner gone, too young for the cap' };
 }
 
 /**
  * Build the plan: inspect the root, apply the age rule, then the cap oldest-first. Entries come in readdir
  * order; `removal` lists what would go, in the order it goes: the expired ones oldest first, then the cap's.
  */
-export function plan(root, { capBytes = DEFAULTS.capGib * GIB, maxAgeMs = DEFAULTS.maxAgeHours * HOUR, foreignAgeMs = DEFAULTS.foreignAgeHours * HOUR, unknownAgeMs = DEFAULTS.unknownAgeHours * HOUR, now = Date.now() } = {}) {
+export function plan(root, { capBytes = DEFAULTS.capGib * GIB, maxAgeMs = DEFAULTS.maxAgeHours * HOUR, foreignAgeMs = DEFAULTS.foreignAgeHours * HOUR, unknownAgeMs = DEFAULTS.unknownAgeHours * HOUR, capMinAgeMs = maxAgeMs, newest = newestChange, now = Date.now() } = {}) {
   const entries = [];
   for (const name of fs.readdirSync(root)) {
-    const e = inspect(root, name);
-    if (e) entries.push({ ...e, ...decide(e, { now, maxAgeMs, foreignAgeMs, unknownAgeMs }) });
+    const e = inspect(root, name, newest);
+    if (e) entries.push({ ...e, ...decide(e, { now, maxAgeMs, foreignAgeMs, unknownAgeMs, capMinAgeMs }) });
   }
   const byAge = (a, b) => a.createdMs - b.createdMs;
   const total = (list) => list.reduce((n, e) => n + (e.bytes ?? 0), 0);
@@ -107,30 +113,30 @@ export function plan(root, { capBytes = DEFAULTS.capGib * GIB, maxAgeMs = DEFAUL
     left -= e.bytes;
     cap.push(e);
   }
-  return { root, entries, removal: [...expired, ...cap], maxAgeMs, foreignAgeMs, unknownAgeMs, bytesBefore: before, bytesAfter: left, capBytes, overCap: left > capBytes, now };
+  return { root, entries, removal: [...expired, ...cap], maxAgeMs, foreignAgeMs, unknownAgeMs, capMinAgeMs, newest, bytesBefore: before, bytesAfter: left, capBytes, overCap: left > capBytes, now };
 }
 
 /**
  * Remove what the plan says, in the plan's order, checking each folder again right before. Expired folders
  * first (oldest first); then, only while the root is still over the cap, the cap's candidates oldest first,
- * stopping the moment it fits. A folder whose owner came back, that turned into a link or whose marker
+ * stopping the moment it fits, judged by what the root holds now (a folder that shrank since the plan counts as it is). A folder whose owner came back, that turned into a link or whose marker
  * changed is skipped with the reason.
  */
 export function apply(p) {
   const out = { removed: [], failed: [], skipped: [] };
   const rootReal = fs.realpathSync(p.root);
-  let remaining = p.bytesBefore;
+  const usage = () => fs.readdirSync(p.root).reduce((n, name) => n + (inspect(p.root, name, p.newest)?.bytes ?? 0), 0);
   const fresh = (e) => {
-    const f = inspect(p.root, e.name);
-    if (!f) { remaining -= e.bytes ?? 0; out.skipped.push({ name: e.name, why: 'gone' }); return null; }
+    const f = inspect(p.root, e.name, p.newest);
+    if (!f) { out.skipped.push({ name: e.name, why: 'gone' }); return null; }
     if (f.kind !== 'dir') { out.skipped.push({ name: e.name, why: f.kind }); return null; }
     if (path.dirname(fs.realpathSync(f.dir)) !== rootReal) { out.skipped.push({ name: e.name, why: 'resolves outside the root' }); return null; }
     return f;
   };
   const take = (e, f) => {
-    try { removeTree(f.dir); remaining -= e.bytes ?? 0; out.removed.push({ name: e.name, bytes: e.bytes, files: e.files, why: e.remove }); } catch (err) { out.failed.push({ name: e.name, error: err.message }); }
+    try { removeTree(f.dir); out.removed.push({ name: e.name, bytes: e.bytes, files: e.files, why: e.remove }); } catch (err) { out.failed.push({ name: e.name, error: err.message }); }
   };
-  const again = (f) => decide(f, { now: Date.now(), maxAgeMs: p.maxAgeMs, foreignAgeMs: p.foreignAgeMs, unknownAgeMs: p.unknownAgeMs });
+  const again = (f) => decide(f, { now: Date.now(), maxAgeMs: p.maxAgeMs, foreignAgeMs: p.foreignAgeMs, unknownAgeMs: p.unknownAgeMs, capMinAgeMs: p.capMinAgeMs });
   // 1. the expired ones, oldest first. What still protects a folder (a running owner, keep_until, a foreign or unknown owner) wins over the plan.
   for (const e of p.entries.filter((x) => x.remove && !x.byCap).sort((a, b) => a.createdMs - b.createdMs)) {
     const f = fresh(e);
@@ -141,7 +147,7 @@ export function apply(p) {
   }
   // 2. the cap, oldest first, while it is still exceeded; every candidate of the plan stays eligible, so a skipped one is made up for.
   for (const e of p.entries.filter((x) => x.capCandidate).sort((a, b) => a.createdMs - b.createdMs)) {
-    if (remaining <= p.capBytes) break;
+    if (usage() <= p.capBytes) break;
     const f = fresh(e);
     if (!f) continue;
     const d = again(f);
@@ -154,7 +160,7 @@ export function apply(p) {
 const gib = (b) => `${(b / GIB).toFixed(2)} GiB`;
 
 function parseArgs(argv) {
-  const o = { apply: false, json: false, root: scratchRoot(), capGib: DEFAULTS.capGib, maxAgeHours: DEFAULTS.maxAgeHours };
+  const o = { apply: false, json: false, root: scratchRoot(), capGib: DEFAULTS.capGib, maxAgeHours: DEFAULTS.maxAgeHours, capMinAgeHours: null };
   const num = (flag, v) => { const n = Number(v); if (!Number.isFinite(n) || n < 0) throw new Error(`${flag} needs a number of at least 0`); return n; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -164,6 +170,7 @@ function parseArgs(argv) {
     else if (a === '--root') o.root = path.resolve(argv[++i] ?? '');
     else if (a === '--cap-gib') o.capGib = num(a, argv[++i]);
     else if (a === '--max-age-hours') o.maxAgeHours = num(a, argv[++i]);
+    else if (a === '--cap-min-age-hours') o.capMinAgeHours = num(a, argv[++i]);
     else if (a === '-h' || a === '--help') o.help = true;
     else throw new Error(`unknown option ${a}`);
   }
@@ -188,7 +195,7 @@ export function main(argv = process.argv.slice(2)) {
   try {
     if (!checkRoot(o.root)) { console.log(o.json ? JSON.stringify({ root: o.root, entries: [] }) : `scratch-sweep: ${o.root} does not exist, nothing to do`); return 0; }
   } catch (e) { console.error(`scratch-sweep: ${e.message}`); return 2; }
-  const p = plan(o.root, { capBytes: o.capGib * GIB, maxAgeMs: o.maxAgeHours * HOUR });
+  const p = plan(o.root, { capBytes: o.capGib * GIB, maxAgeMs: o.maxAgeHours * HOUR, capMinAgeMs: (o.capMinAgeHours ?? o.maxAgeHours) * HOUR });
   const done = o.apply ? apply(p) : null;
   if (o.json) {
     console.log(JSON.stringify({ root: p.root, applied: o.apply, capGib: o.capGib, bytesBefore: p.bytesBefore, bytesAfter: p.bytesAfter, overCap: p.overCap,
