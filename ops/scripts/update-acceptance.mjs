@@ -32,7 +32,7 @@
 // recovery, at several journal steps), absent (a pack whose folder is gone), damaged (a changed
 // pinned file; a damaged prepared folder).
 //
-// --faults runs a-setup and a-git2art, then the fault-injection rows (f-*): an fs call that fails (EIO, EBUSY: lib/fault-preload.mjs,
+// --faults [--evidence <dir>] runs a-setup and a-git2art, then the fault-injection rows (f-*): an fs call that fails (EIO, EBUSY: lib/fault-preload.mjs,
 // loaded through NODE_OPTIONS), a state.json without history, a rollback target whose manifest or receipt is gone, an update with
 // neither git nor pnpm on PATH. Each row checks that the link, state.json and the journal name one release, that the command says
 // what happened in words, and puts the world back for the next row.
@@ -906,9 +906,9 @@ async function artifactRows(faultsOnly = false) {
   /** upgrade.mjs of a core folder (by its real path: on Windows a crash can leave no link). */
   const upgradeIn = (core, args, extraEnv = {}) => node(path.join(core, 'ops', 'scripts', 'upgrade.mjs'), ['--ws', AWS, '--port', String(PORT), '--from', DL, ...args], { cwd: AORG, label: `upgrade-${args.find((a) => /^\d/.test(a)) ?? args[0]}`, extraEnv });
   const upgrade = (args, extraEnv) => upgradeIn(real(LINK), args, extraEnv);
-  const planOf = (args) => { const r = upgrade(['--check', '--json', ...args]); return { r, plan: r.status === 0 ? lastJson(r.stdout) : null }; };
+  const planOf = (args, extraEnv) => { const r = upgrade(['--check', '--json', ...args], extraEnv); return { r, plan: r.status === 0 ? lastJson(r.stdout) : null }; };
   const apply = (to, extra = [], extraEnv) => {
-    const { r, plan } = planOf(['--to', to, ...extra]);
+    const { r, plan } = planOf(['--to', to, ...extra], extraEnv);
     if (!plan?.planId) return { status: r.status, out: r.out, plan, log: r.log };
     return { ...upgrade(['--yes', '--to', to, '--expected-plan', plan.planId, ...extra], extraEnv), plan };
   };
@@ -924,7 +924,10 @@ async function artifactRows(faultsOnly = false) {
   async function faultRows() {
     const { sha256File: digestOf } = await import('./lib/release-artifact.mjs');
     const preload = pathToFileURL(path.join(HERE, 'ops', 'scripts', 'lib', 'fault-preload.mjs')).href;
-    const faultLog = path.join(OUT, 'faults.log');
+    // The log of injected failures is evidence: it lives beside the install, not in it, so removing the install keeps it.
+    const EVIDENCE = path.resolve(opt('--evidence', `${OUT}-evidence`));
+    fs.mkdirSync(EVIDENCE, { recursive: true });
+    const faultLog = path.join(EVIDENCE, 'faults.log');
     const inject = (faults) => ({ NODE_OPTIONS: `--import ${preload}`, DODD_FAULTS: JSON.stringify(faults), DODD_FAULT_LOG: faultLog });
     const fired = () => { try { return fs.readFileSync(faultLog, 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
     const stateFile = path.join(AV, 'state.json');
@@ -946,11 +949,17 @@ async function artifactRows(faultsOnly = false) {
     await row('f-journal-write', 'rollback while the update journal cannot be written (EIO on its first snapshot): refused in words, nothing switched, the next rollback is not blocked', async () => {
       fs.rmSync(faultLog, { force: true });
       const before = digestOf(stateFile);
+      const txnsBefore = fs.readdirSync(path.join(AWS, '.dodd', 'updates', 'txn')).length;
       const r = cmd('rollback, journal write fails', versionsCli(['rollback', '--yes'], inject([{ op: 'renameSync', match: 'from.state.json', code: 'EIO', times: 100 }])));
       check(fired() > 0, 'the injected fault fired (otherwise this row proves nothing)', `fired ${fired()}`);
-      check(r.status !== 0 && !stackTrace(r), 'exit non-zero with a plain sentence, not a stack trace', tailOf(r));
+      check(r.status !== 0 && !stackTrace(r) && /cannot write the update journal \(EIO\)\. Nothing was switched/.test(r.out), 'exit non-zero with the promised sentence (cannot write the update journal (EIO). Nothing was switched ...), not a stack trace', tailOf(r));
       oneRelease('after the failed rollback', '0.61.0');
       check(digestOf(stateFile) === before, 'state.json is byte for byte what it was');
+      const txns = path.join(AWS, '.dodd', 'updates', 'txn');
+      check(fs.readdirSync(txns).length === txnsBefore && !fs.existsSync(path.join(AV, 'update.pending')), 'the half-made journal, the marker and the update lock were removed', `${fs.readdirSync(txns).length} folders, was ${txnsBefore}`);
+      const last = aj();
+      const selected = ['rolled-back', 'abandoned'].includes(last.state) ? last.from : last.to;
+      check(selected?.repos?.find((x) => x.role === 'core')?.version === '0.61.0', "the last journal's selected release is 0.61.0", JSON.stringify(last.state));
       const again = cmd('rollback again, no fault', versionsCli(['rollback', '--yes']));
       check(again.status === 0 && at('0.60.0'), 'the next rollback is not blocked by what the failed one left', tailOf(again));
       forward('0.61.0');
@@ -973,6 +982,8 @@ async function artifactRows(faultsOnly = false) {
       const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
       const tool = (d) => ['git', 'pnpm'].some((n) => ['', '.exe', '.cmd', '.bat'].some((x) => fs.existsSync(path.join(d, n + x))));
       const bare = (process.env[pathKey] ?? '').split(path.delimiter).filter((d) => d && !tool(d)).join(path.delimiter);
+      const probe = (n) => spawnSync(n, ['--version'], { env: { ...process.env, [pathKey]: bare }, encoding: 'utf8' });
+      check(!bare.split(path.delimiter).some(tool) && probe('git').error?.code === 'ENOENT' && probe('pnpm').error?.code === 'ENOENT', 'git and pnpm are not reachable on the PATH the row uses (planning and applying both see it)', bare.slice(0, 300));
       const r = cmd('apply 0.61.1 without git or pnpm', apply('0.61.1', [], { [pathKey]: bare }));
       check(r.status === 0 && !stackTrace(r) && at('0.61.1') && aj().state === 'committed', 'committed with only node on PATH', tailOf(r));
       check(!/git|pnpm/i.test(r.out.split('\n').filter((l) => /not found|ENOENT|not recognized/i.test(l)).join('\n')), 'no "not found" for git or pnpm in the output', tailOf(r));

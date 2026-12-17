@@ -392,7 +392,7 @@ async function selectionRollback(state, sel) {
   let b;
   // begin() writes the journal; a disk that refuses it must end in a sentence, not a stack trace (update-acceptance --faults, f-journal-write)
   try { b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } }); }
-  catch (error) { fail(`cannot write the update journal (${error.code ?? error.message}). Nothing was changed.`); }
+  catch (error) { fail(error.code === 'txn-write' ? `${error.message}. Nothing was switched, and the half-made journal was removed.` : error.message); }
   if (!b.ok) fail(`${b.code}: ${b.message}`);
   const { txn } = b;
   try {

@@ -74,6 +74,11 @@ try {
 import fs from 'node:fs'; fs.writeFileSync('s.json', 'x');
 try { fs.renameSync('s.json', 'state.json'); } catch (e) { console.log(JSON.stringify({ code: e.code, sys: e.syscall, msg: e.message, num: typeof e.errno })); }`);
   check('the error carries code, syscall and a message that says it is injected', err.out?.code === 'EACCES' && err.out?.sys === 'rename' && /injected/.test(err.out?.msg) && err.out?.num === 'number', JSON.stringify(err.out));
+  // The errno number must be this platform's own (EIO is -4070 on Windows, and -4059 there is ENODEV).
+  const errno = run([{ op: 'renameSync', match: 'state.json', code: 'EIO' }], `
+import fs from 'node:fs'; import { getSystemErrorName } from 'node:util'; fs.writeFileSync('s.json', 'x');
+try { fs.renameSync('s.json', 'state.json'); } catch (e) { console.log(JSON.stringify({ name: getSystemErrorName(e.errno) })); }`);
+  check('the errno number of an injected EIO is the runtime\'s own EIO', errno.out?.name === 'EIO', JSON.stringify(errno.out));
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

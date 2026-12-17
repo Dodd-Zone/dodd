@@ -1756,7 +1756,7 @@ and that the next command is not blocked. A fault is an `fs` call that fails (`l
 does not have. The rows are `f-state-write` (the state file cannot be written during a rollback), `f-journal-write` (the update
 journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
 update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
-The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. `--out <dir>` keeps the report
+The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures (`faults.log`) goes to `--evidence <dir>` (default: `<out>-evidence`, beside the install, so removing the install keeps it). `--out <dir>` keeps the report
 (`report.md`, `report.json`); it never uses ports 38472 to 38475.
 
 ### Updating without closing sessions (the versions layout)

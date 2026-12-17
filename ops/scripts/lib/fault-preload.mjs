@@ -13,11 +13,13 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { getSystemErrorMap } from 'node:util';
 
 const raw = process.env.DODD_FAULTS;
 if (raw) {
   const faults = JSON.parse(raw).map((f) => ({ times: 1, skip: 0, code: 'EIO', ...f, seen: 0, fired: 0 }));
-  const errnos = { EBUSY: -4082, EPERM: -4048, EIO: -4059, ENOSPC: -4055, EACCES: -4092, EEXIST: -4075 };
+  // errno numbers are libuv's and differ by platform (EIO is -4070 on Windows, -5 elsewhere): read them from this runtime
+  const errnos = Object.fromEntries([...getSystemErrorMap()].map(([number, [name]]) => [name, number]));
   const norm = (s) => String(s).replace(/\\/g, '/');
   const pathsOf = (args) => args.filter((a) => typeof a === 'string' || a instanceof URL || Buffer.isBuffer(a)).map((a) => norm(a instanceof URL ? a.pathname : a));
   const hit = (op, args) => {
