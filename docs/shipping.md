@@ -599,6 +599,27 @@ The script must run on the branch `stage` itself, not on a branch made from it.
 `worktree add ... stage` fails when another worktree already has `stage` checked
 out (`git -C <dev clone> worktree list` shows it): use that one.
 
+Preparation and its dry run report **pack compatibility** for the proposed core version.
+The dry run uses the checked `stage` HEAD before the version bump. The PR uses
+the actual release commit. Neither needs the future core tag. To check a
+specific source, pass `--dir <stage checkout> --candidate-ref <ref>`. The ref
+must resolve to that checkout's HEAD at the start of preparation.
+`--ws <workspace>` selects the workspace for pack evidence only. Otherwise
+prepare uses the same workspace discovery as the release lock below.
+
+The preview uses the updater's selection and range checks on installed packs
+and locally known release tags, without fetching packs. A missing compatible
+release means none is known locally. Refresh release data before concluding
+that one must be published. An incompatible adopted pin stays blocked even
+when a newer tag fits. Disabled packs are omitted. Missing workspace inputs,
+a skipped production plan or no enabled packs leave evidence absent. A pack
+without a tested range cannot establish readiness.
+
+The local output names the packs. The PR numbers them and lists installed and
+selected versions, source, tested core range and result without repository
+addresses. These findings inform review. They do not prevent opening the PR
+or replace the updater's checkout, launch, provenance and transaction checks.
+
 It refuses unless the checkout is on `stage`, clean and level with `origin/stage`
 (it names the fix); the version is above `package.json`'s; there is something to
 release (a valid fragment, or content under `## Unreleased`); without fragments,
