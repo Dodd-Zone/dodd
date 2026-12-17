@@ -210,6 +210,25 @@ try {
   const offStop = runHook("stop", base("Stop", { session_id: "019b0000-aaaa-4bbb-8ccc-0000000000c2", transcript_path: rollout }), { env: { DODD_LESSONS_STOP: "0" } });
   check("stop: DODD_LESSONS_STOP=0 answers {}", offStop.raw === "{}", offStop.raw);
 
+  // 5b. A delegated child (Codex writes thread_source "subagent" in the rollout's session_meta) never
+  // gets the reminder, so its last message stays its result; an owner thread keeps it.
+  const meta = (thread_source) => JSON.stringify({ timestamp: "2026-12-13T00:00:00Z", type: "session_meta", payload: { id: "x", originator: "T3 Code", source: "vscode", thread_source } });
+  const report = ri({ type: "message", role: "user", content: [{ type: "input_text", text: '[T3 Code: the agent in T3 thread "child" sent this message, not the user.]\nresult' }] });
+  const rolloutWith = (name, lines) => { const p = path.join(tmp, name); fs.writeFileSync(p, `${lines.join("\n")}\n`); return p; };
+  const sidN = (n) => `019b0000-aaaa-4bbb-8ccc-00000000010${n}`;
+  const stopWith = (n, file, opts) => runHook("stop", base("Stop", { session_id: sidN(n), transcript_path: file }), opts);
+  const childStop = stopWith(1, rolloutWith("child.jsonl", [meta("subagent"), ...calls]));
+  check("stop: a delegated child (thread_source subagent) with 22 calls and no log gets no reminder", childStop.status === 0 && childStop.raw === "{}", childStop.raw);
+  const ownerFile = rolloutWith("owner.jsonl", [meta("user"), ...calls]);
+  const ownerStop = stopWith(2, ownerFile);
+  check("stop: an owner thread (thread_source user) with 22 calls still gets the reminder", ownerStop.out?.decision === "block" && /22 tool calls/.test(ownerStop.out?.reason ?? ""), ownerStop.raw);
+  const reported = stopWith(3, rolloutWith("report.jsonl", [meta("user"), ...calls, report]));
+  check("stop: a child's report inside an owner thread (T3 header, thread_source user) does not silence the reminder", reported.out?.decision === "block", reported.raw);
+  const noMeta = stopWith(4, rolloutWith("nometa.jsonl", calls));
+  check("stop: a rollout with no session_meta row keeps the reminder", noMeta.out?.decision === "block", noMeta.raw);
+  const ownerOff = stopWith(5, ownerFile, { env: { DODD_LESSONS_STOP: "0" } });
+  check("stop: DODD_LESSONS_STOP=0 silences an owner thread", ownerOff.raw === "{}", ownerOff.raw);
+
   // 6. verify: no Worktrees pack here
   const verify = runHook("verify", base("Stop", { transcript_path: rollout }));
   check("verify: without the Worktrees pack, {} and nothing on stderr", verify.status === 0 && verify.raw === "{}" && verify.stderr === "", verify.raw + verify.stderr);

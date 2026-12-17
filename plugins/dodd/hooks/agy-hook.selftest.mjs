@@ -115,7 +115,7 @@ const SESSION = "54f63748-3549-4ca5-8de9-6391152e1fd5";
  */
 function cleanEnv(extra = {}) {
   const env = { ...process.env, DODD_CLAUDE_JSON: path.join(tmp, "no-claude.json") };
-  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_HARNESS", "DODD_LESSONS", "DODD_PRESENCE", "DODD_MODEL_ADVICE"]) delete env[k];
+  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_HARNESS", "DODD_LESSONS", "DODD_PRESENCE", "DODD_MODEL_ADVICE", "DODD_LESSONS_STOP", "T3CODE_THREAD_ID"]) delete env[k];
   return { ...env, ...extra };
 }
 
@@ -242,6 +242,14 @@ try {
     continuationActive: true,
     hookEventName: "Stop",
   });
+  // A delegated child (T3 names its thread "thread:delegated-task:...") never gets the reminder.
+  const childStop = runHook("stop", { conversationId: "cccc3333-0000-1111-2222-333344445555", cwd: ws, transcriptPath: txPath, continuationActive: false, hookEventName: "Stop" }, ["--ws", ws], { T3CODE_THREAD_ID: "thread:delegated-task:command%3Amcp%3Aabc:delegate-task:def" });
+  check("Stop: a delegated T3 child (Antigravity) gets no reminder", childStop.status === 0 && childStop.out === null, childStop.out);
+  const ownerThreadStop = runHook("stop", { conversationId: "dddd4444-0000-1111-2222-333344445555", cwd: ws, transcriptPath: txPath, continuationActive: false, hookEventName: "Stop" }, ["--ws", ws], { T3CODE_THREAD_ID: "a1b2c3d4-owner-thread" });
+  check("Stop: a T3 owner thread (Antigravity) still gets the reminder", ownerThreadStop.out?.decision === "continue", ownerThreadStop.out);
+  const offStop = runHook("stop", { conversationId: "eeee5555-0000-1111-2222-333344445555", cwd: ws, transcriptPath: txPath, continuationActive: false, hookEventName: "Stop" }, ["--ws", ws], { DODD_LESSONS_STOP: "0" });
+  check("Stop: DODD_LESSONS_STOP=0 silences the reminder", offStop.status === 0 && offStop.out === null, offStop.out);
+
   check("Stop does not loop when continuationActive is true", rStopActive.status === 0 && rStopActive.out === null, rStopActive.out);
 
   const loggedSession = "bbbb2222-0000-1111-2222-333344445555";

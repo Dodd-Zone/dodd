@@ -19,3 +19,31 @@ export function delegatedClaudeSession(transcript, env) {
   }
   return false;
 }
+
+// A Codex rollout opens with a session_meta row. Codex marks a spawned child
+// there with thread_source "subagent": T3 delegated tasks and Codex-native
+// sub-agents alike. A T3 assignment header later in an owner thread (a child
+// reporting back) leaves thread_source "user", so it never matches.
+export function delegatedCodexSession(transcript) {
+  const first = String(transcript).split(/\r?\n/, 1)[0];
+  try {
+    const row = JSON.parse(first);
+    return row?.type === "session_meta" && row.payload?.thread_source === "subagent";
+  } catch {
+    return false;
+  }
+}
+
+// T3 names a delegated task's thread "thread:delegated-task:...". Used only where the harness
+// leaves no transcript marker (Antigravity), so an owner thread is never matched.
+export function delegatedThreadId(env) {
+  return /^thread:delegated-task:/.test(String(env.T3CODE_THREAD_ID ?? ""));
+}
+
+/** Is this session a delegated child, whose last message is its result? */
+export function delegatedSession(transcript, env) {
+  const harness = env.DODD_HARNESS || "claude-code";
+  if (harness === "claude-code") return delegatedClaudeSession(transcript, env);
+  if (harness === "codex") return delegatedCodexSession(transcript);
+  return delegatedThreadId(env);
+}
