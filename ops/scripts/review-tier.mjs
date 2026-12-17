@@ -296,7 +296,9 @@ export function entriesFromGit({ base, head, cwd = process.cwd() }) {
   }
   const mergeBase = gitRun(cwd, ['merge-base', sha.base, sha.head]).trim();
   if (!/^[0-9a-f]{40}$/.test(mergeBase)) throw new TierError('no merge base');
-  const raw = gitRun(cwd, ['diff', '--raw', '-z', '--find-renames', '--no-ext-diff', '--no-textconv', `${sha.base}...${sha.head}`, '--']);
+  // Options and -c overrides so no user or repository configuration (diff.ignoreSubmodules,
+  // submodule.<name>.ignore, an external diff driver, diff.renames) can hide an entry.
+  const raw = gitRun(cwd, ['-c', 'diff.ignoreSubmodules=none', '-c', 'diff.external=', '-c', 'diff.renames=true', 'diff', '--raw', '-z', '--no-color', '--ignore-submodules=none', '--find-renames', '--no-ext-diff', '--no-textconv', `${sha.base}...${sha.head}`, '--']);
   const parts = raw.split('\0');
   const entries = [];
   const letters = new Map([['A', 'added'], ['M', 'modified'], ['D', 'removed'], ['T', 'typechange']]);
@@ -392,6 +394,20 @@ export function entriesFromPr({ pr, repo }) {
   if (files.length !== meta.changed_files) throw new TierError(`the file list is incomplete (${files.length} of ${meta.changed_files} files)`);
   const headTree = treeOf(repo, headSha, 'head tree');
   const baseTree = treeOf(repo, mergeBase, 'merge-base tree');
+  // What changed between the pinned commits, from their trees. The file list of the pulls API can
+  // come from another snapshot, so it is only accepted when it names exactly these paths.
+  const changed = new Map();
+  for (const [p, h] of headTree) {
+    const b = baseTree.get(p);
+    if (!b) changed.set(p, 'added');
+    else if (b.sha !== h.sha || b.mode !== h.mode) changed.set(p, 'modified');
+  }
+  for (const p of baseTree.keys()) if (!headTree.has(p)) changed.set(p, 'removed');
+  const covered = new Set();
+  const cover = (p) => {
+    if (covered.has(p)) throw new TierError(`${p} appears twice in the file list`);
+    covered.add(p);
+  };
   const statusOf = new Map([['added', 'added'], ['removed', 'removed'], ['modified', 'modified'], ['renamed', 'renamed'], ['copied', 'copied'], ['changed', 'modified']]);
   const entries = files.map((f, i) => {
     if (f === null || typeof f !== 'object' || Array.isArray(f)) throw new TierError(`file record ${i} is not an object`);
@@ -403,6 +419,14 @@ export function entriesFromPr({ pr, repo }) {
     if (moved && (typeof f.previous_filename !== 'string' || !f.previous_filename)) throw new TierError(`${f.filename}: ${status} without a source path`);
     if (!moved && f.previous_filename != null && f.previous_filename !== '') throw new TierError(`${f.filename}: a source path on a ${status} file`);
     const oldPath = moved ? f.previous_filename : f.filename;
+    cover(f.filename);
+    if (moved) {
+      if (f.previous_filename === f.filename) throw new TierError(`${f.filename}: a ${status} onto itself`);
+      if (status === 'renamed') cover(f.previous_filename);
+    }
+    const derived = changed.get(f.filename);
+    const agrees = derived === (moved ? 'added' : status) && (status !== 'renamed' || changed.get(oldPath) === 'removed') && (status !== 'copied' || baseTree.has(oldPath));
+    if (!agrees) throw new TierError(`${f.filename}: the file list says ${status} but the pinned commits say ${derived ?? 'unchanged'}`);
     const oldMode = status === 'added' ? '000000' : modeFrom(baseTree, oldPath, 'merge-base tree').mode;
     const head = status === 'removed' ? null : modeFrom(headTree, f.filename, 'head tree');
     const entry = { status, path: f.filename, ...(moved ? { oldPath } : {}), oldMode, mode: head ? head.mode : '000000' };
@@ -411,11 +435,19 @@ export function entriesFromPr({ pr, repo }) {
       if (Number.isInteger(head.size) && head.size <= MAX_VISUAL_BYTES) {
         const blob = ghObject(['api', `repos/${repo}/git/blobs/${head.sha}`], 'blob');
         if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new TierError(`${f.filename}: unreadable blob`);
-        entry.content = decodeText(Buffer.from(blob.content.replace(/\s/g, ''), 'base64'));
+        // Strict base64 whose decoded size equals both reported sizes; anything else stays unread (T2).
+        const b64 = blob.content.replace(/\s/g, '');
+        if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) {
+          const buf = Buffer.from(b64, 'base64');
+          if (Number.isInteger(blob.size) && blob.size === buf.length && head.size === buf.length) entry.content = decodeText(buf);
+        }
       }
     }
     return entry;
   });
+  if (covered.size !== changed.size || [...changed.keys()].some((p) => !covered.has(p))) {
+    throw new TierError(`the file list does not match the pinned commits (${covered.size} paths listed, ${changed.size} changed)`);
+  }
   return { entries, shas: { base: baseTip, head: headSha, mergeBase } };
 }
 

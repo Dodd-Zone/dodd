@@ -165,7 +165,7 @@ nothing: `@import` and `url()` targets (also across lines, comments and escapes)
 scripts, event handlers, external references and entity-encoded script URLs are
 checked, and a file that is missing, binary, not UTF-8 or over 1 MiB is T2. File
 modes are compared on both sides (base and head, deleted entries included), and each
-GitHub file record is validated (known status, rename source, mode) before use. The
+GitHub file record is validated (known status, rename source, mode) before use. In pull request mode the changed paths are derived from the trees of the pinned merge base and head commits, and the pulls API file list is accepted only when it names exactly those paths once each (a duplicate, a missing or an extra path, or a status that disagrees exits 2); a blob counts as read only when its base64 is strict and its size matches the reported sizes. In git mode the diff ignores configuration that hides entries (`diff.ignoreSubmodules`, `submodule.*.ignore`, external diff drivers, `diff.renames`). The
 self-test checks every tracked file of this checkout, that no production file imports
 a test file, and one fixture per rule. A rename counts as the higher class of its old
 and new path, so moving code into `docs/` stays T2. A diff with no files is T2.

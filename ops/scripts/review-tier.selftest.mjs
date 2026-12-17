@@ -424,6 +424,22 @@ gitCase('docs-symlink', () => indexEntry('120000', blobOf('ops/tool.mjs'), 'docs
 gitCase('docs-submodule', () => indexEntry('160000', 'a'.repeat(40), 'docs/sub2'), 'T1');
 // finding 3: the old side counts too, and so does the execute bit
 gitCase('delete-symlink', () => gitIn(repo, 'rm', '-q', 'docs/link.md'), 'T1');
+// finding (round 2): configuration that hides submodule entries from a plain diff must not hide them here
+gitIn(repo, 'config', 'diff.ignoreSubmodules', 'all');
+gitIn(repo, 'config', 'diff.external', 'true');
+gitIn(repo, 'config', 'diff.renames', 'false');
+gitCase('config-hides-gitlink-delete', () => {
+  put('docs/a.md', 'edited beside a gitlink delete\n');
+  gitIn(repo, 'rm', '-q', '--cached', 'docs/sub');
+}, 'T1', (j) => check('the deleted gitlink is listed next to the docs edit', j.files.some((x) => x.path === 'docs/sub') && j.files.some((x) => x.path === 'docs/a.md'), j.files));
+gitCase('config-hides-gitlink-add', () => {
+  put('docs/a.md', 'edited beside a gitlink add\n');
+  indexEntry('160000', 'd'.repeat(40), 'docs/sub3');
+}, 'T1');
+gitCase('config-hides-gitlink-change', () => {
+  put('docs/a.md', 'edited beside a gitlink change\n');
+  indexEntry('160000', 'e'.repeat(40), 'docs/sub');
+}, 'T1');
 gitCase('delete-gitlink', () => gitIn(repo, 'rm', '-q', '--cached', 'docs/sub'), 'T1');
 gitCase('replace-symlink-with-file', () => {
   gitIn(repo, 'rm', '-q', 'docs/link.md');
@@ -510,13 +526,15 @@ const scenario = (files, opts = {}) => {
     if (f.status !== 'removed' && !dropHead.includes(f.filename)) {
       const mode = f.headMode ?? '100644';
       headTree.push({ path: f.filename, mode, type: mode === '160000' ? 'commit' : 'blob', sha: shaOf(`head:${f.filename}`), size: f.size ?? (buf ? buf.length : 1) });
-      if (buf) blobs[shaOf(`head:${f.filename}`)] = { encoding: blobEncoding, content: buf.toString('base64').replace(/(.{60})/g, '$1\n') };
+      if (buf) blobs[shaOf(`head:${f.filename}`)] = { encoding: blobEncoding, content: f.blobContent ?? buf.toString('base64').replace(/(.{60})/g, '$1\n'), size: f.blobSize ?? buf.length };
     }
     if (f.status !== 'added') {
       const p = f.previous_filename ?? f.filename;
       if (!dropBase.includes(p)) {
         const mode = f.baseMode ?? '100644';
         baseTree.push({ path: p, mode, type: mode === '160000' ? 'commit' : 'blob', sha: shaOf(`base:${p}`), size: 1 });
+        // a copy leaves its source in place at the head
+        if (f.status === 'copied') headTree.push({ path: p, mode, type: 'blob', sha: shaOf(`base:${p}`), size: 1 });
       }
     }
   }
@@ -563,6 +581,15 @@ gh([mod('app/s.css', { content: '.a{}', size: MAX_VISUAL_BYTES + 1 })], {}, 'T2'
 gh([mod('docs/assets/a.svg', { content: '<svg><path d="M0 0"/></svg>' })], {}, 'T3', 'a plain svg under docs');
 gh([mod('docs/assets/a.svg', { content: '<svg><script/></svg>' })], {}, 'T2', 'a scripted svg');
 gh([mod('docs/assets/a.svg', { content: Buffer.from([0x3c, 0, 0x3e]) })], {}, 'T2', 'a binary svg');
+// finding (round 2): a blob that does not decode exactly is unread, never empty text
+gh([mod('docs/assets/a.svg', { content: '<svg><script>x</script></svg>', blobContent: '!!!!????' })], {}, 'T2', 'an svg blob that is not base64');
+gh([mod('docs/assets/a.svg', { content: '<svg><script>x</script></svg>', blobContent: '' })], {}, 'T2', 'an svg blob with empty content and a non-empty size');
+gh([mod('docs/assets/a.svg', { content: '<svg><path d="M0 0"/></svg>', blobContent: Buffer.from('<svg><path d="M0 0"/></svg>').toString('base64').slice(0, -1) })], {}, 'T2', 'an svg blob with truncated base64');
+gh([mod('docs/assets/a.svg', { content: '<svg><path d="M0 0"/></svg>', blobContent: Buffer.from('<svg><path d="M0 0"/></svg>').toString('base64') + '=' })], {}, 'T2', 'an svg blob with excess padding');
+gh([mod('docs/assets/a.svg', { content: '<svg><path d="M0 0"/></svg>', blobSize: 3 })], {}, 'T2', 'an svg blob whose reported size differs from its content');
+gh([mod('docs/assets/a.svg', { content: '<svg><path d="M0 0"/></svg>', size: 5 })], {}, 'T2', 'an svg whose tree size differs from its content');
+gh([mod('app/s.css', { content: '.a{color:red}', blobContent: '!!!!' })], {}, 'T2', 'a css blob that is not base64');
+gh([mod('app/s.css', { content: '' })], {}, 'T3', 'an empty css file read exactly');
 gh([mod('docs/assets/a.svg', { content: '<svg><a href="&#106;avascript:alert(1)"/></svg>' })], {}, 'T2', 'an entity-encoded javascript url in svg');
 gh([{ filename: 'app/s.css', status: 'removed' }], {}, 'T3', 'a removed css file');
 // finding 3 over the API: the merge-base tree supplies the old mode
@@ -624,6 +651,26 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   for (const mode of ['100664', '100000', '040000', 'abc', '', '0', '100644 ']) {
     bad(`an invalid head mode ${JSON.stringify(mode)}`, scenario([mod('docs/a.md', { headMode: mode })]));
     bad(`an invalid merge-base mode ${JSON.stringify(mode)}`, scenario([mod('docs/a.md', { baseMode: mode })]));
+  }
+  // finding (round 2): the file list must match the pinned commits
+  const code = mod('ops/x.mjs');
+  const doc = mod('docs/a.md');
+  const row = (filename, status = 'modified', extra = {}) => ({ filename, status, previous_filename: null, changes: 1, ...extra });
+  bad('a file list that swaps a code change for a docs row', scenario([code, doc], { count: 1, rawFiles: [row('docs/a.md')] }));
+  bad('a file list that repeats a docs row for a code change (count passes)', scenario([code, doc], { rawFiles: [row('docs/a.md'), row('docs/a.md')] }));
+  bad('a duplicated row beside the real rows', scenario([doc], { count: 2, rawFiles: [row('docs/a.md'), row('docs/a.md')] }));
+  bad('a listed path the commits did not change', scenario([doc], { count: 2, rawFiles: [row('docs/a.md'), row('docs/z.md')] }));
+  bad('a changed path missing from the list', scenario([code, doc], { count: 1, rawFiles: [row('docs/a.md')] }));
+  bad('a list saying added for a file the commits modified', scenario([doc], { rawFiles: [row('docs/a.md', 'added')] }));
+  bad('a list saying modified for a file the commits removed', scenario([{ filename: 'docs/a.md', status: 'removed' }], { rawFiles: [row('docs/a.md', 'modified')] }));
+  bad('a rename whose source the commits did not remove', scenario([{ filename: 'docs/b.md', status: 'added' }], { rawFiles: [row('docs/b.md', 'renamed', { previous_filename: 'docs/a.md' })] }));
+  bad('a rename onto itself', scenario([doc], { rawFiles: [row('docs/a.md', 'renamed', { previous_filename: 'docs/a.md' })] }));
+  bad('a copy whose source is not in the base', scenario([{ filename: 'docs/b.md', status: 'added' }], { rawFiles: [row('docs/b.md', 'copied', { previous_filename: 'docs/zz.md' })] }));
+  {
+    const r = ghRun(scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'copied' }]));
+    check('gh source: a copy listed with its unchanged source is accepted', r.code === 0 && r.json?.tier === 'T3' && r.json.files.length === 1, r);
+    const r2 = ghRun(scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }, mod('ops/x.mjs')]));
+    check('gh source: a rename and a change are both accepted', r2.code === 0 && r2.json?.tier === 'T2' && r2.json.files.length === 2, r2);
   }
   check('gh source: no gh at all is exit 2', run(['--pr', '1', '--repo', 'o/r'], { env: { DODD_GH_BIN: path.join(tmp, 'missing.mjs'), FAKE_GH_SCENARIO: '' } }).code === 2);
 }
