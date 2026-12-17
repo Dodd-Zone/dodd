@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Record the council verdict on a PR's exact head as the `dodd/council` commit
+// status (P-dodd-002; docs/shipping.md, "Landing: merge queue"). PASS -> success,
+// FIX -> failure, HOLD -> pending. The merge queue's required check reads it, so
+// a PR merges only when the council passed the commit it is going to merge.
+//
+//   node ops/scripts/council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> \
+//        --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores "9/9/8"] [--round <n>] [--url <link>]
+//
+// Refuses (exit 1, nothing posted) when the PR is not open or --sha is not the PR's
+// current head; exit 2 on a usage error. Prints the combined status afterwards.
+import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { REPO_RE, SHA_RE, WORD, ghApi, normalizeState, postCouncilStatus, prNow } from './lib/council.mjs';
+
+const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>]';
+
+export function parseArgs(argv) {
+  const o = { repo: null, pr: null, sha: null, state: null, tier: null, scores: null, round: null, url: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const key = a.replace(/^--/, '');
+    if (!a.startsWith('--') || !(key in o)) throw new Error(`unknown argument ${a}`);
+    const v = argv[++i];
+    if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs a value`);
+    o[key] = v;
+  }
+  for (const k of ['repo', 'pr', 'sha', 'state']) if (!o[k]) throw new Error(`--${k} is required`);
+  if (!REPO_RE.test(o.repo)) throw new Error('--repo must be <owner>/<name>');
+  if (!/^[1-9]\d*$/.test(o.pr)) throw new Error('--pr must be a pull request number');
+  if (!SHA_RE.test(o.sha)) throw new Error('--sha must be the full 40-character commit SHA');
+  if (!normalizeState(o.state)) throw new Error('--state must be PASS, FIX or HOLD');
+  if (o.tier && !/^T[123]$/.test(o.tier)) throw new Error('--tier must be T1, T2 or T3');
+  if (o.round && !/^[1-9]\d*$/.test(o.round)) throw new Error('--round must be a number');
+  return o;
+}
+
+/** Post the status; returns { state, description, combined }. Throws Error('refused: ...') on a stale sha. */
+export function recordCouncil(o, env = process.env) {
+  const pr = prNow(o.repo, o.pr, env);
+  if (pr.state !== 'open') throw new Error(`refused: PR #${o.pr} is ${pr.state}, not open`);
+  if (pr.head !== o.sha) throw new Error(`refused: --sha ${o.sha.slice(0, 7)} is not the current head of PR #${o.pr} (${String(pr.head).slice(0, 7)}); review the new head first`);
+  const state = normalizeState(o.state);
+  const description = [WORD[state], o.tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
+  postCouncilStatus(o.repo, o.sha, state, description, { env, url: o.url });
+  const combined = ghApi(`repos/${o.repo}/commits/${o.sha}/status`, { env });
+  return { state, description, combined };
+}
+
+if (isMainModule(import.meta.url)) {
+  let o;
+  try {
+    o = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    console.error(`council-status: ${e.message}\n${USAGE}`);
+    process.exit(2);
+  }
+  try {
+    const r = recordCouncil(o);
+    console.log(`council-status: posted ${r.state} on ${o.sha.slice(0, 7)} (PR #${o.pr}): ${r.description}`);
+    console.log(`combined status of ${o.sha.slice(0, 7)}: ${r.combined.state}`);
+    for (const s of r.combined.statuses ?? []) console.log(`  ${s.context}: ${s.state}${s.description ? ` (${s.description})` : ''}`);
+  } catch (e) {
+    console.error(`council-status: ${e.message}`);
+    process.exit(1);
+  }
+}

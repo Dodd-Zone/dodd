@@ -207,6 +207,21 @@ follows it.
 A change made on any install follows the same path, because they all push to the
 same core repo. Work on the PC that has the context, then upgrade the others.
 
+### Council verdict as a commit status
+
+The council records its verdict on a PR's exact head as the `dodd/council` commit
+status, so a check can gate on it without reading text. The council coordinator runs
+`node ops/scripts/council-status.mjs --repo <owner>/<name> --pr <n> --sha <head>
+--state PASS|FIX|HOLD --tier T1 --scores "9/9/8" --round 1`: PASS posts success, FIX
+failure, HOLD pending, with the tier, scores and round in the description, then
+prints the head's combined status (`gh api repos/<owner>/<name>/commits/<sha>/status`
+shows it too). The script refuses unless `--sha` is the PR's current head and the PR is
+open, so a verdict never lands on a commit the council did not review; a new push gives
+the PR a new head with no status, which has to be reviewed again. Only the coordinator
+posts it, after the council passed that head; the author never does. The PR body section
+stays the human record. Anyone with write access can post the context by hand: the
+status is a gate for a single-owner repo, not a signature.
+
 ### Merge train
 
 When several PRs are ready, the maintainer lands them together instead of one by
