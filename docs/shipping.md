@@ -215,27 +215,32 @@ The council records its verdict on a PR's exact head as the `dodd/council` commi
 status, so a check can gate on it without reading text. The council coordinator runs
 `node ops/scripts/council-status.mjs --repo <owner>/<name> --pr <n> --sha <head>
 --state PASS|FIX|HOLD --tier T1 --scores "9/9/8" --round 1`: PASS posts success, FIX
-failure, HOLD pending. The description carries the tier, scores, round and, last, the
-base commit the PR was reviewed against (`base abc1234`). The script then prints the head's
-combined status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
+failure, HOLD pending. The description carries the tier, scores and round and ends with
+the **binding** `pr=<n> base=stage@<40-hex base commit>`: the PR, the branch it targets and
+the base commit the verdict was given against. The script then prints the head's combined
+status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 
 - It refuses unless `--sha` is the PR's current head and the PR is open, so a verdict never
   lands on a commit the council did not review; a new push gives the PR a new head with no
   status, which has to be reviewed again.
-- **A PASS is recorded only for a PR that targets `stage`** (`--integration-branch` names
-  another one). A stacked PR is reviewed against its lower layer; a PASS recorded then
-  would approve the same commit once it is retargeted. Stacked PRs get their PASS status
-  after they are retargeted to `stage` (`gh pr edit <pr> --base stage`), on the head that
-  will land. FIX and HOLD are accepted on any base: they only block.
+- **A PASS is recorded only for a PR that targets `stage`** (the branch is not configurable).
+  A stacked PR is reviewed against its lower layer; a PASS recorded then would approve the
+  same commit once it is retargeted. Stacked PRs get their PASS status after they are retargeted
+  to `stage` (`gh pr edit <pr> --base stage`), on the head that will land. FIX and HOLD are
+  accepted on any base: they only block.
+- **The gates enforce the binding**: a PASS counts only for that PR (a status copied to another
+  head or PR does not), only when it was given against `stage`, and only when its base commit is
+  part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
 - **Who may post it.** Anyone with write access can post any commit status, and a PR's own
-  workflow can post one with `statuses: write`. The gates therefore trust a PR-head
-  `dodd/council` success only when its creator is listed in the repository **variable
-  `COUNCIL_STATUS_POSTERS`** (GitHub logins separated by spaces or commas; Settings, Secrets
-  and variables, Actions, Variables) and is never `github-actions[bot]`. Empty or unset trusts
-  nobody: the queue's `council-gate` job and `train.mjs land` fail closed. The lead sets the
-  variable to the account the council coordinator posts with, once, before the ruleset.
+  workflow can post one with `statuses: write`. The gates therefore trust a council success only
+  when its creator's **numeric user id** is listed in the repository variable
+  `COUNCIL_STATUS_POSTERS` (ids separated by spaces; `gh api users/<login> --jq .id`; Settings,
+  Secrets and variables, Actions, Variables) and the creator is not `github-actions[bot]`.
+  `train.mjs` reads the variable through the API only, never from a shell environment. Empty or
+  unset trusts nobody. This is a gate for the fallback landing; it is **not** a trust root for the
+  merge queue ("Landing: merge queue" says why).
 - Only the coordinator posts it, after the council passed that head; the author never does.
   The PR body section stays the human record.
 
