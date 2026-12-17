@@ -247,9 +247,18 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 ### Landing: merge queue
 
 A PR into `stage` lands by itself once two required checks are green on its exact
-head; nobody runs a train. Set up once by the repo admin (the `stage` ruleset, the
-repository's "Allow auto-merge" setting and the `COUNCIL_STATUS_POSTERS` variable); it is
-the normal way in. The merge train below stays as the fallback.
+head; nobody runs a train. It is set up once by the repo admin (the `stage` ruleset, the
+repository's "Allow auto-merge" setting and the `COUNCIL_STATUS_POSTERS` variable).
+
+> **Not live yet: do not apply the merge-queue ruleset.** The council gate below runs from the
+> group's own `ci.yml`, and any PR's own workflow can post a plain `dodd/council` status, so a PR
+> that edits `ci.yml` (or the variable-reading job) can approve itself. The council does not
+> enforce that changes to CI are reviewed; nothing in the queue does. The fix is a reporter outside
+> the workflow that posts the status with a GitHub App's token while the ruleset pins
+> `dodd/council` to that app (its `integration_id`), so neither a PR's workflow nor a user can
+> satisfy it. Until that reporter is live and the ruleset pins it, **landing stays on
+> `train.mjs`** (the merge train below), which checks a trusted PASS itself. What follows is the
+> design and the interim machinery.
 
 1. **Open the PR and turn on auto-merge**: `gh pr merge <n> --repo <owner>/<name> --auto --merge`
    (the merge method is fixed by the queue, merge commit). The PR waits; GitHub
@@ -265,9 +274,9 @@ the normal way in. The merge train below stays as the fallback.
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
    waits for a new review: the pin that `train.mjs` keeps as `<pr>@<sha>` is now the
-   status itself. The ruleset requires the context as a plain status, so anyone able to post one
-   (including a PR's own workflow) could satisfy the PR-level check; the merge-group gate below
-   is what binds: it accepts only a PASS created by a login in `COUNCIL_STATUS_POSTERS`.
+   status itself. A plain status can be posted by anyone with write access and by a PR's own
+   workflow, so a ruleset that requires the context unpinned is satisfied by the PR itself at the PR
+   level. Only the pin to an app (the reporter) makes the context binding.
 4. **The queue** (merge commit method, up to 5 groups built in parallel, group size 1 to 6,
    2 minutes of waiting) builds each group on the tip of `stage` plus the groups ahead
    of it and runs `ci.yml` on that commit (the `merge_group` event, the full suite on
@@ -277,8 +286,10 @@ the normal way in. The merge train below stays as the fallback.
    entry, and commits inside a PR's own history are never read. For each entry the PR must be
    open, its **current head must equal the head the group merged** (a push after the PASS fails
    the group: the commit that lands is the commit that was reviewed), and that head must carry
-   `dodd/council` = success created by a login in `COUNCIL_STATUS_POSTERS` (never
-   `github-actions[bot]`; empty or unset trusts nobody). It posts `dodd/council` on the group commit:
+   `dodd/council` = success created by a user id in `COUNCIL_STATUS_POSTERS` (never
+   `github-actions[bot]`; empty or unset trusts nobody), bound to that PR into `stage` (the
+   description ends `pr=<n> base=stage@<sha>`, so a status copied to another PR or given against
+   another branch does not count), with its base commit part of the history the PR merged onto. It posts `dodd/council` on the group commit:
    success, or failure naming the PR; a chain that does not reach the base, a commit that is
    not a PR merge or a failed lookup fail too. A failing group leaves the queue; GitHub rebuilds
    the groups behind it without it and the others merge.
@@ -287,17 +298,17 @@ the normal way in. The merge train below stays as the fallback.
    selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt
    runs the full suite.
 
-**Trust boundary.** In a `merge_group` run the job definition comes from the group's own
-`ci.yml`, and the gate script is checked out from the group's base (the `stage` tip, or the
-group ahead of it for a stacked group, which holds only PRs that were already gated). So a PR
-that edits `ci.yml` or `council-gate.mjs` is not stopped by the gate it changes. What binds
-is the ruleset, which requires `ci-summary` and `dodd/council`, and the council, which reviews
-every change to CI or the landing machinery as tier T1 before its PASS is posted.
+**Trust boundary (the real limit).** In a `merge_group` run the job definition comes from the
+group's own `ci.yml`: which job runs, which script and which variable value it uses are all the PR's
+to change, so the gate above is interim and **not** a trust root. `ci-summary` is likewise judged by
+a workflow the PR can edit, which is why its script is run from the base checkout; the job that
+runs it is still the PR's. The root of trust must be outside the PR's reach: a status posted by an app
+whose token no PR workflow holds, with the ruleset's required check for `dodd/council` pinned to that
+app. That reporter is the next change; until it is live the ruleset must not be applied.
 
-**Setting it up.** Repository admin, once, in this order: (1) the variable
-`COUNCIL_STATUS_POSTERS` (Settings, Secrets and variables, Actions, Variables) = the GitHub
-login(s) the council coordinator posts with, separated by spaces; (2) "Allow auto-merge";
-(3) the `stage` ruleset (merge queue, required checks `ci-summary` and `dodd/council`). **PRs that
+**Setting it up (after the reporter is live).** Repository admin, once, in this order: (1) "Allow
+auto-merge"; (2) the `stage` ruleset (merge queue, `grouping_strategy` ALLGREEN, required checks
+`ci-summary` pinned to GitHub Actions and `dodd/council` pinned to the reporter's app). **PRs that
 were open before the ruleset need a new head and a fresh PASS**: their last run used the old
 `ci.yml` (no `ci-summary` job), and re-running CI alone reuses that old file, so push a commit
 (or update the branch) to each, then have the council record the PASS on the new head.
@@ -317,8 +328,9 @@ both in the run: fix the later one.
 **Back to the train.** Remove the `merge_queue` and `required_status_checks` rules from
 the `stage` ruleset (UI: Settings, Rules, Rulesets; or the API call that edits it),
 and land with `train.mjs` as before. `ci.yml`'s `merge_group` trigger is then idle.
-`train.mjs land` holds the same council bar: every member's pinned head must carry a trusted
-`dodd/council` success (`--no-council-check` skips it, printing that it did).
+`train.mjs land` holds the council bar and cannot skip it: every member's pinned head must carry a
+trusted `dodd/council` success (a poster id from the repository variable, read through the API;
+bound to that PR into `stage`; its base part of `stage`'s history).
 
 ### Merge train
 

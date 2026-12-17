@@ -86,16 +86,25 @@ put(stub, [
   "  const inStage = spawnSync('git', ['--git-dir', process.env.STUB_ORIGIN, 'merge-base', '--is-ancestor', p.headRefOid, 'stage']).status === 0;",
   "  out({ number: Number(args[2]), state: p.state ?? (inStage ? 'MERGED' : 'OPEN'), baseRefName: 'stage', headRefOid: p.headRefOid, title: p.title, url: 'https://github.com/o/r/pull/' + args[2] });",
   '}',
-  // The council status of a head (state.council[sha]: 'none' or { state, login }; default: a success from "coordinator")
-  // and the poster allowlist variable (state.posters, default "coordinator"; null: unreadable).
+  // The council status of a head (state.council[sha]: 'none' or { state, login, id, pr, base, branch, bound };
+  // default: a success from "coordinator" (id 1001) bound to the PR of that head into stage at the current
+  // stage tip) and the poster allowlist variable (state.posters, default "1001"; null: unreadable).
   "if (args[0] === 'api' && /\\/commits\\/[0-9a-f]+\\/statuses/.test(args[1])) {",
   "  const sha = /\\/commits\\/([0-9a-f]+)\\/statuses/.exec(args[1])[1];",
   "  const c = st.council?.[sha] ?? { state: 'success', login: 'coordinator' };",
-  "  out(c === 'none' ? [] : [{ context: 'dodd/council', state: c.state, description: 'PASS', creator: { login: c.login } }]);",
+  "  const pr = c.pr ?? Object.keys(st.prs).find((n) => st.prs[n].headRefOid === sha);",
+  "  const tip = spawnSync('git', ['--git-dir', process.env.STUB_ORIGIN, 'rev-parse', 'stage'], { encoding: 'utf8' }).stdout.trim();",
+  "  const desc = c.bound === false ? 'PASS' : 'PASS pr=' + pr + ' base=' + (c.branch ?? 'stage') + '@' + (c.base ?? tip);",
+  "  out(c === 'none' ? [] : [{ context: 'dodd/council', state: c.state, description: desc, creator: { login: c.login, id: c.id ?? 1001 } }]);",
+  '}',
+  "if (args[0] === 'api' && /\\/compare\\/[0-9a-f]{40}\\.\\.\\.[0-9a-f]{40}/.test(args[1])) {",
+  "  const [a, b] = /\\/compare\\/([0-9a-f]{40})\\.\\.\\.([0-9a-f]{40})/.exec(args[1]).slice(1);",
+  "  const anc = a === b || spawnSync('git', ['--git-dir', process.env.STUB_ORIGIN, 'merge-base', '--is-ancestor', a, b]).status === 0;",
+  "  out({ status: a === b ? 'identical' : anc ? 'ahead' : 'diverged' });",
   '}',
   "if (args[0] === 'api' && args[1].includes('/actions/variables/COUNCIL_STATUS_POSTERS')) {",
   "  if (st.posters === null) { process.stderr.write('HTTP 404\\n'); process.exit(1); }",
-  "  out({ name: 'COUNCIL_STATUS_POSTERS', value: st.posters ?? 'coordinator' });",
+  "  out({ name: 'COUNCIL_STATUS_POSTERS', value: st.posters ?? '1001' });",
   '}',
   "if (args[0] === 'api' && args[1].includes('/workflows/ci.yml/runs?')) {",
   "  const q = new URLSearchParams(args[1].split('?')[1]);",
@@ -259,21 +268,33 @@ try {
     r = train('land', '1');
     check(`land refuses: ${name}`, r.status === 1 && re.test(r.out) && ref('stage') === stage1 && ref('train/1') === t1c, r);
   };
-  refuseCouncil('a member with no dodd/council status', { [A]: 'none' }, 'coordinator', /#11 has no dodd\/council status/);
-  refuseCouncil('a council FIX', { [A]: { state: 'failure', login: 'coordinator' } }, 'coordinator', /#11 council is failure/);
-  refuseCouncil('a PASS posted by a login outside COUNCIL_STATUS_POSTERS', { [A]: { state: 'success', login: 'mallory' } }, 'coordinator', /posted by mallory, who is not in COUNCIL_STATUS_POSTERS/);
-  refuseCouncil('a PASS posted by github-actions[bot], even when listed', { [A]: { state: 'success', login: 'github-actions[bot]' } }, 'coordinator github-actions[bot]', /posted by github-actions\[bot\]/);
+  const OTHER_BASE = 'f'.repeat(40);
+  refuseCouncil('a member with no dodd/council status', { [A]: 'none' }, '1001', /#11 has no dodd\/council status/);
+  refuseCouncil('a council FIX', { [A]: { state: 'failure', login: 'coordinator' } }, '1001', /#11 council is failure/);
+  refuseCouncil('a PASS posted by a user id outside COUNCIL_STATUS_POSTERS (same login, other id)', { [A]: { state: 'success', login: 'coordinator', id: 777 } }, '1001', /posted by coordinator \(id 777\), who is not in COUNCIL_STATUS_POSTERS/);
+  refuseCouncil('a PASS posted by github-actions[bot], even when its id is listed', { [A]: { state: 'success', login: 'github-actions[bot]', id: 41898282 } }, '1001 41898282', /posted by github-actions\[bot\]/);
+  refuseCouncil('a login in the variable instead of an id', {}, 'coordinator', /COUNCIL_STATUS_POSTERS is empty or unset/);
   refuseCouncil('an empty COUNCIL_STATUS_POSTERS (nobody is trusted)', {}, '', /COUNCIL_STATUS_POSTERS is empty or unset/);
   refuseCouncil('an unreadable COUNCIL_STATUS_POSTERS', {}, null, /COUNCIL_STATUS_POSTERS is empty or unset/);
-  r = trainEnv({ COUNCIL_STATUS_POSTERS: 'mallory' }, 'land', '1');
-  check('land reads the allowlist from the environment first (COUNCIL_STATUS_POSTERS=mallory: the coordinator PASS is not trusted)', r.status === 1 && /not in COUNCIL_STATUS_POSTERS/.test(r.out), r);
-  gh.council = { [A]: 'none' };
-  gh.posters = 'coordinator';
+  refuseCouncil('a PASS given to another PR (copied onto this head)', { [A]: { state: 'success', login: 'coordinator', pr: 99 } }, '1001', /given to PR #99, not #11/);
+  refuseCouncil('a PASS given against another branch than stage', { [A]: { state: 'success', login: 'coordinator', branch: 'feat/lower' } }, '1001', /given against feat\/lower, not stage/);
+  refuseCouncil('a PASS with no binding', { [A]: { state: 'success', login: 'coordinator', bound: false } }, '1001', /not bound to a PR and base/);
+  refuseCouncil('a PASS whose base is not in the history of stage', { [A]: { state: 'success', login: 'coordinator', base: OTHER_BASE } }, '1001', /not in the history of stage/);
+  // a shell variable never widens or replaces the allowlist (the variable is the only source)
+  gh.council = { [A]: { state: 'success', login: 'coordinator', id: 777 } };
+  gh.posters = '1001';
+  saveGh();
+  r = trainEnv({ COUNCIL_STATUS_POSTERS: '777' }, 'land', '1');
+  check('a COUNCIL_STATUS_POSTERS shell variable is ignored: id 777 stays untrusted', r.status === 1 && /id 777\), who is not in COUNCIL_STATUS_POSTERS/.test(r.out) && ref('stage') === stage1, r);
+  gh.council = {};
+  gh.posters = '';
+  saveGh();
+  r = trainEnv({ COUNCIL_STATUS_POSTERS: '1001' }, 'land', '1');
+  check('a COUNCIL_STATUS_POSTERS shell variable cannot replace an empty repository variable', r.status === 1 && /COUNCIL_STATUS_POSTERS is empty or unset/.test(r.out), r);
+  gh.posters = '1001';
   saveGh();
   r = train('land', '1', '--no-council-check', '--dry-run');
-  check('--no-council-check skips the council check, loudly', r.status === 0 && /NOT checked/.test(r.out) && /dry run/.test(r.out) && ref('stage') === stage1, r);
-  gh.council = {};
-  saveGh();
+  check('--no-council-check no longer exists: usage error, nothing lands', r.status === 2 && /unknown|usage/i.test(r.out) && ref('stage') === stage1, r);
 
   // --- land
   // A post-merge hook that changes the landing commit: the final tree check refuses it.

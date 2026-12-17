@@ -49,7 +49,8 @@ const jobNames = [...ciText.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]).filt
 const summary = (ciText.split('\n  ci-summary:\n')[1] ?? '').split(/\n  [\w-]+:\n/)[0];
 const needsList = (/needs: \[([^\]]*)\]/.exec(summary)?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 check('ci.yml: ci-summary needs every other job (a new job must be added to its needs)', jobNames.filter((n) => n !== 'ci-summary').every((n) => needsList.includes(n)) && !needsList.includes('ci-summary'), { jobNames, needsList });
-check('ci.yml: ci-summary runs ci-summary.mjs with needs, event, code, repo, run id and attempt, and may read actions', ['NEEDS: ${{ toJSON(needs) }}', 'EVENT: ${{ github.event_name }}', 'CODE: ${{ needs.changes.outputs.code }}', 'RUN_ID: ${{ github.run_id }}', 'RUN_ATTEMPT: ${{ github.run_attempt }}', 'run: node ops/scripts/ci-summary.mjs', 'actions: read', 'if: ${{ always() }}'].every((t) => summary.includes(t)), summary);
+check('ci.yml: ci-summary runs ci-summary.mjs with needs, event, code, repo and run id, and may read actions', ['NEEDS: ${{ toJSON(needs) }}', 'EVENT: ${{ github.event_name }}', 'CODE: ${{ needs.changes.outputs.code }}', 'RUN_ID: ${{ github.run_id }}', 'node ops/scripts/ci-summary.mjs', 'actions: read', 'if: ${{ always() }}'].every((t) => summary.includes(t)), summary);
+check('ci.yml: ci-summary runs the script from the base checkout (merge group base, PR base, else the sha), with a head-copy fallback only when the base has none', summary.includes('ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}') && summary.includes("if: ${{ hashFiles('ops/scripts/ci-summary.mjs') == '' }}") && summary.includes('path: head-copy') && !/RUN_ATTEMPT/.test(summary), summary);
 check('ci.yml: ci-summary has no "- run:" line (release.mjs and ci-local replay those)', !/^\s*- run:/m.test(summary));
 
 // --- the jobs lookup and the CLI over a gh stub
@@ -60,15 +61,15 @@ fs.writeFileSync(stub, [
   "import fs from 'node:fs';",
   'const a = process.argv.slice(2);',
   "if (process.env.STUB_FAIL) { process.stderr.write('HTTP 500: stub failure\\n'); process.exit(1); }",
-  "if (!/^repos\\/o\\/r\\/actions\\/runs\\/42\\/attempts\\/2\\/jobs/.test(a.find((x, i) => i && !x.startsWith('--')))) { process.stderr.write('stub: unhandled ' + a.join(' ') + '\\n'); process.exit(1); }",
+  "if (!/^repos\\/o\\/r\\/actions\\/runs\\/42\\/jobs\\?filter=latest&per_page=100$/.test(a.find((x, i) => i && !x.startsWith('--')))) { process.stderr.write('stub: unhandled ' + a.join(' ') + '\\n'); process.exit(1); }",
   "const jobs = JSON.parse(fs.readFileSync(process.env.STUB_JOBS, 'utf8'));",
   "process.stdout.write(jobs.map((j) => `${j.name}\\t${j.status}\\t${j.conclusion}`).join('\\n') + '\\n');",
 ].join('\n'));
 const put = (jobs) => fs.writeFileSync(jobsFile, JSON.stringify(jobs));
-const env = (extra = {}) => ({ ...process.env, DODD_GH_BIN: stub, STUB_JOBS: jobsFile, NEEDS: JSON.stringify(needsOk), EVENT: 'push', CODE: 'true', REPO: 'o/r', RUN_ID: '42', RUN_ATTEMPT: '2', ...extra });
+const env = (extra = {}) => ({ ...process.env, DODD_GH_BIN: stub, STUB_JOBS: jobsFile, NEEDS: JSON.stringify(needsOk), EVENT: 'push', CODE: 'true', REPO: 'o/r', RUN_ID: '42', ...extra });
 const cli = (e) => spawnSync(process.execPath, [path.join(HERE, 'ci-summary.mjs')], { encoding: 'utf8', env: e });
 put(J());
-check('runJobs reads name, status and conclusion', runJobs('o/r', '42', '2', env()).find((j) => j.name === 'checks (24)')?.conclusion === 'success');
+check('runJobs reads name, status and conclusion', runJobs('o/r', '42', env()).find((j) => j.name === 'checks (24)')?.conclusion === 'success');
 let r = cli(env());
 check('CLI: everything passed: exit 0', r.status === 0 && /every expected matrix leg succeeded/.test(r.stdout), r);
 put(swap(J(), 'checks (24)', 'cancelled'));

@@ -5,7 +5,7 @@
 //
 //   node ops/scripts/train.mjs create <n> --prs <pr>[@<sha>],... [--replace] [--dry-run]
 //   node ops/scripts/train.mjs status <n>
-//   node ops/scripts/train.mjs land <n> [--dry-run] [--no-council-check]
+//   node ops/scripts/train.mjs land <n> [--dry-run]
 //   node ops/scripts/train.mjs drop <n> <pr> [--dry-run]
 //   common: [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]
 //
@@ -15,9 +15,9 @@
 //          trailer: the train branch itself is the record of its members and base.
 // status   the members, whether stage moved, and the ci run on the train head.
 // land     only when stage is still the train's base, every member is open at its
-//          pinned head with a trusted `dodd/council` success on it (the same bar as the merge
-//          queue's gate: created by a login in the repository variable COUNCIL_STATUS_POSTERS,
-//          never github-actions[bot]; --no-council-check skips it, loudly), and a full ci
+//          pinned head with a trusted `dodd/council` success on it (created by a user id in the
+//          repository variable COUNCIL_STATUS_POSTERS, never github-actions[bot]; bound to that PR
+//          into stage, its base covered by stage; there is no way to skip it), and a full ci
 //          run passed on the train head: merge train/<n>
 //          into stage (a merge commit, the same tree), push stage, delete the train
 //          branch, then check that GitHub marked each member merged.
@@ -34,10 +34,10 @@ import { fileURLToPath } from 'node:url';
 import { runGh } from './lib/gh.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { STAGE, passedPushChecks, sleepSync } from './lib/release-flow.mjs';
-import { councilStatusOf, loadPosters, trustedCouncilPass } from './lib/council.mjs';
+import { baseCovered, councilStatusOf, loadPosters, trustedCouncilPass } from './lib/council.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--no-council-check] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
+const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
 
 class Refusal extends Error {}
 const refuse = (msg) => {
@@ -45,7 +45,7 @@ const refuse = (msg) => {
 };
 
 function parseArgs(argv) {
-  const o = { pos: [], dir: SELF, remote: 'origin', repo: null, prs: null, replace: false, dryRun: false, noCouncil: false };
+  const o = { pos: [], dir: SELF, remote: 'origin', repo: null, prs: null, replace: false, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => {
@@ -59,7 +59,6 @@ function parseArgs(argv) {
     else if (a === '--prs') o.prs = val();
     else if (a === '--replace') o.replace = true;
     else if (a === '--dry-run') o.dryRun = true;
-    else if (a === '--no-council-check') o.noCouncil = true;
     else if (a.startsWith('--')) throw new Refusal(`unknown option ${a}`);
     else o.pos.push(a);
   }
@@ -161,18 +160,17 @@ function checkMembers(repo, list) {
 
 /**
  * Every member's pinned head must carry a trusted council PASS (lib/council.mjs, trustedCouncilPass):
- * the fallback honours the bar the merge queue's gate enforces. Refuses naming each failing PR.
+ * bound to that PR into stage, with its base covered by <stageTip> (the train's base = stage now),
+ * from a poster id in the repository variable (read through the API only). Not skippable. Refuses
+ * naming each failing PR.
  */
-function requireCouncil(repo, members, o) {
-  if (o.noCouncil) {
-    console.log('note: --no-council-check: the council status of the members was NOT checked');
-    return;
-  }
+function requireCouncil(repo, members, stageTip) {
   const posters = loadPosters(repo, process.env);
   const bad = members.map((m) => {
     let t;
     try {
-      t = trustedCouncilPass(councilStatusOf(repo, m.pin, process.env), posters);
+      t = trustedCouncilPass(councilStatusOf(repo, m.pin, process.env), posters, m.pr);
+      if (t.ok && !baseCovered(repo, t.binding.baseSha, stageTip, process.env)) t = { ok: false, reason: `its council PASS was given against ${t.binding.baseSha.slice(0, 7)}, which is not in the history of ${STAGE}` };
     } catch (e) {
       t = { ok: false, reason: `council status lookup failed (${e.message})` };
     }
@@ -303,7 +301,7 @@ function land(o, repo) {
       `  node ops/scripts/train.mjs create ${n} --replace --prs ${pinsArg(members)}`);
   }
   const checked = checkMembers(repo, members);
-  requireCouncil(repo, checked, o);
+  requireCouncil(repo, checked, stage);
   // The branch must be exactly base + the pinned merges: rebuild it and compare trees.
   const rebuilt = build(o, n, base, checked);
   if (git(o.dir, 'rev-parse', `${rebuilt}^{tree}`) !== git(o.dir, 'rev-parse', `${head}^{tree}`)) {

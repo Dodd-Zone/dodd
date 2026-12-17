@@ -15,14 +15,20 @@
 // a PR number in a message) are on the second-parent side and never read. For each entry:
 //   - the PR is open and its CURRENT head equals the entry's second parent (the head the group
 //     tested is the head that was reviewed: a push after the PASS fails the group), and
-//   - that head has `dodd/council` = success created by a login in COUNCIL_STATUS_POSTERS (empty
-//     or unset trusts nobody) that is not github-actions[bot].
+//   - that head has `dodd/council` = success created by a user ID in COUNCIL_STATUS_POSTERS (empty
+//     or unset trusts nobody) that is not github-actions[bot], and bound to THIS PR into `stage`
+//     (its description ends "pr=<n> base=stage@<sha>"), and
+//   - the base commit of that verdict is part of the history the entry merged onto (the entry's
+//     first parent), so a PASS given against anything else does not count.
+// INTERIM: this job runs from the group's own ci.yml, so a PR that edits ci.yml decides what it
+// does. It is a diagnostic, not a trust root; the trust root is council-queue-reporter.mjs
+// (docs/shipping.md, "Landing: merge queue").
 // A first-parent commit that is not such a merge, a chain that does not reach the base, a group
 // with no entry, or any failed lookup fails: unknown is not a pass.
 // Exit 0 success posted, 1 failure posted (or a lookup failed), 2 usage.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
-import { REPO_RE, SHA_RE, councilStatusOf, parsePosters, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
+import { REPO_RE, SHA_RE, baseCovered, councilStatusOf, parsePosters, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
 
 const USAGE = 'usage: council-gate.mjs --repo <owner/name> --base <sha> --head <sha> [--dry-run]';
 
@@ -43,7 +49,7 @@ export function groupCommits(repo, base, head, env) {
 }
 
 /**
- * Walk the first-parent chain head -> base. Returns { entries: [{ sha, number, second }] (oldest
+ * Walk the first-parent chain head -> base. Returns { entries: [{ sha, number, first, second }] (oldest
  * first), problems }. Only a two-parent "Merge pull request #<n> from ..." commit is an entry.
  */
 export function queueEntries(commits, base, head) {
@@ -59,7 +65,7 @@ export function queueEntries(commits, base, head) {
     }
     seen.add(cur);
     const m = /^Merge pull request #(\d+) from /.exec(c.subject);
-    if (c.parents.length === 2 && m) entries.push({ sha: c.sha, number: Number(m[1]), second: c.parents[1] });
+    if (c.parents.length === 2 && m) entries.push({ sha: c.sha, number: Number(m[1]), first: c.parents[0], second: c.parents[1] });
     else problems.push(`${c.sha.slice(0, 7)} on the group's first-parent chain is not a merge of one pull request ("${c.subject.slice(0, 50)}")`);
     cur = c.parents[0];
   }
@@ -67,17 +73,18 @@ export function queueEntries(commits, base, head) {
 }
 
 /** Judge a group. Returns { ok, prs: [{ number, head, problem }], summary }. */
-export function judgeGroup({ repo, base, head, env, posters = parsePosters(env?.COUNCIL_STATUS_POSTERS), commits, pr = prNow, council = councilStatusOf }) {
+export function judgeGroup({ repo, base, head, env, posters = parsePosters(env?.COUNCIL_STATUS_POSTERS), commits, pr = prNow, council = councilStatusOf, covered = baseCovered }) {
   const { entries, problems } = queueEntries(commits ?? groupCommits(repo, base, head, env), base, head);
-  const prs = entries.map(({ number, second }) => {
+  const prs = entries.map(({ number, first, second }) => {
     try {
       const p = pr(repo, number, env);
       let problem = null;
       if (p.state !== 'open') problem = `is ${p.state}, not open`;
       else if (p.head !== second) problem = `was merged at ${second.slice(0, 7)} but its head is now ${String(p.head).slice(0, 7)} (a push after the council PASS)`;
       else {
-        const t = trustedCouncilPass(council(repo, p.head, env), posters);
+        const t = trustedCouncilPass(council(repo, p.head, env), posters, number);
         if (!t.ok) problem = `${t.reason} (head ${p.head.slice(0, 7)})`;
+        else if (!covered(repo, t.binding.baseSha, first, env)) problem = `its council PASS was given against ${t.binding.baseSha.slice(0, 7)}, which is not in the history it merged onto (head ${p.head.slice(0, 7)})`;
       }
       return { number, head: p.head, problem };
     } catch (e) {
