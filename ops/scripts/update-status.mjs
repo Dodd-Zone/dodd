@@ -23,7 +23,7 @@ import { installedRevision, updateOutcome } from './lib/update-receipts.mjs';
 const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
 const CORE = path.resolve(opt('--core') || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
-const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const wsArg = opt('--ws') || process.env.DODD_HOME;
 if (!wsArg || !fs.existsSync(wsArg)) {
   console.error(`update-status: ${wsArg ? `no workspace at ${wsArg}` : 'pass --ws <workspace> (or set DODD_HOME)'}`);
   process.exit(2);

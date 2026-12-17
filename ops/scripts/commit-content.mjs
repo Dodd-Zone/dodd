@@ -100,7 +100,7 @@ const PUSH = flag('--push');
 if (PUSH && flag('--no-push')) refuse('--push and --no-push are mutually exclusive');
 
 // ---------- workspace ----------
-const WS_RAW = (process.env.DODD_HOME ?? process.env.JARVIS_HOME ?? '').trim();
+const WS_RAW = (process.env.DODD_HOME ?? '').trim();
 if (!WS_RAW) refuse('DODD_HOME is not set: run from a Dodd session, or set DODD_HOME=<workspace>');
 const WS = path.resolve(WS_RAW);
 if (!fs.existsSync(WS)) refuse(`DODD_HOME does not exist: ${WS}`);

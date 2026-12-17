@@ -267,7 +267,8 @@ try {
     let oldRows = [];
     try { oldRows = JSON.parse(old.out.slice(old.out.indexOf('{'))).rows; } catch { /* below */ }
     const nameRow = oldRows.find((x) => x.section === 'Config' && x.check === 'file name');
-    check('doctor: the old config name is a warning that points at the pre-0.60 notes', nameRow?.result === 'warn' && nameRow.detail.includes('Workspaces from before 0.60'), JSON.stringify(nameRow));
+    check('doctor: an old state folder alone needs migration', oldRows.some((x) => x.check === 'state folder' && x.result === 'fail' && x.detail.includes('.jarvis')));
+    check('doctor: the old config is refused with a pointer to the pre-0.60 notes', nameRow?.result === 'fail' && nameRow.detail.includes('Workspaces from before 0.60'), JSON.stringify(nameRow));
   }
 
   // ---- doctor's presence row: fresh, stale, missing, unreadable, DODD_PRESENCE=0; never a failure

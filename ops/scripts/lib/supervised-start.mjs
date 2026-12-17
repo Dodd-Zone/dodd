@@ -44,7 +44,7 @@ export const WEB_READY_TIMEOUT_MS = 300_000;
 /** Why a supervised start is not attempted, or null to attempt one. */
 export function supervisedStartBlocked(env = process.env) {
   if (env.DODD_SUPERVISOR === "0") return "DODD_SUPERVISOR=0";
-  if (!env.DODD_HOME && !env.JARVIS_HOME) return "no workspace (DODD_HOME is not set)";
+  if (!env.DODD_HOME) return "no workspace (DODD_HOME is not set)";
   return null;
 }
 
@@ -145,7 +145,7 @@ const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"]; // SIGHUP: a closed Window
 export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port, dist = coreRoot ? coreDist(coreRoot) : "source", echo, roles = null, supervisorOptions = {}, create = createSupervisor, signals = process, pollMs = 2000, mcp: mcpOption }) {
   const blocked = supervisedStartBlocked(dashboardEnv);
   if (blocked) return { mode: "fallback", reason: blocked };
-  const workspace = path.resolve(dashboardEnv.DODD_HOME || dashboardEnv.JARVIS_HOME);
+  const workspace = path.resolve(dashboardEnv.DODD_HOME);
   let supervisor = null;
   let stopWhy = null;
   let stopped = null;

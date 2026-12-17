@@ -289,9 +289,8 @@ export function serviceStatePath(ws, id) {
 
 export function readModuleRoots(ws, core) {
   const roots = [path.join(core, "modules")];
-  for (const name of ["dodd.config.yaml", "jarvis.config.yaml"]) {
-    const file = path.join(ws, name);
-    if (!fs.existsSync(file)) continue;
+  const file = path.join(ws, "dodd.config.yaml");
+  if (fs.existsSync(file)) {
     try {
       const cfg = parseSimpleYaml(fs.readFileSync(file, "utf8"));
       if (Array.isArray(cfg?.moduleRoots)) {
@@ -302,7 +301,6 @@ export function readModuleRoots(ws, core) {
     } catch {
       // ignore malformed config
     }
-    break;
   }
   return [...new Set(roots)];
 }
@@ -363,8 +361,8 @@ export function discoverServices({ ws, core = DEFAULT_CORE, port = 38472, proble
       } catch {
         continue;
       }
-      const mf = ["dodd.module.yaml", "jarvis.module.yaml"].map((n) => path.join(dir, n)).find((p) => fs.existsSync(p));
-      if (!mf) continue;
+      const mf = path.join(dir, "dodd.module.yaml");
+      if (!fs.existsSync(mf)) continue;
       let manifest = null;
       try {
         // The full YAML parser when dependencies are installed; the simple reader (no flow mappings or

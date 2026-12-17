@@ -51,7 +51,7 @@ const fail = (msg) => {
 const positional = argv.filter((a, i) => !a.startsWith('--') && !['--ws', '--note', '--ref', '--action', '--target', '--by', '--file'].includes(argv[i - 1]));
 const [cmd = 'list', ...rest] = positional;
 
-const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const wsArg = opt('--ws') || process.env.DODD_HOME;
 if (!wsArg) fail('pass --ws <workspace> (or set DODD_HOME)');
 const WS = path.resolve(wsArg);
 if (!fs.existsSync(path.join(WS, 'content'))) fail(`${WS} has no content/ folder; is it a workspace?`);

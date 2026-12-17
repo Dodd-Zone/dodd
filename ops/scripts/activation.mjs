@@ -16,9 +16,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PAUSED_LINE, collectGarbage, ensureMaterialized, forgetCheck, pendingGroups, readActivation, requestRestore } from "../../packages/activation/src/index.mjs";
 import { findWorkspace } from "../../packages/lessons/src/store.mjs";
-import { aliasLegacyEnv } from "../../packages/lessons/src/names.mjs";
 
-aliasLegacyEnv();
 const argv = process.argv.slice(2);
 const cmd = argv[0];
 const flag = (name) => argv.includes(name);

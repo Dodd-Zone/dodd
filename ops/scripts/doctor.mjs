@@ -8,7 +8,7 @@
 // --port <n> (else DODD_DASHBOARD_PORT) is the dashboard port to probe: an install
 // started with `dodd start --port` is not on 38472. Its MCP server is probed on DODD_MCP_PORT,
 // else on the port `dodd start --port` derives (the dashboard port + 2).
-// The workspace is --ws, else DODD_HOME (or JARVIS_HOME). --quick skips the slow
+// The workspace is --ws, else DODD_HOME. --quick skips the slow
 // checks (job definitions, lessons, the imports approval: a few seconds each).
 // --fetch runs git fetch first, so "behind the remote" is current; without it the
 // remote is as of the last fetch. --json prints the rows for other tools.
@@ -67,7 +67,7 @@ const opt = (n) => {
   const i = argv.indexOf(n);
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined;
 };
-const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const wsArg = opt('--ws') || process.env.DODD_HOME;
 if (!wsArg) {
   console.error('doctor: pass --ws <workspace> (or set DODD_HOME)');
   process.exit(2);
@@ -260,12 +260,15 @@ if (VINFO) {
 // ------------------------------------------------------------------ 3. workspace config
 section = 'Config';
 const cfgFile = configFileOf(WS);
+if (exists(WS, '.jarvis') && !exists(WS, '.dodd')) {
+  bad('state folder', '.jarvis is ignored. Migrate before starting Dodd (docs/shipping.md, "Workspaces from before 0.60")');
+}
 let cfg = null;
 {
   if (!fs.existsSync(cfgFile)) {
-    bad(path.basename(cfgFile), 'missing: copy templates/workspace/dodd.config.yaml');
+    if (exists(WS, 'jarvis.config.yaml')) bad('file name', 'jarvis.config.yaml is ignored. Migrate before starting Dodd (docs/shipping.md, "Workspaces from before 0.60")');
+    else bad(path.basename(cfgFile), 'missing: copy templates/workspace/dodd.config.yaml');
   } else {
-    if (path.basename(cfgFile) === 'jarvis.config.yaml') warn('file name', 'still jarvis.config.yaml, the name before 0.2.0 (a workspace from before 0.60.0: docs/shipping.md, "Workspaces from before 0.60")');
     const doc = yaml?.parseDocument(read(cfgFile));
     if (!doc) skip('YAML', NO_DEPS);
     else if (doc.errors.length) bad('YAML', `${doc.errors[0].message.split('\n')[0]}: every Claude job is off until it parses`);
@@ -350,12 +353,11 @@ section = 'Workspace';
     else if (plugins['jarvis@jarvis']) warn('dodd plugin setting', 'enabled under the old name jarvis@jarvis (a workspace from before 0.60.0: docs/shipping.md, "Workspaces from before 0.60")');
   }
   if (exists(WS, '.git')) {
-    const st = path.basename(stateDirOf(WS));
     const ignored = (p) => run('git', ['-C', WS, 'check-ignore', '-q', p]).status === 0;
-    const privatePaths = ['.env', `${st}/x`];
-    if (st === '.dodd' || exists(WS, '.dodd', 'machine.yaml')) privatePaths.push('.dodd/machine.yaml');
+    const privatePaths = ['.env', '.dodd/x', '.dodd/machine.yaml'];
+    if (exists(WS, '.jarvis')) privatePaths.push('.jarvis/x');
     const notIgnored = privatePaths.filter((p) => !ignored(p));
-    (notIgnored.length ? bad : ok)('.gitignore', notIgnored.length ? `not ignored: ${notIgnored.join(', ')} (secrets and machine state would be committed)` : `.env and ${st}/ are ignored`);
+    (notIgnored.length ? bad : ok)('.gitignore', notIgnored.length ? `not ignored: ${notIgnored.join(', ')} (secrets and machine state would be committed)` : `.env and .dodd/ are ignored`);
   }
   {
     const recovery = recoveryStatus(stateDirOf(WS), { countRows: sqliteRowCount(CORE) ?? undefined });
@@ -514,7 +516,7 @@ section = 'Claude Code';
     const dodd = servers.find((s) => s.dodd)?.dodd;
     const jarvis = servers.find((s) => s.jarvis)?.jarvis;
     const mcpFix = `node ${path.join(CORE_PATH, 'ops', 'scripts', 'claude-sync.mjs')} --only mcp --yes`;
-    const homeOf = (s) => s?.env?.DODD_HOME || s?.env?.JARVIS_HOME;
+    const homeOf = (s) => s?.env?.DODD_HOME;
     if (dodd) {
       if (isLocalDoddMcpUrl(dodd.url)) ok('MCP server', `dodd HTTP (${dodd.url})`);
       else if (homeOf(dodd) || dodd.command) {
@@ -545,7 +547,7 @@ section = 'Claude Code';
     (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${install}`);
   }
   if (us?.enabledPlugins?.['dodd@dodd']) {
-    const h = us.env?.DODD_HOME || us.env?.JARVIS_HOME;
+    const h = us.env?.DODD_HOME;
     (samePath(h, WS) ? info : ROLE === 'prod' ? warn : info)('plugin outside the workspace', samePath(h, WS) ? `dodd@dodd and DODD_HOME configured in ${settingsPath}` : `DODD_HOME in ${settingsPath} is ${h || 'unset'}: lessons in other repos read another workspace`);
   } else info('plugin outside the workspace', 'not enabled user-wide (optional, docs/lessons.md)');
   // Attach (docs/attach.md): optional; once a config dir is attached, its block, managed
@@ -571,7 +573,7 @@ section = 'Claude Code';
   // tool call. A recent file proves the hook runs. Read-only (readers prune stale files,
   // doctor never does), only the small JSON files, never a failure: a new install has none.
   {
-    const pluginOn = !!(enabled || wsPlugins?.['jarvis@jarvis']);
+    const pluginOn = !!enabled;
     const hint = 'the dodd plugin hook may not be running: update the dodd plugin or check DODD_PRESENCE in the Claude environment';
     const ago = (ms) => (ms < 3_600_000 ? `${Math.max(0, Math.round(ms / 60_000))} min` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
     const dir = path.join(stateDirOf(WS), 'presence');
@@ -832,8 +834,8 @@ section = 'Packs';
   for (const root of roots) {
     const checks = [];
     for (const e of fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory())) {
-      const mf = ['dodd.module.yaml', 'jarvis.module.yaml'].map((f) => path.join(root, e.name, f)).find((f) => fs.existsSync(f));
-      if (!mf) continue;
+      const mf = path.join(root, e.name, 'dodd.module.yaml');
+      if (!fs.existsSync(mf)) continue;
       const range = yaml.parse(read(mf) || '')?.requires?.core;
       if (!range) continue;
       try {
@@ -925,9 +927,9 @@ section = 'Dashboard';
   // A moved install's MCP server is on DODD_MCP_PORT, else on the port derived from its dashboard port.
   // The MCP port `dodd start` would plan for this dashboard port (null: none, and the dashboard's own port never),
   // so doctor and `dodd start --plan` agree and doctor never takes the default install's server for this one's.
-  const rawMcp = (process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT)?.trim();
+  const rawMcp = process.env.DODD_MCP_PORT?.trim();
   const mcpInvalid = !!rawMcp && !isManagedMcpPort(parseMcpPort(rawMcp));
-  const mcpPort = ROLE !== 'staging' ? plannedMcpPort({ DODD_MCP_PORT: process.env.DODD_MCP_PORT ?? process.env.JARVIS_MCP_PORT, DODD_MCP_PORT_FOR: process.env.DODD_MCP_PORT_FOR }, dashPort) : null;
+  const mcpPort = ROLE !== 'staging' ? plannedMcpPort({ DODD_MCP_PORT: process.env.DODD_MCP_PORT, DODD_MCP_PORT_FOR: process.env.DODD_MCP_PORT_FOR }, dashPort) : null;
   const [r, mcpHealth, bridge] = await Promise.all([
     portError
       ? Promise.resolve({ result: 'fail', detail: 'invalid --port or DODD_DASHBOARD_PORT (a whole number from 1 to 65535)' })
