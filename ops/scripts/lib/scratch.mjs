@@ -49,26 +49,31 @@ export function longPath(p) {
   return abs.startsWith('\\\\') ? `\\\\?\\UNC\\${abs.slice(2)}` : `\\\\?\\${abs}`;
 }
 
-/** Run `fn`, retrying a file another process holds for a moment (a scanner, an indexer, a dying child). */
-function retry(fn, p, { tries = 8, delayMs = 60 } = {}) {
+/**
+ * Run `fn`, retrying a file another process holds for a moment (a scanner, an indexer, a dying child).
+ * `guard` runs before every attempt and before the chmod: a retry takes up to ~2 s, long enough for the
+ * parent folder to be swapped for a link, so the parent is verified again each time (it throws to stop).
+ */
+function retry(fn, p, { tries = 8, delayMs = 60, guard } = {}) {
   for (let i = 0; ; i++) {
+    guard?.();
     try {
       return fn();
     } catch (e) {
       if (e.code === 'ENOENT') return undefined;
       if (i >= tries - 1 || !RETRY_CODES.has(e.code)) throw e;
       // A read-only file (git objects on Windows) refuses unlink with EPERM until it is writable.
-      if (e.code === 'EPERM' || e.code === 'EACCES') { try { fs.chmodSync(p, 0o666); } catch { /* retry anyway */ } }
+      if (e.code === 'EPERM' || e.code === 'EACCES') { guard?.(); try { fs.chmodSync(p, 0o666); } catch { /* retry anyway */ } }
       sleepSync(delayMs * (i + 1));
     }
   }
 }
 
-function unlinkLink(p) {
+function unlinkLink(p, guard) {
   // A directory symlink or junction on Windows is a directory entry that rmdir removes and
   // unlink may refuse; either way only the link goes, never what it points at.
-  try { retry(() => fs.unlinkSync(p), p); } catch (e) {
-    if (e.code === 'EISDIR' || e.code === 'EPERM' || e.code === 'ENOTDIR') retry(() => fs.rmdirSync(p), p);
+  try { retry(() => fs.unlinkSync(p), p, { guard }); } catch (e) {
+    if (e.code === 'EISDIR' || e.code === 'EPERM' || e.code === 'ENOTDIR') retry(() => fs.rmdirSync(p), p, { guard });
     else throw e;
   }
 }
@@ -95,21 +100,22 @@ function removeDir(p, expectedReal, opts) {
   // and before the rmdir: a junction swapped in half way through is noticed before the next unlink.
   // (A swap between a check and the unlink right after it cannot be ruled out without openat.)
   verifyDir(p, expectedReal);
+  const here = () => verifyDir(p, expectedReal); // what every retried removal inside this folder checks first
   for (const name of names) {
     const entry = path.join(p, name);
     opts.beforeEntry?.(entry);
     verifyDir(p, expectedReal);
-    removeEntry(entry, path.join(expectedReal, name), opts);
+    removeEntry(entry, path.join(expectedReal, name), opts, here);
   }
   verifyDir(p, expectedReal);
-  retry(() => fs.rmdirSync(p), p);
+  retry(() => fs.rmdirSync(p), p, { guard: here });
 }
 
-function removeEntry(p, expectedReal, opts) {
+function removeEntry(p, expectedReal, opts, guard) {
   let st;
   try { st = fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
-  if (st.isSymbolicLink()) unlinkLink(p);
-  else if (!st.isDirectory()) retry(() => fs.unlinkSync(p), p);
+  if (st.isSymbolicLink()) unlinkLink(p, guard);
+  else if (!st.isDirectory()) retry(() => fs.unlinkSync(p), p, { guard });
   else removeDir(p, expectedReal, opts);
 }
 

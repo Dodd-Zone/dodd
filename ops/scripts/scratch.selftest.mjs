@@ -408,6 +408,37 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   check('removeTree: ... and the leftovers still go without touching the target', ['f1.txt', 'f2.txt', 'f3.txt'].every((n) => exists(path.join(O, n))));
 }
 
+{
+  // A removal that fails with EBUSY/EPERM is retried for ~2 s: the parent may be swapped for a junction meanwhile, and
+  // the retry must not unlink (or chmod) the same name through it.
+  const orig = { unlink: fs.unlinkSync, chmod: fs.chmodSync };
+  for (const code of ['EBUSY', 'EPERM']) {
+    const O = path.join(BASE, `swap4-outside-${code}`);
+    put(path.join(O, 'f1.txt'), 'outside');
+    const tree = path.join(BASE, `swap4-${code}`);
+    put(path.join(tree, 'f1.txt'), 'inside');
+    let first = true;
+    const chmods = [];
+    fs.unlinkSync = (p) => {
+      if (first && path.basename(String(p)) === 'f1.txt' && String(p).includes(`swap4-${code}`)) {
+        first = false;
+        fs.renameSync(tree, `${tree}.moved`);
+        link(O, tree);
+        throw Object.assign(new Error('busy'), { code });
+      }
+      return orig.unlink(p);
+    };
+    fs.chmodSync = (p, m) => { chmods.push(String(p)); return orig.chmod(p, m); };
+    let err = null;
+    try { removeTree(tree); } catch (e) { err = e; }
+    finally { fs.unlinkSync = orig.unlink; fs.chmodSync = orig.chmod; }
+    check(`removeTree: a ${code} retry after the parent was swapped for a junction re-checks it: the outside file is not unlinked${code === 'EPERM' ? ' or chmodded' : ''}`,
+      !first && /changed while/.test(err?.message ?? '') && fs.readFileSync(path.join(O, 'f1.txt'), 'utf8') === 'outside' && chmods.length === 0, `${err} ${chmods}`);
+    removeTree(tree);
+    removeTree(`${tree}.moved`);
+  }
+}
+
 // scratch.mjs: a marked folder for shell users
 {
   const CLI = path.join(HERE, 'scratch.mjs');
@@ -461,6 +492,23 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
     const forced = run('rm', '--force', mine);
     check('scratch.mjs rm --force: removes it anyway', forced.status === 0 && !exists(mine), forced.stderr);
     owner.kill();
+  }
+  {
+    // A folder another run keeps (keep_until in the future) is not removed by a different thread or by a plain shell.
+    const runAs = (thread, ...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: { ...childEnv, T3CODE_THREAD_ID: thread } });
+    const gonePid2 = spawnSync(process.execPath, ['-e', '']).pid;
+    const kept = runAs('thread-A', 'new', 'held', '--owner-pid', String(gonePid2)).stdout.trim();
+    const mk = readMarker(kept);
+    const other = runAs('thread-B', 'rm', kept);
+    const plain = runAs('', 'rm', kept);
+    check('scratch.mjs rm: refuses a folder whose keep_until is in the future when it was made by another thread, or by none, and says so', other.status === 2 && plain.status === 2 && exists(kept) && /kept until/.test(other.stderr) && mk?.thread === 'thread-A', `${other.stderr}${plain.stderr}`);
+    const same = runAs('thread-A', 'rm', kept);
+    check('scratch.mjs rm: the thread that made it can remove it, keep_until or not', same.status === 0 && !exists(kept), same.stderr);
+    const kept2 = runAs('thread-A', 'new', 'held2', '--owner-pid', String(gonePid2)).stdout.trim();
+    const forced2 = runAs('thread-B', 'rm', '--force', kept2);
+    check('scratch.mjs rm --force: removes another thread\'s kept folder', forced2.status === 0 && !exists(kept2), forced2.stderr);
+    const lapsed = runAs('thread-A', 'new', 'lapsed', '--owner-pid', String(gonePid2), '--keep-until', '2000-01-01T00:00:00Z').stdout.trim();
+    check('scratch.mjs rm: a keep_until in the past does not protect the folder from another thread', runAs('thread-B', 'rm', lapsed).status === 0 && !exists(lapsed));
   }
   check('scratch.mjs: usage errors exit 2 (no label, two labels, bad owner pid, bad date, unknown command)', [['new'], ['new', 'a', 'b'], ['new', 'a', '--owner-pid', 'x'], ['new', 'a', '--keep-until', 'soon'], ['frobnicate']].every((a) => run(...a).status === 2));
   check('scratch.mjs root: prints the root', run('root').stdout.trim() === rootOfChild);

@@ -9,9 +9,10 @@
 //        also kept until --keep-until, default 24h from now: the sweeper does not touch it before then.
 //   node ops/scripts/scratch.mjs rm [--force] <absolute folder>
 //        removes a folder made by `new` (or any folder directly under the scratch root); refuses
-//        an empty or relative path, anything else, links included, and a folder whose owner process is
-//        still running (unless it is the shell that runs this command, or --force). --force keeps every
-//        other check.
+//        an empty or relative path, anything else, links included, a folder whose owner process is
+//        still running and one whose keep_until is still in the future: someone else's run may be using
+//        it. Allowed without --force when the owner is the shell that runs this command, and (keep_until
+//        only) when the folder was made under the same T3CODE_THREAD_ID. --force keeps every other check.
 //   node ops/scripts/scratch.mjs root
 //        prints the scratch root.
 //
@@ -67,8 +68,13 @@ export function main(argv = process.argv.slice(2), out = console.log) {
       if (path.dirname(fs.realpathSync.native(dir)) !== fs.realpathSync.native(root)) throw new Error(`${dir} is not directly under ${root}: refusing`);
       const m = readMarker(dir);
       const here = ownerPlatform();
-      if (!force && m && m.platform === here.platform && (m.wsl ?? null) === here.wsl && m.pid !== process.ppid && isPidAlive(m.pid)) {
+      const mine = m && m.pid === process.ppid && m.platform === here.platform && (m.wsl ?? null) === here.wsl; // made by this very shell
+      if (!force && m && !mine && m.platform === here.platform && (m.wsl ?? null) === here.wsl && isPidAlive(m.pid)) {
         throw new Error(`${dir} belongs to the running process ${m.pid}: refusing (--force removes it anyway)`);
+      }
+      const thread = process.env.T3CODE_THREAD_ID;
+      if (!force && m && !mine && Date.parse(m.keep_until) > Date.now() && !(thread && m.thread === thread)) {
+        throw new Error(`${dir} is kept until ${m.keep_until} and was not made by this thread or shell: refusing (--force removes it anyway)`);
       }
       removeTree(dir);
       return 0;

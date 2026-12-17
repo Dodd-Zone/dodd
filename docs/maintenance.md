@@ -620,7 +620,7 @@ the sweeper treats a folder it cannot attribute as possibly live.
 - **From a shell or an agent:** `DIR=$(node ops/scripts/scratch.mjs new <label> [--keep-until 12h])`
   makes the marked folder and prints its path; `node ops/scripts/scratch.mjs rm "$DIR"` removes it
   (only an absolute path of a folder directly under the root; an empty or relative argument, a link
-  and a folder whose owner process is still running are refused, `--force` overrides the last).
+  a folder whose owner process is still running and one whose `keep_until` is in the future are refused unless the owner is the shell running the command or, for `keep_until`, the folder was made under the same `T3CODE_THREAD_ID`; `--force` overrides both).
   The marker names the shell that ran the command as the owner (`--owner-pid` overrides it), but
   that shell is often gone a second later (one per tool call), so the folder is also kept until
   `--keep-until`, 24 hours from now by default.
