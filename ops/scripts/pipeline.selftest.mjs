@@ -10,7 +10,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { yamlLib } from './lib/migrations.mjs';
-import { KEEP_FILE, MARKER, SERVING_FILE, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, moduleRootsFor, packCheckout, parseArgs, prodPacks, prodPathsLeft, prodToDev, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, stagingConfig, stagingLaunchers, stagingOwnFiles } from './lib/staging.mjs';
+import { KEEP_FILE, MARKER, SERVING_FILE, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, prodPacks, prodPathsLeft, prodToDev, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, stagingConfig, stagingLaunchers, stagingOwnFiles } from './lib/staging.mjs';
 import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTags, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 import { flipLink, prepareVersion, writeState } from './lib/versions.mjs';
 import { ghEnvAsUser, ghEnvFor, proposalsGhUser, repoFromRemoteUrl, resetGhTokens } from '../../packages/core-lib/src/gh-accounts.mjs';
@@ -644,6 +644,14 @@ try {
     const incompleteWorktree = path.join(TMP, 'staging-incomplete-worktree');
     git(gitPack, 'worktree', 'add', '-qb', 'fixture-incomplete', incompleteWorktree);
     git(incompleteWorktree, 'rm', '-qr', 'modules');
+    const packAlias = path.join(packWorktree, 'other-pack');
+    fs.symlinkSync(incompleteWorktree, packAlias, process.platform === 'win32' ? 'junction' : 'dir');
+    const aliasedRoot = path.relative(L.stagingWs, path.join(packAlias, 'modules'));
+    check('a missing module root reached through an alias belongs to the target checkout',
+      moduleRootInside(aliasedRoot, L.stagingWs, incompleteWorktree));
+    check('a link pointing out of the selected checkout cannot establish pack ownership',
+      !moduleRootInside(aliasedRoot, L.stagingWs, packWorktree));
+    fs.unlinkSync(packAlias);
     const next = path.join(L.devCore, 'apps/control-plane/node_modules/next/dist/bin/next');
     const stopSignal = path.join(org, 'stop-fixture');
     const startedSignal = path.join(org, 'started-fixture');
@@ -684,12 +692,15 @@ try {
           const status = run('status');
           check('the serving fixture is eligible for staging replacement', status.status === 0 && /Staging dashboard: running/.test(status.stdout), status.stdout + status.stderr);
         }
+        const before = fs.readFileSync(stageCfg, 'utf8');
         const incomplete = run('start', '--replace', '--pack', incompleteWorktree);
         check('replacement also checks a selected worktree of an already mapped Git pack',
-          incomplete.status === 1 && incomplete.stderr.includes(path.join(incompleteWorktree, 'modules'))
-          && readServing(L.stagingWs)?.childPid === record.childPid, incomplete.stdout + incomplete.stderr);
+          incomplete.status === 1 && /unavailable staging moduleRoots/.test(incomplete.stderr)
+          && incomplete.stderr.includes(path.join(incompleteWorktree, 'modules')) && await listening()
+          && readServing(L.stagingWs)?.childPid === record.childPid && fs.readFileSync(stageCfg, 'utf8') === before,
+          incomplete.stdout + incomplete.stderr);
         const missingRoot = path.join(L.dev, 'packages', 'fixture-missing', 'modules');
-        const config = fs.readFileSync(stageCfg, 'utf8').replace('fixture-artifact', 'fixture-missing');
+        const config = before.replace('fixture-artifact', 'fixture-missing');
         write(stageCfg, config);
         const replacement = run('start', '--replace', '--pack', packWorktree);
         check('start --replace diagnoses the missing root and preserves the serving process and config',

@@ -12,6 +12,17 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.61.2 (2026-12-17)
+
+- **Changed:** macOS CI checks a running dashboard — the release and manual job now tests setup, launchers, staging, native SQLite and the content index, then serves the production build and checks its HTTP responses.
+- **Fixed:** Rollback recovers an unrecorded SQLite repair — When an older core repaired only better-sqlite3 for a different Node ABI, rollback can reinstall it from the verified cache and record the fresh repair.
+- **Fixed:** Staging reports missing pack directories through linked paths — When a selected worktree lacks a module directory, staging names the missing path and keeps the current dashboard running.
+- **Removed:** The meta area, initiatives, labs, intel and investigations are gone — work on Dodd is a normal mission, and unfiled session logs go to the general mission.
+
+### Upgrade notes
+
+See [`changelog/0.61.2.md`](https://github.com/Dodd-Zone/dodd/blob/v0.61.2/changelog/0.61.2.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.61.1 (2026-12-16)
 
 - **Added:** dodd stop, a printed dodd update outcome, no leftover window after an update on Windows, an MCP port that moves with dodd start --port, pack installs on a fresh org, and native SQLite repaired at setup
