@@ -107,7 +107,7 @@ try {
   const combined = output("PreToolUse", "lessons-hook", { ...bash("git reset --hard"), cwd: outside, session_id: "combo-1" }, { DODD_HOME: ws, DODD_PROTECTED_PATHS: outside });
   assert.equal(combined.permissionDecision, "deny");
   assert.match(combined.permissionDecisionReason, /worktree|protected/i);
-  assert.match(combined.additionalContext, /Check worktree before git/);
+  assert.equal(combined.additionalContext, undefined, "a guard deny skips lessons");
   assert.ok(run(cache, "PreCompact", "checkpoint-hook", {}).trim());
   run(cache, "UserPromptSubmit", "model-advisor", { prompt: "hello" });
   assert.equal(json(path.join(ws, ".dodd/advisor/test.json")).prompts, 1);
