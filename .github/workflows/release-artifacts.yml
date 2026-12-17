@@ -12,9 +12,14 @@ name: release-artifacts
 # manifest, the MCP smoke (artifact-check.mjs). It then starts the extracted artifact
 # and checks health, every page and doctor's integrity row (its own core-only-smoke.mjs
 # --core). `sums` takes exactly the expected files from each platform and combines
-# SHA256SUMS. `publish` checks that it has exactly those seven files, attests the six
-# assets (Sigstore build provenance) and uploads them to the release, SHA256SUMS last.
-# A failure anywhere means no upload.
+# SHA256SUMS. `publish` checks that it has exactly those files and SHA256SUMS, attests
+# the assets (Sigstore build provenance) and uploads them to the release, SHA256SUMS last.
+# win32-x64 and linux-x64 are required: a failure in either means no upload (on a re-run,
+# sums may take that platform's file from an earlier attempt of the same tag). darwin-arm64
+# is optional, because GitHub's macOS runners are often unavailable: when its build fails
+# or never gets a runner, the release ships without it, with a warning. Re-running the
+# build (darwin-arm64) job, or all jobs, on that run later adds it: sums and publish run
+# again, and --clobber replaces SHA256SUMS.
 #
 # workflow_dispatch and pull_request: a dry run of the same jobs but `publish` (no
 # attestation, no upload; artifact names start with dryrun-). With `tag` empty (always,
@@ -139,11 +144,15 @@ jobs:
         include:
           - platform: win32-x64
             os: windows-latest
+            optional: false
           - platform: linux-x64
             os: ubuntu-latest
+            optional: false
           - platform: darwin-arm64
             os: macos-latest
+            optional: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -203,8 +212,11 @@ jobs:
   # that platform's three files, and its .sha256 exactly the tarball's and manifest's lines.
   # Their lines make SHA256SUMS, re-checked after the hand-over. Read-only, so the dry run
   # makes it too.
+  # Runs even when the build matrix did not fully pass (an optional platform failed or got
+  # no runner); a missing required platform still fails it at its download.
   sums:
     needs: [tag, build]
+    if: ${{ !cancelled() && needs.tag.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -218,7 +230,9 @@ jobs:
         with:
           name: ${{ needs.tag.outputs.prefix }}dodd-core-linux-x64
           path: in/linux-x64
+      # Optional platform: a missing artifact is allowed here and checked below.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
           name: ${{ needs.tag.outputs.prefix }}dodd-core-darwin-arm64
           path: in/darwin-arm64
@@ -233,6 +247,10 @@ jobs:
           : > out/lines
           for p in win32-x64 linux-x64 darwin-arm64; do
             stem="dodd-core-$VERSION-$p"
+            if [ "$p" = darwin-arm64 ] && [ -z "$(ls -A "in/$p" 2>/dev/null)" ]; then
+              echo "::warning::no darwin-arm64 build (it failed or got no macOS runner): this release ships without it; re-run the darwin-arm64 build job to add it"
+              continue
+            fi
             want="$(printf '%s\n' "$stem.dodd-release.json" "$stem.tar.gz" "$stem.tar.gz.sha256" | LC_ALL=C sort)"
             got="$(ls -A "in/$p" | LC_ALL=C sort)"
             if [ "$got" != "$want" ]; then
@@ -267,11 +285,12 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # Release only: exactly the seven expected files, checked again; attest the six assets
-  # listed in SHA256SUMS and upload them by name, SHA256SUMS last. No checkout: this job,
-  # the only one that can write, runs no code from the repository.
+  # Release only: exactly the expected files, checked again (both required platforms, and
+  # darwin-arm64's pair only if it was built); attest the assets listed in SHA256SUMS and
+  # upload them by name, SHA256SUMS last. No checkout: this job, the only one that can
+  # write, runs no code from the repository.
   publish:
-    if: github.event_name == 'release'
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.tag.result == 'success' && needs.sums.result == 'success' }}
     needs: [tag, sums]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -291,15 +310,22 @@ jobs:
         working-directory: dist
         run: |
           set -euo pipefail
-          want="$(for p in win32-x64 linux-x64 darwin-arm64; do printf '%s\n' "dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json"; done | LC_ALL=C sort)"
+          platforms="win32-x64 linux-x64"
+          if [ -e "dodd-core-$VERSION-darwin-arm64.tar.gz" ] || [ -e "dodd-core-$VERSION-darwin-arm64.dodd-release.json" ]; then
+            platforms="$platforms darwin-arm64"
+          else
+            echo "::warning::publishing without darwin-arm64"
+          fi
+          want="$(for p in $platforms; do printf '%s\n' "dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json"; done | LC_ALL=C sort)"
           if [ "$(ls -A | LC_ALL=C sort)" != "$(printf '%s\nSHA256SUMS\n' "$want" | LC_ALL=C sort)" ]; then
             echo "::error::unexpected release files: $(ls -A | tr '\n' ' ')"
             exit 1
           fi
           if [ "$(awk '{ print $2 }' SHA256SUMS | LC_ALL=C sort)" != "$want" ]; then
-            echo "::error::SHA256SUMS does not list exactly the six assets"
+            echo "::error::SHA256SUMS does not list exactly the built assets"
             exit 1
           fi
+          echo "PLATFORMS=$platforms" >> "$GITHUB_ENV"
           sha256sum --check --strict SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -313,7 +339,7 @@ jobs:
         run: |
           set -euo pipefail
           files=()
-          for p in win32-x64 linux-x64 darwin-arm64; do
+          for p in $PLATFORMS; do
             files+=("dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json")
           done
           gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
