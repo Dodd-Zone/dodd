@@ -109,12 +109,18 @@ async function main() {
       mkdirSync(join(standalone, "content"), { recursive: true });
       mkdirSync(join(standalone, stateName));
       const standaloneSubject = installedTaskSubject({ ...host, workspaceRoot: standalone }, packId);
+      if (stateName === ".jarvis") {
+        assert.equal(standaloneSubject, null, "old state cannot establish a grant identity");
+        assert.equal(existsSync(join(standalone, ".dodd")), false);
+        continue;
+      }
       assert.ok(standaloneSubject);
       const standaloneStore = openInstalledTaskGrantStore(standalone);
       const localGrant = { ...grant, ...standaloneSubject };
       const saved = standaloneStore.write({ packId, grant: localGrant, ifRevision: null });
       assert.deepEqual(standaloneStore.readGrant(packId), localGrant);
-      assert.ok(existsSync(join(standalone, stateName, "pack-grants.json")));
+      assert.ok(existsSync(join(standalone, ".dodd", "pack-grants.json")));
+      assert.equal(existsSync(join(standalone, ".jarvis", "pack-grants.json")), false);
       assert.deepEqual(standaloneStore.write({ packId, grant: null, ifRevision: saved.revision }).grants, []);
     }
     console.log("Standalone workspaces use private state with Git available and no repository.");

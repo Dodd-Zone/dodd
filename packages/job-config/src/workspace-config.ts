@@ -196,7 +196,7 @@ export interface LoadedWorkspaceConfig {
 // Keyed by mtime AND size: a write and a hand edit can land in the same mtime tick.
 const cache = new Map<string, { stamp: string; loaded: LoadedWorkspaceConfig }>();
 
-/** Load <workspaceRoot>/dodd.config.yaml (the old jarvis.config.yaml while only that exists, see configFileOf), or an explicit file path, cached by mtime. */
+/** Load <workspaceRoot>/dodd.config.yaml, or an explicit file path, cached by mtime. */
 export function loadWorkspaceConfig(workspaceRoot: string, filePath?: string): LoadedWorkspaceConfig {
   const path = filePath ?? configFileOf(workspaceRoot);
   if (!existsSync(path)) return { path, exists: false, config: {} };

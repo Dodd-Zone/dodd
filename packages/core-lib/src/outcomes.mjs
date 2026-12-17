@@ -396,14 +396,12 @@ function withIdLock(dir, id, fn) {
 
 // ---- pending markers ---------------------------------------------------------------------
 function stateDirOf(workspaceRoot) {
-  for (const name of [".dodd", ".jarvis"]) {
-    try {
-      if (lstatSync(join(workspaceRoot, name)).isDirectory()) return join(workspaceRoot, name);
-    } catch {
-      /* try the next name */
-    }
+  const dir = join(workspaceRoot, ".dodd");
+  try {
+    return lstatSync(dir).isDirectory() ? dir : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 const markerFile = (state, store, id) => join(state, "outcomes-pending", store, `${outcomeFile(id)}.json`);
 function setMarker(workspaceRoot, outcome) {

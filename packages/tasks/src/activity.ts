@@ -39,7 +39,7 @@ function dirOf(stateDir: string): string {
   return join(stateDir, "activity");
 }
 
-/** The workspace's state folder from its content folder (<root>/content -> <root>/.dodd, or the old .jarvis while only that exists). */
+/** The workspace's state folder from its content folder (<root>/content -> <root>/.dodd). */
 export function stateDirOf(contentDir: string): string {
   return workspaceStateDir(dirname(contentDir));
 }
