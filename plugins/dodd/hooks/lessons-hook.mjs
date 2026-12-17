@@ -55,15 +55,13 @@ import {
   toolInputText,
   updateSessionState,
 } from "../../../packages/lessons/src/store.mjs";
-import { aliasLegacyEnv, stateDirOf } from "../../../packages/lessons/src/names.mjs";
+import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { PAUSED_LINE, pendingGroups, readRequests, scanSkills } from "../../../packages/activation/src/index.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { findGitInvocations } from "./git-guard-lib.mjs";
 import { delegatedClaudeSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
-
-aliasLegacyEnv(); // pre-rename JARVIS_* settings still apply (core 0.2.0)
 
 const EVENT = { "session-start": "SessionStart", prompt: "UserPromptSubmit", tool: "PreToolUse", stop: "Stop" };
 /** A session with at least this many tool calls is worth a log. Stop fires at the
