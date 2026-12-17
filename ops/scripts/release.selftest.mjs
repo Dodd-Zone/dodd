@@ -208,8 +208,8 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const jobRunner = (name) => (ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0].match(/runs-on: (.+)/)?.[1];
   const workflows = fs.readdirSync(path.join(HERE, '..', '..', '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
   check('ci.yml: the self-test jobs, the browser job and the short jobs run on ubuntu-latest',
-    ['checks', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'council-gate', 'ci-summary'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
-    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 9);
+    ['checks', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
+    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 8);
   // The guard reads each job on its own; its parser is checked on workflows it must refuse first.
   const bad = {
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',

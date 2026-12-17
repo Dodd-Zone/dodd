@@ -1,8 +1,11 @@
 // The council verdict as a commit status (docs/shipping.md, "Landing: merge queue"):
 // the `dodd/council` context on a PR head says whether the council passed exactly
-// that commit. council-status.mjs posts it, council-gate.mjs (the merge_group job
-// of ci.yml) reads it. All GitHub access goes through lib/gh.mjs, so the
-// self-tests run against a fake gh (DODD_GH_BIN).
+// that commit. council-status.mjs posts it on a PR head and council-queue-reporter.mjs on
+// a merge-queue commit, both with the token of the council GitHub App (the trust root: no
+// workflow of a PR holds it, and the ruleset pins the context to that app); council-gate.mjs
+// and train.mjs read it. All GitHub access goes through lib/gh.mjs, so the self-tests run
+// against a fake gh (DODD_GH_BIN).
+import { spawnSync } from 'node:child_process';
 import { runGh } from './gh.mjs';
 
 export const COUNCIL_CONTEXT = 'dodd/council';
@@ -65,38 +68,88 @@ export function councilStatusOf(repo, sha, env) {
   return hit ? { state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null, creator: hit.creator?.login ?? null, creatorId: hit.creator?.id != null ? String(hit.creator.id) : null } : null;
 }
 
-/**
- * Numeric GitHub user ids from a COUNCIL_STATUS_POSTERS value (spaces, commas or semicolons). Ids, not
- * logins: a login can be renamed or taken over, an id cannot (`gh api users/<login> --jq .id`).
- */
-export const parsePosters = (value) => new Set(String(value ?? '').split(/[\s,;]+/).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)));
+// --- The council app: who may post `dodd/council`
+//
+// Machine configuration of the owner, never a repository or PR value (a PR cannot widen it):
+//   DODD_COUNCIL_APP_BOT          the app's bot account, e.g. "my-app[bot]" (its numeric id is looked up)
+//   DODD_COUNCIL_APP_TOKEN_CMD    a JSON array: the command (and arguments) that prints an installation
+//                                 token of that app to stdout, e.g. ["node", "<path>/token.mjs"]
+//   DODD_COUNCIL_REPO             owner/name for the scheduled reporter
+// A job run by the scheduler gets the same through its module config (DODD_MODULE_CONFIG:
+// councilAppBot, councilAppTokenCommand (a list), councilRepo); a variable in the environment wins.
+// The token is never printed or put on a command line: it is read from the command's stdout and
+// handed to gh as GH_TOKEN in the child's environment.
 
-/**
- * The poster allowlist: the repository variable COUNCIL_STATUS_POSTERS, read through the API only. A
- * value from a shell environment is never used (a stray variable must not widen who is trusted);
- * unreadable or empty gives an empty set, which trusts nobody. (The CI gate receives the same variable
- * through its workflow, see council-gate.mjs.)
- */
-export function loadPosters(repo, env = process.env) {
+/** { bot, tokenCmd (array or null), repo } from the environment and the module config. */
+export function councilConfig(env = process.env) {
+  let mod = {};
   try {
-    return parsePosters(ghApi(`repos/${repo}/actions/variables/COUNCIL_STATUS_POSTERS`, { env })?.value);
+    mod = JSON.parse(env.DODD_MODULE_CONFIG || '{}') ?? {};
+  } catch {
+    mod = {};
+  }
+  let tokenCmd = null;
+  const raw = env.DODD_COUNCIL_APP_TOKEN_CMD;
+  if (raw) {
+    try {
+      tokenCmd = JSON.parse(raw);
+    } catch {
+      tokenCmd = null;
+    }
+  } else if (Array.isArray(mod.councilAppTokenCommand)) tokenCmd = mod.councilAppTokenCommand;
+  if (!Array.isArray(tokenCmd) || tokenCmd.length === 0 || !tokenCmd.every((x) => typeof x === 'string' && x)) tokenCmd = null;
+  return {
+    bot: String(env.DODD_COUNCIL_APP_BOT || mod.councilAppBot || '').trim() || null,
+    tokenCmd,
+    repo: String(env.DODD_COUNCIL_REPO || mod.councilRepo || '').trim() || null,
+  };
+}
+
+/** The installation token printed by the token command. Throws (without the token) when it cannot be had. */
+export function appToken(cfg) {
+  if (!cfg.tokenCmd) throw new Error('no council app token command is configured (DODD_COUNCIL_APP_TOKEN_CMD: a JSON array that prints an installation token)');
+  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  if (r.error || r.status !== 0) throw new Error(`the council app token command failed (${r.error ? r.error.message : `exit ${r.status}`})`);
+  const token = String(r.stdout).trim();
+  if (!/^[A-Za-z0-9_.-]{10,255}$/.test(token)) throw new Error('the council app token command printed something that is not a token');
+  return token;
+}
+
+/** env with GH_TOKEN = the council app's installation token (for the calls that post as the app). */
+export function appEnv(env = process.env, cfg = councilConfig(env)) {
+  return { ...env, GH_TOKEN: appToken(cfg) };
+}
+
+/** The numeric user id of the app's bot account; throws when it is not configured, unknown or not a bot. */
+export function appBotId(env = process.env, cfg = councilConfig(env)) {
+  if (!cfg.bot) throw new Error('no council app is configured (DODD_COUNCIL_APP_BOT, e.g. "my-app[bot]")');
+  if (!/^[A-Za-z0-9-]+\[bot\]$/.test(cfg.bot)) throw new Error('DODD_COUNCIL_APP_BOT must be the bot account of the app ("<slug>[bot]")');
+  const u = ghApi(`users/${encodeURIComponent(cfg.bot)}`, { env });
+  if (!u || u.type !== 'Bot' || String(u.login).toLowerCase() !== cfg.bot.toLowerCase() || !Number.isInteger(u.id)) throw new Error(`${cfg.bot} is not a bot account`);
+  return String(u.id);
+}
+
+/** The ids whose `dodd/council` success counts: the council app's bot. Empty (trusts nobody) when it cannot be resolved. */
+export function trustedPosters(env = process.env) {
+  try {
+    return new Set([appBotId(env)]);
   } catch {
     return new Set();
   }
 }
 
 /**
- * Is this status a trusted council PASS for PR <pr>? { ok, reason }. Success, created by a user id in the
- * allowlist whose login is not the Actions bot, and bound to this PR into `stage` (its description names
+ * Is this status a trusted council PASS for PR <pr>? { ok, reason }. Success, created by a user id in
+ * `posters` (the council app's bot, trustedPosters()) whose login is not the Actions bot, and bound to this PR into `stage` (its description names
  * them). Fails closed: no allowlist, no creator, no binding, any other state.
  */
 export function trustedCouncilPass(status, posters, pr) {
-  if (!posters || posters.size === 0) return { ok: false, reason: 'COUNCIL_STATUS_POSTERS is empty or unset, so no council status is trusted' };
+  if (!posters || posters.size === 0) return { ok: false, reason: 'no council app is configured or resolvable (DODD_COUNCIL_APP_BOT), so no council status is trusted' };
   if (!status) return { ok: false, reason: 'has no dodd/council status' };
   if (status.state !== 'success') return { ok: false, reason: `council is ${status.state}` };
   if (!status.creatorId) return { ok: false, reason: 'its dodd/council status has no known creator' };
   if (String(status.creator ?? '').toLowerCase() === BOT_POSTER) return { ok: false, reason: `its dodd/council status was posted by ${BOT_POSTER}` };
-  if (!posters.has(String(status.creatorId))) return { ok: false, reason: `its dodd/council status was posted by ${status.creator ?? 'user'} (id ${status.creatorId}), who is not in COUNCIL_STATUS_POSTERS` };
+  if (!posters.has(String(status.creatorId))) return { ok: false, reason: `its dodd/council status was posted by ${status.creator ?? 'user'} (id ${status.creatorId}), who is not the council app (${[...posters].join(', ')})` };
   const b = parseBinding(status.description);
   if (!b) return { ok: false, reason: 'its dodd/council status is not bound to a PR and base (no "pr=<n> base=stage@<sha>")' };
   if (b.pr !== Number(pr)) return { ok: false, reason: `its dodd/council status was given to PR #${b.pr}, not #${pr}` };

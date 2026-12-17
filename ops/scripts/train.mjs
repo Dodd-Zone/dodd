@@ -15,9 +15,9 @@
 //          trailer: the train branch itself is the record of its members and base.
 // status   the members, whether stage moved, and the ci run on the train head.
 // land     only when stage is still the train's base, every member is open at its
-//          pinned head with a trusted `dodd/council` success on it (created by a user id in the
-//          repository variable COUNCIL_STATUS_POSTERS, never github-actions[bot]; bound to that PR
-//          into stage, its base covered by stage; there is no way to skip it), and a full ci
+//          pinned head with a trusted `dodd/council` success on it (created by the council GitHub
+//          App's bot, DODD_COUNCIL_APP_BOT in the owner's environment, see lib/council.mjs; bound to
+//          that PR into stage, its base covered by stage; there is no way to skip it), and a full ci
 //          run passed on the train head: merge train/<n>
 //          into stage (a merge commit, the same tree), push stage, delete the train
 //          branch, then check that GitHub marked each member merged.
@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { runGh } from './lib/gh.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { STAGE, passedPushChecks, sleepSync } from './lib/release-flow.mjs';
-import { baseCovered, councilStatusOf, loadPosters, trustedCouncilPass } from './lib/council.mjs';
+import { baseCovered, councilStatusOf, trustedCouncilPass, trustedPosters } from './lib/council.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
@@ -161,11 +161,11 @@ function checkMembers(repo, list) {
 /**
  * Every member's pinned head must carry a trusted council PASS (lib/council.mjs, trustedCouncilPass):
  * bound to that PR into stage, with its base covered by <stageTip> (the train's base = stage now),
- * from a poster id in the repository variable (read through the API only). Not skippable. Refuses
+ * from the council app's bot (the owner's machine configuration, never a repository value). Not skippable. Refuses
  * naming each failing PR.
  */
 function requireCouncil(repo, members, stageTip) {
-  const posters = loadPosters(repo, process.env);
+  const posters = trustedPosters(process.env);
   const bad = members.map((m) => {
     let t;
     try {

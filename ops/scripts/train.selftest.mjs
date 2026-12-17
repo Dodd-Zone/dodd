@@ -88,7 +88,7 @@ put(stub, [
   '}',
   // The council status of a head (state.council[sha]: 'none' or { state, login, id, pr, base, branch, bound };
   // default: a success from "coordinator" (id 1001) bound to the PR of that head into stage at the current
-  // stage tip) and the poster allowlist variable (state.posters, default "1001"; null: unreadable).
+  // stage tip) and the council app's bot account (state.posters = its user id, default "1001"; null: unknown).
   "if (args[0] === 'api' && /\\/commits\\/[0-9a-f]+\\/statuses/.test(args[1])) {",
   "  const sha = /\\/commits\\/([0-9a-f]+)\\/statuses/.exec(args[1])[1];",
   "  const c = st.council?.[sha] ?? { state: 'success', login: 'coordinator' };",
@@ -102,9 +102,9 @@ put(stub, [
   "  const anc = a === b || spawnSync('git', ['--git-dir', process.env.STUB_ORIGIN, 'merge-base', '--is-ancestor', a, b]).status === 0;",
   "  out({ status: a === b ? 'identical' : anc ? 'ahead' : 'diverged' });",
   '}',
-  "if (args[0] === 'api' && args[1].includes('/actions/variables/COUNCIL_STATUS_POSTERS')) {",
-  "  if (st.posters === null) { process.stderr.write('HTTP 404\\n'); process.exit(1); }",
-  "  out({ name: 'COUNCIL_STATUS_POSTERS', value: st.posters ?? '1001' });",
+  "if (args[0] === 'api' && args[1].startsWith('users/')) {",
+  "  if (st.posters === null || st.posters === '' || args[1] !== 'users/council-app%5Bbot%5D') { process.stderr.write('HTTP 404\\n'); process.exit(1); }",
+  "  out({ login: 'council-app[bot]', type: 'Bot', id: Number(st.posters ?? '1001') });",
   '}',
   "if (args[0] === 'api' && args[1].includes('/workflows/ci.yml/runs?')) {",
   "  const q = new URLSearchParams(args[1].split('?')[1]);",
@@ -135,7 +135,7 @@ const saveGh = () => fs.writeFileSync(state, JSON.stringify(gh));
 const trainEnv = (extra, ...args) => {
   const r = spawnSync(process.execPath, [TRAIN, ...args, '--dir', dir, '--repo', 'o/r'], {
     encoding: 'utf8', timeout: 120_000,
-    env: { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, STUB_STATE: state, STUB_ORIGIN: origin, DODD_TRAIN_POLL_MS: '1', GH_TOKEN: '', DODD_GH_ACCOUNTS: '', ...extra },
+    env: { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, STUB_STATE: state, STUB_ORIGIN: origin, DODD_TRAIN_POLL_MS: '1', GH_TOKEN: '', DODD_GH_ACCOUNTS: '', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: '', ...extra },
   });
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
 };
@@ -271,27 +271,22 @@ try {
   const OTHER_BASE = 'f'.repeat(40);
   refuseCouncil('a member with no dodd/council status', { [A]: 'none' }, '1001', /#11 has no dodd\/council status/);
   refuseCouncil('a council FIX', { [A]: { state: 'failure', login: 'coordinator' } }, '1001', /#11 council is failure/);
-  refuseCouncil('a PASS posted by a user id outside COUNCIL_STATUS_POSTERS (same login, other id)', { [A]: { state: 'success', login: 'coordinator', id: 777 } }, '1001', /posted by coordinator \(id 777\), who is not in COUNCIL_STATUS_POSTERS/);
-  refuseCouncil('a PASS posted by github-actions[bot], even when its id is listed', { [A]: { state: 'success', login: 'github-actions[bot]', id: 41898282 } }, '1001 41898282', /posted by github-actions\[bot\]/);
-  refuseCouncil('a login in the variable instead of an id', {}, 'coordinator', /COUNCIL_STATUS_POSTERS is empty or unset/);
-  refuseCouncil('an empty COUNCIL_STATUS_POSTERS (nobody is trusted)', {}, '', /COUNCIL_STATUS_POSTERS is empty or unset/);
-  refuseCouncil('an unreadable COUNCIL_STATUS_POSTERS', {}, null, /COUNCIL_STATUS_POSTERS is empty or unset/);
+  refuseCouncil('a PASS posted by a user that is not the council app (same login, other id)', { [A]: { state: 'success', login: 'coordinator', id: 777 } }, '1001', /posted by coordinator \(id 777\), who is not the council app \(1001\)/);
+  refuseCouncil('a PASS posted by github-actions[bot], even when its id is the app\'s', { [A]: { state: 'success', login: 'github-actions[bot]', id: 41898282 } }, '41898282', /posted by github-actions\[bot\]/);
+    refuseCouncil('a council app bot that does not resolve (nobody is trusted)', {}, null, /no council app is configured or resolvable/);
   refuseCouncil('a PASS given to another PR (copied onto this head)', { [A]: { state: 'success', login: 'coordinator', pr: 99 } }, '1001', /given to PR #99, not #11/);
   refuseCouncil('a PASS given against another branch than stage', { [A]: { state: 'success', login: 'coordinator', branch: 'feat/lower' } }, '1001', /given against feat\/lower, not stage/);
   refuseCouncil('a PASS with no binding', { [A]: { state: 'success', login: 'coordinator', bound: false } }, '1001', /not bound to a PR and base/);
   refuseCouncil('a PASS whose base is not in the history of stage', { [A]: { state: 'success', login: 'coordinator', base: OTHER_BASE } }, '1001', /not in the history of stage/);
-  // a shell variable never widens or replaces the allowlist (the variable is the only source)
+  // the council app is the machine's configuration: nothing in the repository or a PR widens it
+  r = trainEnv({ DODD_COUNCIL_APP_BOT: '' }, 'land', '1');
+  check('no council app configured: land refuses, nobody is trusted', r.status === 1 && /no council app is configured or resolvable/.test(r.out) && ref('stage') === stage1, r);
   gh.council = { [A]: { state: 'success', login: 'coordinator', id: 777 } };
   gh.posters = '1001';
   saveGh();
   r = trainEnv({ COUNCIL_STATUS_POSTERS: '777' }, 'land', '1');
-  check('a COUNCIL_STATUS_POSTERS shell variable is ignored: id 777 stays untrusted', r.status === 1 && /id 777\), who is not in COUNCIL_STATUS_POSTERS/.test(r.out) && ref('stage') === stage1, r);
+  check('an old COUNCIL_STATUS_POSTERS value changes nothing: id 777 stays untrusted', r.status === 1 && /id 777\), who is not the council app/.test(r.out) && ref('stage') === stage1, r);
   gh.council = {};
-  gh.posters = '';
-  saveGh();
-  r = trainEnv({ COUNCIL_STATUS_POSTERS: '1001' }, 'land', '1');
-  check('a COUNCIL_STATUS_POSTERS shell variable cannot replace an empty repository variable', r.status === 1 && /COUNCIL_STATUS_POSTERS is empty or unset/.test(r.out), r);
-  gh.posters = '1001';
   saveGh();
   r = train('land', '1', '--no-council-check', '--dry-run');
   check('--no-council-check no longer exists: usage error, nothing lands', r.status === 2 && /unknown|usage/i.test(r.out) && ref('stage') === stage1, r);

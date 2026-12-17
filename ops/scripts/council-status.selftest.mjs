@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { BOT_POSTER, baseCovered, bindingSuffix, councilStatusOf, loadPosters, normalizeState, parseBinding, parsePosters, SHA_RE, trustedCouncilPass } from './lib/council.mjs';
+import { BOT_POSTER, appBotId, appEnv, appToken, baseCovered, bindingSuffix, councilConfig, councilStatusOf, normalizeState, parseBinding, SHA_RE, trustedCouncilPass, trustedPosters } from './lib/council.mjs';
 import { parseArgs } from './council-status.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -26,8 +26,12 @@ const H = (c) => c.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-status-selftest-'));
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
-const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile };
-for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL']) delete base[k];
+// The council app: a fake token command prints a fake installation token; the stub refuses a POST without it.
+const TOKEN = 'ghs_selftesttoken0123456789';
+const tokenScript = path.join(tmp, 'token.mjs');
+fs.writeFileSync(tokenScript, `process.stdout.write('${TOKEN}\\n');`);
+const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_TOKEN: TOKEN, DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO']) delete base[k];
 const put = (st) => fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], prs: {}, ...st }));
 const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 const run = (script, args, env = {}) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { encoding: 'utf8', env: { ...base, ...env } });
@@ -61,6 +65,28 @@ check('the POST is dodd/council = success on the head', st.posts[0]?.sha === H('
 const BIND = ` pr=7 base=stage@${'b'.repeat(40)}`;
 check('the description carries verdict, tier, scores, round and the binding to PR, branch and base commit', st.posts[0]?.description === `PASS T1 scores 9/9/8 round 2${BIND}`, st.posts[0]);
 check('it prints the resulting combined status', r.stdout.includes(`dodd/council: success (PASS T1 scores 9/9/8 round 2${BIND})`), r.stdout);
+
+// --- posted as the council app: the token comes from the configured command and only reaches gh's environment
+check('the POST carries the app installation token (the stub refuses any other), and the token is never printed', st.posts[0]?.token === true && !r.stdout.includes(TOKEN) && !r.stderr.includes(TOKEN), { posts: st.posts });
+put({ prs: { 7: { state: 'open', head: H('a') } } });
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_TOKEN_CMD: '' });
+check('no token command: refused, nothing posted (a user token is never used)', r.status === 1 && get().posts.length === 0 && /council app is not usable.*no council app token command/.test(r.stderr), { r, posts: get().posts });
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_BOT: '' });
+check('no app bot configured: refused, nothing posted', r.status === 1 && get().posts.length === 0 && /no council app is configured/.test(r.stderr), r);
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_BOT: 'someone-else' });
+check('a bot name that is not "<slug>[bot]" is refused', r.status === 1 && get().posts.length === 0 && /must be the bot account/.test(r.stderr), r);
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, '-e', 'process.exit(3)']) });
+check('a failing token command: refused, nothing posted, the message names no token', r.status === 1 && get().posts.length === 0 && /token command failed/.test(r.stderr), r);
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, '-e', "process.stdout.write('not a token!')"]) });
+check('a token command that prints something else: refused', r.status === 1 && get().posts.length === 0 && /not a token/.test(r.stderr), r);
+r = run('council-status.mjs', status([]), { STUB_TOKEN: 'ghs_anotherfaketoken987654321' });
+check('a POST the API refuses (the app lacks statuses: write) is a failure, nothing recorded', r.status === 1 && get().posts.length === 0 && /403|failed/.test(r.stderr), r);
+r = run('council-status.mjs', status([]), { STUB_CREATOR: 'mallory', STUB_CREATOR_ID: '777' });
+check('the status read back is not the app\'s: exit 3, said so', r.status === 3 && /not the council app's/.test(r.stderr), r);
+put({ users: { 'council-app[bot]': { id: 5001, type: 'User' } }, prs: { 7: { state: 'open', head: H('a') } } });
+r = run('council-status.mjs', status([]));
+check('an app bot name that resolves to a non-bot account is refused', r.status === 1 && get().posts.length === 0 && /not a bot account/.test(r.stderr), r);
+put({ prs: { 7: { state: 'open', head: H('a') } } });
 
 // --- a PASS only for a PR that targets the integration branch (a stacked PR gets it after retargeting)
 put({ prs: { 7: { state: 'open', head: H('a'), base: 'feat/lower-layer' } } });
@@ -110,20 +136,26 @@ const env = { ...base };
 const cs = councilStatusOf(REPO, H('1'), env);
 check('councilStatusOf: the newest council status, its creator login and id', cs?.state === 'success' && cs.creator === 'Coordinator' && cs.creatorId === '1001', cs);
 check('councilStatusOf: another context only is none', councilStatusOf(REPO, H('2'), env) === null && councilStatusOf(REPO, H('3'), env) === null);
-check('parsePosters: numeric user ids only (a login is ignored: fails closed)', JSON.stringify([...parsePosters(' 12,34; 56  alice 7x ')]) === '["12","34","56"]' && parsePosters('').size === 0 && parsePosters(undefined).size === 0);
+check('councilConfig: the environment first, then the module config; a bad token command is none', (() => {
+  const mod = JSON.stringify({ councilAppBot: 'mod-app[bot]', councilAppTokenCommand: ['node', 'x.mjs'], councilRepo: 'o/mod' });
+  const c1 = councilConfig({ DODD_MODULE_CONFIG: mod });
+  const c2 = councilConfig({ DODD_MODULE_CONFIG: mod, DODD_COUNCIL_APP_BOT: 'env-app[bot]', DODD_COUNCIL_REPO: 'o/env', DODD_COUNCIL_APP_TOKEN_CMD: '["node","y.mjs"]' });
+  const c3 = councilConfig({ DODD_COUNCIL_APP_TOKEN_CMD: 'node y.mjs', DODD_MODULE_CONFIG: '{' });
+  return c1.bot === 'mod-app[bot]' && c1.tokenCmd.join() === 'node,x.mjs' && c1.repo === 'o/mod' && c2.bot === 'env-app[bot]' && c2.tokenCmd.join() === 'node,y.mjs' && c2.repo === 'o/env' && c3.tokenCmd === null && c3.bot === null;
+})());
+check('appToken / appEnv: the token reaches only the returned environment', appToken(councilConfig(env)) === TOKEN && appEnv(env).GH_TOKEN === TOKEN && env.GH_TOKEN === undefined);
+put({});
+check('appBotId / trustedPosters: the numeric id of the configured bot, looked up by name; an unknown or unset bot trusts nobody', appBotId(env) === '5001' && [...trustedPosters(env)].join() === '5001' && trustedPosters({ ...env, DODD_COUNCIL_APP_BOT: 'ghost[bot]' }).size === 0 && trustedPosters({ ...env, DODD_COUNCIL_APP_BOT: '' }).size === 0);
 const T = (state, creator, creatorId, description = D7) => ({ state, description, creator, creatorId }); // what councilStatusOf returns
-const posters = parsePosters('1001');
+const posters = new Set(['1001']);
 check('trusted: success from an allowlisted id (its login may change) bound to this PR into stage', trustedCouncilPass(cs, posters, 7).ok && trustedCouncilPass(T('success', 'renamed-login', '1001'), posters, 7).ok);
-check('not trusted: an empty allowlist fails closed', !trustedCouncilPass(cs, new Set(), 7).ok && /empty or unset/.test(trustedCouncilPass(cs, new Set(), 7).reason));
-check('not trusted: an id outside the allowlist, even with a listed login-like name', /not in COUNCIL_STATUS_POSTERS/.test(trustedCouncilPass(T('success', 'coordinator', '2002'), posters, 7).reason));
-check(`not trusted: ${BOT_POSTER}, even when its id is listed`, !trustedCouncilPass(T('success', BOT_POSTER, '41898282'), parsePosters('41898282'), 7).ok && /github-actions\[bot\]/.test(trustedCouncilPass(T('success', BOT_POSTER, '41898282'), parsePosters('41898282'), 7).reason));
+check('not trusted: an empty allowlist fails closed', !trustedCouncilPass(cs, new Set(), 7).ok && /no council app is configured/.test(trustedCouncilPass(cs, new Set(), 7).reason));
+check('not trusted: an id outside the allowlist, even with a listed login-like name', /who is not the council app \(1001\)/.test(trustedCouncilPass(T('success', 'coordinator', '2002'), posters, 7).reason));
+check(`not trusted: ${BOT_POSTER}, even when its id is listed`, !trustedCouncilPass(T('success', BOT_POSTER, '41898282'), new Set(['41898282']), 7).ok && /github-actions\[bot\]/.test(trustedCouncilPass(T('success', BOT_POSTER, '41898282'), new Set(['41898282']), 7).reason));
 check('not trusted: no creator, no status, failure, pending', !trustedCouncilPass(T('success', undefined, null), posters, 7).ok && !trustedCouncilPass(null, posters, 7).ok && !trustedCouncilPass(T('failure', 'c', '1001'), posters, 7).ok && !trustedCouncilPass(T('pending', 'c', '1001'), posters, 7).ok);
 check('not trusted: a PASS bound to another PR (a status copied from PR 8 to PR 7)', /given to PR #8, not #7/.test(trustedCouncilPass(T('success', 'c', '1001', `PASS${bindingSuffix(8, 'stage', 'b'.repeat(40))}`), posters, 7).reason));
 check('not trusted: a PASS given against another branch (a stacked PR reviewed against its lower layer)', /against feat\/lower, not stage/.test(trustedCouncilPass(T('success', 'c', '1001', `PASS${bindingSuffix(7, 'feat/lower', 'b'.repeat(40))}`), posters, 7).reason));
 check('not trusted: a PASS with no binding', /not bound to a PR and base/.test(trustedCouncilPass(T('success', 'c', '1001', 'PASS T1 scores 9/9/9'), posters, 7).reason));
-put({ variables: { COUNCIL_STATUS_POSTERS: '11 22' } });
-check('loadPosters: the repository variable through the API; a shell environment value is never used; unreadable is nobody',
-  [...loadPosters(REPO, { ...env, COUNCIL_STATUS_POSTERS: '999' })].join() === '11,22' && loadPosters(REPO, { ...env, STUB_FAIL: 'variables' }).size === 0);
 put({ compare: { [`${H('1')}...${H('2')}`]: 'behind', [`${H('3')}...${H('2')}`]: 'diverged', [`${H('4')}...${H('2')}`]: 'identical' } });
 check('baseCovered: the base is an ancestor of the tip (ahead) or the tip itself (identical), not behind or diverged', baseCovered(REPO, H('5'), H('2'), env) && baseCovered(REPO, H('4'), H('2'), env) && !baseCovered(REPO, H('1'), H('2'), env) && !baseCovered(REPO, H('3'), H('2'), env));
 put({ prs: { 7: { state: 'open', head: H('a') } } });

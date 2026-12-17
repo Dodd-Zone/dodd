@@ -5,7 +5,12 @@
 //                                              description, creator: { login, id } }
 //   GET .../commits/<sha>/status               the combined status (newest status of each context)
 //   POST .../statuses/<sha>                    recorded in state.posts, put first in state.statuses[sha] with
-//                                              creator STUB_CREATOR / STUB_CREATOR_ID (default "coordinator", 1001)
+//                                              creator STUB_CREATOR / STUB_CREATOR_ID (default "council-app[bot]", 5001);
+//                                              refused with 403 unless GH_TOKEN equals STUB_TOKEN (when that is set);
+//                                              posts record `token: true|false` (the fake token matched), never the token
+//   GET users/<login>                          state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
+//   graphql (merge queue)                      state.queue = null (no queue) or the entries' nodes
+//                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }]
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/<a>...<b> with --jq        state.commits = [{ sha, parents: [..], subject }], printed as the
@@ -20,6 +25,7 @@ const endpoint = full.split('?')[0];
 if (process.env.STUB_FAIL && full.includes(process.env.STUB_FAIL)) { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
 const out = (v) => { process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v)); process.exit(0); };
 let m;
+if (endpoint === 'graphql') out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { nodes: st.queue } } } } });
 if ((m = /^repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(endpoint))) {
   const p = st.prs[m[1]];
   if (!p) { process.stderr.write('HTTP 404\n'); process.exit(1); }
@@ -32,13 +38,20 @@ if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint)
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
-  st.posts.push({ sha: m[1], method: args[args.indexOf('--method') + 1], ...f });
-  st.statuses[m[1]] = [{ context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'coordinator', id: Number(process.env.STUB_CREATOR_ID || 1001) } }, ...(st.statuses[m[1]] ?? [])];
+  if (process.env.STUB_TOKEN && process.env.GH_TOKEN !== process.env.STUB_TOKEN) { process.stderr.write('HTTP 403: Resource not accessible by integration\n'); process.exit(1); }
+  st.posts.push({ sha: m[1], method: args[args.indexOf('--method') + 1], token: !!process.env.STUB_TOKEN && process.env.GH_TOKEN === process.env.STUB_TOKEN, ...f });
+  st.statuses[m[1]] = [{ context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'council-app[bot]', id: Number(process.env.STUB_CREATOR_ID || 5001) } }, ...(st.statuses[m[1]] ?? [])];
   fs.writeFileSync(file, JSON.stringify(st)); out({ id: 1 });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
   if (args.includes('--jq')) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(',')}\t${c.subject}`).join('\n') + '\n');
   out({ status: st.compare?.[m[1]] ?? 'ahead' });
+}
+if ((m = /^users\/([^/]+)$/.exec(endpoint))) {
+  const login = decodeURIComponent(m[1]);
+  const u = st.users?.[login] ?? (login === 'council-app[bot]' ? { id: 5001, type: 'Bot' } : null);
+  if (!u) { process.stderr.write('HTTP 404\n'); process.exit(1); }
+  out({ login, id: u.id, type: u.type });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/actions\/variables\/([A-Z_]+)$/.exec(endpoint))) {
   const v = st.variables?.[m[1]];
