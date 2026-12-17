@@ -52,7 +52,7 @@ export const ModuleManifestSchema = z
       buildEntry: z.string().min(1).optional(),
     }).strict().optional(),
     /** Values the module's jobs read; supplied by dodd.config.yaml modules.<name>.config. */
-    config: z.record(ModuleConfigFieldSchema).default({}),
+    config: z.record(z.string(), ModuleConfigFieldSchema).default({}),
     requires: z
       .object({
         /** Env keys (names only) the module's scripts expect in the workspace .env files. */
@@ -67,7 +67,7 @@ export const ModuleManifestSchema = z
         core: z.string().optional(),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     /**
      * What the module adds to the dashboard (see moduleContributions). Accepted
      * as-is here and validated separately, so a mistake in a dashboard

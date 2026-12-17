@@ -29,7 +29,7 @@ const toolGrantSchema = z.object({ ...subject, tool: z.string().regex(TOOL_NAME_
 const documentSchema = z.object({
   version: z.literal(1),
   workspace: digest,
-  changeId: z.string().uuid(),
+  changeId: z.guid(),
   grants: z.array(grantSchema).max(256)
     .refine((grants) => new Set(grants.map((grant) => grant.packId)).size === grants.length),
   // Read entry by entry (toolEntries), so a bad tool grant voids only itself, never task.get.
