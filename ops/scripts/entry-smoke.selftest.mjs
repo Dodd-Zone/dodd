@@ -6,6 +6,7 @@
 //
 //   node ops/scripts/entry-smoke.selftest.mjs
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { CORE, affectedEntries, runCase, runEntries } from './entry-smoke.mjs';
 import { ENTRY_SPECS, SKIPPED } from './lib/entry-smoke-specs.mjs';
@@ -48,6 +49,27 @@ check('a change to the smoke spec selects every entry point', hit(['ops/scripts/
 const orphan = affectedEntries(['ops/scripts/lib/no-such-module.mjs']);
 check('a file no entry point reaches selects nothing and is reported', orphan.entries.length === 0 && orphan.unreached.length === 1);
 
+// A deleted or renamed module selects whoever imported it (the base's edges count, not only the head's).
+{
+  const g = scratch('entry-smoke-graph');
+  try {
+    const git = (...a) => spawnSync('git', ['-C', g.dir, '-c', 'user.name=fixture', '-c', 'user.email=fixture@users.noreply.github.com', ...a], { encoding: 'utf8' });
+    fs.mkdirSync(path.join(g.dir, 'ops', 'scripts', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(g.dir, 'ops', 'scripts', 'lib', 'content-move.mjs'), 'export const x = 1;\n');
+    fs.writeFileSync(path.join(g.dir, 'ops', 'scripts', 'move-content.mjs'), "import { x } from './lib/content-move.mjs';\nconsole.log(x);\n");
+    git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+    git('rm', '-q', 'ops/scripts/lib/content-move.mjs'); git('commit', '-q', '-m', 'delete the library');
+    const entries = (opts) => affectedEntries(['ops/scripts/lib/content-move.mjs'], { root: g.dir, ...opts }).entries.map((x) => x.entry);
+    check('a deleted library selects nothing when only the head is read (the gap)', entries({}).length === 0);
+    check('a deleted library selects its former importer when the base is read', entries({ base: 'HEAD~1' }).includes('ops/scripts/move-content.mjs'), entries({ base: 'HEAD~1' }));
+    fs.mkdirSync(path.join(g.dir, 'ops', 'scripts', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(g.dir, 'ops', 'scripts', 'lib', 'content-move2.mjs'), 'export const x = 1;\n');
+    git('add', '-A'); git('commit', '-q', '-m', 'rename it');
+    const renamed = affectedEntries(['ops/scripts/lib/content-move.mjs', 'ops/scripts/lib/content-move2.mjs'], { root: g.dir, base: 'HEAD~2' }).entries.map((x) => x.entry);
+    check('a renamed library selects the importer through its old name', renamed.includes('ops/scripts/move-content.mjs'), renamed);
+  } finally { g.dispose(); }
+}
+
 // 3. The checks fail on a broken command.
 const s = scratch('entry-smoke-selftest');
 try {
@@ -65,6 +87,9 @@ try {
   check('a clean exit that prints a missing-module error fails', /missing-module/.test(problems(noisy, {})), problems(noisy, {}));
   check('output that is not JSON fails when JSON is expected', /not JSON/.test(problems(badJson, { json: ['rows'] })), problems(badJson, { json: ['rows'] }));
   check('JSON without the key fails', /no "ok"/.test(problems(good, { json: ['ok'] })), problems(good, { json: ['ok'] }));
+  const nul = mk('null.mjs', 'console.log("null");\n');
+  check('JSON null is not an object when keys are expected', /null, not an object/.test(problems(nul, { json: ['rows'] })), problems(nul, { json: ['rows'] }));
+  check('a JSON array is not an object when keys are expected', /not an object/.test(problems(mk('arr.mjs', 'console.log("[1]");\n'), { json: ['rows'] })));
   check('a good command passes', problems(good, { json: ['rows'] }) === '');
   check('an unexpected exit code fails', /exit 3/.test(problems(mk('three.mjs', 'console.log("x");process.exit(3)'), {})));
   check('an allowed exit code passes', problems(mk('one.mjs', 'console.log("x");process.exit(1)'), { exit: [0, 1] }) === '');
