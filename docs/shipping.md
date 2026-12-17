@@ -1844,10 +1844,12 @@ moves to 0.60.0: run `migrate.mjs` from that older core until it says "Up to dat
 then switch cores. `doctor.mjs` names what such a workspace still lacks and points
 here: the pre-0.2.0 names (`jarvis.config.yaml`, `.jarvis/`, the `jarvis@jarvis`
 plugin, the `jarvis` MCP server), and a `metaMission` key or meta mission from
-before 0.5.0. The code that read those names stays, so such a workspace still
-starts; rename them with `ops/scripts/migrate-dodd-rename.mjs` (`--user` for
-the user settings) and move Dodd's own sessions into a mission with
-`move-content.mjs`.
+before 0.5.0. Before starting the new runtime, back up the workspace and
+preview `node <core>/ops/scripts/migrate-dodd-rename.mjs --ws <workspace>`.
+Include `--user` only for global Claude settings. Review the plan and repeat
+with `--apply` while the dashboard and sessions are stopped. Update external
+pack manifests to `dodd.module.yaml` separately. Move Dodd's own sessions into
+a mission with `move-content.mjs`.
 
 An install on such a core cannot reach 0.60.0 with Update now or `upgrade.mjs`: the public
 repository's history starts at 0.60.0, so the installed release is not contained in it (the
