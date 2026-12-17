@@ -28,9 +28,13 @@ function pluginSource(root) {
   }
 }
 
+const handler = process.argv[2];
+// The Bash/PowerShell PreToolUse handler also carries the git guard. If its module graph
+// fails to load (a lessons module), the guard alone still runs, as it did as its own handler.
+const carriesGitGuard = handler === "./hooks/lessons-hook.mjs" && process.argv[3] === "tool" && process.argv[4] !== "--guards-only";
+let source;
 try {
-  const handler = process.argv[2];
-  const source = pluginSource(path.dirname(path.resolve(process.argv[1])));
+  source = pluginSource(path.dirname(path.resolve(process.argv[1])));
   if (source && handlers.has(handler)) {
     const file = path.join(source, handler);
     // Preserve the original main-module checks, mode arguments and stdin.
@@ -40,4 +44,13 @@ try {
 } catch {
   // Missing registration, unavailable core or broken dependencies: fail open.
   process.exitCode = 0;
+  if (source && carriesGitGuard) {
+    try {
+      const guard = path.join(source, "hooks", "git-guard.mjs");
+      process.argv[1] = guard; // its main-module check
+      await import(pathToFileURL(guard).href);
+    } catch {
+      /* the guard itself cannot load either: fail open */
+    }
+  }
 }

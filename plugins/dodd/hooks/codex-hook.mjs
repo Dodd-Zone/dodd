@@ -61,7 +61,7 @@ import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
 import { decide as decideGitGuard, holdDecision, outwardDecision } from "./git-guard-lib.mjs";
-import { runLessons } from "./lessons-hook.mjs";
+import { runLessons, STAGE_CHECK_BUDGET_MS } from "./lessons-hook.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
@@ -122,7 +122,10 @@ function runLessonsHook(args, payload, env, deadline) {
   try {
     const mode = args[0];
     const guardsOnly = args.includes("--guards-only");
-    const out = runLessons(mode, payload, { env, guardsOnly });
+    // The remote checks of a push are synchronous and the self-stop timer cannot cut them: they
+    // get what is left of the budget (capped), so the guard's answer lands inside the timeout.
+    const stageBudgetMs = Math.max(0, Math.min(STAGE_CHECK_BUDGET_MS, deadline - Date.now() - 2000));
+    const out = runLessons(mode, payload, { env, guardsOnly, stageBudgetMs });
     return out && typeof out === "object" ? out : null;
   } catch {
     return null;

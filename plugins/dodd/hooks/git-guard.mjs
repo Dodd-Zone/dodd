@@ -54,8 +54,16 @@ const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 // Keep the scanner off the hot path. Only outwardDecision knows which text needs scanning.
 const require = createRequire(import.meta.url);
+// require() of an ES module needs Node 22.12+ (the repo requires 24+). If the scanner cannot
+// load, the outward text is unchecked, so fail closed: a finding makes the guard ask.
 function scan(text) {
-  return require("../../../ops/scripts/lib/leak-rules.mjs").scanOutward(text, CORE);
+  let rules;
+  try {
+    rules = require("../../../ops/scripts/lib/leak-rules.mjs");
+  } catch (e) {
+    return [{ line: 0, rule: "scanner-unavailable", shown: `the leak scanner could not load (${e.code ?? e.message})` }];
+  }
+  return rules.scanOutward(text, CORE);
 }
 
 // The standalone hook historically filters the original stdin, before JSON decoding.

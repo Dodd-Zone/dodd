@@ -64,7 +64,7 @@ import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPr
 import { findGitInvocations } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { delegatedClaudeSession } from "./t3-delegation.mjs";
-import { activeHold, checkStageNow, formatNotices, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
+import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
 
 const EVENT = { "session-start": "SessionStart", prompt: "UserPromptSubmit", tool: "PreToolUse", stop: "Stop" };
@@ -138,6 +138,10 @@ function hasSessionLog(ws, sinceMs, sessionId) {
   return false;
 }
 
+/** All the throttled stage checks of one PreToolUse call may take this long together: the git
+ *  guard shares the process, and its decision must land inside the hook timeout (10 s). */
+export const STAGE_CHECK_BUDGET_MS = 2500;
+
 const inside = (dir, root) => {
   const rel = path.relative(root, dir);
   return !rel.startsWith("..") && !path.isAbsolute(rel);
@@ -165,7 +169,7 @@ export function combinePreToolUse(gitVerdict, lessonsOut) {
  * Run the lessons hook synchronously for one parsed payload; returns the JSON output
  * object or null (never writes to stdout). Used by main(), codex-hook.mjs and agy-hook.mjs.
  */
-export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false } = {}) {
+export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false, stageBudgetMs = STAGE_CHECK_BUDGET_MS } = {}) {
   if (!EVENT[mode] || env.DODD_LESSONS === "0") return null;
   if (mode === "tool" && env.DODD_LESSONS_TOOL === "0") return null;
   const payload = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -219,7 +223,7 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
     candidates = matched.filter((l) => !l.guard);
   }
   candidates = candidates.filter((l) => !seen.has(l.id));
-  const noticeText = notices(mode, ws, cwd, payload, env);
+  const noticeText = notices(mode, ws, cwd, payload, env, stageBudgetMs);
   if (!candidates.length && !extra.length && !gate && !noticeText) return null;
 
   const { text: lessonText, ids } = formatLessons(candidates, CAPS[mode === "tool" ? "tool" : mode], { extra });
@@ -238,6 +242,29 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
   }
   if (!text && !gate) return null;
   return { hookSpecificOutput: out };
+}
+
+/**
+ * The answer for one parsed payload: the git guard's verdict (Bash and PowerShell only) combined
+ * with the lessons'. A guard deny is the answer by itself and lessons are skipped (the decision
+ * cannot depend on how long they take); a lessons error never discards a guard verdict.
+ * run and guard are injectable for the selftest.
+ */
+export function preToolUse(input, { env = process.env, guardsOnly = false, gitGuardOn = false, mode = "tool", run = runLessons, guard = evaluateGitGuard, stageBudgetMs } = {}) {
+  let verdict = null;
+  try {
+    if (gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell")) verdict = guard(input);
+  } catch {
+    // The guard fails open on its own errors, as it does standalone.
+  }
+  if (verdict?.decision === "deny") return combinePreToolUse(verdict, null);
+  let out = null;
+  try {
+    out = run(mode, input, { env, guardsOnly, ...(stageBudgetMs === undefined ? {} : { stageBudgetMs }) });
+  } catch {
+    // A lesson error must never discard an independent git guard decision.
+  }
+  return verdict ? combinePreToolUse(verdict, out) : out;
 }
 
 async function main() {
@@ -261,15 +288,7 @@ async function main() {
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
 
-  const verdict = gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell")
-    ? evaluateGitGuard(input) : null;
-  let out = null;
-  try {
-    out = runLessons(mode, input, { env, guardsOnly: guardsOnlyFlag });
-  } catch {
-    // A lesson error must never discard an independent git guard decision.
-  }
-  const result = verdict ? combinePreToolUse(verdict, out) : out;
+  const result = preToolUse(input, { env, guardsOnly: guardsOnlyFlag, gitGuardOn, mode });
   if (result) emit(result);
 }
 
@@ -1006,7 +1025,7 @@ function commandTargets(command, cwd) {
  * presence record (DODD_PRESENCE=0 turns this off too); DODD_NOTICES=0 alone.
  * Returns the block, or "".
  */
-function notices(mode, ws, cwd, input, env = process.env) {
+function notices(mode, ws, cwd, input, env = process.env, stageBudgetMs = STAGE_CHECK_BUDGET_MS) {
   if (env.DODD_NOTICES === "0" || env.DODD_PRESENCE === "0" || !isSessionId(input.session_id)) return "";
   try {
     const stateDir = stateDirOf(ws);
@@ -1032,7 +1051,17 @@ function notices(mode, ws, cwd, input, env = process.env) {
       }
       if (STAGE_CHECK_RE.test(command)) {
         const checks = targets.length ? targets : rec.repo ? [{ repo: rec.repo, worktree: rec.worktree || cwd }] : [];
-        for (const t of checks) checkStageNow(stateDir, { cwd: t.worktree, repo: t.repo, by: `session ${session.slice(0, 8)}` });
+        // The git guard shares this process and the hook's timeout: all the checks together
+        // get stageBudgetMs, each ls-remote only what is left. A skipped repo is checked next time.
+        const t0 = Date.now();
+        for (const t of checks) {
+          const left = stageBudgetMs - (Date.now() - t0);
+          if (left < 300) break;
+          checkStageNow(stateDir, {
+            cwd: t.worktree, repo: t.repo, by: `session ${session.slice(0, 8)}`,
+            lsRemote: (cwd, branch) => lsRemoteHead(cwd, branch, { timeoutMs: Math.min(4000, left) }),
+          });
+        }
       }
     } else if (mode !== "prompt") return "";
     const list = unreadFor(stateDir, { cursor: rec.noticesSeen ?? rec.startedAt ?? null, repos: repos(), session });
