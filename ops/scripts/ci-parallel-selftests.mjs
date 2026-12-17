@@ -42,6 +42,7 @@ const suites = [
   '../../packages/lessons/src/approval.selftest.mjs',
   'versions.selftest.mjs',
   'release-artifact.selftest.mjs',
+  'pack-artifact.selftest.mjs',
   'release-fetch.selftest.mjs',
   'artifact-check.selftest.mjs',
   'start-dashboard.selftest.mjs',
