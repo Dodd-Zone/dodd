@@ -6,21 +6,22 @@
 //
 //   node ops/scripts/council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> \
 //        --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores "9/9/8"] [--round <n>] [--url <link>]
-//        [--integration-branch stage]
 //
 // Refuses (exit 1, nothing posted) when the PR is not open, --sha is not the PR's current
-// head, or a PASS is asked for a PR that does not target the integration branch (a stacked
-// PR is reviewed against its lower layer: it gets its PASS after retargeting, on the commit
-// that will land). The description ends with the base commit the verdict was given against.
+// head, or a PASS is asked for a PR that does not target `stage` (a stacked PR is reviewed
+// against its lower layer: it gets its PASS after retargeting, on the commit that will land).
+// The description ends with the binding "pr=<n> base=stage@<base sha>": the PR, the branch and
+// the base commit the verdict was given against. The gates count a PASS only for that PR into
+// stage (docs/shipping.md, "Council verdict as a commit status").
 // Exit 2 on a usage error, 3 when the status was posted but reading it back failed.
 // Prints the combined status afterwards.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, ghApi, normalizeState, postCouncilStatus, prNow } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, bindingSuffix, ghApi, normalizeState, postCouncilStatus, prNow } from './lib/council.mjs';
 
-const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>] [--integration-branch <name>]';
+const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>]';
 
 export function parseArgs(argv) {
-  const o = { repo: null, pr: null, sha: null, state: null, tier: null, scores: null, round: null, url: null, 'integration-branch': INTEGRATION_BRANCH };
+  const o = { repo: null, pr: null, sha: null, state: null, tier: null, scores: null, round: null, url: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const key = a.replace(/^--/, '');
@@ -45,12 +46,12 @@ export function recordCouncil(o, env = process.env) {
   if (pr.state !== 'open') throw new Error(`refused: PR #${o.pr} is ${pr.state}, not open`);
   if (pr.head !== o.sha) throw new Error(`refused: --sha ${o.sha.slice(0, 7)} is not the current head of PR #${o.pr} (${String(pr.head).slice(0, 7)}); review the new head first`);
   const state = normalizeState(o.state);
-  const target = o['integration-branch'];
-  if (state === 'success' && pr.base !== target) {
-    throw new Error(`refused: PR #${o.pr} targets ${pr.base}, not ${target}. A PASS recorded now would approve this commit before it is retargeted (a stacked PR was reviewed against its lower layer). Retarget it to ${target}, then record the PASS on the head that will land`);
+  if (state === 'success' && pr.base !== INTEGRATION_BRANCH) {
+    throw new Error(`refused: PR #${o.pr} targets ${pr.base}, not ${INTEGRATION_BRANCH}. A PASS recorded now would approve this commit before it is retargeted (a stacked PR was reviewed against its lower layer). Retarget it to ${INTEGRATION_BRANCH}, then record the PASS on the head that will land`);
   }
-  // The base the verdict was given against ends the description, so the cap never cuts it.
-  const tail = pr.baseSha ? ` base ${String(pr.baseSha).slice(0, 7)}` : '';
+  if (!SHA_RE.test(String(pr.baseSha ?? ''))) throw new Error(`refused: cannot read the base commit of PR #${o.pr}`);
+  // The binding ends the description, so the cap never cuts it.
+  const tail = bindingSuffix(o.pr, pr.base, pr.baseSha);
   const lead = [WORD[state], o.tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
   const description = lead.slice(0, 140 - tail.length) + tail;
   postCouncilStatus(o.repo, o.sha, state, description, { env, url: o.url });
