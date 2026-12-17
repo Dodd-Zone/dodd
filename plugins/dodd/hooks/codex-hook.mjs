@@ -43,7 +43,7 @@
 //                 and a line saying the user can run it themselves.
 //   Stop          { decision: "block", reason } (the reason continues the turn), else {}
 //   PreCompact, PostCompact  nothing (continue: false would stop Codex)
-// Exit 0 always, nothing on stderr; each mode but verify stops itself before Codex's timeout.
+// Exit 0 always, nothing on stderr; each mode but verify has a self-stop timer.
 // Off: DODD_CHECKPOINT=0 (facts and checkpoint), DODD_LESSONS=0 (facts, checkpoint and
 // lessons), and the switches of each part (DODD_LESSONS_TOOL, DODD_LESSONS_STOP,
 // DODD_GIT_GUARD, DODD_OUTWARD_GUARD, DODD_PRESENCE, DODD_NOTICES, DODD_MODEL_ADVICE,
@@ -51,7 +51,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { collectFacts } from "../../../packages/lessons/src/facts.mjs";
 import { latestCompactionSummary, writeCheckpoint } from "../../../packages/lessons/src/checkpoint.mjs";
@@ -65,16 +64,17 @@ import { decide as decideGitGuard, holdDecision, outwardDecision } from "./git-g
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
+// A rejected lessons import still leaves the adapter's own git guard available.
+const lessons = await import("./lessons-hook.mjs").catch(() => null);
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const LESSONS_HOOK = path.join(HERE, "lessons-hook.mjs");
 const CORE = path.resolve(HERE, "..", "..", "..");
 
 /** The modes, and how long each may run before it stops itself (under its handler timeout). */
 export const MODES = ["precompact", "postcompact", "stop", "session-start", "prompt", "tool", "verify"];
 const SELF_STOP_MS = { precompact: 3000, postcompact: 3000, stop: 8000, "session-start": 8000, prompt: 8000, tool: 13000 };
-/** The time the lessons-hook runs of one event may take together (the handlers have 10 s, the
- *  PreToolUse one 15 s: an apply_patch runs one per file), and one run at most. The work is
- *  synchronous, so these bounds, not the self-stop, keep a run inside Codex's timeout. */
+/** Stop starting more lesson checks close to the handler deadline. In-process
+ *  synchronous calls cannot be interrupted by the self-stop timer. */
 const BUDGET_MS = { stop: 6000, "session-start": 7000, prompt: 6000, tool: 11000 };
 const LESSONS_TIMEOUT_MS = 6000;
 /** The line added to a guard that would ask: Codex's PreToolUse cannot ask. */
@@ -118,14 +118,17 @@ function recordPayloadShape(ws, sessionId, mode, input) {
   }
 }
 
-/** Run lessons-hook.mjs with a Claude-shaped payload; its JSON answer, or null. Never throws. */
+/** Run lessons-hook in-process with a Claude-shaped payload; its JSON answer, or null. Never throws. */
 function runLessonsHook(args, payload, env, deadline) {
-  const timeout = Math.min(LESSONS_TIMEOUT_MS, deadline - Date.now());
-  if (!(timeout >= 300)) return null; // out of time: fail open
+  if (!lessons || deadline - Date.now() < 300) return null;
   try {
-    const r = spawnSync(process.execPath, [LESSONS_HOOK, ...args], { input: JSON.stringify(payload), encoding: "utf8", env, timeout, windowsHide: true });
-    if (!r.stdout || !r.stdout.trim()) return null;
-    const out = JSON.parse(r.stdout);
+    const { runLessons, STAGE_CHECK_BUDGET_MS } = lessons;
+    const mode = args[0];
+    const guardsOnly = args.includes("--guards-only");
+    // The remote checks of a push are synchronous and the self-stop timer cannot cut them: they
+    // get what is left of the budget (capped), so the guard's answer lands inside the timeout.
+    const stageBudgetMs = Math.max(0, Math.min(STAGE_CHECK_BUDGET_MS, deadline - Date.now() - 2000));
+    const out = runLessons(mode, payload, { env, guardsOnly, stageBudgetMs });
     return out && typeof out === "object" ? out : null;
   } catch {
     return null;
@@ -271,7 +274,7 @@ export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null,
     const transcriptPath = payload.transcript_path ?? null;
     if (ws && sessionId) recordPayloadShape(ws, sessionId, mode, payload);
     const factsOff = env.DODD_CHECKPOINT === "0" || env.DODD_LESSONS === "0";
-    // The children read the workspace from DODD_HOME and name the harness from DODD_HARNESS.
+    // Lessons read the workspace from DODD_HOME and name the harness from DODD_HARNESS.
     const childEnv = { ...env, DODD_HARNESS: "codex", ...(ws ? { DODD_HOME: ws } : {}) };
     const cwd = payload.cwd || ws || process.cwd();
     const deadline = started + (BUDGET_MS[mode] ?? LESSONS_TIMEOUT_MS);

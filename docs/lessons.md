@@ -129,19 +129,23 @@ pay one Node start and the index read only for the guard check.
 
 | Variable | Effect |
 | --- | --- |
-| `DODD_LESSONS=0` | Turns everything off. |
-| `DODD_LESSONS_TOOL=0` | Turns off only the tool hook, the guards-only part included. |
+| `DODD_LESSONS=0` | Turns off lessons (the git guard on Bash/PowerShell still runs unless `DODD_GIT_GUARD=0`). |
+| `DODD_LESSONS_TOOL=0` | Turns off only the lessons tool hook, the guards-only part included (the git guard on Bash/PowerShell still runs unless `DODD_GIT_GUARD=0`). |
 | `DODD_LESSONS_STOP=0` | Turns off only the Stop reminder. The scheduler sets it, and `DODD_LESSONS_SELFCHECK=0`, for scheduled Claude jobs, since nobody is there to answer. |
 | `DODD_LESSONS_SELFCHECK=1` | Turns on the claims self-check. |
 
 ### The git guard
 
-A second PreToolUse hook, `git-guard.mjs` (logic in `git-guard-lib.mjs`), runs
-before every Bash and PowerShell call. It denies a mutating git command that
+The git guard (`git-guard.mjs`, logic in `git-guard-lib.mjs`) runs in the same
+PreToolUse Node process as `lessons-hook.mjs tool` before every Bash and
+PowerShell call (combining outputs so a deny wins over ask, equal decisions keep
+both reasons, and matched lesson text is still injected unless the guard denies, which skips lessons; `git-guard.mjs` also
+remains runnable standalone). It denies a mutating git command that
 would run inside a protected checkout or a repo's base clone, and its reason
 points at a worktree: `wt create`, or `git -C <base> worktree add ...` plus
 absolute `git -C` into the worktree. Antigravity (`agy-hook.mjs`) and Codex
-(`codex-hook.mjs`, its PreToolUse handler for `Bash`) run the same checks; in
+(`codex-hook.mjs`, its PreToolUse handler for `Bash`) run the same checks
+in-process with `lessons-hook.mjs`; in
 Codex, where a hook cannot ask, a release hold or an outward-text finding denies
 with its reason.
 
