@@ -64,7 +64,7 @@ try {
   const codex = [path.join(hooks, "codex-hook.mjs"), "tool", "--ws", ws];
 
   // B1: protected checkouts + unresponsive remotes: the deny arrives fast, notices on.
-  const protectedEnv = { DODD_PROTECTED_PATHS: repos.join(path.delimiter) };
+  const protectedEnv = { DODD_PROTECTED_PATHS: repos.join(";") };
   let r = run(claude, push("main"), protectedEnv);
   assert.equal(r.decision, "deny", "claude deny with slow remotes");
   assert.ok(r.ms < 5000, `claude deny took ${r.ms} ms`);
