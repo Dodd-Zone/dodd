@@ -44,16 +44,26 @@ const { values } = parseArgs({
 
 // Longest specs first (LPT) so the heaviest suites start at t=0 instead of sitting at the tail.
 const PRIORITY_SPECS = [
+  "17-task-drafts.spec.mjs",
   "16-shell.spec.mjs",
   "01-shell-nav.spec.mjs",
+  "06-review.spec.mjs",
   "15-layout-sweep.spec.mjs",
   "11-library.spec.mjs",
-  "06-review.spec.mjs",
   "05-today-decide.spec.mjs",
-  "00-assertions-selftest.spec.mjs",
+  "18-inbox-review-behaviour.spec.mjs",
   "02-capture-triage.spec.mjs",
-  "08-settings.spec.mjs",
+  "00-assertions-selftest.spec.mjs",
   "07-system-jobs.spec.mjs",
+  "18-dashboard-controls.spec.mjs",
+  "18-phone-shell.spec.mjs",
+  "18-tasks-views.spec.mjs",
+  "12-inbound-sessions.spec.mjs",
+  "08-settings.spec.mjs",
+  "10-missions-roadmaps.spec.mjs",
+  "04-tasks-from-today-roadmap.spec.mjs",
+  "19-tasks-state.spec.mjs",
+  "14-empty.spec.mjs",
 ];
 const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
 const specs = fs.readdirSync(path.join(HERE, "specs"))
