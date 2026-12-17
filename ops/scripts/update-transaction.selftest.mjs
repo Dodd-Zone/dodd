@@ -253,6 +253,20 @@ try {
     rec(f);
     check('T6 once that workspace recovered, the other may begin', begin({ workspace: ws2, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY }).ok && fs.existsSync(path.join(f.root, 'update.pending')));
   }
+  {
+    const f = fixture();
+    const other = path.join(f.org, 'WS');
+    if (!fs.existsSync(other)) {
+      fs.mkdirSync(other);
+      const txn = startTxn(f);
+      advance(txn, 'switching');
+      advance(txn, 'rolling-back');
+      advance(txn, 'rollback-incomplete');
+      const b = begin({ workspace: other, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY });
+      check('T6 case-distinct workspace is blocked by the root marker even after the update lock is released',
+        !fs.existsSync(updateLockFile(f)) && !b.ok && b.code === 'txn-pending' && b.workspace === f.ws && !fs.existsSync(txnRoot(other)), b.message);
+    } else console.log('SKIP case-distinct workspaces on a case-insensitive fixture volume');
+  }
 
   // ---------------------------------------------------------------- recovery races and a deleted lock
   {

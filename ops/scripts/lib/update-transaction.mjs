@@ -77,7 +77,7 @@ function acquire({ workspace, root, ownerPid = process.pid, snapshot = processSn
   const snap = () => (rows ??= snapshot());
   let birth = null;
   try { birth = snap().get(ownerPid)?.birth ?? null; } catch { /* then stale only once the pid is free */ }
-  const record = { pid: ownerPid, birth, startedAt: new Date().toISOString(), workspace: path.resolve(workspace), journal: txnId };
+  const record = { pid: ownerPid, birth, startedAt: new Date().toISOString(), workspace: workspace ? path.resolve(workspace) : null, journal: txnId };
   const taken = takeLock(updateLockFile({ workspace, root }), record, { isStale: (h) => lockHolderGone(h, { snapshot: snap }) });
   // Re-entrant for the same driver: update.mjs holds the lock for its transaction and runs
   // upgrade.mjs --recover --owner-pid <its pid> for that same journal. Same pid, same birth, same journal.
@@ -133,28 +133,51 @@ export function pendingTransaction(workspace) {
  * next begin overwrites it; a marker whose journal is finished or missing blocks nothing.
  */
 const markerFile = (root) => path.join(root, 'update.pending');
-function otherPending(root, ws) {
+function rootPending(root) {
   if (!root) return null;
   let m;
   try { m = JSON.parse(fs.readFileSync(markerFile(root), 'utf8')); } catch { return null; }
-  if (typeof m?.workspace !== 'string' || typeof m.journal !== 'string' || samePath(m.workspace, ws)) return null;
+  if (typeof m?.workspace !== 'string' || typeof m.journal !== 'string') return null;
   const file = journalFile(path.join(txnRoot(m.workspace), m.journal));
   if (!fs.existsSync(file)) return null; // the marker of a begin that never wrote its journal
   try { if (FINISHED.includes(JSON.parse(fs.readFileSync(file, 'utf8')).state)) return null; } catch { /* unreadable: still pending */ }
   return m;
 }
 
+function updateBlocker(root, workspace) {
+  const pending = workspace && pendingTransaction(workspace);
+  if (pending) return refuse('txn-pending', `transaction ${pending.id} is ${pending.state}: run upgrade.mjs --recover first`, { pending: pending.id });
+  const other = rootPending(root);
+  return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions: run upgrade.mjs --recover there first`, { pending: other.journal, workspace: other.workspace });
+}
+
+function admitUpdate({ workspace, root, ownerPid, snapshot }, id) {
+  const taken = acquire({ workspace, root, ownerPid, snapshot }, id);
+  if (!taken.ok) return refuse('txn-pending', `another update holds the update lock (pid ${taken.holder?.pid ?? 'unknown'})`, { holder: taken.holder });
+  const blocked = updateBlocker(root, workspace);
+  if (blocked) { taken.release(); return blocked; }
+  return taken;
+}
+
+/** Exclude updates while rolling back the versions layout before it has saved selections. */
+export function lockLegacyRollback({ workspace, root }) {
+  return updateBlocker(root, workspace) ?? admitUpdate({ workspace, root }, 'legacy-rollback');
+}
+
 /**
  * 4.8.1-3 in the versions layout: each repo's folder is <root>/<name>@<version>, a real folder
  * inside the root, and its link sits at <org>/packages/<name> (a pack) or <org>/<name> (the core).
  */
-function checkLayout(repos, root) {
+function checkLayout(repos, root, allowMissing = []) {
   if (!root) return;
   const org = path.dirname(root);
   for (const r of repos.filter((x) => x.link)) {
     const dir = path.join(root, `${r.name}@${r.version}`);
     const link = r.role === 'core' ? path.join(org, r.name) : path.join(org, 'packages', r.name);
-    const real = (() => { try { const s = fs.lstatSync(r.dir); return s.isDirectory() && !s.isSymbolicLink(); } catch { return false; } })();
+    const real = (() => {
+      try { const s = fs.lstatSync(r.dir); return s.isDirectory() && !s.isSymbolicLink(); }
+      catch (error) { return error.code === 'ENOENT' && allowMissing.includes(r.dir); }
+    })();
     const same = (p, q) => (win ? path.resolve(p).toLowerCase() === q.toLowerCase() : path.resolve(p) === q);
     if (!same(r.dir, dir) || !same(r.link, link) || !real) {
       throw coded('layout-mismatch', `${r.name}: its folder must be ${dir} (a real folder) and its link ${link}`);
@@ -183,20 +206,12 @@ function writeRecoverScripts(dir, ws, repos) {
  */
 export function begin({ workspace, root = null, kind = 'update', planId = null, from, consents = {}, ownerPid = process.pid, snapshot, now = new Date() }) {
   const ws = path.resolve(workspace);
-  const blocked = () => {
-    const pending = pendingTransaction(ws);
-    if (pending) return refuse('txn-pending', `transaction ${pending.id} is ${pending.state}: run upgrade.mjs --recover first`, { pending: pending.id });
-    const other = otherPending(root, ws);
-    return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions: run upgrade.mjs --recover there first`, { pending: other.journal, workspace: other.workspace });
-  };
-  const early = blocked();
+  const early = updateBlocker(root, ws);
   if (early) return early;
   checkLayout(from.repos, root);
   const id = `${now.toISOString().replace(/[:.]/g, '-')}-${ownerPid}`;
-  const taken = acquire({ workspace: ws, root, ownerPid, snapshot }, id);
-  if (!taken.ok) return refuse('txn-pending', `another update holds the update lock (pid ${taken.holder?.pid ?? 'unknown'})`, { holder: taken.holder });
-  const late = blocked(); // again under the lock: a racing begin or recover may have changed it
-  if (late) { taken.release(); return late; }
+  const taken = admitUpdate({ workspace: ws, root, ownerPid, snapshot }, id);
+  if (!taken.ok) return taken;
   if (root) writeAtomic(markerFile(root), { workspace: ws, journal: id });
   const txn = txnOf(ws, root, id);
   fs.mkdirSync(txn.dir, { recursive: true });
@@ -293,6 +308,15 @@ function ensureLink(link, target, gap) {
   fs.renameSync(tmp, link);
 }
 
+/** Check link paths, the versions layout and saved lock bytes. Preparation may allow named folders to be absent. */
+export function checkSelection(selection, root, { allowMissing = [] } = {}) {
+  for (const r of selection.repos.filter((x) => x.link)) if (linkState(r.link) === 'real') throw coded('link-not-link', `${r.link} is a real folder, not a link: refusing to replace it`);
+  checkLayout(selection.repos, root, allowMissing);
+  // A saved copy is used only when it is the bytes the journal recorded.
+  const { lock, lockBytes } = selection;
+  if (lock.present && (!lockBytes || sha256(lockBytes) !== lock.sha256)) throw coded('lock-copy-mismatch', 'the saved lock bytes do not match the journal');
+}
+
 /**
  * Make the disk equal `selection` ({ lock: { present, sha256 }, lockBytes, repos, state }).
  * order 'switch': lock, pack links in the given (dependency) order, core link, state.json.
@@ -301,15 +325,6 @@ function ensureLink(link, target, gap) {
  * `fault(point)` is called at `before:<step>`, `after:<step>` and, inside a link move, `gap:<repo>`;
  * the tests throw from it to stop at every point. A link path that is a real folder refuses before any step.
  */
-/** Everything ensureSelection refuses, checked before any step: real folders at links, the 4.8 layout, the saved lock copy. */
-function checkSelection(selection, root) {
-  for (const r of selection.repos.filter((x) => x.link)) if (linkState(r.link) === 'real') throw coded('link-not-link', `${r.link} is a real folder, not a link: refusing to replace it`);
-  checkLayout(selection.repos, root);
-  // A saved copy is used only when it is the bytes the journal recorded.
-  const { lock, lockBytes } = selection;
-  if (lock.present && (!lockBytes || sha256(lockBytes) !== lock.sha256)) throw coded('lock-copy-mismatch', 'the saved lock bytes do not match the journal');
-}
-
 export function ensureSelection(selection, { workspace, root = null, order = 'switch', fault = () => {} } = {}) {
   const ws = path.resolve(workspace);
   const linked = selection.repos.filter((r) => r.link);

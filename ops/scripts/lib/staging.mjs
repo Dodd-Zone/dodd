@@ -89,6 +89,11 @@ function relativeWithin(dir, base) {
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel) ? rel : null;
 }
 
+/** A missing root still belongs to its checkout, but a link out of the checkout does not. */
+export function moduleRootInside(root, workspace, checkout) {
+  return relativeWithin(moduleRootPath(root, workspace).canonical, real(checkout)) !== null;
+}
+
 function moduleRootRelative(root, base) {
   return relativeWithin(root.configured, base.configured) ?? relativeWithin(root.canonical, base.canonical);
 }
