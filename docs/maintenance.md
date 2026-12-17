@@ -626,6 +626,10 @@ Linux `/tmp`, a different folder from the Windows one). Never directly in the te
   7 days. Links and files directly in the root are left alone. The `scratch-sweep` job in the
   `updates` module runs it daily at 04:40 UTC and ships **off**: enable it with
   `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you expect.
+- **`update-acceptance.mjs`** puts its disposable install here by default, copies `report.md`,
+  `report.json` and `logs/` to an evidence folder (`--evidence <dir>`, default
+  `<os temp>/dodd-evidence/<folder name>`) and deletes the install at the end unless `--keep-install`
+  (then it stays 7 days). An explicit `--out` is the caller's and is never deleted.
 
 ## Troubleshooting
 

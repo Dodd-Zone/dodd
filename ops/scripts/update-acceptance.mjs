@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 // The v0.52 updater acceptance (E+F contract row F10, suite A): a packaged rehearsal of the update
-// path on disposable installs. Everything happens under one new temporary folder; nothing outside it
-// is written, no network or GitHub call is made (git runs with only the file protocol allowed), and
-// the dashboard ports 38472-38475 are never used.
+// path on disposable installs. Everything happens under one new temporary folder (by default under the scratch
+// root, deleted at the end; reports and logs are copied out first). Nothing else is written, no network or
+// GitHub call is made (git runs with only the file protocol allowed), and the dashboard ports 38472-38475 are never used.
 //
 //   node ops/scripts/update-acceptance.mjs [--from v0.51.0] [--candidate <ref>] [--repo <core git dir>]
-//        [--out <new folder>] [--dashboard] [--json]
+//        [--out <new folder>] [--evidence <new folder>] [--keep-install] [--rows <id,id,...>] [--dashboard] [--json]
 //
 // --repo       the core repository holding the --from tag and the candidate (default: this checkout's)
 // --candidate  the commit to release as the simulated 0.52.0 (default: HEAD of --repo)
 // --dashboard  also run the rows that need a real dashboard (Update now with a running dashboard, a
 //              refused update that leaves it running). Windows opens a console window for it.
-// --out        default: <os temp>/dodd-update-acceptance-<time>. It is kept as the evidence.
+// --out        default: a folder under the scratch root, <os temp>/dodd-scratch/<run-id>-update-acceptance
+//              (ops/scripts/lib/scratch.mjs). The whole disposable install lives there and is deleted when the
+//              run ends, whatever the way it ends (done, failed, Ctrl+C, an error), after the evidence is copied.
+//              An explicit --out is yours: it is neither deleted nor copied unless you also pass --evidence.
+// --evidence   where report.md, report.json and logs/ are copied: a new or empty folder, not under the scratch
+//              root. Default (without --out): <os temp>/dodd-evidence/<folder name>.
+// --keep-install  keep the install folder too; the sweeper leaves it alone for 7 days (scratch-sweep.mjs).
+// --rows       run only these rows, by id (later rows need the state earlier ones leave, so give a prefix of
+//              the list, such as a-setup,a-git2art); the report lists only them. For quick checks of the tool itself.
 //
 // What it builds, on local bare repositories that stand in for github.com/dodd-zone (git's insteadOf):
 // - core: main at the --from tag; the candidate folded into "Release 0.52.0" with the core's own
@@ -52,6 +60,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MARKER_FILE, createScratch, scratchRoot } from './lib/scratch.mjs';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
@@ -62,12 +71,40 @@ const REPO = path.resolve(opt('--repo', HERE));
 const CANDIDATE = opt('--candidate', 'HEAD');
 const DASHBOARD = flag('--dashboard');
 const ARTIFACTS = flag('--artifacts');
-const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), `dodd-update-acceptance-${stamp}`)));
+const KEEP_INSTALL = flag('--keep-install');
+const ONLY_ROWS = argv.includes('--rows') ? new Set(opt('--rows', '').split(',').map((s) => s.trim()).filter(Boolean)) : null;
 const win = process.platform === 'win32';
 const FORBIDDEN = new Set([38472, 38473, 38474, 38475]);
+const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 
-if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) { console.error(`update-acceptance: ${OUT} is not empty`); process.exit(2); }
+// The evidence (reports and logs) outlives the install. It is copied by an exit hook registered before
+// the scratch folder's own, so it runs first on every way out: the end of the run, an error, a signal.
+let EVIDENCE = argv.includes('--evidence') ? path.resolve(opt('--evidence', '')) : null;
+let evidenceSaved = false;
+function saveEvidence() {
+  if (evidenceSaved || !EVIDENCE) return;
+  evidenceSaved = true;
+  try {
+    fs.mkdirSync(EVIDENCE, { recursive: true });
+    for (const f of ['report.md', 'report.json']) if (fs.existsSync(path.join(OUT, f))) fs.copyFileSync(path.join(OUT, f), path.join(EVIDENCE, f));
+    if (fs.existsSync(path.join(OUT, 'logs'))) fs.cpSync(path.join(OUT, 'logs'), path.join(EVIDENCE, 'logs'), { recursive: true });
+    console.log(`update-acceptance: evidence copied to ${EVIDENCE}`);
+  } catch (e) { console.error(`update-acceptance: could not copy the evidence to ${EVIDENCE}: ${e.message}`); }
+}
+process.on('exit', saveEvidence);
+
+// Default: one folder under the scratch root, removed when the run ends. An explicit --out is the caller's.
+const scratch = argv.includes('--out') ? null : createScratch('update-acceptance', {
+  keepUntil: KEEP_INSTALL ? new Date(Date.now() + 7 * 24 * 3_600_000) : null,
+  beforeRemove: saveEvidence,
+});
+const OUT = scratch ? scratch.dir : path.resolve(opt('--out', ''));
+if (scratch && !EVIDENCE) EVIDENCE = path.join(os.tmpdir(), 'dodd-evidence', path.basename(OUT));
+const refuse = (msg) => { console.error(`update-acceptance: ${msg}`); evidenceSaved = true; scratch?.remove(); process.exit(2); };
+if (argv.includes('--out') && !opt('--out', '')) refuse('--out needs a folder');
+if (EVIDENCE && (inside(EVIDENCE, scratchRoot()) || inside(EVIDENCE, OUT) || inside(OUT, EVIDENCE))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
+if (EVIDENCE && fs.existsSync(EVIDENCE) && fs.readdirSync(EVIDENCE).length) refuse(`the evidence folder ${EVIDENCE} is not empty`);
+if (fs.existsSync(OUT) && fs.readdirSync(OUT).filter((n) => n !== MARKER_FILE).length) refuse(`${OUT} is not empty`);
 for (const d of ['remotes', 'src', 'org/packages', 'home', 'logs', 'evidence']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
 const ORG = path.join(OUT, 'org');
 const WS = path.join(ORG, 'ws');
@@ -219,6 +256,7 @@ function check(ok, what, detail = '') {
   return Boolean(ok);
 }
 async function row(id, title, fn) {
+  if (ONLY_ROWS && !ONLY_ROWS.has(id)) return true;
   current = { id, title, ok: true, checks: [], commands: [], seconds: 0 };
   const t0 = Date.now();
   process.stdout.write(`${id}: ${title} ... `);
@@ -234,10 +272,13 @@ function cmd(label, r) { current.commands.push({ label, exit: r.status, log: r.l
 
 // --artifacts: only the release-artifact rows (artifactRows below), on fixture cores, in seconds.
 if (ARTIFACTS) {
+  console.log(`update-acceptance: ${OUT} (artifact rows only)`);
+  if (scratch) console.log(`update-acceptance: the install is deleted at the end${KEEP_INSTALL ? ' (--keep-install: kept for 7 days)' : ''}; reports and logs go to ${EVIDENCE}`);
   await artifactRows();
+  if (ONLY_ROWS && !rows.length) { console.error(`update-acceptance: --rows ${[...ONLY_ROWS].join(',')} names no row`); process.exit(2); }
   const passed = rows.filter((r) => r.ok).length;
   fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
-  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.json')}`);
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && !KEEP_INSTALL ? EVIDENCE : OUT, 'report.json')}`);
   process.exit(passed === rows.length ? 0 : 1);
 }
 
@@ -370,6 +411,7 @@ function seedWorkspace(core) {
 
 const summary = { out: OUT, port: PORT, mcpPort: MCP_PORT, from: FROM_TAG, platform: `${process.platform} ${os.release()}`, node: process.version, startedAt: new Date().toISOString() };
 console.log(`update-acceptance: ${OUT} (dashboard port ${PORT}, MCP port ${MCP_PORT})`);
+if (scratch) console.log(`update-acceptance: the install is deleted at the end${KEEP_INSTALL ? ' (--keep-install: kept for 7 days)' : ''}; reports and logs go to ${EVIDENCE}`);
 const candidate = (() => { const r = sh('git', ['-C', REPO, 'rev-parse', '--verify', `${CANDIDATE}^{commit}`]); if (r.status) throw new Error(`no candidate ${CANDIDATE}`); return r.stdout.trim(); })();
 summary.candidate = candidate;
 let rel052 = null;
@@ -854,6 +896,7 @@ await row('damaged', 'a changed pinned file is held and not carried; a damaged p
 finish();
 
 function finish() {
+  if (ONLY_ROWS && !rows.length) { console.error(`update-acceptance: --rows ${[...ONLY_ROWS].join(",")} names no row`); process.exit(2); }
   if (DASHBOARD) try { stopDash(); } catch { /* not running */ }
   summary.finishedAt = new Date().toISOString();
   if (summary.doctorFails) summary.doctorFails = [...summary.doctorFails];
@@ -873,7 +916,7 @@ function finish() {
     ]),
   ].join('\n');
   fs.writeFileSync(path.join(OUT, 'report.md'), md);
-  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.md')}`);
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && !KEEP_INSTALL ? EVIDENCE : OUT, 'report.md')}`);
   process.exit(passed === rows.length ? 0 : 1);
 }
 

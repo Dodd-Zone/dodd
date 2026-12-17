@@ -1741,8 +1741,13 @@ journal steps with its recovery, a pack whose folder is gone and a damaged pinne
 each row it compares the links, `versions/state.json`, the lock bytes, the journal, the gate's
 pack states and a hash of the workspace data. The packs are fixtures with the catalog's names;
 their own code is not run. `--dashboard` adds Update now with a running dashboard (a console
-window opens on Windows). Everything stays in one new temp folder with `report.md` and
-`report.json`; it never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+window opens on Windows). Everything stays in one new folder under the scratch root
+(`<os temp>/dodd-scratch/<run-id>-update-acceptance`, [maintenance.md](maintenance.md), "Scratch folders"),
+which is deleted when the run ends, however it ends. `report.md`, `report.json` and `logs/` are copied first
+to an evidence folder (`--evidence <dir>`, default `<os temp>/dodd-evidence/<folder name>`; it must be outside
+the scratch root). `--keep-install` keeps the install too, for 7 days. An explicit `--out <dir>` is yours: it is
+not deleted. `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
+the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
 
 ### Updating without closing sessions (the versions layout)
 

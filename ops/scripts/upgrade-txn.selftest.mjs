@@ -480,18 +480,51 @@ try {
 
   // ---------- release artifacts: update-acceptance.mjs --artifacts (fixture cores, offline) ----------
   if (want('4')) {
-  const out = path.join(TMP, 'artifacts');
-  const r = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', '--out', out], { encoding: 'utf8', env, timeout: 15 * 60_000 });
-  // Its dependency links point into this checkout: removed first, never followed.
-  const nm = path.join(out, 'node_modules');
-  for (const e of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, e));
+  // The full run uses the default folder: its install lives under <tmp>/dodd-scratch and is deleted at the end,
+  // after report.json and logs/ were copied to --evidence. The temp folder is this test's own.
+  const tmpRoot = path.join(TMP, 'tmp');
+  fs.mkdirSync(tmpRoot);
+  const scratchRoot = path.join(tmpRoot, 'dodd-scratch');
+  const scratchEnv = { ...env, TMPDIR: tmpRoot, TEMP: tmpRoot, TMP: tmpRoot };
+  const acc = (extra, timeout = 15 * 60_000) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: scratchEnv, timeout });
+  const folderOf = (r) => /^update-acceptance: (.+?) \(/m.exec(r.stdout)?.[1];
+  // A kept install's dependency links point into this checkout: removed first at the end, never followed.
+  const linksOf = (dir) => { const nm = path.join(dir, 'node_modules'); for (const n of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, n)); };
+  const depLink = path.join(CORE, 'packages', 'job-config', 'node_modules');
+  const ev = path.join(TMP, 'evidence');
+  const r = acc(['--evidence', ev]);
+  const dir = folderOf(r);
   let report = null;
-  try { report = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8')); } catch { /* reported below */ }
+  try { report = JSON.parse(fs.readFileSync(path.join(ev, 'report.json'), 'utf8')); } catch { /* reported below */ }
   for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache', 'a-lock', 'a-changed', 'a-retry']) {
     const row = report?.rows?.find((x) => x.id === id);
     check(`release artifacts ${id}: ${row?.title ?? 'missing'}`, row?.ok === true, row ? JSON.stringify(row.checks.filter((c) => !c.ok).concat(row.error ? [row.error] : [])) : tail(r));
   }
   check('release artifacts: every row passed', r.status === 0 && report?.failed === 0, tail(r));
+  check('update-acceptance (default out): the install was under <tmp>/dodd-scratch and is deleted at the end', !!dir && path.dirname(dir) === scratchRoot && !fs.existsSync(dir), tail(r));
+  check('update-acceptance (default out): report.json and logs/ are in the evidence folder', fs.readdirSync(path.join(ev, 'logs')).length > 0, tail(r));
+  check('update-acceptance (default out): the links into this checkout were removed as links, never followed', fs.existsSync(depLink));
+
+  // Quick runs of the first rows: --keep-install keeps the install (7 days) and still copies the evidence;
+  // an explicit --out is the caller's and stays as it was.
+  const ev2 = path.join(TMP, 'evidence-kept');
+  const k = acc(['--rows', 'a-setup,a-git2art', '--keep-install', '--evidence', ev2]);
+  const kdir = folderOf(k);
+  if (kdir) linksOf(kdir);
+  let mk = null;
+  try { mk = JSON.parse(fs.readFileSync(path.join(kdir, '.dodd-scratch-owner.json'), 'utf8')); } catch { /* reported below */ }
+  check('update-acceptance --keep-install: the install stays, marked keep_until about 7 days out, and the evidence is copied too', k.status === 0 && fs.existsSync(path.join(kdir, 'report.json')) && Date.parse(mk?.keep_until) - Date.now() > 6 * 24 * 3_600_000 && fs.existsSync(path.join(ev2, 'report.json')), tail(k));
+  check('update-acceptance --rows: only the named rows run', JSON.parse(fs.readFileSync(path.join(ev2, 'report.json'), 'utf8')).rows.map((x) => x.id).join() === 'a-setup,a-git2art');
+  const own = path.join(TMP, 'own-out');
+  const o = acc(['--rows', 'a-setup', '--out', own]);
+  linksOf(own);
+  check("update-acceptance --out: the caller's folder is kept as before, with no evidence copy unless asked", o.status === 0 && fs.existsSync(path.join(own, 'report.json')) && !fs.existsSync(`${own}-evidence`) && !fs.existsSync(path.join(tmpRoot, 'dodd-evidence')), tail(o));
+  const bad = acc(['--rows', 'no-such-row']);
+  check('update-acceptance --rows: a name that matches no row is refused (exit 2) and nothing is left behind', bad.status === 2 && /names no row/.test(bad.stderr) && fs.readdirSync(scratchRoot).every((n) => path.join(scratchRoot, n) === kdir), tail(bad));
+  const d3 = acc(['--evidence', path.join(scratchRoot, 'inside')]);
+  check('update-acceptance: an evidence folder under the scratch root is refused before any work', d3.status === 2 && /outside the scratch root/.test(d3.stderr) && !fs.existsSync(path.join(scratchRoot, 'inside')), tail(d3));
+  const d4 = acc(['--evidence', ev]);
+  check('update-acceptance: a non-empty evidence folder is refused and leaves no install behind', d4.status === 2 && /is not empty/.test(d4.stderr) && fs.readdirSync(scratchRoot).every((n) => path.join(scratchRoot, n) === kdir), tail(d4));
   }
 } finally {
   // Links into this checkout first, without following them, then the rest.
