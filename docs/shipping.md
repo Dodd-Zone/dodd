@@ -90,11 +90,17 @@ Unrelated workspace content edits follow the local path above.
 
 ### macOS CI
 
-`ci.yml` has a `macos` job on hosted `macos-latest` (case-insensitive APFS, no
-PowerShell). It installs, typechecks, runs the core self-tests that `checks` runs plus
-the launcher, update, release and dashboard ones, and builds the dashboard. It is the
-only macOS evidence a PR can cite; with no run, macOS stays **pending** in the
-support table.
+`ci.yml` runs a focused Node 24 check on hosted `macos-latest`. It records the
+OS and Node architecture, installs from the frozen lockfile, loads native SQLite,
+and tests setup, launcher ownership and ports, staging pack roots (pipeline
+part 2) and the content index. It builds the dashboard once. The existing
+`core-only-smoke.mjs --reuse-build` serves that build on loopback, checks
+`/api/health`, pages and `/api/brief`, then stops the server and removes its
+temporary workspace. The scheduler, MCP daemon and browser stay off.
+
+Cite the run and revision in the support table. Without a run, macOS stays
+**pending**. The [CLI install smoke](https://github.com/Dodd-Zone/dodd-cli/actions/workflows/install-smoke.yml)
+checks published installation and Doctor separately.
 
 - **`MACOS_CI`**, a repository variable, switches the job on. While it is `1`, the job
   runs for the release PR (head `stage`, in this repo, into `main`), pushes to `main`
@@ -105,11 +111,9 @@ support table.
 - **Cost.** On this private repo a hosted macOS minute is billed at about 10 Linux
   minutes against the Actions allowance (about 2,000 a month on the Free plan).
   Once the repository is public, standard hosted runners, macOS included, are free
-  and this cost no longer applies. A run's macOS time is not measured yet. The Linux jobs it mirrors take 3 to 5
-  minutes each on hosted runners, and the macOS job runs their steps one after
-  another plus a dashboard build. Expect roughly 15 to 25 macOS minutes, about 150
-  to 250 minutes of allowance, per run; replace this with a measured run. With `MACOS_CI=1`
-  that is one run per release PR push and per push to `main`, plus each manual run.
+  and this cost no longer applies. Use the job duration from the run for the
+  cost of this baseline. With `MACOS_CI=1` there is one run per release PR
+  push and per push to `main`, plus each manual run.
   When the allowance runs out GitHub refuses every job, `release.mjs` included
   ([maintenance.md](maintenance.md), "CI cost and the runner").
 - **One-off check of a branch without the variable:** a manual run with the `macos`

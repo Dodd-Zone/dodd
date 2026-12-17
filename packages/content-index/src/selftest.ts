@@ -16,7 +16,8 @@ import {
   searchContent,
 } from "./index.ts";
 
-const root = mkdtempSync(join(tmpdir(), "dodd-content-index-"));
+// The index walks canonical paths, including through macOS's /var alias.
+const root = fs.realpathSync(mkdtempSync(join(tmpdir(), "dodd-content-index-")));
 try {
   mkdirSync(join(root, "content", "missions", "one"), { recursive: true });
   mkdirSync(join(root, "content", "evidence"), { recursive: true });

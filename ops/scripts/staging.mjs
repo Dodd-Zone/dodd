@@ -34,7 +34,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { yamlLib } from './lib/migrations.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
-import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, inside, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
+import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const fail = (msg, code = 1) => {
@@ -337,7 +337,7 @@ const commands = {
     const roots = cfg?.moduleRoots ?? [];
     const mapped = stagingModuleRoots(L, roots);
     const { roots: nextRoots, changed, managed } = moduleRootsFor(mapped, L.stagingWs, packs, path.join(L.dev, 'packages'));
-    const unused = packs.filter((p) => !nextRoots.some((r) => inside(path.resolve(L.stagingWs, r), p.top)));
+    const unused = packs.filter((p) => !nextRoots.some((root) => moduleRootInside(root, L.stagingWs, p.top)));
     if (unused.length) {
       if (!doc) fail(`--pack needs ${configFile} with moduleRoots`);
       fail(`--pack ${unused.map((p) => p.top).join(', ')}: no moduleRoots entry in ${configFile} belongs to that pack`);
