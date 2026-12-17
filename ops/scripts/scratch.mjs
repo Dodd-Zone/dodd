@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// Scratch folders for shell users and agents: a folder under <os temp>/dodd-scratch that has an
+// owner marker, so ops/scripts/scratch-sweep.mjs knows whose it is (lib/scratch.mjs).
+//
+//   node ops/scripts/scratch.mjs new <label> [--keep-until <ISO date | 12h | 3d>] [--owner-pid <pid>]
+//        prints the new folder's path (and nothing else), for  DIR=$(node ops/scripts/scratch.mjs new review)
+//        The folder stays until you remove it. Its owner is --owner-pid, default the process that ran
+//        this command (your shell): the sweeper leaves it while that process runs and for 24 h after.
+//        --keep-until protects it from the sweeper until then, however old it gets.
+//   node ops/scripts/scratch.mjs rm <folder>
+//        removes a folder made by `new` (or any folder directly under the scratch root); refuses
+//        anything else, links included.
+//   node ops/scripts/scratch.mjs root
+//        prints the scratch root.
+//
+// A script that can import Node modules uses createScratch() instead, which also removes the folder
+// when the process ends.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { createScratch, ensureRoot, removeTree, scratchRoot } from './lib/scratch.mjs';
+
+const usage = () => fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n');
+
+/** `12h`, `3d` (from now) or an ISO date. */
+export function parseKeepUntil(v, now = Date.now()) {
+  const m = /^(\d+(?:\.\d+)?)([hd])$/.exec(String(v));
+  if (m) return new Date(now + Number(m[1]) * (m[2] === 'h' ? 3_600_000 : 86_400_000));
+  const t = Date.parse(v);
+  if (!Number.isFinite(t)) throw new Error(`--keep-until needs an ISO date, 12h or 3d: ${v}`);
+  return new Date(t);
+}
+
+export function main(argv = process.argv.slice(2), out = console.log) {
+  const [cmd, ...rest] = argv;
+  try {
+    if (cmd === 'root') { out(scratchRoot()); return 0; }
+    if (cmd === 'new') {
+      const o = { label: null, keepUntil: null, ownerPid: process.ppid };
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === '--keep-until') o.keepUntil = parseKeepUntil(rest[++i] ?? '');
+        else if (rest[i] === '--owner-pid') { o.ownerPid = Number(rest[++i]); if (!Number.isInteger(o.ownerPid) || o.ownerPid <= 0) throw new Error('--owner-pid needs a process id'); }
+        else if (rest[i].startsWith('-')) throw new Error(`unknown option ${rest[i]}`);
+        else if (o.label == null) o.label = rest[i];
+        else throw new Error('one label only');
+      }
+      if (!o.label) throw new Error('new needs a label');
+      // keep: true: this command exits at once, the folder must outlive it.
+      out(createScratch(o.label, { keep: true, keepUntil: o.keepUntil, ownerPid: o.ownerPid }).dir);
+      return 0;
+    }
+    if (cmd === 'rm') {
+      if (rest.length !== 1) throw new Error('rm needs one folder');
+      const root = ensureRoot();
+      const dir = path.resolve(rest[0]);
+      let st;
+      try { st = fs.lstatSync(dir); } catch (e) { if (e.code === 'ENOENT') return 0; throw e; }
+      if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${dir} is not a plain folder: refusing`);
+      if (path.dirname(fs.realpathSync.native(dir)) !== fs.realpathSync.native(root)) throw new Error(`${dir} is not directly under ${root}: refusing`);
+      removeTree(dir);
+      return 0;
+    }
+    console.error(usage());
+    return cmd === '-h' || cmd === '--help' ? 0 : 2;
+  } catch (e) {
+    console.error(`scratch: ${e.message}`);
+    return 2;
+  }
+}
+
+if (isMainModule(import.meta.url)) process.exit(main());

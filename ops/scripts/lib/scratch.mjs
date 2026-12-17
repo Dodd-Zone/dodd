@@ -12,7 +12,7 @@
 // Each folder holds an owner marker (.dodd-scratch-owner.json): the process that made
 // it, its parent, the harness thread id if one is set, when, and until when to keep it.
 // The sweeper decides from that file alone. Plain Node, no dependencies: hooks and
-// release scripts import it.
+// release scripts import it. Shell users: ops/scripts/scratch.mjs new/rm.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,9 +24,12 @@ export const MARKER_FILE = '.dodd-scratch-owner.json';
 const RETRY_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY', 'EMFILE', 'ENFILE']);
 const win = process.platform === 'win32';
 
-/** The scratch root of this account: `<os.tmpdir()>/dodd-scratch`. */
+/**
+ * The scratch root of this account: `<os.tmpdir()>/dodd-scratch`, always absolute. A relative
+ * TMPDIR/TEMP would otherwise put it under whatever the working folder is at the time.
+ */
 export function scratchRoot(tmp = os.tmpdir()) {
-  return path.join(tmp, SCRATCH_DIRNAME);
+  return path.join(path.resolve(tmp), SCRATCH_DIRNAME);
 }
 
 /** The platform an owner pid belongs to. A Windows pid and a WSL pid share no namespace. */
@@ -70,19 +73,48 @@ function unlinkLink(p) {
   }
 }
 
+/** A path as realpath reports it, comparable: no \\?\ prefix, folded on Windows. */
+const normReal = (p) => {
+  const s = p.startsWith('\\\\?\\UNC\\') ? `\\\\${p.slice(8)}` : p.startsWith('\\\\?\\') ? p.slice(4) : p;
+  return win ? s.toLowerCase() : s;
+};
+
+const changed = (p) => new Error(`${p} changed while it was being removed (replaced by a link?): left alone`);
+
+function removeDir(p, expectedReal, opts) {
+  opts.beforeList?.(p);
+  const names = fs.readdirSync(p);
+  // The folder we meant, still: not swapped for a link (junction, symlink) between the check and the listing.
+  // Re-checked after the listing, so a link that was listed is never emptied.
+  const st = fs.lstatSync(p);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw changed(p);
+  if (normReal(fs.realpathSync.native(p)) !== normReal(expectedReal)) throw changed(p);
+  for (const name of names) removeEntry(path.join(p, name), path.join(expectedReal, name), opts);
+  retry(() => fs.rmdirSync(p), p);
+}
+
+function removeEntry(p, expectedReal, opts) {
+  let st;
+  try { st = fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (st.isSymbolicLink()) unlinkLink(p);
+  else if (!st.isDirectory()) retry(() => fs.unlinkSync(p), p);
+  else removeDir(p, expectedReal, opts);
+}
+
 /**
- * Remove a file or folder tree. Never follows a symlink or junction: the link itself is
- * removed and its target stays. Retries EBUSY/EPERM, clears read-only files and uses the
- * long-path form on Windows. A missing path is not an error.
+ * Remove a file or folder tree. Never follows a symlink or junction: a link is removed as a link and
+ * its target stays; a folder that turns into a link while it is being removed is left alone with an
+ * error (each folder is checked, by lstat and real path, after it is listed and before anything in
+ * it goes). Retries EBUSY/EPERM, clears read-only files and uses the long-path form on Windows. A
+ * missing path is not an error. `opts.beforeList(folder)` runs before each folder is listed (a test hook).
  */
-export function removeTree(target) {
+export function removeTree(target, opts = {}) {
   const p = longPath(target);
   let st;
   try { st = fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
   if (st.isSymbolicLink()) { unlinkLink(p); return; }
   if (!st.isDirectory()) { retry(() => fs.unlinkSync(p), p); return; }
-  for (const name of fs.readdirSync(p)) removeTree(path.join(p, name));
-  retry(() => fs.rmdirSync(p), p);
+  removeDir(p, fs.realpathSync.native(p), opts);
 }
 
 /** Bytes, files and the newest modification time of a tree, from lstat (links count as themselves and are never entered). */
@@ -110,11 +142,23 @@ export function isPidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-/** The owner marker of a scratch folder, or null when it has none or it cannot be read. */
+const isIso = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && Number.isFinite(Date.parse(v));
+
+/**
+ * Is this a marker we can act on? A positive integer pid, an ISO creation time, an ISO or null
+ * keep_until and a platform. Anything else (a half-written file, another tool's JSON, a string pid)
+ * means the owner is unknown, which the sweeper treats as "do not delete soon".
+ */
+export function validMarker(m) {
+  return !!m && typeof m === 'object' && !Array.isArray(m) && Number.isInteger(m.pid) && m.pid > 0 && isIso(m.created)
+    && (m.keep_until == null || isIso(m.keep_until)) && typeof m.platform === 'string' && m.platform !== '' && (m.wsl == null || typeof m.wsl === 'string');
+}
+
+/** The owner marker of a scratch folder, or null when it has none, cannot be read or is not valid. */
 export function readMarker(dir) {
   try {
     const m = JSON.parse(fs.readFileSync(path.join(dir, MARKER_FILE), 'utf8'));
-    return m && typeof m === 'object' && !Array.isArray(m) ? m : null;
+    return validMarker(m) ? m : null;
   } catch { return null; }
 }
 
@@ -163,12 +207,16 @@ function install() {
   installed = true;
   // 'exit' also runs after process.exit() and after an uncaught error or unhandled rejection.
   process.on('exit', removeAll);
+  // A signal handler replaces the default action (end the process), so ours is installed only for a
+  // signal nobody else handles, and ends the process itself. A host that handles the signal (to
+  // finish a request, flush a log) keeps running: its folder goes at 'exit', never while it still works.
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', ...(win ? ['SIGBREAK'] : [])];
   for (const sig of signals) {
+    if (process.listenerCount(sig) > 0) continue;
     process.on(sig, () => {
+      if (process.listenerCount(sig) > 1) return; // a handler added after ours decides
       removeAll();
-      // A listener replaces the default action; end the process as the default would unless the host handles it.
-      if (process.listenerCount(sig) <= 1) process.exit(128 + (os.constants.signals[sig] ?? 0));
+      process.exit(128 + (os.constants.signals[sig] ?? 0));
     });
   }
 }

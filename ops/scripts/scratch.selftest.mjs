@@ -48,7 +48,11 @@ import { createScratch } from ${JSON.stringify(LIB)};
 const mode = process.argv[2];
 const opts = mode === 'keep' ? { keep: true } : mode === 'keepUntil' ? { keepUntil: new Date(Date.now() + 3600e3) } : {};
 if (mode === 'before') opts.beforeRemove = (d) => console.log('BEFORE ' + fs.existsSync(path.join(d, 'work.txt')));
-const s = createScratch('selftest label!', opts);
+let s;
+const host = () => process.on('SIGTERM', () => setTimeout(() => { console.log('HOST sees ' + fs.existsSync(s.dir)); process.exit(0); }, 300));
+if (mode === 'hostbefore') host();
+s = createScratch('selftest label!', opts);
+if (mode === 'hostafter') host();
 fs.mkdirSync(path.join(s.dir, 'deep', 'er'), { recursive: true });
 fs.writeFileSync(path.join(s.dir, 'deep', 'er', 'work.txt'), 'x');
 fs.writeFileSync(path.join(s.dir, 'work.txt'), 'x');
@@ -57,7 +61,7 @@ console.log('DIR ' + s.dir);
 if (mode === 'exit') process.exit(3);
 if (mode === 'throw') throw new Error('boom');
 if (mode === 'reject') Promise.reject(new Error('boom'));
-if (mode === 'signal') process.emit('SIGTERM', 'SIGTERM');
+if (mode === 'signal' || mode === 'hostbefore' || mode === 'hostafter') process.emit('SIGTERM', 'SIGTERM');
 if (mode === 'sigint') process.emit('SIGINT', 'SIGINT');
 if (mode === 'late-keep') s.keep(new Date(Date.now() + 7200e3));
 if (mode === 'remove') { s.remove(); console.log('GONE ' + !fs.existsSync(s.dir)); }
@@ -84,6 +88,17 @@ for (const [mode, code] of [['exit', 3], ['throw', 1], ['reject', 1], ['signal',
   const m = runChild('remove');
   check('helper: remove() deletes at once and is safe to repeat at exit', /GONE true/.test(m.out) && m.status === 0, m.out);
 }
+{
+  for (const mode of ['hostbefore', 'hostafter']) {
+    const r = runChild(mode);
+    check(`helper: a host that handles SIGTERM itself (${mode}) keeps its folder while it finishes, and the folder goes at exit`, /HOST sees true/.test(r.out) && r.status === 0 && !!r.dir && !exists(r.dir), `${r.status}: ${r.out}`);
+  }
+  const cwdA = path.join(BASE, 'cwd-a');
+  fs.mkdirSync(cwdA);
+  const rel = spawnSync(process.execPath, [childFile, 'keep'], { encoding: 'utf8', cwd: cwdA, env: { ...childEnv, TMPDIR: 'rel-tmp', TEMP: 'rel-tmp', TMP: 'rel-tmp' } });
+  const relDir = /^DIR (.+)$/m.exec(rel.stdout)?.[1]?.trim();
+  check('helper: a relative TMPDIR/TEMP gives an absolute scratch root', !!relDir && path.isAbsolute(relDir) && path.dirname(relDir) === path.join(cwdA, 'rel-tmp', SCRATCH_DIRNAME) && exists(relDir), `${rel.stdout}${rel.stderr}`);
+}
 const keptDirs = {};
 for (const mode of ['keep', 'keepUntil', 'late-keep']) {
   const r = runChild(mode);
@@ -100,7 +115,7 @@ for (const mode of ['keep', 'keepUntil', 'late-keep']) {
 }
 {
   // In this process: the default root follows os.tmpdir(), a kept handle stays, a plain one goes with remove().
-  check('scratchRoot: <tmp>/dodd-scratch', scratchRoot('/x/tmp') === path.join('/x/tmp', 'dodd-scratch'));
+  check('scratchRoot: <tmp>/dodd-scratch', scratchRoot('/x/tmp') === path.join(path.resolve('/x/tmp'), 'dodd-scratch') && path.isAbsolute(scratchRoot('rel')));
   const root = path.join(BASE, 'inproc', SCRATCH_DIRNAME);
   const a = createScratch('a', { root });
   const b = createScratch('a', { root, ownerPid: 4242 });
@@ -142,6 +157,28 @@ for (const mode of ['keep', 'keepUntil', 'late-keep']) {
   check('removeTree: removes a path of over 300 characters', !exists(path.join(BASE, 'long')));
 }
 {
+  // A folder swapped for a link between the check and the listing is never emptied through the link.
+  const O = path.join(BASE, 'swap-outside');
+  put(path.join(O, 'precious.txt'), 'keep me');
+  const attempt = (tree, which) => {
+    let swapped = false;
+    try {
+      removeTree(tree, { beforeList: (dir) => { if (!swapped && (which === 'top' ? dir === tree : path.basename(dir) === 'sub')) { swapped = true; fs.renameSync(dir, `${dir}.moved`); link(O, dir); } } });
+      return { swapped, err: null };
+    } catch (e) { return { swapped, err: e }; }
+  };
+  for (const which of ['nested', 'top']) {
+    const tree = path.join(BASE, `swap-${which}`);
+    put(path.join(tree, 'sub', 'inner.txt'));
+    put(path.join(tree, 'top.txt'));
+    const r = attempt(tree, which);
+    check(`removeTree: a ${which} folder swapped for a link before it is listed is refused and its target left whole`, r.swapped && /changed while/.test(r.err?.message ?? '') && fs.readFileSync(path.join(O, 'precious.txt'), 'utf8') === 'keep me', String(r.err));
+    removeTree(tree);
+    removeTree(`${tree}.moved`);
+    check(`removeTree: ... and a later plain removal of the leftovers still spares the target (${which})`, fs.readFileSync(path.join(O, 'precious.txt'), 'utf8') === 'keep me');
+  }
+}
+{
   const target = path.join(BASE, 'real-root');
   fs.mkdirSync(target);
   const l = path.join(BASE, 'linked-root');
@@ -181,13 +218,20 @@ const d = {
   bareNew: entry('r-bare-new', { marker: false }),
   garbled: entry('r-garbled', { marker: false }),
   bareBusy: entry('r-bare-busy', { marker: false }),
+  bare3d: entry('r-bare-3d', { marker: false }),
+  badPid: entry('r-bad-pid', { createdAgoH: 1, pid: 'abc' }),
+  badTime: entry('r-bad-time', { createdAgoH: 100, extra: { created: 'yesterday' } }),
+  badTimeOld: entry('r-bad-time-old', { createdAgoH: 100, extra: { created: 'yesterday' } }),
 };
 fs.writeFileSync(path.join(d.garbled, MARKER_FILE), '{not json');
 // An idle top folder with a file changed a moment ago deep inside: still in use.
 put(path.join(d.bareBusy, 'deep', 'er', 'fresh.txt'));
-ageDir(d.bareBusy, 72);
-ageDir(d.bare, 72);
-ageDir(d.garbled, 72);
+ageDir(d.bareBusy, 192);
+ageDir(d.bare, 192);
+ageDir(d.garbled, 192);
+ageDir(d.bare3d, 72);
+ageDir(d.badTime, 100);
+ageDir(d.badTimeOld, 200);
 // A folder with a link to the outside inside it, and a link and a file directly in the root.
 const withLink = entry('r-with-link');
 link(outsideForLinks, path.join(withLink, 'escape'));
@@ -195,12 +239,17 @@ const rootLink = path.join(sweepRoot, 'r-root-link');
 link(outsideForLinks, rootLink);
 fs.writeFileSync(path.join(sweepRoot, 'stray.txt'), 'x');
 
+// A marker the sweeper cannot trust (a string pid, a time that is no date) means an unknown owner.
+for (const x of [d.badPid, d.badTime, d.badTimeOld]) { const m = JSON.parse(fs.readFileSync(path.join(x, MARKER_FILE), 'utf8')); if (x === d.badPid) m.pid = 'abc'; fs.writeFileSync(path.join(x, MARKER_FILE), JSON.stringify(m)); }
+ageDir(d.badTime, 100);
+ageDir(d.badTimeOld, 200);
+
 const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
 {
   const p = plan(sweepRoot, { capBytes: 1e12 });
   const gone = names(p, (e) => e.remove);
-  check('plan: removes exactly the expired ones (owner gone and old, keep_until past, no marker and old, foreign and over 7 days)',
-    JSON.stringify(gone) === JSON.stringify(['r-bare-old', 'r-expired', 'r-foreign-old', 'r-garbled', 'r-keep-past', 'r-with-link'].sort()), gone.join(','));
+  check('plan: removes exactly the expired ones (owner gone and old, keep_until past, no valid marker and idle 7 days, foreign and over 7 days)',
+    JSON.stringify(gone) === JSON.stringify(['r-bad-time-old', 'r-bare-old', 'r-expired', 'r-foreign-old', 'r-garbled', 'r-keep-past', 'r-with-link'].sort()), gone.join(','));
   const by = (n) => p.entries.find((e) => e.name === n);
   check('plan: a running owner is kept whatever its age', by('r-live').keep === `owner ${alive.pid} is running`, by('r-live').keep);
   check('plan: keep_until in the future keeps it', /^kept until/.test(by('r-keep-future').keep));
@@ -209,7 +258,8 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   check('plan: a young folder with no marker is kept', !!by('r-bare-new').keep);
   check('plan: a markerless folder with a recent change deep inside is kept although its top folder is old', !!by('r-bare-busy').keep && !by('r-bare-busy').remove, JSON.stringify(by('r-bare-busy')));
   check('plan: a link and a file in the root are left alone', /link/.test(by('r-root-link').keep) && /not a folder/.test(by('stray.txt').keep));
-  check('plan: reasons are readable', /owner gone/.test(by('r-expired').remove) && /keep_until passed/.test(by('r-keep-past').remove) && /no owner marker/.test(by('r-bare-old').remove));
+  check('plan: reasons are readable', /owner gone/.test(by('r-expired').remove) && /keep_until passed/.test(by('r-keep-past').remove) && /no valid owner marker/.test(by('r-bare-old').remove));
+  check('plan: unknown ownership is kept: no marker 3 days old, a string pid written an hour ago, a marker time that is no date', ['r-bare-3d', 'r-bad-pid', 'r-bad-time', 'r-bare-new'].every((n) => by(n).keep && !by(n).remove && !by(n).capCandidate), JSON.stringify(['r-bare-3d', 'r-bad-pid', 'r-bad-time'].map(by)));
   // dry-run: the plan changes nothing
   check('plan: removes nothing by itself', Object.values(d).every(exists));
 }
@@ -218,7 +268,7 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   const r = spawnSync(process.execPath, [SWEEP, '--root', sweepRoot], { encoding: 'utf8' });
   check('cli: no flag is a dry run: lists what it would remove, removes nothing', r.status === 0 && /would remove/.test(r.stdout) && /run with --apply/.test(r.stdout) && Object.values(d).every(exists), `${r.stdout}${r.stderr}`);
   const j = spawnSync(process.execPath, [SWEEP, '--root', sweepRoot, '--dry-run', '--json'], { encoding: 'utf8' });
-  check('cli: --json lists every entry with an action', (() => { try { const o = JSON.parse(j.stdout); return o.applied === false && o.entries.length === 14 && o.entries.every((e) => e.action && e.why); } catch { return false; } })(), j.stdout.slice(0, 300));
+  check('cli: --json lists every entry with an action', (() => { try { const o = JSON.parse(j.stdout); return o.applied === false && o.entries.length === 18 && o.entries.every((e) => e.action && e.why); } catch { return false; } })(), j.stdout.slice(0, 300));
 }
 {
   // TOCTOU: the owner of a planned folder starts a run before --apply.
@@ -230,7 +280,7 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   check('apply: removes the rest', !exists(d.keepPast) && !exists(d.bare) && !exists(d.foreignOld) && !exists(d.garbled) && out.failed.length === 0, JSON.stringify(out));
   check('apply: a link inside a removed folder is removed as a link; its target survives', !exists(withLink) && fs.readFileSync(path.join(outsideForLinks, 'precious.txt'), 'utf8') === 'keep me');
   check('apply: kept ones stay (running owner, keep_until, recent, young foreign, no-marker young, root link, stray file)',
-    [d.live, d.keepFuture, d.recent, d.foreignYoung, d.bareNew, d.bareBusy, rootLink, path.join(sweepRoot, 'stray.txt')].every(exists) && isLink(rootLink));
+    [d.live, d.keepFuture, d.recent, d.foreignYoung, d.bareNew, d.bareBusy, d.bare3d, d.badPid, d.badTime, rootLink, path.join(sweepRoot, 'stray.txt')].every(exists) && isLink(rootLink));
   check('apply: nothing outside the root changed', fs.readFileSync(path.join(outsideForLinks, 'precious.txt'), 'utf8') === 'keep me' && exists(BASE));
 }
 {
@@ -255,17 +305,74 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   };
   const c = { old: mk('c-old', 10), mid: mk('c-mid', 5), young: mk('c-young', 2), youngest: mk('c-youngest', 1),
     live: mk('c-live-oldest', 200, { pid: process.pid }), held: mk('c-held-older', 150, { keepUntil: new Date(Date.now() + 5 * HOUR).toISOString() }) };
-  const p = plan(capRoot, { capBytes: 4.5 * MIB });
-  // total 6 MiB + markers; cap 4.5 MiB: two oldest removable (old, mid) are enough to get under.
+  // Folders of unknown ownership (no marker; a marker with a string pid) fill the root too, but are never what the cap removes.
+  const unknownA = path.join(capRoot, 'c-unknown-fresh');
+  put(path.join(unknownA, 'data.bin'), Buffer.alloc(MIB, 1));
+  const unknownB = path.join(capRoot, 'c-unknown-badpid');
+  put(path.join(unknownB, 'data.bin'), Buffer.alloc(MIB, 1));
+  fs.writeFileSync(path.join(unknownB, MARKER_FILE), JSON.stringify({ schema: 1, pid: 'abc', ...here, created: ago(300), keep_until: null }));
+  const p = plan(capRoot, { capBytes: 6.5 * MIB });
+  // total 8 MiB + markers, 2 MiB of it unknown; cap 6.5 MiB: the two oldest removable (old, mid) are enough to get under.
   check('cap: removes the oldest folders whose owner is gone, until it fits', JSON.stringify(names(p, (e) => e.remove)) === JSON.stringify(['c-mid', 'c-old']), names(p, (e) => e.remove).join(','));
-  check('cap: never plans a running owner or a keep_until folder', !p.entries.find((e) => e.name === 'c-live-oldest').remove && !p.entries.find((e) => e.name === 'c-held-older').remove);
-  check('cap: reports the size after the sweep', p.bytesAfter <= 4.5 * MIB + 2000 && !p.overCap, `${p.bytesAfter}`);
+  check('cap: never plans a running owner, a keep_until folder or a folder of unknown ownership', ['c-live-oldest', 'c-held-older', 'c-unknown-fresh', 'c-unknown-badpid'].every((n) => !p.entries.find((e) => e.name === n).remove));
+  check('cap: reports the size after the sweep', p.bytesAfter <= 6.5 * MIB + 2000 && !p.overCap, `${p.bytesAfter}`);
   const tight = plan(capRoot, { capBytes: 0.5 * MIB });
   check('cap: protected folders can leave it over the cap, and it says so', tight.overCap && JSON.stringify(names(tight, (e) => e.remove)) === JSON.stringify(['c-mid', 'c-old', 'c-young', 'c-youngest'].sort()), names(tight, (e) => e.remove).join(','));
+  check('cap: the plan lists the removals oldest first, not in directory order', JSON.stringify(p.removal.map((e) => e.name)) === JSON.stringify(['c-old', 'c-mid']), p.removal.map((e) => e.name).join(','));
   const out = apply(p);
-  check('cap: --apply removes only the planned two', !exists(c.old) && !exists(c.mid) && exists(c.young) && exists(c.youngest) && exists(c.live) && exists(c.held) && out.removed.length === 2, JSON.stringify(out));
+  check('cap: --apply removes only the planned two, oldest first', !exists(c.old) && !exists(c.mid) && exists(c.young) && exists(c.youngest) && exists(c.live) && exists(c.held) && exists(unknownA) && exists(unknownB) && JSON.stringify(out.removed.map((r) => r.name)) === JSON.stringify(['c-old', 'c-mid']), JSON.stringify(out));
   const cli = spawnSync(process.execPath, [SWEEP, '--root', capRoot, '--apply', '--cap-gib', '0.0001'], { encoding: 'utf8' });
-  check('cli: --apply with a small --cap-gib removes more, oldest first, exit 0', cli.status === 0 && !exists(c.young) && exists(c.live) && exists(c.held) && /still over the cap/.test(cli.stdout), `${cli.stdout}${cli.stderr}`);
+  check('cli: --apply with a small --cap-gib removes more, oldest first, exit 0; running, kept and unknown-owner folders stay', cli.status === 0 && !exists(c.young) && !exists(c.youngest) && exists(c.live) && exists(c.held) && exists(unknownA) && exists(unknownB) && /still over the cap/.test(cli.stdout), `${cli.stdout}${cli.stderr}`);
+}
+{
+  // Directory order is not age order: a-young sorts first, z-old is the oldest. Apply goes oldest first and stops once the root fits.
+  const mkOrd = (rootName) => {
+    const r = path.join(BASE, rootName, SCRATCH_DIRNAME);
+    fs.mkdirSync(r, { recursive: true });
+    for (const [n, h] of [['a-young', 2], ['m-mid', 5], ['z-old', 10]]) {
+      put(path.join(r, n, 'data.bin'), Buffer.alloc(MIB, 1));
+      fs.writeFileSync(path.join(r, n, MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(h), keep_until: null }));
+    }
+    return r;
+  };
+  const o1 = mkOrd('ord1');
+  const p1 = plan(o1, { capBytes: 1.5 * MIB });
+  const r1 = apply(p1);
+  check('apply: deletes in the plan\'s oldest-first order (z-old before m-mid), not directory order, and leaves the youngest', JSON.stringify(r1.removed.map((r) => r.name)) === JSON.stringify(['z-old', 'm-mid']) && exists(path.join(o1, 'a-young')), JSON.stringify(r1));
+  const o2 = mkOrd('ord2');
+  const p2 = plan(o2, { capBytes: 1.5 * MIB });
+  fs.rmSync(path.join(o2, 'z-old'), { recursive: true });
+  const r2 = apply(p2);
+  check('apply: stops as soon as the cap is met: a folder gone since the plan counts as freed, so only m-mid goes', JSON.stringify(r2.removed.map((r) => r.name)) === JSON.stringify(['m-mid']) && exists(path.join(o2, 'a-young')), JSON.stringify(r2));
+}
+
+// scratch.mjs: a marked folder for shell users
+{
+  const CLI = path.join(HERE, 'scratch.mjs');
+  const run = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', env: childEnv });
+  const n = run('new', 'shell-job', '--owner-pid', String(deadPid), '--keep-until', '2h');
+  const dir = n.stdout.trim();
+  const m = dir && readMarker(dir);
+  check('scratch.mjs new: prints only the folder, made under the root, with a valid marker for the given owner and keep_until', n.status === 0 && path.dirname(dir) === rootOfChild && m?.pid === deadPid && Date.parse(m.keep_until) > Date.now() + HOUR && !n.stderr, `${n.stdout}${n.stderr}`);
+  check('scratch.mjs new: the folder outlives the command', exists(dir));
+  const sw = plan(rootOfChild, { capBytes: 0 });
+  check('scratch.mjs new: the sweeper keeps it (keep_until), even under cap pressure', !sw.entries.find((e) => e.name === path.basename(dir)).remove);
+  const own = run('new', 'plain');
+  const mine = readMarker(own.stdout.trim());
+  check('scratch.mjs new: the owner defaults to the process that ran the command', mine?.pid === mine?.ppid && Number.isInteger(mine.pid) && mine.keep_until === null, JSON.stringify(mine));
+  const outsideDir = path.join(BASE, 'cli-outside');
+  put(path.join(outsideDir, 'f.txt'));
+  const linkInRoot = path.join(rootOfChild, 'a-link');
+  link(outsideDir, linkInRoot);
+  const rmOut = run('rm', outsideDir);
+  const rmLink = run('rm', linkInRoot);
+  check('scratch.mjs rm: refuses a folder outside the root and a link in it, removing nothing', rmOut.status === 2 && rmLink.status === 2 && exists(path.join(outsideDir, 'f.txt')) && isLink(linkInRoot), `${rmOut.stderr}${rmLink.stderr}`);
+  removeTree(linkInRoot);
+  const rmOk = run('rm', dir);
+  check('scratch.mjs rm: removes a folder directly under the root, and a second rm of it is fine', rmOk.status === 0 && !exists(dir) && run('rm', dir).status === 0);
+  run('rm', own.stdout.trim());
+  check('scratch.mjs: usage errors exit 2 (no label, two labels, bad owner pid, bad date, unknown command)', [['new'], ['new', 'a', 'b'], ['new', 'a', '--owner-pid', 'x'], ['new', 'a', '--keep-until', 'soon'], ['frobnicate']].every((a) => run(...a).status === 2));
+  check('scratch.mjs root: prints the root', run('root').stdout.trim() === rootOfChild);
 }
 
 // root guards and options
@@ -299,7 +406,6 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   const cfg = { now, maxAgeMs: 24 * HOUR, foreignAgeMs: 168 * HOUR, here };
   check('decide: 25 h old, owner gone: remove', !!decide(base, cfg).remove);
   check('decide: 23 h old, owner gone: only the cap may remove it', decide({ ...base, createdMs: now - 23 * HOUR }, cfg).capCandidate === true);
-  check('decide: a pid that is not a number counts as no owner', !!decide({ ...base, marker: { pid: 'x' } }, cfg).remove);
   check('decide: a folder inside a different WSL distro is not judged by pid', /not checkable/.test(decide({ ...base, marker: { ...base.marker, wsl: 'Other' }, createdMs: now - 30 * HOUR }, { ...cfg, here: { ...here, wsl: null } }).keep ?? ''));
 }
 
