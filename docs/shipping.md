@@ -751,8 +751,10 @@ wait for it; it publishes the release only after `main` holds the tag's commit, 
 the workflow's on-`main` check passes. Any token starts it, a person's or a GitHub
 App installation's (`gh release create` as `--finish` runs it), except a workflow's
 own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
-it. Check the run under Actions > release-artifacts. When it fails the release has no
-assets. Git installs are not affected. `dodd update` lists only releases that carry
+it. Check the release's assets, not only the run's colour: a run whose `darwin-arm64`
+build got no runner can show as failed although Windows and Linux were published. When a
+required platform (`win32-x64`, `linux-x64`) fails the release has no assets. Git installs
+are not affected. `dodd update` lists only releases that carry
 this platform's artifact, so installed releases do not see it. A new install does:
 `npx @dodd-zone/dodd@latest setup` takes the latest release and fails (`no-asset`)
 while that release has no files, unless you pass `--tag <previous release>`:
@@ -806,10 +808,10 @@ release):
 
 | Asset | What it is |
 | --- | --- |
-| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, `darwin-arm64` | The artifact. |
+| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, and `darwin-arm64` when its build ran | The artifact. |
 | `dodd-core-<version>-<platform>-<arch>.dodd-release.json`, one per platform | Its [manifest](#the-manifest-dodd-releasejson-schema-doddrelease1): every file with its SHA-256, and the links to create. The same bytes as `dodd-release.json` inside the tarball. |
-| `SHA256SUMS` | One line for each of the six files above. |
-| An attestation for each of the six | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
+| `SHA256SUMS` | One line for each of the files above (six with macOS, four without). |
+| An attestation for each of those files | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
 
 [Verify a release by hand](#verify-a-release-by-hand) shows how to check them
 yourself; installs and updates do the same checks.
@@ -948,8 +950,11 @@ doctor's integrity row (docs/setup.md).
   unavailable (a job that never gets a runner is cancelled). When its build fails or
   gets no runner, the release ships without it, with a warning, and a Mac install
   finds no artifact for that release (`dodd update` lists only releases that carry this
-  platform's files). Re-running the `build (darwin-arm64)` job, or all jobs, on that
-  run later adds it.
+  platform's files). Re-running the `build (darwin-arm64)` job on that run adds it
+  later, within 7 days: `sums` reuses the Windows and Linux files of the first attempt,
+  which are kept that long. "Re-run all jobs" rebuilds everything; a required platform
+  that fails in that attempt can be filled from the earlier attempt's file of the same
+  tag and commit, which passed every check then.
 - **Sums:** once the required platforms passed, one job downloads each built
   platform's files by name into a folder of their own. It refuses any other file, and
   a `.sha256` that lists anything but that platform's tarball and manifest. It checks

@@ -14,7 +14,8 @@ name: release-artifacts
 # --core). `sums` takes exactly the expected files from each platform and combines
 # SHA256SUMS. `publish` checks that it has exactly those files and SHA256SUMS, attests
 # the assets (Sigstore build provenance) and uploads them to the release, SHA256SUMS last.
-# win32-x64 and linux-x64 are required: a failure in either means no upload. darwin-arm64
+# win32-x64 and linux-x64 are required: a failure in either means no upload (on a re-run,
+# sums may take that platform's file from an earlier attempt of the same tag). darwin-arm64
 # is optional, because GitHub's macOS runners are often unavailable: when its build fails
 # or never gets a runner, the release ships without it, with a warning. Re-running the
 # build (darwin-arm64) job, or all jobs, on that run later adds it: sums and publish run
