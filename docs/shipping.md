@@ -1676,10 +1676,12 @@ is an extracted artifact with `dodd-release.json` and `.dodd-release-receipt.jso
   helpers using the checkout still block. New client registrations use shared
   HTTP by default, so the legacy stdio case applies only to older open sessions
   and clients configured for stdio.
-- **Hooks and instructions** are read through the junction: an old session gets the
-  new hook scripts on its next call, with the hook wiring (`hooks.json`) it loaded at
-  start. So a hook script is never removed or renamed within a release; keep a stub
-  for one release.
+- **Hooks and instructions** follow the stable junction. From plugin 0.16.1,
+  Claude's cached launcher resolves the handlers through its registered directory
+  marketplace on every call. The launcher and `hooks.json` themselves stay in
+  the plugin cache. After a wiring change, update `dodd@dodd` in each Claude
+  profile and restart Claude Code. Keep a stub for one release when replacing a
+  hook script so that a session with older wiring can still call it.
 - **Tool changes stay additive.** A session that already loaded a tool's schema keeps
   it until it restarts (Claude Code re-reads the tool list, but the model keeps
   the schema it has). New tools and new optional fields are safe; a removed tool, a
