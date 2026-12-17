@@ -369,6 +369,8 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   for (const q of [path.join(src, 'sub', 'deep.txt'), path.join(src, 'top.txt'), path.join(src, 'sub'), src]) fs.utimesSync(q, old, old);
   fs.mkdirSync(r, { recursive: true });
   fs.cpSync(src, path.join(r, 'copied'), { recursive: true, preserveTimestamps: true });
+  // tar and rsync set directory times last; cpSync on Linux leaves them at the time the children were made.
+  for (const q of [path.join(r, 'copied', 'sub'), path.join(r, 'copied')]) fs.utimesSync(q, old, old);
   check('setup: the copy kept the old modification times', Math.abs(fs.statSync(path.join(r, 'copied', 'sub', 'deep.txt')).mtimeMs - old.getTime()) < 2000);
   const byMtime = plan(r, { capBytes: 1e12, ...MTIME });
   check('treeSize/plan: judged by mtime alone the copy looks 30 days idle (the failure this guards)', !!byMtime.entries[0].remove);
