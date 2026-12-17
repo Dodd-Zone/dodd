@@ -125,7 +125,7 @@ function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {},
   const r = spawnSync(file, args, { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', input, timeout, windowsHide: true, maxBuffer: 256 * 1024 * 1024, shell: false });
   const log = path.join(LOGS, `${String(++seq).padStart(3, '0')}-${label.replace(/[^\w.-]+/g, '_')}.log`);
   fs.writeFileSync(log, `$ ${file} ${args.join(' ')}\n(cwd ${cwd})\nexit ${r.status}${r.error ? ` error ${r.error.message}` : ''}\n--- stdout\n${r.stdout ?? ''}\n--- stderr\n${r.stderr ?? ''}`);
-  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', out: `${r.stdout ?? ''}${r.stderr ?? ''}`, log: path.relative(OUT, log) };
+  return { status: r.status ?? 1, pid: r.pid, stdout: r.stdout ?? '', stderr: r.stderr ?? '', out: `${r.stdout ?? ''}${r.stderr ?? ''}`, log: path.relative(OUT, log) };
 }
 const git = (cwd, ...a) => {
   const r = sh('git', a, { cwd, label: `git-${a[0]}` });
@@ -1172,14 +1172,28 @@ async function artifactRows() {
     check(fs.readFileSync(binary, 'utf8') === 'fresh repair' && readReceipt(dir)?.repaired?.[REPAIRABLE_NATIVE] === sha256File(binary), 'only the fresh repair was installed and pinned');
   });
 
+  const installLock = path.join(AV, '.install.lock');
+  const lockSnapshot = () => {
+    let holder;
+    try {
+      holder = JSON.parse(fs.readFileSync(installLock, 'utf8'));
+    } catch (e) {
+      return { read: e.code ?? e.name };
+    }
+    let signal = 'accepted';
+    try { process.kill(holder.pid, 0); } catch (e) { signal = e.code ?? e.name; }
+    return { holder, signal };
+  };
   await row('a-crash', 'a crash at each step of prepare and switch (0.61.0 -> 0.61.2): recovery leaves 0.61.0 current, never no core', async () => {
     for (const point of ['artifact:extracted', 'artifact:receipt', 'before:lock', 'gap:dodd-core', 'after:link:dodd-core', 'before:state', 'after:state']) {
       const from = real(LINK);
       const r = cmd(`crash ${point}`, apply('0.61.2', [], { DODD_UPGRADE_FAULT: point }));
       const crashed = r.status === 70 && /fault injected/.test(r.out);
+      const lockBeforeRecovery = lockSnapshot();
       const rec = cmd(`recover ${point}`, upgradeIn(from, ['--recover', '--yes']));
       const leftovers = fs.readdirSync(AV).filter((n) => n.includes('.extract-'));
-      check(crashed && rec.status === 0 && at('0.61.0') && st().current === '0.61.0' && ['rolled-back', 'abandoned'].includes(aj().state), `crash at ${point}: recovered to 0.61.0 (${aj().state})`, `${tailOf(r)} | ${tailOf(rec)}`);
+      check(crashed && rec.status === 0 && at('0.61.0') && st().current === '0.61.0' && ['rolled-back', 'abandoned'].includes(aj().state), `crash at ${point}: recovered to 0.61.0 (${aj().state})`,
+        `crashed PID ${r.pid}, install lock before recovery ${JSON.stringify(lockBeforeRecovery)} | ${tailOf(rec)} | ${tailOf(r)}`);
       check(!fs.existsSync(folder('0.61.2')) || readReceipt(folder('0.61.2')), `crash at ${point}: no release folder without a receipt (${leftovers.length} temporary folder(s), removed by the next install)`);
     }
     const r = cmd('apply after the crashes', apply('0.61.2'));
@@ -1200,7 +1214,6 @@ async function artifactRows() {
   });
 
   // versions/.install.lock as the bootstrap CLI's dodd setup holds it: { pid, startedAt, by }, a live process.
-  const installLock = path.join(AV, '.install.lock');
   const holdLock = () => fs.writeFileSync(installLock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), by: 'dodd-cli' }));
   const dropLock = () => fs.rmSync(installLock, { force: true });
   /** One phase of the update, as update.mjs runs it (this process holds the update lock). */
