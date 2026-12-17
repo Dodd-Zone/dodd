@@ -49,6 +49,7 @@ const suites = [
   'start-dashboard.selftest.mjs',
   'ci-parallel-selftests.selftest.mjs',
   'state-backup-hardening.selftest.mjs',
+  'scratch.selftest.mjs',
   {
     name: 'control-plane project grants selftest',
     cwd: '../../apps/control-plane',
