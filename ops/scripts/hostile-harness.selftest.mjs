@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CASES, runCase } from './hostile-harness.mjs';
+import { applyContentMove, planContentMove } from './lib/content-move.mjs';
 import {
-  dirLink, hostileNames, judgeOutput, leakedSecrets, listTree, longPath, makeCanary, makeWorkspace, scratch, secretForms, secretValues, treeHash,
+  dirLink, hostileNames, judgeOutput, leakedSecrets, listTree, longPath, makeCanary, makeWorkspace, removeTree, scratch, secretForms, secretValues, treeHash,
 } from './lib/hostile-fixtures.mjs';
 
 let passed = 0;
@@ -49,6 +50,50 @@ try {
   check('treeHash notices a changed byte', treeHash(canary.dir) !== before);
   dirLink(canary.dir, path.join(ws, 'content', 'linked'));
   check('treeHash does not follow a link', treeHash(ws) === treeHash(ws) && listTree(ws).includes('content/linked') && !listTree(ws).includes('content/linked/canary.txt'));
+
+  // Links that appear after the plan, dangling links, and a folder name that only starts with two dots.
+  const mk = (name) => {
+    const w = path.join(s.dir, name);
+    fs.mkdirSync(path.join(w, 'content', 'missions', 'a'), { recursive: true });
+    fs.writeFileSync(path.join(w, 'content', 'missions', 'a', 'README.md'), '---\nstatus: active\n---\n');
+    return w;
+  };
+  const apply = (w, plan) => { try { applyContentMove(w, plan, { backupDir: path.join(s.dir, `${path.basename(w)}-backup`), allowRunning: true }); return null; } catch (e) { return e; } };
+  {
+    const w = mk('race');
+    const outside = path.join(s.dir, 'race-outside');
+    fs.mkdirSync(outside);
+    const plan = planContentMove(w, [{ from: 'missions/a', to: 'missions/new/a' }]);
+    check('a move to a folder that does not exist yet plans clean', plan.errors.length === 0, plan.errors);
+    dirLink(outside, path.join(w, 'content', 'missions', 'new')); // the link appears between plan and apply
+    const err = apply(w, plan);
+    check('a link made after the plan refuses the apply', !!err && /leads outside content/.test(err.message), err?.message);
+    check('...nothing landed outside and the folder is where it was', fs.readdirSync(outside).length === 0 && fs.existsSync(path.join(w, 'content', 'missions', 'a', 'README.md')));
+  }
+  {
+    const w = mk('dangling');
+    const plan0 = planContentMove(w, [{ from: 'missions/a', to: 'missions/gone/a' }]);
+    dirLink(path.join(s.dir, 'dangling-target'), path.join(w, 'content', 'missions', 'gone'));
+    const plan = planContentMove(w, [{ from: 'missions/a', to: 'missions/gone/a' }]);
+    check('a link to a folder that does not exist is refused at plan time', plan0.errors.length === 0 && plan.errors.some((e) => /leads outside content/.test(e)), plan.errors);
+    const err = apply(w, plan0); // the stale plan, applied after the link appeared
+    check('...and a plan made before the link is refused at apply time, creating nothing at the target', !!err && !fs.existsSync(path.join(s.dir, 'dangling-target')), err?.message);
+  }
+  {
+    const w = mk('dots');
+    fs.mkdirSync(path.join(w, 'content', '..drafts', 'd'), { recursive: true });
+    fs.writeFileSync(path.join(w, 'content', '..drafts', 'd', 'README.md'), '---\nstatus: draft\n---\n');
+    const plan = planContentMove(w, [{ from: '..drafts/d', to: 'missions/d' }]);
+    check('a folder named ..drafts directly inside content/ is not an escape', plan.errors.length === 0, plan.errors);
+    check('...and it moves', apply(w, plan) === null && fs.existsSync(path.join(w, 'content', 'missions', 'd', 'README.md')));
+  }
+  {
+    const tree = path.join(s.dir, 'rm');
+    fs.mkdirSync(path.join(tree, 'in'), { recursive: true });
+    dirLink(canary.dir, path.join(tree, 'in', 'link'));
+    removeTree(tree);
+    check('removeTree removes a tree holding a link and leaves the link target alone', !fs.existsSync(tree) && fs.existsSync(canary.file));
+  }
 
   // Every case, against this checkout.
   for (const c of CASES) {

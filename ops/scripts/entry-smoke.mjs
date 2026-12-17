@@ -61,29 +61,60 @@ function resolveSpec(spec, file, known, packages) {
   return `${dir}/`;
 }
 
-/** Workspace packages by name -> folder, from each package.json under packages/, services/ and apps/. */
-function workspacePackages(root) {
-  const m = new Map();
+/** The source tree as it is on disk: its files, how to read one, and its package.json files. */
+function diskSource(root) {
+  const files = sourceFiles(root);
+  const manifests = [];
   for (const top of ['packages', 'services', 'apps']) {
-    const base = path.join(root, top);
-    if (!fs.existsSync(base)) continue;
-    for (const d of fs.readdirSync(base)) {
-      try { const j = JSON.parse(fs.readFileSync(path.join(base, d, 'package.json'), 'utf8')); if (j.name) m.set(j.name, `${top}/${d}`); } catch { /* not a package */ }
-    }
+    if (!fs.existsSync(path.join(root, top))) continue;
+    for (const d of fs.readdirSync(path.join(root, top))) if (fs.existsSync(path.join(root, top, d, 'package.json'))) manifests.push(`${top}/${d}/package.json`);
+  }
+  return { files, manifests, read: (p) => fs.readFileSync(path.join(root, p), 'utf8') };
+}
+
+/** The same, as of a git ref (one `git cat-file --batch` for every file): what the tree looked like before the change. */
+export function gitSource(root, ref) {
+  const ls = spawnSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', ref, '--', ...SOURCE_DIRS, 'packages', 'services', 'apps'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (ls.status !== 0) throw new Error(`git ls-tree ${ref} failed: ${ls.stderr.trim().slice(0, 200)}`);
+  const listed = ls.stdout.split('\n').filter(Boolean);
+  const files = listed.filter((p) => EXT.includes(path.posix.extname(p)) && SOURCE_DIRS.some((d) => p.startsWith(`${d}/`)) && !p.split('/').some((s) => SKIP_DIR.has(s)));
+  const manifests = listed.filter((p) => /^(packages|services|apps)\/[^/]+\/package\.json$/.test(p));
+  const want = [...files, ...manifests];
+  const cat = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: want.map((p) => `${ref}:${p}`).join('\n') + '\n', maxBuffer: 1 << 29 });
+  if (cat.status !== 0) throw new Error(`git cat-file ${ref} failed`);
+  const texts = new Map();
+  const buf = cat.stdout;
+  let at = 0;
+  for (const p of want) {
+    const nl = buf.indexOf(10, at);
+    const [, type, size] = buf.subarray(at, nl).toString('utf8').split(' ');
+    at = nl + 1;
+    if (type !== 'blob') continue; // missing or not a file
+    texts.set(p, buf.subarray(at, at + Number(size)).toString('utf8'));
+    at += Number(size) + 1;
+  }
+  return { files: files.filter((p) => texts.has(p)), manifests: manifests.filter((p) => texts.has(p)), read: (p) => texts.get(p) };
+}
+
+/** Workspace packages by name -> folder, from each package.json under packages/, services/ and apps/. */
+function workspacePackages(src) {
+  const m = new Map();
+  for (const mf of src.manifests) {
+    try { const j = JSON.parse(src.read(mf)); if (j.name) m.set(j.name, path.posix.dirname(mf)); } catch { /* not a package */ }
   }
   return m;
 }
 
 /** The reverse import graph: file -> the files that import it (a package name maps to its folder). */
-export function reverseGraph(root = CORE) {
-  const files = sourceFiles(root);
+export function reverseGraph(root = CORE, src = diskSource(root)) {
+  const { files } = src;
   const known = new Set(files);
-  const packages = workspacePackages(root);
+  const packages = workspacePackages(src);
   const rev = new Map();
   const add = (to, from) => { if (!rev.has(to)) rev.set(to, new Set()); rev.get(to).add(from); };
   for (const f of files) {
     if (f.endsWith('.json')) continue;
-    const text = fs.readFileSync(path.join(root, f), 'utf8');
+    const text = src.read(f);
     for (const m of text.matchAll(IMPORT)) {
       const target = resolveSpec(m[1] ?? m[2], f, known, packages);
       if (target) add(target, f);
@@ -94,11 +125,21 @@ export function reverseGraph(root = CORE) {
   return { rev, files, packages };
 }
 
+/** Edges of two graphs together: a file's importers now and as of the base. */
+function mergeGraphs(a, b) {
+  const rev = new Map();
+  for (const g of [a, b]) for (const [to, froms] of g) { if (!rev.has(to)) rev.set(to, new Set()); for (const x of froms) rev.get(to).add(x); }
+  return rev;
+}
+
 /** Entry points reached by `changed` files: [{ entry, via }] for each spec'd or skipped entry. */
-export function affectedEntries(changed, { root = CORE, all = false } = {}) {
+export function affectedEntries(changed, { root = CORE, all = false, base = null } = {}) {
   const entries = Object.keys({ ...ENTRY_SPECS, ...SKIPPED });
   if (all) return { entries: entries.map((entry) => ({ entry, via: '--all' })), unreached: [] };
-  const { rev } = reverseGraph(root);
+  // The graph is the union of the head's edges and the base's: a module the change deleted or renamed still selects whoever imported it.
+  const here = reverseGraph(root);
+  const rev = base ? mergeGraphs(here.rev, reverseGraph(root, gitSource(root, base)).rev) : here.rev;
+  const packageDirs = [...workspacePackages(diskSource(root)).values()];
   const hits = new Map();
   const unreached = [];
   for (const c of changed.map((x) => x.replace(/\\/g, '/'))) {
@@ -106,7 +147,7 @@ export function affectedEntries(changed, { root = CORE, all = false } = {}) {
     const seen = new Set();
     const queue = [c];
     // A changed file inside a workspace package reaches whoever imports the package.
-    const pkgDir = [...workspacePackages(root).values()].find((d) => c.startsWith(`${d}/`));
+    const pkgDir = packageDirs.find((d) => c.startsWith(`${d}/`));
     if (pkgDir) queue.push(`${pkgDir}/`);
     let reached = false;
     while (queue.length) {
@@ -164,6 +205,8 @@ export function runCase(entry, c) {
       if (c.json) {
         let parsed = null;
         try { parsed = JSON.parse(r.stdout); } catch { problems.push('stdout is not JSON'); }
+        // null, a number or an array is JSON but not what these commands promise (and "k in null" would throw)
+        if (parsed !== null && (typeof parsed !== 'object' || Array.isArray(parsed))) { problems.push('stdout is JSON but not an object'); parsed = null; } else if (parsed === null && !problems.includes('stdout is not JSON')) problems.push('stdout is JSON null, not an object');
         for (const k of c.json) if (parsed && !(k in parsed)) problems.push(`JSON has no "${k}"`);
       }
       if (c.stdout && !c.stdout.test(r.stdout)) problems.push(`stdout does not match ${c.stdout}`);
@@ -213,7 +256,12 @@ function main() {
     if (!argv.includes('--all')) {
       try { changed = opt('--files') ? opt('--files').split(',').filter(Boolean) : changedFiles(opt('--base') ?? 'origin/stage'); } catch (e) { console.error(`entry-smoke: ${e.message}`); process.exit(2); }
     }
-    selection = affectedEntries(changed, { all: argv.includes('--all') });
+    let mergeBase = null;
+    if (!argv.includes('--all') && !opt('--files')) {
+      const mb = spawnSync('git', ['-C', CORE, 'merge-base', opt('--base') ?? 'origin/stage', 'HEAD'], { encoding: 'utf8' });
+      mergeBase = mb.status === 0 ? mb.stdout.trim() : null;
+    }
+    selection = affectedEntries(changed, { all: argv.includes('--all'), base: mergeBase });
     basis = argv.includes('--all') ? 'all entry points' : `${changed.length} changed file(s)`;
   }
   const results = runEntries(selection.entries.map((x) => x.entry));

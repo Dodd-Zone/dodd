@@ -38,12 +38,17 @@ const posix = path.posix;
 
 // A link or junction inside content/ may point anywhere: a move whose source folder or
 // destination parent resolves outside the real content/ would rename someone else's files.
+// The climb uses lstat, so a link whose target does not exist (yet) is found and counts as outside: existsSync would
+// skip it and a folder made later at that target would take the move. It runs again in applyContentMove, after the
+// plan, because a link can appear between the two.
 function resolvesInside(content, rel) {
   const root = fs.realpathSync.native(content);
   let at = path.dirname(path.join(content, ...rel.split('/')));
-  while (!fs.existsSync(at) && at !== path.dirname(at)) at = path.dirname(at);
-  const r = path.relative(root, fs.realpathSync.native(at));
-  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+  while (!fs.lstatSync(at, { throwIfNoEntry: false }) && at !== path.dirname(at)) at = path.dirname(at);
+  let real;
+  try { real = fs.realpathSync.native(at); } catch { return false; }
+  const r = path.relative(root, real);
+  return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r));
 }
 
 const clean = (p) => String(p).replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/^content\//, '').replace(/\/+$/, '');
@@ -317,7 +322,11 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
     // 2. The folder moves.
     for (const m of plan.moves) {
       tick();
+      // A link made since the plan must not take the move: check before the folder is made and again before the rename.
+      const leaves = () => { if (!resolvesInside(content, m.from) || !resolvesInside(content, m.to)) throw new Error(`${m.from} -> ${m.to}: a link or junction leads outside content/`); };
+      leaves();
       fs.mkdirSync(path.dirname(abs(m.to)), { recursive: true });
+      leaves();
       fs.renameSync(abs(m.from), abs(m.to));
       manifest.renamed.push(m);
       save();
