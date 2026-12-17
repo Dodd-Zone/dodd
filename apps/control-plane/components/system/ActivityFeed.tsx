@@ -22,8 +22,8 @@ const AREAS: { id: string; label: string; kinds: string[] }[] = [
   { id: "decision", label: "Decision", kinds: ["decision."] },
   { id: "session", label: "Session", kinds: ["session."] },
   { id: "job", label: "Job", kinds: ["job.", "jobs."] },
-  // Status changes of missions and of meta initiatives (same lifecycle).
-  { id: "mission", label: "Mission", kinds: ["mission.", "initiative."] },
+  // Status changes of missions.
+  { id: "mission", label: "Mission", kinds: ["mission."] },
 ];
 const SPANS = [1, 7, 30, 90];
 const KEPT = 1000;

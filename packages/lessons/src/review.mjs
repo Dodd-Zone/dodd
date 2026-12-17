@@ -7,7 +7,7 @@
 //                memory candidates, drafts whose triggers cannot fire, how many carry a suggestion
 //   proposals    old ideas, duplicates, ideas whose task or issue is finished
 //   projects     (from the project-context review) projects without a purpose or sources,
-//                listed sources that are missing, untagged missions and initiatives with
+//                listed sources that are missing, untagged missions with
 //                recent sessions
 //   staleness    configured stale phrases in lessons and knowledge files, content paths in
 //                them that no longer resolve, memory [[links]] that resolve nowhere
@@ -31,7 +31,7 @@ export const REVIEW_DAYS = 60;
 export const DEFAULT_STALE_MARKERS = ["missions/active/", "missions/complete/", "missions/on-hold/"];
 const DAY = 86_400_000;
 const CLOSED_TASK = new Set(["done", "dropped"]);
-const AREAS = ["missions", "meta", "vault", "intel", "projects", "labs", "ops-runs"];
+const AREAS = ["missions", "vault", "projects", "ops-runs"];
 const LARGE_BYTES = 5 * 1024 * 1024;
 const LIST_MAX = 60;
 
@@ -180,7 +180,6 @@ function proposalChecks(ws, proposals, { now, days, issueStates = {} }) {
 function untaggedRecent(content, { now, days }) {
   const latest = new Map();
   for (const s of listSessionFolders(content)) {
-    if (s.parent.kind !== "mission" && s.parent.kind !== "initiative") continue;
     const d = /^(\d{4}-\d{2}-\d{2})/.exec(s.name)?.[1];
     if (!d) continue;
     const cur = latest.get(s.parent.home);
@@ -227,13 +226,11 @@ function knowledgeFiles(ws, lessons, listedPaths) {
   for (const d of subdirs(path.join(content, "vault", "learnings"))) files.add(`vault/learnings/${d}/README.md`);
   for (const p of listedPaths) files.add(p);
   for (const d of subdirs(path.join(content, "missions"))) files.add(`missions/${d}/README.md`);
-  for (const d of subdirs(path.join(content, "meta", "initiatives"))) files.add(`meta/initiatives/${d}/README.md`);
-  for (const area of ["internal", "tech"]) for (const d of subdirs(path.join(content, "intel", area))) files.add(`intel/${area}/${d}/README.md`);
   for (const area of ["work", "personal"]) for (const d of subdirs(path.join(content, "projects", area))) files.add(`projects/${area}/${d}/README.md`);
   return [...files].filter((p) => fs.existsSync(path.join(content, ...p.split("/"))));
 }
 
-const PATH_TOKEN = /`((?:content\/)?(?:missions|meta|vault|intel|projects|labs|ops-runs)\/[A-Za-z0-9._\/-]+)`/g;
+const PATH_TOKEN = /`((?:content\/)?(?:missions|vault|projects|ops-runs)\/[A-Za-z0-9._\/-]+)`/g;
 
 function stalenessChecks(ws, files, { markers, memDir, lessonIds }) {
   const content = path.join(ws, "content");
@@ -314,12 +311,11 @@ function cleanupChecks(ws, { now, days }) {
       return { name, days: Math.floor((now - mtime) / DAY), bytes: dirSize(p) };
     })
     .filter((b) => b.days > days);
-  // A review folder may hold only its report.md (reviews before the summary.md convention).
   const noSummary = listSessionFolders(content)
     .filter((s) => !fs.existsSync(path.join(s.abs, "summary.md")) && !fs.existsSync(path.join(s.abs, "report.md")))
     .map((s) => s.rel);
   const noReadme = [];
-  const itemRoots = ["missions", "meta/initiatives", "intel/internal", "intel/tech", "vault/learnings", "vault/decisions", "vault/investigations", "vault/lessons", "labs", "projects/work", "projects/personal"];
+  const itemRoots = ["missions", "vault/learnings", "vault/decisions", "vault/lessons", "projects/work", "projects/personal"];
   for (const root of itemRoots) for (const d of subdirs(path.join(content, ...root.split("/")))) if (!fs.existsSync(path.join(content, ...root.split("/"), d, "README.md"))) noReadme.push(`${root}/${d}`);
   const empty = [];
   const large = [];
@@ -453,7 +449,7 @@ export function renderMaintenanceReview(r, { date = r.generatedAt.slice(0, 10) }
     list("Projects with open tasks but no knowledge sources", r.projects.tasksButNoSources.map((p) => `\`${p.key}\`: ${p.openTasks} open task(s)`), "None.");
     list("Listed sources that are missing or not readable", r.projects.listedProblems.map((s) => `\`${s.id}\` ${s.path}: ${s.status}`), "Every listed source is there.");
   }
-  list(`Missions and initiatives with sessions in the last ${r.days} days but no project: tag`, r.projects.untagged.map((u) => `${u.path}: ${u.sessions} session(s), latest ${u.latest}`), "None.");
+  list(`Missions with sessions in the last ${r.days} days but no project: tag`, r.projects.untagged.map((u) => `${u.path}: ${u.sessions} session(s), latest ${u.latest}`), "None.");
 
   L.push("## Stale content", "");
   list(`Stale phrases (${r.staleness.markers.map((m) => `\`${m}\``).join(", ")}) in ${r.staleness.files} knowledge files`, r.staleness.hits.map((x) => `${x.path}:${x.line} \`${x.marker}\`: ${x.text}`), "None.");
@@ -465,7 +461,7 @@ export function renderMaintenanceReview(r, { date = r.generatedAt.slice(0, 10) }
   list(`Known issues still open and unseen for ${staleDays} days`, knownIssues.staleOpen.map((k) => `${k.id} ${k.title} (last seen ${k.lastSeen}, ${k.days} days ago)`), "None.");
   list("Session logs failing their schema", logs.invalidV2.map((l) => `\`${l.rel}\`: ${l.errors.join("; ")}`), "Every v2 and v3 log validates.");
   L.push(`Session logs checked: ${logs.v3} v3, ${logs.v2} v2, ${logs.v1} older.`, "");
-  list("Vault and intel sources that do not resolve", vaultSources.map((s) => `\`${s.item}\`: ${s.detail ?? s.source}`), "Every source resolves.");
+  list("Vault sources that do not resolve", vaultSources.map((s) => `\`${s.item}\`: ${s.detail ?? s.source}`), "Every source resolves.");
   list("Missing instruction imports", instructions.missingImports.map((file) => `\`${file}\``), "None.");
   if (instructions.importsUnapproved) L.push("External instruction imports are not approved. The imported instructions are missing from sessions.", "");
   const mi = instructions.memoryIndex;

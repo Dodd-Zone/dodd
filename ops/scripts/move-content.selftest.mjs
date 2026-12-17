@@ -84,13 +84,11 @@ function workspace(name) {
 try {
   // ---- the rewrite rules on their own
   {
-    const moves = [{ from: 'missions/a', to: 'meta/initiatives/a' }];
-    const r = rewriteText('[x](../b/README.md) [y](sessions/s/summary.md) [z](https://example.com/missions/a)', 'missions/a/README.md', 'meta/initiatives/a/README.md', moves);
+    const moves = [{ from: 'missions/a', to: 'projects/work/a' }];
+    const r = rewriteText('[x](../b/README.md) [y](sessions/s/summary.md) [z](https://example.com/missions/a)', 'missions/a/README.md', 'projects/work/a/README.md', moves);
     check('a moved file keeps pointing at the same targets', r.text === '[x](../../../missions/b/README.md) [y](sessions/s/summary.md) [z](https://example.com/missions/a)', r.text);
     const w = rewriteText('C:\\Lab\\dodd\\content\\missions\\a\\README.md and content/missions/a/x', 'vault/n.md', 'vault/n.md', moves);
-    check('backslash and absolute forms of a content path are rewritten', w.text === 'C:\\Lab\\dodd\\content\\meta\\initiatives\\a\\README.md and content/meta/initiatives/a/x', w.text);
-    const t = rewriteText('---\ntype: mission\nstatus: active\n---\n# A\n', 'missions/a/README.md', 'meta/initiatives/a/README.md', moves);
-    check('a mission moved under meta/initiatives becomes an initiative', t.text.startsWith('---\ntype: initiative\n'), t.text);
+    check('backslash and absolute forms of a content path are rewritten', w.text === 'C:\\Lab\\dodd\\content\\projects\\work\\a\\README.md and content/projects/work/a/x', w.text);
   }
 
   // ---- a real move: links, paths, state, tasks; intakes see nothing new
@@ -101,28 +99,28 @@ try {
     const lessonsBefore = readQueue(ws);
     const proposalsBefore = readProposals(ws);
     check('fixture: the intakes queued the candidate and the idea', lessonsBefore.items.length === 1 && proposalsBefore.items.length === 1, JSON.stringify([lessonsBefore.items.length, proposalsBefore.items.length]));
-    const dry = script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=meta/initiatives/2026-01-01-dodd-tasks']);
+    const dry = script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=projects/work/2026-01-01-dodd-tasks']);
     check('a dry run changes nothing', dry.status === 0 && /Dry run/.test(dry.out) && fs.existsSync(path.join(ws, 'content', 'missions', '2026-01-01-dodd-tasks')), dry.out);
     const mtime = fs.statSync(path.join(ws, 'content', 'missions', '2026-01-01-dodd-tasks', 'sessions', '2026-01-02-build', 'interaction-log.md')).mtimeMs;
-    const run = script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=meta/initiatives/2026-01-01-dodd-tasks', '--apply', '--allow-running']);
-    check('--apply moves the folder', run.status === 0 && fs.existsSync(path.join(ws, 'content', 'meta', 'initiatives', '2026-01-01-dodd-tasks', 'README.md')), run.out);
+    const run = script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=projects/work/2026-01-01-dodd-tasks', '--apply', '--allow-running']);
+    check('--apply moves the folder', run.status === 0 && fs.existsSync(path.join(ws, 'content', 'projects', 'work', '2026-01-01-dodd-tasks', 'README.md')), run.out);
     const c = (...p) => path.join(ws, 'content', ...p);
-    const readme = read(c('meta', 'initiatives', '2026-01-01-dodd-tasks', 'README.md'));
-    check('outward links get the new depth, inward ones stay', readme.includes('](../../../../../core/docs/tasks.md)') && readme.includes('](../../../missions/2026-02-02-other/README.md)') && readme.includes('](sessions/2026-01-02-build/summary.md#top)') && readme.includes('type: initiative'), readme);
+    const readme = read(c('projects', 'work', '2026-01-01-dodd-tasks', 'README.md'));
+    check('outward links get the new depth, inward ones stay', readme.includes('](../../../../../core/docs/tasks.md)') && readme.includes('](../../../missions/2026-02-02-other/README.md)') && readme.includes('](sessions/2026-01-02-build/summary.md#top)') && readme.includes('type: mission'), readme);
     const other = read(c('missions', '2026-02-02-other', 'README.md'));
-    check('links and paths into the moved folder are rewritten, look-alikes are not', other.includes('](../../meta/initiatives/2026-01-01-dodd-tasks/README.md)') && other.includes('`content/meta/initiatives/2026-01-01-dodd-tasks/sessions/2026-01-02-build/summary.md`') && other.includes('and meta/initiatives/2026-01-01-dodd-tasks.') && other.includes('missions/2026-01-01-dodd-tasks-extra') && other.includes('Lab/missions/2026-01-01-dodd-tasks.'), other);
+    check('links and paths into the moved folder are rewritten, look-alikes are not', other.includes('](../../projects/work/2026-01-01-dodd-tasks/README.md)') && other.includes('`content/projects/work/2026-01-01-dodd-tasks/sessions/2026-01-02-build/summary.md`') && other.includes('and projects/work/2026-01-01-dodd-tasks.') && other.includes('missions/2026-01-01-dodd-tasks-extra') && other.includes('Lab/missions/2026-01-01-dodd-tasks.'), other);
     check('brain/ keeps its text', read(c('brain', 'snapshot.md')) === 'missions/2026-01-01-dodd-tasks/README.md\n');
-    check('a task source follows', read(c('tasks', 'T-0001-x.md')).includes('source: meta/initiatives/2026-01-01-dodd-tasks/README.md'));
-    check('a moved file keeps its mtime', fs.statSync(c('meta', 'initiatives', '2026-01-01-dodd-tasks', 'sessions', '2026-01-02-build', 'interaction-log.md')).mtimeMs === mtime);
+    check('a task source follows', read(c('tasks', 'T-0001-x.md')).includes('source: projects/work/2026-01-01-dodd-tasks/README.md'));
+    check('a moved file keeps its mtime', fs.statSync(c('projects', 'work', '2026-01-01-dodd-tasks', 'sessions', '2026-01-02-build', 'interaction-log.md')).mtimeMs === mtime);
     const li = runIntake(ws, { memDir: null });
     const pi = runProposalsIntake(ws);
     const lessonsAfter = readQueue(ws);
     const proposalsAfter = readProposals(ws);
-    check('the lesson intake reads nothing again and adds nothing', li.logsRead === 0 && lessonsAfter.items.length === 1 && lessonsAfter.items[0].source.path.startsWith('meta/initiatives/'), JSON.stringify({ li, items: lessonsAfter.items }));
+    check('the lesson intake reads nothing again and adds nothing', li.logsRead === 0 && lessonsAfter.items.length === 1 && lessonsAfter.items[0].source.path.startsWith('projects/work/'), JSON.stringify({ li, items: lessonsAfter.items }));
     check('the proposals intake adds no item or mention', pi.read === 0 && proposalsAfter.items.length === 1 && proposalsAfter.items[0].mentions.length === 0, JSON.stringify({ pi, items: proposalsAfter.items }));
     const back = /--rollback "([^"]+)"/.exec(run.out)?.[1];
     const rb = script(['--rollback', back]);
-    check('--rollback puts the folder back', rb.status === 0 && fs.existsSync(c('missions', '2026-01-01-dodd-tasks', 'README.md')) && !fs.existsSync(c('meta')), rb.out);
+    check('--rollback puts the folder back', rb.status === 0 && fs.existsSync(c('missions', '2026-01-01-dodd-tasks', 'README.md')) && !fs.existsSync(c('projects')), rb.out);
   }
 
   // ---- refusals and a failure part-way
@@ -133,7 +131,7 @@ try {
     check('a target that exists is refused', exists.status === 2 && /already exists/.test(exists.out), exists.out);
     const outside = script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=../escape', '--apply', '--allow-running']);
     check('a target outside content/ is refused', outside.status === 2 && /inside content/.test(outside.out), outside.out);
-    const plan = planContentMove(ws, [{ from: 'missions/2026-01-01-dodd-tasks', to: 'meta/initiatives/2026-01-01-dodd-tasks' }, { from: 'missions/2026-02-02-other', to: 'meta/initiatives/2026-02-02-other' }]);
+    const plan = planContentMove(ws, [{ from: 'missions/2026-01-01-dodd-tasks', to: 'projects/work/2026-01-01-dodd-tasks' }, { from: 'missions/2026-02-02-other', to: 'projects/work/2026-02-02-other' }]);
     let msg = '';
     try {
       applyContentMove(ws, plan, { allowRunning: true, failAfter: 3 });
@@ -148,13 +146,13 @@ try {
   {
     const ws = workspace('managed');
     // Not content/brain itself (skipped by name): a brain kept anywhere else.
-    const brain = path.join(ws, 'content', 'labs', 'team-brain');
+    const brain = path.join(ws, 'content', 'vault', 'team-brain');
     fs.mkdirSync(path.join(brain, 'wiki'), { recursive: true });
     fs.writeFileSync(path.join(brain, 'wiki', 'index.md'), 'See [tasks](../../../missions/2026-01-01-dodd-tasks/README.md).\n');
-    const move = [{ from: 'missions/2026-01-01-dodd-tasks', to: 'meta/initiatives/2026-01-01-dodd-tasks' }];
-    const plain = planContentMove(ws, move).files.some((f) => f.oldRel === 'labs/team-brain/wiki/index.md');
+    const move = [{ from: 'missions/2026-01-01-dodd-tasks', to: 'projects/work/2026-01-01-dodd-tasks' }];
+    const plain = planContentMove(ws, move).files.some((f) => f.oldRel === 'vault/team-brain/wiki/index.md');
     fs.mkdirSync(path.join(brain, '.operating-brain'));
-    const managed = planContentMove(ws, move).files.some((f) => f.oldRel.startsWith('labs/team-brain/'));
+    const managed = planContentMove(ws, move).files.some((f) => f.oldRel.startsWith('vault/team-brain/'));
     check('a move rewrites links in a plain folder but not in an Operating Brain folder', plain && !managed, JSON.stringify({ plain, managed }));
   }
 } finally {

@@ -32,7 +32,7 @@ function ensureDatedSlug(slug: string | null | undefined): string | null {
 export interface CaptureOpts {
   slug?: string;
   title?: string;
-  intelDomain?: string;
+  domain?: string;
   [key: string]: unknown;
 }
 
@@ -76,24 +76,24 @@ function fillValues(value: unknown, vars: Record<string, string>): unknown {
   return value;
 }
 
-function validateCapture(spec: CaptureSpec, { slug, intelDomain }: CaptureOpts): CaptureValidationError | null {
+function validateCapture(spec: CaptureSpec, { slug, domain }: CaptureOpts): CaptureValidationError | null {
   const bare = spec.dated ? (slug || "").replace(/^\d{4}-\d{2}-\d{2}-/, "") : slug;
   // isSafeSlug also refuses "." and "..", which SLUG_RE accepts and which resolve to the parent folder.
   if (!slug || !bare || !SLUG_RE.test(bare) || !isSafeSlug(bare)) {
     return { error: spec.dated ? "slug must match [a-zA-Z0-9._-]+ (date prefix auto-added)" : "slug must match [a-zA-Z0-9._-]+" };
   }
-  if (spec.domains && !spec.domains.includes(intelDomain as string)) {
-    return { error: `intelDomain must be one of: ${spec.domains.join(", ")}` };
+  if (spec.domains && !spec.domains.includes(domain as string)) {
+    return { error: `domain must be one of: ${spec.domains.join(", ")}` };
   }
   return null;
 }
 
-function resolveCapture(spec: CaptureSpec, { slug, title, intelDomain }: CaptureOpts): CaptureResolved {
+function resolveCapture(spec: CaptureSpec, { slug, title, domain }: CaptureOpts): CaptureResolved {
   const s = (spec.dated ? ensureDatedSlug(slug) : slug) as string;
   const vars: Record<string, string> = {
     slug: s,
     slugFile: s.endsWith(".md") ? s : `${s}.md`,
-    domain: (intelDomain as string) ?? "",
+    domain: (domain as string) ?? "",
     today: todayISO(),
   };
   return {

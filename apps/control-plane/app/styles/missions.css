@@ -7,7 +7,6 @@
 
 .missions { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--frame-pt) var(--frame-px) 0; }
 .missions .pf-tabs { margin-bottom: 0; }
-.mr-investigations-link { display: none; }
 .missions-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 12px calc(var(--frame-px) * -1) 0; border-top: 1px solid var(--line); }
 .missions-body > .rg-split { flex: 1 1 auto; min-height: 0; height: auto; }
 
@@ -59,7 +58,7 @@
 .empty-note { margin: 0; padding: 10px 16px; color: var(--fg-3); font-size: 13px; border-bottom: 1px solid var(--line); }
 .mr-empty { margin: 16px; }
 
-/* ---- The groups: missions, Dodd itself (meta initiatives), investigations, Open ground ---- */
+/* ---- The groups: missions and Open ground ---- */
 .mr-region + .mr-region { border-top: 1px solid var(--line); }
 .region-title { margin: 0; padding: 14px 16px 8px; font: 600 14px/20px var(--font-display); }
 .region-title small { margin-left: 8px; font: 400 12px var(--font-mono); color: var(--fg-3); }
@@ -122,7 +121,6 @@
 @media (max-width: 760px) {
   .missions { height: auto; padding-block: 0; }
   .missions-head .pf-tabs { display: none; }
-  .mr-investigations-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--fg); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
   .missions-body { margin-top: 0; }
   .mr-wrap { display: none; }
   .mr-cards { display: grid; }

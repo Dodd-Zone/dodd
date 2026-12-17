@@ -10,7 +10,7 @@
 # touched, WHAT STATE is it in, and WHAT KIND is it — with nothing marking which
 # was which. The groups name the question each view answers.
 #
-# `rail: false` keeps a view resolvable by id (so `/library?view=labs` and every
+# `rail: false` keeps a view resolvable by id (so `/library?view=vault` and every
 # existing link still works) while leaving it out of the rail. Every view marked
 # that way is exactly "all items, filtered to one kind", which the kind facet
 # above the list now expresses — and expresses better, because a facet composes
@@ -70,17 +70,6 @@ views:
     description: Every item the dashboard can see. Narrow it with the kind filter.
     filter: {}
 
-  # Dodd's own work (content/meta/): the meta index, initiatives (missions'
-  # statuses, kept out of the missions views), meta sessions and reviews. The
-  # kind facet splits them. Not railed while the workspace has no content/meta/.
-  - id: meta
-    name: Meta
-    group: Everything
-    description: Dodd's own work - the meta index, initiatives, sessions and reviews.
-    hideEmpty: true
-    filter:
-      under: meta
-
   # ---- Not in the rail. Each is "all items + one kind"; use the kind facet.
   #      Kept here so existing links and bookmarks keep resolving.
 
@@ -91,13 +80,6 @@ views:
     filter:
       kind: mission
 
-  - id: labs
-    name: Labs
-    rail: false
-    description: Experiments and prototypes.
-    filter:
-      kind: lab
-
   - id: vault
     name: Vault
     rail: false
@@ -106,20 +88,6 @@ views:
       kindIn:
         - decision
         - learning
-
-  - id: intel
-    name: Intel
-    rail: false
-    description: Research outputs (tech + internal).
-    filter:
-      kind: intel
-
-  - id: investigations
-    name: Investigations
-    rail: false
-    description: Root-cause workbench entries.
-    filter:
-      kind: investigation
 
   - id: projects
     name: Projects

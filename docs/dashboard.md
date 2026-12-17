@@ -68,8 +68,7 @@ destinations, always in this order, then the owner (`identity.name`) and today's
 the foot. The rail has no page rows and draws no key boxes.
 - **Today** (`/`).
 - **Work**: Projects, Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
-  (Missions when Tasks is hidden). Missions includes the investigations workbench
-  (`/missions/investigations`).
+  (Missions when Tasks is hidden).
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
   amber tag ("99+" above 99; a screen reader hears "3 waiting for a decision"). See
   [Review](#review-review).
@@ -81,8 +80,7 @@ the foot. The rail has no page rows and draws no key boxes.
   installed pack; a pack's pages are under it).
 - Every page keeps its address; the destination is only where it is drawn. Old
   addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to Feed (with
-  `?days=` and `?area=`), `/investigations` and `/library/investigations` to
-  Missions' investigations (the request guard redirects them before the route renders).
+  `?days=` and `?area=`).
 - `display.pages` hides workspace pages from the tabs and More
   ([configuration.md](configuration.md)); their addresses still work.
 - Keys `1`-`6` open the destinations: Today 1, Work 2, Review 3, Knowledge 4,
@@ -250,8 +248,7 @@ each part; the address does not change.
 
 **Needs you** (`lib/data/today-side.ts`, the `need` tab; frame `0111`). One list, the
 same items as before: Broken (job problems; first when there are any, else a calm line
-at the end), questions, review requests, investigations (open or active; one untouched
-for 30 days asks "still active?" with Still active and Close) and rules from modules.
+at the end), questions, review requests and rules from modules.
 Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops
 (at most 820px tall). CSS makes the cut, so the server's first paint already has the final count.
 "Also waiting (N)" names the rest and unfolds them ("Show all N"). Below the list, and
@@ -350,19 +347,18 @@ closes a dialog, `1`-`9` go to a page.
 
 ### Missions `/missions`
 
-A register of every mission, initiative and investigation, with the inspector beside it.
-On phones, **Filters** beside search opens the status and project controls. **Investigations** opens the workbench.
+A register of every mission, with the inspector beside it.
+On phones, **Filters** beside search opens the status and project controls.
 The map of territories was dropped in v0.53; an old `/missions?view=map` link shows the register.
 
 **Register.** One row per mission (frames `0158`, `0105`): title with its project and folder
 name and what needs you under it, status (a glyph and a word), open task count, checkpoints
 (done of total, or "none"), the next step (its most urgent open task) and an **Inspect**
-control, in three groups (missions, Dodd itself, investigations); on a phone each row is a
-card. The title and the Inspect control both open the mission inspector
+control; on a phone each row is a card. The title and the Inspect control both open the mission inspector
 (`/missions?mission=<slug>`, frame `0103`); the mission's own document is one link inside
 the inspector, not the title. The Inspect control is 44px or more on every screen and says
 what it opens. The inspector opens beside the register, or as a sheet at 1240px and under,
-and a full page with Back on a phone. An investigation's inspector links to the workbench.
+and a full page with Back on a phone.
 
 **Inspector and checkpoints.** A checkpoint is a step of a roadmap stream whose `mission`
 names the mission (a stream with none belongs to its roadmap's one mission, when the roadmap
@@ -378,8 +374,7 @@ says so; a roadmap that cannot be read is named, not hidden.
   name>]]` (a task filed under a task project, such as `CSA-12`), or when its
   `project` is the folder name (how tasks were filed before task projects). A
   task that links several missions shows on each. A task that names no mission
-  shows on the one its task project's `link` is about, when that is a mission or
-  an initiative.
+  shows on the one its task project's `link` is about, when that is a mission.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
 - A flag is a Needs-you item that names one of the mission's tasks, numbered with
@@ -387,34 +382,9 @@ says so; a roadmap that cannot be read is named, not hidden.
 - "Open ground" holds the Needs-you items that name no mission task and the open
   tasks that belong to no mission; it sits above the register on the Active view.
 
-**Dodd itself.** The second group holds Dodd's work: the initiatives
-(`meta/initiatives/`) and the meta index (`meta/README.md`), with the same status switch.
-A task whose `project` is an initiative's folder name, or `meta`, belongs there, not on Open
-ground.
-
-**Investigations.** The third group holds `content/vault/investigations/`, filtered by the
-same status switch. An investigation's triage state shows on the mission lifecycle: open is
-Draft, active is Active, resolved is Complete (no triage state is On hold). This mapping is
-read-only: the README keeps its own status word, and triage is still set in the workbench
-(`/missions/investigations`, below). Its `inv:<slug>` Needs-you item is a flag on its row. An
-open investigation's flag also stays on Open ground, because Draft rows are hidden under the
-default Active switch.
-
 **Toolbar.** A filter box (matches title and folder name), a status switch with counts
 (Active, the default, Draft, On hold, Complete) and, when any mission has a `project:`, a
 project filter. The page is built to work with a handful of missions and with fifty or more.
-The heading carries a Missions and Investigations switch.
-
-### Investigations `/missions/investigations`
-
-The workbench over `content/vault/investigations/` (frame `0184`). The list is a register:
-the investigation (title, folder name, pinned), its status, candidate causes, evidence, linked
-tickets and when it was last reviewed (late in amber, and never for a resolved one). Selecting
-a row opens it beside the list: triage (Open, Active, Resolved; Pinned; Mark reviewed; linked
-tickets) with a save state, the document read-only with its path, Copy file path and Open in
-Library. A Board view groups the same rows by status. `/investigations` and
-`/library/investigations` redirect here from the request guard, before any page renders, with
-every query parameter kept (`?slug=` selects one).
 
 ### Projects `/projects`, `/projects/<KEY>`
 
@@ -696,8 +666,7 @@ Activity view). From 1241px the reader is a split beside the list and the first 
 open; below that, opening a row replaces the list with the reader. The reader's
 revision, restore and citation parts are a placeholder until the document engine
 exists (Q87). The sections are the Knowledge destination's tabs (Library, Lessons,
-Proposals, Next steps, Project context, Health); Investigations are under Missions
-and Dodd's own install is Dodd status.
+Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
 
 **Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
 At 1240px and under, opening an item replaces the list with the reader, and "Back to
@@ -713,16 +682,13 @@ URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?layout=feed`, `?item=<id
 **Views** come from `views.yaml`:
 - grouped When (today, activity, stale);
 - Needs action (reading, inbox, active missions);
-- Everything, and Meta: Dodd's own work in `content/meta/` (the index,
-  initiatives with their status, Dodd sessions and improvement reviews; the kind
-  facet splits them). Meta is left out of the rail while the workspace has no
-  `content/meta/`.
+- Everything.
 
 **Search** matches as you type. It understands `kind:`, `status:`, `tag:` and
 `job:` tokens.
 
 **The reader** shows the item. Its tools:
-- a status picker for missions and initiatives (it edits the `status:`
+- a status picker for missions (it edits the `status:`
   frontmatter in place);
 - Copy path;
 - Mark read for reports;
@@ -750,17 +716,16 @@ URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?item=<id>` (an id with n
 Content band, a Knowledge band, and a preview of the open next steps with "All in
 Next steps". The Content band lists:
 - broken wiki-links, with a Repair button when there is a likely target;
-- missions and initiatives without a valid status;
+- missions without a valid status;
 - session folders without a `summary.md` (the lean log is `summary.md` alone;
-  `learnings.md` and `interaction-log.md` are the optional full log), in every session
-  folder (missions, initiatives, `meta/sessions/`, `meta/reviews/`; a review is
-  complete with its `report.md`);
+  `learnings.md` and `interaction-log.md` are the optional full log), in every
+  mission's session folders;
 - reports unread for more than 14 days;
 - inbox notes older than 14 days.
 
-**Next steps** (`/library/next`) lists unchecked `- [ ]` lines from mission and initiative READMEs
-and session summaries, grouped by their mission, initiative or `meta`. Each line
-has "Make a task" (the task's project is that mission, initiative or `meta`); the
+**Next steps** (`/library/next`) lists unchecked `- [ ]` lines from mission READMEs
+and session summaries, grouped by their mission. Each line
+has "Make a task" (the task's project is that mission); the
 file is not changed.
 
 The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redirects here) lists:
@@ -830,19 +795,6 @@ Ideas sent to an issue or a task stay under **Sent to an issue or a task** until
 they are marked Done.
 
 See [shipping.md](shipping.md), "Ideas from sessions".
-
-**Investigations** (`/missions/investigations`, under Missions since v0.50) shows
-`content/vault/investigations/` as a list or a board (Open, Active, Resolved).
-- Status, pinned, linked tickets and last reviewed live in each README's
-  frontmatter. A README without `status` still reads its triage from the old
-  `_triage.json`.
-- The text itself is read-only here: edit it in your editor.
-- `?slug=<slug>` selects an investigation. The old routes `/library/investigations`
-  and `/investigations` redirect here in one hop with every query parameter, so a
-  saved bookmark opens the same investigation. The files did not move: Library
-  links, backlinks and evidence paths are unchanged.
-- The list counts the items (bulleted or numbered) under `## Candidate causes` and
-  `## Evidence`.
 
 ### Inbox `/inbox`
 
@@ -984,8 +936,7 @@ tab follows.
 - Scheduled (job runs, grouped by job, with their cost);
 - Untracked: interactive sessions from the last 7 days that no task, session log
   or dismissal covers. A session log is any session folder's `summary.md`, `handoff.md` or
-  `interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission, an initiative,
-  `meta/sessions/` or `meta/reviews/`.
+  `interaction-log.md` with the session's id as `session_id` or an older `claude_session`, `codex_session` or `antigravity_session` key, under a mission.
 
 **Filtering.** Type to filter by label, project, id and model. Press Enter to
 search the full text of every transcript: your messages, Claude's replies, tool
@@ -1338,7 +1289,7 @@ Filter with:
 
 | Action | Where | Writes |
 | --- | --- | --- |
-| Brain dump | Quick capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, initiative, lab, intel, decision, learning, lesson, investigation) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
+| Brain dump | Quick capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
 
 Capture opens on Inbox when that kind is available. The slug is derived from the
 title unless you enter a slug. In the Library inbox, Process asks what to make
@@ -1367,7 +1318,7 @@ order, that Escape closes it and that focus returns to the button.
 
 | Flag | Meaning |
 | --- | --- |
-| `--routes /a,/b` or `--routes-file f.json` | Routes to visit (a JSON array of paths). Default: every static page route except the legacy redirects (`/investigations`, `/library/investigations`, `/pulse`). In Git Bash set `MSYS_NO_PATHCONV=1` so `/` is not rewritten to a Windows path. |
+| `--routes /a,/b` or `--routes-file f.json` | Routes to visit (a JSON array of paths). Default: every static page route except the legacy redirect `/pulse`. In Git Bash set `MSYS_NO_PATHCONV=1` so `/` is not rewritten to a Windows path. |
 | `--dialog-routes /x` | Routes that get the dialog check. The route needs the top bar's `.tb-search` (desktop widths). |
 | `--out <dir>` | Where screenshots, `report.json` and `summary.md` go (default: a new temp folder). |
 | `--browser <exe>` | Chrome or Edge to use. Without it the runner tries Chrome, then Edge, then Playwright's own Chromium; no browser is downloaded. |
@@ -1551,7 +1502,6 @@ notice; newest first within a severity.
 | `task:<id>:overdue` | attention | Past its due date. |
 | `tasks:due-today` | notice | Tasks due today. |
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
-| `inv:<slug>` | attention or notice | An active or open investigation. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
 | `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the Recurring tab. |
 | `lessons:candidates` | notice | Lesson candidates waiting on the Lessons page. |
@@ -1577,11 +1527,11 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /items?view&kind&job&status&tag&q` | List items with counts. |
 | `GET /items/render?id=` | Rendered item. |
 | `GET /items/preview?id=` | Hover card. |
-| `POST /items/create` | Capture a typed item: `{kind, slug, title?, intelDomain?}`. |
+| `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
-| `POST /missions/move` | Set a mission's `status:`; with `kind: "initiative"`, an initiative's (`meta/initiatives/<slug>`). |
+| `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. |
 | `GET /tags` | Tags in use. |
 | `GET /views` | The Library views. |
@@ -1662,8 +1612,6 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
-| `GET /investigations`, `GET /investigations/:slug` | Investigations. |
-| `POST /investigations/:slug/triage` | Set `status`, `pinned`, `linked`, `lastReviewed`. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
 | `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject`, `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |

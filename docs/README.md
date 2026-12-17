@@ -3,7 +3,7 @@
 Dodd is a local operations platform for one person's AI-assisted work. It has
 four parts:
 
-- a markdown content tier: missions, sessions, vault, intel, labs, projects, the
+- a markdown content tier: missions, sessions, vault, projects, the
   inbox (brain dump) and tasks;
 - a scheduler for recurring jobs, which runs node scripts and `claude -p` runs;
 - a Next.js dashboard to read and drive all of it;

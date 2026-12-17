@@ -9,7 +9,7 @@ import { listDecisions } from "@dodd/tasks";
 import type { JobWithState } from "@dodd/jobs";
 import { STATE_ROOT } from "@/lib/config";
 import { contributions } from "@/lib/data/contributions";
-import { getInbound, getInvestigations, getJobs, getReports } from "@/lib/data/server";
+import { getInbound, getJobs, getReports } from "@/lib/data/server";
 import { buildAttention } from "@/lib/data/attention";
 import { getLessonsState } from "@/lib/data/lessons";
 import { releasesWaiting } from "@/lib/data/install";
@@ -28,11 +28,10 @@ function offReason(s: ReturnType<typeof schedulerState>): string | null {
 
 export async function loadNeedsYou() {
   const contrib = contributions();
-  const [reports, inbound, jobs, investigations, tasks, untracked, questions, lessons, releases] = await Promise.allSettled([
+  const [reports, inbound, jobs, tasks, untracked, questions, lessons, releases] = await Promise.allSettled([
     getReports(),
     getInbound(),
     getJobs(),
-    getInvestigations(),
     // Read from content/tasks/ on every render; nothing is kept in memory.
     Promise.resolve().then(() => timed("tasks list", () => taskStore().list())),
     // The session reader is a child process; a short limit keeps a slow
@@ -49,7 +48,6 @@ export async function loadNeedsYou() {
     jobs: jobList,
     reports: reports.status === "fulfilled" ? reports.value : [],
     inbound: inbound.status === "fulfilled" ? inbound.value : null,
-    investigations: investigations.status === "fulfilled" ? investigations.value : [],
     rules: contrib.attention,
     tasks: tasks.status === "fulfilled" ? tasks.value : undefined,
     untrackedSessions: untracked.status === "fulfilled" ? untracked.value : undefined,
@@ -84,7 +82,6 @@ export async function loadNeedsYou() {
       ["jobs", jobs],
       ["reports", reports],
       ["inbound", inbound],
-      ["investigations", investigations],
       ["tasks", tasks],
       ["lessons", lessons],
     ] as const
@@ -92,5 +89,5 @@ export async function loadNeedsYou() {
     .filter(([, r]) => r.status === "rejected")
     .map(([name]) => name);
 
-  return { contrib, reports, inbound, jobs, investigations, tasks, untracked, questions, lessons, releases, jobList, attention, unchecked };
+  return { contrib, reports, inbound, jobs, tasks, untracked, questions, lessons, releases, jobList, attention, unchecked };
 }

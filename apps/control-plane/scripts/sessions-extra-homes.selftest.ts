@@ -53,7 +53,7 @@ async function main() {
     claudeTranscript(claudeB, ID.dup, "gamma");
     codexTranscript(codexA, ID.codexA, "alpha");
     codexTranscript(codexB, ID.codexB, "bravo");
-    fs.mkdirSync(path.join(workspace, "content", "meta", "sessions"), { recursive: true });
+    fs.mkdirSync(path.join(workspace, "content", "missions", "general", "sessions"), { recursive: true });
     fs.mkdirSync(path.join(workspace, ".dodd"), { recursive: true });
 
     const { GET } = await import("../app/api/sessions/route");
@@ -107,7 +107,7 @@ async function main() {
     assert.deepEqual((await untrackedSessions()).map((s) => s.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort());
 
     // A session log that names the extra root's session accounts for it (session_log_write only checks the id's shape).
-    const folder = path.join(workspace, "content", "meta", "sessions", "2026-12-13-extra-root");
+    const folder = path.join(workspace, "content", "missions", "general", "sessions", "2026-12-13-extra-root");
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, "summary.md"), `---\nsession_id: ${ID.onlyB}\ntype: session\n---\n# Logged\n`);
     // The mission-log index follows file-watch events, so give it a moment.

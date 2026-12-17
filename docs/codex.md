@@ -126,7 +126,7 @@ there is normally one.
 - When the flattened file is over the cap, `sync` refuses to write it and
   `--check` reports `over budget`. Both list the bytes of each source. This is
   computed even when no `AGENTS.md` exists yet.
-- **The fix is shorter instructions** (the slim-instructions initiative).
+- **The fix is shorter instructions.**
 - **`--raise-cap [bytes]`** is the explicit stopgap: it sets the top-level
   `project_doc_max_bytes` in `config.toml` (by default the size plus 8 KiB, rounded
   up to 16 KiB), then writes `AGENTS.md`. It never lowers a cap that is already
@@ -249,8 +249,7 @@ the first payload of each mode (never the values) in
 
 ## What is not done yet
 
-From the Codex parity design (workspace
-`content/meta/initiatives/2026-11-08-codex-parity/design.md`), later units:
+From the Codex parity design, later units:
 
 - **An ask in Codex.** Codex hooks cannot ask the user, so the guards that ask in
   Claude Code deny there (above). **Workaround:** the user runs the call

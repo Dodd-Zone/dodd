@@ -3,8 +3,7 @@
 // line range, digest), without its tooling.
 //
 //   sources:
-//     - missions/<m>/sessions/<s>/learnings.md                 a content path (relative to content/;
-//                                                               meta/sessions/<s>/... the same)
+//     - missions/<m>/sessions/<s>/learnings.md                 a content path (relative to content/)
 //     - "vault/learnings/known-issues/README.md (KI-036)"      a path with a note after it
 //     - "[[2026-06-12-mcamp-drip-delayed-node-not-firing]]"    a wiki-link
 //     - https://example.com/spec                               a URL (shown, never fetched)
@@ -15,7 +14,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const CONTENT_TOPS = ["missions", "meta", "intel", "vault", "labs", "inbox", "tasks", "projects", "ops-runs"];
+const CONTENT_TOPS = ["missions", "vault", "inbox", "tasks", "projects", "ops-runs"];
 const PATH_RE = new RegExp(`^(?:${CONTENT_TOPS.join("|")})/\\S+`);
 
 function parseLines(v) {

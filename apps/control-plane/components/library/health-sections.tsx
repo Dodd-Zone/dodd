@@ -450,7 +450,7 @@ export function KnowledgeTab({ report, error }: { report?: KnowledgeHealth; erro
         title="Vault sources that do not resolve"
         state={pick((r) => r.vaultSources.map((s, i) => ({ key: `${s.item}:${i}`, title: s.item, meta: s.detail ?? s.source, href: itemHref(s.item), tone: "warn" as const })))}
         emptyBrief="Every vault source resolves"
-        emptyText="Every sources: entry on vault and intel items resolves (a path exists, its lines are in range, its digest matches)."
+        emptyText="Every sources: entry on vault items resolves (a path exists, its lines are in range, its digest matches)."
       />
       <KSection
         title="Loaded into every session"

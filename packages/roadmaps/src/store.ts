@@ -783,7 +783,6 @@ function readRoadmapDir(
     summary,
     updated,
     missions: [...new Set([...strArr(fm.missions), ...strArr(cfg.missions), ...resolvedStreams.map((s) => s.mission).filter((m): m is string => !!m)])],
-    initiatives: [...new Set([...strArr(fm.initiatives), ...strArr(cfg.initiatives)])],
     milestones,
     sections: normalizeSections(cfg.sections, dir, "roadmap"),
     streams: resolvedStreams,

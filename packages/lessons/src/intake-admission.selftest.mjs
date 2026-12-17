@@ -30,7 +30,7 @@ if (process.argv[2] === "--child") {
     return ws;
   };
   const sessionLog = (ws, name, date, candidates) => {
-    const dir = path.join(ws, "content/meta/sessions", name);
+    const dir = path.join(ws, "content/missions/general/sessions", name);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "interaction-log.md"), `---\n${date ? `date: ${date}\n` : ""}session_id: ${name}\n---\n\`\`\`yaml\nlesson-candidates: ${JSON.stringify(candidates)}\n\`\`\`\n`);
   };

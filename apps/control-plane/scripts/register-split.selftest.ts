@@ -99,7 +99,7 @@ void (async () => {
   const rows: Row[] = [
     { id: "T-1", title: "First", due: "Nov 24", group: "Missions" },
     { id: "T-2", title: "Second", due: "Nov 25", group: "Missions" },
-    { id: "T-3", title: "Third", due: "", group: "Investigations" },
+    { id: "T-3", title: "Third", due: "", group: "Later" },
   ];
   const noop = () => {};
   const render = (mode: "split" | "sheet" | "page", selection: { id: string | null; implicit: boolean }, over: Record<string, unknown> = {}) =>
@@ -189,7 +189,7 @@ void (async () => {
     const m = render("split", { id: null, implicit: false });
     assert.doesNotMatch(m, /data-open|rg-inspector/);
     assert.match(m, /<tr class="rg-group"><th colSpan="3" scope="colgroup">Missions · 2<\/th><\/tr>/i);
-    assert.match(m, /<tr class="rg-group"><th colSpan="3" scope="colgroup">Investigations · 1<\/th><\/tr>/i);
+    assert.match(m, /<tr class="rg-group"><th colSpan="3" scope="colgroup">Later · 1<\/th><\/tr>/i);
     assert.match(m, /<th scope="col" class="rg-end" style="width:96px">Due<\/th>/, "with nothing open the full table shows");
     assert.match(m, /<td data-primary="">Second<\/td>/);
     assert.match(m, /<td class="rg-mono"><a href="\/tasks\?view=list&amp;task=T-2" class="rg-row-link" tabindex="-1">T-2<\/a><\/td>/);

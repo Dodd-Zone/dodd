@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Dynamic multi-initiative roadmaps for a Dodd workspace: reads content/roadmaps/<slug>/, joins live tasks, presence, and decisions, and detects drift. Consumed as TS source via tsx (no build step).",
+  "description": "Dynamic roadmaps for a Dodd workspace: reads content/roadmaps/<slug>/, joins live tasks, presence, and decisions, and detects drift. Consumed as TS source via tsx (no build step).",
   "exports": {
     ".": "./src/index.ts",
     "./types": "./src/types.ts",

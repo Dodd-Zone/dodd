@@ -114,9 +114,11 @@ export function addCandidate(ws, { source, draft, why = "" }, opts = {}) {
   });
 }
 
+/** The ops-runs folders of improvement reports: the weekly job's and dodd:improve's. */
+export const IMPROVE_REPORT_DIRS = ["dodd-improve-weekly", "dodd-improve"];
+
 /** Improvement reports whose YAML blocks may hold lesson-candidates (and improvement-candidates). */
 export function listReports(ws) {
-  const dir = path.join(ws, "content", "ops-runs", "dodd-improve-weekly");
   const out = [];
   const walk = (d) => {
     let entries = [];
@@ -131,11 +133,11 @@ export function listReports(ws) {
       else if (e.name.endsWith(".md")) out.push({ file: p, rel: path.relative(path.join(ws, "content"), p).replace(/\\/g, "/"), mtimeMs: fs.statSync(p).mtimeMs });
     }
   };
-  walk(dir);
+  for (const name of IMPROVE_REPORT_DIRS) walk(path.join(ws, "content", "ops-runs", name));
   return out;
 }
 
-/** dodd:improve's reports: <session folder>/report.md (meta/reviews/<session>/ since 0.5.0). */
+/** Reports kept in a session folder: <session folder>/report.md. */
 export function listSessionReports(ws) {
   const out = [];
   for (const s of listSessionFolders(path.join(ws, "content"))) {

@@ -73,8 +73,8 @@ export async function POST(req: Request) {
         }
       }
       case "task": {
-        // The task's project: the session's mission or initiative, "meta" for Dodd's
-        // own sessions and reviews, else "dodd" (an idea from outside a session folder).
+        // The task's project: the session's mission, else "dodd" (an idea from outside a
+        // session folder).
         const mission = parseSessionPath(item.source.path)?.parent.slug ?? /^missions\/([^/]+)\//.exec(item.source.path)?.[1];
         const sources = [item.source, ...(item.mentions ?? [])].map((m) => `- [[${m.path.replace(/\.md$/i, "")}]]`).join("\n");
         try {

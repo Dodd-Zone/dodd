@@ -61,7 +61,7 @@ const FILENAME_TITLES = new Set(["summary", "readme", "index", "prompt", "notes"
 export function displayTitle(item: { title?: string; id?: string; slug?: string }): string {
   const raw = (item.title || "").trim();
   if (raw && !FILENAME_TITLES.has(raw.toLowerCase())) {
-    return raw.replace(/^(mission|session|investigation|report)\s*:\s*/i, "");
+    return raw.replace(/^(mission|session|report)\s*:\s*/i, "");
   }
   const fromId = (item.id || "").split("/").slice(-2, -1)[0];
   const slug = item.slug || fromId || item.id || "";

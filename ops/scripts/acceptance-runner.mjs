@@ -36,7 +36,7 @@ export const VIEWPORTS = [
   { width: 1440, height: 900 },
 ];
 export const DEFAULT_ROUTES = [
-  "/", "/tasks", "/tasks/settings", "/missions", "/missions/investigations", "/roadmaps", "/inbound", "/review",
+  "/", "/tasks", "/tasks/settings", "/missions", "/roadmaps", "/inbound", "/review",
   "/library", "/library/lessons", "/library/proposals", "/library/next", "/library/knowledge", "/library/health",
   "/library/project-context", "/review/updates", "/review/lessons", "/sessions", "/system", "/status", "/does-not-exist",
 ];
@@ -80,7 +80,7 @@ export function syntheticWorkspace(root) {
   };
   const now = "2026-12-01T10:00:00.000Z";
   put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Acceptance Owner\n");
-  for (const d of ["content/inbox", "content/vault/lessons", "content/meta"]) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const d of ["content/inbox", "content/vault/lessons", "content/missions"]) fs.mkdirSync(path.join(root, d), { recursive: true });
   [["todo", "p1"], ["in-progress", "p2"], ["done", "p3"]].forEach(([status, priority], i) =>
     put(`content/tasks/T-000${i + 1}-sample-${status}.md`, `---\nid: T-000${i + 1}\ntitle: Sample ${status} task\nstatus: ${status}\nowner: me\npriority: ${priority}\ncreated: ${now}\nupdated: ${now}\n---\nA task with a body.\n`));
   put("content/missions/2026-12-01-sample-mission/README.md", "---\ntype: mission\nschema_version: 1\nstatus: active\ncreated: \"2026-12-01\"\npriority: P1\ntags: []\n---\n\n# Mission: Sample mission\n\n## Objective\n\nShow a mission on the page.\n");

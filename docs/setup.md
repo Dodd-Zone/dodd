@@ -261,11 +261,10 @@ overwrites a file the workspace already has. Only a hand-copied
 filled in. setup names any template file you changed, and a changed launcher is
 worth restoring.
 
-The template ships `content/` with `content/meta/` in it, the area for Dodd's own
-work. It holds the index `README.md` and the `_template/` folders for initiatives,
-sessions and reviews. Keep it: the MCP server refuses to start without `content/`.
-The template also ships `.claude/rules/content.md`, the content conventions (the
-folder-first table and the mission and initiative lifecycle). Claude Code loads it
+The template ships `content/` with one mission in it, `content/missions/general/`,
+where session logs go when no other mission fits. Keep `content/`: the MCP server
+refuses to start without it. The template also ships `.claude/rules/content.md`,
+the content conventions (the folder-first table and the mission lifecycle). Claude Code loads it
 only when a session touches a file under `content/`. The dashboard creates the
 other content folders and `.dodd/` when it first needs them.
 

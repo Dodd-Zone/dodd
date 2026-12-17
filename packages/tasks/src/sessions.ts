@@ -1,7 +1,7 @@
 // Which Claude sessions are accounted for. A session is tracked when a task
 // lists it (sessions:), when a session log records it (session_id:, or an older
 // key such as claude_session:, in the summary.md, handoff.md or interaction-log.md
-// of a session folder: missions/<m>/sessions/<s>/, meta/sessions/<s>/, ...; see
+// of a session folder: missions/<m>/sessions/<s>/; see
 // @dodd/lessons/session-roots), or when it was
 // dismissed. Everything else recent is "untracked": work that could be lost.
 //
@@ -46,12 +46,12 @@ export function dismissedSessions(stateDir: string): Set<string> {
 }
 
 export interface SessionRef {
-  /** Task id, or the log's parent: a mission or initiative slug, or "meta". */
+  /** Task id, or the log's parent: a mission slug. */
   id: string;
   title: string;
   /** Task status; for a session log, the log's folder name. */
   detail: string;
-  /** For a session log, its folder, content-relative (missions/<m>/sessions/<s>, meta/sessions/<s>, ...). */
+  /** For a session log, its folder, content-relative (missions/<m>/sessions/<s>). */
   path?: string;
 }
 
@@ -73,8 +73,8 @@ export function tasksBySession(tasks: Task[]): Map<string, SessionRef[]> {
 const LOG_FILES = ["summary.md", "handoff.md", "interaction-log.md"];
 
 /** session id -> the session logs that record it (session_id: one id, or a list, or an
- *  older key, in the log's frontmatter), in any session folder (missions, meta
- *  initiatives, meta sessions and reviews). Reads only each file's head. */
+ *  older key, in the log's frontmatter), in any mission's session folder. Reads only
+ *  each file's head. */
 export function missionsBySession(contentDir: string): Map<string, SessionRef[]> {
   const out = new Map<string, SessionRef[]>();
   for (const s of listSessionFolders(contentDir)) {

@@ -64,7 +64,7 @@ export function safeResolve(id: string): string | null {
 }
 
 // Logical-id resolver (universal item paths). Content-tier ids (missions/, vault/,
-// intel/, labs/, inbox/, projects/) resolve under CONTENT_ROOT; others under ROOT.
+// inbox/, projects/) resolve under CONTENT_ROOT; others under ROOT.
 // The id stays logical; only the physical base differs. The guard accepts either
 // root, since DODD_HOME can put CONTENT_ROOT outside ROOT.
 export function safeResolveItem(id: string): string | null {

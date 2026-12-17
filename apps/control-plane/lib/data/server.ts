@@ -23,7 +23,6 @@ import {
 import "@/lib/workspace-settings";
 import "@/lib/content-model";
 import { jobsWithState } from "@/lib/jobs";
-import { listInvestigations } from "@/lib/investigations";
 import { buildInboundFeed, inboundCachedCount, type InboundFeed } from "@/lib/data/inbound";
 import { releasesWaiting } from "@/lib/data/install";
 import { reviewBadge } from "@/lib/data/review";
@@ -103,8 +102,6 @@ export const getJobs = cache(async () => {
   return { config, states };
 });
 
-export const getInvestigations = cache(async () => timed("investigations", () => listInvestigations()));
-
 /** Items filtered through a named view from views.yaml. Shares the single
  *  `getItems()` scan rather than re-walking the content tier per view. */
 export const getItemsInView = cache(async (viewId: string): Promise<Item[]> => {
@@ -125,7 +122,6 @@ export const getItemsInView = cache(async (viewId: string): Promise<Item[]> => {
 export interface ShellSignals {
   unreadReports: number | null;
   activeMissions: number | null;
-  openIncidents: number | null;
   inboundItems: number | null;
   /** Releases of the core and packs waiting to be installed: the Dodd status badge. */
   releasesWaiting: number | null;
@@ -147,12 +143,11 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
   // NOTE the asymmetry: the inbound count comes from inboundCachedCount()
   // rather than getInbound(). This function runs in the ROOT LAYOUT, so it
   // executes on every route; calling the full builder made every page —
-  // Library, Pulse, Sessions, Investigations — block on the GitHub `gh`
+  // Library, Pulse, Sessions — block on the GitHub `gh`
   // subprocess for a nav badge none of them use.
-  const [reports, missions, investigations, releases] = await Promise.allSettled([
+  const [reports, missions, releases] = await Promise.allSettled([
     getReports(),
     getItemsInView("missions-active"),
-    getInvestigations(),
     releasesWaitingCount(),
   ]);
 
@@ -167,12 +162,6 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     unreadReports:
       reports.status === "fulfilled" ? reports.value.filter((r) => !r.reviewed).length : null,
     activeMissions: missions.status === "fulfilled" ? missions.value.length : null,
-    openIncidents:
-      investigations.status === "fulfilled"
-        ? investigations.value.filter(
-            (row) => row.triage.status === "open" || row.triage.status === "active",
-          ).length
-        : null,
     inboundItems,
     releasesWaiting: releases.status === "fulfilled" ? releases.value : null,
     ...(({ count, partial }) => ({ reviewItems: count, reviewPartial: partial }))(reviewBadge()),
@@ -264,12 +253,12 @@ export const getLibraryData = cache(
       unread: inView.filter((it) => it.kind === "report" && !it.reviewed).length,
     });
 
-    // Railed views only. The rest (labs, vault, intel, ...) are each just
+    // Railed views only. The rest (vault, projects, ...) are each just
     // "all items + one kind", which the kind facet does — and does better,
     // because a facet composes with a time view. They stay resolvable by id
     // below so existing links keep working; they simply do not take a rail row.
-    // A `hideEmpty` view (Meta, on a workspace with no content/meta/) takes no
-    // row while it is empty, unless it is the one being looked at.
+    // A `hideEmpty` view takes no row while it is empty, unless it is the one
+    // being looked at.
     const views: LibraryViewRow[] = configured
       .filter((v: View) => v.rail !== false)
       .map((v: View) => ({ v, row: rowFor(v, applyView(all, v)) }))

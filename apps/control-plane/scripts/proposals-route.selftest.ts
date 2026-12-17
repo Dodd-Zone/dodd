@@ -43,7 +43,7 @@ const item = (cid: string, title: string, summary: string) => ({
   cid,
   status: "pending",
   draft: { title, summary, layer: "core" },
-  source: { path: "meta/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" },
+  source: { path: "missions/general/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" },
   mentions: [],
 });
 

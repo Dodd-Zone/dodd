@@ -138,8 +138,8 @@ async function main() {
 
   // Needs you counts the changes waiting for approval.
   const { buildAttention } = await import("../lib/data/attention");
-  const items = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, investigations: [], rules: [], lessons: { pending: 0, approvals: 2, errors: 0, recurredAfterInjection: [] } });
-  const paused = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, investigations: [], rules: [], lessons: { pending: 0, paused: 3, errors: 0, recurredAfterInjection: [] } }).find((i) => i.id === "lessons:paused");
+  const items = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, rules: [], lessons: { pending: 0, approvals: 2, errors: 0, recurredAfterInjection: [] } });
+  const paused = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, rules: [], lessons: { pending: 0, paused: 3, errors: 0, recurredAfterInjection: [] } }).find((i) => i.id === "lessons:paused");
   assert.ok(paused && /approve the current 3 lessons once/.test(paused.title) && paused.href === "/review/lessons", "Needs you says lessons are paused");
   const item = items.find((i) => i.id === "lessons:approvals");
   assert.ok(item && /2 lesson changes waiting for approval/.test(item.title) && item.href === "/review/lessons", JSON.stringify(items));

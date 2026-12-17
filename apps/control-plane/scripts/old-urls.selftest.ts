@@ -5,7 +5,6 @@
 //     /system itself and /system?tab=jobs stay on Jobs;
 //   - the Library Health tabs that became pages redirect to them, and an unknown tab stays on Health;
 //   - the links that turn a count into a filter build the same address as before (Tasks scope, Inbound tab and filter).
-// The investigations redirects have their own test (investigation-missions.selftest.ts).
 // Run: node --import tsx scripts/old-urls.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -466,19 +466,19 @@ try {
   const lw = mkdtempSync(join(tmpdir(), "dodd-mcp-log-"));
   const lc = join(lw, "content");
   const sid = "1234abcd-0000-1111-2222-333344445555";
-  mkdirSync(join(lc, "meta", "initiatives", "2026-11-16-review-x", "sessions"), { recursive: true });
-  writeFileSync(join(lc, "meta", "initiatives", "2026-11-16-review-x", "README.md"), "---\ntype: initiative\naliases: [review-x]\nstatus: active\n---\n# R\n");
+  mkdirSync(join(lc, "missions", "2026-11-16-review-x", "sessions"), { recursive: true });
+  writeFileSync(join(lc, "missions", "2026-11-16-review-x", "README.md"), "---\ntype: mission\naliases: [review-x]\nstatus: active\n---\n# R\n");
   mkdirSync(join(lc, "tasks"), { recursive: true });
-  writeFileSync(join(lc, "tasks", "T-0900-something.md"), `---\nid: T-0900\ntitle: x\nproject: META\nlinks:\n  - "[[review-x]]"\nsessions:\n  - ${sid}\n---\n`);
+  writeFileSync(join(lc, "tasks", "T-0900-something.md"), `---\nid: T-0900\ntitle: x\nlinks:\n  - "[[review-x]]"\nsessions:\n  - ${sid}\n---\n`);
   const lean = (extra = "") => `---\ntype: session\nschema: 3\nharness: claude-code\ndate: 2026-11-19\nstatus: complete\n---\n\n# Lean\n\nDone.\n${extra}`;
   const res = (r: any) => ({ err: !!r.isError, v: JSON.parse(r.content[0].text) });
 
   let r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean() }, new Date("2026-11-19T10:00:00Z")));
-  check("session_log_write files a session under its task's linked initiative", !r.err && r.v.path === "content/meta/initiatives/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md", JSON.stringify(r.v));
+  check("session_log_write files a session under its task's linked mission", !r.err && r.v.path === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md", JSON.stringify(r.v));
   const written = readFileSync(join(lw, r.v.path), "utf8");
   check("session_log_write adds session_id to the frontmatter", written.includes(`session_id: ${sid}`));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "handoff", content: "---\ntype: session\n---\n# H\n" }));
-  check("a second write for the session reuses its folder", !r.err && r.v.folder === "content/meta/initiatives/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd" && r.v.created === false, JSON.stringify(r.v));
+  check("a second write for the session reuses its folder", !r.err && r.v.folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd" && r.v.created === false, JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(`\nuse ghp_${"B".repeat(36)} here\n`) }));
   check("a token in the text refuses the write, naming the rule and line, not the value", r.err && JSON.stringify(r.v).includes("token-github") && !JSON.stringify(r.v).includes("ghp_"), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean('\nconfig: "password": "<redacted>" and api_key = abcdef123456\n') }));
@@ -495,9 +495,12 @@ try {
   r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), home: "missions/../../etc" }));
   check("a home outside the session roots is refused", r.err, JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), dry_run: true }, new Date("2026-11-19T10:00:00Z")));
-  check("no task and no parent: the meta area, and a dry run writes nothing", !r.err && r.v.dry_run && r.v.path === "content/meta/sessions/2026-11-19-s-9999abcd/summary.md" && !existsSync(join(lw, r.v.path)), JSON.stringify(r.v));
+  check("no task and no parent: the general mission, and a dry run writes nothing", !r.err && r.v.dry_run && r.v.path === "content/missions/general/sessions/2026-11-19-s-9999abcd/summary.md" && !existsSync(join(lw, r.v.path)) && !existsSync(join(lc, "missions", "general")), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), slug: "My Fix!" }, new Date("2026-11-19T10:00:00Z")));
-  check("a slug names the new folder", !r.err && r.v.path === "content/meta/sessions/2026-11-19-my-fix/summary.md", JSON.stringify(r.v));
+  check("a slug names the new folder", !r.err && r.v.path === "content/missions/general/sessions/2026-11-19-my-fix/summary.md", JSON.stringify(r.v));
+  check("the first general log creates the general mission's README", r.v.created_mission === "content/missions/general/README.md" && /^type: mission$/m.test(readFileSync(join(lc, "missions", "general", "README.md"), "utf8")), JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: "8888abcd-0000-1111-2222-333344445555", kind: "summary", content: lean(), home: "missions/no-such-mission" }));
+  check("a named mission that does not exist is refused", r.err, JSON.stringify(r.v));
   rmSync(lw, { recursive: true, force: true });
 }
 
@@ -532,15 +535,15 @@ try {
     put(proof, "Synthetic check evidence");
     put("outside/aliased/summary.md", log(`session_id: ${absent}\nstatus: blocked\n`));
     const alias = "content/alias/aliased/summary.md";
-    mkdirSync(join(root, "content", "meta"), { recursive: true });
-    symlinkSync(join(root, "outside"), join(root, "content", "meta", "sessions"), "junction");
+    mkdirSync(join(root, "content", "missions", "aliased"), { recursive: true });
+    symlinkSync(join(root, "outside"), join(root, "content", "missions", "aliased", "sessions"), "junction");
     symlinkSync(join(root, "outside"), join(root, "content", "alias"), "junction");
-    mkdirSync(join(root, "content", "meta", "initiatives", "active"), { recursive: true });
+    mkdirSync(join(root, "content", "missions", "current"), { recursive: true });
     put("content/missions/example/sessions/legacy/summary.md", `---\nantigravity_session: ${legacy}\nstatus: partial\n---\n# Old summary\n`);
     const producer = await connect("codex");
     const write = (id: string, content: string) => producer.callTool({
       name: "session_log_write",
-      arguments: { session_id: id, kind: "summary", date, content, home: "meta/initiatives/active" },
+      arguments: { session_id: id, kind: "summary", date, content, home: "missions/current" },
     });
     let doneFile: string;
     let blockedFile: string;
@@ -573,16 +576,16 @@ try {
     const longRefs = Array.from({ length: 4 }, (_, i) => `content/missions/example/evidence/${"a".repeat(185)}-${i}.md`);
     for (const ref of longRefs) put(ref, "Synthetic check evidence");
     for (let i = 0; i < 6; i++) {
-      put(`content/meta/initiatives/example/sessions/2026-11-20-import-${i}/summary.md`, log(
+      put(`content/missions/example/sessions/2026-11-20-import-${i}/summary.md`, log(
         `session_id: ${blocked}\nharness: codex\nprovider_instance: import-${i}\nstatus: blocked\n` + next(date, longAction, longRefs),
       ));
     }
-    put("content/meta/reviews/manually-edited/summary.md", log(
+    put("content/missions/example/sessions/manually-edited/summary.md", log(
       `session_id: ${legacy}\nharness: antigravity\nprovider_instance: review\nstatus: blocked\n` +
         next(date, action, [proof, alias, "../outside.md", "content/missing.md"]),
     ));
-    put("content/meta/reviews/wrapper/handoff.md", log(`session_id: ${legacy}\nharness: t3-code\n`));
-    put("content/meta/reviews/wrapper/summary.md", log(`codex_session: ${absent}\nstatus: complete\n`));
+    put("content/missions/example/sessions/wrapper/handoff.md", log(`session_id: ${legacy}\nharness: t3-code\n`));
+    put("content/missions/example/sessions/wrapper/summary.md", log(`codex_session: ${absent}\nstatus: complete\n`));
     const consumer = await connect("antigravity");
     try {
       const find = (session_id: string, filters: Record<string, string> = {}) => consumer.callTool({

@@ -37,7 +37,7 @@ const PENDING_GIVE_UP_MS = 15_000;
 // Shell signals (the Review and Inbound counts, and the workspace counts at the foot of the phone More).
 //
 // These used to be fetched here, by a client hook that called
-// /api/reports, /api/items, /api/investigations and /api/inbound on every
+// /api/reports, /api/items and /api/inbound on every
 // page — duplicating what each page body was already fetching for itself.
 // Because the two sets of fetches were independent, they could and did
 // disagree: the strip rendered "— unread / — active" while the Overview
@@ -52,7 +52,6 @@ const PENDING_GIVE_UP_MS = 15_000;
 export interface ShellSignals {
   unreadReports: number | null;
   activeMissions: number | null;
-  openIncidents: number | null;
   inboundItems: number | null;
   releasesWaiting: number | null;
   /** What waits for a decision on the Review page (null: it could not be counted). */

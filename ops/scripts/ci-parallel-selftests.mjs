@@ -77,11 +77,6 @@ const suites = [
     args: ['--conditions=react-server', '--import', 'tsx', 'scripts/proposals-route.selftest.ts'],
   },
   {
-    name: 'control-plane investigations under Missions selftest',
-    cwd: '../../apps/control-plane',
-    args: ['--conditions=react-server', '--import', 'tsx', 'scripts/investigation-missions.selftest.ts'],
-  },
-  {
     name: 'control-plane session scope selftest',
     cwd: '../../apps/control-plane',
     args: ['--conditions=react-server', '--import', 'tsx', 'scripts/sessions-data.selftest.ts'],
@@ -144,7 +139,6 @@ const suites = [
   { name: 'control-plane old urls selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/old-urls.selftest.ts'] },
   { name: 'control-plane inbound archive selftest', cwd: '../../apps/control-plane', args: ['--conditions=react-server', '--import', 'tsx', 'scripts/inbound-archive.selftest.ts'] },
   '../../packages/core-lib/src/pack-tools.selftest.mjs',
-  { name: 'control-plane investigation register selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/investigation-register.selftest.ts'] },
   { name: 'control-plane Carbon navigation selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/nav.selftest.ts'] },
   { name: 'control-plane legacy redirects selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/legacy-redirects.selftest.ts'] },
   { name: 'control-plane library frame selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/library-frame.selftest.ts'] },
