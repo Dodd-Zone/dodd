@@ -151,6 +151,24 @@ export const ENTRY_SPECS = {
   'ops/scripts/commit-content.mjs': {
     cases: [{ name: 'dry run in a git workspace', setup: gitWorkspace, args: ['--dry-run', '--paths', 'content'], exit: [0, 1], env: (e) => ({ DODD_HOME: e.ws }) }],
   },
+  'ops/scripts/review-tier.mjs': {
+    cases: [{
+      name: 'a docs change and a code change between two commits',
+      setup: (e) => {
+        gitWorkspace(e);
+        const g = (...x) => spawnSync('git', ['-C', e.ws, ...x], { encoding: 'utf8', env: e.env });
+        fs.writeFileSync(path.join(e.ws, 'README.md'), 'one\n');
+        g('add', '-A'); g('commit', '-q', '-m', 'one');
+        fs.mkdirSync(path.join(e.ws, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(e.ws, 'docs', 'a.md'), 'doc\n');
+        fs.writeFileSync(path.join(e.ws, 'tool.mjs'), 'export const x = 1;\n');
+        g('add', '-A'); g('commit', '-q', '-m', 'two');
+      },
+      args: (e) => ['--base', 'HEAD~1', '--head', 'HEAD', '--cwd', e.ws],
+      json: ['tier', 'reasons', 'files', 'source'],
+      stdout: /"tier": ?"T[123]"/,
+    }],
+  },
   'ops/scripts/task-get.mjs': {
     cases: [{ name: 'a task', args: ['T-0001'], exit: [0, 1], env: (e) => ({ DODD_HOME: e.ws }) }],
   },
