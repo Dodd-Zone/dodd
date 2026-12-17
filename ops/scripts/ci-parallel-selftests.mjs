@@ -103,6 +103,7 @@ const suites = [
   'state-backup-safety.selftest.mjs',
   'hostile-harness.selftest.mjs',
   'entry-smoke.selftest.mjs',
+  'fault-preload.selftest.mjs',
   { name: '@dodd/job-config pack acceptance selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-acceptance.selftest.ts'] },
   {
     name: 'control-plane activation route selftest',

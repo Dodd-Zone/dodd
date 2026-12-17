@@ -202,7 +202,7 @@ export const SKIPPED = {
   'ops/scripts/staging.mjs': 'needs an org layout; covered by the staging rows of pipeline.selftest.mjs',
   'ops/scripts/start-dashboard.mjs': 'starts the dashboard on a port; covered by start-dashboard.selftest.mjs',
   'ops/scripts/train.mjs': 'merges PRs through GitHub; covered by train.selftest.mjs',
-  'ops/scripts/update-acceptance.mjs': 'a packaged rehearsal of the update path; see upgrade-fault-injection.mjs',
+  'ops/scripts/update-acceptance.mjs': 'a packaged rehearsal of the update path with its own fixture world; run `node ops/scripts/update-acceptance.mjs --faults` for the upgrade and rollback fault rows',
   'ops/scripts/update-status.mjs': 'reads the update journal; covered by update-transaction.selftest.mjs',
   'ops/scripts/update.mjs': 'updates a live install; covered by update-transaction.selftest.mjs',
   'ops/scripts/upgrade.mjs': 'needs the network; covered by upgrade-txn.selftest.mjs',

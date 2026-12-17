@@ -32,6 +32,11 @@
 // recovery, at several journal steps), absent (a pack whose folder is gone), damaged (a changed
 // pinned file; a damaged prepared folder).
 //
+// --faults runs a-setup and a-git2art, then the fault-injection rows (f-*): an fs call that fails (EIO, EBUSY: lib/fault-preload.mjs,
+// loaded through NODE_OPTIONS), a state.json without history, a rollback target whose manifest or receipt is gone, an update with
+// neither git nor pnpm on PATH. Each row checks that the link, state.json and the journal name one release, that the command says
+// what happened in words, and puts the world back for the next row.
+//
 // --artifacts runs only the release-artifact rows (docs/shipping.md, "The update transaction"), on
 // fixture cores that carry this checkout's updater and stubs for what a release runs (MCP server,
 // migrations, doctor), in <out>/aorg: git->artifact (the git folder kept as previous), rollback across
@@ -62,6 +67,7 @@ const REPO = path.resolve(opt('--repo', HERE));
 const CANDIDATE = opt('--candidate', 'HEAD');
 const DASHBOARD = flag('--dashboard');
 const ARTIFACTS = flag('--artifacts');
+const FAULTS = flag('--faults');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), `dodd-update-acceptance-${stamp}`)));
 const win = process.platform === 'win32';
@@ -233,10 +239,10 @@ async function row(id, title, fn) {
 function cmd(label, r) { current.commands.push({ label, exit: r.status, log: r.log }); return r; }
 
 // --artifacts: only the release-artifact rows (artifactRows below), on fixture cores, in seconds.
-if (ARTIFACTS) {
-  await artifactRows();
+if (ARTIFACTS || FAULTS) {
+  await artifactRows(FAULTS);
   const passed = rows.filter((r) => r.ok).length;
-  fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
+  fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: FAULTS ? 'faults' : 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
   console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.json')}`);
   process.exit(passed === rows.length ? 0 : 1);
 }
@@ -879,7 +885,7 @@ function finish() {
 
 // ------------------------------------------------------------------ release artifacts (--artifacts)
 
-async function artifactRows() {
+async function artifactRows(faultsOnly = false) {
   const { assembleArtifact, readManifest, MANIFEST_FILE, RECEIPT_FILE, sha256File } = await import('./lib/release-artifact.mjs');
   const { REPAIRABLE_NATIVE } = await import('./lib/doctor-artifact.mjs');
   const { prepareVersion, readReceipt, readState, samePath } = await import('./lib/versions.mjs');
@@ -909,6 +915,86 @@ async function artifactRows() {
   /** The user's commands: dodd update / dodd rollback, through the running core's dodd.mjs. */
   const dodd = (action, args) => node(path.join(real(LINK), 'ops', 'scripts', 'dodd.mjs'), [action, '--core', LINK, '--ws', AWS, ...args], { cwd: AORG, label: `dodd-${action}`, extraEnv: { DODD_DASHBOARD_PORT: String(PORT) } });
   const versionsCli = (args, extraEnv) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}`, extraEnv });
+
+  // --faults: the council's upgrade and rollback findings as fault-injection rows, on the fixture world a-setup
+  // and a-git2art build (docs/shipping.md, "Upgrade fault injection"). A fault is an fs call that fails the
+  // way a busy, locked or full disk does (lib/fault-preload.mjs, loaded through NODE_OPTIONS) or a tool the
+  // machine does not have. After each, the link, state.json and the journal must name one release, the
+  // command must say what happened in words, and the row puts the world back for the next.
+  async function faultRows() {
+    const { sha256File: digestOf } = await import('./lib/release-artifact.mjs');
+    const preload = pathToFileURL(path.join(HERE, 'ops', 'scripts', 'lib', 'fault-preload.mjs')).href;
+    const faultLog = path.join(OUT, 'faults.log');
+    const inject = (faults) => ({ NODE_OPTIONS: `--import ${preload}`, DODD_FAULTS: JSON.stringify(faults), DODD_FAULT_LOG: faultLog });
+    const fired = () => { try { return fs.readFileSync(faultLog, 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
+    const stateFile = path.join(AV, 'state.json');
+    const stackTrace = (r) => /^\s+at .+:\d+:\d+\)|ERR_MODULE_NOT_FOUND|TypeError:|ReferenceError:/m.test(r.out);
+    const oneRelease = (what, v) => check(at(v) && st().current === v, `${what}: the link and state.json both name ${v}`, `link ${real(LINK)}; state ${JSON.stringify(st())}`);
+    const forward = (v) => { if (!at(v)) cmd(`forward to ${v}`, apply(v, ['--dist', 'artifact'])); };
+
+    await row('f-state-write', 'rollback while state.json cannot be written (EIO on the rename): refused in words, the links and state.json stay on the current release', async () => {
+      fs.rmSync(faultLog, { force: true });
+      const before = digestOf(stateFile);
+      const r = cmd('rollback, state write fails', versionsCli(['rollback', '--yes'], inject([{ op: 'renameSync', match: 'versions/state.json', code: 'EIO', times: 100 }])));
+      check(fired() > 0, 'the injected fault fired (otherwise this row proves nothing)', `fired ${fired()}`);
+      check(r.status !== 0 && !stackTrace(r) && /nothing changed|nothing was rolled back|--recover/.test(r.out), 'exit non-zero with a plain sentence, not a stack trace', tailOf(r));
+      if (!at('0.61.0')) cmd('recover', upgradeIn(real(LINK), ['--recover', '--yes']));
+      oneRelease('after the failed rollback', '0.61.0');
+      check(digestOf(stateFile) === before, 'state.json is byte for byte what it was');
+    });
+
+    await row('f-journal-write', 'rollback while the update journal cannot be written (EIO on its first snapshot): refused in words, nothing switched, the next rollback is not blocked', async () => {
+      fs.rmSync(faultLog, { force: true });
+      const before = digestOf(stateFile);
+      const r = cmd('rollback, journal write fails', versionsCli(['rollback', '--yes'], inject([{ op: 'renameSync', match: 'from.state.json', code: 'EIO', times: 100 }])));
+      check(fired() > 0, 'the injected fault fired (otherwise this row proves nothing)', `fired ${fired()}`);
+      check(r.status !== 0 && !stackTrace(r), 'exit non-zero with a plain sentence, not a stack trace', tailOf(r));
+      oneRelease('after the failed rollback', '0.61.0');
+      check(digestOf(stateFile) === before, 'state.json is byte for byte what it was');
+      const again = cmd('rollback again, no fault', versionsCli(['rollback', '--yes']));
+      check(again.status === 0 && at('0.60.0'), 'the next rollback is not blocked by what the failed one left', tailOf(again));
+      forward('0.61.0');
+    });
+
+    await row('f-no-history', 'a state.json without history (what the bootstrap CLI writes) still rolls back, and rolls forward again', async () => {
+      const original = fs.readFileSync(stateFile);
+      const s = JSON.parse(original);
+      delete s.repos['dodd-core'].history;
+      fs.writeFileSync(stateFile, `${JSON.stringify(s, null, 2)}\n`);
+      const r = cmd('rollback without history', versionsCli(['rollback', '--yes']));
+      check(r.status === 0 && !stackTrace(r) && at('0.60.0') && st().current === '0.60.0', 'rolled back to 0.60.0 without a crash', tailOf(r));
+      check(Array.isArray(st().history) && st().history.some((h) => h.rollback), 'the rollback is recorded in a history that now exists', JSON.stringify(st().history));
+      forward('0.61.0');
+      oneRelease('after rolling forward', '0.61.0');
+    });
+
+    await row('f-no-tools', 'an artifact core updates with neither git nor pnpm on PATH (an artifact install has neither)', async () => {
+      // PATH without any folder that holds git or pnpm (the system folders stay: Windows needs powershell for the restart)
+      const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+      const tool = (d) => ['git', 'pnpm'].some((n) => ['', '.exe', '.cmd', '.bat'].some((x) => fs.existsSync(path.join(d, n + x))));
+      const bare = (process.env[pathKey] ?? '').split(path.delimiter).filter((d) => d && !tool(d)).join(path.delimiter);
+      const r = cmd('apply 0.61.1 without git or pnpm', apply('0.61.1', [], { [pathKey]: bare }));
+      check(r.status === 0 && !stackTrace(r) && at('0.61.1') && aj().state === 'committed', 'committed with only node on PATH', tailOf(r));
+      check(!/git|pnpm/i.test(r.out.split('\n').filter((l) => /not found|ENOENT|not recognized/i.test(l)).join('\n')), 'no "not found" for git or pnpm in the output', tailOf(r));
+    });
+
+    await row('f-damaged-previous', 'rollback to a previous artifact folder whose manifest or receipt is gone: refused in words, nothing switched', async () => {
+      const dir = folder('0.61.0');
+      const files = [MANIFEST_FILE, RECEIPT_FILE].map((f) => path.join(dir, f));
+      const saved = files.map((f) => fs.readFileSync(f));
+      for (const [i, f] of files.entries()) {
+        const label = path.basename(f);
+        fs.rmSync(f);
+        const before = digestOf(stateFile);
+        const r = cmd(`rollback without ${label}`, versionsCli(['rollback', '--yes']));
+        check(r.status !== 0 && !stackTrace(r) && at('0.61.1') && digestOf(stateFile) === before, `without ${label}: refused, no stack trace, still on 0.61.1, state.json unchanged`, tailOf(r));
+        fs.writeFileSync(f, saved[i]);
+      }
+      const ok = cmd('rollback with both files back', versionsCli(['rollback', '--yes']));
+      check(ok.status === 0 && at('0.61.0'), 'with the files back the rollback goes through', tailOf(ok));
+      forward('0.61.1');
+    });
+  }
 
   await row('a-setup', 'fixture core releases: 0.60.0 as a git release folder, 0.61.0 to 0.61.2 as release artifacts in a download folder', async () => {
     // The fixture core: this checkout's updater and its libraries, stubs for what a release runs.
@@ -997,6 +1083,11 @@ async function artifactRows() {
     check(st().kind === 'artifact' && st().current === '0.61.0' && st().previous === '0.60.0' && fs.existsSync(st().store ?? ''), 'state.json: kind artifact, previous 0.60.0, the git store kept', JSON.stringify(st()));
     check(fs.existsSync(path.join(folder('0.60.0'), '.git')), 'the git release folder 0.60.0 is still there');
   });
+
+  if (faultsOnly) {
+    await faultRows();
+    return;
+  }
 
   await row('a-crossback', 'rollback across kinds: versions.mjs rollback goes back to the git folder; the next update reuses the artifact folder that ran', async () => {
     const r = cmd('rollback', versionsCli(['rollback', '--yes']));

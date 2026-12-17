@@ -389,7 +389,10 @@ async function selectionRollback(state, sel) {
   say(flag('--revert-migrations') ? 'The migration run of that transaction is reverted too.' : 'Workspace migrations stay applied (--revert-migrations reverts the run of the transaction you leave).');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
-  const b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } });
+  let b;
+  // begin() writes the journal; a disk that refuses it must end in a sentence, not a stack trace (update-acceptance --faults, f-journal-write)
+  try { b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } }); }
+  catch (error) { fail(`cannot write the update journal (${error.code ?? error.message}). Nothing was changed.`); }
   if (!b.ok) fail(`${b.code}: ${b.message}`);
   const { txn } = b;
   try {
