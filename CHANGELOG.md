@@ -12,6 +12,23 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.62.0 (2026-12-17)
+
+- **Added:** Pack maintainers can build and verify platform-neutral release archives from tagged Git objects
+- **Added:** Release preparation previews enabled pack compatibility with the proposed core before a tag exists.
+- **Changed:** Content search read-only freshness cache and shared-index commit witness — avoid repeat walks and cross-process rebuild storms
+- **Changed:** Parallelize CI selftest groups and reuse the dashboard build during control-plane selftests
+- **Changed:** Faster cold content-index rebuilds — skip clean-reset temp visibility bookkeeping, add deterministic tie-broken ranking and a byte-bounded concurrent async rebuild/search path (`rebuildContentIndexAsync`, `searchContentAsync`) wired into MCP `content_search`.
+- **Fixed:** Restore Claude hooks after plugin installation — Cached commands load from the registered local core, and delegated T3 sessions skip the duplicate log reminder.
+- **Security:** Dependency security updates — Next.js 15.5.31, js-yaml, and patched transitive packages
+- **Security:** drizzle-orm 0.45.4 — the run-history store moves from drizzle-orm 0.38.4, which escapes SQL identifiers correctly
+- **Security:** Zod 4 — schema validation moves from Zod 3.25 to 4.6.7, which bounds memory on oversized arrays
+- **Removed:** Dodd stops recognizing Jarvis settings and filenames — JARVIS_HOME and other JARVIS_* aliases, jarvis.config.yaml, .jarvis/ and jarvis.module.yaml no longer configure the runtime.
+
+### Upgrade notes
+
+See [`changelog/0.62.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.62.0/changelog/0.62.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.61.2 (2026-12-17)
 
 - **Changed:** macOS CI checks a running dashboard — the release and manual job now tests setup, launchers, staging, native SQLite and the content index, then serves the production build and checks its HTTP responses.
