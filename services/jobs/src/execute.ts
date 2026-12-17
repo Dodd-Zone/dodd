@@ -11,7 +11,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
-import { withLegacyEnv } from "@dodd/core-lib/legacy-names";
 import type { JobConfig } from "@dodd/job-config";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, INTERRUPTED_SCHEDULED_RUN, type RunStore, type Trigger } from "@dodd/run-state";
 import {
@@ -120,11 +119,9 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     // Node jobs learn where they live instead of guessing a path: their own
     // definition folder (scripts, data files like a watchlist), their module,
     // and every job's folder (e.g. the digest maps report folders to names).
-    // withLegacyEnv also passes each DODD_* variable under its pre-rename JARVIS_*
-    // name, for scripts in packs not yet renamed (core 0.2.0).
     const env =
       cfg.runner === "node"
-        ? withLegacyEnv({
+        ? {
             ...process.env,
             // The resolved workspace root: scripts that live in a module (possibly
             // outside this code root) cannot derive it from their own path.
@@ -138,7 +135,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
             // The module's config (manifest defaults + dodd.config.yaml), for
             // scripts that need workspace data such as a watchlist path.
             DODD_MODULE_CONFIG: JSON.stringify(deps.render ? moduleConfigFor(cfg, deps.render) : {}),
-          })
+          }
         : undefined;
     // Claude jobs: map capabilities to this machine's tool IDs and fill prompt
     // placeholders from module + workspace config first. Anything that cannot

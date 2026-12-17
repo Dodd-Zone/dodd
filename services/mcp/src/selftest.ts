@@ -436,8 +436,10 @@ try {
   await client.close();
 
   // --- part two: the real launcher, from another folder, over stdio ---
-  const refused = spawnSync(process.execPath, [LAUNCHER], { cwd: elsewhere, env: { ...process.env, DODD_HOME: "" }, encoding: "utf8", timeout: 30_000 });
-  check("without DODD_HOME the launcher refuses to start", refused.status === 1 && refused.stderr.includes("DODD_HOME is not set") && refused.stdout === "", `${refused.status} ${refused.stderr}`);
+  const staleEnv: NodeJS.ProcessEnv = { ...process.env, JARVIS_HOME: ws };
+  delete staleEnv.DODD_HOME;
+  const refused = spawnSync(process.execPath, [LAUNCHER], { cwd: elsewhere, env: staleEnv, encoding: "utf8", timeout: 30_000 });
+  check("the launcher refuses a registration with only JARVIS_HOME", refused.status === 1 && refused.stderr.includes("DODD_HOME is not set") && refused.stdout === "", `${refused.status} ${refused.stderr}`);
 
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
