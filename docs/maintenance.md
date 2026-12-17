@@ -26,6 +26,8 @@ removing its temporary directory. Windows console Ctrl+C uses the same
 cleanup when Node receives the event. Force-killing the wrapper can leave its
 directory behind.
 
+Several agents often typecheck on one machine, so the root `turbo run` scripts (`pnpm typecheck`, `pnpm build`) run at most 2 tasks at a time (`concurrency` in `turbo.json`, instead of turbo's 10). Raise it for one run with `TURBO_CONCURRENCY=6 pnpm typecheck` or `pnpm typecheck --concurrency=6`. The package `tsconfig.json` files keep a TypeScript incremental cache in `node_modules/.cache/tsc/`, so a repeat `tsc --noEmit` only rechecks what changed; delete that folder to force a full check. `pnpm -r typecheck` is pnpm's own runner and keeps its default of 4 at a time.
+
 Self-tests (all hermetic: temp folders, no real jobs, no tokens):
 
 ```bash
