@@ -559,6 +559,20 @@ try {
   const inScratch = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, 'mine')]);
   check('update-acceptance: an --out inside the scratch root is refused (the sweeper would remove it), nothing created', inScratch.status === 2 && /inside the scratch root/.test(inScratch.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(inScratch));
 
+  {
+    // An --out or --evidence that reaches the scratch root through a link, or is a child named `..x`, is the scratch root's.
+    fs.mkdirSync(scratchRoot, { recursive: true });
+    const viaLink = path.join(TMP, 'via-link');
+    fs.symlinkSync(scratchRoot, viaLink, LINK);
+    outward.push(viaLink); // removed as a link at the end, never followed
+    const l1 = acc(['--rows', 'a-setup', '--out', path.join(viaLink, 'mine')]);
+    check('update-acceptance: an --out that reaches the scratch root through a link is refused, nothing created', l1.status === 2 && /inside the scratch root/.test(l1.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(l1));
+    const l2 = acc(['--rows', 'a-setup', '--out', path.join(TMP, 'own-out-link'), '--evidence', path.join(viaLink, 'ev')]);
+    check('update-acceptance: an --evidence folder that reaches the scratch root through a link is refused', l2.status === 2 && /outside the scratch root/.test(l2.stderr) && !fs.existsSync(path.join(scratchRoot, 'ev')) && !fs.existsSync(path.join(TMP, 'own-out-link')), tail(l2));
+    const l3 = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, '..caller')]);
+    check('update-acceptance: a child of the scratch root named ..caller is inside it (only a whole .. component leaves it)', l3.status === 2 && /inside the scratch root/.test(l3.stderr) && !fs.existsSync(path.join(scratchRoot, '..caller')), tail(l3));
+  }
+
   // A dashboard the run started is stopped on the way out, on a crash and on a signal, before the install is deleted.
   for (const [fault, code] of [['dash-crash', 1], ['dash-signal', 143]]) {
     const evD = path.join(TMP, `evidence-${fault}`);

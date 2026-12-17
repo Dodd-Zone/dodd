@@ -75,7 +75,20 @@ const KEEP_INSTALL = flag('--keep-install');
 const ONLY_ROWS = argv.includes('--rows') ? new Set(opt('--rows', '').split(',').map((s) => s.trim()).filter(Boolean)) : null;
 const win = process.platform === 'win32';
 const FORBIDDEN = new Set([38472, 38473, 38474, 38475]);
-const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+// `..` counts only as a whole path component: a child named `..caller` is inside its parent.
+const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r)); };
+/** The real path of `p` as far as it exists (links, junctions, 8.3 names resolved), the rest appended as written. */
+function realish(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(cur), ...rest.reverse()); } catch { /* not there (yet): resolve its parent */ }
+    const up = path.dirname(cur);
+    if (up === cur) return path.resolve(p);
+    rest.push(path.basename(cur));
+    cur = up;
+  }
+}
 
 // The evidence (reports and logs) outlives the install. It is copied by an exit hook registered before
 // the scratch folder's own, so it runs first on every way out: the end of the run, an error, a signal.
@@ -122,8 +135,10 @@ const OUT = scratch ? scratch.dir : path.resolve(opt('--out', ''));
 if (scratch && !EVIDENCE) EVIDENCE = path.join(os.tmpdir(), 'dodd-evidence', path.basename(OUT));
 const refuse = (msg) => { console.error(`update-acceptance: ${msg}`); evidenceSaved = true; scratch?.remove(); process.exit(2); };
 if (argv.includes('--out') && !opt('--out', '')) refuse('--out needs a folder');
-if (!scratch && inside(OUT, scratchRoot())) refuse(`--out ${OUT} is inside the scratch root, where the sweeper would remove it: use a folder outside it, or omit --out`);
-if (EVIDENCE && (inside(EVIDENCE, scratchRoot()) || inside(EVIDENCE, OUT) || inside(OUT, EVIDENCE))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
+// Compared by real path: a junction or symlink into the scratch root is the scratch root.
+const REAL = { root: realish(scratchRoot()), out: realish(OUT), evidence: EVIDENCE ? realish(EVIDENCE) : null };
+if (!scratch && inside(REAL.out, REAL.root)) refuse(`--out ${OUT} is inside the scratch root, where the sweeper would remove it: use a folder outside it, or omit --out`);
+if (EVIDENCE && (inside(REAL.evidence, REAL.root) || inside(REAL.evidence, REAL.out) || inside(REAL.out, REAL.evidence))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
 if (EVIDENCE && fs.existsSync(EVIDENCE) && fs.readdirSync(EVIDENCE).length) refuse(`the evidence folder ${EVIDENCE} is not empty`);
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).filter((n) => n !== MARKER_FILE).length) refuse(`${OUT} is not empty`);
 for (const d of ['remotes', 'src', 'org/packages', 'home', 'logs', 'evidence']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
