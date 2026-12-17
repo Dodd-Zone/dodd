@@ -6,16 +6,21 @@
 //
 //   node ops/scripts/council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> \
 //        --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores "9/9/8"] [--round <n>] [--url <link>]
+//        [--integration-branch stage]
 //
-// Refuses (exit 1, nothing posted) when the PR is not open or --sha is not the PR's
-// current head; exit 2 on a usage error. Prints the combined status afterwards.
+// Refuses (exit 1, nothing posted) when the PR is not open, --sha is not the PR's current
+// head, or a PASS is asked for a PR that does not target the integration branch (a stacked
+// PR is reviewed against its lower layer: it gets its PASS after retargeting, on the commit
+// that will land). The description ends with the base commit the verdict was given against.
+// Exit 2 on a usage error, 3 when the status was posted but reading it back failed.
+// Prints the combined status afterwards.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { REPO_RE, SHA_RE, WORD, ghApi, normalizeState, postCouncilStatus, prNow } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, ghApi, normalizeState, postCouncilStatus, prNow } from './lib/council.mjs';
 
-const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>]';
+const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>] [--integration-branch <name>]';
 
 export function parseArgs(argv) {
-  const o = { repo: null, pr: null, sha: null, state: null, tier: null, scores: null, round: null, url: null };
+  const o = { repo: null, pr: null, sha: null, state: null, tier: null, scores: null, round: null, url: null, 'integration-branch': INTEGRATION_BRANCH };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const key = a.replace(/^--/, '');
@@ -40,9 +45,21 @@ export function recordCouncil(o, env = process.env) {
   if (pr.state !== 'open') throw new Error(`refused: PR #${o.pr} is ${pr.state}, not open`);
   if (pr.head !== o.sha) throw new Error(`refused: --sha ${o.sha.slice(0, 7)} is not the current head of PR #${o.pr} (${String(pr.head).slice(0, 7)}); review the new head first`);
   const state = normalizeState(o.state);
-  const description = [WORD[state], o.tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
+  const target = o['integration-branch'];
+  if (state === 'success' && pr.base !== target) {
+    throw new Error(`refused: PR #${o.pr} targets ${pr.base}, not ${target}. A PASS recorded now would approve this commit before it is retargeted (a stacked PR was reviewed against its lower layer). Retarget it to ${target}, then record the PASS on the head that will land`);
+  }
+  // The base the verdict was given against ends the description, so the cap never cuts it.
+  const tail = pr.baseSha ? ` base ${String(pr.baseSha).slice(0, 7)}` : '';
+  const lead = [WORD[state], o.tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
+  const description = lead.slice(0, 140 - tail.length) + tail;
   postCouncilStatus(o.repo, o.sha, state, description, { env, url: o.url });
-  const combined = ghApi(`repos/${o.repo}/commits/${o.sha}/status`, { env });
+  let combined;
+  try {
+    combined = ghApi(`repos/${o.repo}/commits/${o.sha}/status`, { env });
+  } catch (e) {
+    throw Object.assign(new Error(`posted ${state} on ${o.sha.slice(0, 7)} (${description}), but reading the combined status back failed: ${e.message}`), { readback: true });
+  }
   return { state, description, combined };
 }
 
@@ -61,6 +78,6 @@ if (isMainModule(import.meta.url)) {
     for (const s of r.combined.statuses ?? []) console.log(`  ${s.context}: ${s.state}${s.description ? ` (${s.description})` : ''}`);
   } catch (e) {
     console.error(`council-status: ${e.message}`);
-    process.exit(1);
+    process.exit(e.readback ? 3 : 1);
   }
 }

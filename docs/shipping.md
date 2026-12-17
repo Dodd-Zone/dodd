@@ -213,14 +213,29 @@ The council records its verdict on a PR's exact head as the `dodd/council` commi
 status, so a check can gate on it without reading text. The council coordinator runs
 `node ops/scripts/council-status.mjs --repo <owner>/<name> --pr <n> --sha <head>
 --state PASS|FIX|HOLD --tier T1 --scores "9/9/8" --round 1`: PASS posts success, FIX
-failure, HOLD pending, with the tier, scores and round in the description, then
-prints the head's combined status (`gh api repos/<owner>/<name>/commits/<sha>/status`
-shows it too). The script refuses unless `--sha` is the PR's current head and the PR is
-open, so a verdict never lands on a commit the council did not review; a new push gives
-the PR a new head with no status, which has to be reviewed again. Only the coordinator
-posts it, after the council passed that head; the author never does. The PR body section
-stays the human record. Anyone with write access can post the context by hand: the
-status is a gate for a single-owner repo, not a signature.
+failure, HOLD pending. The description carries the tier, scores, round and, last, the
+base commit the PR was reviewed against (`base abc1234`). The script then prints the head's
+combined status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
+
+- It refuses unless `--sha` is the PR's current head and the PR is open, so a verdict never
+  lands on a commit the council did not review; a new push gives the PR a new head with no
+  status, which has to be reviewed again.
+- **A PASS is recorded only for a PR that targets `stage`** (`--integration-branch` names
+  another one). A stacked PR is reviewed against its lower layer; a PASS recorded then
+  would approve the same commit once it is retargeted. Stacked PRs get their PASS status
+  after they are retargeted to `stage` (`gh pr edit <pr> --base stage`), on the head that
+  will land. FIX and HOLD are accepted on any base: they only block.
+- If the status was posted but reading it back failed, the script says so and exits 3 (a
+  failed POST exits 1).
+- **Who may post it.** Anyone with write access can post any commit status, and a PR's own
+  workflow can post one with `statuses: write`. The gates therefore trust a PR-head
+  `dodd/council` success only when its creator is listed in the repository **variable
+  `COUNCIL_STATUS_POSTERS`** (GitHub logins separated by spaces or commas; Settings, Secrets
+  and variables, Actions, Variables) and is never `github-actions[bot]`. Empty or unset trusts
+  nobody: the queue's `council-gate` job and `train.mjs land` fail closed. The lead sets the
+  variable to the account the council coordinator posts with, once, before the ruleset.
+- Only the coordinator posts it, after the council passed that head; the author never does.
+  The PR body section stays the human record.
 
 ### Merge train
 

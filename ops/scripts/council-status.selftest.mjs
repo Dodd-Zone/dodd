@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { normalizeState, SHA_RE } from './lib/council.mjs';
+import { BOT_POSTER, councilStatusOf, loadPosters, normalizeState, parsePosters, SHA_RE, trustedCouncilPass } from './lib/council.mjs';
 import { parseArgs } from './council-status.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -57,8 +57,22 @@ let r = run('council-status.mjs', status(['--tier', 'T1', '--scores', '9/9/8', '
 let st = get();
 check('PASS on the current head: exit 0, one POST', r.status === 0 && st.posts.length === 1, r);
 check('the POST is dodd/council = success on the head', st.posts[0]?.sha === H('a') && st.posts[0]?.context === 'dodd/council' && st.posts[0]?.state === 'success' && st.posts[0]?.method === 'POST', st.posts);
-check('the description carries verdict, tier, scores and round', st.posts[0]?.description === 'PASS T1 scores 9/9/8 round 2', st.posts[0]);
-check('it prints the resulting combined status', /dodd\/council: success \(PASS T1 scores 9\/9\/8 round 2\)/.test(r.stdout), r.stdout);
+check('the description carries verdict, tier, scores, round and the base commit', st.posts[0]?.description === `PASS T1 scores 9/9/8 round 2 base ${'b'.repeat(7)}`, st.posts[0]);
+check('it prints the resulting combined status', /dodd\/council: success \(PASS T1 scores 9\/9\/8 round 2 base bbbbbbb\)/.test(r.stdout), r.stdout);
+
+// --- a PASS only for a PR that targets the integration branch (a stacked PR gets it after retargeting)
+put({ prs: { 7: { state: 'open', head: H('a'), base: 'feat/lower-layer' } } });
+r = run('council-status.mjs', status([]));
+check('PASS on a stacked PR (base is not stage) is refused, nothing posted', r.status === 1 && get().posts.length === 0 && /targets feat\/lower-layer, not stage/.test(r.stderr), { r, posts: get().posts });
+r = run('council-status.mjs', ['--repo', REPO, '--pr', '7', '--sha', H('a'), '--state', 'FIX']);
+check('a FIX on a stacked PR is allowed (it blocks, never approves)', r.status === 0 && get().posts[0]?.state === 'failure', { r, posts: get().posts });
+put({ prs: { 7: { state: 'open', head: H('a'), base: 'integration' } } });
+r = run('council-status.mjs', status(['--integration-branch', 'integration']));
+check('--integration-branch names another integration branch', r.status === 0 && get().posts[0]?.state === 'success', r);
+put({ prs: { 7: { state: 'open', head: H('a'), base: 'main' } } });
+r = run('council-status.mjs', status([]));
+check('PASS on a PR into main is refused too', r.status === 1 && get().posts.length === 0, r);
+put({ prs: { 7: { state: 'open', head: H('a') } } });
 
 put({ prs: { 7: { state: 'open', head: H('b') } } });
 r = run('council-status.mjs', status([]));
@@ -70,14 +84,37 @@ put({ prs: { 7: { state: 'open', head: H('a') } } });
 for (const [word, state] of [['FIX', 'failure'], ['HOLD', 'pending']]) {
   put({ prs: { 7: { state: 'open', head: H('a') } } });
   r = run('council-status.mjs', ['--repo', REPO, '--pr', '7', '--sha', H('a'), '--state', word]);
-  check(`${word} posts ${state}`, r.status === 0 && get().posts[0]?.state === state && get().posts[0]?.description === word, get().posts);
+  check(`${word} posts ${state}`, r.status === 0 && get().posts[0]?.state === state && get().posts[0]?.description === `${word} base bbbbbbb`, get().posts);
 }
 put({ prs: { 7: { state: 'open', head: H('a') } } });
 r = run('council-status.mjs', status(['--tier', 'T1', '--scores', 'x'.repeat(300)]));
-check('a long description is cut to 140 characters', get().posts[0]?.description.length === 140, get().posts[0]?.description.length);
+check('a long description is cut to 140 characters and still ends with the base commit', get().posts[0]?.description.length === 140 && get().posts[0].description.endsWith(' base bbbbbbb'), get().posts[0]?.description);
 put({ prs: { 7: { state: 'open', head: H('a') } } });
 r = run('council-status.mjs', status([]), { STUB_FAIL: 'statuses' });
-check('a failed POST is a failure, not a pass', r.status === 1 && /failed/.test(r.stderr), r);
+check('a failed POST is a failure, not a pass', r.status === 1 && /failed/.test(r.stderr) && !/reading the combined status back/.test(r.stderr), r);
+put({ prs: { 7: { state: 'open', head: H('a') } } });
+r = run('council-status.mjs', status([]), { STUB_FAIL: `${H('a')}/status` });
+check('a failed readback is reported as such: exit 3, the status was posted', r.status === 3 && get().posts.length === 1 && /posted success on aaaaaaa.*reading the combined status back failed/.test(r.stderr), { r, posts: get().posts });
+
+// --- reading the status back with its creator, and who may be trusted (lib/council.mjs)
+const S = (state, login, description = 'PASS') => ({ context: 'dodd/council', state, description, creator: login === undefined ? null : { login } });
+put({ statuses: { [H('1')]: [S('success', 'Coordinator'), S('failure', 'coordinator')], [H('2')]: [{ context: 'ci-summary', state: 'success', creator: { login: 'x' } }] } });
+const env = { ...base };
+const cs = councilStatusOf(REPO, H('1'), env);
+check('councilStatusOf: the newest council status and its creator', cs?.state === 'success' && cs.creator === 'Coordinator', cs);
+check('councilStatusOf: another context only is none', councilStatusOf(REPO, H('2'), env) === null && councilStatusOf(REPO, H('3'), env) === null);
+check('parsePosters: separators and case', JSON.stringify([...parsePosters(' Alice,bob; carol  dave ')]) === '["alice","bob","carol","dave"]' && parsePosters('').size === 0 && parsePosters(undefined).size === 0);
+const T = (state, creator) => ({ state, description: '', creator }); // what councilStatusOf returns
+const posters = parsePosters('coordinator');
+check('trusted: success from an allowlisted creator (case-insensitive)', trustedCouncilPass(cs, posters).ok);
+check('not trusted: an empty allowlist fails closed', !trustedCouncilPass(cs, new Set()).ok && /empty or unset/.test(trustedCouncilPass(cs, new Set()).reason));
+check('not trusted: a creator outside the allowlist', /not in COUNCIL_STATUS_POSTERS/.test(trustedCouncilPass(T('success', 'mallory'), posters).reason));
+check(`not trusted: ${BOT_POSTER}, even when listed`, !trustedCouncilPass(T('success', BOT_POSTER), parsePosters(BOT_POSTER)).ok && /github-actions\[bot\]/.test(trustedCouncilPass(T('success', BOT_POSTER), parsePosters(BOT_POSTER)).reason));
+check('not trusted: no creator, no status, failure, pending', !trustedCouncilPass(T('success', undefined), posters).ok && !trustedCouncilPass(null, posters).ok && !trustedCouncilPass(T('failure', 'coordinator'), posters).ok && !trustedCouncilPass(T('pending', 'coordinator'), posters).ok);
+put({ variables: { COUNCIL_STATUS_POSTERS: 'ann bob' } });
+check('loadPosters: the variable from the environment first, else the repository variable, else nobody',
+  [...loadPosters(REPO, { ...env, COUNCIL_STATUS_POSTERS: 'carol' })].join() === 'carol' && [...loadPosters(REPO, env)].join() === 'ann,bob' && loadPosters(REPO, { ...env, STUB_FAIL: 'variables' }).size === 0);
+put({ prs: { 7: { state: 'open', head: H('a') } } });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`council-status selftest: ${passed} passed, ${failed} failed`);

@@ -32,17 +32,58 @@ export function ghApi(endpoint, { env = process.env, fields = null, method = nul
   }
 }
 
-/** { number, state, head, base } of a pull request now. */
+/** The integration branch PRs land on; a council PASS is recorded only for a PR that targets it. */
+export const INTEGRATION_BRANCH = 'stage';
+/** A status created by the Actions token is never a council verdict: a PR's own workflow can post one. */
+export const BOT_POSTER = 'github-actions[bot]';
+
+/** { number, state, head, base, baseSha } of a pull request now (base = its target branch). */
 export function prNow(repo, pr, env) {
   const p = ghApi(`repos/${repo}/pulls/${pr}`, { env });
-  return { number: p.number, state: p.state, head: p.head?.sha, base: p.base?.ref };
+  return { number: p.number, state: p.state, head: p.head?.sha, base: p.base?.ref, baseSha: p.base?.sha };
 }
 
-/** The current `dodd/council` status of <sha>: { state, description, target_url } or null. */
+/**
+ * The current `dodd/council` status of <sha>: { state, description, target_url, creator } or null.
+ * Read from the list endpoint (newest first, with the creator; the combined status has none):
+ * the newest status of the context is the current one, the way GitHub resolves it.
+ */
 export function councilStatusOf(repo, sha, env) {
-  const combined = ghApi(`repos/${repo}/commits/${sha}/status`, { env });
-  const hit = (combined?.statuses ?? []).find((s) => s.context === COUNCIL_CONTEXT);
-  return hit ? { state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null } : null;
+  const list = ghApi(`repos/${repo}/commits/${sha}/statuses?per_page=100`, { env });
+  const hit = (Array.isArray(list) ? list : []).find((s) => s.context === COUNCIL_CONTEXT);
+  return hit ? { state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null, creator: hit.creator?.login ?? null } : null;
+}
+
+/** Logins from a COUNCIL_STATUS_POSTERS value (spaces, commas or semicolons), lower-cased. */
+export const parsePosters = (value) => new Set(String(value ?? '').split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
+
+/**
+ * The poster allowlist: the repository variable COUNCIL_STATUS_POSTERS. `env` carries it when a
+ * workflow passes it (`vars.COUNCIL_STATUS_POSTERS`); a maintainer's shell falls back to reading the
+ * variable through the API. Empty or unreadable gives an empty set, which trusts nobody.
+ */
+export function loadPosters(repo, env = process.env) {
+  if (String(env.COUNCIL_STATUS_POSTERS ?? '').trim()) return parsePosters(env.COUNCIL_STATUS_POSTERS);
+  try {
+    return parsePosters(ghApi(`repos/${repo}/actions/variables/COUNCIL_STATUS_POSTERS`, { env })?.value);
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Is this status a trusted council PASS? { ok, reason }. Success, created by an allowlisted login that is
+ * not the Actions bot. Fails closed: no allowlist, no creator, any other state.
+ */
+export function trustedCouncilPass(status, posters) {
+  if (!posters || posters.size === 0) return { ok: false, reason: 'COUNCIL_STATUS_POSTERS is empty or unset, so no council status is trusted' };
+  if (!status) return { ok: false, reason: 'has no dodd/council status' };
+  if (status.state !== 'success') return { ok: false, reason: `council is ${status.state}` };
+  const who = String(status.creator ?? '').toLowerCase();
+  if (!who) return { ok: false, reason: 'its dodd/council status has no known creator' };
+  if (who === BOT_POSTER) return { ok: false, reason: `its dodd/council status was posted by ${BOT_POSTER}` };
+  if (!posters.has(who)) return { ok: false, reason: `its dodd/council status was posted by ${status.creator}, who is not in COUNCIL_STATUS_POSTERS` };
+  return { ok: true, reason: '' };
 }
 
 /** Post the `dodd/council` status on <sha>. The description is capped at GitHub's 140 characters. */
