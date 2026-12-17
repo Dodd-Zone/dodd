@@ -56,6 +56,7 @@ try {
 }
 
 async function run(workspace) {
+  const reuseProd = process.env.DODD_PACK_ROUTES_DEV !== "1" && fs.existsSync(path.join(process.cwd(), ".next", "BUILD_ID"));
   Object.assign(process.env, {
     DODD_HOME: workspace,
     DODD_SCHEDULER: "0",
@@ -65,7 +66,7 @@ async function run(workspace) {
     DODD_WIDGET: "0",
     HOME: workspace,
     USERPROFILE: workspace,
-    DODD_DIST_DIR: ".next-ui",
+    DODD_DIST_DIR: reuseProd ? ".next" : ".next-ui",
     NEXT_TELEMETRY_DISABLED: "1",
   });
   // An empty activation baseline, so Review counts only what this test is about (Review has its own paused item before one: scripts/activation-page.selftest.ts).
@@ -86,7 +87,7 @@ async function run(workspace) {
     await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     const { port } = server.address();
     process.env.PORT = String(port);
-    app = next({ dev: true, dir: process.cwd(), hostname: "127.0.0.1", port, httpServer: server });
+    app = next({ dev: !reuseProd, dir: process.cwd(), hostname: "127.0.0.1", port, httpServer: server });
     const handler = app.getRequestHandler();
     await app.prepare();
     server.on("request", handler);

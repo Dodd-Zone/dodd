@@ -13,6 +13,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SUITE_TIMEOUT_MS, main, runSuites, suiteConcurrency, suiteTimeoutMs } from './ci-parallel-selftests.mjs';
+import { partEntries, runBatch } from './lib/parallel-runner.mjs';
+import { buildPackageSuites, expandPackageSelftest } from './ci-parallel-packages.mjs';
 import { isPidAlive } from './pack-services.mjs';
 
 let passed = 0;
@@ -115,6 +117,23 @@ try {
   const rs = spawnSync(process.execPath, [path.join(HERE, 'run-scripts.mjs'), ok, bad], { encoding: 'utf8', windowsHide: true });
   const summary = rs.stderr.split(/\r?\n/).find((l) => l.startsWith('run-scripts: ')) ?? '';
   check('run-scripts: the final summary names the failed script, not the passing one', rs.status === 1 && summary.includes('1/2 passed, 1 failed') && summary.endsWith(`: ${bad}`) && !summary.includes(ok), `${rs.status} ${summary}`);
+
+  // partEntries flattens --part scripts cleanly and runBatch reports failed suite names.
+  const parts = partEntries('demo.selftest.mjs', [2, 1]);
+  check('partEntries expands each part into an explicit --part entry',
+    parts.length === 2 && parts[0].name === 'demo.selftest.mjs --part 2' && parts[0].args.join(' ') === 'demo.selftest.mjs --part 2' && parts[1].args.join(' ') === 'demo.selftest.mjs --part 1');
+  const batchErrs = [];
+  const batchCode = await runBatch([{ name: 'ok-one', cwd: TMP, args: [ok] }, { name: 'bad-one', cwd: TMP, args: [bad] }], {
+    label: 'test-batch', baseDir: TMP, timeoutMs: 10_000, stdio: 'ignore', log: () => {}, error: (m) => batchErrs.push(m),
+  });
+  check('runBatch fails with exit 1 and names the failing suite', batchCode === 1 && batchErrs.some((m) => m.includes('test-batch: failed (1/2): bad-one')), batchErrs.join(' | '));
+
+  // ci-parallel-packages flattens package.json selftests without dropping files.
+  const pkgSuites = buildPackageSuites();
+  const tasksExpanded = expandPackageSelftest('packages/tasks');
+  check('ci-parallel-packages expands every package selftest script',
+    pkgSuites.length >= 30 && tasksExpanded.length >= 10 && tasksExpanded.every((s) => s.args.includes('--import') && s.args.includes('tsx')),
+    `total=${pkgSuites.length} tasks=${tasksExpanded.length}`);
 } finally {
   try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`warning: could not remove ${TMP}: ${e.code}`); }
 }

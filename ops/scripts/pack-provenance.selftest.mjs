@@ -23,7 +23,19 @@ const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-provenance-'));
 const verify = (dir, extra = {}) => verifyRelease({ dir, id: 'fx-two', version: '1.0.0', ...extra });
 const codeOf = (r) => (r.ok ? 'ok' : r.code);
 let n = 0;
-const fresh = (opts = {}) => installRelease(origin.bare, path.join(base, 'packages', `fx-two-${++n}`), { url: URL_OK, ...opts });
+let templateClone = null;
+const fresh = (opts = {}) => {
+  const dest = path.join(base, 'packages', `fx-two-${++n}`);
+  if (opts.autocrlf || (opts.version && opts.version !== '1.0.0')) {
+    return installRelease(origin.bare, dest, { url: URL_OK, ...opts });
+  }
+  if (!templateClone) {
+    templateClone = installRelease(origin.bare, path.join(base, 'packages', `_template-fx-two-${++n}`), { url: URL_OK });
+  }
+  fs.cpSync(templateClone, dest, { recursive: true });
+  if (opts.url && opts.url !== URL_OK) git(dest, 'remote', 'set-url', 'origin', opts.url);
+  return dest;
+};
 
 const origin = makeOrigin(base, 'dodd-pack-fx-two', FIXTURE);
 
@@ -155,6 +167,7 @@ try {
     const before = verify(dir);
     // Re-tag v1.0.0 on a later commit of main, as a force-pushed tag would.
     const moved = release(origin.src, '1.0.9', (src) => fs.writeFileSync(path.join(src, 'NOTES.md'), 'later\n'));
+    templateClone = null; // origin.bare's main has moved past v1.0.0
     git(dir, 'fetch', '--quiet', origin.bare, '+refs/heads/main:refs/remotes/origin/main'); // the local bare, never the URL
     git(dir, 'tag', '-f', 'v1.0.0', moved);
     git(dir, 'checkout', '--quiet', 'v1.0.0');
