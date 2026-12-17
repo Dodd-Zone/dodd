@@ -751,8 +751,10 @@ wait for it; it publishes the release only after `main` holds the tag's commit, 
 the workflow's on-`main` check passes. Any token starts it, a person's or a GitHub
 App installation's (`gh release create` as `--finish` runs it), except a workflow's
 own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
-it. Check the run under Actions > release-artifacts. When it fails the release has no
-assets. Git installs are not affected. `dodd update` lists only releases that carry
+it. Check the release's assets, not only the run's colour: a run whose `darwin-arm64`
+build got no runner can show as failed although Windows and Linux were published. When a
+required platform (`win32-x64`, `linux-x64`) fails the release has no assets. Git installs
+are not affected. `dodd update` lists only releases that carry
 this platform's artifact, so installed releases do not see it. A new install does:
 `npx @dodd-zone/dodd@latest setup` takes the latest release and fails (`no-asset`)
 while that release has no files, unless you pass `--tag <previous release>`:
@@ -806,10 +808,10 @@ release):
 
 | Asset | What it is |
 | --- | --- |
-| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, `darwin-arm64` | The artifact. |
+| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, and `darwin-arm64` when its build ran | The artifact. |
 | `dodd-core-<version>-<platform>-<arch>.dodd-release.json`, one per platform | Its [manifest](#the-manifest-dodd-releasejson-schema-doddrelease1): every file with its SHA-256, and the links to create. The same bytes as `dodd-release.json` inside the tarball. |
-| `SHA256SUMS` | One line for each of the six files above. |
-| An attestation for each of the six | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
+| `SHA256SUMS` | One line for each of the files above (six with macOS, four without). |
+| An attestation for each of those files | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
 
 [Verify a release by hand](#verify-a-release-by-hand) shows how to check them
 yourself; installs and updates do the same checks.
@@ -942,16 +944,27 @@ doctor's integrity row (docs/setup.md).
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
   its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
-  gated on `MACOS_CI`: hosted runners are free on this public repo, and
-  `darwin-arm64` is a release platform.
-- **Sums:** when every platform passed, one job downloads each platform's files by
-  name into a folder of their own. It refuses any other file, and a `.sha256` that
-  lists anything but that platform's tarball and manifest. It checks them, and combines
-  the six lines into `SHA256SUMS`. A failed platform means no assets at all.
-- **Publish** (release only): checks it holds exactly the six assets and
-  `SHA256SUMS`, and that they match. It attests every asset listed in `SHA256SUMS`
-  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads the
-  six by name with `gh release upload --clobber`, so a re-run replaces a partial
+  gated on `MACOS_CI`: hosted runners are free on this public repo.
+- **Required and optional platforms:** `win32-x64` and `linux-x64` are required.
+  `darwin-arm64` is optional, because GitHub's macOS arm64 runners are often
+  unavailable (a job that never gets a runner is cancelled). When its build fails or
+  gets no runner, the release ships without it, with a warning, and a Mac install
+  finds no artifact for that release (`dodd update` lists only releases that carry this
+  platform's files). Re-running the `build (darwin-arm64)` job on that run adds it
+  later, within 7 days: `sums` reuses the Windows and Linux files of the first attempt,
+  which are kept that long. "Re-run all jobs" rebuilds everything; a required platform
+  that fails in that attempt can be filled from the earlier attempt's file of the same
+  tag and commit, which passed every check then.
+- **Sums:** once the required platforms passed, one job downloads each built
+  platform's files by name into a folder of their own. It refuses any other file, and
+  a `.sha256` that lists anything but that platform's tarball and manifest. It checks
+  them, and combines their lines into `SHA256SUMS`. A failed required platform means
+  no assets at all.
+- **Publish** (release only): checks it holds exactly the built assets (both required
+  platforms, and `darwin-arm64`'s pair only when it was built) and `SHA256SUMS`, and
+  that they match. It attests every asset listed in `SHA256SUMS`
+  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads them
+  by name with `gh release upload --clobber`, so a re-run replaces a partial
   upload, and `SHA256SUMS` last.
 - **Verify a downloaded asset:** [Verify a release by hand](#verify-a-release-by-hand)
   below.
