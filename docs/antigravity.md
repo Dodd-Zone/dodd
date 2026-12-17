@@ -104,6 +104,8 @@ stdout schema. `agy-hook.mjs` adapts these to Dodd's hook pipeline:
   session; nothing without the pack) and the session-log reminder once a
   session has made 20+ tool calls without a session log, returning
   `{ decision: "continue", reason }`.
+  The session-log reminder is skipped when `T3CODE_THREAD_ID` starts with
+  `thread:delegated-task:`. Worktree verification and the opt-in self-check still run.
   The `Stop` hook also appends the session facts (`.dodd/sessions/<id>/facts.jsonl`,
   docs/lessons.md "Session facts").
 - **`PostInvocation`**: Antigravity has no compaction event, so a true save before

@@ -59,7 +59,7 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { PAUSED_LINE, pendingGroups, readRequests, scanSkills } from "../../../packages/activation/src/index.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { findGitInvocations } from "./git-guard-lib.mjs";
-import { delegatedClaudeSession } from "./t3-delegation.mjs";
+import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
 
@@ -1012,7 +1012,7 @@ function stop(ws, cwd, input) {
     const { calls, text } = reminderTranscript(input.transcript_path);
     const since = state.startedAt ? Date.parse(state.startedAt) : Date.now() - 6 * 3_600_000;
     const due = reminders === 0 ? calls >= SUBSTANTIAL_TOOL_CALLS : calls - Number(state.lastReminderCalls ?? 0) >= REARM_CALLS;
-    if (due && !delegatedClaudeSession(text, process.env) && !hasSessionLog(ws, since, sessionId)) {
+    if (due && !delegatedSession(text, process.env) && !hasSessionLog(ws, since, sessionId)) {
       reasons.push(
         `Dodd: this session has made ${calls} tool calls and has no session log yet. If this is a natural stopping point, end your reply with one short line asking whether to run dodd:session-summary now or later. If the user is mid-task or says later or no, carry on; this reminder comes back at most ${MAX_REMINDERS - reminders - 1} more time(s).`,
       );
