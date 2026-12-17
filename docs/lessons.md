@@ -93,6 +93,13 @@ In Claude Code, a T3 child skips only the session-log reminder. This requires
 prompt in the transcript. A later handoff in an owner session leaves the reminder
 enabled. The opt-in self-check, facts and worktree verification still run.
 
+In Codex, a delegated child (T3 or a Codex sub-agent) skips the same reminder: the
+rollout's first row (`session_meta`) says `thread_source: "subagent"`.
+Owner metadata (`thread_source: "user"`) keeps the reminder even with a delegated
+T3 thread ID. When the first row supplies no recognized source, Codex skips the
+reminder only if `T3CODE_THREAD_ID` starts with `thread:delegated-task:`.
+Antigravity uses that same prefix because its transcript has no delegation marker.
+
 **In Antigravity and Codex.** `agy-hook.mjs` and `codex-hook.mjs` run these modes
 with each harness's payload (docs/antigravity.md, docs/codex.md, "The hooks
 piece"). In Codex, PreToolUse covers Bash, `apply_patch` (each target file as

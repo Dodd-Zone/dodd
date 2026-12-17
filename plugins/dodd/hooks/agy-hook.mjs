@@ -203,7 +203,7 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   const wsArg = parseWsArg(process.argv);
   const env = {
     ...baseEnv,
-    DODD_HARNESS: baseEnv.DODD_HARNESS || "antigravity",
+    DODD_HARNESS: "antigravity",
     ...(wsArg && !baseEnv.DODD_HOME ? { DODD_HOME: wsArg } : {}),
   };
   const resolvedMode = normalizeMode(mode, rawInput?.hookEventName);
