@@ -942,16 +942,24 @@ doctor's integrity row (docs/setup.md).
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
   its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
-  gated on `MACOS_CI`: hosted runners are free on this public repo, and
-  `darwin-arm64` is a release platform.
-- **Sums:** when every platform passed, one job downloads each platform's files by
-  name into a folder of their own. It refuses any other file, and a `.sha256` that
-  lists anything but that platform's tarball and manifest. It checks them, and combines
-  the six lines into `SHA256SUMS`. A failed platform means no assets at all.
-- **Publish** (release only): checks it holds exactly the six assets and
-  `SHA256SUMS`, and that they match. It attests every asset listed in `SHA256SUMS`
-  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads the
-  six by name with `gh release upload --clobber`, so a re-run replaces a partial
+  gated on `MACOS_CI`: hosted runners are free on this public repo.
+- **Required and optional platforms:** `win32-x64` and `linux-x64` are required.
+  `darwin-arm64` is optional, because GitHub's macOS arm64 runners are often
+  unavailable (a job that never gets a runner is cancelled). When its build fails or
+  gets no runner, the release ships without it, with a warning, and a Mac install
+  finds no artifact for that release (`dodd update` lists only releases that carry this
+  platform's files). Re-running the `build (darwin-arm64)` job, or all jobs, on that
+  run later adds it.
+- **Sums:** once the required platforms passed, one job downloads each built
+  platform's files by name into a folder of their own. It refuses any other file, and
+  a `.sha256` that lists anything but that platform's tarball and manifest. It checks
+  them, and combines their lines into `SHA256SUMS`. A failed required platform means
+  no assets at all.
+- **Publish** (release only): checks it holds exactly the built assets (both required
+  platforms, and `darwin-arm64`'s pair only when it was built) and `SHA256SUMS`, and
+  that they match. It attests every asset listed in `SHA256SUMS`
+  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads them
+  by name with `gh release upload --clobber`, so a re-run replaces a partial
   upload, and `SHA256SUMS` last.
 - **Verify a downloaded asset:** [Verify a release by hand](#verify-a-release-by-hand)
   below.
