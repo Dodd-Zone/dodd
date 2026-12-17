@@ -235,8 +235,10 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
 }
 {
   // The owner dies: the next sweep takes the folder; killing it is what frees it, not its age.
+  // Wait for the exit event: on Linux a killed child stays a zombie (and 'alive' to kill(pid, 0)) until node reaps it.
+  const gone = new Promise((resolve) => alive.once('exit', resolve));
   alive.kill();
-  for (let i = 0; i < 100 && isPidAlive(alive.pid); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  await gone;
   const p = plan(sweepRoot, { capBytes: 1e12 });
   check('plan: a folder is removable once its owner is gone', p.entries.find((e) => e.name === 'r-live').remove != null, JSON.stringify(p.entries.find((e) => e.name === 'r-live')));
 }
