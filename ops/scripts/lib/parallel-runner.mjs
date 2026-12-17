@@ -15,6 +15,9 @@ export function suiteTimeoutMs(env = process.env) {
 }
 
 /** Max suites running at once: bounded to avoid OS process/filesystem thrashing while keeping CPUs busy. */
+/** After a suite exits, how long its piped output may stay open (a leaked descendant). */
+export const PIPE_GRACE_MS = 2_000;
+
 export function suiteConcurrency(env = process.env, { max = 6 } = {}) {
   const v = Number(env.DODD_SELFTEST_CONCURRENCY);
   if (Number.isInteger(v) && v > 0) return v;
@@ -99,11 +102,18 @@ export async function runSuites(
       }
     }
     live.add(child);
+    // With piped output, 'close' waits for every process holding the pipes. A suite
+    // that exits but leaves a descendant on its stdout must not hold the run (or
+    // escape the time limit): drop the pipes after a short grace once it exits,
+    // and at once when it times out.
+    const releasePipes = () => { child.stdout?.destroy(); child.stderr?.destroy(); };
+    if (prefixed) child.once('exit', () => { setTimeout(releasePipes, PIPE_GRACE_MS).unref(); });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       error(`${name}: TIMED OUT after ${(timeoutMs / 1000).toFixed(0)} s: killing its process tree (pid ${child.pid}). A suite that printed "passed" above still fails. Set DODD_SELFTEST_TIMEOUT_MS to change the limit.`);
       killTree(child.pid);
+      releasePipes();
     }, timeoutMs);
     child.once('error', (e) => {
       error(`${name}: ${e.message}`);

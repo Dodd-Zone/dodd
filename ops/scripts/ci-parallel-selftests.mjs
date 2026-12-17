@@ -163,7 +163,7 @@ export function runSuites(list, opts = {}) {
  * 128 + the signal number when Ctrl-C (SIGINT, 130) or SIGTERM (143) stopped the run.
  */
 export function main(list = suites, opts = {}) {
-  const concurrency = opts.concurrency ?? (list === suites ? suiteConcurrency(process.env, { max: 10 }) : suiteConcurrency());
+  const concurrency = opts.concurrency ?? (list === suites ? suiteConcurrency(process.env, { max: 8 }) : suiteConcurrency());
   return runBatch(list, { label: 'ci-parallel-selftests', baseDir: here, concurrency, ...opts });
 }
 

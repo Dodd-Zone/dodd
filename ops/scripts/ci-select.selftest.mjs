@@ -197,6 +197,11 @@ const walkDir = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
 // static import walk cannot see. Each maps to the files it will actually run.
 const suiteFiles = (suites) => suites.map((s) => (typeof s === 'string' ? path.resolve(HERE, s) : path.resolve(s.cwd, s.args.at(-1))));
 const RUNTIME_SUITES = { 'ops/scripts/ci-parallel-packages.mjs': () => suiteFiles(buildPackageSuites()) };
+// Every run-time suite must resolve to a real file, or it would drop out of the guard silently.
+for (const [runner, list] of Object.entries(RUNTIME_SUITES)) {
+  const missing = list().filter((f) => !fs.existsSync(f) || !fs.statSync(f).isFile());
+  check(`every suite ${runner} runs resolves to a file the import guard can follow`, missing.length === 0, missing.map((f) => path.relative(ROOT, f)));
+}
 /** The files a ci.yml command starts from. */
 function roots(command) {
   const filter = /^pnpm --filter (\S+) (.+)$/.exec(command);

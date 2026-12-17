@@ -135,6 +135,33 @@ try {
     pkgSuites.length >= 30 && tasksExpanded.length >= 10 && tasksExpanded.every((s) => s.args.includes('--import') && s.args.includes('tsx')),
     `total=${pkgSuites.length} tasks=${tasksExpanded.length}`);
 
+  // The default (prefixed, piped) output path: a suite that exits but leaves a
+  // descendant holding its stdout must not hold the run, and a hung suite with such
+  // a descendant must still end at its limit. Partial last lines are flushed.
+  {
+    const leakPid = path.join(TMP, 'leak.pid');
+    const leaky = put('leaky.mjs', `import { spawn } from 'node:child_process'; import fs from 'node:fs';
+const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit', detached: true });
+fs.writeFileSync(${JSON.stringify(leakPid)}, String(c.pid)); c.unref();
+process.stdout.write('leaky done without newline');\n`);
+    const hungPid = path.join(TMP, 'hung.pid');
+    const hung = put('hung.mjs', `import { spawn } from 'node:child_process'; import fs from 'node:fs';
+const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit', detached: true });
+fs.writeFileSync(${JSON.stringify(hungPid)}, String(c.pid));
+setInterval(() => {}, 1000);\n`);
+    const t0 = Date.now();
+    const [leak] = await runSuites([leaky], { timeoutMs: 20_000, concurrency: 1, log: () => {}, error: () => {} });
+    const leakSeconds = (Date.now() - t0) / 1000;
+    check('a suite that exits leaving a descendant on its output passes within the pipe grace', leak.ok && leakSeconds < 10, `ok=${leak.ok} ${leakSeconds}s`);
+    const t1 = Date.now();
+    const [stuck] = await runSuites([hung], { timeoutMs: 3_000, concurrency: 1, log: () => {}, error: () => {} });
+    const stuckSeconds = (Date.now() - t1) / 1000;
+    check('a hung suite whose descendant holds its output still ends at the limit', stuck.timedOut && !stuck.ok && stuckSeconds < 10, `timedOut=${stuck.timedOut} ${stuckSeconds}s`);
+    for (const f of [leakPid, hungPid]) {
+      try { const pid = Number(fs.readFileSync(f, 'utf8')); if (isPidAlive(pid)) process.kill(pid); } catch {}
+    }
+  }
+
   const emptyErrs = [];
   const emptyCode = await runBatch([], { label: 'test-empty', log: () => {}, error: (m) => emptyErrs.push(m) });
   check('runBatch refuses an empty suite list', emptyCode === 1 && emptyErrs.some((m) => m.includes('no suites')), emptyErrs.join(' | '));

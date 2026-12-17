@@ -62,7 +62,8 @@ function currentProductionBuild() {
   const buildId = path.join(process.cwd(), ".next", "BUILD_ID");
   if (process.env.DODD_PACK_ROUTES_DEV === "1" || !fs.existsSync(buildId)) return false;
   const built = fs.statSync(buildId).mtimeMs;
-  const listed = spawnSync("git", ["ls-files", "-z", "--full-name", "--", ":/"], { encoding: "utf8", windowsHide: true });
+  // Tracked files plus untracked, not ignored ones: a new source file also makes the build stale.
+  const listed = spawnSync("git", ["ls-files", "-z", "--full-name", "--cached", "--others", "--exclude-standard", "--", ":/"], { encoding: "utf8", windowsHide: true });
   if (listed.status !== 0) return false;
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
   if (top.status !== 0) return false;
@@ -70,7 +71,8 @@ function currentProductionBuild() {
   for (const file of listed.stdout.split("\0")) {
     if (!file) continue;
     let stat;
-    try { stat = fs.statSync(path.join(root, file)); } catch { continue; }
+    // A tracked file that is gone (deleted since the build) also makes the build stale.
+    try { stat = fs.statSync(path.join(root, file)); } catch { return false; }
     if (stat.mtimeMs > built) return false;
   }
   return true;
