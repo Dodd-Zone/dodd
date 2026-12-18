@@ -11,6 +11,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Longest-first (LPT) order.
 const suites = [
   'pack-services.selftest.mjs',
+  'council-status.selftest.mjs',
   'attach.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
   'state-inventory.selftest.mjs',
