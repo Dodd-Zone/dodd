@@ -84,7 +84,7 @@ cd dodd-core
 node ops/scripts/dodd.mjs setup --org ..
 ```
 
-A source install also needs Git and pnpm 9.15.0. The
+A source install also needs Git and pnpm 10.33.2. The
 [setup prerequisites](docs/setup.md#1-prerequisites) explain how to install them. The workspace's
 `start.bat` (or `start.sh`) installs the dependencies and runs the dashboard in development mode.
 If the clone lives somewhere else, `setup --org <folder>` offers to link it into that org folder as

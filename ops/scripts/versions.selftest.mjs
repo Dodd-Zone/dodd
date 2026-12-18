@@ -606,12 +606,31 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   // temporary folder left goes at the next install. (Windows: a real EBUSY, a process with its cwd in the folder.)
   removeVersionDir(null, d100);
   let blocker = null;
+  const ready = path.join(tmp, 'rename-blocker-ready');
   const blockLog = [];
-  e = await refused(() => prep('1.0.0', { log: (l) => blockLog.push(l), hooks: { rename: (t) => {
-    if (win) { blocker ??= spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: path.join(t, 'packages'), stdio: 'ignore' }); return; }
-    fs.chmodSync(path.join(t, 'packages'), 0o555);
-    throw Object.assign(new Error('EPERM (injected)'), { code: 'EPERM' });
-  } } }));
+  e = await refused(() => prep('1.0.0', { log: (l) => blockLog.push(l), hooks: {
+    beforeRename: (t) => {
+      if (!win) return;
+      blocker = spawn(process.execPath, ['-e', `
+        process.chdir(process.argv[1]);
+        require('node:fs').writeFileSync(process.argv[2], '');
+        setTimeout(() => {}, 60000);
+      `, path.join(t, 'packages'), ready], { stdio: 'ignore' });
+      // The install hook is synchronous. Wait until the child has taken its cwd
+      // before letting the installer attempt its first rename.
+      const wait = new Int32Array(new SharedArrayBuffer(4));
+      const deadline = Date.now() + 10000;
+      while (!fs.existsSync(ready)) {
+        if (Date.now() >= deadline) throw new Error('the rename blocker did not acquire its working directory');
+        Atomics.wait(wait, 0, 0, 20);
+      }
+    },
+    rename: (t) => {
+      if (win) return;
+      fs.chmodSync(path.join(t, 'packages'), 0o555);
+      throw Object.assign(new Error('EPERM (injected)'), { code: 'EPERM' });
+    },
+  } }));
   const leftBehind = leftovers();
   if (blocker) await stop(blocker);
   // leftovers() names folders in AV; one may already be gone (Windows: removed once its holder exited).

@@ -1665,6 +1665,8 @@ node ops/scripts/upgrade.mjs --ws <workspace>
   - there are uncommitted changes;
   - there are local commits the release does not contain (push them as a branch
     and open a PR first);
+  - a single checkout would install dependencies with a pnpm version that differs
+    from the release's pin. Correct the version and retry;
   - any process runs from the core checkout. Installing over files a running
     process holds open fails on Windows. That includes the dashboard, and **every
     Claude session**, which starts the Dodd MCP server from the core, idle or
@@ -1896,9 +1898,12 @@ and run `--recover --yes` again, or keep the files as they are with `--recover -
 core link at all, so each journal folder has `recover.cmd` and `recover.sh` that call
 the old core by its real path.
 
-**A single checkout** (no versions layout) keeps the journal and the lock handling, but
-nothing can be installed before the stop: commit fast-forwards and installs, and a
-rollback resets each checkout to the revision it started from and installs again.
+**A single checkout** (no versions layout) checks the pnpm pin of each target with a
+lockfile before it opens a transaction. If the launcher supplies the wrong version,
+correct it and retry immediately. Commit fast-forwards and installs after the stop.
+Rollback resets each checkout and reinstalls unless the version check stopped that
+checkout before install. If the restored release requires a different pnpm, rollback
+finishes with a warning to run `pnpm install` there before restarting.
 
 **Release artifacts** (a core installed by `dodd setup` or the bootstrap CLI, or a git core
 moved with `--dist artifact`). Only the install step of prepare differs; commit, finalize,
