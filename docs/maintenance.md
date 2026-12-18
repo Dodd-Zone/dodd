@@ -15,6 +15,7 @@
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
+| Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
 | Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
 
@@ -137,6 +138,28 @@ Each case lists the council findings of its class in `refs` (`hostile-harness.mj
 shape. To cover a new command, add a case that runs it through `ctx.runChecked` (which applies the secret and
 stack-trace checks) and asserts what must stay true of the files around it. A case never leaves the
 temp folder; `hostile-harness.selftest.mjs` aims the detectors at planted leaks and checks every case.
+
+### Entry-point smoke
+
+Run `node ops/scripts/entry-smoke.mjs --base origin/stage` before opening a PR that changes code under `ops/`,
+`packages/`, `services/` or `plugins/`. A unit test imports a module; a user runs the command, and a missing import, a
+renamed export, a registry row without an action or a script that exits silently only shows up then (core #21 shipped a
+full `doctor` that crashed on a missing import with both reviewers at 9/10). It is also in CI as `entry-smoke.selftest.mjs`.
+
+- **Which entry points.** The files changed since `--base` (plus uncommitted and untracked files), `--files a,b`, or `--all`.
+  A static import graph over `ops/`, `packages/`, `services/`, `plugins/` and the control-plane scripts maps each changed
+  file to the entry points that import it, directly or through other modules; a changed workspace package selects whoever imports
+  it. A change to `lib/action-registry.json` selects `dodd.mjs`; a change to the smoke itself selects all. A changed file no
+  entry point reaches is listed ("no entry point reaches"): say in the PR which command reaches it and run that.
+- **What runs.** `ops/scripts/lib/entry-smoke-specs.mjs` holds one spec per entry point: the real arguments, the exit codes it may
+  end with and the output shape (JSON keys, a pattern). Each case gets a fresh workspace, home and temp folder under one temporary
+  folder, with no network and no port. Every case also fails on a stack trace, a missing-module error, a secret value in the output
+  or a silent exit 0. `dodd.mjs` gets one `--plan` case per promised action (a pinned list, so a deleted registry row is noticed);
+  `doctor` runs both `--quick` and the full path; the MCP server is started and asked for `initialize` and `tools/list`;
+  every hook is fed an event and must exit 0 without a crash.
+- **Adding an entry point.** A new script under `ops/scripts`, a hook in the action registry or a file in `services/mcp/bin` needs a
+  spec, or a row in `SKIPPED` that says why it is not smoked and what covers it; `entry-smoke.selftest.mjs` fails otherwise.
+- Options: `--list`, `--entry <path>[,<path>]`, `--json`. Exit 0 when all selected entry points pass, 1 when one fails.
 
 ## Checking an install
 
