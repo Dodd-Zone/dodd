@@ -250,6 +250,8 @@ try {
     check('T7 no OS identity and the pid exists: live (not stolen)', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: broken }));
     check('T7 a lock record with no valid pid: stale', lockHolderGone({ pid: 'x' }, { snapshot: broken }));
     check('T7 no OS identity and the pid is free: stale', lockHolderGone({ pid: DEAD_A, birth: 'b1' }, { snapshot: broken }));
+    check('T7 the PID disappeared after a snapshot captured the lock holder',
+      lockHolderGone({ pid: DEAD_A, birth: 'b1' }, { snapshot: snapOf({ [DEAD_A]: 'b1' }) }));
     check('T7 no birth recorded and the pid exists: live', !lockHolderGone({ pid: P, birth: null }, { snapshot: snapOf({ [P]: 'b1' }) }));
     const rows = processSnapshot();
     const me = rows.get(P)?.birth;

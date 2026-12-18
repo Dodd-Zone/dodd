@@ -3,6 +3,7 @@
 //   node --conditions=react-server --import tsx scripts/pack-state.selftest.ts   (from apps/control-plane)
 import assert from "node:assert/strict";
 import http from "node:http";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain ESM fixture without type declarations
@@ -32,7 +33,7 @@ async function main() {
     const snapshot = () => Object.keys(data).map((rel) => fs.readFileSync(path.join(ws, rel), "utf8")).join("\0");
     const before = snapshot();
 
-    const { packStates, turnedOffPack } = await import("../lib/pack-state");
+    const { packStates, supervisorPost, turnedOffPack } = await import("../lib/pack-state");
     const { packMeta, shownState } = await import("../lib/pack-row");
     const { POST } = await import("../app/api/packs/[id]/enabled/route");
     const { packNav } = await import("../lib/data/packs");
@@ -66,11 +67,17 @@ async function main() {
     // A stand-in for the supervisor's control port (status.json + control-token, as service-supervisor.mjs writes).
     const calls: { path: string; token: string }[] = [];
     const control = http.createServer((q, a) => {
+      if (q.url === "/status") {
+        a.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+        return;
+      }
       calls.push({ path: q.url ?? "", token: String(q.headers["x-dodd-supervisor-token"] ?? "") });
       a.writeHead(q.url === "/restart/pack-notes-sync" ? 200 : 404, { "Content-Type": "application/json" }).end("{}");
     });
-    await new Promise<void>((resolve) => control.listen(0, "127.0.0.1", resolve));
     closers.push(() => control.close());
+    const ready = once(control, "listening");
+    control.listen(0, "127.0.0.1");
+    await ready;
     const runDir = path.join(ws, ".dodd", "run");
     fs.mkdirSync(runDir, { recursive: true });
     fs.writeFileSync(path.join(runDir, "status.json"), JSON.stringify({ supervisor: { controlPort: (control.address() as { port: number }).port } }));
@@ -79,6 +86,7 @@ async function main() {
     const { getJobsService } = await import("../lib/jobs");
     closers.push(() => getJobsService().close());
     getJobsService().store.recordSkip({ jobName: "notes-digest", trigger: "manual", at: "2000-01-01T00:00:00.000Z", reason: "selftest baseline" });
+    assert.deepEqual(await supervisorPost(ws, "/status"), { status: 200 }, "the fixture supervisor answers through the published control port");
 
     // Off: only packOverrides.<id> is written; the rest of the registry is kept.
     fs.mkdirSync(path.dirname(machine), { recursive: true });
