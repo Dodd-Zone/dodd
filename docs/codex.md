@@ -174,7 +174,7 @@ Antigravity:
 | --- | --- | --- | --- | --- |
 | PreCompact | `precompact` | | 10 s | Appends the session facts. |
 | PostCompact | `postcompact` | | 10 s | Writes the local checkpoint. |
-| Stop | `stop` | | 10 s | Appends the session facts, then the log reminder (docs/lessons.md, "The hooks"; a Codex rollout's function, custom tool and shell calls are counted). |
+| Stop | `stop` | | 10 s | Appends the session facts, then the log reminder (docs/lessons.md, "The hooks"). Counts function, custom tool and shell calls in the rollout. Skips the reminder for `thread_source: "subagent"`, or for a delegated T3 thread ID when the rollout source is unknown. |
 | SessionStart | `session-start` | | 10 s | The always-on lessons, the lesson approval line, the session line (`session_id: <thread id> with harness: codex`), other live sessions on the repo, a release hold in force; after a compaction, the line naming the checkpoint. Records the session's presence. |
 | UserPromptSubmit | `prompt` | | 10 s | Prompt lessons, unseen notices, and the model advisor (harness `codex`: the model and effort from the rollout or `config.toml`). |
 | PreToolUse | `tool` | `^(Bash\|apply_patch\|mcp__.*)$` | 15 s | Bash: the git guard (protected checkouts and branches, a release hold, outward text), then the tool lessons and guards; notices before a push, `wt land` or `gh pr create/merge`. `apply_patch`: each file the patch adds, updates, deletes or moves to is checked as Write or Edit against the guard lessons and the built-in approval guard (plain lessons never fire on edits). MCP tools: the tool lessons and guards. |
@@ -198,10 +198,11 @@ so the adapter builds every answer from the known fields only:
 - PreCompact and PostCompact: nothing (`continue: false` would stop Codex).
 
 The adapter always exits 0 and writes nothing on stderr; unreadable input gets no
-answer (`{}` on Stop). Each mode but `verify` stays inside its timeout: the
-lessons-hook runs of one event share a budget, and the files of a large patch past
-it are not checked (it fails open). Only the `stop` and `precompact` handlers
-write the session facts.
+answer (`{}` on Stop). Lessons run in the adapter process. The adapter checks
+the event budget before each call and skips remaining files in a large patch
+when time runs out (it fails open). A synchronous check already underway can
+run until the harness timeout. Only the `stop` and `precompact` handlers write
+the session facts.
 
 - **The facts and the checkpoint.** PreCompact and Stop append the session facts
   to `<workspace>/.dodd/sessions/<thread id>/facts.jsonl` (tools, agents,

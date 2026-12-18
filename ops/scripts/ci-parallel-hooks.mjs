@@ -10,6 +10,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // Longest-first (LPT) order.
 const suites = [
+  '../../plugins/dodd/hooks/pretool-timing.selftest.mjs',
+  '../../plugins/dodd/hooks/pretool-equivalence.selftest.mjs',
   '../../plugins/dodd/hooks/installed-claude.selftest.mjs',
   '../../plugins/dodd/hooks/git-guard.selftest.mjs',
   '../../plugins/dodd/hooks/codex-hook.selftest.mjs',

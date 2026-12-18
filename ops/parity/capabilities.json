@@ -700,14 +700,7 @@
       "handlers": {
         "claude-code": "git-guard"
       },
-      "native": [
-        {
-          "event": "PreToolUse",
-          "handler": "git-guard",
-          "matcher": "^(Bash|PowerShell)$",
-          "args": ""
-        }
-      ],
+      "native": [],
       "profile": "hook-facts"
     },
     {
@@ -948,6 +941,13 @@
       "id": "job-runner:updates/release-check",
       "kind": "job-runner",
       "source": "modules/updates/jobs/release-check/config.yaml",
+      "runner": "node",
+      "profile": "shared"
+    },
+    {
+      "id": "job-runner:updates/scratch-sweep",
+      "kind": "job-runner",
+      "source": "modules/updates/jobs/scratch-sweep/config.yaml",
       "runner": "node",
       "profile": "shared"
     },

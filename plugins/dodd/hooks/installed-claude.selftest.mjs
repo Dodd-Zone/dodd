@@ -64,6 +64,7 @@ try {
   fs.mkdirSync(outside);
   lesson("start", "Approved startup.", { always: true });
   lesson("prompt", "Prompt matched.", { triggers: { prompt: ["investigate"] } });
+  lesson("plain-git", "Check worktree before git.", { triggers: { tools: ["^Bash$"], input: ["git reset"] } });
   lesson("guard", "Guard matched.", { guard: "deny", triggers: { tools: ["^Bash$"], input: ["blocked-action"] } });
   fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
   const { cache, registry } = install(".claude");
@@ -84,6 +85,10 @@ try {
   }
   assert.match(output("UserPromptSubmit", "lessons-hook", { prompt: "please investigate" }).additionalContext, /Prompt matched/);
   const bash = command => ({ tool_name: "Bash", tool_input: { command } });
+  const preToolMatches = tool => json(path.join(cache, "hooks/hooks.json")).hooks.PreToolUse
+    .filter(g => !g.matcher || new RegExp(g.matcher).test(tool)).flatMap(g => g.hooks);
+  assert.equal(preToolMatches("Bash").length, 1, "Bash must match exactly one PreToolUse command");
+  assert.equal(preToolMatches("PowerShell").length, 1, "PowerShell must match exactly one PreToolUse command");
   for (let i = 0; i < 2; i++) {
     assert.equal(output("PreToolUse", "lessons-hook", bash("blocked-action")).permissionDecision, "deny");
   }
@@ -92,7 +97,17 @@ try {
     assert.equal(output("PreToolUse", "lessons-hook", edit).permissionDecision, "ask");
   }
   const reset = { ...bash("git reset --hard"), cwd: outside };
-  assert.equal(output("PreToolUse", "git-guard", reset, { DODD_PROTECTED_PATHS: outside }).permissionDecision, "deny");
+  assert.equal(output("PreToolUse", "lessons-hook", reset, { DODD_PROTECTED_PATHS: outside }).permissionDecision, "deny");
+  assert.equal(output("PreToolUse", "lessons-hook", reset, { DODD_PROTECTED_PATHS: outside, DODD_LESSONS_TOOL: "0" }).permissionDecision, "deny");
+  assert.equal(output("PreToolUse", "lessons-hook", reset, { DODD_PROTECTED_PATHS: outside, DODD_LESSONS: "0" }).permissionDecision, "deny");
+  assert.equal(run(cache, "PreToolUse", "lessons-hook", reset, { DODD_PROTECTED_PATHS: outside, DODD_GIT_GUARD: "0" }), "");
+  assert.equal(run(cache, "PreToolUse", "lessons-hook", reset, { DODD_PROTECTED_PATHS: outside, DODD_LESSONS_TOOL: "0", DODD_GIT_GUARD: "0" }), "");
+  assert.equal(run(cache, "PreToolUse", "lessons-hook", bash("ls -la"), { DODD_LESSONS_TOOL: "0" }), "");
+  assert.equal(output("PreToolUse", "lessons-hook", bash("blocked-action"), { DODD_GIT_GUARD: "0" }).permissionDecision, "deny");
+  const combined = output("PreToolUse", "lessons-hook", { ...bash("git reset --hard"), cwd: outside, session_id: "combo-1" }, { DODD_HOME: ws, DODD_PROTECTED_PATHS: outside });
+  assert.equal(combined.permissionDecision, "deny");
+  assert.match(combined.permissionDecisionReason, /worktree|protected/i);
+  assert.equal(combined.additionalContext, undefined, "a guard deny skips lessons");
   assert.ok(run(cache, "PreCompact", "checkpoint-hook", {}).trim());
   run(cache, "UserPromptSubmit", "model-advisor", { prompt: "hello" });
   assert.equal(json(path.join(ws, ".dodd/advisor/test.json")).prompts, 1);

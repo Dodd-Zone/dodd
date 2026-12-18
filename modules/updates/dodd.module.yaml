@@ -1,5 +1,5 @@
 name: updates
-description: Checks the core and installed pack repositories for available releases and changes awaiting release. The dashboard and upgrade command can install an available update.
+description: Checks the core and installed pack repositories for available releases and changes awaiting release. The dashboard and upgrade command can install an available update. Also holds the scratch-sweep job that clears leftover scratch folders from the temp folder.
 config:
   councilRepo: {description: "owner/name of the repository whose merge queue the council-queue-reporter job reports on (default: none, the job does nothing without it)"}
   councilAppId: {description: "The numeric id of the council GitHub App: a separate, status-only app that no authoring agent holds (the stage ruleset pins dodd/council to it). Machine configuration of the owner, never a repository value. No default"}
