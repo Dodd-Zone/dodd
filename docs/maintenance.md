@@ -48,6 +48,7 @@ node packages/core-lib/src/state-layout.selftest.mjs   # .dodd/ layout map, read
 (cd packages/tasks && node --import tsx ../../ops/scripts/state-backup.selftest.mjs)   # fresh clone, private backup and restore, a hard-killed restore rerun; CI runs it in ci-parallel-selftests.mjs
 node ops/scripts/state-backup-safety.selftest.mjs   # strict options, existing state, SQLite side files, links, manifest paths
 node ops/scripts/state-backup-hardening.selftest.mjs   # temp files, abandon-restore, partial backups, empty databases, nested copies
+node ops/scripts/scratch.selftest.mjs   # scratch root: cleanup on exit, signal and error, keep, marker; the sweeper on a fake root (live owner, links, cap order); temp folder only
 node ops/scripts/changelog.selftest.mjs
 node ops/scripts/release-notes.selftest.mjs
 node ops/scripts/move-workspace.selftest.mjs
@@ -597,6 +598,55 @@ Get-ChildItem <workspace>\.dodd\jobs\logs -Recurse -Filter *.log | Where-Object 
 
 `scheduler.log` rotates itself at 2 MB. Run history in `run-state.db` is small and
 is kept.
+
+### Scratch folders
+
+Throwaway work (a release rehearsal, a review checkout, a headless browser profile, a
+disposable install) goes under one root, `<os temp>/dodd-scratch/` (`%TEMP%\dodd-scratch`
+on Windows, `$TMPDIR/dodd-scratch` or `/tmp/dodd-scratch` elsewhere, made absolute when
+`TMPDIR`/`TEMP` is relative; inside WSL it is the Linux `/tmp`, a different folder from the
+Windows one). Never directly in the temp folder, and never a folder without an owner marker:
+the sweeper treats a folder it cannot attribute as possibly live.
+
+- **From a script:** `createScratch(label)` in `ops/scripts/lib/scratch.mjs` makes
+  `<root>/<run-id>-<label>` with an owner marker (`.dodd-scratch-owner.json`: pid, parent pid,
+  `T3CODE_THREAD_ID` when set, platform, created, `keep_until`) and removes the folder when the
+  process ends: normal exit, `process.exit`, an uncaught error, and SIGINT, SIGTERM, SIGHUP and
+  (on Windows) SIGBREAK. If the program handles a signal itself, the folder stays until it exits.
+  `{ keep: true }` or `handle.keep()` leaves it; `keepUntil` also protects it from the sweeper
+  until then. Removal retries a file another process holds, clears read-only files, handles
+  Windows long paths, never follows a symlink or junction and refuses a folder that turns into
+  a link while it is being removed.
+- **From a shell or an agent:** `DIR=$(node ops/scripts/scratch.mjs new <label> [--keep-until 12h])`
+  makes the marked folder and prints its path; `node ops/scripts/scratch.mjs rm "$DIR"` removes it
+  (only an absolute path of a folder directly under the root; an empty or relative argument, a link
+  a folder whose owner process is still running and one whose `keep_until` is in the future are refused unless the owner is the shell running the command or, for `keep_until`, the folder was made under the same `T3CODE_THREAD_ID`; `--force` overrides both).
+  The marker names the shell that ran the command as the owner (`--owner-pid` overrides it), but
+  that shell is often gone a second later (one per tool call), so the folder is also kept until
+  `--keep-until`, 24 hours from now by default.
+- **The root must be ours:** a `dodd-scratch` that is a link, or belongs to another user on a
+  shared `/tmp`, is refused by the helper, the CLI and the sweeper.
+- **What a hard kill leaves behind** (SIGKILL, power loss, "End task") is removed by
+  `ops/scripts/scratch-sweep.mjs`. It prints a dry run by default; `--apply` removes. A folder
+  with a valid marker goes when its owner pid is gone and it is older than `--max-age-hours` (24)
+  or its `keep_until` has passed; then, oldest first, the folders whose owner is gone go until the
+  root fits `--cap-gib` (20), and it stops the moment it fits (the size is measured again before
+  each removal). The cap never takes a folder younger than `--cap-min-age-hours` (default
+  `--max-age-hours`), so at the defaults it adds nothing to the age rule. A running owner and a `keep_until`
+  in the future are never removed, even over the cap. A marker written on another platform (a
+  Windows pid seen from WSL) cannot be checked, so that folder waits 7 days. **A folder with no
+  valid marker** (missing, unreadable, a non-numeric pid, a bad time) has an unknown owner: it may be
+  a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
+  inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
+  so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone. The
+  `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
+  it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you
+  expect.
+- **`update-acceptance.mjs`** puts its disposable install here by default, copies `report.md`,
+  `report.json` and `logs/` to an evidence folder (`--evidence <dir>`, default
+  `<os temp>/dodd-evidence/<folder name>`) and deletes the install at the end unless `--keep-install`
+  (then it stays 7 days). If the copy fails, the install is kept (7 days) and the run exits nonzero.
+  An explicit `--out` is the caller's, is never deleted, and may not be inside the scratch root (refused when the path as given or where it really leads is under it, so a junction or symlink into it, or one inside a folder of it, counts).
 
 ## Troubleshooting
 

@@ -938,6 +938,13 @@
       "profile": "shared"
     },
     {
+      "id": "job-runner:updates/scratch-sweep",
+      "kind": "job-runner",
+      "source": "modules/updates/jobs/scratch-sweep/config.yaml",
+      "runner": "node",
+      "profile": "shared"
+    },
+    {
       "id": "mcp-tool:activity_list",
       "kind": "mcp-tool",
       "source": "services/mcp/src/server.ts",
