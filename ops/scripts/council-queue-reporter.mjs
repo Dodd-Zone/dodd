@@ -1,64 +1,83 @@
 #!/usr/bin/env node
 // The council's reporter for the merge queue (docs/shipping.md, "Landing: merge queue"): the ONE
 // thing that posts the required `dodd/council` status on merge-queue commits, from outside any
-// workflow. It runs on the owner's machine as a scheduled, token-free Dodd job
-// (modules/updates/jobs/council-queue-reporter), ships disabled, and posts with the installation
-// token of the council GitHub App (lib/council.mjs, "The council app"). The stage ruleset pins
-// `dodd/council` to that app, so neither a PR's own workflow (it can edit ci.yml, so it can post
-// whatever its token allows) nor a user with write access can satisfy the check.
+// workflow. It runs on the owner's machine from the installed core, as a scheduled, token-free Dodd
+// job (modules/updates/jobs/council-queue-reporter), ships disabled, and posts with the installation
+// token of the council GitHub App (lib/council.mjs, "The council app"): a status-only app that no
+// authoring agent holds. The stage ruleset pins `dodd/council` to that app, so neither a PR's own
+// workflow (it can edit ci.yml, so it can post whatever its token allows), nor a user with write
+// access, nor an author's own app can satisfy the check.
 //
 //   node ops/scripts/council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]
-//   (repo: --repo, else DODD_COUNCIL_REPO / the module config councilRepo)
+//   (repo: --repo, else DODD_COUNCIL_REPO / the module config councilRepo; the app: see lib/council.mjs)
 //
-// Each run lists the merge-queue entries of stage (GraphQL repository.mergeQueue: baseCommit,
+// Each run lists the merge-queue entries of stage (GraphQL repository.mergeQueue, every page: baseCommit,
 // headCommit, pullRequest, state), groups them by their group commit (headCommit), and judges each
 // group with council-gate.mjs's judgeGroup over the same first-parent chain: every queue merge's
-// second parent must be its PR's CURRENT head, and that head must carry a council success from
-// the app's bot, bound to that PR into stage, whose base is in the history it merged onto. It posts
-// `dodd/council` success or failure on the group commit (never on a PR head), and only when the
-// status differs from what the app already posted there. A failed lookup posts nothing (the entry
-// would be ejected for a transient error) and the next run tries again; the queue waits up to its
-// check timeout (60 minutes in the ruleset).
-// Under the scheduler (DODD_WORKSPACE_ROOT) it also writes the run's outcome, without any token, to
-// <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
-// Exit 0 every group judged (or no group), 1 a lookup or post failed, 2 usage or no council app.
+// second parent must be its PR's CURRENT head, the PR numbers the commits name must be exactly the
+// ones the queue lists for the group, and that head must carry a council success from the app's bot,
+// bound to that PR into stage, whose base is in the history it merged onto. It posts `dodd/council`
+// success or failure on the group commit (never on a PR head), and only when the app's newest status
+// there does not already decide it (read again right before posting, so two runs at once cannot
+// flip a failure back to success). A transient lookup failure posts nothing (the entry would be
+// ejected for a hiccup) and the next run tries again, the queue waits up to its check timeout (60
+// minutes in the ruleset); a permanent one (HTTP 404 or 422 on the PR or the verdict's base) is a
+// failure verdict. After posting, the status's creator must be the configured bot id: if it is not
+// (the token belongs to another app), the run stops with that message and records it, and the next
+// runs refuse to post until the configuration changes (no loop of wrong statuses).
+// Under the scheduler (DODD_WORKSPACE_ROOT) every run, failed ones too, writes its outcome, without any
+// token, to <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
+// Exit 0 every group judged (or no group), 1 a lookup or post failed, 2 usage or no usable council app.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
-import { judgeGroup } from './council-gate.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appBotId, appEnv, councilConfig, councilStatusOf, postCouncilStatus } from './lib/council.mjs';
+import { isPermanentError, judgeGroup } from './council-gate.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
+const MAX_PAGES = 20;
 
-const QUERY = 'query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){entries(first:100){nodes{state baseCommit{oid} headCommit{oid committedDate} pullRequest{number}}}}}}';
+const QUERY = 'query($owner:String!,$name:String!,$branch:String!,$after:String){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){entries(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{state baseCommit{oid} headCommit{oid committedDate} pullRequest{number}}}}}}';
 
 /**
- * The groups of the merge queue of <branch>: [{ head, base, committedAt, prs: [n], states }], one per
- * distinct group commit (entries built into one group share it), in queue order. An entry without a
- * group commit yet is skipped. A repository with no merge queue gives []. Throws when gh fails.
+ * The groups of the merge queue of <branch>: [{ head, base, baseConflict, committedAt, prs: [n], states }], one per
+ * distinct group commit (entries built into one group share it), in queue order, over every page of
+ * entries. An entry without a group commit yet is skipped. A repository with no merge queue gives [].
+ * Throws when gh fails or the queue is longer than MAX_PAGES pages (fail closed, never a partial view).
  */
 export function queueGroups(repo, env, branch = INTEGRATION_BRANCH) {
   const [owner, name] = repo.split('/');
-  const r = runGh(['api', 'graphql', '-f', `query=${QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `branch=${branch}`], { env, timeoutMs: 60_000 });
-  if (r.status !== 0) throw new Error(`cannot list the merge queue: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
-  let data;
-  try {
-    data = JSON.parse(r.stdout);
-  } catch {
-    throw new Error('cannot list the merge queue: unreadable output');
-  }
-  if (data?.errors?.length) throw new Error(`cannot list the merge queue: ${String(data.errors[0]?.message ?? 'GraphQL error').slice(0, 200)}`);
-  const nodes = data?.data?.repository?.mergeQueue?.entries?.nodes ?? [];
   const groups = new Map();
-  for (const n of nodes) {
-    const head = n?.headCommit?.oid;
-    const base = n?.baseCommit?.oid;
-    if (!SHA_RE.test(head ?? '') || !SHA_RE.test(base ?? '')) continue;
-    if (!groups.has(head)) groups.set(head, { head, base, committedAt: n.headCommit.committedDate ?? null, prs: [], states: [] });
-    const g = groups.get(head);
-    if (n.pullRequest?.number) g.prs.push(n.pullRequest.number);
-    if (n.state) g.states.push(n.state);
+  let after = null;
+  for (let page = 0; ; page++) {
+    if (page >= MAX_PAGES) throw new Error(`cannot list the merge queue: more than ${MAX_PAGES} pages of entries`);
+    const args = ['api', 'graphql', '-f', `query=${QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `branch=${branch}`];
+    if (after) args.push('-f', `after=${after}`);
+    const r = runGh(args, { env, timeoutMs: 60_000 });
+    if (r.status !== 0) throw new Error(`cannot list the merge queue: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
+    let data;
+    try {
+      data = JSON.parse(r.stdout);
+    } catch {
+      throw new Error('cannot list the merge queue: unreadable output');
+    }
+    if (data?.errors?.length) throw new Error(`cannot list the merge queue: ${String(data.errors[0]?.message ?? 'GraphQL error').slice(0, 200)}`);
+    const entries = data?.data?.repository?.mergeQueue?.entries;
+    for (const n of entries?.nodes ?? []) {
+      const head = n?.headCommit?.oid;
+      const base = n?.baseCommit?.oid;
+      if (!SHA_RE.test(head ?? '') || !SHA_RE.test(base ?? '')) continue;
+      if (!groups.has(head)) groups.set(head, { head, base, baseConflict: false, committedAt: n.headCommit.committedDate ?? null, prs: [], states: [] });
+      const g = groups.get(head);
+      if (g.base !== base) g.baseConflict = true;
+      if (n.pullRequest?.number) g.prs.push(n.pullRequest.number);
+      if (n.state) g.states.push(n.state);
+    }
+    if (!entries?.pageInfo?.hasNextPage) break;
+    if (!entries.pageInfo.endCursor) throw new Error('cannot list the merge queue: a next page without a cursor');
+    after = entries.pageInfo.endCursor;
   }
   return [...groups.values()];
 }
@@ -67,26 +86,58 @@ export function queueGroups(repo, env, branch = INTEGRATION_BRANCH) {
 export const statusFor = (verdict) => ({ state: verdict.ok ? 'success' : 'failure', description: `merge group: ${verdict.summary}`.slice(0, 140) });
 
 /**
- * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed }; outcome is
- * posted | unchanged | would-post (dry run) | retry (a lookup failed, nothing posted) | error.
+ * Should the app post \`want\` over the newest dodd/council status \`cur\` of the group commit? Returns a reason to skip, or
+ * null. The app's own failure is never overwritten by a success (a group that failed stays failed: a concurrent
+ * run saw a revoked verdict first), and an identical verdict is not repeated.
  */
-export function reportOnce({ repo, env, dryRun = false, now = () => Date.now(), judge = judgeGroup }) {
-  const botId = appBotId(env);
-  const readEnv = appEnv(env);
-  const posters = new Set([botId]);
+export function skipReason(cur, botId, state, description) {
+  if (!cur || cur.creatorId !== botId) return null;
+  if (cur.state === state && cur.description === description) return 'unchanged';
+  if (cur.state === 'failure' && state === 'success') return 'decided';
+  return null;
+}
+
+/** A stable key of the app configuration (never the token): the fatal marker is only valid for the same one. */
+export const configKey = (cfg) => crypto.createHash('sha256').update(JSON.stringify([cfg.appId, cfg.botId, cfg.bot, cfg.tokenCmd])).digest('hex').slice(0, 16);
+
+export class FatalError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed }; outcome is
+ * posted | unchanged | decided | would-post (dry run) | retry (a transient failure, nothing posted) | error.
+ * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
+ */
+export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup }) {
+  const readEnv = appEnv(env, cfg);
+  verifyBot(cfg, readEnv);
+  const posters = trustedPosters(env, cfg);
   const out = [];
   let failed = false;
   for (const g of queueGroups(repo, readEnv)) {
     const row = { head: g.head, prs: g.prs, outcome: null, state: null, description: null, latencySec: null };
     out.push(row);
-    let verdict;
-    try {
-      verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters });
-    } catch (e) {
-      row.outcome = 'retry';
-      row.description = e.message;
+    if (g.baseConflict) {
+      row.outcome = 'error';
+      row.description = 'the queue entries of one group disagree on its base commit; nothing is posted';
       failed = true;
       continue;
+    }
+    let verdict;
+    try {
+      verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters, expected: g.prs });
+    } catch (e) {
+      if (isPermanentError(e)) verdict = { ok: false, retry: false, summary: `not passed: cannot read the group (${e.message})` };
+      else {
+        row.outcome = 'retry';
+        row.description = e.message;
+        failed = true;
+        continue;
+      }
     }
     if (verdict.retry) {
       row.outcome = 'retry';
@@ -98,9 +149,10 @@ export function reportOnce({ repo, env, dryRun = false, now = () => Date.now(), 
     row.state = state;
     row.description = description;
     try {
-      const cur = councilStatusOf(repo, g.head, readEnv);
-      if (cur && cur.creatorId === botId && cur.state === state && cur.description === description) {
-        row.outcome = 'unchanged';
+      // read again right before posting: another run (or a revoked verdict) may have decided it meanwhile
+      const skip = skipReason(councilStatusOf(repo, g.head, readEnv), cfg.botId, state, description);
+      if (skip) {
+        row.outcome = skip;
         continue;
       }
       if (dryRun) {
@@ -108,9 +160,20 @@ export function reportOnce({ repo, env, dryRun = false, now = () => Date.now(), 
         continue;
       }
       postCouncilStatus(repo, g.head, state, description, { env: readEnv });
+      const mine = councilStatusOf(repo, g.head, readEnv);
+      if (!mine || mine.creatorId !== cfg.botId) {
+        row.outcome = 'error';
+        row.description = `the status was created by ${mine?.creator ?? 'nobody'} (id ${mine?.creatorId ?? 'none'}), not the configured council app bot ${cfg.botId}`;
+        failed = true;
+        throw new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes`);
+      }
       row.outcome = 'posted';
       if (g.committedAt && !Number.isNaN(Date.parse(g.committedAt))) row.latencySec = Math.round((now() - Date.parse(g.committedAt)) / 1000);
     } catch (e) {
+      if (e instanceof FatalError) {
+        e.groups = out;
+        throw e;
+      }
       row.outcome = 'error';
       row.description = e.message;
       failed = true;
@@ -119,13 +182,24 @@ export function reportOnce({ repo, env, dryRun = false, now = () => Date.now(), 
   return { groups: out, failed };
 }
 
-/** Write the outcome of a run under <root>/.dodd/cache/council-queue-reporter/last-run.json. Returns the path. */
+const recordPath = (root) => path.join(root, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json');
+
+/** Write the outcome of a run (any run, failed ones too) under <root>/.dodd/cache/council-queue-reporter/last-run.json. */
 export function writeLastRun(root, repo, res, at = new Date()) {
-  const dir = path.join(root, '.dodd', 'cache', 'council-queue-reporter');
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'last-run.json');
-  fs.writeFileSync(file, JSON.stringify({ at: at.toISOString(), repo, failed: res.failed, groups: res.groups }, null, 2) + '\n');
+  const file = recordPath(root);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ at: at.toISOString(), repo, failed: !!res.failed, error: res.error ?? null, fatal: res.fatal ?? null, groups: res.groups ?? [] }, null, 2) + '\n');
   return file;
+}
+
+/** The fatal marker of the last run for this configuration, or null. */
+export function fatalMarker(root, key) {
+  try {
+    const rec = JSON.parse(fs.readFileSync(recordPath(root), 'utf8'));
+    return rec?.fatal?.key === key ? rec.fatal : null;
+  } catch {
+    return null;
+  }
 }
 
 if (isMainModule(import.meta.url)) {
@@ -139,26 +213,45 @@ if (isMainModule(import.meta.url)) {
       process.exit(2);
     }
   }
-  const repo = o.repo ?? councilConfig(process.env).repo;
+  const root = process.env.DODD_WORKSPACE_ROOT || null;
+  const record = (repo, res) => {
+    if (!root) return;
+    try {
+      writeLastRun(root, repo, res);
+    } catch (e) {
+      console.error(`council-queue-reporter: could not write the run record (${e.message})`);
+    }
+  };
+  const cfgAll = councilConfig(process.env);
+  const repo = o.repo ?? cfgAll.repo;
   if (!REPO_RE.test(repo ?? '')) {
     console.error(`council-queue-reporter: no repository (--repo or DODD_COUNCIL_REPO, module config councilRepo)\n${USAGE}`);
     process.exit(2);
   }
+  let cfg;
+  try {
+    cfg = requireCouncilApp(cfgAll);
+  } catch (e) {
+    console.error(`council-queue-reporter: ${e.message}`);
+    record(repo, { failed: true, error: e.message });
+    process.exit(2);
+  }
+  const key = configKey(cfg);
+  const marker = root ? fatalMarker(root, key) : null;
+  if (marker) {
+    console.error(`council-queue-reporter: not posting: ${marker.message} (recorded ${marker.at}). Change the configuration to try again`);
+    process.exit(1);
+  }
   let res;
   try {
-    res = reportOnce({ repo, env: process.env, dryRun: o.dryRun });
+    res = reportOnce({ repo, env: process.env, cfg, dryRun: o.dryRun });
   } catch (e) {
-    const usage = /council app|token command|not a bot|not a token|bot account/.test(e.message);
     console.error(`council-queue-reporter: ${e.message}`);
-    process.exit(usage ? 2 : 1);
+    if (e instanceof FatalError) record(repo, { failed: true, error: e.message, fatal: { code: e.code, key, at: new Date().toISOString(), message: e.message }, groups: e.groups ?? [] });
+    else record(repo, { failed: true, error: e.message });
+    process.exit(1);
   }
-  if (process.env.DODD_WORKSPACE_ROOT) {
-    try {
-      writeLastRun(process.env.DODD_WORKSPACE_ROOT, repo, res);
-    } catch (e) {
-      console.error(`council-queue-reporter: could not write the run record (${e.message})`);
-    }
-  }
+  record(repo, res);
   if (!res.groups.length) console.log(`council-queue-reporter: no merge-queue group on ${repo} (${INTEGRATION_BRANCH})`);
   for (const g of res.groups) {
     const prs = g.prs.length ? ` (${g.prs.map((n) => `#${n}`).join(', ')})` : '';

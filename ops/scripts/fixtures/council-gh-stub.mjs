@@ -8,9 +8,10 @@
 //                                              creator STUB_CREATOR / STUB_CREATOR_ID (default "council-app[bot]", 5001);
 //                                              refused with 403 unless GH_TOKEN equals STUB_TOKEN (when that is set);
 //                                              posts record `token: true|false` (the fake token matched), never the token
-//   GET users/<login>                          state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
+//   GET users/<login>                          (403 when STUB_USERS_NEED_TOKEN is set and GH_TOKEN is not STUB_TOKEN) state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
 //   graphql (merge queue)                      state.queue = null (no queue) or the entries' nodes
-//                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }]
+//                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }];
+//                                              state.queuePages = [[nodes], [nodes], ...] pages them (cursor "p<k>", -f after=p<k>)
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/<a>...<b> with --jq        state.commits = [{ sha, parents: [..], subject }], printed as the
@@ -25,7 +26,16 @@ const endpoint = full.split('?')[0];
 if (process.env.STUB_FAIL && full.includes(process.env.STUB_FAIL)) { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
 const out = (v) => { process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v)); process.exit(0); };
 let m;
-if (endpoint === 'graphql') out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { nodes: st.queue } } } } });
+if (endpoint === 'graphql') {
+  const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
+  if (st.queuePages) {
+    const k = f.after ? Number(f.after.slice(1)) : 0;
+    st.graphqlCalls = (st.graphqlCalls ?? 0) + 1;
+    fs.writeFileSync(file, JSON.stringify(st));
+    out({ data: { repository: { mergeQueue: { entries: { pageInfo: { hasNextPage: k + 1 < st.queuePages.length, endCursor: 'p' + (k + 1) }, nodes: st.queuePages[k] ?? [] } } } } });
+  }
+  out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queue } } } } });
+}
 if ((m = /^repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(endpoint))) {
   const p = st.prs[m[1]];
   if (!p) { process.stderr.write('HTTP 404\n'); process.exit(1); }
@@ -48,6 +58,7 @@ if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$/.exec
   out({ status: st.compare?.[m[1]] ?? 'ahead' });
 }
 if ((m = /^users\/([^/]+)$/.exec(endpoint))) {
+  if (process.env.STUB_TOKEN && process.env.STUB_USERS_NEED_TOKEN && process.env.GH_TOKEN !== process.env.STUB_TOKEN) { process.stderr.write('HTTP 403: not the app token\n'); process.exit(1); }
   const login = decodeURIComponent(m[1]);
   const u = st.users?.[login] ?? (login === 'council-app[bot]' ? { id: 5001, type: 'Bot' } : null);
   if (!u) { process.stderr.write('HTTP 404\n'); process.exit(1); }

@@ -1,7 +1,7 @@
 name: council-queue-reporter
 type: cache-writer
 description: >
-  Posts the required dodd/council status on merge-queue commits, from outside any workflow. Each run lists the merge-queue groups of stage, checks that every PR in a group was merged at its current head with a council PASS bound to that PR into stage, and posts success or failure on the group commit with the council GitHub App's token. A failed lookup posts nothing and the next run tries again. Ships disabled; the merge-queue ruleset needs it running (docs/shipping.md, "Landing: merge queue"). Config (module updates): councilRepo, councilAppBot, councilAppTokenCommand.
+  Posts the required dodd/council status on merge-queue commits, from outside any workflow. Each run lists the merge-queue groups of stage, checks that every PR in a group was merged at its current head with a council PASS bound to that PR into stage, and posts success or failure on the group commit with the token of the council GitHub App, a separate status-only app that no authoring agent holds. A failed lookup posts nothing and the next run tries again; a status from the wrong app stops it until the configuration changes. Ships disabled; the merge-queue ruleset needs it running (docs/shipping.md, "Landing: merge queue"). Config (module updates, no defaults): councilRepo, councilAppId, councilAppBotId, councilAppBot, councilAppTokenCommand, optional councilAuthorAppId.
 platform: local
 frequency: hourly
 time: ":00"
@@ -26,7 +26,7 @@ allowedTools: []
 model: none
 timeoutMin: 2
 # Off by default: it posts as the council GitHub App. Switch it on in System > Jobs once the app
-# is configured (councilRepo, councilAppBot, councilAppTokenCommand) and the ruleset pins dodd/council to it.
+# is configured (councilRepo, councilAppId, councilAppBotId, councilAppBot, councilAppTokenCommand) and the ruleset pins dodd/council to it.
 enabled: false
 ingestsExternalContent: false
 managedBy: jobs

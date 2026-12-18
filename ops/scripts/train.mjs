@@ -16,7 +16,7 @@
 // status   the members, whether stage moved, and the ci run on the train head.
 // land     only when stage is still the train's base, every member is open at its
 //          pinned head with a trusted `dodd/council` success on it (created by the council GitHub
-//          App's bot, DODD_COUNCIL_APP_BOT in the owner's environment, see lib/council.mjs; bound to
+//          App's bot, DODD_COUNCIL_APP_BOT_ID in the owner's environment, see lib/council.mjs; bound to
 //          that PR into stage, its base covered by stage; there is no way to skip it), and a full ci
 //          run passed on the train head: merge train/<n>
 //          into stage (a merge commit, the same tree), push stage, delete the train

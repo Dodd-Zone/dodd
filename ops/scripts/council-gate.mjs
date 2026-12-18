@@ -6,7 +6,7 @@
 //
 //   node ops/scripts/council-gate.mjs --repo <owner/name> --base <sha> --head <sha>
 //   (--base/--head: the merge group's base and head commits; the council app is read from
-//    DODD_COUNCIL_APP_BOT, see lib/council.mjs; exit 0 passed, 1 not passed, 2 usage)
+//    DODD_COUNCIL_APP_BOT_ID, see lib/council.mjs; exit 0 passed, 1 not passed, 2 usage)
 //
 // The entries of a group are the merge commits on the FIRST-PARENT chain from head to base
 // (merge method MERGE: "Merge pull request #<n> from ...", parents = previous tip + the PR head
@@ -68,12 +68,23 @@ export function queueEntries(commits, base, head) {
   return { entries: entries.reverse(), problems };
 }
 
+/** A lookup error that will not go away by retrying: the object is gone or unprocessable (HTTP 404 or 422). */
+export const isPermanentError = (e) => /\bHTTP (404|422)\b/.test(String(e?.message ?? e));
+
 /**
- * Judge a group. Returns { ok, retry, prs: [{ number, head, problem, transient }], summary }: ok when every
+ * Judge a group. `expected` (optional): the PR numbers the merge queue lists for this group; the group's own
+ * merge commits must name exactly these (a subject says "Merge pull request #n", which nothing signs).
+ * Returns { ok, retry, prs: [{ number, head, problem, transient }], summary }: ok when every
  * entry passes; retry when a lookup failed (nothing is known: do not post a verdict on it).
  */
-export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env), commits, pr = prNow, council = councilStatusOf, covered = baseCovered }) {
+export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env), commits, pr = prNow, council = councilStatusOf, covered = baseCovered, expected }) {
   const { entries, problems } = queueEntries(commits ?? groupCommits(repo, base, head, env), base, head);
+  if (expected) {
+    const want = new Set(expected.map(Number));
+    const got = new Set(entries.map((e) => e.number));
+    for (const n of got) if (!want.has(n)) problems.push(`the group's commits name PR #${n}, which the merge queue does not list for this group`);
+    for (const n of want) if (!got.has(n)) problems.push(`the merge queue lists PR #${n} for this group, but no commit of the group merges it`);
+  }
   const prs = entries.map(({ number, first, second }) => {
     try {
       const p = pr(repo, number, env);
@@ -87,7 +98,7 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
       }
       return { number, head: p.head, problem, transient: false };
     } catch (e) {
-      return { number, head: null, problem: `lookup failed (${e.message})`, transient: true };
+      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !isPermanentError(e) };
     }
   });
   const bad = prs.filter((p) => p.problem);

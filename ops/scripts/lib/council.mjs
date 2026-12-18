@@ -70,17 +70,27 @@ export function councilStatusOf(repo, sha, env) {
 
 // --- The council app: who may post `dodd/council`
 //
-// Machine configuration of the owner, never a repository or PR value (a PR cannot widen it):
-//   DODD_COUNCIL_APP_BOT          the app's bot account, e.g. "my-app[bot]" (its numeric id is looked up)
+// A GitHub App that exists only for this: Commit statuses read/write, and read-only Pull requests,
+// Contents and Metadata. It must NOT be the app that authoring agents hold (they could then post their
+// own PASS), and the machine that posts must be the only holder of its key. All of it is machine
+// configuration of the owner, never a repository or PR value (a PR cannot widen it), and none of it has a default:
+//   DODD_COUNCIL_APP_ID           the app's numeric id (what the ruleset's integration_id pins)
+//   DODD_COUNCIL_APP_BOT_ID       the numeric user id of the app's bot account: the only creator whose
+//                                 `dodd/council` success counts (a login can change, an id cannot)
+//   DODD_COUNCIL_APP_BOT          the bot's login ("<slug>[bot]"), cross-checked against the id with the app's token
 //   DODD_COUNCIL_APP_TOKEN_CMD    a JSON array: the command (and arguments) that prints an installation
 //                                 token of that app to stdout, e.g. ["node", "<path>/token.mjs"]
+//   DODD_COUNCIL_AUTHOR_APP_ID    optional: the id of the app the authoring agents hold; posting is refused
+//                                 when it equals DODD_COUNCIL_APP_ID (all we can detect cheaply)
 //   DODD_COUNCIL_REPO             owner/name for the scheduled reporter
-// A job run by the scheduler gets the same through its module config (DODD_MODULE_CONFIG:
-// councilAppBot, councilAppTokenCommand (a list), councilRepo); a variable in the environment wins.
-// The token is never printed or put on a command line: it is read from the command's stdout and
-// handed to gh as GH_TOKEN in the child's environment.
+// A job run by the scheduler gets the same through its module config (DODD_MODULE_CONFIG: councilAppId,
+// councilAppBotId, councilAppBot, councilAppTokenCommand (a list), councilAuthorAppId, councilRepo); a
+// variable in the environment wins. The token is never printed or put on a command line: it is read from
+// the command's stdout and handed to gh as GH_TOKEN in the child's environment.
 
-/** { bot, tokenCmd (array or null), repo } from the environment and the module config. */
+const idOf = (v) => (/^[1-9]\d{0,15}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
+
+/** { appId, botId, bot, authorAppId, tokenCmd (array or null), repo } from the environment and the module config. */
 export function councilConfig(env = process.env) {
   let mod = {};
   try {
@@ -99,10 +109,28 @@ export function councilConfig(env = process.env) {
   } else if (Array.isArray(mod.councilAppTokenCommand)) tokenCmd = mod.councilAppTokenCommand;
   if (!Array.isArray(tokenCmd) || tokenCmd.length === 0 || !tokenCmd.every((x) => typeof x === 'string' && x)) tokenCmd = null;
   return {
+    appId: idOf(env.DODD_COUNCIL_APP_ID || mod.councilAppId),
+    botId: idOf(env.DODD_COUNCIL_APP_BOT_ID || mod.councilAppBotId),
     bot: String(env.DODD_COUNCIL_APP_BOT || mod.councilAppBot || '').trim() || null,
+    authorAppId: idOf(env.DODD_COUNCIL_AUTHOR_APP_ID || mod.councilAuthorAppId),
     tokenCmd,
     repo: String(env.DODD_COUNCIL_REPO || mod.councilRepo || '').trim() || null,
   };
+}
+
+/** The ids whose `dodd/council` success counts: the configured bot user id. Empty (trusts nobody) when unset. */
+export function trustedPosters(env = process.env, cfg = councilConfig(env)) {
+  return new Set(cfg.botId ? [cfg.botId] : []);
+}
+
+/** Does this machine know a council app well enough to post as it? Throws what is missing (no token printed). */
+export function requireCouncilApp(cfg) {
+  if (!cfg.appId) throw new Error('no council app is configured (DODD_COUNCIL_APP_ID: the numeric id of the status-only council app)');
+  if (!cfg.botId) throw new Error('no council app bot id is configured (DODD_COUNCIL_APP_BOT_ID: the numeric user id of its bot account)');
+  if (!cfg.bot || !/^[A-Za-z0-9-]+\[bot\]$/.test(cfg.bot)) throw new Error('DODD_COUNCIL_APP_BOT must be the bot account of the council app ("<slug>[bot]")');
+  if (cfg.authorAppId && cfg.authorAppId === cfg.appId) throw new Error('the council app is the authoring agents\' app (DODD_COUNCIL_AUTHOR_APP_ID equals DODD_COUNCIL_APP_ID): an author could post its own PASS. Use a separate status-only app that no author holds');
+  if (!cfg.tokenCmd) throw new Error('no council app token command is configured (DODD_COUNCIL_APP_TOKEN_CMD: a JSON array that prints an installation token)');
+  return cfg;
 }
 
 /** The installation token printed by the token command. Throws (without the token) when it cannot be had. */
@@ -115,27 +143,19 @@ export function appToken(cfg) {
   return token;
 }
 
-/** env with GH_TOKEN = the council app's installation token (for the calls that post as the app). */
+/** env with GH_TOKEN = the council app's installation token (for the calls that read or post as the app). */
 export function appEnv(env = process.env, cfg = councilConfig(env)) {
   return { ...env, GH_TOKEN: appToken(cfg) };
 }
 
-/** The numeric user id of the app's bot account; throws when it is not configured, unknown or not a bot. */
-export function appBotId(env = process.env, cfg = councilConfig(env)) {
-  if (!cfg.bot) throw new Error('no council app is configured (DODD_COUNCIL_APP_BOT, e.g. "my-app[bot]")');
-  if (!/^[A-Za-z0-9-]+\[bot\]$/.test(cfg.bot)) throw new Error('DODD_COUNCIL_APP_BOT must be the bot account of the app ("<slug>[bot]")');
-  const u = ghApi(`users/${encodeURIComponent(cfg.bot)}`, { env });
+/**
+ * The configured bot, checked with the app's own token (never the ambient gh login): the login resolves to
+ * a Bot account whose user id is the configured one. Throws otherwise. `authEnv` = appEnv().
+ */
+export function verifyBot(cfg, authEnv) {
+  const u = ghApi(`users/${encodeURIComponent(cfg.bot)}`, { env: authEnv });
   if (!u || u.type !== 'Bot' || String(u.login).toLowerCase() !== cfg.bot.toLowerCase() || !Number.isInteger(u.id)) throw new Error(`${cfg.bot} is not a bot account`);
-  return String(u.id);
-}
-
-/** The ids whose `dodd/council` success counts: the council app's bot. Empty (trusts nobody) when it cannot be resolved. */
-export function trustedPosters(env = process.env) {
-  try {
-    return new Set([appBotId(env)]);
-  } catch {
-    return new Set();
-  }
+  if (String(u.id) !== cfg.botId) throw new Error(`${cfg.bot} has user id ${u.id}, not the configured DODD_COUNCIL_APP_BOT_ID ${cfg.botId}`);
 }
 
 /**
@@ -144,7 +164,7 @@ export function trustedPosters(env = process.env) {
  * them). Fails closed: no allowlist, no creator, no binding, any other state.
  */
 export function trustedCouncilPass(status, posters, pr) {
-  if (!posters || posters.size === 0) return { ok: false, reason: 'no council app is configured or resolvable (DODD_COUNCIL_APP_BOT), so no council status is trusted' };
+  if (!posters || posters.size === 0) return { ok: false, reason: 'no council app bot is configured (DODD_COUNCIL_APP_BOT_ID), so no council status is trusted' };
   if (!status) return { ok: false, reason: 'has no dodd/council status' };
   if (status.state !== 'success') return { ok: false, reason: `council is ${status.state}` };
   if (!status.creatorId) return { ok: false, reason: 'its dodd/council status has no known creator' };

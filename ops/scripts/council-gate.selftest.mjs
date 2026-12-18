@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
+import { isPermanentError, judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -28,7 +28,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-gate-selftest-'));
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile };
-for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'STUB_TOKEN', 'DODD_COUNCIL_APP_BOT', 'DODD_COUNCIL_APP_TOKEN_CMD', 'DODD_COUNCIL_REPO', 'DODD_MODULE_CONFIG']) delete base[k];
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'STUB_TOKEN', 'DODD_COUNCIL_APP_BOT', 'DODD_COUNCIL_APP_BOT_ID', 'DODD_COUNCIL_APP_TOKEN_CMD', 'DODD_COUNCIL_REPO', 'DODD_MODULE_CONFIG']) delete base[k];
 const put = (st) => fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], prs: {}, ...st }));
 const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 const run = (script, args, env = {}) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { encoding: 'utf8', env: { ...base, ...env } });
@@ -99,7 +99,7 @@ check('judgeGroup: a PASS whose base is not in the history the PR merged onto fa
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: (sha) => S('success', 'github-actions[bot]', '41898282', PRN[sha]) }), posters: new Set(['1001', '41898282']) });
 check('judgeGroup: a PASS posted by github-actions[bot] never counts, even when listed', !v.ok && /posted by github-actions\[bot\]/.test(v.summary), v);
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups(), posters: new Set() });
-check('judgeGroup: an empty allowlist fails closed', !v.ok && /no council app is configured/.test(v.summary), v);
+check('judgeGroup: an empty allowlist fails closed', !v.ok && /no council app bot is configured/.test(v.summary), v);
 for (const [what, c] of [['no status', () => null], ['a FIX', () => S('failure')], ['a HOLD', () => S('pending')]]) {
   v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: c }) });
   check(`judgeGroup: ${what}: failure`, !v.ok, v);
@@ -117,6 +117,20 @@ check('judgeGroup: a group with no PR merge is a failure, never a pass', !v.ok &
 const STALE = [{ sha: 'c0fd0071a9e52ced9fdf595b11f97dc3ddcef410', parents: ['55ddf62ea5912e61d0cebc7c246abda55182db5c', 'ecaac295bf5fff26a2e9306e767ff62d6b4afd42'], subject: 'Merge pull request #3 from Dodd-Zone/pr-c' }];
 v = judgeGroup({ repo: REPO, base: '55ddf62ea5912e61d0cebc7c246abda55182db5c', head: 'c0fd0071a9e52ced9fdf595b11f97dc3ddcef410', env: {}, commits: STALE, ...lookups({ prs: { 3: { state: 'open', head: HEADS[3] } } }) });
 check('judgeGroup: the stale-head group of the scratch run (merged ecaac29, head now a5a806f) fails', !v.ok && /#3 was merged at ecaac29 but its head is now a5a806f/.test(v.summary), v);
+
+// --- the queue's own list of PRs for the group must match the commits (a subject names a PR, nothing signs it)
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, expected: [3, 4, 5], ...lookups() });
+check('judgeGroup: the PRs the queue lists equal the PRs the commits name: pass', v.ok, v);
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, expected: [3, 4], ...lookups() });
+check('judgeGroup: a commit naming a PR the queue does not list for the group fails it', !v.ok && /name PR #5, which the merge queue does not list/.test(v.summary), v);
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, expected: [3, 4, 5, 6], ...lookups() });
+check('judgeGroup: a PR the queue lists but no commit merges fails it', !v.ok && /lists PR #6 for this group, but no commit of the group merges it/.test(v.summary), v);
+// --- permanent lookup errors are a verdict, transient ones are a retry
+check('isPermanentError: HTTP 404 and 422 only', isPermanentError(new Error('gh api repos/o/r/pulls/9 failed: gh: Not Found (HTTP 404)')) && isPermanentError(new Error('HTTP 422: Unprocessable')) && !isPermanentError(new Error('HTTP 500: stub failure')) && !isPermanentError(new Error('HTTP 4040')) && !isPermanentError(new Error('timeout')));
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups(), pr: () => { throw new Error('gh api repos/o/r/pulls/3 failed: HTTP 404'); } });
+check('judgeGroup: a PR that is gone (HTTP 404) fails the group and is not a retry', !v.ok && !v.retry && /lookup failed/.test(v.summary), v);
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ covered: () => { throw new Error('gh api compare failed: HTTP 422'); } }) });
+check('judgeGroup: a verdict base that cannot be compared (HTTP 422) fails the group and is not a retry', !v.ok && !v.retry, v);
 
 // --- the CLI over the gh stub: statuses, the compare listing and the council app from the environment. It posts nothing.
 const sha = (c) => c.repeat(40);
@@ -137,7 +151,7 @@ const cliState = (extra = {}) => ({
   statuses: { [sha('1')]: pass(12), [sha('2')]: pass(9) },
   ...extra,
 });
-const gate = (env = {}) => run('council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH], { DODD_COUNCIL_APP_BOT: 'council-app[bot]', ...env });
+const gate = (env = {}) => run('council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH], { DODD_COUNCIL_APP_BOT_ID: '5001', ...env });
 put(cliState());
 let r = gate();
 check('CLI: every PR passed at its head by the council app: exit 0, and nothing is posted', r.status === 0 && get().posts.length === 0 && /council-gate: pass: council PASS on #12, #9/.test(r.stdout), r);
@@ -145,8 +159,8 @@ put(cliState({ prs: { 12: { state: 'open', head: sha('7') }, 9: { state: 'open',
 r = gate();
 check('CLI: a PR pushed after the group merged it: exit 1, fail', r.status === 1 && /fail: not passed: #12 was merged at 1111111 but its head is now 7777777/.test(r.stdout) && get().posts.length === 0, r);
 put(cliState());
-r = gate({ DODD_COUNCIL_APP_BOT: '' });
-check('CLI: no council app configured: nobody is trusted', r.status === 1 && /no council app is configured/.test(r.stdout), r);
+r = gate({ DODD_COUNCIL_APP_BOT_ID: '' });
+check('CLI: no council app bot id configured: nobody is trusted', r.status === 1 && /no council app bot is configured/.test(r.stdout), r);
 put(cliState({ statuses: { [sha('1')]: [{ ...pass(12)[0], creator: { login: 'mallory', id: 777 } }], [sha('2')]: pass(9) } }));
 r = gate();
 check('CLI: a PASS from a user that is not the council app: fail naming it', r.status === 1 && /posted by mallory \(id 777\), who is not the council app \(5001\)/.test(r.stdout), r);
