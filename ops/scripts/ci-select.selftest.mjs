@@ -70,9 +70,9 @@ for (let i = 0; i < ci.length; i++) {
     job.steps.push({ command: run[1].trim(), group: gate?.[1] ?? null });
   }
 }
-const HEAVY = ['checks', 'checks-scripts', 'checks-dashboard'];
+const HEAVY = ['checks', 'checks-scripts', 'dashboard-build', 'checks-dashboard', 'checks-dashboard-scripts'];
 const ALWAYS = /^pnpm install|^pnpm -r typecheck$|ensure-native/;
-check('the three self-test jobs are found', HEAVY.every((j) => jobs[j]?.steps.length > 5), Object.keys(jobs));
+check('the self-test jobs and dashboard build are found', HEAVY.every((j) => jobs[j]?.steps.length > 1), Object.keys(jobs));
 const jobGroups = (j) => [...jobs[j].ifText.matchAll(/contains\(needs\.changes\.outputs\.groups, '(\w+)'\)/g)].map((m) => m[1]);
 // A job's gate is code == 'true' plus, when present, an OR of groups.
 const jobRuns = (j, sel) => sel.length > 0 && (jobGroups(j).length === 0 || jobGroups(j).some((g) => sel.includes(g)));
@@ -120,8 +120,11 @@ const mig = selectGroups(['migrations/0001-x.mjs']).groups;
 check('migrations-only: no package or hook step runs, the script and dashboard steps do',
   HEAVY.flatMap((j) => jobs[j].steps).every((s) => !s.group || ['scripts', 'dashboard'].includes(s.group) === mig.includes(s.group)));
 check('a job with no selected step is skipped', !jobRuns('checks-scripts', ['hooks']) && jobRuns('checks', ['hooks']));
-check('docs-only: no self-test job runs', HEAVY.every((j) => !jobRuns(j, [])));
-check('every group (a push): every job runs', HEAVY.every((j) => jobRuns(j, CI_GROUPS)));
+check('docs-only: no self-test, dashboard build or browser job runs', [...HEAVY, 'dashboard-e2e'].every((j) => !jobRuns(j, [])));
+check('scripts-only: dashboard script checks run without the dashboard build or browser shards',
+  jobRuns('checks-dashboard-scripts', ['scripts']) &&
+  ['dashboard-build', 'checks-dashboard', 'dashboard-e2e'].every((job) => !jobRuns(job, ['scripts'])));
+check('every group (a push): every job runs', [...HEAVY, 'dashboard-e2e'].every((j) => jobRuns(j, CI_GROUPS)));
 
 const text = ci.join('\n');
 check('PRs run Node 26 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));

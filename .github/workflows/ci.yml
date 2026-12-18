@@ -12,8 +12,8 @@ name: ci
 # GitHub-hosted runners only (docs/maintenance.md, "CI cost and the runner"). No job
 # names a self-hosted runner or reads a runner variable, so a fork's pull request can
 # never reach a machine of ours:
-# - the three self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`) and the
-#   browser job `dashboard-e2e` run in parallel on ubuntu-latest;
+# - the self-test jobs and two browser shards run on ubuntu-latest. The dashboard
+#   checks and browser shards use the artifact from one dashboard build;
 # - the short jobs (`leak-scan`, `changelog`, `changes`) run on ubuntu-latest too,
 #   so they never wait for a self-test job;
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
@@ -140,8 +140,8 @@ jobs:
             printf 'groups=packages hooks scripts dashboard\ncode=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
 
-  # The self-tests are split into three jobs that run at the same time on separate
-  # runners. Each installs on its own. Together they hold every "- run:" line, in
+  # The self-test jobs can run in parallel on separate runners. Each installs on
+  # its own. Together with dashboard-build they hold every "- run:" line, in
   # the order release.mjs and ci-local.mjs replay them (lib/ci-commands.mjs), and
   # release.mjs's reuse of a stage push looks for each command in any passed job
   # (lib/release-flow.mjs, passedStageChecks). Keep each command in exactly one
@@ -230,17 +230,18 @@ jobs:
       - run: node ops/scripts/move-content.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
 
-  checks-dashboard:
+  dashboard-build:
     needs: changes
     if: >-
       ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
-        (contains(needs.changes.outputs.groups, 'dashboard') || contains(needs.changes.outputs.groups, 'scripts')) }}
+        contains(needs.changes.outputs.groups, 'dashboard') }}
     env:
       CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
       - uses: pnpm/action-setup@v4
         with:
           dest: ${{ runner.temp }}/setup-pnpm
@@ -248,17 +249,65 @@ jobs:
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Native modules
         run: node ops/scripts/ensure-native.mjs
-      # Build first so control-plane selftest (pack-routes) and both smoke steps reuse .next.
+      - name: Next build cache
+        uses: actions/cache@v4
+        with:
+          path: apps/control-plane/.next/cache
+          key: next-ci-${{ runner.os }}-26-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
+          restore-keys: |
+            next-ci-${{ runner.os }}-26-${{ hashFiles('pnpm-lock.yaml') }}-
+      # Keep this an unnamed step so local replay builds .next before the tests.
       - run: pnpm --filter @dodd/control-plane build
         if: contains(env.CI_GROUPS, 'dashboard')
+      - name: Archive the runtime build
+        run: tar -czf "$RUNNER_TEMP/dashboard-build.tar.gz" --exclude=.next/cache -C apps/control-plane .next
+      - name: Upload dashboard build
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-build-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dashboard-build.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  checks-dashboard:
+    needs: [changes, dashboard-build]
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        needs.dashboard-build.result == 'success' && contains(needs.changes.outputs.groups, 'dashboard') }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
+      - name: Download dashboard build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.dashboard-build.outputs.artifact-id || 'missing' }}
+          path: ${{ runner.temp }}
+      - name: Unpack dashboard build
+        run: tar -xzf "$RUNNER_TEMP/dashboard-build.tar.gz" -C apps/control-plane
       - run: pnpm --filter @dodd/control-plane selftest
         if: contains(env.CI_GROUPS, 'dashboard')
-      # Core-only (v0.50 4.2): production server with no pack, against old worktree residue; reuses the build just made above.
+      # Core-only (v0.50 4.2): production server with no pack, against old worktree residue.
       - run: node ops/scripts/core-only-smoke.mjs --reuse-build
         if: contains(env.CI_GROUPS, 'dashboard')
         timeout-minutes: 20
@@ -269,6 +318,30 @@ jobs:
         timeout-minutes: 15
       - run: pnpm --filter @dodd/control-plane exec tsx scripts/proposal-source-filter.selftest.ts
         if: contains(env.CI_GROUPS, 'dashboard')
+
+  # These script tests can finish while the dashboard artifact is being built.
+  checks-dashboard-scripts:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'scripts') }}
+    env:
+      CI_GROUPS: ${{ needs.changes.outputs.groups }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Per-job temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native modules
+        run: node ops/scripts/ensure-native.mjs
       - run: node ops/scripts/ci-parallel-dashboard-scripts.mjs
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/ci-local.selftest.mjs
@@ -278,18 +351,24 @@ jobs:
       - run: node ops/scripts/outward-text.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
 
-  # The dashboard end-to-end suite (docs/dashboard.md, "End-to-end suite"): the 15 flow cases at 390x844
+  # The dashboard end-to-end suite (docs/dashboard.md, "End-to-end suite"): flow cases at 390x844
   # (touch) and 1440x900 in headless Chrome, over the production build and generated workspaces. It runs
   # when the `dashboard` group is selected (apps/control-plane, packages, services, ops, plugins) and on
   # every push and manual run, like checks-dashboard. Its steps are named steps with a `run:` key, not
   # "- run:" lines, so release.mjs and ci-local.mjs (which replay those) skip it: it needs a browser and takes minutes.
   # Bugs that exist today are listed in apps/control-plane/e2e/known-bugs.json and expected to fail; a fix
-  # PR removes its id. A failing run uploads its screenshots and server logs.
+  # PR removes its id. Each shard has its own workspaces, browsers and failure artifact.
   dashboard-e2e:
-    needs: changes
+    name: dashboard-e2e (${{ matrix.shard }})
+    needs: [changes, dashboard-build]
     if: >-
-      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.dashboard-build.result == 'success' &&
+        needs.changes.outputs.code == 'true' &&
         contains(needs.changes.outputs.groups, 'dashboard') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -302,7 +381,7 @@ jobs:
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -317,20 +396,22 @@ jobs:
             if sudo -n true 2>/dev/null; then deps="--with-deps"; fi
             pnpm --filter @dodd/control-plane exec playwright-core install $deps chromium
           fi
-      - name: Next build cache
-        uses: actions/cache@v4
+      - name: Download dashboard build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: apps/control-plane/.next-e2e/cache
-          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
-          restore-keys: |
-            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+          artifact-ids: ${{ needs.dashboard-build.outputs.artifact-id || 'missing' }}
+          path: ${{ runner.temp }}
+      - name: Unpack dashboard build
+        run: tar -xzf "$RUNNER_TEMP/dashboard-build.tar.gz" -C apps/control-plane
       - name: End-to-end suite
-        run: node apps/control-plane/e2e/run.mjs --out "$RUNNER_TEMP/e2e-out"
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node apps/control-plane/e2e/run.mjs --production-build --shard "$SHARD" --out "$RUNNER_TEMP/e2e-out"
       - name: Failure screenshots and server logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-output
+          name: e2e-output-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/e2e-out
           if-no-files-found: ignore
           retention-days: 7
@@ -338,13 +419,13 @@ jobs:
   # The required check: one name for the whole workflow. Red when a job failed or was cancelled
   # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
   # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
-  # of the `checks` matrix the run must have is missing or not success: GitHub can report the
+  # of a required matrix is missing or not success: GitHub can report the
   # matrix as success when a leg was cancelled before a runner was assigned, so the needs result is
   # not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
   # Add every new job to `needs`.
   ci-summary:
     if: ${{ always() }}
-    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, dashboard-e2e, macos]
+    needs: [leak-scan, changelog, changes, checks, checks-scripts, dashboard-build, checks-dashboard, checks-dashboard-scripts, dashboard-e2e, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -357,8 +438,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}
-      - name: Head copy (the base has no ci-summary.mjs yet)
-        if: ${{ hashFiles('ops/scripts/ci-summary.mjs') == '' }}
+      - name: Check whether the base knows the dashboard legs
+        id: contract
+        run: |
+          if ! git grep -q DASHBOARD_E2E_SHARDS -- ops/scripts/ci-summary.mjs; then
+            echo "head=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Head copy (the base predates the dashboard shard checks)
+        if: steps.contract.outputs.head == 'true'
         uses: actions/checkout@v4
         with:
           path: head-copy
@@ -368,10 +455,13 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
+          GROUPS_SELECTED: ${{ needs.changes.outputs.groups }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          CHECK_HEAD: ${{ steps.contract.outputs.head }}
         run: |
-          if [ -f ops/scripts/ci-summary.mjs ]; then node ops/scripts/ci-summary.mjs; else node head-copy/ops/scripts/ci-summary.mjs; fi
+          if [ -f ops/scripts/ci-summary.mjs ]; then node ops/scripts/ci-summary.mjs; fi
+          if [ "$CHECK_HEAD" = "true" ]; then node head-copy/ops/scripts/ci-summary.mjs; fi
 
   # macOS: one headless baseline. Keep block steps out of the single-line
   # commands that release.mjs and ci-local.mjs replay on the maintainer's host.

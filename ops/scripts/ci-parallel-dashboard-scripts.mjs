@@ -1,5 +1,5 @@
 // Bounded parallel runner for the `scripts`-gated ops selftests in CI's
-// `checks-dashboard` job. Flattens `--part` suites (`release`, `publish-release`)
+// `checks-dashboard-scripts` job. Flattens `--part` suites (`release`, `publish-release`)
 // directly into the pool to avoid nested process oversubscription.
 // ci-local.selftest.mjs stays standalone in ci.yml (pinned by itself).
 import path from 'node:path';

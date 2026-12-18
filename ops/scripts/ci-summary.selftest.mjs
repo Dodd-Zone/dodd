@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { judgeRun, matrixNodes, runJobs } from './ci-summary.mjs';
+import { DASHBOARD_E2E_SHARDS, judgeRun, matrixNodes, runJobs } from './ci-summary.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -43,15 +43,56 @@ check('a needed job that was cancelled fails', judgeRun({ needs: { ...needsOk, '
 check('any job of the run that failed fails, even one outside needs', /"extra" is failure/.test(judgeRun({ needs: needsOk, event: 'push', code: 'true', jobs: J({ name: 'extra', status: 'completed', conclusion: 'failure' }) }).join()));
 check('skipped jobs count as passed (macos, the changelog check outside a PR)', judgeRun({ needs: { ...needsOk, macos: { result: 'skipped' } }, event: 'pull_request', code: 'true', jobs: [...without(J(), 'checks (24)'), { name: 'macos', status: 'completed', conclusion: 'skipped' }] }).length === 0);
 
+const shardNames = DASHBOARD_E2E_SHARDS.map((shard) => `dashboard-e2e (${shard})`);
+const dashboardJobs = J(...['dashboard-build', 'checks-dashboard', 'checks-dashboard-scripts', ...shardNames].map(ok));
+const dashboard = (jobs) => judgeRun({ needs: { ...needsOk, 'dashboard-e2e': { result: 'success' } }, event: 'merge_group', code: 'true', groups: 'packages scripts dashboard', jobs });
+check('dashboard selected: build, checks and both shards passed', dashboard(dashboardJobs).length === 0);
+for (const name of ['dashboard-build', 'checks-dashboard', 'checks-dashboard-scripts', ...shardNames]) {
+  check(`${name}: a missing required job fails`, dashboard(without(dashboardJobs, name)).some((p) => p.includes(`"${name}" is missing`)));
+}
+for (const name of shardNames) {
+  for (const state of ['skipped', 'cancelled', 'failure', 'queued']) {
+    const jobs = state === 'queued'
+      ? dashboardJobs.map((j) => j.name === name ? { ...j, status: state, conclusion: '' } : j)
+      : swap(dashboardJobs, name, state);
+    check(`${name}: ${state} fails despite a success in needs`, dashboard(jobs).some((p) => p.includes(`"${name}" is ${state}, not success`)));
+  }
+}
+check('scripts-only needs dashboard script checks without a dashboard build or browser shards',
+  judgeRun({ needs: needsOk, event: 'push', code: 'true', groups: 'scripts', jobs: J(ok('checks-dashboard-scripts')) }).length === 0 &&
+  judgeRun({ needs: needsOk, event: 'push', code: 'true', groups: 'scripts', jobs: J() }).join() === 'required job "checks-dashboard-scripts" is missing');
+
 // --- ci.yml wires it: the job runs this script with the run's own ids and needs every other job
 const ciText = fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
 const jobNames = [...ciText.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]).filter((n) => !['push', 'pull_request', 'merge_group', 'workflow_dispatch'].includes(n));
 const summary = (ciText.split('\n  ci-summary:\n')[1] ?? '').split(/\n  [\w-]+:\n/)[0];
 const needsList = (/needs: \[([^\]]*)\]/.exec(summary)?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 check('ci.yml: ci-summary needs every other job (a new job must be added to its needs)', jobNames.filter((n) => n !== 'ci-summary').every((n) => needsList.includes(n)) && !needsList.includes('ci-summary'), { jobNames, needsList });
-check('ci.yml: ci-summary runs ci-summary.mjs with needs, event, code, repo and run id, and may read actions', ['NEEDS: ${{ toJSON(needs) }}', 'EVENT: ${{ github.event_name }}', 'CODE: ${{ needs.changes.outputs.code }}', 'RUN_ID: ${{ github.run_id }}', 'node ops/scripts/ci-summary.mjs', 'actions: read', 'if: ${{ always() }}'].every((t) => summary.includes(t)), summary);
-check('ci.yml: ci-summary runs the script from the base checkout (merge group base, PR base, else the sha), with a head-copy fallback only when the base has none', summary.includes('ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}') && summary.includes("if: ${{ hashFiles('ops/scripts/ci-summary.mjs') == '' }}") && summary.includes('path: head-copy') && !/RUN_ATTEMPT/.test(summary), summary);
+check('ci.yml: ci-summary supplies needs, event, code, selected groups, repo and run ID', ['NEEDS: ${{ toJSON(needs) }}', 'EVENT: ${{ github.event_name }}', 'CODE: ${{ needs.changes.outputs.code }}', 'GROUPS_SELECTED: ${{ needs.changes.outputs.groups }}', 'RUN_ID: ${{ github.run_id }}', 'node ops/scripts/ci-summary.mjs', 'actions: read', 'if: ${{ always() }}'].every((t) => summary.includes(t)), summary);
+check('ci.yml: the base checker runs first, with a head copy supplement while the base predates sharding',
+  summary.includes('ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}') &&
+  summary.includes('git grep -q DASHBOARD_E2E_SHARDS -- ops/scripts/ci-summary.mjs') &&
+  summary.includes("if: steps.contract.outputs.head == 'true'") &&
+  summary.includes('path: head-copy') &&
+  /node ops\/scripts\/ci-summary\.mjs; fi\s+if.+node head-copy\/ops\/scripts\/ci-summary\.mjs/.test(summary), summary);
+const e2e = (ciText.split('\n  dashboard-e2e:\n')[1] ?? '').split(/\n  [\w-]+:\n/)[0];
+check('ci.yml: the job names and shards match the expected matrix',
+  e2e.includes("name: dashboard-e2e (${{ matrix.shard }})") &&
+  e2e.includes(`shard: [${DASHBOARD_E2E_SHARDS.map((shard) => `'${shard}'`).join(', ')}]`), e2e);
 check('ci.yml: ci-summary has no "- run:" line (release.mjs and ci-local replay those)', !/^\s*- run:/m.test(summary));
+
+const runner = path.join(HERE, '../../apps/control-plane/e2e/run.mjs');
+const listSpecs = (...args) => spawnSync(process.execPath, [runner, '--list', ...args], { encoding: 'utf8' });
+const specs = listSpecs();
+const shards = DASHBOARD_E2E_SHARDS.map((shard) => listSpecs('--shard', shard));
+const names = (run) => run.stdout.trim().split(/\r?\n/).filter(Boolean);
+const allNames = names(specs).sort();
+const shardNamesSeen = shards.flatMap(names).sort();
+check('browser shards cover the whole spec list once, in two nonempty groups',
+  specs.status === 0 && shards.every((r) => r.status === 0 && names(r).length > 0) &&
+  allNames.join() === shardNamesSeen.join() && new Set(shardNamesSeen).size === allNames.length);
+check('browser runner rejects an invalid or empty shard selection',
+  listSpecs('--shard', '3/2').status === 2 && listSpecs('--only', 'no-such-spec', '--shard', '1/2').status === 2);
 
 // --- the jobs lookup and the CLI over a gh stub
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-summary-selftest-'));
@@ -71,10 +112,13 @@ const cli = (e) => spawnSync(process.execPath, [path.join(HERE, 'ci-summary.mjs'
 put(J());
 check('runJobs reads name, status and conclusion', runJobs('o/r', '42', env()).find((j) => j.name === 'checks (24)')?.conclusion === 'success');
 let r = cli(env());
-check('CLI: everything passed: exit 0', r.status === 0 && /every expected matrix leg succeeded/.test(r.stdout), r);
+check('CLI: everything passed: exit 0', r.status === 0 && /every required job succeeded/.test(r.stdout), r);
 put(swap(J(), 'checks (24)', 'cancelled'));
 r = cli(env());
 check('CLI: a cancelled matrix leg: exit 1 naming it', r.status === 1 && /checks \(24\)/.test(r.stderr), r);
+put(without(dashboardJobs, shardNames[1]));
+r = cli(env({ GROUPS_SELECTED: 'dashboard' }));
+check('CLI: a missing browser shard: exit 1 naming it', r.status === 1 && r.stderr.includes(shardNames[1]), r);
 put(J());
 r = cli(env({ STUB_FAIL: '1' }));
 check('CLI: an unreadable jobs list fails closed', r.status === 1 && /cannot read the jobs/.test(r.stderr), r);

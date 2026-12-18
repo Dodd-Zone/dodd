@@ -205,11 +205,13 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
     /workflow_dispatch:/.test(ci) && /if: >-[\s\S]*workflow_dispatch[\s\S]*refs\/heads\/main[\s\S]*base\.ref == 'main'[\s\S]*head\.ref == 'stage'/.test(macos) && !/refs\/heads\/stage/.test(macos), macos.slice(0, 500));
   // GitHub-hosted runners only: every Linux job names ubuntu-latest, and no workflow reads a runner
   // variable or names a self-hosted runner (a public repo must never send a fork's PR to our machines).
-  const jobRunner = (name) => (ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0].match(/runs-on: (.+)/)?.[1];
+  const jobBody = (name) => (ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0];
+  const replayJobs = ['checks', 'checks-scripts', 'dashboard-build', 'checks-dashboard', 'checks-dashboard-scripts'];
+  const linuxJobs = [...replayJobs, 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'];
   const workflows = fs.readdirSync(path.join(HERE, '..', '..', '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
-  check('ci.yml: the self-test jobs, the browser job and the short jobs run on ubuntu-latest',
-    ['checks', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
-    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 8);
+  check('ci.yml: the self-test jobs, dashboard jobs and short jobs run on ubuntu-latest',
+    linuxJobs.every((j) => jobBody(j).match(/runs-on: (.+)/)?.[1] === 'ubuntu-latest') &&
+    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === linuxJobs.length);
   // The guard reads each job on its own; its parser is checked on workflows it must refuse first.
   const bad = {
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',
@@ -245,11 +247,17 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const found = workflows.flatMap((f) => runnerProblems(fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', f), 'utf8')).map((p) => `${f}: ${p}`));
   check('workflows: no self-hosted runner and no runner variable', !found.length, found.join('; '));
   const ciJobs = [...ci.matchAll(/\n  ([\w-]+):\n/g)].map((m) => m[1]).filter((j) => !['push', 'pull_request', 'workflow_dispatch'].includes(j));
-  const jobCommands = (name) => parseCiCommands((ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0]);
+  const jobCommands = (name) => parseCiCommands(jobBody(name));
   check('ci.yml: each replayed command sits in exactly one job, and every self-test job needs the PR classification',
     new Set(parseCiCommands(ci)).size === parseCiCommands(ci).length &&
-    ciJobs.filter((j) => jobCommands(j).length).join() === 'checks,checks-scripts,checks-dashboard' &&
-    ['checks', 'checks-scripts', 'checks-dashboard'].every((j) => ci.includes(`\n  ${j}:\n    needs: changes\n`)), ciJobs.join());
+    ciJobs.filter((j) => jobCommands(j).length).join() === replayJobs.join() &&
+    replayJobs.every((j) => /^ {4}needs: (?:changes|\[changes, dashboard-build\])$/m.test(jobBody(j))), ciJobs.join());
+  const build = 'pnpm --filter @dodd/control-plane build';
+  const replay = parseCiCommands(ci);
+  check('ci.yml: local replay builds the dashboard once before self-tests and smoke checks',
+    jobCommands('dashboard-build').join() === build &&
+    jobCommands('checks-dashboard').length > 0 &&
+    jobCommands('checks-dashboard').every((command) => replay.indexOf(command) > replay.indexOf(build)), replay);
   // Every event classifies; ci-select.mjs selects every group for pushes and manual runs (ci-select.selftest).
   check('ci.yml: the changes job runs on every event, through ci-select.mjs',
     /\n  changes:\n    runs-on:/.test(ci) && /\n {12}node ops\/scripts\/ci-select\.mjs\n/.test(ci));

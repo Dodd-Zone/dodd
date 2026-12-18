@@ -213,9 +213,8 @@ export function passedPushChecks({ repo, branch, sha, commands, env, event = 'pu
       !branchOk || run.head_sha !== sha ||
       !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) return false;
 
-  // ci.yml splits the commands over parallel jobs (checks, checks-scripts,
-  // checks-dashboard), so collect the passed steps of every passed job of this
-  // commit. The default page (30 jobs) holds every job ci.yml defines.
+  // Collect the passed steps from every passed job of this commit, including
+  // dashboard-build. The default page (30 jobs) holds every job ci.yml defines.
   const jobs = lookup(`${root}/runs/${run.id}/attempts/${run.run_attempt}/jobs`)?.jobs;
   if (!Array.isArray(jobs)) return false;
   const ran = jobs.filter((job) => job?.head_sha === sha && passed(job) && Array.isArray(job.steps));

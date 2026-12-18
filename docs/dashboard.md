@@ -1335,9 +1335,10 @@ dependencies of `apps/control-plane` only.
 
 `pnpm --filter @dodd/control-plane e2e` (or `node apps/control-plane/e2e/run.mjs`) drives the
 dashboard like a person, in a headless Chrome or Edge, and fails when a flow breaks or a page
-breaks a layout rule. Every UI change runs it; CI runs it as the
-`dashboard-e2e` job (GitHub-hosted `ubuntu-latest`; about 4 minutes with
-the install and a cold build; it runs when the `dashboard` group is selected). It is built on `playwright-core` and Node's test runner, both already in the repo.
+breaks a layout rule. CI runs two `dashboard-e2e` shards on GitHub-hosted `ubuntu-latest`
+when the `dashboard` group is selected. The shards and `checks-dashboard` download the
+same production build from `dashboard-build`. Each shard starts its own workspaces and
+browsers, and `ci-summary` requires both shards to succeed.
 
 It builds the control plane into `apps/control-plane/.next-e2e` (kept for `--skip-build`),
 generates three disposable workspaces with `e2e/fixtures/e2e-workspace.ts`, serves each on a free
@@ -1349,7 +1350,10 @@ shared with the acceptance runner.
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
+| `--production-build` | Serve the existing `.next` production build. |
 | `--only <s>` | Only the spec files whose name contains `<s>` (`--only system`). |
+| `--shard <index/total>` | Run one share of the selected spec files, starting at index 1. The split alternates longer and shorter specs across shards in priority order. |
+| `--list` | Print the selected spec filenames without starting a build, server or browser. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |

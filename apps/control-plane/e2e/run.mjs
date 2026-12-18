@@ -5,12 +5,16 @@
 // specs in e2e/specs with Node's test runner in headless Chrome or Edge, each flow at 390x844 (touch)
 // and 1440x900.
 //
-//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <substr>] [--serve-only] [--keep]
+//   node apps/control-plane/e2e/run.mjs [--skip-build | --production-build] [--only <substr>]
+//     [--shard <index/total>] [--list] [--serve-only] [--keep]
 //     [--out <dir>] [--browser <exe>] [--concurrency <n>]
 //   pnpm --filter @dodd/control-plane e2e [-- --skip-build --only system]
 //
 // --skip-build   reuse .next-e2e from an earlier run (it is kept after a run for that)
+// --production-build  serve the existing .next production build
 // --only <s>     only the spec files whose name contains <s>
+// --shard <i/n>  run the i-th share of specs (1-based), after --only
+// --list         print the selected spec filenames and exit
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots
 // --keep         keep the workspaces and all output (a failing run always keeps its screenshots)
@@ -22,12 +26,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import playwright from "playwright-core";
 import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "..");
-const DIST = ".next-e2e";
 // A deliberately long folder name: the pack page shows its checkout folder, and a short path would
 // never expose clipping (B05).
 const LONG = "e2e-workspace-with-a-deliberately-long-folder-name-for-path-wrapping";
@@ -35,12 +37,15 @@ const LONG = "e2e-workspace-with-a-deliberately-long-folder-name-for-path-wrappi
 const { values } = parseArgs({
   options: {
     "skip-build": { type: "boolean", default: false }, only: { type: "string" }, "serve-only": { type: "boolean", default: false },
+    "production-build": { type: "boolean", default: false }, shard: { type: "string" }, list: { type: "boolean", default: false },
     examples: { type: "boolean", default: false },
     keep: { type: "boolean", default: false }, out: { type: "string" }, browser: { type: "string" },
     // Spec files at once: up to six on a laptop with pooled servers and browsers, fewer on small runners.
     concurrency: { type: "string", default: String(Math.min(6, Math.max(2, os.cpus().length - 1))) },
   },
 });
+const DIST = values["production-build"] ? ".next" : ".next-e2e";
+const skipBuild = values["production-build"] || values["skip-build"];
 
 // Longest specs first (LPT) so the heaviest suites start at t=0 instead of sitting at the tail.
 const PRIORITY_SPECS = [
@@ -66,11 +71,32 @@ const PRIORITY_SPECS = [
   "14-empty.spec.mjs",
 ];
 const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
-const specs = fs.readdirSync(path.join(HERE, "specs"))
+const allSpecs = fs.readdirSync(path.join(HERE, "specs"))
   .filter((f) => f.endsWith(".spec.mjs") && (!values.only || f.includes(values.only)))
   .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
-if (!specs.length) {
+if (!allSpecs.length) {
   console.error(`e2e: no spec file matches "${values.only}"`);
+  process.exit(2);
+}
+let specs = allSpecs;
+if (values.shard !== undefined) {
+  const parts = /^(\d+)\/(\d+)$/.exec(values.shard);
+  const index = Number(parts?.[1]);
+  const total = Number(parts?.[2]);
+  if (!(1 <= index && index <= total && total <= allSpecs.length)) {
+    console.error(`e2e: --shard must be index/total with 1 <= index <= total <= ${allSpecs.length}`);
+    process.exit(2);
+  }
+  // The pool runs a separate node --test process per file to assign browser connections.
+  // Split that file list in priority order so both shards get long and short specs.
+  specs = allSpecs.filter((_, offset) => offset % total === index - 1);
+}
+if (values.list) {
+  console.log(specs.join("\n"));
+  process.exit(0);
+}
+if (values["production-build"] && !fs.existsSync(path.join(APP, DIST, "BUILD_ID"))) {
+  console.error("e2e: --production-build requires apps/control-plane/.next/BUILD_ID");
   process.exit(2);
 }
 const root = path.join(fs.realpathSync.native(os.tmpdir()), "dodd-e2e");
@@ -148,11 +174,11 @@ try {
   let rw2 = null;
   if (values.examples) {
     for (const [kind, name] of defs) made.push(await generate(kind, name));
-    if (!values["skip-build"]) {
+    if (!skipBuild) {
       console.log(`e2e: building into ${DIST}`);
       await buildDashboardAsync({ app: APP, env: dashboardEnv({ home: made[2].ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1" } }) });
     }
-  } else if (!values["skip-build"]) {
+  } else if (!skipBuild) {
     // Generate the empty workspace first (fast), then build against it while ro, rw (and rw2) generate in parallel.
     const emptyWs = await generate("empty", "empty");
     console.log(`e2e: building into ${DIST}`);
@@ -188,7 +214,10 @@ try {
     bases[name] = s.base;
   }));
   const browserCount = values["serve-only"] ? 0 : (usePools && Number(values.concurrency) >= 6 ? 3 : usePools && Number(values.concurrency) >= 4 ? 2 : 1);
-  const bootBrowsers = Promise.all(Array.from({ length: browserCount }, () => launchBrowserServer(playwright, values.browser)));
+  const bootBrowsers = Promise.all(Array.from({ length: browserCount }, async () => {
+    const { default: playwright } = await import("playwright-core");
+    return launchBrowserServer(playwright, values.browser);
+  }));
   [, browserServers] = await Promise.all([bootServers, bootBrowsers]);
   console.log(`e2e: serving ro ${bases.ro}, rw ${bases.rw}, empty ${bases.empty}`);
   if (values["serve-only"]) {

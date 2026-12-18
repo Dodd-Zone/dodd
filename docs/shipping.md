@@ -905,8 +905,8 @@ Then, in order:
 1. it runs the leak scan with `--untracked --require-denylist` and makes one
    attempt to find passing CI for the exact checked-out `HEAD`. Reuse requires
    a completed, successful push run of `.github/workflows/ci.yml` on `stage`
-   in which successful jobs for that commit (`checks`, `checks-scripts` and
-   `checks-dashboard` run in parallel) together ran each command in the local replay.
+   in which successful jobs for that commit together ran each command in the local
+   replay, including the production build from `dashboard-build`.
    When `HEAD` is a merge-train landing (`Merge train/<n>: ...` with the same tree
    as its second parent, the train head) or a train head itself, a passed push run
    of that train head on `train/<n>`, checked the same way, counts too ("Merge
