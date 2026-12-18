@@ -16,6 +16,7 @@
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
 | Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
+| Upgrade and rollback | `node ops/scripts/update-acceptance.mjs --faults` (docs/shipping.md, "Upgrade and rollback fault injection"): the update transaction under injected disk faults, a missing history, a damaged previous release and a machine without git or pnpm. |
 | Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
 
