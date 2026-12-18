@@ -63,13 +63,13 @@ export function ruleFor(file) {
 }
 
 /**
- * The groups <files> need: { groups, unmapped }. An unmapped file selects every
- * group; an empty list (a docs-only change) selects none.
+ * The groups raw, repo-relative Git paths need: { groups, unmapped }.
+ * An unmapped file selects every group; an empty list selects none.
  */
 export function selectGroups(files) {
   const picked = new Set();
   const unmapped = [];
-  for (const f of files.map((x) => String(x).trim().replace(/\\/g, '/')).filter(Boolean)) {
+  for (const f of files.filter(Boolean)) {
     const rule = ruleFor(f);
     if (!rule) unmapped.push(f);
     else for (const g of rule.groups) picked.add(g);

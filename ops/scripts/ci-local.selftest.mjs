@@ -127,6 +127,7 @@ check('--no-leak-scan is still "not run (--no-leak-scan)"', r.status === 0 && /l
 git('config', 'user.name', 'Fixture');
 git('config', 'user.email', 'fixture@example.org');
 git('config', 'commit.gpgsign', 'false');
+git('config', 'core.quotepath', 'true');
 put('.github/workflows/ci.yml', [
   'jobs:',
   '  checks:',
@@ -145,6 +146,16 @@ git('add', '-A');
 git('commit', '-qm', 'Fixture base');
 git('update-ref', 'refs/remotes/origin/stage', 'HEAD');
 const runChanged = (...extra) => run(['--changed', '--no-leak-scan', ...extra]);
+// Compare working-tree selection with the hosted entry point on the same paths.
+const hostedGroups = () => {
+  const base = String(git('rev-parse', 'HEAD')).trim();
+  const tree = String(git('write-tree')).trim();
+  const head = String(git('commit-tree', tree, '-p', base, '-m', 'Fixture diff')).trim();
+  const selected = spawnSync(process.execPath, [path.join(HERE, 'ci-select.mjs')], {
+    cwd: tmp, encoding: 'utf8', env: { ...env, EVENT: 'pull_request', BASE: base, HEAD: head, GITHUB_OUTPUT: '' },
+  });
+  return selected.status === 0 ? /^groups=(.*)$/m.exec(selected.stdout)?.[1].trim() : undefined;
+};
 r = runChanged();
 check('clean tree selects nothing and exits successfully', r.status === 0 && !r.ran && r.out.includes('no changed paths'), r);
 
@@ -152,6 +163,16 @@ put('docs/guide.md', '# New guide\n');
 put('ignored.txt', 'ignored\n');
 r = runChanged();
 check('docs-only change runs no commands, ignoring Git-ignored files', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests'), r);
+
+const unicodeDoc = 'docs/naïve.md';
+put(unicodeDoc, '# Unicode filename\n');
+git('add', unicodeDoc);
+r = runChanged();
+const stagedGroups = hostedGroups();
+check('a staged non-ASCII docs path selects no checks in either selector',
+  r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests') && stagedGroups === 'none', { local: r, hosted: stagedGroups });
+git('restore', '--staged', unicodeDoc);
+fs.rmSync(path.join(tmp, unicodeDoc));
 
 put('migrations/example.mjs', '// unstaged\n');
 r = runChanged();
@@ -162,10 +183,16 @@ r = runChanged();
 check('staged edits count even where unstaged edits undo the staged bytes', r.status === 0 && r.ran === 'one,two', r);
 git('restore', '--staged', 'migrations/example.mjs');
 
-put('migrations/new example.mjs', '// untracked\n');
+const untrackedScript = 'migrations/naïve example.mjs';
+put(untrackedScript, '// untracked\n');
 r = runChanged();
-check('untracked migration script with a space in its path selects scripts', r.status === 0 && r.ran === 'one,two', r);
-fs.rmSync(path.join(tmp, 'migrations', 'new example.mjs'));
+git('add', untrackedScript);
+const untrackedGroups = hostedGroups();
+check('an untracked non-ASCII path with a space selects the same groups as the hosted diff',
+  r.status === 0 && r.ran === 'one,two' && r.out.includes('selected scripts, dashboard') && untrackedGroups === 'scripts dashboard',
+  { local: r, hosted: untrackedGroups });
+git('restore', '--staged', untrackedScript);
+fs.rmSync(path.join(tmp, untrackedScript));
 
 put('ops/scripts/new.mjs', '// shared script\n');
 r = runChanged();

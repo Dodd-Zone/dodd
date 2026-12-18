@@ -73,14 +73,17 @@ self-test groups that hosted CI selects for the same paths.
 node ops/scripts/ci-local.mjs --changed
 ```
 
-The default comparison is against `origin/stage`. Pass `--base <ref>` for a
-different base commit. The selection includes committed differences from that
-base, staged and unstaged edits, and untracked files Git does not ignore. A
-rename includes both paths. The command reports the selected groups and
+The default comparison is against the tip of `origin/stage`. Pass `--base <ref>`
+to compare against a different ref's tip. Local selection uses that tip even
+when the branches have diverged. Hosted PR selection uses the merge base.
+Local selection compares the index against the chosen tip, then adds unstaged
+edits and untracked files Git does not ignore. A rename includes both paths.
+The command reports the selected groups and
 skipped steps, runs typecheck and the applicable CI setup and self-tests, and
 prints the total time. When the changed paths select no self-tests, such as
 for a docs-only change, the command exits successfully without running checks.
-Add `--list` to preview the commands.
+Add `--list` to preview the commands. Dashboard browser end-to-end tests
+run separately in hosted CI and are omitted from the local replay.
 
 Before pushing, run the required denylist and changelog checks as usual.
 
