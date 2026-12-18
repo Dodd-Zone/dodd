@@ -236,6 +236,7 @@ export const SKIPPED = {
   'ops/scripts/ci-summary.mjs': 'reads a CI run through the GitHub jobs API with a token; covered by ci-summary.selftest.mjs',
   'ops/scripts/council-gate.mjs': 'posts a commit status through the GitHub API on a merge-group commit; covered by council-gate.selftest.mjs',
   'ops/scripts/council-status.mjs': 'posts a commit status through the GitHub API; covered by council-status.selftest.mjs',
+  'ops/scripts/council-queue-reporter.mjs': 'posts the council status on merge-queue commits through the GitHub API with the council app token; covered by council-queue-reporter.selftest.mjs',
   'ops/scripts/update-status.mjs': 'reads the update journal; covered by update-transaction.selftest.mjs',
   'ops/scripts/update.mjs': 'updates a live install; covered by update-transaction.selftest.mjs',
   'ops/scripts/upgrade.mjs': 'needs the network; covered by upgrade-txn.selftest.mjs',
