@@ -13,10 +13,15 @@
 // The description ends with the binding "pr=<n> base=stage@<base sha>": the PR, the branch and
 // the base commit the verdict was given against. The gates count a PASS only for that PR into
 // stage (docs/shipping.md, "Council verdict as a commit status").
+// The status is posted with the installation token of the council GitHub App (lib/council.mjs,
+// "The council app": DODD_COUNCIL_APP_ID, _BOT_ID, _BOT and _TOKEN_CMD, no defaults): a status-only app
+// that no authoring agent holds. The ruleset pins `dodd/council` to it, so a status from anyone else (a
+// user, a PR's own workflow, an author's own app) never satisfies it. Without the app configured nothing
+// is posted. The creator of the posted status is read back and must be the app's bot id.
 // Exit 2 on a usage error, 3 when the status was posted but reading it back failed.
 // Prints the combined status afterwards.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, bindingSuffix, ghApi, normalizeState, postCouncilStatus, prNow } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, appEnv, bindingSuffix, councilConfig, councilStatusOf, ghApi, normalizeState, postCouncilStatus, prNow, requireCouncilApp, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>]';
 
@@ -42,6 +47,15 @@ export function parseArgs(argv) {
 
 /** Post the status; returns { state, description, combined }. Throws Error('refused: ...') on a stale sha. */
 export function recordCouncil(o, env = process.env) {
+  let cfg;
+  let postEnv;
+  try {
+    cfg = requireCouncilApp(councilConfig(env));
+    postEnv = appEnv(env, cfg);
+    verifyBot(cfg, postEnv);
+  } catch (e) {
+    throw new Error(`refused: the council app is not usable, so nothing is posted (${e.message})`);
+  }
   const pr = prNow(o.repo, o.pr, env);
   if (pr.state !== 'open') throw new Error(`refused: PR #${o.pr} is ${pr.state}, not open`);
   if (pr.head !== o.sha) throw new Error(`refused: --sha ${o.sha.slice(0, 7)} is not the current head of PR #${o.pr} (${String(pr.head).slice(0, 7)}); review the new head first`);
@@ -54,9 +68,11 @@ export function recordCouncil(o, env = process.env) {
   const tail = bindingSuffix(o.pr, pr.base, pr.baseSha);
   const lead = [WORD[state], o.tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
   const description = lead.slice(0, 140 - tail.length) + tail;
-  postCouncilStatus(o.repo, o.sha, state, description, { env, url: o.url });
+  postCouncilStatus(o.repo, o.sha, state, description, { env: postEnv, url: o.url });
   let combined;
   try {
+    const mine = councilStatusOf(o.repo, o.sha, env);
+    if (!mine || mine.creatorId !== cfg.botId) throw new Error(`the newest dodd/council status is not the council app's (creator ${mine?.creator ?? 'none'})`);
     combined = ghApi(`repos/${o.repo}/commits/${o.sha}/status`, { env });
   } catch (e) {
     throw Object.assign(new Error(`posted ${state} on ${o.sha.slice(0, 7)} (${description}), but reading the combined status back failed: ${e.message}`), { readback: true });
