@@ -1,2 +1,9 @@
 name: updates
-description: Checks the core and installed pack repositories for available releases and changes awaiting release. The dashboard and upgrade command can install an available update.
+description: Checks the core and installed pack repositories for available releases and changes awaiting release. The dashboard and upgrade command can install an available update. Also holds the scratch-sweep job that clears leftover scratch folders from the temp folder.
+config:
+  councilRepo: {description: "owner/name of the repository whose merge queue the council-queue-reporter job reports on (default: none, the job does nothing without it)"}
+  councilAppId: {description: "The numeric id of the council GitHub App: a separate, status-only app that no authoring agent holds (the stage ruleset pins dodd/council to it). Machine configuration of the owner, never a repository value. No default"}
+  councilAppBotId: {description: "The numeric user id of the council app's bot account: the only creator whose dodd/council success counts. No default"}
+  councilAuthorAppId: {description: "Optional: the id of the GitHub App the authoring agents hold. The reporter refuses to run when it equals councilAppId. No default"}
+  councilAppBot: {description: "The council GitHub App's bot account (\"<slug>[bot]\"): the only poster whose dodd/council status counts. Machine configuration of the owner, never a repository value"}
+  councilAppTokenCommand: {description: "The command that prints an installation token of the council GitHub App to stdout, as a list (command first, then its arguments). The token is never printed or logged", default: []}

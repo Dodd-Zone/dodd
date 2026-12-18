@@ -15,6 +15,9 @@
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
+| Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
+| Upgrade and rollback | `node ops/scripts/update-acceptance.mjs --faults` (docs/shipping.md, "Upgrade and rollback fault injection"): the update transaction under injected disk faults, a missing history, a damaged previous release and a machine without git or pnpm. |
+| Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
 
 The standalone dashboard typecheck generates Next.js route types for the current
@@ -25,6 +28,8 @@ On POSIX, Ctrl+C or SIGTERM waits for the active check process to stop before
 removing its temporary directory. Windows console Ctrl+C uses the same
 cleanup when Node receives the event. Force-killing the wrapper can leave its
 directory behind.
+
+Several agents often typecheck on one machine, so the root `turbo run` scripts (`pnpm typecheck`, `pnpm build`) run at most 2 tasks at a time (`concurrency` in `turbo.json`, instead of turbo's 10). Raise it for one run with `TURBO_CONCURRENCY=6 pnpm typecheck` or `pnpm typecheck --concurrency=6`. The package `tsconfig.json` files keep a TypeScript incremental cache in `node_modules/.cache/tsc/`, so a repeat `tsc --noEmit` only rechecks what changed; delete that folder to force a full check. `pnpm -r typecheck` is pnpm's own runner: the cap of 2 does not apply to it, and it runs up to 8 at a time (`workspace-concurrency=8` in the repository's `.npmrc`).
 
 Self-tests (all hermetic: temp folders, no real jobs, no tokens):
 
@@ -46,6 +51,7 @@ node packages/core-lib/src/state-layout.selftest.mjs   # .dodd/ layout map, read
 (cd packages/tasks && node --import tsx ../../ops/scripts/state-backup.selftest.mjs)   # fresh clone, private backup and restore, a hard-killed restore rerun; CI runs it in ci-parallel-selftests.mjs
 node ops/scripts/state-backup-safety.selftest.mjs   # strict options, existing state, SQLite side files, links, manifest paths
 node ops/scripts/state-backup-hardening.selftest.mjs   # temp files, abandon-restore, partial backups, empty databases, nested copies
+node ops/scripts/scratch.selftest.mjs   # scratch root: cleanup on exit, signal and error, keep, marker; the sweeper on a fake root (live owner, links, cap order); temp folder only
 node ops/scripts/changelog.selftest.mjs
 node ops/scripts/release-notes.selftest.mjs
 node ops/scripts/move-workspace.selftest.mjs
@@ -107,6 +113,54 @@ a fork would run on that machine. macOS stays hosted and follows the rules above
 The Dodd band (a mod of the `dodd` plugin) has its own tests, which need the `claude`
 CLI and are not in CI: `claude plugin test plugins/dodd`, and `claude plugin validate
 plugins/dodd`. Run both after changing `plugins/dodd/hooks/band.tsx`.
+
+### Hostile-input harness
+
+Run `node ops/scripts/hostile-harness.mjs` before opening a PR that touches `ops/scripts/`, `packages/core-lib/`
+or any code that resolves, compares or prints a path or a configuration value. It is also in CI as
+`hostile-harness.selftest.mjs`. Everything happens under one temporary folder: no network, no port, no
+dashboard, and the real user profile is never read (`move-workspace` gets a fake `--home`). Options:
+`--list` (the cases and what each guards), `--case <id>[,<id>]`, `--json`, `--keep` (keep the temp folder of a failing case).
+Exit 0 when every case passes, 1 when one fails.
+
+| Case | What it asserts |
+| --- | --- |
+| `entry-via-junction` | `state-inventory`, `dodd doctor --plan` and `doctor` reached through a junction or symlink to the core still run and print JSON (the `isMainModule` check compares real paths). |
+| `roots-roundtrip` | A workspace under a folder with spaces, unicode, a decomposed accent, `$&`/`$1` sequences, quotes, a leading dash, `%VAR%`, `=` and `,`, or a path past 260 characters is found, named back exactly and read (`state-inventory`, `state-backup` plan, create and verify, `doctor`) with no stack trace. Names the OS refuses are skipped and reported. |
+| `no-secret-echo` | With secret-shaped values in the environment, `.env`, `dodd.config.yaml` and a log, none of `doctor` (text and JSON), `dodd` (plan and unknown action), `state-inventory`, `state-backup`, `leak-scan --text` or `move-content` prints a value, in plain, JSON-escaped, percent-encoded or base64 form. The report names the variable, never the value. |
+| `move-content-confined` | `move-content --apply` refuses a source or target that leaves `content/` lexically (`..`, a drive) or through a junction inside it, and never changes the folder a junction points to. |
+| `move-content-literal-names` | A folder named with `$&`, `$1`, `$$`, spaces and unicode moves, its references are rewritten character for character, and `--rollback` restores the tree byte for byte. |
+| `backup-links-not-followed` | `state-backup create` refuses a junction standing in for state, and with `--allow-links` never copies what it points to. |
+| `setup-hostile-names` | `dodd setup` under an org folder with `$&`, `$1`, spaces and unicode creates the workspace, links `dodd-core`, records that exact path in `installs.json` and is idempotent; a workspace name with a trailing dot or space, a path that leaves the org, and an org folder inside the core are refused before anything is created. |
+| `move-workspace-literal` | (Windows) `move-workspace` to a path with `$&` rewrites a stored transcript and a file in the moved folder to that exact path, and `--rollback` restores them. |
+
+Each case lists the council findings of its class in `refs` (`hostile-harness.mjs`). The fixtures
+(`lib/hostile-fixtures.mjs`) build secret shapes from fragments at run time, so the repository holds no token
+shape. To cover a new command, add a case that runs it through `ctx.runChecked` (which applies the secret and
+stack-trace checks) and asserts what must stay true of the files around it. A case never leaves the
+temp folder; `hostile-harness.selftest.mjs` aims the detectors at planted leaks and checks every case.
+
+### Entry-point smoke
+
+Run `node ops/scripts/entry-smoke.mjs --base origin/stage` before opening a PR that changes code under `ops/`,
+`packages/`, `services/` or `plugins/`. A unit test imports a module; a user runs the command, and a missing import, a
+renamed export, a registry row without an action or a script that exits silently only shows up then (core #21 shipped a
+full `doctor` that crashed on a missing import with both reviewers at 9/10). It is also in CI as `entry-smoke.selftest.mjs`.
+
+- **Which entry points.** The files changed since `--base` (plus uncommitted and untracked files), `--files a,b`, or `--all`.
+  A static import graph over `ops/`, `packages/`, `services/`, `plugins/` and the control-plane scripts maps each changed
+  file to the entry points that import it, directly or through other modules; a changed workspace package selects whoever imports
+  it. A change to `lib/action-registry.json` selects `dodd.mjs`; a change to the smoke itself selects all. A changed file no
+  entry point reaches is listed ("no entry point reaches"): say in the PR which command reaches it and run that.
+- **What runs.** `ops/scripts/lib/entry-smoke-specs.mjs` holds one spec per entry point: the real arguments, the exit codes it may
+  end with and the output shape (JSON keys, a pattern). Each case gets a fresh workspace, home and temp folder under one temporary
+  folder, with no network and no port. Every case also fails on a stack trace, a missing-module error, a secret value in the output
+  or a silent exit 0. `dodd.mjs` gets one `--plan` case per promised action (a pinned list, so a deleted registry row is noticed);
+  `doctor` runs both `--quick` and the full path; the MCP server is started and asked for `initialize` and `tools/list`;
+  every hook is fed an event and must exit 0 without a crash.
+- **Adding an entry point.** A new script under `ops/scripts`, a hook in the action registry or a file in `services/mcp/bin` needs a
+  spec, or a row in `SKIPPED` that says why it is not smoked and what covers it; `entry-smoke.selftest.mjs` fails otherwise.
+- Options: `--list`, `--entry <path>[,<path>]`, `--json`. Exit 0 when all selected entry points pass, 1 when one fails.
 
 ## Checking an install
 
@@ -595,6 +649,55 @@ Get-ChildItem <workspace>\.dodd\jobs\logs -Recurse -Filter *.log | Where-Object 
 
 `scheduler.log` rotates itself at 2 MB. Run history in `run-state.db` is small and
 is kept.
+
+### Scratch folders
+
+Throwaway work (a release rehearsal, a review checkout, a headless browser profile, a
+disposable install) goes under one root, `<os temp>/dodd-scratch/` (`%TEMP%\dodd-scratch`
+on Windows, `$TMPDIR/dodd-scratch` or `/tmp/dodd-scratch` elsewhere, made absolute when
+`TMPDIR`/`TEMP` is relative; inside WSL it is the Linux `/tmp`, a different folder from the
+Windows one). Never directly in the temp folder, and never a folder without an owner marker:
+the sweeper treats a folder it cannot attribute as possibly live.
+
+- **From a script:** `createScratch(label)` in `ops/scripts/lib/scratch.mjs` makes
+  `<root>/<run-id>-<label>` with an owner marker (`.dodd-scratch-owner.json`: pid, parent pid,
+  `T3CODE_THREAD_ID` when set, platform, created, `keep_until`) and removes the folder when the
+  process ends: normal exit, `process.exit`, an uncaught error, and SIGINT, SIGTERM, SIGHUP and
+  (on Windows) SIGBREAK. If the program handles a signal itself, the folder stays until it exits.
+  `{ keep: true }` or `handle.keep()` leaves it; `keepUntil` also protects it from the sweeper
+  until then. Removal retries a file another process holds, clears read-only files, handles
+  Windows long paths, never follows a symlink or junction and refuses a folder that turns into
+  a link while it is being removed.
+- **From a shell or an agent:** `DIR=$(node ops/scripts/scratch.mjs new <label> [--keep-until 12h])`
+  makes the marked folder and prints its path; `node ops/scripts/scratch.mjs rm "$DIR"` removes it
+  (only an absolute path of a folder directly under the root; an empty or relative argument, a link
+  a folder whose owner process is still running and one whose `keep_until` is in the future are refused unless the owner is the shell running the command or, for `keep_until`, the folder was made under the same `T3CODE_THREAD_ID`; `--force` overrides both).
+  The marker names the shell that ran the command as the owner (`--owner-pid` overrides it), but
+  that shell is often gone a second later (one per tool call), so the folder is also kept until
+  `--keep-until`, 24 hours from now by default.
+- **The root must be ours:** a `dodd-scratch` that is a link, or belongs to another user on a
+  shared `/tmp`, is refused by the helper, the CLI and the sweeper.
+- **What a hard kill leaves behind** (SIGKILL, power loss, "End task") is removed by
+  `ops/scripts/scratch-sweep.mjs`. It prints a dry run by default; `--apply` removes. A folder
+  with a valid marker goes when its owner pid is gone and it is older than `--max-age-hours` (24)
+  or its `keep_until` has passed; then, oldest first, the folders whose owner is gone go until the
+  root fits `--cap-gib` (20), and it stops the moment it fits (the size is measured again before
+  each removal). The cap never takes a folder younger than `--cap-min-age-hours` (default
+  `--max-age-hours`), so at the defaults it adds nothing to the age rule. A running owner and a `keep_until`
+  in the future are never removed, even over the cap. A marker written on another platform (a
+  Windows pid seen from WSL) cannot be checked, so that folder waits 7 days. **A folder with no
+  valid marker** (missing, unreadable, a non-numeric pid, a bad time) has an unknown owner: it may be
+  a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
+  inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
+  so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone. The
+  `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
+  it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you
+  expect.
+- **`update-acceptance.mjs`** puts its disposable install here by default, copies `report.md`,
+  `report.json` and `logs/` to an evidence folder (`--evidence <dir>`, default
+  `<os temp>/dodd-evidence/<folder name>`) and deletes the install at the end unless `--keep-install`
+  (then it stays 7 days). If the copy fails, the install is kept (7 days) and the run exits nonzero.
+  An explicit `--out` is the caller's, is never deleted, and may not be inside the scratch root (refused when the path as given or where it really leads is under it, so a junction or symlink into it, or one inside a folder of it, counts).
 
 ## Troubleshooting
 

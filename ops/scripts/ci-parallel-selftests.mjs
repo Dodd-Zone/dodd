@@ -49,6 +49,7 @@ const suites = [
   'start-dashboard.selftest.mjs',
   'ci-parallel-selftests.selftest.mjs',
   'state-backup-hardening.selftest.mjs',
+  'scratch.selftest.mjs',
   {
     name: 'control-plane project grants selftest',
     cwd: '../../apps/control-plane',
@@ -101,6 +102,9 @@ const suites = [
   { name: 'control-plane source reader selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/source-reader.selftest.ts'] },
   { name: 'control-plane provider extensions selftest', cwd: '../../apps/control-plane', args: ['--conditions=react-server', '--import', 'tsx', 'scripts/provider-extensions.selftest.ts'] },
   'state-backup-safety.selftest.mjs',
+  'hostile-harness.selftest.mjs',
+  'entry-smoke.selftest.mjs',
+  'fault-preload.selftest.mjs',
   { name: '@dodd/job-config pack acceptance selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-acceptance.selftest.ts'] },
   {
     name: 'control-plane activation route selftest',

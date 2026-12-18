@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 // The v0.52 updater acceptance (E+F contract row F10, suite A): a packaged rehearsal of the update
-// path on disposable installs. Everything happens under one new temporary folder; nothing outside it
-// is written, no network or GitHub call is made (git runs with only the file protocol allowed), and
-// the dashboard ports 38472-38475 are never used.
+// path on disposable installs. Everything happens under one new temporary folder (by default under the scratch
+// root, deleted at the end; reports and logs are copied out first). Nothing else is written, no network or
+// GitHub call is made (git runs with only the file protocol allowed), and the dashboard ports 38472-38475 are never used.
 //
 //   node ops/scripts/update-acceptance.mjs [--from v0.51.0] [--candidate <ref>] [--repo <core git dir>]
-//        [--out <new folder>] [--dashboard] [--json]
+//        [--out <new folder>] [--evidence <new folder>] [--keep-install] [--rows <id,id,...>] [--dashboard] [--json]
 //
 // --repo       the core repository holding the --from tag and the candidate (default: this checkout's)
 // --candidate  the commit to release as the simulated 0.52.0 (default: HEAD of --repo)
 // --dashboard  also run the rows that need a real dashboard (Update now with a running dashboard, a
 //              refused update that leaves it running). Windows opens a console window for it.
-// --out        default: <os temp>/dodd-update-acceptance-<time>. It is kept as the evidence.
+// --out        default: a folder under the scratch root, <os temp>/dodd-scratch/<run-id>-update-acceptance
+//              (ops/scripts/lib/scratch.mjs). The whole disposable install lives there and is deleted when the
+//              run ends, whatever the way it ends (done, failed, Ctrl+C, an error), after the evidence is copied.
+//              An explicit --out is yours: it is neither deleted nor copied unless you also pass --evidence.
+// --evidence   where report.md, report.json and logs/ are copied: a new or empty folder, not under the scratch
+//              root. Default (without --out): <os temp>/dodd-evidence/<folder name>.
+// --keep-install  keep the install folder too; the sweeper leaves it alone for 7 days (scratch-sweep.mjs).
+// --rows       run only these rows, by id (later rows need the state earlier ones leave, so give a prefix of
+//              the list, such as a-setup,a-git2art); the report lists only them. For quick checks of the tool itself.
 //
 // What it builds, on local bare repositories that stand in for github.com/dodd-zone (git's insteadOf):
 // - core: main at the --from tag; the candidate folded into "Release 0.52.0" with the core's own
@@ -31,6 +39,11 @@
 // anything stops), rollback (to the previous committed selection), crash (a killed update and its
 // recovery, at several journal steps), absent (a pack whose folder is gone), damaged (a changed
 // pinned file; a damaged prepared folder).
+//
+// --faults runs a-setup and a-git2art, then the fault-injection rows (f-*): an fs call that fails (EIO, EBUSY: lib/fault-preload.mjs,
+// loaded through NODE_OPTIONS), a state.json without history, a rollback target whose manifest or receipt is gone, an update with
+// neither git nor pnpm on PATH. Each row checks that the link, state.json and the journal name one release, that the command says
+// what happened in words, and puts the world back for the next row.
 //
 // --artifacts runs only the release-artifact rows (docs/shipping.md, "The update transaction"), on
 // fixture cores that carry this checkout's updater and stubs for what a release runs (MCP server,
@@ -52,6 +65,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MARKER_FILE, createScratch, scratchRoot } from './lib/scratch.mjs';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
@@ -62,12 +76,80 @@ const REPO = path.resolve(opt('--repo', HERE));
 const CANDIDATE = opt('--candidate', 'HEAD');
 const DASHBOARD = flag('--dashboard');
 const ARTIFACTS = flag('--artifacts');
-const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), `dodd-update-acceptance-${stamp}`)));
+const FAULTS = flag('--faults');
+const KEEP_INSTALL = flag('--keep-install');
+const ONLY_ROWS = argv.includes('--rows') ? new Set(opt('--rows', '').split(',').map((s) => s.trim()).filter(Boolean)) : null;
 const win = process.platform === 'win32';
 const FORBIDDEN = new Set([38472, 38473, 38474, 38475]);
+// `..` counts only as a whole path component: a child named `..caller` is inside its parent.
+const inside = (child, parent) => { const r = path.relative(parent, child); return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r)); };
+/** The real path of `p` as far as it exists (links, junctions, 8.3 names resolved), the rest appended as written. */
+function realish(p) {
+  let cur = path.resolve(p);
+  const rest = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(cur), ...rest.reverse()); } catch { /* not there (yet): resolve its parent */ }
+    const up = path.dirname(cur);
+    if (up === cur) return path.resolve(p);
+    rest.push(path.basename(cur));
+    cur = up;
+  }
+}
 
-if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) { console.error(`update-acceptance: ${OUT} is not empty`); process.exit(2); }
+// The evidence (reports and logs) outlives the install. It is copied by an exit hook registered before
+// the scratch folder's own, so it runs first on every way out: the end of the run, an error, a signal.
+// The hook is independent of the scratch cleanup, so it also runs with --keep-install and an explicit --out.
+let EVIDENCE = argv.includes('--evidence') ? path.resolve(opt('--evidence', '')) : null;
+let evidenceSaved = false;
+let evidenceFailed = false;
+let dashStarted = false; // a dashboard this run started and has not stopped
+let fakeDash = null; // self-test only (DODD_UPDATE_ACCEPTANCE_FAULT)
+/** Copy report.md, report.json and logs/ out. True when there is nothing to copy or it worked; on failure the install is kept and the exit code is 1. */
+function saveEvidence() {
+  if (!EVIDENCE) return true;
+  if (evidenceSaved) return !evidenceFailed;
+  evidenceSaved = true;
+  try {
+    fs.mkdirSync(EVIDENCE, { recursive: true });
+    for (const f of ['report.md', 'report.json']) if (fs.existsSync(path.join(OUT, f))) fs.copyFileSync(path.join(OUT, f), path.join(EVIDENCE, f));
+    if (fs.existsSync(path.join(OUT, 'logs'))) fs.cpSync(path.join(OUT, 'logs'), path.join(EVIDENCE, 'logs'), { recursive: true });
+    console.log(`update-acceptance: evidence copied to ${EVIDENCE}`);
+    return true;
+  } catch (e) {
+    evidenceFailed = true;
+    process.exitCode = 1;
+    // The only copy of the reports and logs is in the install: do not delete it.
+    scratch?.keep(new Date(Date.now() + 7 * 24 * 3_600_000));
+    console.error(`update-acceptance: could not copy the evidence to ${EVIDENCE}: ${e.message}\nupdate-acceptance: the install, with its reports and logs, is kept at ${OUT}${scratch ? ' (the scratch sweeper leaves it for 7 days)' : ''}`);
+    return false;
+  }
+}
+/** Stop the dashboard this run started, if any, before the folder it runs from is deleted. */
+function stopLeftover() {
+  if (!dashStarted) return;
+  try { stopDash(); } catch { /* the folder goes next either way */ }
+}
+process.on('exit', () => { stopLeftover(); saveEvidence(); });
+// A signal ends the run through 'exit', so the hook above runs: stop the dashboard, copy the evidence, then the scratch cleanup.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', ...(win ? ['SIGBREAK'] : [])]) process.on(sig, () => process.exit(128 + (os.constants.signals[sig] ?? 0)));
+
+// Default: one folder under the scratch root, removed when the run ends. An explicit --out is the caller's.
+const scratch = argv.includes('--out') ? null : createScratch('update-acceptance', {
+  keepUntil: KEEP_INSTALL ? new Date(Date.now() + 7 * 24 * 3_600_000) : null,
+});
+const OUT = scratch ? scratch.dir : path.resolve(opt('--out', ''));
+if (scratch && !EVIDENCE) EVIDENCE = path.join(os.tmpdir(), 'dodd-evidence', path.basename(OUT));
+const refuse = (msg) => { console.error(`update-acceptance: ${msg}`); evidenceSaved = true; scratch?.remove(); process.exit(2); };
+if (argv.includes('--out') && !opt('--out', '')) refuse('--out needs a folder');
+// Refused when the path as given OR where it really leads is under the scratch root: a junction or symlink into the
+// root is the root, and a link inside a folder the sweeper may remove is gone with that folder, wherever it points.
+const REAL = { root: realish(scratchRoot()), out: realish(OUT), evidence: EVIDENCE ? realish(EVIDENCE) : null };
+const roots = [path.resolve(scratchRoot()), REAL.root];
+const underRoot = (given, real) => [given, real].some((p) => roots.some((r) => inside(p, r)));
+if (!scratch && underRoot(OUT, REAL.out)) refuse(`--out ${OUT} is inside the scratch root, where the sweeper would remove it: use a folder outside it, or omit --out`);
+if (EVIDENCE && (underRoot(EVIDENCE, REAL.evidence) || inside(REAL.evidence, REAL.out) || inside(REAL.out, REAL.evidence) || inside(EVIDENCE, OUT) || inside(OUT, EVIDENCE))) refuse(`the evidence folder ${EVIDENCE} must be outside the scratch root and the install folder`);
+if (EVIDENCE && fs.existsSync(EVIDENCE) && fs.readdirSync(EVIDENCE).length) refuse(`the evidence folder ${EVIDENCE} is not empty`);
+if (fs.existsSync(OUT) && fs.readdirSync(OUT).filter((n) => n !== MARKER_FILE).length) refuse(`${OUT} is not empty`);
 for (const d of ['remotes', 'src', 'org/packages', 'home', 'logs', 'evidence']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
 const ORG = path.join(OUT, 'org');
 const WS = path.join(ORG, 'ws');
@@ -219,6 +301,7 @@ function check(ok, what, detail = '') {
   return Boolean(ok);
 }
 async function row(id, title, fn) {
+  if (ONLY_ROWS && !ONLY_ROWS.has(id)) return true;
   current = { id, title, ok: true, checks: [], commands: [], seconds: 0 };
   const t0 = Date.now();
   process.stdout.write(`${id}: ${title} ... `);
@@ -233,12 +316,32 @@ async function row(id, title, fn) {
 function cmd(label, r) { current.commands.push({ label, exit: r.status, log: r.log }); return r; }
 
 // --artifacts: only the release-artifact rows (artifactRows below), on fixture cores, in seconds.
-if (ARTIFACTS) {
-  await artifactRows();
+if (ARTIFACTS || FAULTS) {
+  console.log(`update-acceptance: ${OUT} (${FAULTS ? 'fault rows only' : 'artifact rows only'})`);
+  if (scratch) console.log(`update-acceptance: the install is deleted at the end${KEEP_INSTALL ? ' (--keep-install: kept for 7 days)' : ''}; reports and logs go to ${EVIDENCE}`);
+  await artifactRows(FAULTS);
+  await injectFault(process.env.DODD_UPDATE_ACCEPTANCE_FAULT);
+  if (ONLY_ROWS && !rows.length) { console.error(`update-acceptance: --rows ${[...ONLY_ROWS].join(',')} names no row`); process.exit(2); }
   const passed = rows.filter((r) => r.ok).length;
-  fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
-  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.json')}`);
-  process.exit(passed === rows.length ? 0 : 1);
+  fs.writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify({ mode: FAULTS ? 'faults' : 'artifacts', passed, failed: rows.length - passed, rows }, null, 2)}\n`);
+  const copied = saveEvidence();
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && copied ? EVIDENCE : OUT, 'report.json')}`);
+  process.exit(passed === rows.length && copied ? 0 : 1);
+}
+
+// Self-test only (upgrade-txn.selftest.mjs): end the run as a crash or a signal would, with a stand-in
+// dashboard process running, to prove the way out stops it and still copies the evidence.
+//   dash-crash | dash-signal | signal | crash
+async function injectFault(kind) {
+  if (!kind) return;
+  if (kind.startsWith('dash')) {
+    fakeDash = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    fakeDash.unref();
+    fs.writeFileSync(path.join(LOGS, 'fake-dash.pid'), String(fakeDash.pid));
+    dashStarted = true;
+  }
+  if (kind.endsWith('crash')) throw new Error('fault injected: crash');
+  process.emit('SIGTERM', 'SIGTERM');
 }
 
 // ------------------------------------------------------------------ fixture packs
@@ -370,6 +473,7 @@ function seedWorkspace(core) {
 
 const summary = { out: OUT, port: PORT, mcpPort: MCP_PORT, from: FROM_TAG, platform: `${process.platform} ${os.release()}`, node: process.version, startedAt: new Date().toISOString() };
 console.log(`update-acceptance: ${OUT} (dashboard port ${PORT}, MCP port ${MCP_PORT})`);
+if (scratch) console.log(`update-acceptance: the install is deleted at the end${KEEP_INSTALL ? ' (--keep-install: kept for 7 days)' : ''}; reports and logs go to ${EVIDENCE}`);
 const candidate = (() => { const r = sh('git', ['-C', REPO, 'rev-parse', '--verify', `${CANDIDATE}^{commit}`]); if (r.status) throw new Error(`no candidate ${CANDIDATE}`); return r.stdout.trim(); })();
 summary.candidate = candidate;
 let rel052 = null;
@@ -587,6 +691,7 @@ function listenerPid() {
 let dashChild = null;
 async function startDash() {
   if (FORBIDDEN.has(PORT)) throw new Error('refusing a production port');
+  dashStarted = true; // before it starts: whatever got started is stopped on the way out
   const file = path.join(LOGS, `dashboard-${Date.now()}.log`);
   const args = [path.join(CORE_LINK, 'ops', 'scripts', 'dodd.mjs'), 'start', '--ws', WS, '--port', String(PORT)];
   if (win) {
@@ -602,6 +707,8 @@ async function startDash() {
   dashChild.unref();
 }
 function stopDash() {
+  dashStarted = false;
+  if (fakeDash) { try { process.kill(fakeDash.pid); } catch { /* gone */ } fakeDash = null; return { status: 0 }; }
   const r = win
     ? sh('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(CORE_LINK, 'apps', 'control-plane', 'stop-running.ps1'), '-Port', String(PORT), '-Ws', WS], { label: 'stop-running' })
     : sh(process.execPath, [path.join(CORE_LINK, 'apps', 'control-plane', 'stop-running.mjs'), '--port', String(PORT), '--ws', WS], { label: 'stop-running' });
@@ -854,6 +961,7 @@ await row('damaged', 'a changed pinned file is held and not carried; a damaged p
 finish();
 
 function finish() {
+  if (ONLY_ROWS && !rows.length) { console.error(`update-acceptance: --rows ${[...ONLY_ROWS].join(",")} names no row`); process.exit(2); }
   if (DASHBOARD) try { stopDash(); } catch { /* not running */ }
   summary.finishedAt = new Date().toISOString();
   if (summary.doctorFails) summary.doctorFails = [...summary.doctorFails];
@@ -873,13 +981,14 @@ function finish() {
     ]),
   ].join('\n');
   fs.writeFileSync(path.join(OUT, 'report.md'), md);
-  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(OUT, 'report.md')}`);
-  process.exit(passed === rows.length ? 0 : 1);
+  const copied = saveEvidence();
+  console.log(`\n${passed}/${rows.length} rows passed. Report: ${path.join(EVIDENCE && copied ? EVIDENCE : OUT, 'report.md')}`);
+  process.exit(passed === rows.length && copied ? 0 : 1);
 }
 
 // ------------------------------------------------------------------ release artifacts (--artifacts)
 
-async function artifactRows() {
+async function artifactRows(faultsOnly = false) {
   const { assembleArtifact, readManifest, MANIFEST_FILE, RECEIPT_FILE, sha256File } = await import('./lib/release-artifact.mjs');
   const { REPAIRABLE_NATIVE } = await import('./lib/doctor-artifact.mjs');
   const { prepareVersion, readReceipt, readState, samePath } = await import('./lib/versions.mjs');
@@ -900,15 +1009,105 @@ async function artifactRows() {
   /** upgrade.mjs of a core folder (by its real path: on Windows a crash can leave no link). */
   const upgradeIn = (core, args, extraEnv = {}) => node(path.join(core, 'ops', 'scripts', 'upgrade.mjs'), ['--ws', AWS, '--port', String(PORT), '--from', DL, ...args], { cwd: AORG, label: `upgrade-${args.find((a) => /^\d/.test(a)) ?? args[0]}`, extraEnv });
   const upgrade = (args, extraEnv) => upgradeIn(real(LINK), args, extraEnv);
-  const planOf = (args) => { const r = upgrade(['--check', '--json', ...args]); return { r, plan: r.status === 0 ? lastJson(r.stdout) : null }; };
+  const planOf = (args, extraEnv) => { const r = upgrade(['--check', '--json', ...args], extraEnv); return { r, plan: r.status === 0 ? lastJson(r.stdout) : null }; };
   const apply = (to, extra = [], extraEnv) => {
-    const { r, plan } = planOf(['--to', to, ...extra]);
+    const { r, plan } = planOf(['--to', to, ...extra], extraEnv);
     if (!plan?.planId) return { status: r.status, out: r.out, plan, log: r.log };
     return { ...upgrade(['--yes', '--to', to, '--expected-plan', plan.planId, ...extra], extraEnv), plan };
   };
   /** The user's commands: dodd update / dodd rollback, through the running core's dodd.mjs. */
   const dodd = (action, args) => node(path.join(real(LINK), 'ops', 'scripts', 'dodd.mjs'), [action, '--core', LINK, '--ws', AWS, ...args], { cwd: AORG, label: `dodd-${action}`, extraEnv: { DODD_DASHBOARD_PORT: String(PORT) } });
   const versionsCli = (args, extraEnv) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}`, extraEnv });
+
+  // --faults: the council's upgrade and rollback findings as fault-injection rows, on the fixture world a-setup
+  // and a-git2art build (docs/shipping.md, "Upgrade fault injection"). A fault is an fs call that fails the
+  // way a busy, locked or full disk does (lib/fault-preload.mjs, loaded through NODE_OPTIONS) or a tool the
+  // machine does not have. After each, the link, state.json and the journal must name one release, the
+  // command must say what happened in words, and the row puts the world back for the next.
+  async function faultRows() {
+    const { sha256File: digestOf } = await import('./lib/release-artifact.mjs');
+    const preload = pathToFileURL(path.join(HERE, 'ops', 'scripts', 'lib', 'fault-preload.mjs')).href;
+    // The log of injected failures is a log like the others: logs/faults.log, copied with the rest by --evidence before the install is deleted.
+    fs.mkdirSync(LOGS, { recursive: true });
+    const faultLog = path.join(LOGS, 'faults.log');
+    const inject = (faults) => ({ NODE_OPTIONS: `--import ${preload}`, DODD_FAULTS: JSON.stringify(faults), DODD_FAULT_LOG: faultLog });
+    const fired = () => { try { return fs.readFileSync(faultLog, 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
+    const stateFile = path.join(AV, 'state.json');
+    const stackTrace = (r) => /^\s+at .+:\d+:\d+\)|ERR_MODULE_NOT_FOUND|TypeError:|ReferenceError:/m.test(r.out);
+    const oneRelease = (what, v) => check(at(v) && st().current === v, `${what}: the link and state.json both name ${v}`, `link ${real(LINK)}; state ${JSON.stringify(st())}`);
+    const forward = (v) => { if (!at(v)) cmd(`forward to ${v}`, apply(v, ['--dist', 'artifact'])); };
+
+    await row('f-state-write', 'rollback while state.json cannot be written (EIO on the rename): refused in words, the links and state.json stay on the current release', async () => {
+      fs.rmSync(faultLog, { force: true });
+      const before = digestOf(stateFile);
+      const r = cmd('rollback, state write fails', versionsCli(['rollback', '--yes'], inject([{ op: 'renameSync', match: 'versions/state.json', code: 'EIO', times: 100 }])));
+      check(fired() > 0, 'the injected fault fired (otherwise this row proves nothing)', `fired ${fired()}`);
+      check(r.status !== 0 && !stackTrace(r) && /nothing changed|nothing was rolled back|--recover/.test(r.out), 'exit non-zero with a plain sentence, not a stack trace', tailOf(r));
+      oneRelease('after the failed rollback, before any recovery', '0.61.0');
+      check(digestOf(stateFile) === before, 'state.json is byte for byte what it was');
+      if (!at('0.61.0')) cmd('recover, so the next row starts from 0.61.0', upgradeIn(real(LINK), ['--recover', '--yes']));
+    });
+
+    await row('f-journal-write', 'rollback while the update journal cannot be written (EIO on its first snapshot): refused in words, nothing switched, the next rollback is not blocked', async () => {
+      fs.rmSync(faultLog, { force: true });
+      const before = digestOf(stateFile);
+      const txnsBefore = fs.readdirSync(path.join(AWS, '.dodd', 'updates', 'txn')).length;
+      const r = cmd('rollback, journal write fails', versionsCli(['rollback', '--yes'], inject([{ op: 'renameSync', match: 'from.state.json', code: 'EIO', times: 100 }])));
+      check(fired() > 0, 'the injected fault fired (otherwise this row proves nothing)', `fired ${fired()}`);
+      check(r.status !== 0 && !stackTrace(r) && /cannot write the update journal \(EIO, at from\.state\.json\)\. Nothing was switched/.test(r.out), 'exit non-zero with the promised sentence (cannot write the update journal (EIO, at from.state.json). Nothing was switched ...), not a stack trace', tailOf(r));
+      oneRelease('after the failed rollback', '0.61.0');
+      check(digestOf(stateFile) === before, 'state.json is byte for byte what it was');
+      const txns = path.join(AWS, '.dodd', 'updates', 'txn');
+      check(fs.readdirSync(txns).length === txnsBefore && !fs.existsSync(path.join(AV, 'update.pending')), 'the half-made journal, the marker and the update lock were removed', `${fs.readdirSync(txns).length} folders, was ${txnsBefore}`);
+      const last = aj();
+      const selected = ['rolled-back', 'abandoned'].includes(last.state) ? last.from : last.to;
+      check(selected?.repos?.find((x) => x.role === 'core')?.version === '0.61.0', "the last journal's selected release is 0.61.0", JSON.stringify(last.state));
+      const again = cmd('rollback again, no fault', versionsCli(['rollback', '--yes']));
+      check(again.status === 0 && at('0.60.0'), 'the next rollback is not blocked by what the failed one left', tailOf(again));
+      forward('0.61.0');
+    });
+
+    await row('f-no-history', 'a state.json without history (what the bootstrap CLI writes) still rolls back, and rolls forward again', async () => {
+      const original = fs.readFileSync(stateFile);
+      const s = JSON.parse(original);
+      delete s.repos['dodd-core'].history;
+      fs.writeFileSync(stateFile, `${JSON.stringify(s, null, 2)}\n`);
+      const r = cmd('rollback without history', versionsCli(['rollback', '--yes']));
+      check(r.status === 0 && !stackTrace(r) && at('0.60.0') && st().current === '0.60.0', 'rolled back to 0.60.0 without a crash', tailOf(r));
+      check(Array.isArray(st().history) && st().history.some((h) => h.rollback), 'the rollback is recorded in a history that now exists', JSON.stringify(st().history));
+      forward('0.61.0');
+      oneRelease('after rolling forward', '0.61.0');
+    });
+
+    await row('f-no-tools', 'an artifact core updates with neither git nor pnpm on PATH (an artifact install has neither)', async () => {
+      // PATH without any folder that holds git or pnpm (the system folders stay: Windows needs powershell for the restart)
+      const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+      const tool = (d) => ['git', 'pnpm'].some((n) => ['', '.exe', '.cmd', '.bat'].some((x) => fs.existsSync(path.join(d, n + x))));
+      const bare = (process.env[pathKey] ?? '').split(path.delimiter).filter((d) => d && !tool(d)).join(path.delimiter);
+      const probe = (n) => spawnSync(n, ['--version'], { env: { ...process.env, [pathKey]: bare }, encoding: 'utf8' });
+      check(!bare.split(path.delimiter).some(tool) && probe('git').error?.code === 'ENOENT' && probe('pnpm').error?.code === 'ENOENT', 'git and pnpm are not reachable on the PATH the row uses (planning and applying both see it)', bare.slice(0, 300));
+      const r = cmd('apply 0.61.1 without git or pnpm', apply('0.61.1', [], { [pathKey]: bare }));
+      check(r.status === 0 && !stackTrace(r) && at('0.61.1') && aj().state === 'committed', 'committed with only node on PATH', tailOf(r));
+      check(!/git|pnpm/i.test(r.out.split('\n').filter((l) => /not found|ENOENT|not recognized/i.test(l)).join('\n')), 'no "not found" for git or pnpm in the output', tailOf(r));
+    });
+
+    await row('f-damaged-previous', 'rollback to a previous artifact folder whose manifest or receipt is gone: refused in words, nothing switched', async () => {
+      const dir = folder('0.61.0');
+      const files = [MANIFEST_FILE, RECEIPT_FILE].map((f) => path.join(dir, f));
+      const saved = files.map((f) => fs.readFileSync(f));
+      for (const [i, f] of files.entries()) {
+        const label = path.basename(f);
+        fs.rmSync(f);
+        const before = digestOf(stateFile);
+        const r = cmd(`rollback without ${label}`, versionsCli(['rollback', '--yes']));
+        check(r.status !== 0 && !stackTrace(r) && at('0.61.1') && digestOf(stateFile) === before, `without ${label}: refused, no stack trace, still on 0.61.1, state.json unchanged`, tailOf(r));
+        fs.writeFileSync(f, saved[i]);
+      }
+      const ok = cmd('rollback with both files back', versionsCli(['rollback', '--yes']));
+      check(ok.status === 0 && at('0.61.0'), 'with the files back the rollback goes through', tailOf(ok));
+      forward('0.61.1');
+    });
+  }
 
   await row('a-setup', 'fixture core releases: 0.60.0 as a git release folder, 0.61.0 to 0.61.2 as release artifacts in a download folder', async () => {
     // The fixture core: this checkout's updater and its libraries, stubs for what a release runs.
@@ -997,6 +1196,11 @@ async function artifactRows() {
     check(st().kind === 'artifact' && st().current === '0.61.0' && st().previous === '0.60.0' && fs.existsSync(st().store ?? ''), 'state.json: kind artifact, previous 0.60.0, the git store kept', JSON.stringify(st()));
     check(fs.existsSync(path.join(folder('0.60.0'), '.git')), 'the git release folder 0.60.0 is still there');
   });
+
+  if (faultsOnly) {
+    await faultRows();
+    return;
+  }
 
   await row('a-crossback', 'rollback across kinds: versions.mjs rollback goes back to the git folder; the next update reuses the artifact folder that ran', async () => {
     const r = cmd('rollback', versionsCli(['rollback', '--yes']));

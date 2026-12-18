@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+// Self-test for council-queue-reporter.mjs: the merge-queue listing, the verdict it posts on a
+// group commit (as the council app, with the app's token), idempotence, no post on a transient
+// failure, and the job definition. gh is a stub over a JSON state file (fixtures/council-gh-stub.mjs).
+//
+//   node ops/scripts/council-queue-reporter.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { configKey, queueGroups, skipReason, statusFor } from './council-queue-reporter.mjs';
+import { appEnv, councilConfig } from './lib/council.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
+  }
+};
+
+const sha = (c) => c.repeat(40);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-reporter-selftest-'));
+const stateFile = path.join(tmp, 'state.json');
+const TOKEN = 'ghs_selftesttoken0123456789';
+const tokenScript = path.join(tmp, 'token.mjs');
+fs.writeFileSync(tokenScript, `process.stdout.write('${TOKEN}\\n');`);
+const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_TOKEN: TOKEN, STUB_USERS_NEED_TOKEN: '1', DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO', 'DODD_COUNCIL_AUTHOR_APP_ID', 'DODD_WORKSPACE_ROOT', 'STUB_CREATOR', 'STUB_CREATOR_ID']) delete base[k];
+const put = (st) => fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], prs: {}, ...st }));
+const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+const run = (args, env = {}) => spawnSync(process.execPath, [path.join(HERE, 'council-queue-reporter.mjs'), ...args], { encoding: 'utf8', env: { ...base, ...env } });
+const REPO = 'o/r';
+const badTokenScript = path.join(tmp, 'badtoken.mjs');
+fs.writeFileSync(badTokenScript, 'process.exit(1);');
+
+// A queue of two groups on stage: group 1 = PR 12 on the stage tip GB; group 2 = PR 9 stacked on group 1.
+const GB = sha('c');
+const G1 = sha('d');
+const G2 = sha('f');
+const PIN = (n, at = GB) => [{ context: 'dodd/council', state: 'success', description: `PASS T1 pr=${n} base=stage@${at}`, creator: { login: 'council-app[bot]', id: 5001 } }];
+const world = (extra = {}) => ({
+  commits: [
+    { sha: sha('1'), parents: [GB], subject: 'PR 12: a change' },
+    { sha: G1, parents: [GB, sha('1')], subject: 'Merge pull request #12 from o/x' },
+    { sha: sha('2'), parents: [GB], subject: 'PR 9: a change' },
+    { sha: G2, parents: [G1, sha('2')], subject: 'Merge pull request #9 from o/y' },
+  ].map((c) => ({ sha: c.sha, parents: c.parents, subject: c.subject })),
+  prs: { 12: { state: 'open', head: sha('1') }, 9: { state: 'open', head: sha('2') } },
+  statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9) },
+  queue: [
+    { state: 'AWAITING_CHECKS', baseCommit: { oid: GB }, headCommit: { oid: G1, committedDate: new Date(Date.now() - 12_000).toISOString() }, pullRequest: { number: 12 } },
+    { state: 'QUEUED', baseCommit: { oid: G1 }, headCommit: { oid: G2, committedDate: new Date(Date.now() - 7_000).toISOString() }, pullRequest: { number: 9 } },
+  ],
+  ...extra,
+});
+
+// --- the listing
+put(world());
+const env = appEnv(base, councilConfig(base));
+let groups = queueGroups(REPO, env);
+check('queueGroups: one group per group commit, in queue order, with base, head and the PRs', groups.length === 2 && groups[0].head === G1 && groups[0].base === GB && groups[0].prs.join() === '12' && groups[1].head === G2 && groups[1].base === G1, groups);
+put(world({ queue: [{ state: 'QUEUED', baseCommit: { oid: GB }, headCommit: { oid: G1, committedDate: null }, pullRequest: { number: 12 } }, { state: 'QUEUED', baseCommit: { oid: GB }, headCommit: { oid: G1, committedDate: null }, pullRequest: { number: 9 } }, { state: 'QUEUED', baseCommit: null, headCommit: null, pullRequest: { number: 5 } }] }));
+groups = queueGroups(REPO, env);
+check('queueGroups: entries of one group share it (both PRs listed); an entry with no group commit yet is skipped', groups.length === 1 && groups[0].prs.join() === '12,9', groups);
+put(world({ queue: null }));
+check('queueGroups: a repository with no merge queue has no group', queueGroups(REPO, env).length === 0);
+put(world());
+let err = null;
+try { queueGroups(REPO, { ...env, STUB_FAIL: 'graphql' }); } catch (e) { err = e.message; }
+check('queueGroups: a failed listing throws (nothing is posted for it)', /cannot list the merge queue/.test(err ?? ''), err);
+
+// --- a pass: both groups pass, success is posted on each group commit, as the app, with its token
+put(world());
+let r = run(['--repo', REPO]);
+let st = get();
+check('both groups pass: exit 0, a success on each group commit (never on a PR head)', r.status === 0 && st.posts.length === 2 && st.posts.every((p) => p.state === 'success' && p.context === 'dodd/council') && st.posts[0].sha === G1 && st.posts[1].sha === G2 && !st.posts.some((p) => p.sha === sha('1') || p.sha === sha('2')), { r, posts: st.posts });
+check('the posts carry the app token (the stub refuses any other), which is never printed', st.posts.every((p) => p.token === true) && !r.stdout.includes(TOKEN) && !r.stderr.includes(TOKEN), r);
+check('the description names the PRs and fits 140 characters', /merge group: council PASS on #12/.test(st.posts[0].description) && /#12, #9|#9/.test(st.posts[1].description) && st.posts.every((p) => p.description.length <= 140), st.posts.map((p) => p.description));
+check('the output names each group, the outcome and the latency after the group commit', /group dddddddd?\S* ?\(#12\): posted success, \d+s after the group commit/.test(r.stdout.replace(/ddddddd/, 'dddddddd')) || /group ddddddd \(#12\): posted success, \d+s after the group commit/.test(r.stdout), r.stdout);
+// idempotent: the next run posts nothing
+r = run(['--repo', REPO]);
+check('a second run posts nothing (the app already reported the same verdict)', r.status === 0 && get().posts.length === 2 && /unchanged success/.test(r.stdout), { r, posts: get().posts.length });
+
+// --- a failure: PR 9 was pushed after its PASS
+put(world({ prs: { 12: { state: 'open', head: sha('1') }, 9: { state: 'open', head: sha('7') } } }));
+r = run(['--repo', REPO]);
+st = get();
+check('a PR pushed after the group took it: success on the first group, failure naming it on the second', r.status === 0 && st.posts.length === 2 && st.posts[0].state === 'success' && st.posts[1].state === 'failure' && /#9 was merged at 2222222 but its head is now 7777777/.test(st.posts[1].description), { r, posts: st.posts });
+put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: [{ ...PIN(9)[0], creator: { login: 'mallory', id: 777 } }] } }));
+r = run(['--repo', REPO]);
+check('a PASS posted by someone else than the council app (a user with write access): failure on that group', get().posts[1]?.state === 'failure' && /who is not the council app/.test(get().posts[1]?.description), get().posts);
+put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: [{ ...PIN(9)[0], creator: { login: 'github-actions[bot]', id: 41898282 } }] } }));
+r = run(['--repo', REPO]);
+check('a PASS posted by a workflow (github-actions[bot], a PR\'s own pull_request run): failure on that group', get().posts[1]?.state === 'failure' && /posted by github-actions\[bot\]|not the council app/.test(get().posts[1]?.description), get().posts);
+put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(12) } }));
+r = run(['--repo', REPO]);
+check('a PASS copied from another PR: failure', get().posts[1]?.state === 'failure' && /given to PR #12, not #9/.test(get().posts[1]?.description), get().posts);
+put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: [] } }));
+r = run(['--repo', REPO]);
+check('a head with no council status (a PR whose workflow was edited to skip the council): failure, even though its own CI is green', get().posts[1]?.state === 'failure' && /has no dodd\/council status/.test(get().posts[1]?.description), get().posts);
+
+// --- a transient failure posts nothing and exits 1
+put(world());
+r = run(['--repo', REPO], { STUB_FAIL: 'pulls/9' });
+check('a failed PR lookup: nothing posted for that group, exit 1, said retry', r.status === 1 && get().posts.length === 1 && get().posts[0].sha === G1 && /group fffffff \(#9\): retry/.test(r.stdout), { r, posts: get().posts });
+put(world());
+r = run(['--repo', REPO], { STUB_FAIL: 'graphql' });
+check('a failed queue listing: nothing posted, exit 1', r.status === 1 && get().posts.length === 0, r);
+put(world());
+r = run(['--repo', REPO], { STUB_FAIL: 'statuses/' });
+check('a failed status POST: exit 1 and said so', r.status === 1 && /error/.test(r.stdout), r);
+
+// --- the app and the arguments
+put(world());
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_TOKEN_CMD: '' });
+check('no app token command: exit 2, nothing posted', r.status === 2 && get().posts.length === 0 && /no council app token command/.test(r.stderr), r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_BOT: '' });
+check('no app bot: exit 2, nothing posted', r.status === 2 && get().posts.length === 0, r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '' });
+check('no app id (there is no default app): exit 2, nothing posted', r.status === 2 && get().posts.length === 0 && /no council app is configured \(DODD_COUNCIL_APP_ID/.test(r.stderr), r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_BOT_ID: '' });
+check('no bot id: exit 2, nothing posted', r.status === 2 && get().posts.length === 0 && /DODD_COUNCIL_APP_BOT_ID/.test(r.stderr), r);
+r = run(['--repo', REPO], { DODD_COUNCIL_AUTHOR_APP_ID: '9001' });
+check('the council app is the authoring app (ids equal): refused, exit 2, nothing posted', r.status === 2 && get().posts.length === 0 && /authoring agents' app/.test(r.stderr), r);
+r = run(['--repo', REPO], { DODD_COUNCIL_AUTHOR_APP_ID: '4242' });
+check('a different authoring app id does not block it', r.status === 0 && get().posts.length === 2, { r, posts: get().posts.length });
+put(world());
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_BOT_ID: '5002' });
+check('the configured bot id is not the bot account\'s id (looked up with the app token): refused, nothing posted, exit 1', r.status === 1 && get().posts.length === 0 && /has user id 5001, not the configured DODD_COUNCIL_APP_BOT_ID 5002/.test(r.stderr), r);
+put(world({ users: { 'council-app[bot]': { id: 5001, type: 'User' } } }));
+r = run(['--repo', REPO]);
+check('the configured login is not a bot account: refused, nothing posted', r.status === 1 && get().posts.length === 0 && /is not a bot account/.test(r.stderr), r);
+put(world());
+r = run([]);
+check('no repository: exit 2', r.status === 2 && /no repository/.test(r.stderr), r);
+r = run([], { DODD_MODULE_CONFIG: JSON.stringify({ councilRepo: REPO, councilAppId: '9001', councilAppBotId: '5001', councilAppBot: 'council-app[bot]', councilAppTokenCommand: [process.execPath, tokenScript] }), DODD_COUNCIL_APP_ID: '', DODD_COUNCIL_APP_BOT_ID: '', DODD_COUNCIL_APP_BOT: '', DODD_COUNCIL_APP_TOKEN_CMD: '' });
+check('the scheduler passes the repository, the app id, the bot id and login and the token command in the module config', r.status === 0 && get().posts.length === 2, { r, posts: get().posts.length });
+put(world());
+r = run(['--repo', REPO, '--dry-run']);
+check('--dry-run decides and posts nothing', r.status === 0 && get().posts.length === 0 && /would-post success/.test(r.stdout), r);
+const ws = path.join(tmp, 'ws');
+fs.mkdirSync(ws);
+put(world());
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws });
+const rec = JSON.parse(fs.readFileSync(path.join(ws, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
+check('under the scheduler the run is recorded without a token (the job\'s declared output)', r.status === 0 && rec.repo === REPO && rec.failed === false && rec.groups.length === 2 && !JSON.stringify(rec).includes(TOKEN) && /council-queue-reporter\/last-run\.json/.test(fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'jobs', 'council-queue-reporter', 'config.yaml'), 'utf8')), { r, rec });
+check('an unknown argument is a usage error', run(['--repo', REPO, '--force']).status === 2);
+check('statusFor: success or failure with the verdict summary', statusFor({ ok: true, summary: 'council PASS on #1' }).state === 'success' && statusFor({ ok: false, summary: 'x' }).state === 'failure' && statusFor({ ok: false, summary: 'y'.repeat(300) }).description.length === 140);
+
+// --- paging: every page of entries is read; a queue too long to read fails closed
+const one = (n, head, base, pr) => ({ state: 'QUEUED', baseCommit: { oid: base }, headCommit: { oid: head, committedDate: null }, pullRequest: { number: pr } });
+put(world({ queue: undefined, queuePages: [[one(0, G1, GB, 12)], [one(0, G2, G1, 9)]] }));
+r = run(['--repo', REPO]);
+check('entries on a second page are judged too (hasNextPage / endCursor)', r.status === 0 && get().posts.length === 2 && get().graphqlCalls >= 2, { r, calls: get().graphqlCalls });
+put(world({ queue: undefined, queuePages: Array.from({ length: 25 }, () => [one(0, G1, GB, 12)]) }));
+r = run(['--repo', REPO]);
+check('a queue longer than the page limit fails closed: nothing posted, exit 1', r.status === 1 && get().posts.length === 0 && /more than 20 pages/.test(r.stderr), r);
+
+// --- a group of two PRs (both merged onto the same base): the queue's PR list must equal the commits' PR numbers
+const two = (extra = {}) => world({ queue: [one(0, G2, GB, 12), one(0, G2, GB, 9)], ...extra });
+put(two());
+r = run(['--repo', REPO]);
+check('a two-PR group with the same PRs in the queue and in the commits passes', r.status === 0 && get().posts.length === 1 && get().posts[0].sha === G2 && get().posts[0].state === 'success', { r, posts: get().posts });
+put(two({ queue: [one(0, G2, GB, 12)] }));
+r = run(['--repo', REPO]);
+check('a commit naming a PR the queue does not list for the group (a spoofed subject): failure on the group', get().posts[0]?.state === 'failure' && /PR #9, which the merge queue does not list/.test(get().posts[0]?.description), { r, posts: get().posts });
+put(two({ queue: [one(0, G2, GB, 12), one(0, G2, GB, 9), one(0, G2, GB, 4)] }));
+r = run(['--repo', REPO]);
+check('a PR the queue lists but no commit merges: failure on the group', get().posts[0]?.state === 'failure' && /lists PR #4 for this group/.test(get().posts[0]?.description), { r, posts: get().posts });
+put(two({ queue: [one(0, G2, GB, 12), one(0, G2, G1, 9)] }));
+r = run(['--repo', REPO]);
+check('entries of one group that disagree on its base: nothing posted, exit 1', r.status === 1 && get().posts.length === 0 && /disagree on its base/.test(r.stdout), r);
+
+// --- permanent lookup errors are a verdict; transient ones post nothing
+put(world({ prs: { 12: { state: 'open', head: sha('1') } } }));
+r = run(['--repo', REPO]);
+check('a PR that cannot be found (HTTP 404) is a failure verdict on its group, not a retry', get().posts.some((p) => p.sha === G2 && p.state === 'failure') && !/retry/.test(r.stdout), { r, posts: get().posts });
+
+// --- the app identity must be real: app id, bot login and bot id name one app (apps/<slug> and users/<bot>, looked up with the app token)
+put(world({ apps: { 'dodd-agent': { id: 4242 } }, users: { 'dodd-agent[bot]': { id: 369341635, type: 'Bot' } } }));
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '7777', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' });
+check('another app\'s id configured with the authoring agents\' bot and bot id: refused, nothing posted', r.status === 1 && get().posts.length === 0 && /the app dodd-agent has id 4242, not the configured DODD_COUNCIL_APP_ID 7777/.test(r.stderr), r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '4242', DODD_COUNCIL_AUTHOR_APP_ID: '4242', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' });
+check('the authoring app itself: refused (exit 2)', r.status === 2 && get().posts.length === 0, r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '7777' });
+check('an app id that is not the id of the app named by the bot: refused', r.status === 1 && get().posts.length === 0 && /has id 9001, not the configured DODD_COUNCIL_APP_ID 7777/.test(r.stderr), r);
+
+// --- a 404 on the group's commit listing posts nothing and retries (it is not a verdict)
+put(world());
+r = run(['--repo', REPO], { STUB_404: 'per_page=100' });
+check('a 404 on the group commit listing: nothing posted, retry, exit 1', r.status === 1 && get().posts.length === 0 && /retry/.test(r.stdout), r);
+
+// --- concurrent runs: an existing failure of the app is not flipped back to success
+put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: [{ context: 'dodd/council', state: 'failure', description: 'merge group: not passed: someone else decided', creator: { login: 'council-app[bot]', id: 5001 } }] } }));
+r = run(['--repo', REPO]);
+check('the app\'s newest status on the group is a failure and the verdict is success: not overwritten', r.status === 0 && get().posts.length === 1 && get().posts[0].sha === G1 && /group fffffff \(#9\): decided/.test(r.stdout), { r, posts: get().posts });
+const cur = (state, description, creatorId = '5001') => ({ state, description, creatorId });
+check('skipReason: identical verdict, own failure over success, others\' statuses and a changed verdict', skipReason(cur('success', 'd'), '5001', 'success', 'd') === 'unchanged' && skipReason(cur('failure', 'x'), '5001', 'success', 'y') === 'decided' && skipReason(cur('success', 'x'), '5001', 'failure', 'y') === null && skipReason(cur('failure', 'x', '777'), '5001', 'success', 'y') === null && skipReason(null, '5001', 'success', 'y') === null);
+
+// --- the wrong token: posts by another creator stop the run, once, and are not retried until the configuration changes
+const ws2 = path.join(tmp, 'ws2');
+fs.mkdirSync(ws2);
+put(world());
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2, STUB_CREATOR: 'other-app[bot]', STUB_CREATOR_ID: '777' });
+const recOf2 = () => JSON.parse(fs.readFileSync(path.join(ws2, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
+let rec2 = JSON.parse(fs.readFileSync(path.join(ws2, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
+check('a status created by another account than the configured bot: exit 1, the message says so, the run stopped after one post', r.status === 1 && get().posts.length === 1 && /not the configured council app bot 5001/.test(r.stderr) && rec2.fatal?.code === 'wrong-token' && !JSON.stringify(rec2).includes(TOKEN), { r, rec2 });
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2 });
+check('the next run refuses to post at all (no loop of wrong statuses), exit 1', r.status === 1 && get().posts.length === 1 && /not posting/.test(r.stderr), { r, posts: get().posts.length });
+r = run(['--repo', REPO, '--dry-run'], { DODD_WORKSPACE_ROOT: ws2 });
+check('--dry-run ignores the marker (says so), posts nothing and does not touch the record', r.status === 0 && /ignores it/.test(r.stderr) && recOf2().fatal?.code === 'wrong-token', { r, rec: recOf2() });
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2, DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript, 'second']) });
+check('a changed app configuration clears the marker: it posts again', r.status === 0 && get().posts.length >= 2, { r, posts: get().posts.length });
+check('configKey changes with the app id, bot id and token command and is not the token', configKey(councilConfig(base)) !== configKey(councilConfig({ ...base, DODD_COUNCIL_APP_ID: '9002' })) && configKey(councilConfig(base)) !== configKey(councilConfig({ ...base, DODD_COUNCIL_APP_BOT_ID: '5009' })) && !configKey(councilConfig(base)).includes(TOKEN));
+
+// --- the run record is written for failed runs too
+const ws3 = path.join(tmp, 'ws3');
+fs.mkdirSync(ws3);
+const recOf = (w) => JSON.parse(fs.readFileSync(path.join(w, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
+put(world());
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws3, DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, badTokenScript]) });
+check('a token command failure is recorded (failed, with the error, no token) and exits 1', r.status === 1 && recOf(ws3).failed === true && /token command failed/.test(recOf(ws3).error) && get().posts.length === 0, { r, rec: recOf(ws3) });
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws3, STUB_FAIL: 'graphql' });
+check('a queue listing failure is recorded too', r.status === 1 && recOf(ws3).failed === true && /cannot list the merge queue/.test(recOf(ws3).error), { r, rec: recOf(ws3) });
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws3, DODD_COUNCIL_APP_ID: '' });
+check('a missing configuration is recorded too (exit 2)', r.status === 2 && recOf(ws3).failed === true && /no council app is configured/.test(recOf(ws3).error), { r, rec: recOf(ws3) });
+
+// --- the job definition: a token-free node job in the updates module, shipped disabled
+const cfg = fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'jobs', 'council-queue-reporter', 'config.yaml'), 'utf8');
+const manifest = fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'dodd.module.yaml'), 'utf8');
+check('job: a node job (model none, no Claude tokens) that runs this script from the core root', /^runner: node$/m.test(cfg) && /^model: none$/m.test(cfg) && /ops\/scripts\/council-queue-reporter\.mjs/.test(cfg) && /^  base: code$/m.test(cfg), cfg);
+check('job: ships disabled and is scheduled every minute (a queue check waits for it)', /^enabled: false$/m.test(cfg) && /^cron: "\*\/1 \* \* \* \*"/m.test(cfg) && /^managedBy: jobs$/m.test(cfg), cfg);
+check('the module config declares the repository, the app id, the bot id and login, the token command and the authoring app id, with no default app', ['councilRepo', 'councilAppId', 'councilAppBotId', 'councilAppBot', 'councilAppTokenCommand', 'councilAuthorAppId'].every((k) => manifest.includes(k)) && !/6228417|dodd-agent/.test(manifest), manifest);
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`council-queue-reporter selftest: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

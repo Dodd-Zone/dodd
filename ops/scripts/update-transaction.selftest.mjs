@@ -208,6 +208,28 @@ try {
     const d = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: live, now: new Date(Date.now() + 2000) });
     check('T6 after the first finishes, the next begins', d.ok && !fs.existsSync(`${updateLockFile(f)}.takeover`));
   }
+  // ---------------------------------------------------------------- T6b: a disk that refuses the journal
+  {
+    const f = fixture();
+    const live = snapOf({ [process.pid]: 'born-1' });
+    const realRename = fs.renameSync;
+    let fired = 0;
+    fs.renameSync = (from, to, ...rest) => { if (String(to).includes('from.state.json')) { fired++; const e = new Error('EIO: injected'); e.code = 'EIO'; throw e; } return realRename(from, to, ...rest); };
+    let err = null;
+    try { begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live }); } catch (e) { err = e; } finally { fs.renameSync = realRename; }
+    check('T6b a journal that cannot be written throws a coded txn-write error naming the errno and the step', fired > 0 && err?.code === 'txn-write' && /EIO, at from\.state\.json/.test(err.message) && err.step === 'from.state.json', err?.message);
+    check('T6b ...and leaves nothing behind: no transaction folder, no marker, no update lock',
+      (!fs.existsSync(txnRoot(f.ws)) || fs.readdirSync(txnRoot(f.ws)).length === 0) && !fs.existsSync(path.join(f.root, 'update.pending')) && !fs.existsSync(updateLockFile(f)));
+    // An error that is not a failed disk call keeps its own code and message (here: a bad tree, not an errno).
+    const oddRename = fs.renameSync;
+    fs.renameSync = (from, to, ...rest) => { if (String(to).includes('from.state.json')) throw new TypeError('not a disk error'); return oddRename(from, to, ...rest); };
+    let odd = null;
+    try { begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live }); } catch (e) { odd = e; } finally { fs.renameSync = oddRename; }
+    check('T6b a non-disk error from begin() is not relabelled as a journal write failure, and is cleaned up too', odd instanceof TypeError && odd.code !== 'txn-write' && !fs.existsSync(updateLockFile(f)), odd?.message);
+    const again = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live });
+    check('T6b ...so the next begin is admitted', again.ok, again.message);
+    advance(again.txn, 'abandoned');
+  }
   {
     const f = fixture();
     const txn = startTxn(f);

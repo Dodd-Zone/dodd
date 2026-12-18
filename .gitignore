@@ -38,3 +38,6 @@ __pycache__/
 
 # A release artifact's manifest (build-artifact.mjs); in a git checkout it is a stray file
 /dodd-release.json
+
+# TypeScript incremental caches (also under node_modules/.cache)
+*.tsbuildinfo

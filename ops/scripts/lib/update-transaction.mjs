@@ -212,21 +212,39 @@ export function begin({ workspace, root = null, kind = 'update', planId = null, 
   const id = `${now.toISOString().replace(/[:.]/g, '-')}-${ownerPid}`;
   const taken = admitUpdate({ workspace: ws, root, ownerPid, snapshot }, id);
   if (!taken.ok) return taken;
-  if (root) writeAtomic(markerFile(root), { workspace: ws, journal: id });
   const txn = txnOf(ws, root, id);
-  fs.mkdirSync(txn.dir, { recursive: true });
-  const lockBytes = readBytes(path.join(ws, LOCK_FILE_NAME));
-  putBytes(path.join(txn.dir, 'from.lock.json'), lockBytes);
-  putBytes(path.join(txn.dir, 'from.state.json'), root ? readBytes(path.join(root, 'state.json')) : null);
-  writeRecoverScripts(txn.dir, ws, from.repos);
-  const journal = {
-    schema: TXN_SCHEMA, id, kind, state: 'preparing', pid: ownerPid, birth: taken.birth, startedAt: now.toISOString(), updatedAt: now.toISOString(),
-    layout: root ? 'versions' : 'single', root: root ? path.resolve(root) : null, planId, from: { lock: lockInfo(lockBytes), repos: from.repos }, to: null,
-    consents: { stopped: [], adopted: [], ...consents }, migrationRun: null, result: null,
-  };
-  writeAtomic(journalFile(txn.dir), journal);
-  return { ok: true, txn, journal };
+  let step = 'marker';
+  try {
+    if (root) writeAtomic(markerFile(root), { workspace: ws, journal: id });
+    step = 'folder';
+    fs.mkdirSync(txn.dir, { recursive: true });
+    const lockBytes = readBytes(path.join(ws, LOCK_FILE_NAME));
+    step = 'from.lock.json';
+    putBytes(path.join(txn.dir, 'from.lock.json'), lockBytes);
+    step = 'from.state.json';
+    putBytes(path.join(txn.dir, 'from.state.json'), root ? readBytes(path.join(root, 'state.json')) : null);
+    step = 'recover scripts';
+    writeRecoverScripts(txn.dir, ws, from.repos);
+    step = 'journal';
+    const journal = {
+      schema: TXN_SCHEMA, id, kind, state: 'preparing', pid: ownerPid, birth: taken.birth, startedAt: now.toISOString(), updatedAt: now.toISOString(),
+      layout: root ? 'versions' : 'single', root: root ? path.resolve(root) : null, planId, from: { lock: lockInfo(lockBytes), repos: from.repos }, to: null,
+      consents: { stopped: [], adopted: [], ...consents }, migrationRun: null, result: null,
+    };
+    writeAtomic(journalFile(txn.dir), journal);
+    return { ok: true, txn, journal };
+  } catch (error) {
+    // A disk that refuses the journal: take back what this call made (the marker, the half-made transaction folder and the
+    // update lock), so nothing is left that names a transaction that never started. The caller gets a coded error to report.
+    try { if (root && readJsonOrNull(markerFile(root))?.journal === id) fs.rmSync(markerFile(root), { force: true }); } catch { /* best effort */ }
+    try { fs.rmSync(txn.dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    try { taken.release(); } catch { /* best effort */ }
+    // Only a failed disk call is a write failure (its code is an errno name); anything else keeps its own error.
+    if (!/^E[A-Z0-9]+$/.test(String(error.code))) throw error;
+    throw Object.assign(new Error(`cannot write the update journal (${error.code}, at ${step})`), { code: 'txn-write', step, cause: error });
+  }
 }
+const readJsonOrNull = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
 /**
  * Move the journal to `state` (an atomic, flushed write). `patch` may set `to` with `toLock`

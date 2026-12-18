@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext",
-    "lib": ["ES2022"], "allowImportingTsExtensions": true, "noEmit": true,
+    "lib": ["ES2022"], "allowImportingTsExtensions": true, "noEmit": true, "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/tsconfig.tsbuildinfo",
     "strict": true, "esModuleInterop": true, "skipLibCheck": true,
     "types": ["node"]
   },

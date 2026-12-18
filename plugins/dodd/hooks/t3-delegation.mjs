@@ -19,3 +19,32 @@ export function delegatedClaudeSession(transcript, env) {
   }
   return false;
 }
+
+// Codex marks spawned children with thread_source "subagent" in session_meta.
+// A recognized source wins over the T3 ID, including "user" for an owner.
+export function delegatedCodexSession(transcript, env = {}) {
+  const first = String(transcript).split(/\r?\n/, 1)[0];
+  let row;
+  try {
+    row = JSON.parse(first);
+  } catch {
+    // Unreadable metadata leaves the source unknown.
+  }
+  const source = row?.type === "session_meta" ? row.payload?.thread_source : undefined;
+  if (source === "subagent") return true;
+  if (source === "user") return false;
+  return delegatedThreadId(env);
+}
+
+// T3 names a delegated task's thread "thread:delegated-task:...".
+export function delegatedThreadId(env) {
+  return /^thread:delegated-task:/.test(String(env.T3CODE_THREAD_ID ?? ""));
+}
+
+/** Is this session a delegated child, whose last message is its result? */
+export function delegatedSession(transcript, env) {
+  const harness = env.DODD_HARNESS || "claude-code";
+  if (harness === "claude-code") return delegatedClaudeSession(transcript, env);
+  if (harness === "codex") return delegatedCodexSession(transcript, env);
+  return delegatedThreadId(env);
+}
