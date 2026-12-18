@@ -81,6 +81,14 @@ r = run('council-status.mjs', status([]), { DODD_COUNCIL_AUTHOR_APP_ID: '9001' }
 check('the council app is the authoring app: refused, nothing posted', r.status === 1 && get().posts.length === 0 && /authoring agents' app/.test(r.stderr), r);
 r = run('council-status.mjs', status([]), { DODD_COUNCIL_AUTHOR_APP_ID: '9002' });
 check('a different authoring app id does not block posting', r.status === 0 && get().posts.length === 1, r);
+put({ prs: { 7: { state: 'open', head: H('a') } }, ...{ apps: { 'dodd-agent': { id: 4242 } }, users: { 'dodd-agent[bot]': { id: 369341635, type: 'Bot' } } } });
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_ID: '7777', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' });
+check('another app\'s id with the authoring agents\' bot and bot id (the app named by the bot has another id): refused, nothing posted', r.status === 1 && get().posts.length === 0 && /the app dodd-agent has id 4242, not the configured DODD_COUNCIL_APP_ID 7777/.test(r.stderr), r);
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_ID: '4242', DODD_COUNCIL_AUTHOR_APP_ID: '4242', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' });
+check('the authoring app itself (its id configured as both): refused', r.status === 1 && get().posts.length === 0 && /authoring agents' app/.test(r.stderr), r);
+put({ prs: { 7: { state: 'open', head: H('a') } } });
+r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_BOT: 'ghost-app[bot]' });
+check('a bot login that is no GitHub App: refused, nothing posted', r.status === 1 && get().posts.length === 0 && /ghost-app/.test(r.stderr), r);
 put({ prs: { 7: { state: 'open', head: H('a') } } });
 r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_BOT_ID: '4242' });
 check('the configured bot id differs from the bot\'s real id (checked with the app token): refused, nothing posted', r.status === 1 && get().posts.length === 0 && /not the configured DODD_COUNCIL_APP_BOT_ID 4242/.test(r.stderr), r);
@@ -166,12 +174,13 @@ check('verifyBot: looked up with the app token, which must resolve to the config
   const cfg = councilConfig(env);
   const ae = appEnv(env, cfg);
   verifyBot(cfg, ae);
+  const badApp = (id) => { try { verifyBot({ ...cfg, appId: id }, ae); return false; } catch (e) { return /not the configured DODD_COUNCIL_APP_ID/.test(e.message); } };
   const bad = (id) => { try { verifyBot({ ...cfg, botId: id }, ae); return false; } catch (e) { return /not the configured/.test(e.message); } };
   put({ users: { 'council-app[bot]': { id: 5001, type: 'User' } } });
   let notBot = false;
   try { verifyBot(cfg, ae); } catch (e) { notBot = /not a bot account/.test(e.message); }
   put({});
-  return bad('777') && notBot;
+  return bad('777') && badApp('7777') && notBot;
 })());
 const T = (state, creator, creatorId, description = D7) => ({ state, description, creator, creatorId }); // what councilStatusOf returns
 const posters = new Set(['1001']);

@@ -8,6 +8,7 @@
 //                                              creator STUB_CREATOR / STUB_CREATOR_ID (default "council-app[bot]", 5001);
 //                                              refused with 403 unless GH_TOKEN equals STUB_TOKEN (when that is set);
 //                                              posts record `token: true|false` (the fake token matched), never the token
+//   GET apps/<slug>                            state.apps[slug] = { id } (default: council-app = 9001)
 //   GET users/<login>                          (403 when STUB_USERS_NEED_TOKEN is set and GH_TOKEN is not STUB_TOKEN) state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
 //   graphql (merge queue)                      state.queue = null (no queue) or the entries' nodes
 //                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }];
@@ -23,6 +24,7 @@ const file = process.env.STUB_STATE;
 const st = JSON.parse(fs.readFileSync(file, 'utf8'));
 const full = args.slice(1).find((a) => !a.startsWith('--')) ?? '';
 const endpoint = full.split('?')[0];
+if (process.env.STUB_404 && full.includes(process.env.STUB_404)) { process.stderr.write('HTTP 404: Not Found\n'); process.exit(1); }
 if (process.env.STUB_FAIL && full.includes(process.env.STUB_FAIL)) { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
 const out = (v) => { process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v)); process.exit(0); };
 let m;
@@ -56,6 +58,12 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
 if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
   if (args.includes('--jq')) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(',')}\t${c.subject}`).join('\n') + '\n');
   out({ status: st.compare?.[m[1]] ?? 'ahead' });
+}
+if ((m = /^apps\/([^/]+)$/.exec(endpoint))) {
+  const slug = decodeURIComponent(m[1]);
+  const a = st.apps?.[slug] ?? (slug === 'council-app' ? { id: 9001 } : null);
+  if (!a) { process.stderr.write('HTTP 404\n'); process.exit(1); }
+  out({ id: a.id, slug });
 }
 if ((m = /^users\/([^/]+)$/.exec(endpoint))) {
   if (process.env.STUB_TOKEN && process.env.STUB_USERS_NEED_TOKEN && process.env.GH_TOKEN !== process.env.STUB_TOKEN) { process.stderr.write('HTTP 403: not the app token\n'); process.exit(1); }

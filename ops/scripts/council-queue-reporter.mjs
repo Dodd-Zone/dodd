@@ -21,10 +21,11 @@
 // there does not already decide it (read again right before posting, so two runs at once cannot
 // flip a failure back to success). A transient lookup failure posts nothing (the entry would be
 // ejected for a hiccup) and the next run tries again, the queue waits up to its check timeout (60
-// minutes in the ruleset); a permanent one (HTTP 404 or 422 on the PR or the verdict's base) is a
-// failure verdict. After posting, the status's creator must be the configured bot id: if it is not
+// minutes in the ruleset); a permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit; not on the
+// group's commit listing, which is always retried) is a failure verdict. After posting, the status's creator must be the configured bot id: if it is not
 // (the token belongs to another app), the run stops with that message and records it, and the next
-// runs refuse to post until the configuration changes (no loop of wrong statuses).
+// runs refuse to post until the configuration changes or last-run.json is deleted (no loop of wrong statuses);
+// --dry-run ignores that marker and does not write the record.
 // Under the scheduler (DODD_WORKSPACE_ROOT) every run, failed ones too, writes its outcome, without any
 // token, to <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
 // Exit 0 every group judged (or no group), 1 a lookup or post failed, 2 usage or no usable council app.
@@ -33,7 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
-import { isPermanentError, judgeGroup } from './council-gate.mjs';
+import { judgeGroup } from './council-gate.mjs';
 import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
@@ -131,13 +132,12 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     try {
       verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters, expected: g.prs });
     } catch (e) {
-      if (isPermanentError(e)) verdict = { ok: false, retry: false, summary: `not passed: cannot read the group (${e.message})` };
-      else {
-        row.outcome = 'retry';
-        row.description = e.message;
-        failed = true;
-        continue;
-      }
+      // what escapes judgeGroup is the group's commit listing (the PR and base lookups are judged inside it):
+      // even a 404 there may be a transient miss (a group commit not yet readable), so it posts nothing and retries
+      row.outcome = 'retry';
+      row.description = e.message;
+      failed = true;
+      continue;
     }
     if (verdict.retry) {
       row.outcome = 'retry';
@@ -165,7 +165,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
         row.outcome = 'error';
         row.description = `the status was created by ${mine?.creator ?? 'nobody'} (id ${mine?.creatorId ?? 'none'}), not the configured council app bot ${cfg.botId}`;
         failed = true;
-        throw new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes`);
+        throw new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes or last-run.json is deleted`);
       }
       row.outcome = 'posted';
       if (g.committedAt && !Number.isNaN(Date.parse(g.committedAt))) row.latencySec = Math.round((now() - Date.parse(g.committedAt)) / 1000);
@@ -215,7 +215,7 @@ if (isMainModule(import.meta.url)) {
   }
   const root = process.env.DODD_WORKSPACE_ROOT || null;
   const record = (repo, res) => {
-    if (!root) return;
+    if (!root || o.dryRun) return; // a dry run neither posts nor touches the record (it would erase a fatal marker)
     try {
       writeLastRun(root, repo, res);
     } catch (e) {
@@ -238,8 +238,9 @@ if (isMainModule(import.meta.url)) {
   }
   const key = configKey(cfg);
   const marker = root ? fatalMarker(root, key) : null;
-  if (marker) {
-    console.error(`council-queue-reporter: not posting: ${marker.message} (recorded ${marker.at}). Change the configuration to try again`);
+  if (marker && o.dryRun) console.error(`council-queue-reporter: note: real runs are stopped by a recorded problem (${marker.message}); this dry run posts nothing and ignores it`);
+  else if (marker) {
+    console.error(`council-queue-reporter: not posting: ${marker.message} (recorded ${marker.at}). Change the council app configuration, or delete ${recordPath(root)} once it is fixed, to try again`);
     process.exit(1);
   }
   let res;

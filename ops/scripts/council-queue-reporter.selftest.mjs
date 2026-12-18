@@ -181,6 +181,20 @@ put(world({ prs: { 12: { state: 'open', head: sha('1') } } }));
 r = run(['--repo', REPO]);
 check('a PR that cannot be found (HTTP 404) is a failure verdict on its group, not a retry', get().posts.some((p) => p.sha === G2 && p.state === 'failure') && !/retry/.test(r.stdout), { r, posts: get().posts });
 
+// --- the app identity must be real: app id, bot login and bot id name one app (apps/<slug> and users/<bot>, looked up with the app token)
+put(world({ apps: { 'dodd-agent': { id: 4242 } }, users: { 'dodd-agent[bot]': { id: 369341635, type: 'Bot' } } }));
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '7777', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' });
+check('another app\'s id configured with the authoring agents\' bot and bot id: refused, nothing posted', r.status === 1 && get().posts.length === 0 && /the app dodd-agent has id 4242, not the configured DODD_COUNCIL_APP_ID 7777/.test(r.stderr), r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '4242', DODD_COUNCIL_AUTHOR_APP_ID: '4242', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' });
+check('the authoring app itself: refused (exit 2)', r.status === 2 && get().posts.length === 0, r);
+r = run(['--repo', REPO], { DODD_COUNCIL_APP_ID: '7777' });
+check('an app id that is not the id of the app named by the bot: refused', r.status === 1 && get().posts.length === 0 && /has id 9001, not the configured DODD_COUNCIL_APP_ID 7777/.test(r.stderr), r);
+
+// --- a 404 on the group's commit listing posts nothing and retries (it is not a verdict)
+put(world());
+r = run(['--repo', REPO], { STUB_404: 'per_page=100' });
+check('a 404 on the group commit listing: nothing posted, retry, exit 1', r.status === 1 && get().posts.length === 0 && /retry/.test(r.stdout), r);
+
 // --- concurrent runs: an existing failure of the app is not flipped back to success
 put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: [{ context: 'dodd/council', state: 'failure', description: 'merge group: not passed: someone else decided', creator: { login: 'council-app[bot]', id: 5001 } }] } }));
 r = run(['--repo', REPO]);
@@ -193,11 +207,14 @@ const ws2 = path.join(tmp, 'ws2');
 fs.mkdirSync(ws2);
 put(world());
 r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2, STUB_CREATOR: 'other-app[bot]', STUB_CREATOR_ID: '777' });
+const recOf2 = () => JSON.parse(fs.readFileSync(path.join(ws2, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
 let rec2 = JSON.parse(fs.readFileSync(path.join(ws2, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8'));
 check('a status created by another account than the configured bot: exit 1, the message says so, the run stopped after one post', r.status === 1 && get().posts.length === 1 && /not the configured council app bot 5001/.test(r.stderr) && rec2.fatal?.code === 'wrong-token' && !JSON.stringify(rec2).includes(TOKEN), { r, rec2 });
 r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2 });
 check('the next run refuses to post at all (no loop of wrong statuses), exit 1', r.status === 1 && get().posts.length === 1 && /not posting/.test(r.stderr), { r, posts: get().posts.length });
-r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2, DODD_COUNCIL_APP_ID: '9002' });
+r = run(['--repo', REPO, '--dry-run'], { DODD_WORKSPACE_ROOT: ws2 });
+check('--dry-run ignores the marker (says so), posts nothing and does not touch the record', r.status === 0 && /ignores it/.test(r.stderr) && recOf2().fatal?.code === 'wrong-token', { r, rec: recOf2() });
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws2, DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript, 'second']) });
 check('a changed app configuration clears the marker: it posts again', r.status === 0 && get().posts.length >= 2, { r, posts: get().posts.length });
 check('configKey changes with the app id, bot id and token command and is not the token', configKey(councilConfig(base)) !== configKey(councilConfig({ ...base, DODD_COUNCIL_APP_ID: '9002' })) && configKey(councilConfig(base)) !== configKey(councilConfig({ ...base, DODD_COUNCIL_APP_BOT_ID: '5009' })) && !configKey(councilConfig(base)).includes(TOKEN));
 

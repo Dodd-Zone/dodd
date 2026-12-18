@@ -132,6 +132,12 @@ check('judgeGroup: a PR that is gone (HTTP 404) fails the group and is not a ret
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ covered: () => { throw new Error('gh api compare failed: HTTP 422'); } }) });
 check('judgeGroup: a verdict base that cannot be compared (HTTP 422) fails the group and is not a retry', !v.ok && !v.retry, v);
 
+// a 404 on the status lookup of a head is not a verdict: only the PR and the verdict's base lookups are permanent
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: () => { throw new Error('gh api statuses failed: HTTP 404'); } }) });
+check('judgeGroup: a 404 on the council status lookup is a retry, not a failure', !v.ok && v.retry, v);
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ covered: () => { throw new Error('gh api compare failed: HTTP 404'); } }) });
+check('judgeGroup: a 404 on the verdict\'s base comparison fails the group (permanent)', !v.ok && !v.retry, v);
+
 // --- the CLI over the gh stub: statuses, the compare listing and the council app from the environment. It posts nothing.
 const sha = (c) => c.repeat(40);
 const tab = (c) => ({ sha: c.sha, parents: c.parents, subject: c.subject });

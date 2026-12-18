@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { runGh } from './lib/gh.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { STAGE, passedPushChecks, sleepSync } from './lib/release-flow.mjs';
-import { baseCovered, councilStatusOf, trustedCouncilPass, trustedPosters } from './lib/council.mjs';
+import { baseCovered, councilConfig, councilStatusOf, requireCouncilIdentity, trustedCouncilPass, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
@@ -165,7 +165,15 @@ function checkMembers(repo, list) {
  * naming each failing PR.
  */
 function requireCouncil(repo, members, stageTip) {
-  const posters = trustedPosters(process.env);
+  // the configured identity must be real: app id, bot login and bot id name one app (looked up, public endpoints)
+  const cfg = councilConfig(process.env);
+  try {
+    requireCouncilIdentity(cfg);
+    verifyBot(cfg, process.env);
+  } catch (e) {
+    refuse(`the council app is not usable, so no council PASS can be trusted (${e.message}). See docs/shipping.md, "Council verdict as a commit status".`);
+  }
+  const posters = trustedPosters(process.env, cfg);
   const bad = members.map((m) => {
     let t;
     try {

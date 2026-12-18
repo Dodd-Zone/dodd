@@ -123,12 +123,18 @@ export function trustedPosters(env = process.env, cfg = councilConfig(env)) {
   return new Set(cfg.botId ? [cfg.botId] : []);
 }
 
-/** Does this machine know a council app well enough to post as it? Throws what is missing (no token printed). */
-export function requireCouncilApp(cfg) {
+/** The configured identity (app id, bot id, bot login), without a token command: what the gates need. Throws what is missing. */
+export function requireCouncilIdentity(cfg) {
   if (!cfg.appId) throw new Error('no council app is configured (DODD_COUNCIL_APP_ID: the numeric id of the status-only council app)');
   if (!cfg.botId) throw new Error('no council app bot id is configured (DODD_COUNCIL_APP_BOT_ID: the numeric user id of its bot account)');
   if (!cfg.bot || !/^[A-Za-z0-9-]+\[bot\]$/.test(cfg.bot)) throw new Error('DODD_COUNCIL_APP_BOT must be the bot account of the council app ("<slug>[bot]")');
   if (cfg.authorAppId && cfg.authorAppId === cfg.appId) throw new Error('the council app is the authoring agents\' app (DODD_COUNCIL_AUTHOR_APP_ID equals DODD_COUNCIL_APP_ID): an author could post its own PASS. Use a separate status-only app that no author holds');
+  return cfg;
+}
+
+/** Does this machine know a council app well enough to post as it? Throws what is missing (no token printed). */
+export function requireCouncilApp(cfg) {
+  requireCouncilIdentity(cfg);
   if (!cfg.tokenCmd) throw new Error('no council app token command is configured (DODD_COUNCIL_APP_TOKEN_CMD: a JSON array that prints an installation token)');
   return cfg;
 }
@@ -149,10 +155,16 @@ export function appEnv(env = process.env, cfg = councilConfig(env)) {
 }
 
 /**
- * The configured bot, checked with the app's own token (never the ambient gh login): the login resolves to
- * a Bot account whose user id is the configured one. Throws otherwise. `authEnv` = appEnv().
+ * The configured identity is real, looked up on GitHub (public endpoints; `authEnv` = appEnv() for the posting
+ * scripts, the ambient env for the gates): the app named by the bot login (`apps/<slug>`) has the configured
+ * app id (so DODD_COUNCIL_APP_ID cannot name one app while the bot id is another app's, e.g. the authoring
+ * agents'), and the login resolves to a Bot account whose user id is the configured one. Throws otherwise.
  */
 export function verifyBot(cfg, authEnv) {
+  const slug = cfg.bot.replace(/\[bot\]$/, '');
+  const a = ghApi(`apps/${encodeURIComponent(slug)}`, { env: authEnv });
+  if (!a || !Number.isInteger(a.id) || String(a.slug ?? '').toLowerCase() !== slug.toLowerCase()) throw new Error(`${cfg.bot} is not the bot of a GitHub App (apps/${slug})`);
+  if (String(a.id) !== cfg.appId) throw new Error(`the app ${slug} has id ${a.id}, not the configured DODD_COUNCIL_APP_ID ${cfg.appId}: the app id, the bot login and the bot id must all name the same app`);
   const u = ghApi(`users/${encodeURIComponent(cfg.bot)}`, { env: authEnv });
   if (!u || u.type !== 'Bot' || String(u.login).toLowerCase() !== cfg.bot.toLowerCase() || !Number.isInteger(u.id)) throw new Error(`${cfg.bot} is not a bot account`);
   if (String(u.id) !== cfg.botId) throw new Error(`${cfg.bot} has user id ${u.id}, not the configured DODD_COUNCIL_APP_BOT_ID ${cfg.botId}`);

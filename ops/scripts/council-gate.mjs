@@ -86,19 +86,22 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
     for (const n of want) if (!got.has(n)) problems.push(`the merge queue lists PR #${n} for this group, but no commit of the group merges it`);
   }
   const prs = entries.map(({ number, first, second }) => {
+    let step = 'pr';
     try {
       const p = pr(repo, number, env);
       let problem = null;
       if (p.state !== 'open') problem = `is ${p.state}, not open`;
       else if (p.head !== second) problem = `was merged at ${second.slice(0, 7)} but its head is now ${String(p.head).slice(0, 7)} (a push after the council PASS)`;
       else {
+        step = 'council';
         const t = trustedCouncilPass(council(repo, p.head, env), posters, number);
+        step = 'base';
         if (!t.ok) problem = `${t.reason} (head ${p.head.slice(0, 7)})`;
         else if (!covered(repo, t.binding.baseSha, first, env)) problem = `its council PASS was given against ${t.binding.baseSha.slice(0, 7)}, which is not in the history it merged onto (head ${p.head.slice(0, 7)})`;
       }
       return { number, head: p.head, problem, transient: false };
     } catch (e) {
-      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !isPermanentError(e) };
+      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !(isPermanentError(e) && step !== 'council') };
     }
   });
   const bad = prs.filter((p) => p.problem);

@@ -302,6 +302,16 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   widens them. **What cannot be checked:** whether an author also holds the council app's key. Only the
   author-app-id comparison above is detected (cheaply, from configuration); the real guarantee is key
   custody, so do not put the council app's key or token command anywhere an author agent runs.
+  **The configuration is verified, not just read:** before posting (and in `train.mjs land`) the app
+  named by the bot login (`apps/<slug>`) must have the configured app id and the login must resolve to
+  the configured bot id, so an app id of one app combined with another app's bot id (the authoring
+  agents') is refused.
+  **Threat model.** On a single machine every agent runs as the owner and could run the token command,
+  so this does not isolate the owner's local agents from each other. What the separate status-only app
+  buys: a leaked token can only write commit statuses (and read), the authoring app's token can no
+  longer post a PASS that the ruleset accepts, and the pin names one app. The real control is that only
+  the coordinator's reporter and `council-status.mjs` are configured with the token command: nothing
+  else gets `DODD_COUNCIL_APP_TOKEN_CMD`.
 - Only the coordinator posts it, after the council passed that head; the author never does.
   The PR body section stays the human record.
 
@@ -362,14 +372,17 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    flipped back to success by a second run (the status is read again right before posting). After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
-   of looping. A failing group leaves the queue; GitHub rebuilds
+   of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
+   configuration) or delete `.dodd/cache/council-queue-reporter/last-run.json` in the workspace;
+   `council-queue-reporter.mjs --dry-run` ignores the stop, posts nothing and does not touch that file. A failing group leaves the queue; GitHub rebuilds
    the groups behind it without it and the others merge. Run it every minute (the job is
    `council-queue-reporter` of the `updates` module, shipped disabled): the delay from the
    group commit to the status is one run, and CI takes longer anyway. The job shares the scheduler's
-   serial job queue (one job at a time): a fire while another job holds it is refused and not retried,
-   so the status can come later than one minute after the group commit, by as long as the jobs ahead
-   take plus up to a minute. Keep long jobs out of the way, and the queue's 60-minute check timeout is
-   the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
+   serial job queue (one job at a time): in the same process a fire while another job runs waits
+   in that queue and runs right after it, so the status can come later than one minute after the
+   group commit, by as long as the job ahead takes. Only a lock held by another process (a manual run,
+   a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
+   jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
 5. **The push to `stage`** is the group commit itself (the queue fast-forwards `stage`
    to what it tested). `ci-select.mjs` finds the passed `merge_group` run of that SHA and
    selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt

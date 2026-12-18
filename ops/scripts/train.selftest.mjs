@@ -97,6 +97,19 @@ put(stub, [
   "  const desc = c.bound === false ? 'PASS' : 'PASS pr=' + pr + ' base=' + (c.branch ?? 'stage') + '@' + (c.base ?? tip);",
   "  out(c === 'none' ? [] : [{ context: 'dodd/council', state: c.state, description: desc, creator: { login: c.login, id: c.id ?? 1001 } }]);",
   '}',
+  // the council identity lookups: apps/<slug> and users/<login> (state.apps / state.users override the default app)
+  "if (args[0] === 'api' && /^apps\\//.test(args[1])) {",
+  "  const slug = args[1].slice(5);",
+  "  const a = st.apps?.[slug] ?? (slug === 'coordinator-app' ? { id: 9001 } : null);",
+  "  if (!a) { process.stderr.write('HTTP 404\\n'); process.exit(1); }",
+  "  out({ id: a.id, slug });",
+  '}',
+  "if (args[0] === 'api' && /^users\\//.test(args[1])) {",
+  "  const login = decodeURIComponent(args[1].slice(6));",
+  "  const u = st.users?.[login] ?? (login === 'coordinator-app[bot]' ? { id: 1001, type: 'Bot' } : null);",
+  "  if (!u) { process.stderr.write('HTTP 404\\n'); process.exit(1); }",
+  "  out({ login, id: u.id, type: u.type });",
+  '}',
   "if (args[0] === 'api' && /\\/compare\\/[0-9a-f]{40}\\.\\.\\.[0-9a-f]{40}/.test(args[1])) {",
   "  const [a, b] = /\\/compare\\/([0-9a-f]{40})\\.\\.\\.([0-9a-f]{40})/.exec(args[1]).slice(1);",
   "  const anc = a === b || spawnSync('git', ['--git-dir', process.env.STUB_ORIGIN, 'merge-base', '--is-ancestor', a, b]).status === 0;",
@@ -131,7 +144,7 @@ const saveGh = () => fs.writeFileSync(state, JSON.stringify(gh));
 const trainEnv = (extra, ...args) => {
   const r = spawnSync(process.execPath, [TRAIN, ...args, '--dir', dir, '--repo', 'o/r'], {
     encoding: 'utf8', timeout: 120_000,
-    env: { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, STUB_STATE: state, STUB_ORIGIN: origin, DODD_TRAIN_POLL_MS: '1', GH_TOKEN: '', DODD_GH_ACCOUNTS: '', DODD_COUNCIL_APP_BOT_ID: '1001', ...extra },
+    env: { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, STUB_STATE: state, STUB_ORIGIN: origin, DODD_TRAIN_POLL_MS: '1', GH_TOKEN: '', DODD_GH_ACCOUNTS: '', DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT: 'coordinator-app[bot]', DODD_COUNCIL_APP_BOT_ID: '1001', ...extra },
   });
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
 };
@@ -267,9 +280,23 @@ try {
   refuseCouncil('a member with no dodd/council status', { [A]: 'none' }, '1001', /#11 has no dodd\/council status/);
   refuseCouncil('a council FIX', { [A]: { state: 'failure', login: 'coordinator' } }, '1001', /#11 council is failure/);
   refuseCouncil('a PASS posted by a user that is not the council app (same login, other id)', { [A]: { state: 'success', login: 'coordinator', id: 777 } }, '1001', /posted by coordinator \(id 777\), who is not the council app \(1001\)/);
-  refuseCouncil('a PASS posted by github-actions[bot], even when its id is the app\'s', { [A]: { state: 'success', login: 'github-actions[bot]', id: 41898282 } }, '41898282', /posted by github-actions\[bot\]/);
-  refuseCouncil('no council app bot id configured (nobody is trusted)', {}, null, /no council app bot is configured/);
-  refuseCouncil('a bot id that is not a number (a login) is no configuration', {}, 'council-app[bot]', /no council app bot is configured/);
+  refuseCouncil('a PASS posted by github-actions[bot], even when its id is the app\'s', { [A]: { state: 'success', login: 'github-actions[bot]', id: 1001 } }, '1001', /posted by github-actions\[bot\]/);
+  refuseCouncil('no council app bot id configured (nobody is trusted)', {}, null, /no council app bot id is configured/);
+  refuseCouncil('a bot id that is not a number (a login) is no configuration', {}, 'council-app[bot]', /no council app bot id is configured/);
+  // the identity must be real: another app's id with the authoring agents' bot id is refused
+  gh.apps = { 'dodd-agent': { id: 4242 } };
+  gh.users = { 'dodd-agent[bot]': { id: 369341635, type: 'Bot' } };
+  gh.council = {};
+  saveGh();
+  r = trainEnv({ DODD_COUNCIL_APP_ID: '7777', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' }, 'land', '1');
+  check('land refuses an app id that is not the id of the app named by the bot (the authoring agents\' bot with another app id)', r.status === 1 && /the app dodd-agent has id 4242, not the configured DODD_COUNCIL_APP_ID 7777/.test(r.out) && ref('stage') === stage1, r);
+  r = trainEnv({ DODD_COUNCIL_APP_ID: '4242', DODD_COUNCIL_AUTHOR_APP_ID: '4242', DODD_COUNCIL_APP_BOT: 'dodd-agent[bot]', DODD_COUNCIL_APP_BOT_ID: '369341635' }, 'land', '1');
+  check('land refuses the authoring app itself', r.status === 1 && /authoring agents' app/.test(r.out) && ref('stage') === stage1, r);
+  delete gh.apps;
+  delete gh.users;
+  saveGh();
+  r = trainEnv({ DODD_COUNCIL_APP_ID: '' }, 'land', '1');
+  check('land refuses without a council app id', r.status === 1 && /no council app is configured \(DODD_COUNCIL_APP_ID/.test(r.out) && ref('stage') === stage1, r);
   refuseCouncil('a PASS given to another PR (copied onto this head)', { [A]: { state: 'success', login: 'coordinator', pr: 99 } }, '1001', /given to PR #99, not #11/);
   refuseCouncil('a PASS given against another branch than stage', { [A]: { state: 'success', login: 'coordinator', branch: 'feat/lower' } }, '1001', /given against feat\/lower, not stage/);
   refuseCouncil('a PASS with no binding', { [A]: { state: 'success', login: 'coordinator', bound: false } }, '1001', /not bound to a PR and base/);
