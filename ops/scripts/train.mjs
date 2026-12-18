@@ -15,7 +15,10 @@
 //          trailer: the train branch itself is the record of its members and base.
 // status   the members, whether stage moved, and the ci run on the train head.
 // land     only when stage is still the train's base, every member is open at its
-//          pinned head, and a full ci run passed on the train head: merge train/<n>
+//          pinned head with a trusted `dodd/council` success on it (created by the council GitHub
+//          App's bot, DODD_COUNCIL_APP_BOT_ID in the owner's environment, see lib/council.mjs; bound to
+//          that PR into stage, its base covered by stage; there is no way to skip it), and a full ci
+//          run passed on the train head: merge train/<n>
 //          into stage (a merge commit, the same tree), push stage, delete the train
 //          branch, then check that GitHub marked each member merged.
 // drop     rebuild train/<n> from the current stage without <pr> (deleted if empty).
@@ -31,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { runGh } from './lib/gh.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { STAGE, passedPushChecks, sleepSync } from './lib/release-flow.mjs';
+import { baseCovered, councilConfig, councilStatusOf, requireCouncilIdentity, trustedCouncilPass, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = 'usage: train.mjs create <n> --prs <pr>[@<sha>],... [--replace] | status <n> | land <n> | drop <n> <pr>  [--dry-run] [--dir <checkout>] [--remote origin] [--repo <owner>/<name>]';
@@ -152,6 +156,35 @@ function checkMembers(repo, list) {
     if (pin && !head.startsWith(pin)) refuse(`PR #${pr} head is ${head.slice(0, 12)}, not the pinned ${pin.slice(0, 12)}: it moved since it was pinned (review the new commits, then pin the new head)`);
     return { pr, pin: head, title: info.title };
   });
+}
+
+/**
+ * Every member's pinned head must carry a trusted council PASS (lib/council.mjs, trustedCouncilPass):
+ * bound to that PR into stage, with its base covered by <stageTip> (the train's base = stage now),
+ * from the council app's bot (the owner's machine configuration, never a repository value). Not skippable. Refuses
+ * naming each failing PR.
+ */
+function requireCouncil(repo, members, stageTip) {
+  // the configured identity must be real: app id, bot login and bot id name one app (looked up, public endpoints)
+  const cfg = councilConfig(process.env);
+  try {
+    requireCouncilIdentity(cfg);
+    verifyBot(cfg, process.env);
+  } catch (e) {
+    refuse(`the council app is not usable, so no council PASS can be trusted (${e.message}). See docs/shipping.md, "Council verdict as a commit status".`);
+  }
+  const posters = trustedPosters(process.env, cfg);
+  const bad = members.map((m) => {
+    let t;
+    try {
+      t = trustedCouncilPass(councilStatusOf(repo, m.pin, process.env), posters, m.pr);
+      if (t.ok && !baseCovered(repo, t.binding.baseSha, stageTip, process.env)) t = { ok: false, reason: `its council PASS was given against ${t.binding.baseSha.slice(0, 7)}, which is not in the history of ${STAGE}` };
+    } catch (e) {
+      t = { ok: false, reason: `council status lookup failed (${e.message})` };
+    }
+    return t.ok ? null : `#${m.pr} ${t.reason} (head ${m.pin.slice(0, 7)})`;
+  }).filter(Boolean);
+  if (bad.length) refuse(`no trusted dodd/council success on every member's pinned head:\n${bad.map((b) => `  - ${b}`).join('\n')}\nRecord the PASS with ops/scripts/council-status.mjs (see docs/shipping.md, "Council verdict as a commit status").`);
 }
 
 /** Run fn(worktree) in a temporary detached worktree at <at>, always removed after. */
@@ -276,6 +309,7 @@ function land(o, repo) {
       `  node ops/scripts/train.mjs create ${n} --replace --prs ${pinsArg(members)}`);
   }
   const checked = checkMembers(repo, members);
+  requireCouncil(repo, checked, stage);
   // The branch must be exactly base + the pinned merges: rebuild it and compare trees.
   const rebuilt = build(o, n, base, checked);
   if (git(o.dir, 'rev-parse', `${rebuilt}^{tree}`) !== git(o.dir, 'rev-parse', `${head}^{tree}`)) {

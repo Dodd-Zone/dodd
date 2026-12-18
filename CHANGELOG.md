@@ -12,6 +12,25 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.63.0 (2026-12-18)
+
+- **Added:** A scheduled council-queue-reporter job posts the required dodd/council status on merge-queue commits as the council GitHub App, outside any workflow.
+- **Added:** The council verdict is recorded as a dodd/council commit status on the reviewed head, bound to its PR, branch and base (ops/scripts/council-status.mjs).
+- **Added:** node ops/scripts/entry-smoke.mjs runs every CLI, hook and MCP entry point a change can reach, for real, in a temporary workspace, and fails on a crash, a silent exit, a missing import or a registry action without a backend.
+- **Added:** ops/scripts/review-tier.mjs classifies a diff or pull request into a review tier (T1, T2 or T3) from its changed paths: code is never T3, an unknown path is T2, and any read error exits 2.
+- **Added:** One scratch root in the temp folder (dodd-scratch) that cleans up after a run, and a scratch-sweep job, off by default, for what a hard kill leaves behind.
+- **Changed:** Typecheck and build run 2 turbo tasks at a time, so several agents no longer start about 10 tsc processes each — turbo.json sets concurrency 2 (override with TURBO_CONCURRENCY or --concurrency), and package tsconfigs keep an incremental cache under node_modules/.cache/tsc.
+- **Changed:** Merge-queue machinery for PRs into stage (ci.yml merge_group, ci-summary, the train's council check); the ruleset stays unapplied and landing stays on the merge train until the council reporter is live.
+- **Changed:** Single-process PreToolUse hook for Bash and PowerShell — runs lesson matching and the git guard in one Node process
+- **Changed:** update-acceptance.mjs keeps its disposable install under the scratch root and deletes it when the run ends, after copying the reports and logs out.
+- **Fixed:** move-content no longer follows a junction or symlink inside content/ out of the workspace, and a new hostile-input harness (node ops/scripts/hostile-harness.mjs) exercises the path and configuration commands with awkward names, junctions and secret-shaped values.
+- **Fixed:** A delegated child no longer ends its run with the Dodd session-log reminder on Codex or Antigravity: the Stop hook skips it for a Codex rollout whose session_meta says thread_source is subagent, and for a T3 delegated-task thread on Antigravity, so the child's last message stays its result.
+- **Fixed:** update-acceptance.mjs --faults rehearses the update and rollback transaction under injected disk faults, and a rollback whose journal cannot be written now ends in a sentence instead of a stack trace.
+
+### Upgrade notes
+
+See [`changelog/0.63.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.63.0/changelog/0.63.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.62.1 (2026-12-17)
 
 - **Changed:** Release files publish without macOS when its build fails or gets no GitHub runner — Windows and Linux are no longer held back.

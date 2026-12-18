@@ -931,9 +931,23 @@
       "profile": "shared"
     },
     {
+      "id": "job-runner:updates/council-queue-reporter",
+      "kind": "job-runner",
+      "source": "modules/updates/jobs/council-queue-reporter/config.yaml",
+      "runner": "node",
+      "profile": "shared"
+    },
+    {
       "id": "job-runner:updates/release-check",
       "kind": "job-runner",
       "source": "modules/updates/jobs/release-check/config.yaml",
+      "runner": "node",
+      "profile": "shared"
+    },
+    {
+      "id": "job-runner:updates/scratch-sweep",
+      "kind": "job-runner",
+      "source": "modules/updates/jobs/scratch-sweep/config.yaml",
       "runner": "node",
       "profile": "shared"
     },
