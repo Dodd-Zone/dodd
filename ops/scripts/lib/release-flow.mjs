@@ -185,9 +185,12 @@ export function passedStageChecks({ repo, sha, commands, env }) {
 
 /**
  * One bounded attempt to confirm that a push of <sha> to <branch> (stage, or a
- * merge train's train/<n>) ran every command in passed ci.yml jobs.
+ * merge train's train/<n>) ran every command in passed ci.yml jobs. With
+ * event 'merge_group', the same for the merge-queue run of <sha> (its branch is
+ * gh-readonly-queue/<branch>/pr-...): the queue merges that exact commit into
+ * <branch>, so a passed group run covers the push.
  */
-export function passedPushChecks({ repo, branch, sha, commands, env }) {
+export function passedPushChecks({ repo, branch, sha, commands, env, event = 'push' }) {
   // No commands would make "every command passed" true of any run.
   if (!Array.isArray(commands) || !commands.length) return false;
   const root = `repos/${repo}/actions`;
@@ -200,11 +203,14 @@ export function passedPushChecks({ repo, branch, sha, commands, env }) {
       return null;
     }
   };
-  const runs = lookup(`${root}/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}&event=push&head_sha=${sha}&per_page=1`)?.workflow_runs;
+  const group = event === 'merge_group';
+  const query = group ? `event=merge_group&head_sha=${sha}` : `branch=${encodeURIComponent(branch)}&event=push&head_sha=${sha}`;
+  const runs = lookup(`${root}/workflows/ci.yml/runs?${query}&per_page=1`)?.workflow_runs;
   const run = Array.isArray(runs) ? runs[0] : null;
   const passed = (item) => item?.status === 'completed' && item.conclusion === 'success';
-  if (!passed(run) || run.path !== '.github/workflows/ci.yml' || run.event !== 'push' ||
-      run.head_branch !== branch || run.head_sha !== sha ||
+  const branchOk = group ? String(run?.head_branch).startsWith(`gh-readonly-queue/${branch}/`) : run?.head_branch === branch;
+  if (!passed(run) || run.path !== '.github/workflows/ci.yml' || run.event !== event ||
+      !branchOk || run.head_sha !== sha ||
       !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) return false;
 
   // ci.yml splits the commands over parallel jobs (checks, checks-scripts,
@@ -240,13 +246,16 @@ export function trainCandidate(g, sha) {
 }
 
 /**
- * The passed full push run that covers <sha>: its own stage push, else the merge
- * train it landed from. Returns { branch, sha } of the run, or null.
+ * The passed full run that covers <sha>: its own stage push, else the merge
+ * train it landed from, else the merge-queue run of the same commit (the queue
+ * fast-forwards stage to the group commit it tested). Returns { branch, sha } of
+ * the run (plus event: 'merge_group' for a queue run), or null.
  */
 export function reusablePushRun({ g, repo, sha, commands, env, stage = true }) {
   if (stage && passedPushChecks({ repo, branch: STAGE, sha, commands, env })) return { branch: STAGE, sha };
   const train = trainCandidate(g, sha);
   if (train && passedPushChecks({ repo, branch: train.branch, sha: train.sha, commands, env })) return train;
+  if (passedPushChecks({ repo, branch: STAGE, sha, commands, env, event: 'merge_group' })) return { branch: STAGE, sha, event: 'merge_group' };
   return null;
 }
 
