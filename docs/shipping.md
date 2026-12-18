@@ -1973,6 +1973,21 @@ the scratch root). If that copy fails the install is kept for 7 days and the run
 not deleted, and it may not be inside the scratch root (refused when the path as given or where it really leads is under it). `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
 the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
 
+**Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
+Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
+versions code (`versions.mjs`, `upgrade.mjs`, `update.mjs`, `lib/update-transaction.mjs`, `lib/upgrade-txn.mjs`,
+`lib/versions.mjs`, `lib/release-artifact.mjs`). It builds the fixture world the `--artifacts` rows use (a git release folder and
+three release artifacts, no network, no `pnpm install`, about 40 seconds) and then breaks it on purpose, the way the council has
+been finding by hand (core #36 rollback and transaction rounds): each `f-*` row injects one fault and checks that the link,
+`versions/state.json` and the journal still name one release, that the command said what happened in a sentence (no stack trace),
+and that the next command is not blocked. A fault is an `fs` call that fails (`lib/fault-preload.mjs`, loaded with
+`NODE_OPTIONS=--import`, configured by `DODD_FAULTS`; its own self-test `fault-preload.selftest.mjs` runs in CI) or a tool the machine
+does not have. The rows are `f-state-write` (the state file cannot be written during a rollback), `f-journal-write` (the update
+journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
+update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
+The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log` and is copied with the other logs to the evidence folder before the install is deleted. `--out <dir>` keeps the report
+(`report.md`, `report.json`); it never uses ports 38472 to 38475.
+
 ### Updating without closing sessions (the versions layout)
 
 With single checkouts, an update rewrites the folder that every open Claude
