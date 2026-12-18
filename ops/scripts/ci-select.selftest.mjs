@@ -315,8 +315,10 @@ try {
     "if (a[1].includes('/workflows/ci.yml/runs?')) {",
     "  const q = new URLSearchParams(a[1].split('?')[1]);",
     "  const ok = mode !== 'failure';",
-    "  console.log(JSON.stringify({ workflow_runs: q.get('head_sha') === process.env.STUB_TRAIN ? [{ id: 3, run_attempt: 1, path: '.github/workflows/ci.yml', event: 'push', head_branch: q.get('branch'), head_sha: q.get('head_sha'), status: 'completed', conclusion: ok ? 'success' : 'failure' }] : [] }));",
-    "} else console.log(JSON.stringify({ jobs: [{ head_sha: process.env.STUB_TRAIN, status: 'completed', conclusion: 'success', steps: [{ name: 'Run node ok.mjs', status: 'completed', conclusion: 'success' }] }] }));",
+    "  const group = q.get('event') === 'merge_group';",
+    "  const hit = q.get('head_sha') === (group ? process.env.STUB_GROUP : process.env.STUB_TRAIN);",
+    "  console.log(JSON.stringify({ workflow_runs: hit ? [{ id: 3, run_attempt: 1, path: '.github/workflows/ci.yml', event: q.get('event'), head_branch: group ? (process.env.STUB_GROUP_BRANCH || 'gh-readonly-queue/stage/pr-9-abc') : q.get('branch'), head_sha: q.get('head_sha'), status: 'completed', conclusion: ok ? 'success' : 'failure' }] : [] }));",
+    "} else console.log(JSON.stringify({ jobs: [{ head_sha: process.env.STUB_GROUP || process.env.STUB_TRAIN, status: 'completed', conclusion: 'success', steps: [{ name: 'Run node ok.mjs', status: 'completed', conclusion: 'success' }] }] }));",
   ].join('\n'));
   const land = (sha, extra = {}) => cli([], { EVENT: 'push', REF: 'refs/heads/stage', SHA: sha, REPO: 'o/r', GH_TOKEN: 'x', DODD_GH_BIN: stub, STUB_TRAIN: trainHead, ...extra });
   r = land(landing);
@@ -343,6 +345,27 @@ try {
     JSON.stringify(reusablePushRun({ g, repo: 'o/r', sha: landing, commands: ['node ok.mjs'], env })) === JSON.stringify({ branch: 'train/7', sha: trainHead }));
   check('reusablePushRun: a command the train run did not pass: nothing',
     reusablePushRun({ g, repo: 'o/r', sha: landing, commands: ['node ok.mjs', 'node other.mjs'], env }) === null);
+  // A merge-queue landing (docs/shipping.md, "Landing: merge queue"): the queue fast-forwards stage to the
+  // merge-group commit it tested, so the group's own passed run covers the push.
+  put('queued.txt', 'queued\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Merge pull request #9 from o/x');
+  const queued = git('rev-parse', 'HEAD');
+  const group = { STUB_GROUP: queued, STUB_TRAIN: '' };
+  r = land(queued, group);
+  check('CLI, a merge-queue landing with a passed merge-group run of that commit: no self-tests', r.status === 0 && r.file === 'groups=none\ncode=false\n' && /merge-queue landing/.test(r.out), r);
+  r = land(queued, { ...group, STUB_MODE: 'failure' });
+  check('CLI, a merge-queue landing whose group run failed: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(queued, { ...group, STUB_GROUP_BRANCH: 'feature/x' });
+  check('CLI, a merge_group-event run on a branch outside gh-readonly-queue/stage/: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(queued, { STUB_GROUP: 'f'.repeat(40), STUB_TRAIN: '' });
+  check('CLI, no merge-group run for that commit: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(queued, { ...group, REF: 'refs/heads/main' });
+  check('CLI, the same commit pushed to main: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  check('reusablePushRun: the merge-group run of the same commit (release.mjs --prepare)',
+    JSON.stringify(reusablePushRun({ g, repo: 'o/r', sha: queued, commands: ['node ok.mjs'], env: { ...env, ...group } })) === JSON.stringify({ branch: 'stage', sha: queued, event: 'merge_group' }));
+  check('reusablePushRun: a command the group run did not pass: nothing',
+    reusablePushRun({ g, repo: 'o/r', sha: queued, commands: ['node ok.mjs', 'node other.mjs'], env: { ...env, ...group } }) === null);
   r = land(stage);
   check('CLI, an ordinary stage push: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
 } finally {

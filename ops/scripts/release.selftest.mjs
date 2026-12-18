@@ -208,8 +208,8 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const jobRunner = (name) => (ci.split(`\n  ${name}:\n`)[1] ?? '').split(/\n  [\w-]+:\n/)[0].match(/runs-on: (.+)/)?.[1];
   const workflows = fs.readdirSync(path.join(HERE, '..', '..', '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
   check('ci.yml: the self-test jobs, the browser job and the short jobs run on ubuntu-latest',
-    ['checks', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'leak-scan', 'changelog', 'changes'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
-    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 7);
+    ['checks', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'council-gate', 'ci-summary'].every((j) => jobRunner(j) === 'ubuntu-latest') &&
+    (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === 9);
   // The guard reads each job on its own; its parser is checked on workflows it must refuse first.
   const bad = {
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',
@@ -374,7 +374,10 @@ put(stub, [
   "  const mode = process.env.STUB_REUSE || 'success';",
   "  if (mode === 'unreadable') out('{');",
   "  if (mode === 'missing' || (process.env.STUB_REUSE_SHA && sha !== process.env.STUB_REUSE_SHA)) out('{\"workflow_runs\":[]}');",
+  "  const queue = query.get('event') === 'merge_group';",
+  "  if (mode.startsWith('merge-group') && !queue) out('{\"workflow_runs\":[]}');",
   "  const run = { id: 42, run_attempt: 2, path: '.github/workflows/ci.yml', event: 'push', head_branch: 'stage', head_sha: sha, status: 'completed', conclusion: 'success' };",
+  "  if (queue) Object.assign(run, { event: 'merge_group', head_branch: mode === 'merge-group-other-branch' ? 'feature/x' : 'gh-readonly-queue/stage/pr-3-abc' });",
   "  if (mode === 'pr') run.event = 'pull_request';",
   "  if (mode === 'other-workflow') run.path = '.github/workflows/other.yml';",
   "  if (mode === 'other-branch') run.head_branch = 'main';",
@@ -741,11 +744,18 @@ try {
       'Release commit: skipped (dry run)', 'Stage push: skipped (dry run)', 'Release CI wait: skipped (dry run)',
       'Evidence: skipped (dry run)', 'Release PR: skipped (dry run)', 'Total: completed (0.625 s)']
       .every((line) => timing(r, line)), r.out);
+  // A merge-queue landing: stage's own push run skipped the self-tests; the group run of that commit passed them.
+  r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: 'merge-group' });
+  check('--prepare reuses the passed merge_group run of the commit the queue pushed to stage',
+    r.status === 0 && /reusing passed merge-queue CI on/.test(r.out) && !/\$ node ok\.mjs/.test(r.out), r);
+  r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: 'merge-group-other-branch' });
+  check('--prepare ignores a merge_group-event run on a branch outside gh-readonly-queue/stage/',
+    r.status === 2 && /check failed: node ok\.mjs/.test(r.out), r);
   r = release(dryPrepare, { STUB_REUSE: 'missing' });
   check('prepare dry-run timings report a successful local replay when reuse is unavailable',
     r.status === 0 && /\$ node ok\.mjs/.test(r.out) && timing(r, 'Prepare checks: passed locally (0.125 s)'), r.out);
   for (const [mode, lookups] of [
-    ['pr', 1], ['other-workflow', 1], ['other-branch', 1], ['other-sha', 1], ['missing', 1], ['pending', 1],
+    ['pr', 2], ['other-workflow', 2], ['other-branch', 2], ['other-sha', 2], ['missing', 2], ['pending', 2],
   ]) {
     r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: mode });
     check(`--prepare with ${mode} reuse evidence: falls back to local checks without polling`,
@@ -754,8 +764,8 @@ try {
   }
   if (want('5')) {
   for (const [mode, lookups] of [
-    ['failure', 1], ['unreadable', 1], ['skipped-job', 2], ['skipped-step', 2],
-    ['missing-job', 2], ['other-job-sha', 2],
+    ['failure', 2], ['unreadable', 2], ['skipped-job', 4], ['skipped-step', 4],
+    ['missing-job', 4], ['other-job-sha', 4],
   ]) {
     r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: mode });
     check(`--prepare with ${mode} reuse evidence: falls back to local checks without polling`,
@@ -785,7 +795,7 @@ try {
   r = release(['1.1.0', '--prepare'], { STUB_REUSE_SHA: stageBefore });
   check('--prepare rerun with a source edit and green parent CI: checks unpublished HEAD locally before push',
     r.status === 2 && /resuming: .*not pushed yet/.test(r.out) && /check failed: node ok\.mjs/.test(r.out) &&
-    originRev('refs/heads/stage') === stageBefore && reuseLookups(r).length === 1 && reuseLookups(r)[0].args[1].includes(`head_sha=${unpublished}&`), r);
+    originRev('refs/heads/stage') === stageBefore && reuseLookups(r).length === 2 && reuseLookups(r)[0].args[1].includes(`head_sha=${unpublished}&`), r);
   sh(work, ['reset', '-q', '--keep', stageBefore]);
   }
   }
