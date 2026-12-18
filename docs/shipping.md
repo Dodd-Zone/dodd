@@ -64,6 +64,26 @@ or enable itself in other workspaces. Knowledge follows the lesson queue.
 Pack issues/PRs target that pack's repository and use its documented checks;
 core-specific pnpm suites and core migration paths apply to core changes only.
 
+### Targeted local checks
+
+From a core checkout with dependencies installed, use this command to run the
+self-test groups that hosted CI selects for the same paths.
+
+```sh
+node ops/scripts/ci-local.mjs --changed
+```
+
+The default comparison is against `origin/stage`. Pass `--base <ref>` for a
+different base commit. The selection includes committed differences from that
+base, staged and unstaged edits, and untracked files Git does not ignore. A
+rename includes both paths. The command reports the selected groups and
+skipped steps, runs typecheck and the applicable CI setup and self-tests, and
+prints the total time. When the changed paths select no self-tests, such as
+for a docs-only change, the command exits successfully without running checks.
+Add `--list` to preview the commands.
+
+Before pushing, run the required denylist and changelog checks as usual.
+
 ### Platform and harness support
 
 Record the support declaration for Dodd machinery in the task, brief or proposal
