@@ -127,7 +127,11 @@ const journals = (ws) => {
   return fs.existsSync(dir) ? fs.readdirSync(dir).sort().map((id) => JSON.parse(fs.readFileSync(path.join(dir, id, 'journal.json'), 'utf8'))) : [];
 };
 const last = (ws) => journals(ws).at(-1) ?? {};
-const tail = (r) => `exit ${r.status}: ${r.stderr.slice(-700)} ${r.stdout.slice(-500)}`;
+const tail = (r) => {
+  const signal = r.signal ? ` (signal ${r.signal})` : '';
+  const error = r.error ? ` (${r.error.code ?? r.error.name}: ${r.error.message})` : '';
+  return `exit ${r.status ?? 'none'}${signal}${error}: ${r.stderr?.slice(-700) ?? ''} ${r.stdout?.slice(-500) ?? ''}`;
+};
 
 try {
   const port = await freePort();
@@ -261,7 +265,10 @@ try {
   const other = up(['--phase', 'commit', '--txn', 'not-this-one']);
   check('a phase refuses a transaction id that is not the unfinished one', other.status === 2 && /is not the unfinished transaction/.test(other.stderr), tail(other));
   const com = up(['--phase', 'commit', '--txn', id, '--yes'], { FIXTURE_DOCTOR_FAIL: '1' });
-  check('--phase commit switches, migrates and verifies; a failing doctor row is reported and does not fail it (D17)', com.status === 0 && /FAIL\s+fixture row/.test(com.stdout) && byId().state === 'verified' && at('dodd-core', '1.3.0') && at('p', '0.4.0'), tail(com));
+  const commitState = byId().state;
+  check('--phase commit switches, migrates and verifies; a failing doctor row is reported and does not fail it (D17)',
+    com.status === 0 && /FAIL\s+fixture row/.test(com.stdout) && commitState === 'verified' && at('dodd-core', '1.3.0') && at('p', '0.4.0'),
+    `${tail(com)}; transaction state ${commitState ?? 'unavailable'}`);
   const fin = up(['--phase', 'finalize', '--txn', id]);
   check('--phase finalize commits and saves the selections', fin.status === 0 && byId().state === 'committed' && current()?.txn === id, tail(fin));
   const gate = spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'packs.mjs'), 'check', '--ws', ws, '--json'], { encoding: 'utf8', env });

@@ -11,12 +11,12 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { freePorts, sleep } from "./lib/service-supervisor.mjs";
 import { PACK_SERVICE_WRAPPER, standinRole } from "./lib/service-roles.mjs";
 import { packServicesFor, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
-import { discoverServices, isPidAlive, servicesStateDir, startServices, stopServices, supervisorOwnsServices } from "./pack-services.mjs";
+import { discoverServices, isPidAlive, processIdentity, servicesStateDir, startServices, stopServices, supervisorOwnsServices } from "./pack-services.mjs";
 import { CONTRACT_PACK_ID, installContractPack, writeMachineFile } from "../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -47,7 +47,7 @@ const readJsonFile = (f) => {
 };
 const fixtures = [];
 const supervisors = [];
-const leftovers = []; // service pids a failing run could leave behind (the hard-kill case)
+const leftovers = []; // service identities a failing run could leave behind (the hard-kill case)
 
 /** The fixture pack in a workspace whose service records its pid and start time in the module folder. */
 function packWorkspace() {
@@ -181,20 +181,38 @@ try {
       `if (r.done) await r.done;`,
     ].join("\n"));
     const child = spawn(process.execPath, [harness, fx.ws, CORE, String(port)], { windowsHide: true, stdio: "ignore" });
-    const first = await eventually(() => readJsonFile(fx.marker), 60000);
-    if (first) leftovers.push(first.pid);
-    // The hard kill: the supervisor process alone, as a crash or `taskkill /F` without /T would.
-    if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(child.pid), "/F"], { windowsHide: true, stdio: "ignore" });
-    else process.kill(child.pid, "SIGKILL");
-    await eventually(() => !isPidAlive(child.pid), 10000);
-    const hbAfterKill = readJsonFile(path.join(fx.ws, ".dodd", "run", "pack-service-notes-sync.heartbeat.json")); const recAfterKill = readJsonFile(path.join(fx.ws, ".dodd", "run", "role-pack-notes-sync.json"));
-    fs.rmSync(fx.marker, { force: true });
-    const r = await supervise(fx, port);
-    const second = await eventually(() => readJsonFile(fx.marker), 20000);
-    const oldGone = !!first && (await eventually(() => !isPidAlive(first.pid), 10000));
-    check("hard kill: the next supervisor runs one copy (the orphaned service is ended)", oldGone && !!second && second.pid !== first.pid && isPidAlive(second.pid), JSON.stringify({ first, second, oldAlive: first && isPidAlive(first.pid), shellAlive: hbAfterKill?.child && isPidAlive(hbAfterKill.child), hbAfterKill, recAfterKill }));
-    r.supervisor.emit("stop-requested");
-    await r.done;
+    const runDir = path.join(fx.ws, ".dodd", "run");
+    const roleFile = path.join(runDir, "role-pack-notes-sync.json");
+    const heartbeatFile = path.join(runDir, "pack-service-notes-sync.heartbeat.json");
+    try {
+      // The application marker can precede the wrapper's supervised-ready heartbeat.
+      const first = await eventually(() => {
+        const marker = readJsonFile(fx.marker);
+        const role = readJsonFile(roleFile);
+        const heartbeat = readJsonFile(heartbeatFile);
+        return marker && role?.supervisorPid === child.pid && heartbeat?.pid === role?.pid
+          && heartbeat.ready && Number.isInteger(heartbeat.child) && marker;
+      }, 60000);
+      if (!first) throw new Error("hard kill fixture never reached supervised readiness");
+      const creationTime = processIdentity(first.pid)?.creationTime;
+      if (!creationTime) throw new Error("hard kill fixture has no original service identity");
+      leftovers.push({ pid: first.pid, creationTime });
+      // Kill the supervisor alone. Its service is deliberately outside this signal.
+      if (!child.kill("SIGKILL")) throw new Error("hard kill fixture supervisor did not accept the kill");
+      if (!await eventually(() => child.exitCode !== null || child.signalCode !== null, 10000)) {
+        throw new Error("hard kill fixture supervisor did not exit");
+      }
+      fs.rmSync(fx.marker, { force: true });
+      const r = await supervise(fx, port);
+      const second = await eventually(() => readJsonFile(fx.marker), 20000);
+      const oldGone = await eventually(() => processIdentity(first.pid)?.creationTime !== creationTime, 10000);
+      check("hard kill: the next supervisor runs one copy (the orphaned service is ended)", oldGone && !!second && isPidAlive(second.pid),
+        JSON.stringify({ first, second, originalServiceAlive: !oldGone }));
+      r.supervisor.emit("stop-requested");
+      await r.done;
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
   }
 
   // 4. Web never ready: the fallback starts no pack service.
@@ -246,9 +264,9 @@ try {
   console.log(`FAIL selftest threw: ${e.stack ?? e}`);
 } finally {
   for (const sup of supervisors) await sup.stop().catch(() => {});
-  for (const pid of leftovers) {
+  for (const { pid, creationTime } of leftovers) {
     try {
-      if (isPidAlive(pid)) process.kill(pid);
+      if (processIdentity(pid)?.creationTime === creationTime) process.kill(pid);
     } catch {
       /* gone */
     }
