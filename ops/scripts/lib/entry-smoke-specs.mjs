@@ -169,6 +169,18 @@ export const ENTRY_SPECS = {
       stdout: /"tier": ?"T[123]"/,
     }],
   },
+  'ops/scripts/scratch-sweep.mjs': {
+    cases: [{
+      name: 'dry run over an empty scratch root',
+      setup: (e) => fs.mkdirSync(path.join(e.dir, 'dodd-scratch')),
+      args: (e) => ['--root', path.join(e.dir, 'dodd-scratch'), '--dry-run', '--json'],
+      json: ['root', 'applied', 'entries'],
+      after: (e, r) => (JSON.parse(r.stdout).applied === false ? [] : ['a dry run reported itself as applied']),
+    }],
+  },
+  'ops/scripts/scratch.mjs': {
+    cases: [{ name: 'root', args: ['root'], stdout: /dodd-scratch/ }],
+  },
   'ops/scripts/task-get.mjs': {
     cases: [{ name: 'a task', args: ['T-0001'], exit: [0, 1], env: (e) => ({ DODD_HOME: e.ws }) }],
   },

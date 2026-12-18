@@ -1785,8 +1785,13 @@ journal steps with its recovery, a pack whose folder is gone and a damaged pinne
 each row it compares the links, `versions/state.json`, the lock bytes, the journal, the gate's
 pack states and a hash of the workspace data. The packs are fixtures with the catalog's names;
 their own code is not run. `--dashboard` adds Update now with a running dashboard (a console
-window opens on Windows). Everything stays in one new temp folder with `report.md` and
-`report.json`; it never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+window opens on Windows). Everything stays in one new folder under the scratch root
+(`<os temp>/dodd-scratch/<run-id>-update-acceptance`, [maintenance.md](maintenance.md), "Scratch folders"),
+which is deleted when the run ends, however it ends. `report.md`, `report.json` and `logs/` are copied first
+to an evidence folder (`--evidence <dir>`, default `<os temp>/dodd-evidence/<folder name>`; it must be outside
+the scratch root). If that copy fails the install is kept for 7 days and the run exits nonzero. `--keep-install` keeps the install too, for 7 days. A dashboard started by `--dashboard` is stopped before the install is deleted, on a crash or a signal too. An explicit `--out <dir>` is yours: it is
+not deleted, and it may not be inside the scratch root (refused when the path as given or where it really leads is under it). `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
+the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
 
 **Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
 Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
@@ -1800,7 +1805,7 @@ and that the next command is not blocked. A fault is an `fs` call that fails (`l
 does not have. The rows are `f-state-write` (the state file cannot be written during a rollback), `f-journal-write` (the update
 journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
 update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
-The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures (`faults.log`) goes to `--evidence <dir>` (default: `<out>-evidence`, beside the install, so removing the install keeps it). `--out <dir>` keeps the report
+The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log` and is copied with the other logs to the evidence folder before the install is deleted. `--out <dir>` keeps the report
 (`report.md`, `report.json`); it never uses ports 38472 to 38475.
 
 ### Updating without closing sessions (the versions layout)
