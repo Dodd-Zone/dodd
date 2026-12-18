@@ -240,10 +240,10 @@ follows it.
    with a warning. The `skip-changelog` label passes a change no install needs
    to hear about. Merge
    with a merge commit (squash and rebase are disabled on the repo) when it passes
-   and the maintainer approves. **PRs reach `stage` through the merge queue**
-   ("Landing: merge queue" below): the author turns on auto-merge when opening the
-   PR and GitHub lands it once CI and the council have passed its exact head.
-   `train.mjs land` ("Merge train", the fallback) is the other way in; nobody
+   and the maintainer approves. **PRs reach `stage` through the merge queue
+   once it is live** ("Landing: merge queue" below, not applied yet): the author turns on auto-merge
+   when opening the PR and GitHub lands it once CI and the council have passed its exact head.
+   `train.mjs land` ("Merge train", the way in until then and the fallback after) is the other way; nobody
    merges a PR into `stage` by hand. A PR into `main` fails CI unless it is
    the release PR ("Releasing").
 6. **Release** when the changes should reach the other installs (below): a
@@ -277,32 +277,61 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
-- **Who may post it.** Anyone with write access can post any commit status, and a PR's own
-  workflow can post one with `statuses: write`. The gates therefore trust a council success only
-  when its creator's **numeric user id** is listed in the repository variable
-  `COUNCIL_STATUS_POSTERS` (ids separated by spaces; `gh api users/<login> --jq .id`; Settings,
-  Secrets and variables, Actions, Variables) and the creator is not `github-actions[bot]`.
-  `train.mjs` reads the variable through the API only, never from a shell environment. Empty or
-  unset trusts nobody. This is a gate for the fallback landing; it is **not** a trust root for the
-  merge queue ("Landing: merge queue" says why).
+- **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can
+  post any commit status, and a PR's own workflow can post one with `statuses: write`; so the script
+  posts as a GitHub App, and the stage ruleset pins `dodd/council` to that app's id, so nothing but
+  the app satisfies the check. **It must not be an app the authoring agents hold** (the app that
+  an author-agent wrapper hands to every author is exactly that: an author could post its own PASS).
+  The council app is created by the owner for this only: permissions "Commit statuses: Read and write"
+  plus read-only "Pull requests", "Contents" and "Metadata", installed on the repository; its private
+  key and token command live only on the machine of the council coordinator and the reporter, never in
+  the author agents' environment. The machine is configured, with **no default** (an unset value
+  refuses, nothing is guessed): `DODD_COUNCIL_APP_ID` (the app's id: what the ruleset pins),
+  `DODD_COUNCIL_APP_BOT_ID` (the numeric user id of its bot account: the only creator whose success
+  counts), `DODD_COUNCIL_APP_BOT` (the bot's login, `<slug>[bot]`, cross-checked with the id using the
+  app's own token), `DODD_COUNCIL_APP_TOKEN_CMD` (a JSON array: the command that prints an
+  installation token; the token is read from its output, handed to `gh` in the child's environment and
+  never printed or put on a command line) and, optionally, `DODD_COUNCIL_AUTHOR_APP_ID` (the authoring
+  agents' app id; the script and the reporter refuse when it equals the council app's id). A scheduled
+  job gets the same from the module config of `updates` (`councilAppId`, `councilAppBotId`,
+  `councilAppBot`, `councilAppTokenCommand`, `councilAuthorAppId`, `councilRepo`). Without them the
+  script refuses and posts nothing; after posting it reads the status back and exits 3 unless its
+  creator is the configured bot id. The gates trust a council success only when its creator's numeric
+  user id is the configured bot id and the login is not `github-actions[bot]`; an unconfigured app trusts
+  nobody. These are settings of the machine, not of the repository: no PR and no repository variable
+  widens them. **What cannot be checked:** whether an author also holds the council app's key. Only the
+  author-app-id comparison above is detected (cheaply, from configuration); the real guarantee is key
+  custody, so do not put the council app's key or token command anywhere an author agent runs.
+  **The configuration is verified, not just read:** before posting (and in `train.mjs land`) the app
+  named by the bot login (`apps/<slug>`) must have the configured app id and the login must resolve to
+  the configured bot id, so an app id of one app combined with another app's bot id (the authoring
+  agents') is refused.
+  **Threat model.** On a single machine every agent runs as the owner and could run the token command,
+  so this does not isolate the owner's local agents from each other. What the separate status-only app
+  buys: a leaked token can only write commit statuses (and read), the authoring app's token can no
+  longer post a PASS that the ruleset accepts, and the pin names one app. The real control is that only
+  the coordinator's reporter and `council-status.mjs` are configured with the token command: nothing
+  else gets `DODD_COUNCIL_APP_TOKEN_CMD`.
 - Only the coordinator posts it, after the council passed that head; the author never does.
   The PR body section stays the human record.
 
 ### Landing: merge queue
 
 A PR into `stage` lands by itself once two required checks are green on its exact
-head; nobody runs a train. It is set up once by the repo admin (the `stage` ruleset, the
-repository's "Allow auto-merge" setting and the `COUNCIL_STATUS_POSTERS` variable).
+head; nobody runs a train. It is set up once by the repo admin (the app, the `stage` ruleset, the
+repository's "Allow auto-merge" setting) and needs the reporter job running ("Setting it up").
 
-> **Not live yet: do not apply the merge-queue ruleset.** The council gate below runs from the
-> group's own `ci.yml`, and any PR's own workflow can post a plain `dodd/council` status, so a PR
-> that edits `ci.yml` (or the variable-reading job) can approve itself. The council does not
-> enforce that changes to CI are reviewed; nothing in the queue does. The fix is a reporter outside
-> the workflow that posts the status with a GitHub App's token while the ruleset pins
-> `dodd/council` to that app (its `integration_id`), so neither a PR's workflow nor a user can
-> satisfy it. Until that reporter is live and the ruleset pins it, **landing stays on
-> `train.mjs`** (the merge train below), which checks a trusted PASS itself. What follows is the
-> design and the interim machinery.
+> **The root of trust is outside the workflow.** In a `merge_group` run the job definitions come
+> from the group's own `ci.yml`, and a PR's own workflow can post a plain `dodd/council` status,
+> so any check that a workflow produces can be satisfied or removed by the PR it judges; the council
+> does not enforce that changes to CI are reviewed, and nothing in the queue does. So the required
+> `dodd/council` is **pinned to the council GitHub App** (the ruleset's `integration_id`, the
+> separate status-only app of "Council verdict as a commit status", never the authoring agents' app)
+> and posted by `ops/scripts/council-queue-reporter.mjs`, a scheduled Dodd job on the owner's
+> machine that no PR can edit. `ci-summary` is pinned to GitHub Actions (15368). **Until the
+> status-only app exists, the machine is configured with it and the reporter job is running, the
+> ruleset must not be applied and landing stays on `train.mjs`** ("Merge train"), which checks the
+> same council PASS itself.
 
 1. **Open the PR and turn on auto-merge**: `gh pr merge <n> --repo <owner>/<name> --auto --merge`
    (the merge method is fixed by the queue, merge commit). The PR waits; GitHub
@@ -318,44 +347,70 @@ repository's "Allow auto-merge" setting and the `COUNCIL_STATUS_POSTERS` variabl
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
    waits for a new review: the pin that `train.mjs` keeps as `<pr>@<sha>` is now the
-   status itself. A plain status can be posted by anyone with write access and by a PR's own
-   workflow, so a ruleset that requires the context unpinned is satisfied by the PR itself at the PR
-   level. Only the pin to an app (the reporter) makes the context binding.
+   status itself. Only the app can post it (the ruleset pins the context to it), so a status from a
+   PR's own workflow or from a user with write access never makes a PR eligible.
 4. **The queue** (merge commit method, up to 5 groups built in parallel, group size 1 to 6,
-   2 minutes of waiting) builds each group on the tip of `stage` plus the groups ahead
-   of it and runs `ci.yml` on that commit (the `merge_group` event, the full suite on
-   Node 24 and 26 like a train). The `council-gate` job (`ops/scripts/council-gate.mjs`)
-   walks the group's **first-parent chain** from its head to its base: each queue merge
-   ("Merge pull request #n", parents = previous tip + the PR head that was merged) is an
-   entry, and commits inside a PR's own history are never read. For each entry the PR must be
-   open, its **current head must equal the head the group merged** (a push after the PASS fails
-   the group: the commit that lands is the commit that was reviewed), and that head must carry
-   `dodd/council` = success created by a user id in `COUNCIL_STATUS_POSTERS` (never
-   `github-actions[bot]`; empty or unset trusts nobody), bound to that PR into `stage` (the
-   description ends `pr=<n> base=stage@<sha>`, so a status copied to another PR or given against
-   another branch does not count), with its base commit part of the history the PR merged onto. It posts `dodd/council` on the group commit:
-   success, or failure naming the PR; a chain that does not reach the base, a commit that is
-   not a PR merge or a failed lookup fail too. A failing group leaves the queue; GitHub rebuilds
-   the groups behind it without it and the others merge.
+   2 minutes of waiting, every entry of a group must be green: `grouping_strategy` ALLGREEN) builds
+   each group on the tip of `stage` plus the groups ahead of it and runs `ci.yml` on that commit
+   (the `merge_group` event, the full suite on Node 24 and 26 like a train). The queue then waits
+   for the required `dodd/council` on that group commit, up to 60 minutes. **The reporter** posts
+   it: each run lists the queue's groups (GraphQL `repository.mergeQueue`: base commit, head commit,
+   pull request) and judges each one (`council-gate.mjs`, the same code as its diagnostic CLI) over
+   the group's **first-parent chain** from its head to its base: each queue merge ("Merge pull
+   request #n", parents = previous tip + the PR head that was merged) is an entry, and commits inside
+   a PR's own history are never read. For each entry the PR must be open, its **current head must
+   equal the head the group merged** (a push after the PASS fails the group: the commit that lands
+   is the commit that was reviewed), and that head must carry `dodd/council` = success created by
+   the app's bot, bound to that PR into `stage`, with its base commit in the history the entry
+   merged onto. The PR numbers the commits name must be exactly the ones the queue lists for the
+   group (every page of entries is read; a queue too long to read fails closed), because a merge
+   commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
+   chain that does not reach the base, a commit that is not a PR merge and a group with no PR
+   fail too), and nothing on a PR head. A failed lookup posts nothing and the next run retries; a
+   permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
+   it already posted is not posted again, and a failure the app has already posted on the group is never
+   flipped back to success by a second run (the status is read again right before posting). After
+   posting, the creator must be the configured bot id; if it is not (the token belongs to another
+   app) the run stops, records it and refuses to post again until the configuration changes, instead
+   of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
+   configuration) or delete `.dodd/cache/council-queue-reporter/last-run.json` in the workspace;
+   `council-queue-reporter.mjs --dry-run` ignores the stop, posts nothing and does not touch that file. A failing group leaves the queue; GitHub rebuilds
+   the groups behind it without it and the others merge. Run it every minute (the job is
+   `council-queue-reporter` of the `updates` module, shipped disabled): the delay from the
+   group commit to the status is one run, and CI takes longer anyway. The job shares the scheduler's
+   serial job queue (one job at a time): in the same process a fire while another job runs waits
+   in that queue and runs right after it, so the status can come later than one minute after the
+   group commit, by as long as the job ahead takes. Only a lock held by another process (a manual run,
+   a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
+   jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
 5. **The push to `stage`** is the group commit itself (the queue fast-forwards `stage`
    to what it tested). `ci-select.mjs` finds the passed `merge_group` run of that SHA and
    selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt
    runs the full suite.
 
-**Trust boundary (the real limit).** In a `merge_group` run the job definition comes from the
-group's own `ci.yml`: which job runs, which script and which variable value it uses are all the PR's
-to change, so the gate above is interim and **not** a trust root. `ci-summary` is likewise judged by
-a workflow the PR can edit, which is why its script is run from the base checkout; the job that
-runs it is still the PR's. The root of trust must be outside the PR's reach: a status posted by an app
-whose token no PR workflow holds, with the ruleset's required check for `dodd/council` pinned to that
-app. That reporter is the next change; until it is live the ruleset must not be applied.
+**Trust boundary.** What a PR can change: its own workflows (`ci.yml` in a `merge_group` run
+included), the variables and scripts they read, and any status they can post with their token.
+What it cannot: the reporter (it runs from the installed core on the owner's machine, outside GitHub
+Actions), the app's token (no workflow and no author agent holds it) and the ruleset (it pins `dodd/council` to the app).
+So a PR that removes or rewrites a job still cannot make `dodd/council` green on its group
+commit; at worst it changes what `ci-summary` reports, which is why `ci-summary` runs its
+script from the base checkout and the ruleset pins it to GitHub Actions. An admin can still bypass
+the ruleset (needed for `release.mjs`), and anyone who holds the app's token can post as it: keep the
+token command on the owner's machine only.
 
-**Setting it up (after the reporter is live).** Repository admin, once, in this order: (1) "Allow
-auto-merge"; (2) the `stage` ruleset (merge queue, `grouping_strategy` ALLGREEN, required checks
-`ci-summary` pinned to GitHub Actions and `dodd/council` pinned to the reporter's app). **PRs that
-were open before the ruleset need a new head and a fresh PASS**: their last run used the old
-`ci.yml` (no `ci-summary` job), and re-running CI alone reuses that old file, so push a commit
-(or update the branch) to each, then have the council record the PASS on the new head.
+**Setting it up.** Repository admin and the owner, once, in this order: (1) the owner creates the
+separate status-only council GitHub App (Commit statuses R/W; Pull requests, Contents and Metadata
+read-only) and installs it on the repository; no author agent gets its key; (2) the machine of the
+reporter is configured with its app id, bot user id, bot login and token command ("Council verdict as a
+commit status"), and a dry run (`council-queue-reporter.mjs --dry-run`) and one real status post as
+the app check it; (3) the `council-queue-reporter` job is switched on in System > Jobs, with `jobs
+plan` showing it; (4) "Allow auto-merge"; (5) only then the `stage` ruleset (merge queue,
+`grouping_strategy` ALLGREEN, required checks `ci-summary` pinned to GitHub Actions 15368 and
+`dodd/council` pinned to the status-only app's id: the reporter PR's evidence `stage-ruleset.json` has
+the JSON with the app id left to fill in). **PRs that were open before the ruleset need a new head
+and a fresh PASS**: their last run used the old `ci.yml` (no `ci-summary` job), and re-running CI alone
+reuses that old file, so push a commit (or update the branch) to each, then have the council record the
+PASS on the new head.
 
 **Direct pushes and releases.** The ruleset lets repository admins bypass it (the
 existing bypass, kept): `release.mjs` pushes its `Release x.y.z` commit to `stage` and
@@ -373,8 +428,8 @@ both in the run: fix the later one.
 the `stage` ruleset (UI: Settings, Rules, Rulesets; or the API call that edits it),
 and land with `train.mjs` as before. `ci.yml`'s `merge_group` trigger is then idle.
 `train.mjs land` holds the council bar and cannot skip it: every member's pinned head must carry a
-trusted `dodd/council` success (a poster id from the repository variable, read through the API;
-bound to that PR into `stage`; its base part of `stage`'s history).
+trusted `dodd/council` success (created by the council app's bot from the owner's machine
+configuration; bound to that PR into `stage`; its base part of `stage`'s history).
 
 ### Merge train
 
