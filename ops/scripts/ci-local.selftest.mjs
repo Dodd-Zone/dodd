@@ -6,11 +6,11 @@
 //
 //   node ops/scripts/ci-local.selftest.mjs
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ciCommands, parseCiCommands } from './lib/ci-commands.mjs';
+import { createScratch } from './lib/scratch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -55,7 +55,8 @@ check('parseCiCommands: single-line - run: steps only, trimmed, install dropped'
 check('parseCiCommands: empty text gives no commands', parseCiCommands('').length === 0);
 
 // --- the runner, on a fixture checkout
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-local-selftest-'));
+const scratch = createScratch('ci-local-selftest');
+const tmp = scratch.dir;
 const put = (f, text) => {
   fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
   fs.writeFileSync(path.join(tmp, f), text);
@@ -122,6 +123,99 @@ check('LEAK_SCAN_DENYLIST_FILE set to an unreadable file fails the scan, not a s
 r = run(['--no-leak-scan'], { LEAK_SCAN_DENYLIST: undefined, LEAK_SCAN_DENYLIST_FILE: undefined });
 check('--no-leak-scan is still "not run (--no-leak-scan)"', r.status === 0 && /leak scan not run \(--no-leak-scan\)/.test(r.out), r.out);
 
-fs.rmSync(tmp, { recursive: true, force: true });
+// Use the actual CLI with a fixture whose workflow has independent group gates.
+git('config', 'user.name', 'Fixture');
+git('config', 'user.email', 'fixture@example.org');
+git('config', 'commit.gpgsign', 'false');
+git('config', 'core.quotepath', 'true');
+put('.github/workflows/ci.yml', [
+  'jobs:',
+  '  checks:',
+  '    steps:',
+  '      - run: node one.mjs',
+  '      - run: node two.mjs',
+  '        timeout-minutes: 5',
+  "        if: contains(env.CI_GROUPS, 'scripts')",
+  '      - run: node three.mjs',
+  "        if: contains(env.CI_GROUPS, 'hooks')",
+].join('\n'));
+put('.gitignore', 'ignored.txt\n');
+put('docs/guide.md', '# Guide\n');
+put('migrations/example.mjs', '// start\n');
+git('add', '-A');
+git('commit', '-qm', 'Fixture base');
+git('update-ref', 'refs/remotes/origin/stage', 'HEAD');
+const runChanged = (...extra) => run(['--changed', '--no-leak-scan', ...extra]);
+// Compare working-tree selection with the hosted entry point on the same paths.
+const hostedGroups = () => {
+  const base = String(git('rev-parse', 'HEAD')).trim();
+  const tree = String(git('write-tree')).trim();
+  const head = String(git('commit-tree', tree, '-p', base, '-m', 'Fixture diff')).trim();
+  const selected = spawnSync(process.execPath, [path.join(HERE, 'ci-select.mjs')], {
+    cwd: tmp, encoding: 'utf8', env: { ...env, EVENT: 'pull_request', BASE: base, HEAD: head, GITHUB_OUTPUT: '' },
+  });
+  return selected.status === 0 ? /^groups=(.*)$/m.exec(selected.stdout)?.[1].trim() : undefined;
+};
+r = runChanged();
+check('clean tree selects nothing and exits successfully', r.status === 0 && !r.ran && r.out.includes('no changed paths'), r);
+
+put('docs/guide.md', '# New guide\n');
+put('ignored.txt', 'ignored\n');
+r = runChanged();
+check('docs-only change runs no commands, ignoring Git-ignored files', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests'), r);
+
+const unicodeDoc = 'docs/naïve.md';
+put(unicodeDoc, '# Unicode filename\n');
+git('add', unicodeDoc);
+r = runChanged();
+const stagedGroups = hostedGroups();
+check('a staged non-ASCII docs path selects no checks in either selector',
+  r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests') && stagedGroups === 'none', { local: r, hosted: stagedGroups });
+git('restore', '--staged', unicodeDoc);
+fs.rmSync(path.join(tmp, unicodeDoc));
+
+put('migrations/example.mjs', '// unstaged\n');
+r = runChanged();
+check('unstaged migration script selects the scripts gate and skips hooks with a reason', r.status === 0 && r.ran === 'one,two' && r.out.includes('selected scripts, dashboard') && r.out.includes('hooks group not selected'), r);
+git('add', 'migrations/example.mjs');
+put('migrations/example.mjs', '// start\n');
+r = runChanged();
+check('staged edits count even where unstaged edits undo the staged bytes', r.status === 0 && r.ran === 'one,two', r);
+git('restore', '--staged', 'migrations/example.mjs');
+
+const untrackedScript = 'migrations/naïve example.mjs';
+put(untrackedScript, '// untracked\n');
+r = runChanged();
+git('add', untrackedScript);
+const untrackedGroups = hostedGroups();
+check('an untracked non-ASCII path with a space selects the same groups as the hosted diff',
+  r.status === 0 && r.ran === 'one,two' && r.out.includes('selected scripts, dashboard') && untrackedGroups === 'scripts dashboard',
+  { local: r, hosted: untrackedGroups });
+git('restore', '--staged', untrackedScript);
+fs.rmSync(path.join(tmp, untrackedScript));
+
+put('ops/scripts/new.mjs', '// shared script\n');
+r = runChanged();
+check('a shared ops script selects every CI group', r.status === 0 && r.ran === 'one,two,three' && r.out.includes('selected packages, hooks, scripts, dashboard'), r);
+fs.rmSync(path.join(tmp, 'ops', 'scripts', 'new.mjs'));
+
+git('mv', 'migrations/example.mjs', 'docs/example.md');
+git('commit', '-qm', 'Move example into docs');
+r = runChanged();
+check('a rename into docs includes the old script path', r.status === 0 && r.ran === 'one,two', r);
+r = runChanged('--base', 'HEAD');
+check('an explicit base can exclude the earlier rename', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests'), r);
+r = runChanged('--base', 'unknown-ref');
+check('an invalid base fails before running any command', r.status === 1 && !r.ran && r.out.includes('could not select checks against unknown-ref'), r);
+
+r = run(['--list', '--changed', '--base', 'HEAD~1']);
+check('changed --list prints only the selected commands without running them', r.status === 0 && !r.ran && r.out.trim().replace(/\r/g, '') === 'node one.mjs\nnode two.mjs', r);
+
+const workflow = '.github/workflows/ci.yml';
+put(workflow, fs.readFileSync(path.join(tmp, workflow), 'utf8').replace("contains(env.CI_GROUPS, 'hooks')", '${{ always() }}'));
+r = runChanged();
+check('an unsupported workflow gate fails before running any command', r.status === 1 && !r.ran && r.out.includes('unsupported CI gate'), r);
+
+scratch.remove();
 console.log(`${passed}/${passed + failed} ci-local checks passed`);
 process.exit(failed ? 1 : 0);
