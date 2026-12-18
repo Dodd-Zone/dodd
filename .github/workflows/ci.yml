@@ -3,7 +3,9 @@ name: ci
 # push: main takes only release merges, stage every change (and the "Release
 # x.y.z" commit, whose CI release.mjs --prepare waits for), train/** a merge train
 # (ops/scripts/train.mjs). pull_request: every PR, into stage or main
-# (release-pr.yml adds the gate for PRs into main). workflow_dispatch: a manual
+# (release-pr.yml adds the gate for PRs into main). merge_group: the merge queue's
+# build of a PR (or a few) on top of stage, the full suite like a train
+# (docs/shipping.md, "Landing: merge queue"). workflow_dispatch: a manual
 # run (it also runs the macOS job when MACOS_CI is 1, or when its `macos` input is
 # ticked: a one-off macOS check of any branch without setting the variable).
 #
@@ -19,15 +21,22 @@ name: ci
 #   a manual run with the `macos` input runs it whatever the variable;
 # - a PR runs Node 26 only (the current release), and only the self-test steps its changed paths select
 #   (ops/scripts/lib/ci-paths.mjs; an unmapped path selects all, docs-only none).
-#   Pushes and manual runs run every step on Node 24 and 26;
+#   Pushes, merge-queue runs and manual runs run every step on Node 24 and 26;
 # - a newer push to the same PR, or to the same train branch, cancels its running
 #   run. Pushes to main and stage and manual runs are never cancelled: each has a
 #   group of its own (the commit).
 # The skipped jobs leave the workflow green, which is what release.mjs waits for.
+# The merge-queue ruleset (not applied yet, see docs/shipping.md, "Landing: merge queue") would require
+# two checks: `ci-summary` (the last job here, green when no job failed) and the `dodd/council`
+# status. Until the out-of-band reporter that posts it on queue commits is live and the ruleset pins
+# it to its app, landing stays on ops/scripts/train.mjs and the ruleset must NOT be applied: the
+# `council-gate` job below runs from the group's own ci.yml, so a PR that edits this file decides
+# what it does.
 on:
   push:
     branches: [main, stage, 'train/**']
   pull_request:
+  merge_group:
   workflow_dispatch:
     inputs:
       macos:
@@ -323,6 +332,77 @@ jobs:
           path: ${{ runner.temp }}/e2e-out
           if-no-files-found: ignore
           retention-days: 7
+
+  # Merge queue only, INTERIM and NOT a trust root. GitHub makes the merge-group commit, so nobody
+  # could have posted the required `dodd/council` status on it; this job does, after confirming that
+  # every PR the group merged was merged at its current head and that head carries a council success
+  # bound to that PR into stage, from a user id in the repository variable COUNCIL_STATUS_POSTERS
+  # (ops/scripts/council-gate.mjs; empty or unset fails closed). The limit, stated plainly: in
+  # merge_group the job definition comes from the group's own ci.yml, so a PR that edits this job (or
+  # the variable it reads) can approve itself, and the council does not enforce that CI changes are
+  # reviewed. The binding fix is a reporter outside the workflow that the ruleset pins by app; until
+  # it is live the ruleset stays unapplied and landing uses train.mjs, which checks the same status.
+  # The steps are named steps with a `run:` key, so release.mjs and ci-local.mjs (which replay
+  # "- run:" lines) skip them.
+  council-gate:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Council gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          COUNCIL_STATUS_POSTERS: ${{ vars.COUNCIL_STATUS_POSTERS }}
+        run: node ops/scripts/council-gate.mjs --repo "$REPO" --base "$BASE_SHA" --head "$HEAD_SHA"
+
+  # The required check: one name for the whole workflow. Red when a job failed or was cancelled
+  # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
+  # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
+  # of the `checks` matrix the run must have is missing or not success: GitHub can report the
+  # matrix as success when a leg was cancelled before a runner was assigned, so the needs result is
+  # not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
+  # Add every new job to `needs`.
+  ci-summary:
+    if: ${{ always() }}
+    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, dashboard-e2e, council-gate, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The summary script comes from the base (the stage tip, the PR's target or the group's base),
+      # like council-gate, so a PR cannot weaken the check it is judged by. The first run that adds
+      # the script has no copy at the base: it falls back to a second checkout of the head.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}
+      - name: Head copy (the base has no ci-summary.mjs yet)
+        if: ${{ hashFiles('ops/scripts/ci-summary.mjs') == '' }}
+        uses: actions/checkout@v4
+        with:
+          path: head-copy
+      - name: No job failed and every matrix leg ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          CODE: ${{ needs.changes.outputs.code }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -f ops/scripts/ci-summary.mjs ]; then node ops/scripts/ci-summary.mjs; else node head-copy/ops/scripts/ci-summary.mjs; fi
 
   # macOS: one headless baseline. Keep block steps out of the single-line
   # commands that release.mjs and ci-local.mjs replay on the maintainer's host.
