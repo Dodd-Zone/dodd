@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
@@ -122,6 +123,26 @@ function pnpm(args, cwd, env) {
   if (code !== 0) refuse(`pnpm ${args.join(' ')} failed (exit ${code})`);
 }
 
+export function hasHoistedInstall(dir) {
+  let state;
+  try {
+    state = fs.readFileSync(path.join(dir, 'node_modules', '.modules.yaml'), 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return false;
+    throw e;
+  }
+  // pnpm 10 writes a JSON object. Older tags write YAML, so resolve the parser
+  // from the hoisted production install, which is available even on a clean runner.
+  const parse = state.trimStart().startsWith('{')
+    ? JSON.parse
+    : createRequire(path.join(dir, 'package.json'))('yaml').parse;
+  try {
+    return parse(state)?.nodeLinker === 'hoisted';
+  } catch {
+    return false;
+  }
+}
+
 /** Run the steps; returns assembleArtifact's result. */
 export async function build(o, env = process.env) {
   const problems = buildEnvProblems(env);
@@ -154,8 +175,7 @@ export async function build(o, env = process.env) {
     step(`ship tree: export ${o.tag}`, () => exportTree(o.repo, commit, shipDir));
     if (o.install) {
       step('ship tree: pnpm install --prod (hoisted)', () => pnpm(['install', '--prod', '--frozen-lockfile', HOISTED], shipDir, childEnv));
-      const state = path.join(shipDir, 'node_modules', '.modules.yaml');
-      if (!fs.existsSync(state) || !/^nodeLinker: hoisted$/m.test(fs.readFileSync(state, 'utf8'))) refuse('the production install was not hoisted');
+      if (!hasHoistedInstall(shipDir)) refuse('the production install was not hoisted');
       step('ship tree: ensure-native', () => {
         const r = spawnSync(process.execPath, [path.join(shipDir, 'ops', 'scripts', 'ensure-native.mjs')], { cwd: shipDir, env: childEnv, stdio: 'inherit' });
         if (r.status !== 0) refuse('ensure-native failed in the ship tree');
