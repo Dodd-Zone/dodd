@@ -138,8 +138,10 @@ export function affectedEntries(changed, { root = CORE, all = false, base = null
   if (all) return { entries: entries.map((entry) => ({ entry, via: '--all' })), unreached: [] };
   // The graph is the union of the head's edges and the base's: a module the change deleted or renamed still selects whoever imported it.
   const here = reverseGraph(root);
-  const rev = base ? mergeGraphs(here.rev, reverseGraph(root, gitSource(root, base)).rev) : here.rev;
-  const packageDirs = [...workspacePackages(diskSource(root)).values()];
+  const before = base ? gitSource(root, base) : null;
+  const rev = before ? mergeGraphs(here.rev, reverseGraph(root, before).rev) : here.rev;
+  // A package the change deleted still reaches its importers: its folder is a package dir as of the base too.
+  const packageDirs = [...new Set([...workspacePackages(diskSource(root)).values(), ...(before ? workspacePackages(before).values() : [])])];
   const hits = new Map();
   const unreached = [];
   for (const c of changed.map((x) => x.replace(/\\/g, '/'))) {
@@ -163,11 +165,11 @@ export function affectedEntries(changed, { root = CORE, all = false, base = null
   return { entries: [...hits].map(([entry, via]) => ({ entry, via })).sort((a, b) => a.entry.localeCompare(b.entry)), unreached };
 }
 
-function changedFiles(base) {
-  const git = (...a) => spawnSync('git', ['-C', CORE, ...a], { encoding: 'utf8' });
+export function changedFiles(base, root = CORE) {
+  const git = (...a) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
   const diff = git('diff', '--name-only', '--no-renames', `${base}...HEAD`);
   if (diff.status !== 0) throw new Error(`git diff ${base}...HEAD failed: ${diff.stderr.trim().slice(0, 200)}`);
-  const dirty = git('status', '--porcelain', '--untracked-files=all').stdout.split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter(Boolean);
+  const dirty = git('status', '--porcelain', '--no-renames', '--untracked-files=all').stdout.split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter(Boolean);
   return [...new Set([...diff.stdout.split('\n').filter(Boolean), ...dirty])];
 }
 

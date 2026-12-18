@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { CORE, affectedEntries, runCase, runEntries } from './entry-smoke.mjs';
+import { CORE, affectedEntries, changedFiles, runCase, runEntries } from './entry-smoke.mjs';
 import { ENTRY_SPECS, SKIPPED } from './lib/entry-smoke-specs.mjs';
 import { scratch } from './lib/hostile-fixtures.mjs';
 
@@ -67,6 +67,36 @@ check('a file no entry point reaches selects nothing and is reported', orphan.en
     git('add', '-A'); git('commit', '-q', '-m', 'rename it');
     const renamed = affectedEntries(['ops/scripts/lib/content-move.mjs', 'ops/scripts/lib/content-move2.mjs'], { root: g.dir, base: 'HEAD~2' }).entries.map((x) => x.entry);
     check('a renamed library selects the importer through its old name', renamed.includes('ops/scripts/move-content.mjs'), renamed);
+    // A staged `git mv` (not committed): status must list the old and the new path, not "old -> new" as one.
+    git('mv', 'ops/scripts/lib/content-move2.mjs', 'ops/scripts/lib/content-move3.mjs');
+    const staged = changedFiles('HEAD', g.dir);
+    check('a staged git mv lists both paths', staged.includes('ops/scripts/lib/content-move2.mjs') && staged.includes('ops/scripts/lib/content-move3.mjs'), staged);
+    git('reset', '-q', '--hard');
+    fs.writeFileSync(path.join(g.dir, 'ops', 'scripts', 'move-content.mjs'), "import { x } from './lib/content-move2.mjs';\nconsole.log(x);\n");
+    git('add', '-A'); git('commit', '-q', '-m', 'the importer uses content-move2');
+    git('mv', 'ops/scripts/lib/content-move2.mjs', 'ops/scripts/lib/content-move4.mjs');
+    const mv = changedFiles('HEAD', g.dir);
+    check('a staged rename selects the former importer', affectedEntries(mv, { root: g.dir, base: 'HEAD' }).entries.some((x) => x.entry === 'ops/scripts/move-content.mjs'), mv);
+  } finally { g.dispose(); }
+}
+
+// A deleted workspace package still reaches its importers: its folder is a package folder as of the base.
+{
+  const g = scratch('entry-smoke-pkg');
+  try {
+    const git = (...a) => spawnSync('git', ['-C', g.dir, '-c', 'user.name=fixture', '-c', 'user.email=fixture@users.noreply.github.com', ...a], { encoding: 'utf8' });
+    fs.mkdirSync(path.join(g.dir, 'packages', 'foo', 'src'), { recursive: true });
+    fs.mkdirSync(path.join(g.dir, 'ops', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(g.dir, 'packages', 'foo', 'package.json'), JSON.stringify({ name: '@x/foo', version: '1.0.0' }));
+    fs.writeFileSync(path.join(g.dir, 'packages', 'foo', 'src', 'a.mjs'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(g.dir, 'ops', 'scripts', 'move-content.mjs'), "import { a } from '@x/foo/src/a.mjs';\nconsole.log(a);\n");
+    git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+    git('rm', '-q', '-r', 'packages/foo'); git('commit', '-q', '-m', 'delete the package');
+    const gone = ['packages/foo/src/a.mjs', 'packages/foo/package.json'];
+    const without = affectedEntries(gone, { root: g.dir }).entries.map((x) => x.entry);
+    const withBase = affectedEntries(gone, { root: g.dir, base: 'HEAD~1' }).entries.map((x) => x.entry);
+    check('a deleted package selects nothing when only the head is read (the gap)', without.length === 0, without);
+    check('a deleted package selects its importer when the base is read', withBase.includes('ops/scripts/move-content.mjs'), withBase);
   } finally { g.dispose(); }
 }
 
