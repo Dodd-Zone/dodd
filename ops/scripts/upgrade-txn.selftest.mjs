@@ -464,18 +464,62 @@ try {
   git(sCore, 'switch', '-q', 'main');
   put(sWs, 'content/.keep', '');
   put(sWs, 'dodd.config.yaml', 'moduleRoots: []\n');
-  const sUp = (args) => spawnSync(process.execPath, [path.join(sCore, 'ops', 'scripts', 'upgrade.mjs'), '--ws', sWs, '--port', port, ...args], { cwd: sCore, encoding: 'utf8', env });
+  const bin = path.join(TMP, 'bin');
+  put(bin, 'pnpm.cmd', '@if "%1"=="--version" (echo %FIXTURE_PNPM%) else (echo installed>>node_modules\\installs)\r\n');
+  put(bin, 'pnpm', '#!/bin/sh\nif [ "$1" = --version ]; then echo "$FIXTURE_PNPM"; else echo installed >> node_modules/installs; fi\n');
+  fs.chmodSync(path.join(bin, 'pnpm'), 0o755);
+  const sEnv = { ...env, APPDATA: bin, npm_config_prefix: bin };
+  for (const key of Object.keys(sEnv)) if (key.toUpperCase() === 'PATH') delete sEnv[key];
+  sEnv.PATH = bin + path.delimiter + process.env.PATH;
+  const sUp = (args, version = '10.33.2', ws = sWs) => spawnSync(process.execPath, [path.join(sCore, 'ops', 'scripts', 'upgrade.mjs'), '--ws', ws, '--port', port, ...args], { cwd: sCore, encoding: 'utf8', env: { ...sEnv, FIXTURE_PNPM: version } });
   const v100 = git(sCore, 'rev-parse', 'HEAD');
   publish('1.1.0', { 'ops/scripts/migrate.mjs': migrateStub(1) });
   const s1 = JSON.parse(sUp(['--check', '--json']).stdout);
   const sFail = sUp(['--yes', '--expected-plan', s1.planId]);
   check('D24: in a single checkout a failed migration resets the checkout to its from revision; journal rolled-back',
     sFail.status === 2 && git(sCore, 'rev-parse', 'HEAD') === v100 && git(sCore, 'status', '--porcelain') === '' && last(sWs).state === 'rolled-back' && last(sWs).layout === 'single', tail(sFail));
-  publish('1.2.0', { 'ops/scripts/migrate.mjs': migrateStub(0) });
+  put(sCore, 'node_modules/installs', '');
+  const installs = () => fs.readFileSync(path.join(sCore, 'node_modules/installs'), 'utf8').trim();
+  publish('1.2.0', { 'ops/scripts/migrate.mjs': migrateStub(0), 'package.json': JSON.stringify({ name: 'dodd-core', packageManager: 'pnpm@10.33.2' }), 'pnpm-lock.yaml': '' });
   const s2 = JSON.parse(sUp(['--check', '--json']).stdout);
+  const before = journals(sWs).length;
+  const newPin = sUp(['--yes'], '9.15.0');
+  check('D24: a pin introduced by the target is checked before creating a journal',
+    newPin.status === 2 && /requires pnpm 10\.33\.2.*found 9\.15\.0/.test(newPin.stderr) && journals(sWs).length === before && git(sCore, 'rev-parse', 'HEAD') === v100, tail(newPin));
   const sOk = sUp(['--yes', '--expected-plan', s2.planId]);
   check('D24: a single checkout fast-forwards to the release and commits the transaction',
     sOk.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.2.0^{commit}') && last(sWs).state === 'committed', tail(sOk));
+
+  publish('1.3.0');
+  const previous = git(sCore, 'rev-parse', 'HEAD');
+  const reflog = git(sCore, 'reflog', '-1', '--format=%gs');
+  const count = journals(sWs).length;
+  const stale = sUp(['--yes', '--to', '1.3.0'], '9.15.0');
+  check('D24: both tags pin 10.33.2, stale PATH leaves HEAD, installs and journal unchanged',
+    stale.status === 2 && /requires pnpm 10\.33\.2.*found 9\.15\.0/.test(stale.stderr) && git(sCore, 'rev-parse', 'HEAD') === previous &&
+    git(sCore, 'reflog', '-1', '--format=%gs') === reflog && installs() === 'installed' &&
+    journals(sWs).length === count && last(sWs).state === 'committed', `journal ${last(sWs).state}, ${tail(stale)}`);
+  const retry = sUp(['--yes', '--to', '1.3.0']);
+  check('D24: correcting PATH allows an immediate retry without recovery',
+    retry.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.3.0^{commit}') && last(sWs).state === 'committed', tail(retry));
+
+  // A driver can have a different PATH when it commits an already prepared transaction.
+  publish('1.4.0');
+  const head = git(sCore, 'rev-parse', 'HEAD');
+  for (const phase of ['commit', 'rollback']) {
+    const ws = path.join(TMP, 'single', phase);
+    put(ws, 'content/.keep', '');
+    put(ws, 'dodd.config.yaml', 'moduleRoots: []\n');
+    const log = installs();
+    const ready = sUp(['--phase', 'prepare'], '10.33.2', ws);
+    const step = (name, version) => sUp(['--phase', name, '--txn', last(ws).id, '--yes'], version, ws);
+    if (phase === 'rollback') step('commit', '10.33.2');
+    const refused = step(phase, '9.15.0');
+    check(`D24: stale PATH at ${phase} finishes rollback, warning if dependencies may have changed`,
+      ready.status === 0 && last(ws).state === 'rolled-back' && git(sCore, 'rev-parse', 'HEAD') === head &&
+      /requires pnpm 10\.33\.2/.test(refused.stderr) && (phase === 'commit' ? refused.status === 2 && installs() === log && !/run pnpm install/i.test(refused.stderr) :
+        refused.status === 0 && installs() !== log && /run pnpm install/i.test(refused.stderr)), `journal ${last(ws).state}, ${tail(refused)}`);
+  }
   }
 
   // ---------- release artifacts: update-acceptance.mjs --artifacts (fixture cores, offline) ----------

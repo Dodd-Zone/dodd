@@ -37,18 +37,26 @@ function pinnedVersion(cwd) {
   return /^pnpm@([^+\s]+)(?:\+\S+)?$/.exec(manifest.packageManager)?.[1] ?? null;
 }
 
-/** Run pnpm with `args` in `cwd`, output to this terminal. Installs honor that project's pin. */
-export function runPnpm(args, { cwd = process.cwd(), env } = {}) {
+/** Thrown only by the version probe, before an install can touch node_modules. */
+export class PnpmVersionError extends Error {}
+
+export function checkPnpmVersion(cwd, env) {
   const entry = entryPoint(env);
-  const required = args[0] === 'install' ? pinnedVersion(cwd) : null;
+  const required = pinnedVersion(cwd);
   if (required) {
     const probe = spawnPnpmSync(entry, ['--version'], { cwd, env, encoding: 'utf8' });
     const actual = probe.status === 0 ? probe.stdout?.trim() : null;
     if (actual !== required) {
       const detail = actual ? `found ${actual}` : 'could not determine its version';
-      throw new Error(`This checkout requires pnpm ${required} (${detail}). Enable Corepack or run npm install --global pnpm@${required}, then retry.`);
+      throw new PnpmVersionError(`This checkout requires pnpm ${required} (${detail}). Enable Corepack or run npm install --global pnpm@${required}, then retry.`);
     }
   }
+  return entry;
+}
+
+/** Run pnpm with `args` in `cwd`, output to this terminal. Installs honor that project's pin. */
+export function runPnpm(args, { cwd = process.cwd(), env } = {}) {
+  const entry = args[0] === 'install' ? checkPnpmVersion(cwd, env) : entryPoint(env);
   const r = spawnPnpmSync(entry, args, { cwd, env, stdio: 'inherit' });
   if (r.error) throw new Error(`could not run pnpm: ${r.error.message}`);
   return r.status ?? 1;
