@@ -58,7 +58,8 @@ export function partEntries(script, parts, { cwd, timeoutMs } = {}) {
  * Run `list` concurrently (bounded by `concurrency`), each limited to `timeoutMs`.
  * Resolves to one { name, ok, code, timedOut, seconds } per suite in input order.
  * A plain string or relative `cwd` / first script arg is resolved against `baseDir`.
- * An entry's own `timeoutMs` can only shorten the limit (a suite known to end in seconds fails fast).
+ * An entry's own `timeoutMs` shortens the limit (a suite known to end in seconds fails fast) unless
+ * DODD_SELFTEST_TIMEOUT_MS is set, which then decides, up or down.
  */
 export async function runSuites(
   list,
@@ -81,7 +82,10 @@ export async function runSuites(
   process.once('SIGTERM', stopAll);
   const runOne = (suite) => new Promise((resolve) => {
     const started = Date.now();
-    const limitMs = typeof suite === 'object' && suite.timeoutMs > 0 ? Math.min(suite.timeoutMs, timeoutMs) : timeoutMs;
+    // An entry's own limit shortens the pool's, unless DODD_SELFTEST_TIMEOUT_MS is set: then that, up or down.
+    const ownMs = typeof suite === 'object' && suite.timeoutMs > 0 ? suite.timeoutMs : 0;
+    const capped = ownMs > 0 && ownMs < timeoutMs && !(Number(process.env.DODD_SELFTEST_TIMEOUT_MS) > 0);
+    const limitMs = capped ? ownMs : timeoutMs;
     const name = typeof suite === 'string' ? suite : suite.name;
     let args;
     let cwd;
@@ -130,7 +134,7 @@ export async function runSuites(
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      error(`${name}: TIMED OUT after ${(limitMs / 1000).toFixed(0)} s: killing its process tree (pid ${child.pid}). A suite that printed "passed" above still fails. Set DODD_SELFTEST_TIMEOUT_MS to change the limit.`);
+      error(`${name}: TIMED OUT after ${(limitMs / 1000).toFixed(0)} s: killing its process tree (pid ${child.pid}). A suite that printed "passed" above still fails. Set DODD_SELFTEST_TIMEOUT_MS to change the limit${capped ? ` (${(limitMs / 1000).toFixed(0)} s is this suite's own limit; the variable overrides it, up or down)` : ''}.`);
       let tree = [];
       try { tree = describeTree(child.pid); } catch { /* the stop matters more than the report */ }
       error(`${name}: still running at the limit (${tree.length ? 'process tree' : 'no process tree available'}):${tree.length ? `\n${tree.join('\n')}` : ''}`);
