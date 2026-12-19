@@ -147,6 +147,7 @@ export const ENTRY_SPECS = {
   'ops/scripts/lessons.mjs': { cases: [{ name: 'list', args: ['list'], stdout: /lesson/ }] },
   'ops/scripts/activation.mjs': { cases: [{ name: 'status', args: ['status'] }] },
   'ops/scripts/setup.mjs': { cases: [{ name: 'help', args: ['--help'], stdout: /usage: dodd setup/ }] },
+  'ops/scripts/evidence.mjs': { cases: [{ name: 'no command prints the usage', args: [], exit: [2], stderr: /usage: node .*evidence\.mjs run/ }] },
   'ops/scripts/pack-batch.mjs': { cases: [{ name: 'missing candidate', args: [], exit: [2], stderr: /usage: pack-batch/ }] },
   'ops/scripts/agy-sync.mjs': { cases: [{ name: 'help', args: ['--help'], stdout: /usage:/ }] },
   'ops/scripts/commit-content.mjs': {
