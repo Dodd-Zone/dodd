@@ -36,10 +36,11 @@ export function ruleFor(file) {
 }
 
 /**
- * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths }.
+ * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths, typeChanged }.
  * An unmapped file or a self-protected one (the map, its loader, the selector, ci.yml:
- * lib/path-map.mjs SELF_PROTECTED) selects every group; an empty list selects none.
+ * lib/path-map.mjs SELF_PROTECTED) or a symlink, submodule or mode change (`typeChanged`) selects every
+ * group; an empty list selects none.
  */
-export function selectGroups(files) {
-  return groupsFor(MAP, files);
+export function selectGroups(files, typeChanged = []) {
+  return groupsFor(MAP, files, typeChanged);
 }

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
-import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap } from './lib/path-map.mjs';
+import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap, parseRawDiff } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
 import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -405,6 +405,66 @@ for (const term of ['cancelled()', 'always()', 'success()', 'failure()', '!failu
 }
 check('lint: always() as the only gate of a heavy job is reported', wf(edit(SCRIPTS_JOB, scriptsJob('always()'))).some((p) => /job "checks-scripts" is neither gated/.test(p)));
 check('lint: a workflow without jobs or without ci-summary is reported', lintWorkflow('name: x\n', map, yaml).length === 1 && wf(edit('  ci-summary:\n', '  ci-summary-renamed:\n')).some((p) => /no ci-summary job/.test(p)));
+
+// --- C2c: symlink, submodule and mode changes select every group (design note, "One map format")
+{
+  const raw1 = (from, to, file, st = 'M') => `:${from} ${to} 1111111 2222222 ${st}\0${file}\0`;
+  const parsed = parseRawDiff(raw1('100644', '100644', 'docs/a.md') + raw1('000000', '120000', 'docs/link', 'A') + raw1('100644', '100755', 'docs/b.md') + raw1('160000', '000000', 'docs/sub', 'D') + raw1('000000', '100644', 'docs/new.md', 'A') + raw1('100644', '000000', 'docs/gone.md', 'D') + raw1('100644', '120000', 'docs/c.md', 'T'));
+  check('parseRawDiff lists every path', parsed.files.join() === 'docs/a.md,docs/link,docs/b.md,docs/sub,docs/new.md,docs/gone.md,docs/c.md', parsed.files);
+  check('parseRawDiff flags a symlink added, a mode change, a submodule removed and a type change, and nothing else', parsed.typeChanged.join() === 'docs/link,docs/b.md,docs/sub,docs/c.md', parsed.typeChanged);
+  check('a deleted symlink is flagged too', parseRawDiff(raw1('120000', '000000', 'docs/l', 'D')).typeChanged.join() === 'docs/l');
+  check('an empty diff is empty', parseRawDiff('').files.length === 0 && parseRawDiff('').typeChanged.length === 0);
+  check('a malformed raw diff is a path map error', [':100644 100644 1 2 M\0', 'docs/a.md\0', ':bad\0docs/a.md\0'].every((t) => { try { parseRawDiff(t); return false; } catch (e) { return /^path map: /.test(e.message); } }));
+  check('a type change selects every group, whatever the map says about the path', groupsFor(hostile, ['docs/link'], ['docs/link']).groups.join(' ') === ALL && groupsFor(map, ['docs/a.md'], []).groups.length === 0 && groupsFor(map, ['docs/link'], ['docs/link']).typeChanged.join() === 'docs/link');
+  check('ci-paths passes the type changes through', selectGroups(['docs/a.md'], ['docs/a.md']).groups.join(' ') === ALL);
+}
+// A fixture pull request through ci-select (EVENT=pull_request), whose head changes a docs path of each kind.
+const typeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-types-'));
+try {
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture', '-c', 'commit.gpgsign=false', ...a], { cwd: typeDir, encoding: 'utf8' }).trim();
+  const write = (f, t) => { fs.mkdirSync(path.dirname(path.join(typeDir, f)), { recursive: true }); fs.writeFileSync(path.join(typeDir, f), t); };
+  git('init', '-q', '-b', 'stage');
+  write('docs/a.md', 'a\n');
+  write('docs/b.md', 'b\n');
+  git('add', '.');
+  const blob = (text) => execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: typeDir, input: text, encoding: 'utf8' }).trim();
+  git('update-index', '--add', '--cacheinfo', `120000,${blob('a.md')},docs/old-link`);
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  const select = () => {
+    const head = git('rev-parse', 'HEAD');
+    const r = spawnSync(process.execPath, [path.join(HERE, 'ci-select.mjs')], { cwd: typeDir, encoding: 'utf8', env: { ...process.env, EVENT: 'pull_request', BASE: base, HEAD: head, GITHUB_OUTPUT: '' } });
+    return { groups: /^groups=(.*)$/m.exec(r.stdout)?.[1], out: r.stdout + r.stderr, status: r.status };
+  };
+  const reset = () => git('reset', '-q', '--hard', base);
+  write('docs/a.md', 'edited\n');
+  git('add', 'docs/a.md');
+  git('commit', '-q', '-m', 'doc edit');
+  check('control: a doc edit selects no group', select().groups === 'none', select());
+  reset();
+  git('update-index', '--add', '--cacheinfo', `120000,${blob('a.md')},docs/new-link`);
+  git('commit', '-q', '-m', 'add a symlink');
+  const added = select();
+  check('a symlink added under docs/ selects every group', added.groups === ALL && /symlink, submodule or mode changes select every group: "docs\/new-link"/.test(added.out), added);
+  reset();
+  git('update-index', '--add', '--cacheinfo', `160000,${git('rev-parse', 'HEAD')},docs/sub`);
+  git('commit', '-q', '-m', 'add a submodule entry');
+  check('a submodule added under docs/ selects every group', select().groups === ALL);
+  reset();
+  git('update-index', '--chmod=+x', 'docs/b.md');
+  git('commit', '-q', '-m', 'make a doc executable');
+  check('a mode change of a doc selects every group', select().groups === ALL);
+  reset();
+  git('update-index', '--force-remove', 'docs/old-link');
+  git('commit', '-q', '-m', 'remove the symlink');
+  check('a symlink removed under docs/ selects every group', select().groups === ALL);
+  reset();
+  git('update-index', '--add', '--cacheinfo', `120000,${blob('x')},docs/a.md`);
+  git('commit', '-q', '-m', 'turn a doc into a symlink');
+  check('a doc that becomes a symlink selects every group', select().groups === ALL);
+} finally {
+  fs.rmSync(typeDir, { recursive: true, force: true });
+}
 
 console.log(`path-map selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

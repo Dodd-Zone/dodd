@@ -40,7 +40,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ciSteps, runCiCommand } from './lib/ci-commands.mjs';
-import { groupsFor, loadPathMapAt, resolveBase } from './lib/path-map.mjs';
+import { groupsFor, loadPathMapAt, parseRawDiff, resolveBase } from './lib/path-map.mjs';
 import { loadRules } from './lib/leak-rules.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -84,13 +84,18 @@ base ??= 'origin/stage';
 const spec = base; // what was asked for; `base` becomes the resolved commit
 
 const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
+/** { files, typeChanged }: staged and unstaged changes against `commit` (with their modes), and untracked paths. */
 function changedPaths(commit) {
-  const diff = ['diff', '--name-only', '--no-renames', '-z'];
-  return [...new Set([
-    ...git(...diff, '--cached', commit, '--').split('\0'),
-    ...git(...diff, '--').split('\0'),
-    ...git('ls-files', '--others', '--exclude-standard', '-z').split('\0'),
-  ].filter(Boolean))];
+  const diff = ['diff', '--raw', '--no-renames', '-z'];
+  const staged = parseRawDiff(git(...diff, '--cached', commit, '--'));
+  const unstaged = parseRawDiff(git(...diff, '--'));
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean);
+  // An untracked symlink, or a folder that is a repository of its own (listed with a trailing slash), is as unjudgeable as a tracked one.
+  const linked = untracked.filter((file) => file.endsWith('/') || fs.lstatSync(path.join(dir, file)).isSymbolicLink());
+  return {
+    files: [...new Set([...staged.files, ...unstaged.files, ...untracked])],
+    typeChanged: [...new Set([...staged.typeChanged, ...unstaged.typeChanged, ...linked])],
+  };
 }
 
 const started = Date.now();
@@ -104,11 +109,11 @@ try {
     const { sha, mergeBase } = resolveBase(dir, base);
     base = sha;
     console.log(`ci-local: base ${spec} is ${sha}; changed paths since the merge base ${mergeBase.slice(0, 12)}`);
-    const files = changedPaths(mergeBase);
+    const { files, typeChanged } = changedPaths(mergeBase);
     // The base's map, never the working tree's: a change that edits the map must not narrow its own run.
     const map = loadPathMapAt(dir, sha);
     const groups = map?.groups ?? [...new Set(steps.map((step) => /^contains\(env\.CI_GROUPS, '(\w+)'\)$/.exec(step.condition ?? '')?.[1]).filter(Boolean))];
-    selection = map ? { ...groupsFor(map, files), count: files.length } : { groups, unmapped: [], protectedPaths: [], count: files.length, noMap: true };
+    selection = map ? { ...groupsFor(map, files, typeChanged), count: files.length } : { groups, unmapped: [], protectedPaths: [], typeChanged: [], count: files.length, noMap: true };
     selection.all = groups;
     for (const step of steps) {
       if (step.condition === undefined) continue;
@@ -140,6 +145,7 @@ if (flag('--list')) {
 if (steps.length && from > steps.length) usage(`--from ${from}: ci.yml has ${steps.length} commands`);
 if (selection && steps.length) {
   if (selection.noMap) console.log(`ci-local: ${spec} has no path map, so every group is selected`);
+  if (selection.typeChanged.length) console.log(`ci-local: symlink, submodule or mode changes select every group: ${selection.typeChanged.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${selection.typeChanged.length > 10 ? ', ...' : ''}`);
   if (selection.protectedPaths.length) console.log(`ci-local: self-protected paths select every group: ${selection.protectedPaths.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${selection.protectedPaths.length > 10 ? ', ...' : ''}`);
   console.log(`ci-local: selected ${selection.groups.join(', ')} from ${selection.count} changed path(s) against ${spec}`);
   const omitted = selection.all.filter((group) => !selection.groups.includes(group));

@@ -19,12 +19,14 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { CI_GROUPS, selectGroups } from './lib/ci-paths.mjs';
+import { parseRawDiff } from './lib/path-map.mjs';
 import { ciCommands } from './lib/ci-commands.mjs';
 import { gitIn, reusablePushRun } from './lib/release-flow.mjs';
 
 const argv = process.argv.slice(2);
 const at = argv.indexOf('--files');
 let files = null;
+let typeChanged = [];
 let why;
 if (at >= 0) {
   files = String(argv[at + 1] ?? '').split(',').map((file) => file.trim().replace(/\\/g, '/'));
@@ -36,15 +38,16 @@ if (at >= 0) {
     process.exit(2);
   }
   // A failed diff throws, which fails the job: never a silent "nothing changed".
-  files = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${BASE}...${HEAD}`, '--'], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0');
+  ({ files, typeChanged } = parseRawDiff(execFileSync('git', ['diff', '--raw', '--no-renames', '-z', `${BASE}...${HEAD}`, '--'], { encoding: 'utf8', maxBuffer: 1 << 26 })));
   why = `the paths changed in ${BASE.slice(0, 7)}...${HEAD.slice(0, 7)}`;
 }
 
 let groups;
 if (files) {
-  const r = selectGroups(files);
+  const r = selectGroups(files, typeChanged);
   groups = r.groups;
   console.log(`ci-select: groups from ${why}`);
+  if (r.typeChanged.length) console.log(`ci-select: symlink, submodule or mode changes select every group: ${r.typeChanged.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${r.typeChanged.length > 10 ? ', ...' : ''}`);
   if (r.protectedPaths.length) console.log(`ci-select: self-protected paths select every group: ${r.protectedPaths.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${r.protectedPaths.length > 10 ? ', ...' : ''}`);
   if (r.unmapped.length) console.log(`ci-select: unmapped, so every group: ${r.unmapped.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${r.unmapped.length > 10 ? ', ...' : ''}`);
 } else {
