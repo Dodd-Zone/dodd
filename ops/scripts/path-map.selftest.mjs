@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
-import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap, parseLinkEntries, parseRawDiff, trackedLinkEntries } from './lib/path-map.mjs';
+import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap, parseLinkEntries, parseRawDiff, trackedLinkEntries, tierFor } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
 import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -127,7 +127,7 @@ const mutate = (fn) => {
 check('mutation: a rule that drops a group is caught', mutate((m) => { m.rules.find((r) => r.id === 'ops').groups = ['scripts']; }).length > 0);
 check('mutation: a docs path that selects a group is caught', mutate((m) => { m.rules.find((r) => r.id === 'docs').groups = ['scripts']; }).length > 0);
 check('mutation: a removed docs rule falls to the default and is caught', mutate((m) => { m.rules = m.rules.filter((r) => r.id !== 'docs'); }).length > 0);
-check('mutation: reordering a wider rule before a narrower one is caught', mutate((m) => { m.rules.unshift({ id: 'all', paths: ['**'], groups: [...m.groups], tier: 'T2' }); }).length > 0);
+check('mutation: reordering a wider rule before a narrower one is caught', mutate((m) => { m.rules.unshift({ id: 'all', paths: ['**'], groups: [...m.groups] }); }).length > 0);
 
 // --- the loader fails closed
 const bad = (fn) => {
@@ -143,11 +143,39 @@ const bad = (fn) => {
 check('the real map compiles', compilePathMap(raw).entries.length === map.entries.length && map.rules.length === raw.rules.length);
 check('an unknown schema is refused', bad((m) => { m.schema = 2; }) && bad((m) => { delete m.schema; }));
 check('a default that does not select every group is refused', bad((m) => { m.default.groups = []; }) && bad((m) => { delete m.default; }));
+// --- C3: the place tiers
+const badTiers = (fn) => bad((m) => fn(m.tiers));
+check('tiers are required, and must be a list', bad((m) => { delete m.tiers; }) && bad((m) => { m.tiers = {}; }));
+check('a tier rule with an unknown or missing tier is refused', badTiers((t) => { t[0].tier = 'T4'; }) && badTiers((t) => { t[0].tier = 't1'; }) && badTiers((t) => { delete t[0].tier; }) && badTiers((t) => { t[0].tier = 1; }));
+check('a tier rule with an unknown class, key, id or paths is refused',
+  badTiers((t) => { t[0].class = 'docs-ish'; }) && badTiers((t) => { t[0].extra = 1; }) && badTiers((t) => { t[1].id = t[0].id; }) && badTiers((t) => { delete t[0].id; })
+  && badTiers((t) => { t[0].paths = []; }) && badTiers((t) => { t[0].except = 'x'; }) && badTiers((t) => { t[0].why = 5; }) && badTiers((t) => { t.push(null); }));
+check('a glob with an unclosed, nested or unmatched brace is refused', ['a/{b,c', 'a/{b,{c,d}}', 'a/b}', '{'].every((g) => badTiers((t) => { t[0].paths = [g]; })) && bad((m) => { m.rules[0].paths = ['x/{y']; }));
+check('group rules no longer carry a tier', bad((m) => { m.rules[0].tier = 'T2'; }));
+check('every tier rule of the real map has a tier and a known class', map.tierEntries.length > 30 && map.tierEntries.every((e) => ['T1', 'T2', 'T3'].includes(e.tier) && e.class));
+const withTiers = (tiers, def = raw.default) => compilePathMap({ ...raw, tiers, default: def });
+check('an unmapped path is T2 by default, T1 if the map says so, and never T3 even from a hand-built map',
+  tierFor(withTiers([]), 'x/y.mjs').tier === 'T2' && !tierFor(withTiers([]), 'x/y.mjs').mapped && tierFor(withTiers([], { groups: 'all', tier: 'T1' }), 'x/y.mjs').tier === 'T1'
+  && ['T3', 'T9', undefined, 'T1x'].every((t) => tierFor({ ...withTiers([]), default: { tier: t } }, 'x/y.mjs').tier === 'T2') && tierFor({ ...withTiers([]), default: null }, 'x').tier === 'T2');
+check('the first matching tier rule wins', (() => {
+  const m = withTiers([{ id: 'a', paths: ['x/y/**'], tier: 'T1' }, { id: 'b', paths: ['x/**'], tier: 'T3' }]);
+  return tierFor(m, 'x/y/z').tier === 'T1' && tierFor(m, 'x/q').tier === 'T3' && tierFor(m, 'x/q').id === 'b' && tierFor(m, 'q').id === 'default';
+})());
+check('{a,b} is an alternative, {,**/}x is x at any depth, and the match is anchored', (() => {
+  const re = globRegex('{,**/}{package.json,.npmrc}');
+  return ['package.json', '.npmrc', 'a/package.json', 'a/b/.npmrc'].every((p) => re.test(p)) && ['apackage.json', 'a/xpackage.json', 'package.json.bak', 'package-json'].every((p) => !re.test(p))
+    && globRegex('a.{js,mjs}').test('a.mjs') && !globRegex('a.{js,mjs}').test('a.mjs.x') && globRegex('x{,c,m}{j,t}s{,x}').test('xcts') && !globRegex('x{,c,m}{j,t}s{,x}').test('xcjs2');
+})());
+check('an except pattern removes a path from its rule', (() => {
+  const m = withTiers([{ id: 'env', paths: ['{,**/}.env.*'], except: ['{,**/}.env.example'], tier: 'T1' }]);
+  return tierFor(m, '.env.local').tier === 'T1' && tierFor(m, 'a/.env.example').id === 'default' && tierFor(m, '.env.example.local').tier === 'T1';
+})());
+check('mutation: a tier rule that lowers a path is seen by tierFor', tierFor(withTiers([{ id: 'x', paths: ['migrations/**'], tier: 'T3' }]), 'migrations/0001.mjs').tier === 'T3' && tierFor(map, 'migrations/0001.mjs').tier === 'T1');
 check('a default tier below T2 is refused', bad((m) => { m.default.tier = 'T3'; }) && bad((m) => { m.default.tier = 'T9'; }));
 check('a group name that contains another is refused', bad((m) => { m.groups.push('hooks-more'); }));
 check('a rule naming an unknown group is refused', bad((m) => { m.rules[0].groups = ['nope']; }));
 check('a rule without paths, a tier or a unique id is refused',
-  bad((m) => { m.rules[0].paths = []; }) && bad((m) => { delete m.rules[0].tier; }) && bad((m) => { m.rules[1].id = m.rules[0].id; }));
+  bad((m) => { m.rules[0].paths = []; }) && bad((m) => { m.rules[0].tier = 'T3'; }) && bad((m) => { m.rules[1].id = m.rules[0].id; }));
 check('an unknown key is refused at every level', bad((m) => { m.extra = 1; }) && bad((m) => { m.default.extra = 1; }) && bad((m) => { m.rules[0].extra = 1; }) && bad((m) => { m.rules[0].why = 1; }));
 check('the map path is a posix Git path on every OS', MAP_FILE === '.github/path-map.json');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-'));
@@ -179,7 +207,7 @@ try {
 
 // --- semantics the adapter relies on
 check('first match wins: a narrower pattern before a wider one', (() => {
-  const m = compilePathMap({ ...raw, rules: [{ id: 'a', paths: ['x/y/**'], groups: ['hooks'], tier: 'T2' }, { id: 'b', paths: ['x/**'], groups: ['scripts'], tier: 'T2' }] });
+  const m = compilePathMap({ ...raw, rules: [{ id: 'a', paths: ['x/y/**'], groups: ['hooks'] }, { id: 'b', paths: ['x/**'], groups: ['scripts'] }] });
   return groupsFor(m, ['x/y/z']).groups.join() === 'hooks' && groupsFor(m, ['x/q']).groups.join() === 'scripts';
 })());
 check('an unmatched path selects every group, and so does one beside a docs path', selectGroups(['nowhere.txt']).groups.join(' ') === CI_GROUPS.join(' ') && selectGroups(['docs/a.md', 'nowhere.txt']).groups.length === CI_GROUPS.length);
@@ -193,7 +221,7 @@ const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/I
   'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
   'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
-const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [], tier: 'T3' }, ...raw.rules] });
+const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [] }, ...raw.rules] });
 check('every SELF_PROTECTED pattern has a sample that it protects', SELF_PROTECTED.every((p) => SAMPLES.some((s) => globRegex(p).test(s))), SELF_PROTECTED.filter((p) => !SAMPLES.some((s) => globRegex(p).test(s))));
 for (const f of SAMPLES) {
   check(`self-protected ${f} selects every group, even under a map that exempts it`, groupsFor(hostile, [f]).groups.join(' ') === ALL && groupsFor(map, [f]).groups.join(' ') === ALL && isSelfProtected(f), groupsFor(hostile, [f]));
@@ -221,13 +249,17 @@ const lint = (fn, files = tracked) => {
 check('the real map lints clean against the tracked files', lintPathMap(map, tracked).length === 0, lintPathMap(map, tracked));
 check('lint: a pattern that matches no tracked file is dead', lint((m) => { m.rules.find((r) => r.id === 'docs').paths.push('nothing-here/**'); }).some((p) => /nothing-here.*\(dead\)/.test(p)));
 check('lint: a wider rule ahead of a narrower one shadows it', (() => {
-  const p = lint((m) => { m.rules.unshift({ id: 'wide', paths: ['apps/**'], groups: [...m.groups], tier: 'T2' }); });
+  const p = lint((m) => { m.rules.unshift({ id: 'wide', paths: ['apps/**'], groups: [...m.groups] }); });
   return p.length === 1 && /rule control-plane.*claimed by an earlier pattern \(wide "apps\/\*\*"\).*shadowed/.test(p[0]);
 })());
-check('lint: a pattern repeated in a later rule is shadowed', lint((m) => { m.rules.push({ id: 'again', paths: ['docs/**'], groups: [], tier: 'T3' }); }).some((p) => /rule again.*shadowed/.test(p)));
-check('lint: a pattern that matches only part of what an earlier one claims still counts as live', lint((m) => { m.rules.unshift({ id: 'part', paths: ['ops/scripts/lib/**'], groups: [...m.groups], tier: 'T2' }); }).length === 0);
+check('lint: a pattern repeated in a later rule is shadowed', lint((m) => { m.rules.push({ id: 'again', paths: ['docs/**'], groups: [] }); }).some((p) => /rule again.*shadowed/.test(p)));
+check('lint: a pattern that matches only part of what an earlier one claims still counts as live', lint((m) => { m.rules.unshift({ id: 'part', paths: ['ops/scripts/lib/**'], groups: [...m.groups] }); }).length === 0);
 check('lint: a group no rule selects is unused', lint((m) => { m.groups.push('extra'); }).some((p) => /group "extra".*unused/.test(p)));
 check('lint: it reports every problem, not just the first', lint((m) => { m.groups.push('extra'); m.rules[0].paths.push('nope/**'); }).length === 2);
+check('lint: a tier rule hidden behind a wider one is shadowed; one that guards no file yet is not dead', (() => {
+  const p = lint((m) => { m.tiers.unshift({ id: 'wide', paths: ['migrations/**', 'docs/**'], tier: 'T3' }); });
+  return p.some((x) => /tier rule migration, pattern "migrations\/\*\*".*shadowed/.test(x)) && lint((m) => { m.tiers.push({ id: 'future', paths: ['not-yet/**'], tier: 'T1' }); }).length === 0;
+})());
 check('lint: an empty tree makes every pattern dead', lintPathMap(map, []).filter((p) => /\(dead\)/.test(p)).length === map.entries.length);
 
 // --- C2: the loader refuses a symlinked .github folder, and keeps its errors apart
@@ -300,7 +332,7 @@ try {
   git('reset', '-q', '--hard', base);
   // The head narrows the map to nothing and says so: the PR's own map must not decide its own run.
   const narrowed = JSON.parse(fs.readFileSync(path.join(repoDir, '.github', 'path-map.json'), 'utf8'));
-  narrowed.rules.unshift({ id: 'exempt', paths: ['.github/**'], groups: [], tier: 'T3' });
+  narrowed.rules.unshift({ id: 'exempt', paths: ['.github/**'], groups: [] });
   write('.github/path-map.json', `${JSON.stringify(narrowed, null, 2)}\n`);
   git('commit', '-q', '-am', 'edit the map');
   const mapHead = git('rev-parse', 'HEAD');

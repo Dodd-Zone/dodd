@@ -191,6 +191,16 @@ diff is the highest tier of its files:
 | T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
 | T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
 
+**Place tiers are data.** Which path is T1, T2 or T3 is the `tiers` list of `.github/path-map.json`
+(first match wins, a path no rule names is T2; `except` removes a path from a rule), read through
+`ops/scripts/lib/path-map.mjs`. The classifier keeps only invariants, and they can only raise a
+tier whatever the map says: code is never T3, an instruction file is at least T2, CSS and SVG are
+read as whole files, the `T1_TOKENS` path words apply, and a mode, symlink or submodule change is
+T1. The loader refuses an unknown tier, class or key, and a map that cannot be read is exit 2, never
+a lighter tier. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
+(`fixtures/review-tier-legacy.mjs`) on every tracked path, and `fixtures/path-map-p004-run.mjs` is
+the read-only run over the merged pull requests.
+
 Code is never T3. Instruction paths are checked before any test or docs marker, and a
 test counts only when its name says so or it is fixture data; a file in a test folder
 that merely runs tests is T2. A CSS file or docs SVG is T3 only when its whole content

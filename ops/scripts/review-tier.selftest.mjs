@@ -675,5 +675,82 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   check('gh source: no gh at all is exit 2', run(['--pr', '1', '--repo', 'o/r'], { env: { DODD_GH_BIN: path.join(tmp, 'missing.mjs'), FAKE_GH_SCENARIO: '' } }).code === 2);
 }
 
+// --- C3: the place tiers are data (.github/path-map.json); the invariants stay here and only raise
+{
+  const legacy = await import('./fixtures/review-tier-legacy.mjs');
+  const { compilePathMap, loadPathMap } = await import('./lib/path-map.mjs');
+  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\0').filter(Boolean);
+  const tracked2 = git('ls-files', '-z');
+  const history = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'path-map-history.json'), 'utf8')).paths;
+  const sev = { T3: 0, T2: 1, T1: 2 };
+  const entryOf = (p) => ({ status: 'modified', path: p, ...(/\.(?:css|svg)$/i.test(p) && fs.existsSync(path.join(ROOT, p)) ? { content: fs.readFileSync(path.join(ROOT, p), 'utf8') } : {}) });
+  // The map names these two place rules apart where the old code had one (changelog and docs, the example env file).
+  const ruleName = (r) => (r === 'changelog' ? 'docs' : r);
+  const everyPath = [...new Set([...tracked2, ...history])];
+  const diffs = everyPath.filter((p) => { const a = legacy.classifyPath(p, entryOf(p)); const b = classifyPath(p, entryOf(p)); return a.tier !== b.tier || a.class !== b.class || a.rule !== ruleName(b.rule); });
+  check(`parity: the map gives the same tier, class and rule as the code it replaced on all ${everyPath.length} tracked and historical paths`, diffs.length === 0, diffs.slice(0, 8));
+  check('parity covers every tier and the edge classes', ['T1', 'T2', 'T3'].every((t) => everyPath.some((p) => classifyPath(p, entryOf(p)).tier === t)) && everyPath.some((p) => classifyPath(p, entryOf(p)).rule === 'concern') && everyPath.some((p) => classifyPath(p, entryOf(p)).rule === 'css'));
+  // Variants of every path (case, depth, suffix, extension): where the map and the old code differ, the map must be stricter, never lighter.
+  const variants = tracked2.flatMap((p) => [p.toUpperCase(), `x/${p}`, `${p}.bak`, p.replace(/\.[^./]+$/, (e) => e.toUpperCase()), p.replace(/^[^/]*\//, ''), p.replace(/\//g, '/sub/')]).filter((p) => { try { classifyPath(p); return true; } catch { return false; } });
+  const lighter = variants.filter((p) => sev[classifyPath(p).tier] < sev[legacy.classifyPath(p).tier]);
+  check(`parity: on ${variants.length} variants of the tracked paths the map is never lighter than the old code`, lighter.length === 0, lighter.slice(0, 8));
+  const stricter = variants.filter((p) => sev[classifyPath(p).tier] > sev[legacy.classifyPath(p).tier]);
+  check('parity: the only stricter variants are case variants of a T3 pattern (the map is case-sensitive)', stricter.every((p) => /[A-Z]/.test(p) && legacy.classifyPath(p).tier === 'T3'), stricter.slice(0, 8));
+
+  // The guards, against hostile maps: each one holds whatever the tier rules say.
+  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));
+  const hostile = (tiers) => compilePathMap({ ...raw, tiers });
+  const allT3 = hostile([{ id: 'all', paths: ['**'], tier: 'T3', class: 'docs' }]);
+  const allT2 = hostile([{ id: 'all', paths: ['**'], tier: 'T2' }]);
+  const tierIn = (m, p, entry = {}) => classifyPath(p, { path: p, status: 'modified', ...entry }, m).tier;
+  for (const p of ['ops/scripts/new-tool.mjs', 'apps/control-plane/app/page.tsx', 'x.json', 'Makefile', 'plugins/x/run.sh', 'x.yml', 'docs/tool.mjs']) {
+    check(`guard: a map that says T3 for everything still leaves code ${p} at T2 or above`, tierIn(allT3, p) !== 'T3', classifyPath(p, { path: p }, allT3));
+  }
+  check('guard: the same hostile map still gives docs, pictures and verified tests their T3', ['docs/a.md', 'x.selftest.mjs', 'fixtures/a.json', 'a.png', 'a.txt'].every((p) => tierIn(allT3, p) === 'T3'));
+  for (const p of ['CLAUDE.md', 'docs/CLAUDE.md', 'fixtures/skills/SKILL.md', 'x/agents/helper.md', '.claude/rules/a.md']) {
+    check(`guard: an instruction file is at least T2 under a map that says T3: ${p}`, tierIn(allT3, p) === 'T2');
+  }
+  check('guard: CSS is read as a whole file even when the map says T3', tierIn(allT3, 'a.css', { content: '@import "https://x/y.css";' }) === 'T2' && tierIn(allT3, 'a.css', { content: '.a { color: red }' }) === 'T3' && tierIn(allT3, 'a.css') === 'T2');
+  check('guard: SVG is read as a whole file even when the map says T3', tierIn(allT3, 'docs/a.svg', { content: '<svg><script>x</script></svg>' }) === 'T2' && tierIn(allT3, 'docs/a.svg', { content: '<svg><path d="M0 0"/></svg>' }) === 'T3' && tierIn(allT3, 'docs/a.svg') === 'T2');
+  for (const p of ['ops/scripts/release.mjs', 'ops/scripts/leak-scan.mjs', 'packages/x/src/auth.ts', 'packages/x/src/stop-thing.mjs', 'ops/scripts/lib/upgrade-txn.mjs', 'ops/scripts/activation.mjs']) {
+    check(`guard: the path tokens still make ${p} T1 under a map that says T2 for everything`, tierIn(allT2, p) === 'T1', classifyPath(p, { path: p }, allT2));
+  }
+  check('guard: a token never lifts a test, a doc, fixture data or an instruction (the old code never did)', ['ops/scripts/release.selftest.mjs', 'docs/release.md', 'templates/release.mjs', 'fixtures/release.json', 'a/release/SKILL.md'].every((p) => classifyPath(p).tier === legacy.classifyPath(p).tier && classifyPath(p).tier !== 'T1'));
+  check('guard: mode, symlink and submodule changes are T1 under a map that says T3', ['120000', '160000'].every((m) => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: m }, allT3).tier === 'T1')
+    && classifyEntry({ status: 'typechange', path: 'docs/a.md', oldMode: '100644', mode: '100644' }, allT3).tier === 'T1' && classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '100755' }, allT3).tier === 'T1'
+    && classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100755', mode: '100755' }, allT3).tier === 'T1');
+  check('guard: a rename takes the higher side under any map', classifyEntry({ status: 'renamed', path: 'docs/b.md', oldPath: 'migrations/a.mjs', oldMode: '100644', mode: '100644' }).tier === 'T1');
+  check('guard: the floor still lifts a map that says T3', classifyDiff([{ status: 'modified', path: 'docs/a.md' }], { map: allT3, floor: 'T2' }).tier === 'T2');
+  check('guard: an unmapped path is T2, never T3, under an empty map; a map default of T1 is honoured', tierIn(hostile([]), 'new/dir/file.zzz') === 'T2' && tierIn(hostile([]), 'docs/a.md') === 'T2'
+    && tierIn(compilePathMap({ ...raw, tiers: [], default: { groups: 'all', tier: 'T1' } }), 'new/dir/file.zzz') === 'T1');
+  check('guard: the executable-bit invariant needs no class from the map', classifyEntry({ status: 'modified', path: 'ops/scripts/x.selftest.mjs', oldMode: '100755', mode: '100755' }).tier === 'T3'
+    && classifyEntry({ status: 'modified', path: 'docs/a.svg', oldMode: '100755', mode: '100755', content: '<svg/>' }).tier === 'T1');
+
+  // A map that cannot be used is an error (exit 2), never a lower tier: a copy of the classifier beside a broken map.
+  const mk = (mapText) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-tier-map-'));
+    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs']) {
+      fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, f), path.join(root, f));
+    }
+    if (mapText !== null) {
+      fs.mkdirSync(path.join(root, '.github'));
+      fs.writeFileSync(path.join(root, '.github', 'path-map.json'), mapText);
+    }
+    return root;
+  };
+  const viaCopy = (root) => spawnSync(process.execPath, [path.join(root, 'ops/scripts/review-tier.mjs'), '--base', 'HEAD', '--head', 'HEAD', '--cwd', ROOT], { encoding: 'utf8' });
+  const good = fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8');
+  const noTier = JSON.stringify({ ...raw, tiers: raw.tiers.map(({ tier, ...r }) => r) });
+  const roots = [mk(good), mk(null), mk('{ nope'), mk(noTier), mk(JSON.stringify({ ...raw, tiers: [{ id: 'x', paths: ['a'], tier: 'T9' }] }))];
+  try {
+    const [ok, ...broken] = roots.map(viaCopy);
+    check('a copy of the classifier beside the real map runs (the control)', ok.status === 0 && JSON.parse(ok.stdout).tier === 'T2', ok.stderr);
+    check('a missing, malformed or invalid map is exit 2 with no tier on stdout', broken.every((r) => r.status === 2 && r.stdout === '' && /path map cannot be used/.test(r.stderr)), broken.map((r) => [r.status, r.stderr.slice(0, 120)]));
+  } finally {
+    for (const r of roots) fs.rmSync(r, { recursive: true, force: true });
+  }
+}
+
 console.log(`review-tier selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
