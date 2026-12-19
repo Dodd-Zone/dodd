@@ -251,7 +251,7 @@ const ALL = CI_GROUPS.join(' ');
 // One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample; evidence.mjs is not in core yet).
 const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
   'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
-  'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/evidence.mjs'];
+  'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/lib/ci-attest.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
 const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [] }, ...raw.rules] });
 check('every SELF_PROTECTED pattern has a sample that it protects', SELF_PROTECTED.every((p) => SAMPLES.some((s) => globRegex(p).test(s))), SELF_PROTECTED.filter((p) => !SAMPLES.some((s) => globRegex(p).test(s))));
@@ -455,6 +455,13 @@ const SUMMARY_HEAD = '  ci-summary:\n    if: ${{ always() }}\n';
 check('lint: ci-summary under another display name is reported', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')).some((p) => /displays as "summary", so the required check ci-summary would not be it/.test(p)));
 check('lint: ci-summary with name: ci-summary is accepted', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: ci-summary\n')).length === 0);
 check('lint: another job displaying as ci-summary is reported', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')).some((p) => /job "leak-scan" displays as "ci-summary"/.test(p)));
+check('lint: two jobs displaying as the same name are reported (a check name must say which job passed)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: changes\n')).some((p) => /jobs "leak-scan" and "changes" display as the same name "changes"/.test(p)));
+check('lint: the same display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CHANGES '\n")).some((p) => /display as the same name/.test(p)));
+check('lint: the committed ci.yml has no two jobs with one display name', !wf(edit('', '')).some((p) => /display as the same name/.test(p)));
+check('lint: a job named like a leg of the checks matrix ("checks (26)") collides with it', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: checks (26)\n')).some((p) => /jobs "leak-scan" and "checks" display as the same name "checks \(26\)"/.test(p)));
+check('lint: so does a job named like the push-only leg ("checks (24)")', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: Checks (24)\n')).some((p) => /display as the same name "checks \(24\)"/.test(p)));
+check('lint: another matrix job is refused (its check names cannot be expanded)', wf(edit('  leak-scan:\n', '  leak-scan:\n    strategy:\n      matrix:\n        x: [1]\n')).some((p) => /job "leak-scan" is a matrix the lint cannot expand/.test(p)));
+check('lint: the real ci.yml has no such collision and no other matrix', !wf(edit('', '')).some((p) => /display as the same name|cannot expand/.test(p)));
 check('lint: the display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CI-Summary '\n")).some((p) => /job "leak-scan" displays as/.test(p)));
 check('lint: a computed display name is reported (it could resolve to ci-summary)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ${{ matrix.x }}\n')).some((p) => /job "leak-scan" has a computed display name/.test(p)));
 check('lint: the swap that gives the required name to another job is reported twice over', wf((t) => edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')(t))).length >= 2);

@@ -704,6 +704,18 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
       check(`gh source: a base map that is ${name} is exit 2, never a lower tier`, f.code === 2 && f.json === null && re.test(f.err), f);
     }
   }
+  // C5: the CI groups the same map selects, for the reporter's attestation
+  {
+    const ci = (files) => ghRun(scenario(files)).json?.ci;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    check('ci groups: docs select none', same(ci([mod('docs/a.md')]), { groups: [], all: false }));
+    check('ci groups: the control plane selects its groups, not all', same(ci([mod('apps/control-plane/x.ts')]), { groups: ['packages', 'scripts', 'dashboard'], all: false }));
+    check('ci groups: a self-protected path (ci.yml) selects all', ci([mod('.github/workflows/ci.yml')])?.all === true);
+    check('ci groups: an unmapped path selects all', ci([mod('nowhere/x.txt')])?.all === true);
+    check('ci groups: an execute-bit change on a docs file selects all', ci([mod('docs/a.md', { baseMode: '100644', headMode: '100755' })])?.all === true);
+    check('ci groups: a symlink at a docs path selects all', ci([mod('docs/a.md', { headMode: '120000' })])?.all === true);
+    check('ci groups: the OLD path of a rename counts (a code file moved into docs)', ci([{ filename: 'docs/b.md', previous_filename: 'apps/control-plane/x.ts', status: 'renamed' }])?.groups.includes('dashboard'));
+  }
   check('gh source: no gh at all is exit 2', run(['--pr', '1', '--repo', 'o/r'], { env: { DODD_GH_BIN: path.join(tmp, 'missing.mjs'), FAKE_GH_SCENARIO: '' } }).code === 2);
 }
 

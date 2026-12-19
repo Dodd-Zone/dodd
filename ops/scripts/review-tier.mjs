@@ -6,7 +6,8 @@
 //   node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
 //   options: --floor T1|T2|T3   never report a tier below this (also DODD_REVIEW_TIER_FLOOR)
 //
-// Prints one JSON object: { tier, reasons[], files: [{ path, class, tier, rule }], source, floor }.
+// Prints one JSON object: { tier, reasons[], files: [{ path, class, tier, rule }], source, floor, ci: { groups, all } } (ci: the CI groups the
+// same map selects for the diff; `all` when every group is selected).
 // `source` carries the exact commits that were classified (base, head, merge base).
 // Exit 0: classified. Exit 2: usage error or any read error (unknown ref, gh failure, a
 // truncated or malformed file list, an unreadable tree or blob, an unknown status or mode);
@@ -45,7 +46,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { MAP_FILE, isSelfProtected, loadPathMap, parsePathMap, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -393,10 +394,8 @@ function modeFrom(tree, p, what) {
 export function baseMapOf({ repo, baseSha }) {
   if (!REPO_RE.test(repo ?? '') || !SHA_RE.test(baseSha ?? '')) throw new TierError('baseMapOf needs a repository and a full base sha');
   const f = ghObject(['api', `repos/${repo}/contents/${MAP_FILE}?ref=${baseSha}`], 'base path map');
-  const b64 = typeof f.content === 'string' ? f.content.replace(/\s/g, '') : '';
-  if (f.type !== 'file' || f.encoding !== 'base64' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) throw new TierError(`${MAP_FILE} at ${baseSha.slice(0, 12)} is not a readable regular file`);
   try {
-    return parsePathMap(Buffer.from(b64, 'base64').toString('utf8'), `${MAP_FILE} at ${baseSha.slice(0, 12)}`);
+    return mapFromContents(f, `${MAP_FILE} at ${baseSha.slice(0, 12)}`);
   } catch (e) {
     throw new TierError(`the base path map cannot be used: ${e.message}`);
   }
@@ -509,6 +508,18 @@ function refuseForeignMap(cwd = process.cwd()) {
   }
 }
 
+/**
+ * The CI groups the same diff selects under the same map: { groups, all }. `all` (every group, as an unmapped, self-protected,
+ * symlink, submodule or mode-changed path selects) is what the council reporter attests the heavy jobs for.
+ */
+export function ciGroups(entries, map) {
+  const paths = entries.flatMap((e) => [e.path, e.oldPath]).filter(Boolean);
+  const link = (m) => LINKS.has(m);
+  const typeChanged = entries.filter((e) => e.status === 'typechange' || link(e.oldMode) || link(e.mode) || (e.oldMode && e.mode && e.oldMode !== '000000' && e.mode !== '000000' && e.oldMode !== e.mode)).map((e) => e.path);
+  const { groups } = groupsFor(map, paths, typeChanged);
+  return { groups, all: groups.length === map.groups.length };
+}
+
 export function run(argv, env = process.env) {
   const o = parseArgs(argv);
   const git_ = o.base != null || o.head != null;
@@ -536,7 +547,7 @@ export function run(argv, env = process.env) {
     map = baseMapOf({ repo: o.repo, baseSha: loaded.shas.base });
     source = { kind: 'pr', repo: o.repo, pr: Number(o.prText), baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase, map: 'base' };
   }
-  return { source, ...classifyDiff(loaded.entries, map ? { floor, map } : { floor }) };
+  return { source, ...classifyDiff(loaded.entries, map ? { floor, map } : { floor }), ci: ciGroups(loaded.entries, map ?? checkoutMap()) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

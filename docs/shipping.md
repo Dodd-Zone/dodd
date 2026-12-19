@@ -340,7 +340,10 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when
   `evidence check --pr <n>` does not pass, when the evidence pack's tier is lighter than the computed tier, or when the PR's
   head or base moved while it checked (the PR is read again right before the post). A tier or evidence tool that cannot
-  run is a refusal too. FIX and HOLD need none of it.
+  run is a refusal too. **When the PR changes `.github/workflows/ci.yml`**, the head's file must also pass the **base's** workflow lint
+  (`lib/workflow-lint.mjs` of the checkout that runs the script, the map and the lint rules of the base commit, the file read at the
+  head through the API): a PR's own `ci.yml` defines the `changes` job and the gates, so only a lint that is not the PR's can check them.
+  FIX and HOLD need none of it.
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
 - **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can
@@ -428,7 +431,22 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    equal the head the group merged** (a push after the PASS fails the group: the commit that lands
    is the commit that was reviewed), and that head must carry `dodd/council` = success created by
    the app's bot, bound to that PR into `stage`, with its base commit in the history the entry
-   merged onto. The PR numbers the commits name must be exactly the ones the queue lists for the
+   merged onto. **Heavy-job attestation:** when the base classifier (`review-tier --pr`: the installed code over the
+   map at the PR's base commit) selects *every* CI group for the PR (a self-protected path such as `ci.yml`,
+   an unmapped path, a symlink or a mode change), every heavy job of the head's `ci.yml` run must have concluded
+   `success` in the Actions API (`lib/ci-attest.mjs`): a PR that edits `ci.yml` defines its own gates and could have skipped
+   them. The heavy jobs are the ones of the *base's* `ci.yml` (not in the map's `always`, not `ci-summary`; the `checks` Node 26
+   leg), read from the newest `ci.yml` run **of that pull request** on the head. GitHub fills a run's `pull_requests` from the pull request as it is *now*,
+   so that list alone proves nothing; the run must be a `pull_request` run of the pull request's own head branch and repository
+   (the pull request must be from a branch of this repository, not a fork), list this pull request and no other, and have been created
+   strictly after the pull request's base branch last changed (the latest `base_ref_changed` or `automatic_base_change_succeeded` event of its
+   timeline: a retarget by hand, or by GitHub when the branch it was based on is deleted; a timeline that cannot be
+   read fails closed). So another pull request's, another branch's, another event's or a fork's run on the same commit attests
+   nothing, and a retargeted or stacked pull request needs a **push of a new commit, or a close and reopen**, after its retarget before council-status
+   will attest it (a re-run keeps the run's old creation time, and the `pull_request` trigger does not fire on a retarget). The jobs must be
+   those of the run's latest attempt, with exactly one job per name. A skipped, cancelled, failed, duplicated or missing job, an unfinished
+   run or no run fails the group; a lookup that fails is a retry, but a base map this code cannot use (unknown schema, not a regular file)
+   fails it, since retrying will not help. The PR numbers the commits name must be exactly the ones the queue lists for the
    group (every page of entries is read; a queue too long to read fails closed), because a merge
    commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
    chain that does not reach the base, a commit that is not a PR merge and a group with no PR

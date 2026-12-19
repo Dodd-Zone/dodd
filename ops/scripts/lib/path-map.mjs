@@ -56,6 +56,7 @@ export const SELF_PROTECTED = [
   'ops/scripts/council-*.mjs',
   'ops/scripts/lib/council.mjs',
   'ops/scripts/lib/council-pass.mjs',
+  'ops/scripts/lib/ci-attest.mjs',
   'ops/scripts/evidence.mjs',
 ];
 
@@ -241,6 +242,23 @@ export function loadPathMapAt(dir, commit) {
   const mode = entry.split(' ')[0];
   if (mode !== '100644' && mode !== '100755') bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not a regular file (mode ${mode})`);
   return parsePathMap(git('show', `${commit}:${MAP_FILE}`), `${MAP_FILE} at ${commit.slice(0, 12)}`);
+}
+
+/**
+ * The compiled map from a GitHub contents-API record of .github/path-map.json at some commit (`gh api repos/<r>/contents/<path>?ref=<sha>`).
+ * A record that is not a regular file (a symlink, a folder, a submodule) or not strict base64, and a map that does not parse, are refused.
+ */
+export function mapFromContents(record, where = MAP_FILE) {
+  const text = contentsText(record);
+  if (text === null) bad(`${where} is not a readable regular file`);
+  return parsePathMap(text, where);
+}
+
+/** The text of a contents-API record of a regular file (strict base64), or null for anything else (a symlink, a folder, a submodule). */
+export function contentsText(record) {
+  const b64 = typeof record?.content === 'string' ? record.content.replace(/\s/g, '') : '';
+  if (record?.type !== 'file' || record.encoding !== 'base64' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) return null;
+  return Buffer.from(b64, 'base64').toString('utf8');
 }
 
 /**
