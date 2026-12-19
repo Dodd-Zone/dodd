@@ -21,14 +21,18 @@ export const packBody = (head, tier, over = {}) => {
 };
 // extraBases: more commits to answer the contents API for (the base a council PASS was bound to); jobs: { name: conclusion } of the head's ci.yml
 // run (a name set to null is missing); headCi: the head's ci.yml text; run: false for a head with no run.
-export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [], head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, packTier = 'T1', body, ciConclusion = 'success', jobs = {}, headCi = CI_TEXT, run = true, canned = {} }) => {
+export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [], head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, packTier = 'T1', body, ciConclusion = 'success', jobs = {}, headCi = CI_TEXT, run = true, runs, baseRef = 'stage', canned = {} }) => {
   const tree = (side) => ({ truncated: false, tree: files.filter((f) => (side === 'head' ? f.status !== 'removed' : f.status !== 'added')).map((f) => ({ path: f.filename, mode: '100644', type: 'blob', sha: blobSha(`${side}:${f.filename}`), size: 1 })) });
   const R = `repos/${repo}`;
   const contents = (text) => ({ type: 'file', encoding: 'base64', content: b64(text) });
   const conclusions = Object.fromEntries(HEAVY.map((n) => [n, 'success']));
   Object.assign(conclusions, jobs);
-  const jobList = [...Object.entries(conclusions), ['ci-summary', 'success']].filter(([, c]) => c !== null).map(([name, conclusion]) => ({ name, status: 'completed', conclusion }));
   const runId = 5000 + number;
+  // one run of ci.yml for this pull request and head (run: false for none); runs: [{ id, run_number, status, run_attempt, pull_requests, head_repository, jobs: { name: conclusion|null }, jobRecords }] replaces it
+  const jobList = (id, attempt, byName) => [...Object.entries(byName), ['ci-summary', 'success']].filter(([, c]) => c !== null).map(([name, conclusion]) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion }));
+  const runList = runs ?? (run ? [{}] : []);
+  const runRecords = runList.map((o, i) => ({ id: runId + i * 100, run_number: 1 + i, path: '.github/workflows/ci.yml', head_sha: head, status: 'completed', conclusion: 'success', run_attempt: 1, head_repository: { full_name: repo }, pull_requests: [{ number, head: { sha: head }, base: { ref: baseRef } }], ...o, jobs: undefined, jobRecords: undefined }));
+  const jobsCanned = Object.fromEntries(runList.map((o, i) => [`${R}/actions/runs/${runRecords[i].id}/jobs`, { total_count: (o.jobRecords ?? jobList(runRecords[i].id, runRecords[i].run_attempt, { ...conclusions, ...(o.jobs ?? {}) })).length, jobs: o.jobRecords ?? jobList(runRecords[i].id, runRecords[i].run_attempt, { ...conclusions, ...(o.jobs ?? {}) }) }]));
   return {
     pr: { state: 'open', head, body: body ?? packBody(head, packTier), changedFiles: files.length },
     canned: {
@@ -38,8 +42,8 @@ export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [
       [`${R}/git/trees/${MERGE_BASE}`]: tree('base'),
       ...Object.fromEntries([baseSha, ...extraBases].flatMap((b) => [[`${R}/contents/.github/path-map.json?ref=${b}`, contents(map)], [`${R}/contents/.github/workflows/ci.yml?ref=${b}`, contents(CI_TEXT)]])),
       [`${R}/contents/.github/workflows/ci.yml?ref=${head}`]: contents(headCi),
-      [`${R}/actions/runs?head_sha=${head}&event=pull_request&per_page=100`]: { workflow_runs: run ? [{ id: runId, run_number: 1, path: '.github/workflows/ci.yml', head_sha: head, status: 'completed', conclusion: 'success' }] : [] },
-      [`${R}/actions/runs/${runId}/jobs`]: { total_count: jobList.length, jobs: jobList },
+      [`${R}/actions/runs?head_sha=${head}&event=pull_request&per_page=100`]: { workflow_runs: runRecords },
+      ...jobsCanned,
       [`${R}/commits/${head}`]: { sha: head, commit: { committer: { date: '2026-12-01T00:00:00Z' } } },
       [`${R}/commits/${head}/check-runs`]: { total_count: 1, check_runs: [{ id: 1, name: 'ci-summary', head_sha: head, status: 'completed', conclusion: ciConclusion, html_url: 'https://example.test/run/1' }] },
       ...canned,

@@ -27,8 +27,17 @@ function textAt(repo, ref, file, env) {
 
 const baseMap = (repo, baseSha, env) => mapFromContents(ghApi(`repos/${repo}/contents/${MAP_FILE}?ref=${baseSha}`, { env }), `${MAP_FILE} at ${baseSha.slice(0, 12)}`);
 
+/** The yaml package of this checkout, or an error that says what to do (a checkout without its dependencies installed has none). */
+export function loadYaml(load = () => yamlLib(CORE_ROOT)) {
+  try {
+    return load();
+  } catch (e) {
+    throw Object.assign(new Error(`the yaml package cannot be loaded (${String(e?.message ?? e).split('\n')[0]}): run from a checkout with dependencies installed (pnpm install)`), { permanent: true });
+  }
+}
+
 /** The problems of the head's ci.yml under the base's lint and map ([] when it agrees with the map). Throws when something cannot be read. */
-export function lintHeadWorkflow({ repo, headSha, baseSha, env = process.env, yaml = yamlLib(CORE_ROOT) }) {
+export function lintHeadWorkflow({ repo, headSha, baseSha, env = process.env, load, yaml = loadYaml(load) }) {
   const map = baseMap(repo, baseSha, env);
   let text;
   try {
@@ -45,7 +54,7 @@ export function lintHeadWorkflow({ repo, headSha, baseSha, env = process.env, ya
 }
 
 /** The job names of the base's ci.yml that must succeed in a pull_request run when every group is selected. Throws when it cannot say. */
-export function heavyJobNames({ repo, baseSha, env = process.env, yaml = yamlLib(CORE_ROOT) }) {
+export function heavyJobNames({ repo, baseSha, env = process.env, load, yaml = loadYaml(load) }) {
   const map = baseMap(repo, baseSha, env);
   const jobs = yaml.parse(textAt(repo, baseSha, CI_FILE, env))?.jobs;
   if (!jobs || typeof jobs !== 'object') throw new Error(`the base's ${CI_FILE} has no jobs`);
@@ -64,22 +73,36 @@ export function heavyJobNames({ repo, baseSha, env = process.env, yaml = yamlLib
 }
 
 /**
- * { ok, why } for PR <pr> at <headSha>: when `ci.all` (the base classifier selected every group), every heavy job of the newest
- * pull_request run of the head's ci.yml concluded success. A lookup that fails throws (the caller treats it as a transient failure).
+ * { ok, why } for pull request #<number> at <headSha>: when `ci.all` (the base classifier selected every group), every heavy job of the
+ * newest pull_request run of the head's ci.yml that belongs to THIS pull request concluded success, exactly once per job name. A run belongs
+ * to it when the run lists the pull request (its number, its current base branch, this head), comes from this repository (not a fork) and
+ * is for the same head: another pull request's or a fork's green run on the same commit attests nothing. A lookup that fails throws (the
+ * caller treats it as a transient failure).
  */
-export function attestHeavyJobs({ repo, headSha, baseSha, ci, env = process.env, yaml }) {
+export function attestHeavyJobs({ repo, number, headSha, baseSha, ci, env = process.env, yaml, load }) {
   if (!ci?.all) return { ok: true, why: 'not every group was selected', attested: false };
-  const expected = heavyJobNames({ repo, baseSha, env, yaml });
+  const expected = heavyJobNames({ repo, baseSha, env, yaml, load });
+  const pull = ghApi(`repos/${repo}/pulls/${number}`, { env });
+  const baseRef = pull?.base?.ref;
+  if (typeof baseRef !== 'string' || !baseRef || String(pull?.base?.repo?.full_name).toLowerCase() !== repo.toLowerCase()) return { ok: false, why: `cannot read the base branch of pull request #${number}` };
   const list = ghApi(`repos/${repo}/actions/runs?head_sha=${headSha}&event=pull_request&per_page=100`, { env });
-  const runs = (Array.isArray(list?.workflow_runs) ? list.workflow_runs : []).filter((r) => r?.path === CI_FILE && String(r.head_sha).toLowerCase() === headSha);
-  if (!runs.length) return { ok: false, why: `the head has no ${CI_FILE} run on a pull request, but every group was required` };
+  const mine = (r) => r?.path === CI_FILE
+    && String(r.head_sha).toLowerCase() === headSha
+    && String(r.head_repository?.full_name).toLowerCase() === repo.toLowerCase()
+    && Array.isArray(r.pull_requests)
+    && r.pull_requests.some((p) => p?.number === number && p.base?.ref === baseRef && String(p.head?.sha).toLowerCase() === headSha);
+  const runs = (Array.isArray(list?.workflow_runs) ? list.workflow_runs : []).filter(mine);
+  if (!runs.length) return { ok: false, why: `the head has no ${CI_FILE} run for pull request #${number} into ${baseRef} (a run of another pull request, base or fork does not count; a retargeted or stacked pull request needs a fresh CI run after the retarget: push or re-run CI)` };
   const run = runs.reduce((a, b) => (Number(b.run_number) > Number(a.run_number) ? b : a));
   if (run.status !== 'completed') return { ok: false, why: `its newest ${CI_FILE} run is ${run.status}, not completed` };
   const jobs = ghApi(`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, { env });
   if (!Array.isArray(jobs?.jobs) || !Number.isInteger(jobs.total_count) || jobs.jobs.length < jobs.total_count) throw new Error(`cannot read every job of run ${run.id}`);
-  const bad = expected.filter((name) => jobs.jobs.find((j) => j?.name === name)?.conclusion !== 'success').map((name) => {
-    const j = jobs.jobs.find((x) => x?.name === name);
-    return `${name}: ${j ? j.conclusion ?? j.status : 'missing'}`;
+  // the jobs must be those of this run's latest attempt, not of another run or an earlier attempt
+  if (!Number.isInteger(run.run_attempt) || jobs.jobs.some((j) => j?.run_id !== run.id || j.run_attempt !== run.run_attempt)) return { ok: false, why: `the jobs read for run ${run.id} are not all of its attempt ${run.run_attempt}` };
+  const bad = expected.flatMap((name) => {
+    const found = jobs.jobs.filter((j) => j?.name === name);
+    if (found.length !== 1) return [`${name}: ${found.length ? `${found.length} jobs with this name` : 'missing'}`];
+    return found[0].conclusion === 'success' ? [] : [`${name}: ${found[0].conclusion ?? found[0].status}`];
   });
   return bad.length ? { ok: false, why: `every group was required but heavy jobs did not succeed (${bad.join(', ')})` } : { ok: true, why: `${expected.length} heavy jobs succeeded`, attested: true };
 }

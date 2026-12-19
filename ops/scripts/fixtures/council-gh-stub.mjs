@@ -1,6 +1,6 @@
 // A stand-in for gh (DODD_GH_BIN) over a JSON state file (STUB_STATE), for the
 // council-status and council-gate self-tests. Serves (query strings ignored):
-//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, body?, changedFiles?, headSeq?, baseSeq? }; headSeq and baseSeq = the
+//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, headRepo?, baseRepo?, body?, changedFiles?, headSeq?, baseSeq? }; headSeq and baseSeq = the
 //                                              head or base to answer on the 1st, 2nd, ... read (the last one sticks): a PR that moves
 //   GET .../commits/<sha>/statuses             state.statuses[sha], newest first, each { context, state,
 //                                              description, creator: { login, id } }
@@ -53,19 +53,19 @@ if (endpoint === 'graphql') {
   }
   out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queue } } } } });
 }
-if ((m = /^repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(endpoint))) {
-  const p = st.prs[m[1]];
+if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
+  const p = st.prs[m[2]];
   if (!p) { process.stderr.write('HTTP 404\n'); process.exit(1); }
   let [head, baseSha] = [p.head, p.baseSha ?? 'b'.repeat(40)];
   if (p.headSeq || p.baseSeq) {
     st.counts ??= {};
-    const k = st.counts['pr' + m[1]] ?? 0;
-    st.counts['pr' + m[1]] = k + 1;
+    const k = st.counts['pr' + m[2]] ?? 0;
+    st.counts['pr' + m[2]] = k + 1;
     const at = (seq, d) => (seq ? seq[Math.min(k, seq.length - 1)] : d);
     [head, baseSha] = [at(p.headSeq, head), at(p.baseSeq, baseSha)];
     fs.writeFileSync(file, JSON.stringify(st));
   }
-  out({ number: Number(m[1]), state: p.state, head: { sha: head }, base: { ref: p.base ?? 'stage', sha: baseSha }, body: p.body ?? '', changed_files: p.changedFiles });
+  out({ number: Number(m[2]), state: p.state, head: { sha: head, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, body: p.body ?? '', changed_files: p.changedFiles });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/statuses$/.exec(endpoint))) out(st.statuses[m[1]] ?? []);
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint))) {

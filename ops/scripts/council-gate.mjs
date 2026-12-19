@@ -112,7 +112,7 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
       }
       return { number, head: p.head, problem, transient: false };
     } catch (e) {
-      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !(isPermanentError(e) && step !== 'council') };
+      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !((isPermanentError(e) || e.permanent === true) && step !== 'council') };
     }
   });
   const bad = prs.filter((p) => p.problem);

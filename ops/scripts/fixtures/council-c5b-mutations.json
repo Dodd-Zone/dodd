@@ -12,8 +12,8 @@
  {
   "name": "a skipped or cancelled heavy job counts as success",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "?.conclusion !== 'success')",
-  "to": "?.conclusion === 'failure')",
+  "from": "found[0].conclusion === 'success' ? [] :",
+  "to": "found[0].conclusion !== 'failure' ? [] :",
   "tests": [
    "council-gate"
   ]
@@ -21,8 +21,8 @@
  {
   "name": "a heavy job missing from the run counts as success",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "const bad = expected.filter((name) => jobs.jobs.find((j) => j?.name === name)?.conclusion !== 'success')",
-  "to": "const bad = expected.filter((name) => (jobs.jobs.find((j) => j?.name === name)?.conclusion ?? 'success') !== 'success')",
+  "from": "if (found.length !== 1) return [",
+  "to": "if (found.length !== 1) return found.length === 0 ? [] : [",
   "tests": [
    "council-gate"
   ]
@@ -49,8 +49,8 @@
  {
   "name": "the heavy jobs are read from the head ci.yml, not the base",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "const expected = heavyJobNames({ repo, baseSha, env, yaml });",
-  "to": "const expected = heavyJobNames({ repo, baseSha: headSha, env, yaml });",
+  "from": "const expected = heavyJobNames({ repo, baseSha, env, yaml, load });",
+  "to": "const expected = heavyJobNames({ repo, baseSha: headSha, env, yaml, load });",
   "tests": [
    "council-gate"
   ]
@@ -58,8 +58,8 @@
  {
   "name": "a run of another workflow stands in for ci.yml",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "r?.path === CI_FILE && ",
-  "to": "",
+  "from": "r?.path === CI_FILE\n    && String(r.head_sha)",
+  "to": "String(r.head_sha)",
   "tests": [
    "council-gate"
   ]
@@ -152,6 +152,123 @@
   "to": "entries.flatMap((e) => [e.path])",
   "tests": [
    "review-tier"
+  ]
+ },
+ {
+  "name": "round 2: a run of another pull request on the same commit attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "p?.number === number && ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a run listing this pull request against another base attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "p.base?.ref === baseRef && ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a fork run on the same commit attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "    && String(r.head_repository?.full_name).toLowerCase() === repo.toLowerCase()\n",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the head listed in the run's pull request is not compared",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " && String(p.head?.sha).toLowerCase() === headSha)",
+  "to": ")",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the attempt of the jobs is not compared with the run's",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " || j.run_attempt !== run.run_attempt",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the run of the jobs is not compared with the run",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "j?.run_id !== run.id || ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a job name that occurs twice counts as one",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (found.length !== 1)",
+  "to": "if (found.length === 0)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the base moving while the tier is computed is ignored",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.baseSha !== before.baseSha)",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "round 2: council-status runs from a checkout that contains the head",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (runsFromHead(sha))",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "round 2: an unusable base map is retried, not failed",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "permanent: /the base path map cannot be used/.test(why)",
+  "to": "permanent: false",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the gate retries a permanent error",
+  "file": "ops/scripts/council-gate.mjs",
+  "from": "(isPermanentError(e) || e.permanent === true)",
+  "to": "isPermanentError(e)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a missing yaml package is reported as a bare module error",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "{ permanent: true }",
+  "to": "{}",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "round 2: the lint accepts two jobs with one display name",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (displayed.has(key))",
+  "to": "if (false)",
+  "tests": [
+   "path-map"
   ]
  }
 ]

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isPermanentError, judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
-import { world } from './fixtures/council-pr-world.mjs';
+import { MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -226,23 +226,66 @@ check('CLI: only the heavy jobs of the BASE ci.yml are attested (a failed ci-sum
 put(attested({ 'dashboard-e2e': null }, { headCi: ciText.replace(/\n  dashboard-e2e:[\s\S]*?\n  ci-summary:/, '\n  ci-summary:') }));
 r = gate();
 check('CLI: a head ci.yml that drops a heavy job does not drop it from the expectation', r.status === 1 && /dashboard-e2e: missing/.test(r.stdout), r);
-// which run counts: the newest ci.yml run of the head on a pull request (a re-run), never another workflow's run or an unfinished one
-const RUNS = `repos/${REPO}/actions/runs?head_sha=${sha('1')}&event=pull_request&per_page=100`;
-const jobsDoc = (conclusion) => ({ total_count: 5, jobs: ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, status: 'completed', conclusion })) });
-const run12 = (id, n, extra = {}) => ({ id, run_number: n, path: '.github/workflows/ci.yml', head_sha: sha('1'), status: 'completed', conclusion: 'success', ...extra });
-const JOBS = (id) => `repos/${REPO}/actions/runs/${id}/jobs`;
-put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(6001, 9, { path: '.github/workflows/fake.yml' }), run12(5012, 1)] }, [JOBS(6001)]: jobsDoc('success'), [JOBS(5012)]: jobsDoc('skipped') } }));
+// which run counts: the newest ci.yml run of THIS pull request on the head (a re-run), never another workflow's run, an unfinished one,
+// or one that belongs to another pull request, another base branch or a fork (they can be green on the very same commit)
+const SKIP = { 'checks (26)': 'skipped', 'checks-scripts': 'skipped', 'checks-dashboard': 'skipped', 'dashboard-e2e': 'skipped' };
+const own = (extra = {}) => ({ jobs: SKIP, ...extra }); // the PR's own run, its heavy jobs skipped
+const prRef = (number, ref = 'stage', head = sha('1')) => ({ number, head: { sha: head }, base: { ref } });
+const withRuns = (runs, o = {}) => attested({}, { runs, ...o });
+const NOT_ATTESTED = /fail: .*#12 heavy jobs are not attested: /;
+put(withRuns([{ id: 6001, run_number: 9, path: '.github/workflows/fake.yml' }, own()]));
 r = gate();
 check('CLI: a green run of ANOTHER workflow does not stand in for ci.yml', r.status === 1 && /fail: .*#12 heavy jobs are not attested: .*checks-scripts: skipped/.test(r.stdout), r);
-put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(5012, 1), run12(5013, 2)] }, [JOBS(5012)]: jobsDoc('success'), [JOBS(5013)]: jobsDoc('skipped') } }));
+put(withRuns([{ id: 5012, run_number: 1 }, own({ id: 5013, run_number: 2 })]));
 r = gate();
 check('CLI: the NEWEST ci.yml run counts (an older green run does not hide a newer skipped one)', r.status === 1 && /checks-scripts: skipped/.test(r.stdout), r);
-put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(5012, 1, { status: 'in_progress', conclusion: null })] }, [JOBS(5012)]: jobsDoc('success') } }));
+put(withRuns([{ id: 5012, status: 'in_progress', conclusion: null }]));
 r = gate();
 check('CLI: a run that is not completed does not attest', r.status === 1 && /newest .*ci\.yml run is in_progress, not completed/.test(r.stdout), r);
-put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(5012, 1, { head_sha: sha('9') })] }, [JOBS(5012)]: jobsDoc('success') } }));
+put(withRuns([{ head_sha: sha('9') }]));
 r = gate();
-check('CLI: a run listed for another head does not attest', r.status === 1 && /no .*ci\.yml run on a pull request/.test(r.stdout), r);
+check('CLI: a run listed for another head does not attest', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+// a newer GREEN run on the same commit that is not this pull request's
+for (const [name, other] of [
+  ['a fork (its run lists no pull request of this repository, its head repository is the fork)', { head_repository: { full_name: 'fork/r' }, pull_requests: [] }],
+  ['a fork run that claims this pull request', { head_repository: { full_name: 'fork/r' }, pull_requests: [prRef(12)] }],
+  ['another pull request into the same base', { pull_requests: [prRef(99)] }],
+  ['this pull request listed against another base branch', { pull_requests: [prRef(12, 'release')] }],
+  ['a run with no pull request at all', { pull_requests: [] }],
+  ['another head listed in its pull request', { pull_requests: [prRef(12, 'stage', sha('9'))] }],
+]) {
+  put(withRuns([own(), { id: 6100, run_number: 7, ...other }]));
+  r = gate();
+  check(`CLI: a newer green run of ${name} on the same commit does not attest (the PR's own skipped run is the one that counts)`, r.status === 1 && NOT_ATTESTED.test(r.stdout) && /checks-scripts: skipped/.test(r.stdout), r);
+}
+put(withRuns([{ id: 6100, run_number: 7, pull_requests: [prRef(99)] }, { id: 6101, run_number: 8, head_repository: { full_name: 'fork/r' }, pull_requests: [] }]));
+r = gate();
+check('CLI: when only other pull requests\' and forks\' runs exist there is no PASS, and the reason says a retarget needs a fresh run', r.status === 1 && /council-gate: fail: .*no .*ci\.yml run for pull request #12 into stage.*fresh CI run after the retarget/.test(r.stdout), r);
+{
+  const st = withRuns([{}]);
+  st.prs[12] = { ...st.prs[12], base: 'feat/path-map-c5' };
+  put(st);
+  r = gate();
+  check('CLI: a pull request retargeted since its run (the run lists the old base branch) has no matching run: no PASS', r.status === 1 && /no .*ci\.yml run for pull request #12 into feat\/path-map-c5/.test(r.stdout), r);
+}
+// a re-run: the run is at attempt 2, so the jobs must be those of attempt 2
+const jobRecs = (id, attempt, over = {}) => ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
+put(withRuns([{ id: 5012, run_attempt: 2, jobRecords: jobRecs(5012, 1) }]));
+r = gate();
+check('CLI: jobs of an earlier attempt do not attest a run that was re-run (attempt 2)', r.status === 1 && /not all of its attempt 2/.test(r.stdout), r);
+put(withRuns([{ id: 5012, run_attempt: 2, jobRecords: jobRecs(5012, 2) }]));
+r = gate();
+check('CLI: the jobs of the run\'s own latest attempt attest it', r.status === 0, r);
+put(withRuns([{ id: 5012, jobRecords: jobRecs(7777, 1) }]));
+r = gate();
+check('CLI: jobs that belong to another run do not attest', r.status === 1 && /not all of its attempt 1/.test(r.stdout), r);
+put(withRuns([{ id: 5012, jobRecords: [...jobRecs(5012, 1), { name: 'checks-scripts', run_id: 5012, run_attempt: 1, status: 'completed', conclusion: 'skipped' }] }]));
+r = gate();
+check('CLI: two jobs with the same display name (one green, one skipped) do not attest: exactly one per name', r.status === 1 && /checks-scripts: 2 jobs with this name/.test(r.stdout), r);
+// a base map this code cannot use will not heal by retrying: a failure, never a retry
+put(attested({}, { map: MAP_TEXT.replace('"schema": 1', '"schema": 99') }));
+r = gate();
+check('CLI: an unknown schema of the base map fails the gate (exit 1, "fail", not "retry")', r.status === 1 && /council-gate: fail: .*base path map cannot be used/.test(r.stdout) && !/council-gate: retry/.test(r.stdout), r);
 // the head moves to another commit between the gate's read of the PR and the classifier's: the attestation is for the head that was merged
 put(cliState({ prs: { 12: { ...w12.pr, headSeq: [sha('1'), sha('7')] }, 9: w9.pr }, canned: prWorld(12, sha('7')).canned }));
 r = gate();

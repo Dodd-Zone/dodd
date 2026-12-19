@@ -101,6 +101,7 @@ export function lintWorkflow(text, map, yaml) {
   const known = new Set(map.groups);
   const used = new Set();
   if (doc.env && 'CI_GROUPS' in doc.env) problems.push('the workflow sets CI_GROUPS in its top-level env');
+  const displayed = new Map();
   const refs = (src) => [...String(src ?? '').matchAll(GROUP_REF)].map((m) => m[1]);
 
   for (const name of names.filter((n) => n !== SUMMARY)) {
@@ -117,6 +118,9 @@ export function lintWorkflow(text, map, yaml) {
     const shown = job.name === undefined ? name : String(job.name);
     if (/\$\{\{/.test(shown)) problems.push(`job "${name}" has a computed display name (${JSON.stringify(shown)}), which could resolve to "${SUMMARY}"`);
     else if (shown.trim().toLowerCase() === SUMMARY) problems.push(`job "${name}" displays as "${SUMMARY}", the name of the required check`);
+    const key = shown.trim().toLowerCase();
+    if (displayed.has(key)) problems.push(`jobs "${displayed.get(key)}" and "${name}" display as the same name ${JSON.stringify(shown)}, so a check name would not say which one passed`);
+    else displayed.set(key, name);
     if (map.always.includes(name)) {
       if (/needs\.changes\.outputs/.test(cond)) problems.push(`job "${name}" is in "always" but is gated on groups`);
     } else {
