@@ -49,34 +49,15 @@ function pin(text, candidate) {
 function boundaries(text, version, next) {
   const rows = text.match(/^    \["\d+\.\d+\.\d+", (true|false)\],$/gm);
   requireThat(rows?.length >= 3 && text.includes(rows.join('\n')), 'unexpected contract gate table');
-  const prior = rows.map(row => JSON.parse(row.trim().slice(0, -1))[0]).filter(v => compareVersions(v, version) < 0);
-  const table = [...prior, version, version.replace(/\.0$/, '.99'), next]
-    .map(v => `    ["${v}", ${compareVersions(v, version) >= 0 && v !== next}],`).join('\n');
-  // Old core builds must still exercise contribution loading. Test their real exclusion
-  // above, then use the target version for the positive gate on those legs only.
-  let updated = once(text.replace(rows.join('\n'), table),
-    /^const (?:coreVersion|actualCore) = JSON\.parse\(fs\.readFileSync\(path\.join\(CORE, "package\.json"\), "utf8"\)\)\.version;(\nconst coreVersion = .*;)?$/gm,
-    `const actualCore = JSON.parse(fs.readFileSync(path.join(CORE, "package.json"), "utf8")).version;
-const coreVersion = ["0.60.0", "0.61.0"].includes(actualCore) ? "${version}" : actualCore;`);
-  if (updated.includes('const stopped = stop(CORE);') && !updated.includes('held widget')) {
-    updated = once(updated, /  const stopped = stop\(CORE\);\n  if \(process.platform === "win32"\) \{/g,
-      `  const stopped = stop(CORE);
-  if (actualCore !== coreVersion) {
-    check("held widget does not run stop.ps1", stopped.ran.length === 0, JSON.stringify(stopped));
-  } else if (process.platform === "win32") {`);
-  }
-  if (updated.includes('commands.resolvePackCommand') && !updated.includes('held command')) {
-    updated = once(updated, /^    check\("core resolves dodd wt.*$/gm,
-      `    if (actualCore !== coreVersion) check("held command", !r.ok && r.code === "off", JSON.stringify(r));
-    else ${updated.match(/^    check\("core resolves dodd wt.*$/m)?.[0].trim()}`);
-  }
-  return updated;
+  const prior = rows.filter(row => compareVersions(JSON.parse(row.trim().slice(0, -1))[0], version) < 0);
+  const table = [...prior, `    ["${version}", true],`, `    ["${version.replace(/\.0$/, '.99')}", true],`,
+    `    ["${next}", false],`];
+  return text.replace(rows.join('\n'), table.join('\n'));
 }
 
 export async function bump({ id, target, candidate, date, paths, read }) {
   const [major, minor] = target.split('.').map(Number);
   const next = `${major}.${minor + 1}.0`;
-  const range = `>=${target} <${next}`;
   const yaml = await read('dodd.pack.yaml');
   const current = manifest(yaml, id);
   const pkg = await read('package.json');
@@ -84,7 +65,8 @@ export async function bump({ id, target, candidate, date, paths, read }) {
   const version = `${a}.${b}.${c + 1}`;
   requireThat(JSON.parse(pkg).version === current.version && versionPattern.test(version), 'package version mismatch');
   const old = /^>=(\d+\.\d+\.0) <(\d+\.\d+\.0)$/.exec(current.host.core);
-  requireThat(old && (old[2] === target || current.host.core === range), 'review non-adjacent host range');
+  requireThat(old && [target, next].includes(old[2]) && compareVersions(old[1], target) <= 0, 'review non-adjacent host range');
+  const range = `>=${old[1]} <${next}`;
   requireThat(paths.has(caller), 'activate pinned pack pilot first');
   const pinned = pin(await read(caller), candidate);
   const files = {
@@ -97,8 +79,7 @@ export async function bump({ id, target, candidate, date, paths, read }) {
   files['dodd.pack.yaml'] = files['dodd.pack.yaml']
     .replace(/# The core's shim runs .*?\n# Tested on core 0\.60\.0 and on a core 0\.61 development build\.\n/s,
       '# Agent sync imports core internals. Recheck them on every minor.\n')
-    .replace(/# The MCP tools need the core's tool dispatcher and grants\..*\n# the upper bound stays below 0\.62 .*\n/,
-      '# Worktrees uses core internals, including the tool dispatcher and grants.\n');
+    .replace(/^# The upper bound stays below [\d.]+ because/m, '# The upper bound stays below ' + major + '.' + (minor + 1) + ' because');
   const check = manifest(files['dodd.pack.yaml'], id);
   requireThat(check.host.core === range && check.version === version &&
     JSON.parse(files['package.json']).version === version, 'invalid generated pack');
@@ -111,7 +92,7 @@ export async function bump({ id, target, candidate, date, paths, read }) {
     fragments.push({ file, text: await read(file) });
     files[file] = null;
   }
-  const summary = `Support Dodd ${major}.${minor}.x — host.core is ${range}. Earlier cores keep their previous compatible release.`;
+  const summary = `Support Dodd ${major}.${minor}.x — host.core is ${range}. The minimum core version is unchanged.`;
   fragments.push({ file: `${date}-core-compatibility.md`, text: `---\ntype: Changed\nsummary: "${summary}"\n---\n` });
   const notes = assembleRelease({ changelog, version, date, fragments, name: id });
   requireThat(!notes.problems.length, notes.problems.join(', '));

@@ -70,14 +70,14 @@ export function matches(base, head, files) {
   return expected.size === head.entries.size && [...expected].every(([p, blob]) => head.entries.get(p) === blob);
 }
 
-export async function writeBranch(api, branch, base, previous, files, message) {
+export async function writeBranch(api, branch, base, previous, files, message, stage, main) {
   const changes = Object.entries(files).map(([path, content]) => ({
     path, mode: '100644', type: 'blob', ...(content === null ? { sha: null } : { content }),
   }));
   const next = await api('git/trees', 'POST', { base_tree: base.tree, tree: changes });
   const commit = await api('git/commits', 'POST', { tree: oid(next.sha), parents: [previous || base.commit], message });
   const head = oid(commit.sha);
-  requireThat(await ref(api, 'heads/stage') === base.commit &&
+  requireThat(await ref(api, 'heads/stage') === stage && await ref(api, 'heads/main') === main &&
     await ref(api, 'heads/' + branch, true) === previous, 'branch moved during preparation');
   if (previous) await api('git/refs/heads/' + branch, 'PATCH', { sha: head, force: false });
   else await api('git/refs', 'POST', { ref: 'refs/heads/' + branch, sha: head });

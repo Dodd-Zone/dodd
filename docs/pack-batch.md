@@ -12,7 +12,7 @@ directly and never runs code downloaded from a pack.
   the batch and use the same reviewed core tools and catalog. Keep other
   writers off the pack branches during publication.
 * The candidate must include the pack artifact producer. First activate the
-  reviewed pilot in each pack's default branch and stage as
+  reviewed pilot in each participating pack's default branch and stage as
   `.github/workflows/pack-release.yml`. Its local reusable `ci.yml` takes
   `candidate` and exports `dist`. The caller tests that pin and supplies it as
   `core-sha` to the existing `pack-build.yml` and `pack-release.yml` workflows
@@ -41,25 +41,29 @@ directly and never runs code downloaded from a pack.
 From the core root, substitute the prepared SHA. Keep reports outside the checkout.
 
 ```sh
-node ops/scripts/pack-batch.mjs 0.62 <sha>
-node ops/scripts/pack-batch.mjs 0.62 <sha> --prepare > ../reviewed.json
-node ops/scripts/pack-batch.mjs 0.62 <sha> --release ../reviewed.json > ../published.json
+node ops/scripts/pack-batch.mjs 0.64 <sha>
+node ops/scripts/pack-batch.mjs 0.64 <sha> --prepare > ../reviewed.json
+node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../published.json
 ```
 
 1. Preview uses only GET. It peels stable published tags, checks main ancestry,
    reads the exact manifest and skips compatible releases. Missing assets
-   leave a skipped pack pending. A patch such as 0.62.1 never creates a PR,
+   leave a skipped pack pending. A compatible manual tag on main without a
+   published release also stays pending. Finish publication separately before
+   relying on its assets. The batch never creates another bump for that tag. A patch such as 0.64.1 never creates a PR,
    even if no release covers it.
 2. Prepare proposes one patch increment per affected pack, synchronized
-   across package, manifest and changelog. The new range covers one minor.
+   across package, manifest and changelog. The upper bound advances one minor
+   while preserving the current minimum core. Review any gap by hand.
    It folds outstanding changelog fragments, updates the gate table and
-   pins the candidate in the active caller. The two older core legs check
-   exclusion and exercise contribution mapping with a projected in-range
-   version. The candidate runs against its real version. CI definitions and
-   committed bundles stay intact. A stale bundle needs a separate fix.
+   pins the candidate in the active caller. Older matrix legs exercise their
+   actual versions. CI definitions and committed bundles stay intact. A stale bundle needs a separate fix.
    Reruns reuse the PR or fast-forward a recognized generated branch on
    the same base. A new stage base creates a separate branch. Close stale
    PRs after inspection. Never edit generated branches by hand.
+   If stage trails main after a manual release, the compatibility branch starts
+   from main and targets stage. The reviewed PR brings the release commits
+   back to stage. Reconcile diverged branches before preparing a batch.
 3. Review the batch once. Check every `compare` link for the full delta from
    main, including outstanding stage work, workflow pins, version, `url`,
    `head`, matrix run IDs and any failed or pending rows. Keep the original

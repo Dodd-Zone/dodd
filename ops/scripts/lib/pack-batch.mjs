@@ -50,6 +50,20 @@ async function compatible(api, row, target, main, releases) {
     }
     return release;
   }
+  // Manual releases can have only a Git tag. Never duplicate the bump or
+  // count that as evidence that the producer published verified assets.
+  const tags = (await list(api, 'tags')).map(t => t.name)
+    .filter(t => t.startsWith('v') && versionPattern.test(t.slice(1)) && !releases.some(r => r.tag_name === t))
+    .sort((a, b) => compareVersions(b, a));
+  for (const tag of tags) {
+    const commit = await ref(api, 'tags/' + tag);
+    await ancestor(api, commit, main);
+    const m = manifest(await read(api, commit, 'dodd.pack.yaml'), row.id);
+    requireThat('v' + m.version === tag, 'tag and manifest differ: ' + tag);
+    if (!satisfiesRange(target, m.host.core)) continue;
+    Object.assign(row, { tag, version: m.version, range: m.host.core, commit });
+    throw new Pending('compatible tag ' + tag + ' needs a published release with verified assets');
+  }
 }
 
 async function pull(api, row, base, branch, head, number, create) {
@@ -90,9 +104,16 @@ async function plan(api, row, context, reviewed) {
     requireThat(!reviewed, 'no reviewed compatibility PR');
     if (!target.endsWith('.0')) throw new Pending('patch has no compatible release, manual inspection required');
   }
-  await ancestor(api, main, stage);
-  const base = { ...await tree(api, stage), commit: stage };
-  const spec = { id: row.id, target, date, candidate, paths: new Set(base.entries.keys()), read: p => read(api, stage, p) };
+  // Manual release commits may exist only on main. Build on the descendant
+  // so the PR brings those commits back to stage without rewriting either ref.
+  let source = stage;
+  if (main !== stage) {
+    const cmp = await api(`compare/${main}...${stage}?per_page=1`);
+    if (cmp?.status === 'behind' && cmp.merge_base_commit.sha === stage) source = main;
+    else requireThat(cmp?.status === 'ahead' && cmp.merge_base_commit.sha === main, 'main and stage diverged, reconcile first');
+  }
+  const base = { ...await tree(api, source), commit: source };
+  const spec = { id: row.id, target, date, candidate, paths: new Set(base.entries.keys()), read: p => read(api, source, p) };
   const { files, ...info } = await bump(spec);
   const tag = 'v' + info.version;
   const branch = `compat/core-${target}-${stage}`;
@@ -122,13 +143,13 @@ async function plan(api, row, context, reviewed) {
     if (!head) {
       if (mode === 'preview') return;
       await guard();
-      head = await writeBranch(api, branch, base, previous, files, `Dodd compatibility ${candidate} ${date}`);
+      head = await writeBranch(api, branch, base, previous, files, `Dodd compatibility ${candidate} ${date}`, stage, main);
     }
     row.head = head;
   }
   const actual = await tree(api, row.head);
   requireThat(matches(base, actual, files), 'unreviewed pack tree');
-  await ancestor(api, stage, row.head);
+  await ancestor(api, source, row.head);
   row.tree = actual.tree;
   row.compare = `https://github.com/${row.repo}/compare/${main}...${row.head}`;
   if (mode === 'prepare') {
@@ -144,7 +165,7 @@ async function plan(api, row, context, reviewed) {
     if (!pr.merged) {
       // A separate compatible release may have shipped during review. Never
       // race it or accept a same-version collision as a successful retry.
-      requireThat(!releases.some(r => r.tag_name === tag), 'version collision ' + tag);
+      requireThat(!releases.some(r => r.tag_name === tag) && !await ref(api, 'tags/' + tag, true), 'version collision ' + tag);
       const found = await compatible(api, row, target, main, releases);
       if (found) {
         assets(row, found);

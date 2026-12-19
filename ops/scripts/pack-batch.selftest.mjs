@@ -14,8 +14,8 @@ import catalog from '../../packages/core-lib/src/pack-catalog.json' with { type:
 const hash = t => createHash('sha1').update(t).digest('hex');
 const blob = t => hash(`blob ${Buffer.byteLength(t)}\0${t}`);
 const candidate = hash('core'), base = hash('base'), old = hash('prior'), producer = hash('producer');
-const versions = { 'agent-integration': '0.2.1', github: '0.3.1', widget: '0.4.2',
-  'workspace-automation': '0.3.1', 'worktree-monitoring': '0.4.1' };
+const versions = { 'agent-integration': '0.2.1', github: '0.3.2', widget: '0.4.3',
+  'workspace-automation': '0.3.2', 'worktree-monitoring': '0.4.2' };
 const active = `name: Pack release
 on:
   workflow_dispatch:
@@ -55,7 +55,10 @@ for (const [version, supported] of [
     ["0.59.99", false],
     ["0.60.0", true],
     ["0.61.0", true],
-    ["0.62.0", false],
+    ["0.62.0", true],
+    ["0.63.0", true],
+    ["0.63.99", true],
+    ["0.64.0", false],
 ]) {}
 `;
 
@@ -68,7 +71,7 @@ id: ${id}
 version: ${version}
 packApi: 1
 ${id === 'widget' ? 'platforms: [win32]\n' : ''}host:
-  core: "${compatible ? '>=0.62.0 <0.63.0' : '>=0.60.0 <0.62.0'}"
+  core: "${compatible ? '>=0.60.0 <0.65.0' : '>=0.60.0 <0.64.0'}"
 `,
     'CHANGELOG.md': `# Changelog\n\n${id === 'workspace-automation' ? '' : '## Unreleased\n\n'}## ${version} (2026-12-16)\n`,
     [caller]: active,
@@ -91,7 +94,7 @@ function publication(id, tag, number, body = '') {
 function fixture(compatible = []) {
   const packs = Object.fromEntries(Object.keys(versions).map(id => [id, pack(id, compatible.includes(id))]));
   const writes = [];
-  const f = { packs, writes, target: '0.62.0', candidate };
+  const f = { packs, writes, target: '0.64.0', candidate };
   let serial = 0;
   function start(p, file, event, branch, head, pr) {
     p.runs.unshift({ id: ++serial, head_branch: branch, head_sha: head, event, file, conclusion: 'success',
@@ -118,7 +121,9 @@ function fixture(compatible = []) {
       const value = refs[path.slice(8)];
       return value ? { object: { type: 'commit', sha: value } } : null;
     }
+    if (path === 'tags') return Object.keys(refs).filter(k => k.startsWith('tags/')).map(k => ({ name: k.slice(5) }));
     if (path.startsWith('contents/')) return file(snapshots[query.get('ref')][path.slice(9)]);
+    if (path === 'compare/' + base + '...' + old) return { status: p.diverged ? 'diverged' : 'behind', merge_base_commit: { sha: old } };
     if (path.startsWith('compare/')) return { status: 'ahead', merge_base_commit: { sha: path.slice(8, 48) } };
     if (path.startsWith('git/trees/')) {
       const files = snapshots[path.slice(10)];
@@ -232,7 +237,7 @@ await assert.rejects(github(null, false, assert.fail)('test', 'test', 'POST'), /
   const f = fixture();
   good(await f.run(), 'needed');
   assert.equal(f.writes.length, 0);
-  f.target = '0.62.1';
+  f.target = '0.64.1';
   good(await f.run('prepare'), 'patch has no compatible release, manual inspection required');
   assert.equal(f.writes.length, 0);
   f.candidate = 'stage';
@@ -254,7 +259,7 @@ await assert.rejects(github(null, false, assert.fail)('test', 'test', 'POST'), /
   const count = f.writes.length;
   assert((await f.run('release', report)).ready);
   assert.equal(f.writes.length, count);
-  f.target = '0.62.2';
+  f.target = '0.64.2';
   good(await f.run('prepare'), 'compatible');
   assert.equal(f.writes.length, count);
 }
@@ -265,11 +270,14 @@ await assert.rejects(github(null, false, assert.fail)('test', 'test', 'POST'), /
   const p = f.packs.github;
   const head = gh(report).head;
   const files = p.snapshots[head];
-  assert.equal(JSON.parse(files['package.json']).version, '0.3.2');
-  assert(files['dodd.pack.yaml'].includes('>=0.62.0 <0.63.0'));
-  assert(files[contract].includes('["0.62.0", true]'));
-  assert(files[contract].includes('["0.61.0", false]'));
-  assert(files[contract].includes('["0.63.0", false]'));
+  assert.equal(JSON.parse(files['package.json']).version, '0.3.3');
+  assert(files['dodd.pack.yaml'].includes('>=0.60.0 <0.65.0'));
+  assert(files[contract].includes('["0.64.0", true]'));
+  assert(files[contract].includes('["0.61.0", true]'));
+  assert(files[contract].includes('["0.63.99", true]'));
+  assert(files[contract].includes('["0.59.99", false]'));
+  assert(!files[contract].includes('actualCore'));
+  assert(files[contract].includes('["0.65.0", false]'));
   assert.equal(files[caller].split(candidate).length, 4);
   assert(files[caller].includes(producer));
   for (const row of report.packs) {
@@ -288,12 +296,51 @@ await assert.rejects(github(null, false, assert.fail)('test', 'test', 'POST'), /
 console.log('ok: preview, patch, compatible skip, all five layouts, refresh, publish and retry');
 
 const others = Object.keys(versions).filter(id => id !== 'github');
+{
+  const f = fixture(others);
+  const p = f.packs.github;
+  p.releases.length = 0;
+  p.refs['heads/stage'] = old;
+  f.target = '0.63.0';
+  const manual = gh(await f.run('prepare'));
+  assert.equal(manual.state, 'pending', manual.reason);
+  assert.equal(manual.tag, 'v' + versions.github);
+  assert.match(manual.reason, /compatible tag/);
+  assert.equal(f.writes.length, 0);
+  f.target = '0.64.0';
+  p.diverged = true;
+  assert.match(gh(await f.run('prepare')).reason, /diverged/);
+  assert.equal(f.writes.length, 0);
+  p.diverged = false;
+  const report = await f.run('prepare');
+  const row = gh(report);
+  assert.equal(row.state, 'verified', row.reason);
+  assert.deepEqual(p.commits[row.head].parents, [base]);
+  assert.equal(p.prs[0].base.ref, 'stage');
+  assert.equal(p.refs['heads/stage'], old);
+  assert((await f.run('release', report)).ready);
+  assert.equal(p.prs[1].head.ref, 'stage');
+  assert.equal(p.prs[1].base.ref, 'main');
+}
+{
+  const f = fixture(others);
+  delete f.packs.github.files[caller];
+  assert.match(gh(await f.run('prepare')).reason, /pilot/);
+  assert.equal(f.writes.length, 0);
+}
+{
+  const f = fixture(others);
+  f.packs.github.files['dodd.pack.yaml'] = f.packs.github.files['dodd.pack.yaml'].replace('<0.64.0', '<0.62.0');
+  assert.match(gh(await f.run('prepare')).reason, /non-adjacent/);
+  assert.equal(f.writes.length, 0);
+}
+console.log('ok: tag-only compatibility, divergent branches, stage behind a manual release');
 for (const [why, mutate, expected] of [
   ['stage', p => { p.refs['heads/stage'] = old; }, /refs moved/],
   ['main', p => { p.refs['heads/main'] = old; }, /main moved/],
   ['head', (p, row) => { p.refs['heads/' + row.branch] = old; }, /refs moved/],
-  ['tag', p => { p.refs['tags/v0.3.2'] = old; }, /collision/],
-  ['draft', p => { p.releases.push({ ...publication('github', 'v0.3.2', 3), draft: true }); }, /collision/],
+  ['tag', p => { p.refs['tags/v0.3.3'] = old; }, /collision/],
+  ['draft', p => { p.releases.push({ ...publication('github', 'v0.3.3', 3), draft: true }); }, /collision/],
   ['CI', p => { p.failure = 'failure'; }, /failing checks/],
   ['candidate', p => { p.runs[0].candidate = old; }, /missing successful Checks/],
   ['newer red run', p => { p.runs.unshift({ ...p.runs[0], id: 99, conclusion: 'failure' }); }, /failure/],
@@ -340,10 +387,10 @@ for (const at of ['pulls/1/merge', 'pulls', 'pulls/2/merge', 'git/refs', 'releas
   const count = f.writes.length;
   assert.equal(gh(await f.run('release', report)).state, 'pending');
   assert.equal(f.writes.length, count);
-  p.releases[1].assets = publication('github', 'v0.3.2', 2).assets;
+  p.releases[1].assets = publication('github', 'v0.3.3', 2).assets;
   f.packs.widget.failure = null;
   assert((await f.run('release', report)).ready);
-  p.refs['tags/v0.3.2'] = old;
+  p.refs['tags/v0.3.3'] = old;
   assert.match(gh(await f.run('release', report)).reason, /moved tag/);
 }
 console.log('ok: lost responses at six write boundaries, partial publication, mixed results and recovery');
@@ -369,7 +416,7 @@ console.log('ok: lost responses at six write boundaries, partial publication, mi
     }
   };
   assert.match(gh(await f.run('release', report)).reason, /merge parents/);
-  assert.equal(f.packs.github.refs['tags/v0.3.2'], undefined);
+  assert.equal(f.packs.github.refs['tags/v0.3.3'], undefined);
 }
 {
   const f = fixture(others);
@@ -386,7 +433,7 @@ console.log('ok: candidate drift, unexpected merge parents and manual branch cha
   try {
     const file = path.join(dir, 'reviewed.json');
     const f = fixture(others);
-    const args = ['0.62', candidate, '--minutes', '0'];
+    const args = ['0.64', candidate, '--minutes', '0'];
     assert.equal(gh(await run(args, undefined, f.request)).state, 'needed');
     assert.equal(f.writes.length, 0);
     await assert.rejects(run([...args, '--prepare'], undefined, f.request), /GH_TOKEN/);
