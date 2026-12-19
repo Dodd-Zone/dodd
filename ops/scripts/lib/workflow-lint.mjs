@@ -12,7 +12,11 @@
 //   - every job is in `ci-summary.needs`, and `ci-summary` runs with exactly `if: always()`
 //     (anything stricter is skipped when a job fails, and a skipped required check reports success);
 //   - every group named in a gate (job- or step-level) is a declared group, and every declared
-//     group is gated on somewhere.
+//     group is gated on somewhere;
+//   - a step `if:` that names the groups in ANY form (env['CI_GROUPS'], another case, the needs output) is exactly
+//     `contains(env.CI_GROUPS, '<group>')`: another form slips past the per-job subset rule above;
+//   - no step writes CI_GROUPS to $GITHUB_ENV (it would override the value the gates read), and no job or step
+//     sets `continue-on-error` to anything but false (a failed step or job would count as passed in ci-summary).
 // Gates are read from the parsed YAML values (a comment cannot count), not from the raw text.
 // Returns a list of problems, empty when the workflow agrees with the map. `yaml` is the
 // `yaml` package (migrations.mjs yamlLib), passed in so this file has no dependency of its own.
@@ -40,6 +44,11 @@ const TERM = {
   code: /^needs\.changes\.outputs\.code\s*==\s*'true'$/,
   contains: new RegExp(`^${GATE_CONTAINS}$`),
 };
+
+// The one form of a step-level group gate. Anything else that mentions CI_GROUPS or the groups output is refused.
+const STEP_GATE = /^contains\(env\.CI_GROUPS, '[a-z][a-z0-9-]*'\)$/;
+const NAMES_GROUPS = /CI_GROUPS|outputs\.groups/i;
+const isFalse = (v) => v === false || String(v).trim().toLowerCase() === 'false';
 
 const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map(String);
 const stripExpr = (s) => String(s).trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
@@ -117,6 +126,13 @@ export function lintWorkflow(text, map, yaml) {
     if (job.env && 'CI_GROUPS' in job.env && stripExpr(job.env.CI_GROUPS) !== 'needs.changes.outputs.groups') problems.push(`job "${name}" overrides CI_GROUPS in its env`);
     else if (stepGroups.length && stripExpr(job.env?.CI_GROUPS ?? '') !== 'needs.changes.outputs.groups') problems.push(`job "${name}" has step gates on CI_GROUPS but its env does not set CI_GROUPS to the changes output`);
     for (const step of steps) if (step?.env && 'CI_GROUPS' in step.env) problems.push(`a step of job "${name}" overrides CI_GROUPS in its env`);
+    for (const step of steps) {
+      const gate = step?.if === undefined ? '' : stripExpr(step.if).replace(/\s+/g, ' ');
+      if (NAMES_GROUPS.test(gate) && !STEP_GATE.test(gate)) problems.push(`job "${name}" has a step gate that names the groups in a form other than exactly contains(env.CI_GROUPS, '<group>'): ${JSON.stringify(String(step.if)).slice(0, 80)}`);
+      if (/GITHUB_ENV/.test(String(step?.run ?? '')) && /CI_GROUPS/i.test(String(step?.run ?? ''))) problems.push(`a step of job "${name}" writes CI_GROUPS to GITHUB_ENV`);
+      if (step && 'continue-on-error' in step && !isFalse(step['continue-on-error'])) problems.push(`a step of job "${name}" sets continue-on-error: a failed step would count as passed`);
+    }
+    if ('continue-on-error' in job && !isFalse(job['continue-on-error'])) problems.push(`job "${name}" sets continue-on-error: a failed job would count as passed in ${SUMMARY}`);
     const shown = job.name === undefined ? name : String(job.name);
     if (/\$\{\{/.test(shown)) problems.push(`job "${name}" has a computed display name (${JSON.stringify(shown)}), which could resolve to "${SUMMARY}"`);
     else if (shown.trim().toLowerCase() === SUMMARY) problems.push(`job "${name}" displays as "${SUMMARY}", the name of the required check`);

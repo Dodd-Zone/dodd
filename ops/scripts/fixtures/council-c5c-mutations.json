@@ -1,0 +1,147 @@
+[
+ {
+  "name": "SELF_PROTECTED is matched case-sensitively only",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": "|| PROTECTED_FOLDED.some((re) => re.test(foldPath(file)))",
+  "to": "",
+  "tests": [
+   "review-tier",
+   "path-map"
+  ]
+ },
+ {
+  "name": "foldPath keeps the case",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": ".toLowerCase()).join('/');",
+  "to": ").join('/');",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "foldPath keeps `.` segments",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": ".filter((s) => s !== '.').map(",
+  "to": ".map(",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "foldPath keeps a stream suffix",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": "s.split(':')[0].replace",
+  "to": "s.replace",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "foldPath keeps trailing dots and spaces",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": ".replace(/[. ]+$/, '')",
+  "to": "",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "a case variant of a T1 place is not lifted",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": "return first?.tier === 'T1' ? first : null;",
+  "to": "return null;",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "the folded T1 lift ignores first-match order",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": "const first = map.tierEntries.find((e) => e.reFolded.test(folded) && !e.exceptFolded.some((re) => re.test(folded)));",
+  "to": "const first = map.tierEntries.find((e) => e.tier === 'T1' && e.reFolded.test(folded) && !e.exceptFolded.some((re) => re.test(folded)));",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "the folded T1 lift ignores `except`",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": "&& !e.exceptFolded.some((re) => re.test(folded)));\n  return first",
+  "to": ");\n  return first",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "normalizePath keeps `.` segments",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": ".split('/').filter((seg) => seg !== '.').join('/')",
+  "to": ".split('/').join('/')",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "an instruction file in another case is a doc",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "if (instruction || INSTRUCTION_ANY_CASE.test(p))",
+  "to": "if (instruction)",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "the sibling-checkout message is the generic one",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "if (fs.existsSync(path.join(top, 'ops', 'scripts', 'review-tier.mjs'))) {",
+  "to": "if (false) {",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "lint: any form of a step group gate",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (NAMES_GROUPS.test(gate) && !STEP_GATE.test(gate))",
+  "to": "if (false)",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "lint: CI_GROUPS written to GITHUB_ENV",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (/GITHUB_ENV/.test(String(step?.run ?? '')) && /CI_GROUPS/i.test(String(step?.run ?? '')))",
+  "to": "if (false)",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "lint: continue-on-error on a step",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (step && 'continue-on-error' in step && !isFalse(step['continue-on-error']))",
+  "to": "if (false)",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "lint: continue-on-error on a job",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if ('continue-on-error' in job && !isFalse(job['continue-on-error']))",
+  "to": "if (false)",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "resolveBase accepts a tag or branch named like the ref",
+  "file": "ops/scripts/lib/path-map.mjs",
+  "from": "git('show-ref', '--verify', '--quiet', ref);",
+  "to": "",
+  "tests": [
+   "ci-local"
+  ]
+ }
+]

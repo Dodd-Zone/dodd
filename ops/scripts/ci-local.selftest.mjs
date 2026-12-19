@@ -229,6 +229,18 @@ for (const spec of ['HEAD', 'HEAD~1', 'HEAD^', 'refs/tags/never', 'stage', 'upst
   check(`--base ${spec} is refused as an accepted form (origin/<name> or a full commit id only)`, r.status === 1 && !r.ran && r.out.includes(`cannot resolve --base ${spec}`), r);
 }
 // A fresh branch at its base with uncommitted edits (--base is HEAD's own commit id), and a branch behind a fetched base.
+{
+  // A tag (and a branch) literally named refs/remotes/origin/ghost, with no such remote-tracking ref: neither is the base.
+  git('tag', 'refs/remotes/origin/ghost', sha('HEAD'));
+  r = runChanged('--base', 'refs/remotes/origin/ghost');
+  const viaTag = r.status;
+  git('tag', '-d', 'refs/remotes/origin/ghost');
+  git('branch', 'refs/remotes/origin/ghost', sha('HEAD'));
+  r = runChanged('--base', 'refs/remotes/origin/ghost');
+  const viaBranch = r.status;
+  git('branch', '-D', 'refs/remotes/origin/ghost');
+  check('a tag or a branch named refs/remotes/origin/<x> does not stand in for a missing remote-tracking ref (show-ref --verify)', viaTag !== 0 && viaBranch !== 0 && /cannot resolve --base/.test(r.out + (r.err ?? '')), { viaTag, viaBranch, r });
+}
 put('migrations/example4.mjs', '// uncommitted\n');
 r = runChanged('--base', sha('HEAD'));
 check('a base whose commit id is HEAD works: the uncommitted and untracked edits are what is checked', r.status === 0 && r.ran === 'one,two' && /selected scripts, dashboard from \d+ changed path/.test(r.out), r);
