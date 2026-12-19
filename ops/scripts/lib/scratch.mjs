@@ -141,20 +141,17 @@ export function removeTree(target, opts = {}) {
  */
 export const newestChange = (st) => Math.max(st.mtimeMs, st.ctimeMs, st.birthtimeMs || 0);
 
-/** Bytes, files and the newest change of a tree, from lstat (links count as themselves and are never entered). */
+/** Links count as themselves. Throw on incomplete walks so cleanup never infers idleness from a partial tree. */
 export function treeSize(target, newest = newestChange) {
   let bytes = 0;
   let files = 0;
   let newestMs = 0;
   const walk = (p) => {
-    let st;
-    try { st = fs.lstatSync(p); } catch { return; }
+    const st = fs.lstatSync(p);
     const n = newest(st);
     if (n > newestMs) newestMs = n;
     if (st.isSymbolicLink() || !st.isDirectory()) { bytes += st.size; files++; return; }
-    let names = [];
-    try { names = fs.readdirSync(p); } catch { return; }
-    for (const n of names) walk(path.join(p, n));
+    for (const n of fs.readdirSync(p)) walk(path.join(p, n));
   };
   walk(longPath(target));
   return { bytes, files, newestMs };
@@ -179,12 +176,15 @@ export function validMarker(m) {
     && (m.keep_until == null || isIso(m.keep_until)) && typeof m.platform === 'string' && m.platform !== '' && (m.wsl == null || typeof m.wsl === 'string');
 }
 
-/** The owner marker of a scratch folder, or null when it has none, cannot be read or is not valid. */
+/** Missing or malformed markers have unknown owners. I/O failures must stop deletion. */
 export function readMarker(dir) {
   try {
     const m = JSON.parse(fs.readFileSync(path.join(dir, MARKER_FILE), 'utf8'));
     return validMarker(m) ? m : null;
-  } catch { return null; }
+  } catch (err) {
+    if (err.code === 'ENOENT' || err instanceof SyntaxError) return null;
+    throw err;
+  }
 }
 
 function writeMarker(dir, marker) {

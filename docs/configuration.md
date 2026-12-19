@@ -353,7 +353,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_MCP_BRIDGE_TOKEN` | bridge | none | Local bearer token for native clients; required on `/mcp` and `/health`. Never put it in tracked config. |
 | `DODD_MCP_BRIDGE_HEADERS` | bridge | none | JSON object of upstream authentication headers, such as `Authorization` and service-auth headers. Supplied by a local secret source; client authentication is never forwarded. |
 | `DODD_MCP_BRIDGE_PARENT_PID` | bridge launcher, internal | dashboard PID | Bridge stops when this parent disappears. Set by dashboard supervision. |
-| `DODD_FRAMEWORK_PLUGINS_DIR` | dashboard, `/api/pulse` only | none | Counts a skill framework's plugins. No page shows it today. |
+| `DODD_FRAMEWORK_PLUGINS_DIR` | dashboard, `/api/pulse` only | none | Counts plugins excluding volume metadata. An unreadable skills folder logs a warning and contributes no skills. No page shows it today. |
 | `DODD_LESSONS` | `dodd` plugin hooks | on | `0` stops the hooks from injecting lessons ([lessons.md](lessons.md)). Set it in `~/.claude/settings.json` `env` or the shell. |
 | `DODD_LESSONS_TOOL` | `dodd` plugin hooks | on | `0` turns off only the tool-call part (one Node start per Bash or MCP call). |
 | `DODD_LESSONS_STOP` | `dodd` plugin hooks | on | `0` turns off the end-of-session reminder to log a substantial session. The scheduler sets it for Claude jobs. |

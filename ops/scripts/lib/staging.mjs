@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { claudeKey, makeRewriter } from './path-rewrite.mjs';
+import { isVolumeFolder, isVolumeRoot } from '../../../packages/core-lib/src/volume-folders.mjs';
 import { installPath, versionInfo } from './versions.mjs';
 
 export const STAGING_PORT = 38473;
@@ -582,6 +583,7 @@ const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.c
  *  Nested workspace copies under .dodd/ (upgrade-backups/ and the like) are not copied;
  *  `nested` lists them. */
 export async function copyWorkspace(src, dest, { backupDb } = {}) {
+  const mounted = isVolumeRoot(src);
   const stats = { files: 0, dbs: 0, skipped: [], nested: [] };
   const walk = async (from, to) => {
     fs.mkdirSync(to, { recursive: true });
@@ -594,6 +596,10 @@ export async function copyWorkspace(src, dest, { backupDb } = {}) {
       }
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name)) continue;
+        if (mounted && from === src && isVolumeFolder(e.name)) {
+          stats.skipped.push(e.name);
+          continue;
+        }
         const rel = path.relative(src, a).split(path.sep);
         if (rel[0] === '.dodd' && rel.length > 1 && (e.name === 'upgrade-backups' || isNestedCopy(a))) {
           stats.nested.push(rel.join('/'));

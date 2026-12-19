@@ -13,7 +13,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { manifestFileOf } from "@dodd/core-lib";
+import { isVolumeFolder, manifestFileOf } from "@dodd/core-lib";
 import { applyModuleParts, mapModuleParts } from "@dodd/core-lib/pack-contributions";
 import { folderKey, gatePacks, type GateError, type PackFolder } from "@dodd/core-lib/pack-gate";
 import type { PackState, Reason } from "@dodd/core-lib/pack-host";
@@ -83,6 +83,7 @@ function jobFolders(moduleDir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true })
       // statSync follows links, as discoverJobs does, so a job folder reached through a junction or symlink is mapped too.
       .filter((d) => {
+        if (isVolumeFolder(d.name)) return false;
         try {
           return fs.statSync(path.join(dir, d.name)).isDirectory() && fs.existsSync(path.join(dir, d.name, "config.yaml"));
         } catch {

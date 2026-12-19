@@ -88,6 +88,42 @@ try {
   const mv = (...extra) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--move', `${oldWs}=${newWs}`, '--home', home, '--allow-running', '--backup', path.join(T, 'backup'), ...extra], { encoding: 'utf8', cwd: T });
 
   const dry = mv();
+  const source = path.join(T, 'source');
+  const dest = path.join(T, 'dest');
+  const nested = path.join(source, 'child');
+  fs.mkdirSync(nested, { recursive: true });
+  const denied = path.join(home, '.claude', 'projects', claudeKey(nested));
+  const transcript = path.join(denied, 'nested.jsonl');
+  put(transcript, JSON.stringify({ cwd: nested }));
+  const preload = path.join(T, 'deny.cjs');
+  put(preload, `
+    const fs = require('node:fs');
+    const read = fs.readdirSync;
+    fs.readdirSync = (dir, ...args) => {
+      if (dir === ${JSON.stringify(denied)}) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return read(dir, ...args);
+    };
+  `);
+  const deniedRun = spawnSync(process.execPath, ['--require', preload, path.join(CORE, 'ops/scripts/move-workspace.mjs'),
+    '--move', `${source}=${dest}`, '--home', home, '--allow-running', '--apply', '--backup', path.join(T, 'denied-backup')], { encoding: 'utf8', cwd: T });
+  check('denied nested project stops apply before any rename or backup', deniedRun.status !== 0 &&
+    /transcript preflight.*EACCES/.test(deniedRun.stderr) && fs.existsSync(nested) && !fs.existsSync(dest) &&
+    !fs.existsSync(path.join(T, 'denied-backup')) && JSON.parse(read(transcript)).cwd === nested, deniedRun.stderr);
+  {
+    // The new session folder already holds the same entry as the old one: refuse before the workspace moves.
+    const src = path.join(T, 'clash-src', 'child');
+    fs.mkdirSync(src, { recursive: true });
+    const projects = path.join(home, '.claude', 'projects');
+    const from = path.join(projects, claudeKey(src));
+    const to = path.join(projects, claudeKey(path.join(T, 'clash-dest', 'child')));
+    put(path.join(from, 'top.jsonl'), JSON.stringify({ cwd: src }));
+    put(path.join(from, 'shared', 'a.jsonl'), JSON.stringify({ cwd: src }));
+    put(path.join(to, 'shared', 'b.jsonl'), JSON.stringify({ cwd: path.join(T, 'clash-dest', 'child') }));
+    const clash = spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/move-workspace.mjs'), '--move', `${path.dirname(src)}=${path.join(T, 'clash-dest')}`,
+      '--home', home, '--allow-running', '--apply', '--backup', path.join(T, 'clash-backup')], { encoding: 'utf8', cwd: T });
+    check('colliding session folders stop apply before the workspace moves', clash.status !== 0 && /already exists and shares shared/.test(clash.stderr) &&
+      fs.existsSync(src) && !fs.existsSync(path.join(T, 'clash-dest')) && fs.existsSync(path.join(from, 'shared', 'a.jsonl')) && !fs.existsSync(path.join(T, 'clash-backup')), clash.stdout + clash.stderr);
+  }
   check('dry run changes nothing and reports both desktop layouts', dry.status === 0 && fs.existsSync(oldWs) && /Claude desktop app records\s+4/.test(dry.stdout) && /shadow-git links\s+4/.test(dry.stdout), dry.stdout + dry.stderr);
 
   const run = mv('--apply');
