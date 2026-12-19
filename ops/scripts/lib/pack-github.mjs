@@ -2,13 +2,17 @@
 import { createHash } from 'node:crypto';
 import { requireThat, sha } from './pack-bump.mjs';
 
-// The only writes the batch may make, to a pack repo only: branch objects and refs, its own PR body
-// and the dispatches of the pilot rehearsal and of ci.yml on a compatibility branch.
+// The only writes the batch may make, to a pack repo only: branch objects and refs, its own PR body, the
+// dispatches of the pilot rehearsal and of ci.yml on a compatibility branch, and the annotated release tag.
+// A tag ref must point at a tag object this adapter created, so no lightweight tag can be made through it.
 const branch = /^compat\/core-\d+\.\d+\.\d+-[0-9a-f]{40}$/;
+const tagName = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const exact = (value, ...keys) => Object.keys(value ?? {}).sort().join() === keys.join();
-const writes = (repo, method, path, body) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/.test(repo) && (method === 'POST'
+const writes = (repo, method, path, body, made) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/.test(repo) && (method === 'POST'
   ? /^(git\/(trees|commits)|pulls)$/.test(path) ||
-    (path === 'git/refs' && exact(body, 'ref', 'sha') && body.ref.startsWith('refs/heads/') && branch.test(body.ref.slice(11))) ||
+    (path === 'git/tags' && exact(body, 'message', 'object', 'tag', 'type') && body.type === 'commit' && tagName.test(body.tag)) ||
+    (path === 'git/refs' && exact(body, 'ref', 'sha') && (body.ref.startsWith('refs/heads/') && branch.test(body.ref.slice(11)) ||
+      body.ref.startsWith('refs/tags/') && tagName.test(body.ref.slice(10)) && made.has(body.sha))) ||
     (path === 'actions/workflows/pack-release.yml/dispatches' && exact(body, 'ref') && branch.test(body.ref)) ||
     (path === 'actions/workflows/ci.yml/dispatches' && exact(body, 'inputs', 'ref') && branch.test(body.ref) &&
       exact(body.inputs, 'core-ref') && /^v\d+\.\d+\.\d+$/.test(body.inputs['core-ref']))
@@ -16,9 +20,10 @@ const writes = (repo, method, path, body) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/
     (/^pulls\/\d+$/.test(path) && exact(body, 'body'))));
 
 export function github(token, writable, request = fetch) {
+  const made = new Set();
   return async (repo, path, method = 'GET', body) => {
     requireThat(writable || method === 'GET', 'preview is read-only');
-    requireThat(method === 'GET' || writes(repo, method, path, body), `${method} ${path} is not allowed`);
+    requireThat(method === 'GET' || writes(repo, method, path, body, made), `${method} ${path} is not allowed`);
     const response = await request(`https://api.github.com/repos/${repo}/${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: {
@@ -29,7 +34,9 @@ export function github(token, writable, request = fetch) {
     });
     if (response.status === 404 && method === 'GET') return null;
     requireThat(response.ok, `${method} ${path} returned HTTP ${response.status}`);
-    return response.status === 204 ? null : response.json();
+    const result = response.status === 204 ? null : await response.json();
+    if (method === 'POST' && path === 'git/tags') made.add(result?.sha);
+    return result;
   };
 }
 

@@ -1,4 +1,4 @@
-# Prepare official pack compatibility changes
+# Release official packs for a core minor
 
 Use a trusted, installed core development checkout with Node 24 or newer.
 Only the official entries in the core pack catalog participate. The command
@@ -47,14 +47,16 @@ From the core root, substitute the prepared SHA. Keep reports outside the checko
 ```sh
 node ops/scripts/pack-batch.mjs 0.64 <sha>
 node ops/scripts/pack-batch.mjs 0.64 <sha> --prepare > ../reviewed.json
+node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../published.json
 ```
 
-1. Preview uses only GET. It peels stable published tags, checks main ancestry,
-   reads the exact manifest and skips compatible releases. Missing assets
-   leave a skipped pack pending. A compatible manual tag on main without a
-   published release also stays pending. Finish publication separately before
-   relying on its assets. The batch never creates another bump for that tag. A patch such as 0.64.1 never creates a PR,
-   even if no release covers it.
+1. Preview uses only GET. It peels the newest `v<x.y.z>` tag, checks main
+   ancestry, reads the exact manifest and reports the pack compatible when its
+   range covers the target. An annotated tag on main is a release. An older
+   lightweight tag counts too. No GitHub Release is needed or created. Only the
+   newest tag counts: if it excludes the target the pack needs a bump, even when
+   an older tag covered it. A patch such as 0.64.1 never creates a PR,
+   even if no tag covers it.
 2. Prepare proposes one patch increment per affected pack, synchronized
    across package, manifest and changelog. The upper bound advances one minor
    while preserving the current minimum core. Review any gap by hand.
@@ -73,12 +75,52 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --prepare > ../reviewed.json
 3. Review the batch once. Check every `compare` link for the full delta from
    main, including outstanding stage work, workflow pins, version, `url`,
    `head`, matrix run IDs and any failed or pending rows. Keep the original
-   UTF-8 report intact. The command never merges, enables auto-merge or
-   releases. A maintainer reviews and merges each pack PR.
+   UTF-8 report intact. The explicit release command approves the verified
+   rows in that file. No approval is inferred from a green workflow.
+4. Release repeats validation and **never merges**. A maintainer merges each PR
+   with a merge commit, and the command resumes after every merge: first the
+   compatibility PR into stage, then the `Release x.y.z` PR from stage to main
+   that the command opens. Until a PR is merged the row stays pending and
+   nothing is written. After a merge it checks both parents and the reviewed
+   tree. GitHub's merge API guards only the head, so a squash, a rebase or a
+   concurrent base change stops publication for inspection. Main must pass CI
+   and a rehearsal on the Release PR's merge commit. The command then creates
+   an **annotated tag** `v<x.y.z>` on that commit. Stage is not touched: it
+   trails main by that merge until the next compatibility PR brings it back. It creates no GitHub Release, so a pack's release-event workflow does
+   not run. If main moved on after the merge, the tag still goes on the merge
+   commit while it is on main, never on main's tip. An existing tag on another
+   commit, a lightweight tag or text that is not the command's is refused. No
+   forced updates or release deletion. Publication lives in
+   `ops/scripts/lib/pack-publish.mjs`: moving to GitHub Releases later changes
+   only that function.
+5. Pass `--adopted <dodd.pack.yaml>` once per adopted pack that is not in the
+   catalog, for example from the workspace's installed copy. A pack whose range
+   excludes the target is listed under `adopted` and makes `ready` false.
 
-Each pack progresses independently. Exit 1 indicates pending or failed work or
-a moved candidate. Exit 2 indicates a command or global validation error.
-Use `--minutes 0` for one observation or allow up to 240 minutes for workflow
-waits (default 90). A token must remain valid.
+## Evidence and recovery
+
+Each pack progresses independently. Exit 0 means every pack is compatible,
+verified or published and no adopted pack is blocked. Exit 1 means not ready:
+pending, failed or needed work, an adopted pack the target would break, or a
+core candidate that moved while the command ran. Exit 2 means a command or
+global validation error, including a candidate that had already moved at the
+start. Use `--minutes 0` for one observation or allow up to 240 minutes for workflow
+waits (default 90). A token must remain valid. To resume after interruption or
+after each maintainer merge, repeat the release command with the **original**
+reviewed file. Existing merges must match both parents and the tree. An existing
+tag must be annotated, on the verified merge commit and carry the command's
+text, or the run stops. Repeating or running it twice at once makes one tag.
+After a failed job, inspect and rerun the full relevant workflow on the same
+refs. On drift or collision stop and review the new state before
+preparing again. No forced cleanup is attempted.
+
+Attach the JSON to core release review. Require `current` and `ready` plus
+the same candidate before publishing core. Each successful row gives repo,
+version, host range, tag and peeled commit. Newly published rows also include
+the PRs, exact heads and rehearsal run evidence. This is publication evidence.
+It does not verify release assets, attestations or workspace policy.
+Refresh the release refs available to the workspace preflight separately
+and run core preparation's pack preflight against that same candidate.
+Resolve disabled or adopted packs and local pin constraints there.
 
 Offline checks run with `node ops/scripts/pack-batch.selftest.mjs`.
