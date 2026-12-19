@@ -150,6 +150,8 @@ put('migrations/example.mjs', '// start\n');
 git('add', '-A');
 git('commit', '-qm', 'Fixture base');
 git('update-ref', 'refs/remotes/origin/stage', 'HEAD');
+git('remote', 'add', 'origin', 'https://invalid.invalid/fixture.git');
+git('commit', '--allow-empty', '-qm', 'Branch tip'); // origin/stage is behind HEAD, as for a branch
 const runChanged = (...extra) => run(['--changed', '--no-leak-scan', ...extra]);
 // Compare working-tree selection with the hosted entry point on the same paths.
 const hostedGroups = () => {
@@ -208,13 +210,61 @@ git('mv', 'migrations/example.mjs', 'docs/example.md');
 git('commit', '-qm', 'Move example into docs');
 r = runChanged();
 check('a rename into docs includes the old script path', r.status === 0 && r.ran === 'one,two', r);
-r = runChanged('--base', 'HEAD');
+git('commit', '--allow-empty', '-qm', 'Later tip');
+const sha = (rev) => String(git('rev-parse', rev)).trim();
+r = runChanged('--base', 'HEAD~1');
 check('an explicit base can exclude the earlier rename', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests'), r);
+check('the resolved base commit is printed', r.out.includes(`base HEAD~1 is ${sha('HEAD~1')};`), r.out);
 r = runChanged('--base', 'unknown-ref');
 check('an invalid base fails before running any command', r.status === 1 && !r.ran && r.out.includes('could not select checks against unknown-ref'), r);
 
-r = run(['--list', '--changed', '--base', 'HEAD~1']);
-check('changed --list prints only the selected commands without running them', r.status === 0 && !r.ran && r.out.trim().replace(/\r/g, '') === 'node one.mjs\nnode two.mjs', r);
+r = run(['--list', '--changed', '--base', 'HEAD~2']);
+check('changed --list prints only the selected commands without running them', r.status === 0 && !r.ran && r.out.trim().replace(/\r/g, '').split('\n').slice(-2).join('\n') === 'node one.mjs\nnode two.mjs', r);
+
+// --- the base is resolved explicitly (round 2)
+r = runChanged('--base', 'HEAD');
+check('--base HEAD is refused: it would read the head\'s own path map', r.status === 1 && !r.ran && /is HEAD itself/.test(r.out), r);
+r = runChanged('--base', sha('HEAD'));
+check('the commit id of HEAD is refused the same way', r.status === 1 && !r.ran && /is HEAD itself/.test(r.out), r);
+r = runChanged('--base', 'refs/tags/never');
+check('a base that is not a ref, branch, commit id or HEAD~n is refused', r.status === 1 && /cannot resolve --base refs\/tags\/never/.test(r.out), r);
+git('tag', 'a-tag', 'HEAD~2');
+r = runChanged('--base', 'a-tag');
+git('tag', '-d', 'a-tag');
+check('a bare tag name is not accepted as a base', r.status === 1 && /cannot resolve --base a-tag/.test(r.out), r);
+
+const mapFile0 = path.join(tmp, '.github', 'path-map.json');
+const commitOn = (parent) => String(git('commit-tree', `${parent}^{tree}`, '-p', parent, '-m', 'A child of the parent')).trim();
+// A commit built from HEAD~1 (the rename commit) with another tree: a sibling of HEAD, so a base that has moved on.
+const fakeBase = ({ map, extra = {} }) => {
+  const add = (mode, content, file) => {
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: tmp, input: content, encoding: 'utf8' }).trim();
+    git('update-index', '--add', '--cacheinfo', `${mode},${blob},${file}`);
+  };
+  if (map === null) git('update-index', '--force-remove', '.github/path-map.json');
+  else if (map) add(map[0], map[1], '.github/path-map.json');
+  for (const [file, content] of Object.entries(extra)) add('100644', content, file);
+  const tree = String(git('write-tree')).trim();
+  git('read-tree', 'HEAD'); // the index is back to HEAD
+  return String(git('commit-tree', tree, '-p', 'HEAD~1', '-m', 'A base that moved on')).trim();
+};
+{
+  // A tag named like the remote-tracking ref, on a commit whose map selects nothing for migrations: it must not stand in.
+  const narrowed = JSON.parse(fs.readFileSync(mapFile0, 'utf8'));
+  narrowed.rules.find((x) => x.id === 'migrations').groups = [];
+  git('tag', 'origin/stage', fakeBase({ map: ['100644', JSON.stringify(narrowed)] }));
+  put('migrations/example3.mjs', '// change\n');
+  r = runChanged();
+  git('tag', '-d', 'origin/stage');
+  fs.rmSync(path.join(tmp, 'migrations', 'example3.mjs'), { force: true });
+  check('a tag named like the remote-tracking ref does not stand in for it, nor does its map', r.status === 0 && r.ran === 'one,two' && r.out.includes(`base origin/stage is ${sha('refs/remotes/origin/stage')};`), r);
+}
+r = runChanged('--base', commitOn(sha('HEAD')));
+check('a base that already contains HEAD is refused', r.status === 1 && !r.ran && /already contains HEAD/.test(r.out), r);
+r = runChanged('--base', String(git('commit-tree', String(git('hash-object', '-t', 'tree', '-w', '--stdin')).trim(), '-m', 'Unrelated history')).trim());
+check('a base that shares no history with HEAD is refused', r.status === 1 && !r.ran && /shares no history/.test(r.out), r);
+r = runChanged('--base', fakeBase({ extra: { 'migrations/base-only.mjs': '// only in the base\n' } }));
+check('paths are taken from the merge base, not the base tip: what only the base changed does not count', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests') && !/selected scripts/.test(r.out), r);
 
 // --- the map is the base's, never the working tree's
 const mapFile = path.join(tmp, '.github', 'path-map.json');
@@ -227,50 +277,33 @@ put('.github/path-map.json', realMap);
   // A base with another map: migrations select no group there (the real map selects scripts and dashboard).
   const variant = JSON.parse(realMap);
   variant.rules.find((x) => x.id === 'migrations').groups = [];
-  put('.github/path-map.json', JSON.stringify(variant));
-  git('add', '-A');
-  git('commit', '-qm', 'Another map');
-  git('update-ref', 'refs/remotes/origin/stage', 'HEAD');
+  const variantBase = fakeBase({ map: ['100644', JSON.stringify(variant)] });
   put('migrations/example2.mjs', '// change\n');
-  r = runChanged();
+  r = runChanged('--base', variantBase);
   check('the groups come from the map committed at the base', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests'), r);
-  git('reset', '-q', '--hard', 'HEAD');
+  r = runChanged();
+  check('and the real base map selects them (the control)', r.status === 0 && r.ran === 'one,two', r);
   fs.rmSync(path.join(tmp, 'migrations', 'example2.mjs'), { force: true });
-  put('.github/path-map.json', realMap);
-  git('add', '-A');
-  git('commit', '-qm', 'Real map again');
-  git('update-ref', 'refs/remotes/origin/stage', 'HEAD');
 }
-const emptyTree = String(git('hash-object', '-t', 'tree', '-w', '--stdin')).trim();
-const noMapBase = String(git('commit-tree', emptyTree, '-m', 'A base with no map')).trim();
 put('docs/guide.md', '# Changed again\n');
-r = runChanged('--base', noMapBase);
-check('a base with no path map selects every group', r.status === 0 && r.ran === 'one,two,three' && r.out.includes(`${noMapBase} has no path map, so every group is selected`), r);
+r = runChanged('--base', fakeBase({ map: null }));
+check('a base with no path map selects every group', r.status === 0 && r.ran === 'one,two,three' && /has no path map, so every group is selected/.test(r.out), r);
 git('checkout', '-q', '--', 'docs/guide.md');
 
 // A base whose map is a symlink in the tree, or not JSON, fails closed (no commit is checked out: a tree entry is enough).
-const commitWithMap = (mode, content) => {
-  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: tmp, input: content, encoding: 'utf8' }).trim();
-  git('update-index', '--add', '--cacheinfo', `${mode},${blob},.github/path-map.json`);
-  const tree = String(git('write-tree')).trim();
-  git('read-tree', 'HEAD'); // the index is back to HEAD
-  return String(git('commit-tree', tree, '-m', 'A map of another kind')).trim();
-};
-r = runChanged('--base', commitWithMap('120000', 'elsewhere/map.json'));
+r = runChanged('--base', fakeBase({ map: ['120000', 'elsewhere/map.json'] }));
 check('a base whose map is a symlink in the tree fails closed', r.status === 1 && !r.ran && /is not a regular file \(mode 120000\)/.test(r.out), r);
-r = runChanged('--base', commitWithMap('100644', '{ not json'));
+r = runChanged('--base', fakeBase({ map: ['100644', '{ not json'] }));
 check('a base whose map is not JSON fails closed', r.status === 1 && !r.ran && /is not valid JSON/.test(r.out), r);
 {
   // A base map that has no `hooks` group: the step gated on it must run, never be skipped for a group the base cannot name.
   const old = JSON.parse(realMap);
   old.groups = old.groups.filter((g) => g !== 'hooks');
   for (const x of old.rules) x.groups = x.groups.filter((g) => g !== 'hooks');
-  const oldBase = commitWithMap('100644', JSON.stringify(old));
-  put('.github/path-map.json', JSON.stringify(old)); // the same map in the working tree, so the map is not a changed path
-  git('add', '.github/path-map.json');
+  const oldBase = fakeBase({ map: ['100644', JSON.stringify(old)] });
   put('docs/guide.md', '# Another edit\n');
   r = runChanged('--base', oldBase);
-  git('checkout', '-q', 'HEAD', '--', '.github/path-map.json', 'docs/guide.md');
+  git('checkout', '-q', 'HEAD', '--', 'docs/guide.md');
   check('a step gated on a group the base map does not declare still runs', r.status === 0 && r.ran === 'one,three' && !/hooks group not selected/.test(r.out), r);
 }
 
@@ -284,14 +317,14 @@ const changelogLog = () => {
 };
 changelogLog();
 r = run(['--changed', '--no-leak-scan', '--base', 'HEAD~1'], noDeny);
-check('--changed runs the changelog check against the base, and says so', r.status === 0 && changelogLog() === '--base HEAD~1' && /changelog ok/.test(r.out), r);
+check('--changed runs the changelog check against the base, and says so', r.status === 0 && changelogLog() === `--base ${sha('HEAD~1')}` && /changelog ok/.test(r.out), r);
 check('the PR text scan says it did not run without --pr-text', /PR text not run \(pass --pr-text <file>/.test(r.out), r.out);
-r = runChanged();
-check('a docs-only change still runs the changelog check', r.status === 0 && !r.ran && changelogLog() === '--base origin/stage', r);
+r = runChanged('--base', 'HEAD~1');
+check('a docs-only change still runs the changelog check', r.status === 0 && !r.ran && changelogLog() === `--base ${sha('HEAD~1')}`, r);
 r = runChanged();
 changelogLog();
 r = run(['--changed', '--no-leak-scan'], { CHANGELOG_FAIL: '1' });
-check('a failing changelog check fails the run and is listed', r.status === 1 && /failed: changelog check --base origin\/stage/.test(r.out) && /changelog FAILED/.test(r.out), r);
+check('a failing changelog check fails the run and is listed', r.status === 1 && /failed: changelog check --base [0-9a-f]{40}/.test(r.out) && /changelog FAILED/.test(r.out), r);
 changelogLog();
 r = run(['--no-leak-scan']);
 check('without --changed the changelog check does not run', r.status === 0 && changelogLog() === '', r);

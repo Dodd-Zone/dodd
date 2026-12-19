@@ -73,10 +73,14 @@ self-test groups that hosted CI selects for the same paths.
 node ops/scripts/ci-local.mjs --changed
 ```
 
-The default comparison is against the tip of `origin/stage`. Pass `--base <ref>`
-to compare against a different ref's tip. Local selection uses that tip even
-when the branches have diverged. Hosted PR selection uses the merge base.
-Local selection compares the index against the chosen tip, then adds unstaged
+The default comparison is against `origin/stage`. Pass `--base <ref>` to
+compare against another remote-tracking ref, branch, commit id or `HEAD~n`; a
+tag is not accepted, and a tag or branch cannot stand in for a remote-tracking
+name. The base commit is printed. A base equal to HEAD, or one that already
+contains HEAD, is refused, because the map read there would be the head's own.
+As for a pull request, the map is read at the base tip and the changed paths are
+taken from the merge base, so a base that has moved on does not add its own
+changes. Local selection compares the index against the merge base, then adds unstaged
 edits and untracked files Git does not ignore. A rename includes both paths.
 The command reports the selected groups and
 skipped steps, runs typecheck and the applicable CI setup and self-tests, and

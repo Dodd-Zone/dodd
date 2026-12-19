@@ -40,7 +40,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ciSteps, runCiCommand } from './lib/ci-commands.mjs';
-import { groupsFor, loadPathMapAt } from './lib/path-map.mjs';
+import { groupsFor, loadPathMapAt, resolveBase } from './lib/path-map.mjs';
 import { loadRules } from './lib/leak-rules.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -81,6 +81,7 @@ const flag = (n) => argv.includes(n);
 const changed = flag('--changed');
 if ((base || prText) && !changed) usage(`${base ? '--base' : '--pr-text'} needs --changed`);
 base ??= 'origin/stage';
+const spec = base; // what was asked for; `base` becomes the resolved commit
 
 const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
 function changedPaths(commit) {
@@ -99,10 +100,13 @@ let selection;
 try {
   steps = ciSteps(dir);
   if (changed) {
-    const commit = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
-    const files = changedPaths(commit);
+    // The map is read at the base tip, the changed paths come from the merge base, as for a pull request.
+    const { sha, mergeBase } = resolveBase(dir, base);
+    base = sha;
+    console.log(`ci-local: base ${spec} is ${sha}; changed paths since the merge base ${mergeBase.slice(0, 12)}`);
+    const files = changedPaths(mergeBase);
     // The base's map, never the working tree's: a change that edits the map must not narrow its own run.
-    const map = loadPathMapAt(dir, commit);
+    const map = loadPathMapAt(dir, sha);
     const groups = map?.groups ?? [...new Set(steps.map((step) => /^contains\(env\.CI_GROUPS, '(\w+)'\)$/.exec(step.condition ?? '')?.[1]).filter(Boolean))];
     selection = map ? { ...groupsFor(map, files), count: files.length } : { groups, unmapped: [], protectedPaths: [], count: files.length, noMap: true };
     selection.all = groups;
@@ -116,7 +120,7 @@ try {
     if (typecheck > 0) steps.unshift(...steps.splice(typecheck, 1));
   }
 } catch (e) {
-  const context = changed ? ` could not select checks against ${base}:` : '';
+  const context = changed ? ` could not select checks against ${spec}:` : '';
   console.error(`ci-local:${context} ${e.message}`);
   process.exit(1);
 }
@@ -125,7 +129,7 @@ try {
 const selected = ({ group }) => !selection || !group || selection.groups.includes(group) || !selection.all.includes(group);
 if (selection && !selection.groups.length && !steps.some(({ group }) => group && !selection.all.includes(group))) {
   const why = selection.count ? 'changed paths do not affect self-tests' : 'no changed paths';
-  console.log(`ci-local: no CI commands selected against ${base} (${why}); nothing to run (${elapsed()} s)`);
+  console.log(`ci-local: no CI commands selected against ${spec} (${why}); nothing to run (${elapsed()} s)`);
   if (flag('--list')) process.exit(0);
   steps = []; // the always-run checks below still run
 }
@@ -135,9 +139,9 @@ if (flag('--list')) {
 }
 if (steps.length && from > steps.length) usage(`--from ${from}: ci.yml has ${steps.length} commands`);
 if (selection && steps.length) {
-  if (selection.noMap) console.log(`ci-local: ${base} has no path map, so every group is selected`);
+  if (selection.noMap) console.log(`ci-local: ${spec} has no path map, so every group is selected`);
   if (selection.protectedPaths.length) console.log(`ci-local: self-protected paths select every group: ${selection.protectedPaths.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${selection.protectedPaths.length > 10 ? ', ...' : ''}`);
-  console.log(`ci-local: selected ${selection.groups.join(', ')} from ${selection.count} changed path(s) against ${base}`);
+  console.log(`ci-local: selected ${selection.groups.join(', ')} from ${selection.count} changed path(s) against ${spec}`);
   const omitted = selection.all.filter((group) => !selection.groups.includes(group));
   if (omitted.length) console.log(`ci-local: skipped groups ${omitted.join(', ')} (no changed path selects them)`);
   if (selection.unmapped.length) console.log(`ci-local: unmapped paths select every group: ${selection.unmapped.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${selection.unmapped.length > 10 ? ', ...' : ''}`);

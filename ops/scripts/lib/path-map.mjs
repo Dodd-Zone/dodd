@@ -39,6 +39,14 @@ export const SELF_PROTECTED = [
   'ops/scripts/lib/ci-paths.mjs',
   'ops/scripts/lib/path-map.mjs',
   'ops/scripts/lib/ci-commands.mjs',
+  'ops/scripts/lib/path-map-lint.mjs',
+  'ops/scripts/lib/workflow-lint.mjs',
+  'ops/scripts/path-map.selftest.mjs',
+  'ops/scripts/ci-select.selftest.mjs',
+  'ops/scripts/fixtures/path-map-history.json',
+  'ops/scripts/lib/release-flow.mjs',
+  'ops/scripts/lib/gh.mjs',
+  'ops/scripts/lib/pnpm.mjs',
   'ops/scripts/council-*.mjs',
   'ops/scripts/lib/council.mjs',
   'ops/scripts/evidence.mjs',
@@ -161,6 +169,42 @@ export function loadPathMapAt(dir, commit) {
     bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not valid JSON (${e.message})`);
   }
   return compilePathMap(json);
+}
+
+/**
+ * Resolve a `--base` spec of the checkout at `dir` to { sha, mergeBase, head }. The map is read at
+ * `sha` (the base tip) and the changed paths are taken from `mergeBase`, as a pull request's are.
+ * A tag or branch that shadows a remote-tracking name must not stand in for it, so a spec that
+ * starts with a remote's name resolves only as refs/remotes/<spec>; other specs are a full ref, a
+ * branch, a commit id or `HEAD~n`, never a tag. A base equal to HEAD, or one that already contains
+ * HEAD, is refused: it would read the head's own (possibly edited) map.
+ */
+export function resolveBase(dir, spec) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }).trim();
+  const commit = (rev) => {
+    try {
+      return git('rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`);
+    } catch {
+      return null;
+    }
+  };
+  const remotes = git('remote').split('\n').filter(Boolean);
+  let sha = null;
+  if (/^refs\//.test(spec)) sha = commit(spec);
+  else if (remotes.includes(spec.split('/')[0]) && spec.includes('/')) sha = commit(`refs/remotes/${spec}`);
+  else if (/^HEAD([~^]\d*)*$/.test(spec) || /^[0-9a-f]{7,40}$/.test(spec)) sha = commit(spec);
+  else sha = commit(`refs/heads/${spec}`) ?? commit(`refs/remotes/${spec}`);
+  if (!sha) bad(`cannot resolve --base ${spec} to a commit (a remote-tracking ref, a branch, a commit id or HEAD~n; a tag is not accepted)`);
+  const head = git('rev-parse', '--verify', 'HEAD^{commit}');
+  if (sha === head) bad(`--base ${spec} is HEAD itself: it would read the head's own path map; name the pull request's base`);
+  let mergeBase;
+  try {
+    mergeBase = git('merge-base', sha, head);
+  } catch {
+    bad(`--base ${spec} shares no history with HEAD`);
+  }
+  if (mergeBase === head) bad(`--base ${spec} already contains HEAD: nothing is left to check`);
+  return { sha, mergeBase, head };
 }
 
 /** The first entry of a compiled map matching <file>, or null (then `map.default` applies). */
