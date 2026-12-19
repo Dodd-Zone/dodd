@@ -107,6 +107,171 @@ const ledger = (ws) => {
 const filesIn = (ws, ref = 'HEAD') => g(ws, 'show', '--name-only', '--format=', ref).split('\n').filter(Boolean).sort();
 
 // 1. Refusals: no DODD_HOME, not a git repo, not on main, nothing selected, path outside.
+if (want('links') || want('1')) {
+  const { ws, dir } = setup();
+  const outside = path.join(dir, 'outside');
+  put(path.join(outside, 'external-canary.md'), 'outside\n');
+  const link = path.join(ws, 'content', 'missions', 'linked');
+  fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  for (const selection of [['--paths', 'content/missions/linked/external-canary.md'], ['--paths', 'content'], ['--machine']]) {
+    for (const mode of ['--dry-run', '--no-push']) {
+      const r = run(ws, [...selection, mode]);
+      check(`refuses links before scanning ${selection.join(' ')} ${mode}`,
+        r.status === 2 && /link/i.test(r.out) && !r.out.includes('external-canary'), r.out);
+    }
+  }
+  check('linked files never staged or committed', g(ws, 'rev-parse', 'HEAD') === head && !g(ws, 'diff', '--cached', '--name-only'));
+  fs.unlinkSync(link);
+}
+// Change the directory at a Git call boundary without relying on scheduler timing.
+if (want('swaps') || want('1')) {
+  const preload = path.join(TMP, 'swap.cjs');
+  put(preload, `
+    const cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
+    const spawn = cp.spawnSync;
+    const swap = () => {
+      const dir = path.join(process.env.DODD_HOME, 'content', 'tasks');
+      fs.renameSync(dir, dir + '-saved');
+      fs.symlinkSync(process.env.OUTSIDE, dir, process.platform === 'win32' ? 'junction' : 'dir');
+    };
+    const unswap = () => {
+      const dir = path.join(process.env.DODD_HOME, 'content', 'tasks');
+      fs.unlinkSync(dir);
+      fs.renameSync(dir + '-saved', dir);
+    };
+    // Another writer moves main through plumbing, which does not need the index lock.
+    const move = () => {
+      const run = (...a) => spawn('git', a, { cwd: process.env.DODD_HOME, encoding: 'utf8' }).stdout.trim();
+      run('update-ref', 'refs/heads/main', run('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'other writer'));
+    };
+    const failRename = process.env.RENAME_FAILS === undefined ? 0 : process.env.RENAME_FAILS === 'all' ? Infinity : Number(process.env.RENAME_FAILS);
+    let renames = 0;
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'index.lock' && renames++ < failRename) throw Object.assign(new Error('EPERM: held'), { code: 'EPERM' });
+      return rename(from, to);
+    };
+    cp.spawnSync = (cmd, args, options) => {
+      const point = process.env.SWAP;
+      if (args[0] === 'commit-tree' && point === 'edit') {
+        fs.writeFileSync(path.join(process.env.DODD_HOME, 'content', 'tasks', 'selected.md'), 'later edit');
+      }
+      if (args[0] === 'status' && (point === 'before' || point === 'dry')) swap();
+      if (args[0] === 'rev-parse' && args[2] === 'index' && point === 'index') swap();
+      if (args[0] === 'diff' && args.includes('--cached') && point === 'index') unswap();
+      if (args[0] === 'commit-tree' && point === 'head') move();
+      // A file goes back to its committed bytes after status, before it is read.
+      if (args[0] === 'rev-parse' && args[2] === 'index' && point === 'revert') {
+        fs.writeFileSync(path.join(process.env.DODD_HOME, 'content', 'tasks', 'T-0001-first.md'), '---\\nid: T-0001\\n---\\n');
+      }
+      // Git 2.34: no "hook run".
+      if (point === 'oldgit' && args[0] === '--version') return { status: 0, stdout: 'git version 2.34.1\\n', stderr: '' };
+      if (point === 'oldgit' && args[0] === 'hook') return { status: 129, stdout: '', stderr: 'git: hook is not a git command' };
+      const result = spawn(cmd, args, options);
+      if (args[0] === 'status' && point === 'dry') unswap();
+      if ((args[0] === 'status' && point === 'after') || (args[0] === 'cat-file' && point === 'scan')) swap();
+      return result;
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  for (const point of ['before', 'after', 'scan']) {
+    const { ws, dir } = setup();
+    const outside = path.join(dir, 'outside');
+    const head = g(ws, 'rev-parse', 'HEAD');
+    put(path.join(ws, 'content', 'tasks', 'selected.md'), 'inside\n');
+    put(path.join(outside, 'selected.md'), 'outside\n');
+    put(path.join(outside, 'external-canary.md'), 'private\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks',
+      point === 'before' ? '--dry-run' : '--no-push'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: point, OUTSIDE: outside }) });
+    const link = path.join(ws, 'content', 'tasks');
+    check(`swap ${point}: refuse without exposing outside names`, fs.lstatSync(link).isSymbolicLink()
+      && r.status === 2 && /link|junction/i.test(r.stderr) && !(r.stdout + r.stderr).includes('external-canary'), r.stdout + r.stderr);
+    fs.unlinkSync(link);
+    check(`swap ${point}: preserve HEAD, staging and ledger`, g(ws, 'rev-parse', 'HEAD') === head
+      && !g(ws, 'diff', '--cached', '--name-only') && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock')));
+  }
+  // A junction visible only while the file is read (between the index lookup and the staging check).
+  // Git reports "/" on Windows, so every folder on the way to the file must be walked.
+  {
+    const { ws, dir } = setup();
+    const outside = path.join(dir, 'outside');
+    const head = g(ws, 'rev-parse', 'HEAD');
+    put(path.join(ws, 'content', 'tasks', 'selected.md'), 'inside\n');
+    put(path.join(outside, 'selected.md'), 'outside bytes\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: 'index', OUTSIDE: outside }) });
+    check('swap during the snapshot: refuse and commit nothing', r.status === 2 && /link|junction/i.test(r.stderr) && g(ws, 'rev-parse', 'HEAD') === head
+      && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock')), r.stdout + r.stderr);
+  }
+  // A junction visible only to Git status: its names must not be printed once it is gone.
+  {
+    const { ws, dir } = setup();
+    const outside = path.join(dir, 'outside');
+    put(path.join(ws, 'content', 'tasks', 'selected.md'), 'inside\n');
+    put(path.join(outside, 'external-canary.md'), 'private\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks', '--dry-run'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: 'dry', OUTSIDE: outside }) });
+    check('dry run: names listed through a removed junction are not printed', r.status === 2 && !(r.stdout + r.stderr).includes('external-canary'), r.stdout + r.stderr);
+  }
+  // Another writer moves main between the private index and the commit.
+  {
+    const { ws } = setup();
+    put(path.join(ws, 'content', 'tasks', 'selected.md'), 'mine\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: 'head' }) });
+    check('main moved mid-commit: refuse, keep the other commit, record nothing', r.status === 3 && /main moved/.test(r.stderr)
+      && g(ws, 'log', '-1', '--format=%s') === 'other writer' && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock'))
+      && g(ws, 'status', '--porcelain', '--', 'content/tasks').includes('selected.md'), r.stdout + r.stderr);
+  }
+  // The scanned tree equals HEAD's: no empty commit, no ledger row.
+  {
+    const { ws } = setup();
+    const head = g(ws, 'rev-parse', 'HEAD');
+    put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), 'changed\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks', '--push'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: 'revert' }) });
+    check('reverted before the snapshot: nothing to commit, no empty commit or ledger row', r.status === 3 && /nothing to commit/.test(r.stderr)
+      && g(ws, 'rev-parse', 'HEAD') === head && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock')), r.stdout + r.stderr);
+  }
+  // Git before 2.36 has no "git hook run": hooks run directly (POSIX) or the run is refused up front (Windows).
+  {
+    const { ws, dir } = setup();
+    const head = g(ws, 'rev-parse', 'HEAD');
+    const hooks = path.join(dir, 'hooks');
+    g(ws, 'config', 'core.hooksPath', hooks);
+    put(path.join(hooks, 'pre-commit'), '#!/bin/sh\ntouch "$GIT_INDEX_FILE.hook-ran"\n[ -z "$REFUSE" ] || { echo "fixture refused" >&2; exit 1; }\n');
+    fs.chmodSync(path.join(hooks, 'pre-commit'), 0o755);
+    put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), 'changed\n');
+    const env = { SWAP: 'oldgit' };
+    const refused = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, { ...env, REFUSE: '1' }) });
+    if (process.platform === 'win32') {
+      check('old git on Windows: refused before any side effect', refused.status === 2 && /2\.36/.test(refused.stderr)
+        && g(ws, 'rev-parse', 'HEAD') === head && !fs.existsSync(path.join(ws, '.dodd', 'locks', 'commit-content.lock')), refused.stdout + refused.stderr);
+    } else {
+      check('old git: a refusing hook is run directly and blocks the commit', refused.status === 3 && /fixture refused/.test(refused.stderr)
+        && g(ws, 'rev-parse', 'HEAD') === head && !ledger(ws).length, refused.stdout + refused.stderr);
+      const ok = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, env) });
+      check('old git: the hook ran and the commit landed', ok.status === 0 && g(ws, 'rev-parse', 'HEAD') !== head && ledger(ws).length === 1, ok.stdout + ok.stderr);
+    }
+  }
+  // Windows can refuse the final index rename while a scanner holds .git/index.
+  for (const fails of ['2', 'all']) {
+    const { ws } = setup();
+    put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), 'changed\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: 'none', RENAME_FAILS: fails }) });
+    const out = r.stdout + r.stderr;
+    const sha = g(ws, 'rev-parse', 'HEAD');
+    check('index rename fails ' + fails + ': commit and ledger row kept, index consistent', ledger(ws).some((x) => x.sha === sha)
+      && g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md') === 'changed' && !g(ws, 'status', '--porcelain', '--', 'content/tasks')
+      && (fails === '2' ? r.status === 0 : r.status === 3 && /index could not be updated/.test(out)), out);
+  }
+  const { ws } = setup();
+  const file = 'content/tasks/selected.md';
+  put(path.join(ws, file), 'scanned bytes\n');
+  const edit = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', file], {
+    encoding: 'utf8', env: baseEnv(ws, { SWAP: 'edit' }),
+  });
+  check('a late edit stays unstaged and the commit uses the scanned blob', edit.status === 0
+    && g(ws, 'show', 'HEAD:' + file) === 'scanned bytes' && g(ws, 'show', ':' + file) === 'scanned bytes'
+    && fs.readFileSync(path.join(ws, file), 'utf8') === 'later edit', edit.stdout + edit.stderr);
+}
 if (want('1')) {
 {
   const { ws, dir } = setup();

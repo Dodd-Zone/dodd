@@ -469,8 +469,23 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   // 3. The commit rename, refused for a moment, is retried; refused every time, nothing is left.
   removeVersionDir(null, path.join(AV, 'dodd-core@1.1.0'));
   let busyTries = 0;
-  const busyOnce = await prep('1.1.0', { hooks: { rename: () => { if (busyTries++ < 2) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } } });
-  check('artifact install: a commit rename refused twice (EBUSY) is retried and succeeds', busyTries === 3 && !busyOnce.reused && folderKind(busyOnce.dir) === 'artifact' && !leftovers().length, `${busyTries} tries`);
+  const originalCwd = process.cwd();
+  let busyOnce;
+  try {
+    busyOnce = await prep('1.1.0', { hooks: { rename: (t) => {
+      if (busyTries++ < 2) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      // A Windows folder handle can still block the first real rename after
+      // the two injected failures. Hold it for exactly that attempt.
+      if (win) process.chdir(busyTries === 3 ? path.join(t, 'packages') : originalCwd);
+    } } });
+  } finally {
+    process.chdir(originalCwd);
+  }
+  // The installer can recover from further transient filesystem refusals.
+  // Check that every injected refusal was retried and the commit is complete.
+  check('artifact install: retries EBUSY and a transient Windows directory lock',
+    (win ? busyTries >= 4 : busyTries === 3) && !busyOnce.reused && folderKind(busyOnce.dir) === 'artifact'
+    && readReceipt(busyOnce.dir)?.version === '1.1.0' && !leftovers().length, `${busyTries} tries`);
   removeVersionDir(null, busyOnce.dir);
   e = await refused(() => prep('1.1.0', { hooks: { rename: () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); } } }));
   check('artifact install: a commit rename refused every time fails, leaving no folder and no temporary one', e?.code === 'EPERM' && !fs.existsSync(path.join(AV, 'dodd-core@1.1.0')) && !leftovers().length, e?.message);
@@ -605,41 +620,27 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   // R5. A commit rename that stays refused: the error is the rename's even when the clean-up fails too; the
   // temporary folder left goes at the next install. (Windows: a real EBUSY, a process with its cwd in the folder.)
   removeVersionDir(null, d100);
-  let blocker = null;
-  const ready = path.join(tmp, 'rename-blocker-ready');
   const blockLog = [];
-  e = await refused(() => prep('1.0.0', { log: (l) => blockLog.push(l), hooks: {
-    beforeRename: (t) => {
-      if (!win) return;
-      blocker = spawn(process.execPath, ['-e', `
-        process.chdir(process.argv[1]);
-        require('node:fs').writeFileSync(process.argv[2], '');
-        setTimeout(() => {}, 60000);
-      `, path.join(t, 'packages'), ready], { stdio: 'ignore' });
-      // The install hook is synchronous. Wait until the child has taken its cwd
-      // before letting the installer attempt its first rename.
-      const wait = new Int32Array(new SharedArrayBuffer(4));
-      const deadline = Date.now() + 10000;
-      while (!fs.existsSync(ready)) {
-        if (Date.now() >= deadline) throw new Error('the rename blocker did not acquire its working directory');
-        Atomics.wait(wait, 0, 0, 20);
-      }
-    },
-    rename: (t) => {
-      if (win) return;
-      fs.chmodSync(path.join(t, 'packages'), 0o555);
-      throw Object.assign(new Error('EPERM (injected)'), { code: 'EPERM' });
-    },
-  } }));
+  // This standalone test owns its cwd. Acquire the directory handle
+  // synchronously before rename and release it only after cleanup returns.
+  try {
+    e = await refused(() => prep('1.0.0', { log: (l) => blockLog.push(l), hooks: {
+      beforeRename: (t) => { if (win) process.chdir(path.join(t, 'packages')); },
+      rename: (t) => {
+        if (win) return;
+        fs.chmodSync(path.join(t, 'packages'), 0o555);
+        throw Object.assign(new Error('EPERM (injected)'), { code: 'EPERM' });
+      },
+    } }));
+  } finally {
+    process.chdir(originalCwd);
+  }
   const leftBehind = leftovers();
-  if (blocker) await stop(blocker);
-  // leftovers() names folders in AV; one may already be gone (Windows: removed once its holder exited).
   for (const l of leftBehind) if (fs.existsSync(path.join(AV, l, 'packages'))) fs.chmodSync(path.join(AV, l, 'packages'), 0o755);
   check('artifact install: a rename refused past its retries fails with the rename\'s error, also when the clean-up fails', ['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) && !fs.existsSync(d100)
     && (leftBehind.length === 0 || blockLog.some((l) => /could not be removed/.test(l))), `${e?.code} ${e?.message} ${blockLog.join(' | ')}`);
   console.log(`NOTE commit rename blocked: ${e?.code}, ${leftBehind.length} temporary folder(s) left, clean-up logged: ${blockLog.some((l) => /could not be removed/.test(l))}`);
-  let nextOk = null;
-  for (let i = 0; i < 20 && !nextOk; i++) { try { nextOk = await prep('1.0.0'); } catch { await sleep(250); } }
+  const nextOk = await prep('1.0.0');
   check('... and the next install removes what it left and installs', nextOk && !nextOk.reused && !leftovers().length, leftovers().join());
 
   // R4. --reextract moves the changed folder aside and puts it back when the fresh copy fails.

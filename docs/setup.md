@@ -239,7 +239,11 @@ In order, it:
    `<org>/dodd-core` to it. setup sets up the core it runs from, or `--core`; it
    ignores `DODD_CORE` and `DODD_HOME`.
 3. Creates the workspace `<org>/dodd` (or `--ws <org>/<name>`; never `dodd-core`,
-   `versions` or `packages`) from
+   `versions` or `packages`). On every platform the org and workspace folders
+   setup creates must avoid Windows device names such as `CON` or `nul.txt` and
+   colons (`nul:`). On Windows this also applies to their parent folders and
+   `--core`. Setup conservatively excludes `COM0` and `LPT0` for consistency
+   with backup validation across Windows versions. Setup copies files from
    `templates/workspace/`:
    - `.claude/settings.json` gets the absolute marketplace path of
      `<org>/dodd-core`;

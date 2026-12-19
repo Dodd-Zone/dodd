@@ -65,6 +65,17 @@ export function layoutPaths({ platform = process.platform, home, core, org = nul
   core = p.resolve(core);
   const orgDir = org ? p.resolve(org) : p.basename(core) === 'dodd-core' ? p.dirname(core) : p.join(home, DEFAULT_ORG_NAME);
   const wsDir = ws ? p.resolve(ws) : p.join(orgDir, DEFAULT_WS_NAME);
+  // A device stays reserved with an extension, even with spaces before the dot.
+  // A colon in a name is a Windows stream (`nul:`, `x:s`). Refuse both before setup
+  // creates anything. The names setup creates (the org and workspace folders) are
+  // checked on every platform; existing parents and the core path only on Windows.
+  const bad = /^(?:(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)|.*:)/i;
+  const names = (dir) => dir.slice(p.parse(dir).root.length).split(/[\\/]/).filter(Boolean);
+  const check = (dir, parts) => {
+    if (parts.some(part => bad.test(part))) throw new SetupError('workspace-reserved', `${dir}: choose paths without Windows device names or ':'`);
+  };
+  check(wsDir, [p.basename(orgDir), p.basename(wsDir)]);
+  if (platform === 'win32') for (const dir of [wsDir, core]) check(dir, names(dir));
   const key = (x) => (platform === 'win32' ? x.toLowerCase() : x);
   if (key(p.dirname(wsDir)) !== key(orgDir)) {
     throw new SetupError('workspace-outside-org', `${wsDir} must be a folder directly in the org folder ${orgDir}: its start and open scripts find the core at ../dodd-core`);
@@ -268,6 +279,7 @@ export async function setup(o, io) {
   if (floor.level !== 'ok') throw new SetupError('node-too-old', `Dodd needs Node ${NODE_FLOOR} or newer; this is Node ${io.nodeVersion ?? process.versions.node}. Install it from https://nodejs.org and run setup again.`);
   if (!['win32', 'linux', 'darwin'].includes(platform)) throw new SetupError('unsupported-platform', `Dodd runs on Windows, Linux and macOS, not ${platform}.`);
   const core = path.resolve(o.core ?? SELF_CORE);
+  const L = layoutPaths({ platform, home, core, org: o.org, ws: o.ws });
   if (!fs.existsSync(path.join(core, 'templates', 'workspace', 'dodd.config.yaml'))) throw new SetupError('not-a-core', `${core} is not a Dodd core (no templates/workspace)`);
   const kind = coreDist(core) === 'artifact' ? 'artifact' : fs.existsSync(path.join(core, '.git')) ? 'git' : 'source';
   const version = JSON.parse(fs.readFileSync(path.join(core, 'package.json'), 'utf8')).version;
@@ -277,7 +289,6 @@ export async function setup(o, io) {
   if (unknown.length) throw new SetupError('usage', `--packs: no pack ${unknown.join(', ')} in the catalog (known: ${Object.keys(catalog).join(', ')})`);
 
   // 2. The org folder and the core in it.
-  const L = layoutPaths({ platform, home, core, org: o.org, ws: o.ws });
   // A broken record is refused before anything is written (the CLI's forwarder trusts it).
   const installs = readInstalls(L.installs);
   if (fs.statSync(L.org, { throwIfNoEntry: false })?.isDirectory() === false) throw new SetupError('org-not-folder', `${L.org} is a file, not a folder: pick another with --org <folder>.`);

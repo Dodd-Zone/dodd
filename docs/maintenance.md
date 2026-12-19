@@ -856,6 +856,27 @@ What it guarantees:
 - **Explicit paths only:** never `git add -A`. Only the listed paths that git
   reports as modified, deleted or untracked are staged, and the commit is limited
   to them, so a file another session staged stays staged and out of the commit.
+  Preview and commit refuse symlinks and junctions anywhere on or below a
+  selected path, including ignored folders. Select a narrower path or move
+  the link out of the tree. The clean-worktree check before a rebase covers
+  the entire checkout. The command checks paths before and after Git status,
+  before staging and before committing. It copies selected files into a
+  temporary tree, stages them in a private index, scans those blobs and
+  commits that index. Later edits stay in the working tree. These checks
+  cannot prevent all concurrent filesystem changes during a Git command.
+  Keep other writers from replacing directories during the run.
+  The commit is built on the HEAD seen at the start and moves `main` only if
+  it is still there; a commit another writer made meanwhile is never reverted
+  (exit 3, nothing committed). If Windows refuses the final index update, the
+  commit and its ledger row stay, the run resets the index entries of those
+  files and exits 3.
+  Commit hooks (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`)
+  still run, but on the scanned tree: index entries a `pre-commit` hook adds
+  are not committed, and commit signing does not apply. Git 2.36 or newer runs
+  them through `git hook run`; older Git on Linux and macOS runs the hook
+  files directly, and older Git on Windows is refused up front (exit 2). If the
+  selected files already match HEAD when the commit is built, the run exits 3
+  with "nothing to commit" and writes no commit or ledger row.
   Already-staged changes inside selected paths are refused (exit 2), preserving
   partial staging; unrelated staged paths stay staged. With no selected changes,
   a run with `--push` still checks or retries pending publication.

@@ -255,6 +255,11 @@ export const CASES = [
         const r = ctx.runChecked(`setup --ws ${label}`, 'setup.mjs', [...base, '--org', o, '--ws', path.join(o, name)], { env });
         ctx.expect(r.status !== 0 && !fs.existsSync(path.join(o, 'dodd-core')), `setup accepted ${label} (exit ${r.status}) or created the org first`);
       }
+      for (const [i, name] of ['CON', 'nul.txt', 'nul:'].entries()) {
+        const o = path.join(ctx.tmp, 'device-' + i);
+        const r = ctx.runChecked('setup device name', 'setup.mjs', [...base, '--org', o, '--ws', path.join(o, name)], { env });
+        ctx.expect(r.status !== 0 && !fs.existsSync(o), `setup accepted ${name} or created the org before refusing`);
+      }
       const inner = path.join(CORE, 'ops', 'hostile-harness-inner-org');
       const nested = ctx.runChecked('setup org inside the core', 'setup.mjs', [...base, '--org', inner], { env });
       ctx.expect(nested.status !== 0 && !fs.existsSync(inner), 'setup accepted an org folder inside the core, or created it');
