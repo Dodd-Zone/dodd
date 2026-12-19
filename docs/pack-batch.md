@@ -29,7 +29,7 @@ directly and never runs code downloaded from a pack.
   Core needs Contents read. For the pack repos grant Metadata, Contents,
   Pull requests, Checks, Commit statuses and Actions read for inspection.
   Writes require Contents, Workflows, Pull requests and Actions write on the
-  packs. Use an identity allowed to merge after checks. Keep repository
+  packs. The identity needs no merge permission. Keep repository
   protections in place. The publisher itself needs contents:write,
   id-token:write and attestations:write. Keep LEAK_SCAN_DENYLIST in ordinary CI.
   A workflow's own GITHUB_TOKEN can suppress downstream events. See
@@ -57,6 +57,8 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --prepare > ../reviewed.json
    It folds outstanding changelog fragments, updates the gate table and
    pins the candidate in the active caller. Older matrix legs exercise their
    actual versions. CI definitions and committed bundles stay intact. A stale bundle needs a separate fix.
+   A rerun after the stage PR merges, before a release, stops as pending
+   ("stage already supports <target>, release pending") and writes nothing.
    Reruns reuse the PR or fast-forward a recognized generated branch on
    the same base. A new stage base creates a separate branch. Close stale
    PRs after inspection. Never edit generated branches by hand.
@@ -66,7 +68,8 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --prepare > ../reviewed.json
 3. Review the batch once. Check every `compare` link for the full delta from
    main, including outstanding stage work, workflow pins, version, `url`,
    `head`, matrix run IDs and any failed or pending rows. Keep the original
-   UTF-8 report intact. Review and merge are separate maintainer actions.
+   UTF-8 report intact. The command never merges, enables auto-merge or
+   releases. A maintainer reviews and merges each pack PR.
 
 Each pack progresses independently. Exit 1 indicates pending or failed work or
 a moved candidate. Exit 2 indicates a command or global validation error.

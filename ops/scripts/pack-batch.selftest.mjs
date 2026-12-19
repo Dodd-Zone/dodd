@@ -302,6 +302,22 @@ console.log('ok: tag-only compatibility, divergent branches, stage behind a manu
   assert.equal(f.writes.length, count);
 }
 {
+  // The stage PR merged but nothing was released: a rerun must not bump again.
+  const f = fixture(others);
+  const p = f.packs.github;
+  const merged = gh(await f.run('prepare')).head;
+  p.refs['heads/stage'] = merged;
+  Object.assign(p.prs[0], { state: 'closed', merged: true });
+  const count = f.writes.length;
+  for (const mode of ['preview', 'prepare']) {
+    const row = gh(await f.run(mode));
+    assert.equal(row.state, 'pending', `${mode} bumped to ${row.version}`);
+    assert.match(row.reason, /stage already supports 0\.64\.0, release pending/);
+  }
+  assert.equal(f.writes.length, count);
+  assert.equal(p.prs.length, 1);
+}
+{
   const f = fixture(others);
   const args = ['0.64', candidate, '--minutes', '0'];
   assert.equal(gh(await run(args, undefined, f.request)).state, 'needed');

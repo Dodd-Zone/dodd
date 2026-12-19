@@ -98,6 +98,13 @@ async function plan(api, row, context) {
     if (cmp?.status === 'behind' && cmp.merge_base_commit.sha === stage) source = main;
     else requireThat(cmp?.status === 'ahead' && cmp.merge_base_commit.sha === main, 'main and stage diverged, reconcile first');
   }
+  // Stage already carries an unreleased bump: do not bump again before it ships.
+  const current = manifest(await read(api, source, 'dodd.pack.yaml'), row.id);
+  const latest = [...releases.filter(stable).map(r => r.tag_name), ...(await list(api, 'tags')).map(t => t.name)]
+    .filter(t => t.startsWith('v') && versionPattern.test(t.slice(1))).sort((a, b) => compareVersions(b, a))[0];
+  if (latest && satisfiesRange(target, current.host.core) && compareVersions('v' + current.version, latest) > 0) {
+    throw new Pending(`stage already supports ${target}, release pending`);
+  }
   const base = { ...await tree(api, source), commit: source };
   const spec = { id: row.id, target, date, candidate, paths: new Set(base.entries.keys()), read: p => read(api, source, p) };
   const { files, ...info } = await bump(spec);
@@ -150,10 +157,8 @@ async function plan(api, row, context) {
 
 async function verify(api, row, context, branch, head, pr) {
   const common = { branch, head, evidence: row.runs, wait: context.wait };
-  if (pr === row.pr || !pr) {
-    await workflow(api, { ...common, file: pilot, event: 'workflow_dispatch', candidate: row.candidate,
-      dispatch: context.mode === 'prepare' || !pr });
-  }
+  await workflow(api, { ...common, file: pilot, event: 'workflow_dispatch', candidate: row.candidate,
+    dispatch: context.mode === 'prepare' });
   await workflow(api, { ...common, file: 'ci.yml', event: pr ? 'pull_request' : 'push', pr });
   await checks(api, head);
 }
