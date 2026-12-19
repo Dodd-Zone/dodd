@@ -498,6 +498,10 @@ if (DRY) {
   process.exit(PUSH ? previewPublication() : 0);
 }
 
+// `git hook run` needs Git 2.36. Older Git runs the hooks directly, which needs a POSIX shell.
+const gitVersion = /(\d+)\.(\d+)/.exec(git(['--version']).stdout) ?? [];
+const hookRun = !(gitVersion[1] < 2 || (gitVersion[1] == 2 && gitVersion[2] < 36));
+if (!hookRun && process.platform === 'win32') refuse(`commit-content needs git 2.36 or newer on Windows to run commit hooks (found ${gitVersion[0]})`);
 acquireLock();
 if (HOLD_MS) sleep(HOLD_MS);
 waitForIndexLock();
@@ -585,8 +589,18 @@ git(['restore', '--staged', '--source=' + tree, ...fileArgs], { input: nulList, 
 validate(files, deleted);
 // Build the commit from the scanned tree (a path-limited commit would read the
 // worktree again), then move main only if nobody else moved it since `parent`.
-// The commit hooks run as `git commit` would run them; commit signing does not apply.
-const hook = (name, ...args) => git(['hook', 'run', '--ignore-missing', name, '--', ...args], { env: isolated, allowFail: true });
+const unchanged = parent && git(['rev-parse', `${parent}^{tree}`]).stdout.trim() === tree;
+if (unchanged) refuse('nothing to commit: the selected files already match HEAD', 3);
+// The commit hooks run as `git commit` would run them, but on the scanned tree: index entries a pre-commit hook adds are not committed. Commit signing does not apply.
+function hook(name, ...args) {
+  if (hookRun) return git(['hook', 'run', '--ignore-missing', name, '--', ...args], { env: isolated, allowFail: true });
+  const configured = git(['config', '--get', 'core.hooksPath'], { allowFail: true }).stdout?.trim();
+  const dir = path.resolve(WS, configured ? configured.replace(/^~(?=\/)/, os.homedir()) : git(['rev-parse', '--git-path', 'hooks']).stdout.trim());
+  const file = path.join(dir, name);
+  try { fs.accessSync(file, fs.constants.X_OK); } catch { return { status: 0 }; } // Git skips a missing or non-executable hook
+  const r = spawnSync(file, args, { cwd: WS, env: isolated, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true });
+  return { ...r, status: r.status ?? 1, stderr: r.stderr || r.error?.message };
+}
 for (const [name, ...args] of [['pre-commit'], ['prepare-commit-msg', msgFile, 'message'], ['commit-msg', msgFile]]) {
   const h = hook(name, ...args);
   if (h.status !== 0) refuse(`${name} hook failed:\n${(h.stderr || h.stdout).trim()}`, 3);
@@ -610,7 +624,7 @@ try {
 process.off('exit', cleanup);
 cleanup();
 if (indexError) {
-  const reset = git(['reset', '-q', '--', ...files], { allowFail: true, env: { ...GIT_ENV, GIT_LITERAL_PATHSPECS: '1' } });
+  const reset = git(['reset', '-q', ...fileArgs], { input: nulList, allowFail: true, env: { ...GIT_ENV, GIT_LITERAL_PATHSPECS: '1' } });
   const cmd = `git reset -q -- ${files.slice(0, 20).map((f) => JSON.stringify(f)).join(' ')}${files.length > 20 ? ' ... (the remaining files too)' : ''}`;
   refuse(`${sha.slice(0, 8)} is committed and recorded, but the index could not be updated (${indexError.code ?? indexError.message}). ` +
     (reset.status === 0 ? 'The index was reset to the new commit for those files.' : `Run this in the workspace to finish: ${cmd}`), 3);

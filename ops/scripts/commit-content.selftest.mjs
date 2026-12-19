@@ -161,6 +161,13 @@ if (want('swaps') || want('1')) {
       if (args[0] === 'rev-parse' && args[2] === 'index' && point === 'index') swap();
       if (args[0] === 'diff' && args.includes('--cached') && point === 'index') unswap();
       if (args[0] === 'commit-tree' && point === 'head') move();
+      // A file goes back to its committed bytes after status, before it is read.
+      if (args[0] === 'rev-parse' && args[2] === 'index' && point === 'revert') {
+        fs.writeFileSync(path.join(process.env.DODD_HOME, 'content', 'tasks', 'T-0001-first.md'), '---\\nid: T-0001\\n---\\n');
+      }
+      // Git 2.34: no "hook run".
+      if (point === 'oldgit' && args[0] === '--version') return { status: 0, stdout: 'git version 2.34.1\\n', stderr: '' };
+      if (point === 'oldgit' && args[0] === 'hook') return { status: 129, stdout: '', stderr: 'git: hook is not a git command' };
       const result = spawn(cmd, args, options);
       if (args[0] === 'status' && point === 'dry') unswap();
       if ((args[0] === 'status' && point === 'after') || (args[0] === 'cat-file' && point === 'scan')) swap();
@@ -213,6 +220,36 @@ if (want('swaps') || want('1')) {
     check('main moved mid-commit: refuse, keep the other commit, record nothing', r.status === 3 && /main moved/.test(r.stderr)
       && g(ws, 'log', '-1', '--format=%s') === 'other writer' && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock'))
       && g(ws, 'status', '--porcelain', '--', 'content/tasks').includes('selected.md'), r.stdout + r.stderr);
+  }
+  // The scanned tree equals HEAD's: no empty commit, no ledger row.
+  {
+    const { ws } = setup();
+    const head = g(ws, 'rev-parse', 'HEAD');
+    put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), 'changed\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks', '--push'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: 'revert' }) });
+    check('reverted before the snapshot: nothing to commit, no empty commit or ledger row', r.status === 3 && /nothing to commit/.test(r.stderr)
+      && g(ws, 'rev-parse', 'HEAD') === head && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock')), r.stdout + r.stderr);
+  }
+  // Git before 2.36 has no "git hook run": hooks run directly (POSIX) or the run is refused up front (Windows).
+  {
+    const { ws, dir } = setup();
+    const head = g(ws, 'rev-parse', 'HEAD');
+    const hooks = path.join(dir, 'hooks');
+    g(ws, 'config', 'core.hooksPath', hooks);
+    put(path.join(hooks, 'pre-commit'), '#!/bin/sh\ntouch "$GIT_INDEX_FILE.hook-ran"\n[ -z "$REFUSE" ] || { echo "fixture refused" >&2; exit 1; }\n');
+    fs.chmodSync(path.join(hooks, 'pre-commit'), 0o755);
+    put(path.join(ws, 'content', 'tasks', 'T-0001-first.md'), 'changed\n');
+    const env = { SWAP: 'oldgit' };
+    const refused = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, { ...env, REFUSE: '1' }) });
+    if (process.platform === 'win32') {
+      check('old git on Windows: refused before any side effect', refused.status === 2 && /2\.36/.test(refused.stderr)
+        && g(ws, 'rev-parse', 'HEAD') === head && !fs.existsSync(path.join(ws, '.dodd', 'locks', 'commit-content.lock')), refused.stdout + refused.stderr);
+    } else {
+      check('old git: a refusing hook is run directly and blocks the commit', refused.status === 3 && /fixture refused/.test(refused.stderr)
+        && g(ws, 'rev-parse', 'HEAD') === head && !ledger(ws).length, refused.stdout + refused.stderr);
+      const ok = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks'], { encoding: 'utf8', env: baseEnv(ws, env) });
+      check('old git: the hook ran and the commit landed', ok.status === 0 && g(ws, 'rev-parse', 'HEAD') !== head && ledger(ws).length === 1, ok.stdout + ok.stderr);
+    }
   }
   // Windows can refuse the final index rename while a scanner holds .git/index.
   for (const fails of ['2', 'all']) {

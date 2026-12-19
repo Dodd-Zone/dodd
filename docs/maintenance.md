@@ -866,6 +866,13 @@ What it guarantees:
   (exit 3, nothing committed). If Windows refuses the final index update, the
   commit and its ledger row stay, the run resets the index entries of those
   files and exits 3.
+  Commit hooks (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`)
+  still run, but on the scanned tree: index entries a `pre-commit` hook adds
+  are not committed, and commit signing does not apply. Git 2.36 or newer runs
+  them through `git hook run`; older Git on Linux and macOS runs the hook
+  files directly, and older Git on Windows is refused up front (exit 2). If the
+  selected files already match HEAD when the commit is built, the run exits 3
+  with "nothing to commit" and writes no commit or ledger row.
   Already-staged changes inside selected paths are refused (exit 2), preserving
   partial staging; unrelated staged paths stay staged. With no selected changes,
   a run with `--push` still checks or retries pending publication.
