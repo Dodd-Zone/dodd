@@ -2,7 +2,7 @@ import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { ty
 import { TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions, satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
 import { CORE_REPO } from './release-artifact.mjs';
-import { bump, dispatchMatrix, manifest, requireThat, versionPattern } from './pack-bump.mjs';
+import { bump, caller, contract, dispatchMatrix, manifest, requireThat, versionPattern } from './pack-bump.mjs';
 import { checks, list, matches, oid, Pending, read, ref, tree, workflow, writeBranch } from './pack-github.mjs';
 import { publishTag, tagInfo } from './pack-publish.mjs';
 
@@ -18,21 +18,28 @@ async function ancestor(api, commit, tip) {
   requireThat(cmp?.status === 'ahead' && cmp.merge_base_commit.sha === commit, 'not on expected branch: ' + commit);
 }
 
-// Released means a v<version> tag on main whose manifest range covers the target. A
-// Release object is not required. Only the newest tag counts: when it excludes
-// the target the pack needs a bump, whatever an older tag said. A tag whose only
-// Release is a draft or pre-release is not a release.
+// Released means an annotated v<version> tag on main whose manifest range covers the target. A
+// Release object is not required and a lightweight tag never counts. Only the newest annotated
+// tag counts: when it excludes the target the pack needs a bump, whatever an older tag said. A tag
+// whose only Release is a draft or pre-release is not a release.
 async function compatible(api, row, target, main, releases) {
-  const [tag] = (await list(api, 'tags')).map(t => t.name)
+  const names = (await list(api, 'tags')).map(t => t.name)
     .filter(t => t.startsWith('v') && versionPattern.test(t.slice(1)) && !releases.some(r => r.tag_name === t && !stable(r)))
     .sort((a, b) => compareVersions(b, a));
+  let tag, commit;
+  for (const name of names) {
+    const found = await tagInfo(api, name);
+    requireThat(found, 'tag disappeared: ' + name);
+    if (!found.annotated) continue;
+    [tag, commit] = [name, found.commit];
+    break;
+  }
   if (!tag) return false;
-  const { commit, annotated } = await tagInfo(api, tag);
   await ancestor(api, commit, main);
   const m = manifest(await read(api, commit, 'dodd.pack.yaml'), row.id);
   requireThat('v' + m.version === tag, 'tag and manifest differ: ' + tag);
   if (!satisfiesRange(target, m.host.core)) return false;
-  Object.assign(row, { state: 'compatible', tag, version: m.version, range: m.host.core, commit, annotated });
+  Object.assign(row, { state: 'compatible', tag, version: m.version, range: m.host.core, commit });
   return true;
 }
 
@@ -59,6 +66,24 @@ async function pull(api, row, base, branch, head, number, create) {
   return pr;
 }
 
+// Once a release has merged into main and stage has moved on, each holds commits the other lacks. That is
+// safe only while everything main added is release bookkeeping and stage did not touch the same files.
+// The compat commit then takes main's side and has both as parents, so the Release PR merges cleanly and
+// the folded changelog is not reverted. Content on main that is not from a release is a real divergence.
+const bookkeeping = p => [caller, contract, 'package.json', 'dodd.pack.yaml', 'CHANGELOG.md'].includes(p) || p.startsWith('changelog/');
+async function releaseMerge(api, mergeBase, stage, main) {
+  const [was, here, there] = (await Promise.all([mergeBase, stage, main].map(c => tree(api, c)))).map(t => t.entries);
+  const delta = {};
+  for (const path of new Set([...was.keys(), ...there.keys()])) {
+    if (there.get(path) === was.get(path)) continue;
+    requireThat(bookkeeping(path), 'main and stage diverged, reconcile first: main changed ' + path);
+    if (here.get(path) === there.get(path)) continue;
+    requireThat(here.get(path) === was.get(path), 'main and stage diverged, reconcile first: both changed ' + path);
+    delta[path] = there.has(path) ? await read(api, main, path) : null;
+  }
+  return delta;
+}
+
 async function plan(api, row, context, reviewed) {
   const { target, candidate, date, mode, guard } = context;
   const stage = reviewed?.pr ? oid(reviewed.stage) : await ref(api, 'heads/stage');
@@ -74,11 +99,14 @@ async function plan(api, row, context, reviewed) {
   }
   // Manual release commits may exist only on main. Build on the descendant
   // so the PR brings those commits back to stage without rewriting either ref.
-  let source = stage;
+  let source = stage, delta = {}, joined = false;
   if (main !== stage) {
     const cmp = await api(`compare/${main}...${stage}?per_page=1`);
     if (cmp?.status === 'behind' && cmp.merge_base_commit.sha === stage) source = main;
-    else requireThat(cmp?.status === 'ahead' && cmp.merge_base_commit.sha === main, 'main and stage diverged, reconcile first');
+    else if (cmp?.status === 'diverged') {
+      joined = true;
+      delta = await releaseMerge(api, oid(cmp.merge_base_commit.sha), stage, main);
+    } else requireThat(cmp?.status === 'ahead' && cmp.merge_base_commit.sha === main, 'main and stage diverged, reconcile first');
   }
   // Stage already supports the target but nothing compatible is released: never bump again,
   // whatever tags or Releases exist. This also covers manual version edits.
@@ -86,8 +114,11 @@ async function plan(api, row, context, reviewed) {
     throw new Pending(`stage already supports ${target}, release pending`);
   }
   const base = { ...await tree(api, source), commit: source };
-  const spec = { id: row.id, target, date, candidate, paths: new Set(base.entries.keys()), read: p => read(api, source, p) };
-  const { files, ...info } = await bump(spec);
+  const paths = new Set([...base.entries.keys(), ...Object.keys(delta)].filter(p => delta[p] !== null));
+  const spec = { id: row.id, target, date, candidate, paths, read: p => Object.hasOwn(delta, p)
+    ? (requireThat(delta[p] !== null, 'missing file ' + p), delta[p]) : read(api, source, p) };
+  const build = async over => { const { files, ...info } = await bump({ ...spec, ...over }); return { files: { ...delta, ...files }, info }; };
+  const { files, info } = await build();
   const tag = 'v' + info.version;
   const branch = `compat/core-${target}-${stage}`;
   const title = 'Support core ' + target;
@@ -112,7 +143,7 @@ async function plan(api, row, context, reviewed) {
         // A refresh may only replace our own previous generated tree on the same stage.
         const old = await api('git/commits/' + previous);
         const marker = /^Dodd compatibility ([0-9a-f]{40}) (\d{4}-\d\d-\d\d)$/.exec(old.message);
-        requireThat(marker && matches(base, prior, (await bump({ ...spec, candidate: marker[1], date: marker[2] })).files),
+        requireThat(marker && matches(base, prior, (await build({ candidate: marker[1], date: marker[2] })).files),
           'unexpected compatibility branch changes');
         head = null;
       }
@@ -120,13 +151,14 @@ async function plan(api, row, context, reviewed) {
     if (!head) {
       if (mode === 'preview') return;
       await guard();
-      head = await writeBranch(api, branch, base, previous, files, `Dodd compatibility ${candidate} ${date}`, stage, main);
+      head = await writeBranch(api, branch, base, previous, files, `Dodd compatibility ${candidate} ${date}`, stage, main, joined && main);
     }
     row.head = head;
   }
   const actual = await tree(api, row.head);
   requireThat(matches(base, actual, files), 'unreviewed pack tree');
   await ancestor(api, source, row.head);
+  if (joined) await ancestor(api, main, row.head);
   row.tree = actual.tree;
   row.compare = `https://github.com/${row.repo}/compare/${main}...${row.head}`;
   if (mode === 'prepare') {
@@ -198,7 +230,7 @@ async function mergedInto(api, row, pr, parent, head) {
 // Stage is left alone: it trails main by that merge until the next compatibility PR brings it back.
 async function publish(api, row, context, pr) {
   const { tag, main, stage, head } = row;
-  const message = `${row.summary}\n\nCore ${row.candidate}, reviewed pack ${head}, PR #${row.pr}`;
+  const message = `Dodd ${row.id} pack ${row.version}`;
   const precheck = async () => requireThat(await ref(api, 'heads/main') === main && !await ref(api, 'tags/' + tag, true) &&
     !(await list(api, 'releases')).some(r => r.tag_name === tag), 'main moved or version collision');
   row.staged = await mergedInto(api, row, pr, stage, head);

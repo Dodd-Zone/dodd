@@ -52,10 +52,11 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
 
 1. Preview uses only GET. It peels the newest `v<x.y.z>` tag, checks main
    ancestry, reads the exact manifest and reports the pack compatible when its
-   range covers the target. An annotated tag on main is a release. An older
-   lightweight tag counts too. No GitHub Release is needed or created. Only the
-   newest tag counts: if it excludes the target the pack needs a bump, even when
-   an older tag covered it. A patch such as 0.64.1 never creates a PR,
+   range covers the target. An annotated tag on main is a release. A
+   lightweight tag never counts, and a tag whose only Release is a draft or
+   pre-release does not either. No GitHub Release is needed or created. Only
+   the newest annotated tag counts: if it excludes the target the pack needs a
+   bump, even when an older tag covered it. A patch such as 0.64.1 never creates a PR,
    even if no tag covers it.
 2. Prepare proposes one patch increment per affected pack, synchronized
    across package, manifest and changelog. The upper bound advances one minor
@@ -69,9 +70,15 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    the same base. If stage moved while a compatibility PR for the target is
    open, the pack stays pending until that PR is closed or merged. Never edit
    generated branches by hand.
-   If stage trails main after a manual release, the compatibility branch starts
+   If stage trails main after a release, the compatibility branch starts
    from main and targets stage. The reviewed PR brings the release commits
-   back to stage. Reconcile diverged branches before preparing a batch.
+   back to stage. If stage has moved on since, so each has commits the other
+   lacks, that is accepted only when everything main added is release
+   bookkeeping (version files, changelog, the pilot caller or the contract
+   table) that stage did not also change. The compatibility commit then takes
+   main's side and has both as parents, so the Release PR merges cleanly and the
+   folded changelog is not reverted. Any other content on main, or a file both
+   sides changed, is a real divergence: reconcile it before preparing a batch.
 3. Review the batch once. Check every `compare` link for the full delta from
    main, including outstanding stage work, workflow pins, version, `url`,
    `head`, matrix run IDs and any failed or pending rows. Keep the original
@@ -83,13 +90,15 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    that the command opens. Until a PR is merged the row stays pending and
    nothing is written. After a merge it checks both parents and the reviewed
    tree. GitHub's merge API guards only the head, so a squash, a rebase or a
-   concurrent base change stops publication for inspection. Main must pass CI
-   and a rehearsal on the Release PR's merge commit. The command then creates
-   an **annotated tag** `v<x.y.z>` on that commit. Stage is not touched: it
+   concurrent base change stops publication for inspection. The merge tree
+   must equal the reviewed tree that the rehearsal and PR CI covered, and main's push CI
+   and checks on the merge commit must pass. The command then creates
+   an **annotated tag** `v<x.y.z>` on that commit, with the message
+   `Dodd <pack> pack <x.y.z>`. Stage is not touched: it
    trails main by that merge until the next compatibility PR brings it back. It creates no GitHub Release, so a pack's release-event workflow does
    not run. If main moved on after the merge, the tag still goes on the merge
    commit while it is on main, never on main's tip. An existing tag on another
-   commit, a lightweight tag or text that is not the command's is refused. No
+   commit, a lightweight tag or any other message is refused. No
    forced updates or release deletion. Publication lives in
    `ops/scripts/lib/pack-publish.mjs`: moving to GitHub Releases later changes
    only that function.
@@ -117,7 +126,7 @@ preparing again. No forced cleanup is attempted.
 Attach the JSON to core release review. Require `current` and `ready` plus
 the same candidate before publishing core. Each successful row gives repo,
 version, host range, tag and peeled commit. Newly published rows also include
-the PRs, exact heads and rehearsal run evidence. This is publication evidence.
+the PRs, exact heads and workflow run evidence. This is publication evidence.
 It does not verify release assets, attestations or workspace policy.
 Refresh the release refs available to the workspace preflight separately
 and run core preparation's pack preflight against that same candidate.

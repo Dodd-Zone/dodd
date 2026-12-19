@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { batch } from './lib/pack-batch.mjs';
-import { github } from './lib/pack-github.mjs';
+import { github, list } from './lib/pack-github.mjs';
 import { bump, caller, contract } from './lib/pack-bump.mjs';
 import { CORE_REPO } from './lib/release-artifact.mjs';
 import catalog from '../../packages/core-lib/src/pack-catalog.json' with { type: 'json' };
@@ -96,7 +96,7 @@ ${id === 'widget' ? 'platforms: [win32]\n' : ''}host:
   const tag = 'v' + version;
   return { id, files, trees: { [hash(JSON.stringify(files))]: files }, snapshots: { [base]: files },
     commits: {}, refs: { 'heads/main': base, 'heads/stage': base, ['tags/' + tag]: base },
-    tags: {}, tagRefs: [], prs: [], runs: [], releases: [publication(id, tag, 1)] };
+    tags: { [tag]: { sha: hash('tag' + id), commit: base, message: `Dodd ${id} pack ${version}` } }, tagRefs: [], prs: [], runs: [], releases: [publication(id, tag, 1)] };
 }
 
 function publication(id, tag, number, body = '') {
@@ -147,9 +147,10 @@ function fixture(compatible = []) {
       const value = refs[path.slice(8)];
       return value ? { object: { type: 'commit', sha: value } } : null;
     }
-    if (path === 'tags') return Object.keys(refs).filter(k => k.startsWith('tags/')).map(k => ({ name: k.slice(5) }));
+    if (path === 'tags') return [...Object.keys(refs).filter(k => k.startsWith('tags/')).map(k => k.slice(5)), ...(p.ghost || [])].map(name => ({ name }));
     if (path.startsWith('contents/')) return file(snapshots[query.get('ref')][path.slice(9)]);
-    if (path === 'compare/' + base + '...' + old) return { status: p.diverged ? 'diverged' : 'behind', merge_base_commit: { sha: old } };
+    if (p.compare && path === `compare/${p.compare.main}...${p.compare.stage}`) return { status: p.compare.status, merge_base_commit: { sha: p.compare.base } };
+    if (path === 'compare/' + base + '...' + old) return { status: 'behind', merge_base_commit: { sha: old } };
     if (path.startsWith('compare/')) {
       const from = path.slice(8, 48);
       return { status: p.offMain === from ? 'diverged' : 'ahead', merge_base_commit: { sha: from } };
@@ -160,7 +161,7 @@ function fixture(compatible = []) {
         ({ path, type: 'blob', mode: '100644', sha: blob(text) })) };
     }
     if (path === 'git/trees') {
-      const files = { ...trees[data.base_tree] };
+      const files = { ...(trees[data.base_tree] || Object.values(snapshots).find(f => hash(JSON.stringify(f)) === data.base_tree)) };
       for (const change of data.tree) {
         if (change.sha === null) delete files[change.path];
         else files[change.path] = change.content;
@@ -314,8 +315,8 @@ await assert.rejects(github(null, false, assert.fail)('test', 'test', 'POST'), /
   assert.equal(f.writes.filter(([, path]) => path === 'git/tags').length, 4);
   const tag = f.packs.github.tags['v0.3.3'];
   assert.equal(tag.commit, f.packs.github.refs['heads/main']);
-  assert.match(tag.message, /reviewed pack [0-9a-f]{40}, PR #1$/);
-  assert.equal(f.packs.widget.tags['v0.4.3'], undefined);
+  assert.equal(tag.message, 'Dodd github pack 0.3.3');
+  assert.equal(f.packs.widget.tags['v0.4.3'].commit, base);
   const done = f.writes.length;
   assert((await f.run('release', report)).ready);
   assert.equal(f.writes.length, done);
@@ -366,13 +367,12 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   const manual = gh(await f.run('prepare'));
   assert.equal(manual.state, 'compatible', manual.reason);
   assert.equal(manual.tag, 'v' + versions.github);
-  assert.equal(manual.annotated, false);
+  assert.equal(f.writes.length, 0);
+  // A lightweight tag never counts as a release (and the pack is not bumped again either).
+  delete p.tags['v' + versions.github];
+  assert.match(gh(await f.run('prepare')).reason, /release pending/);
   assert.equal(f.writes.length, 0);
   f.target = '0.64.0';
-  p.diverged = true;
-  assert.match(gh(await f.run('prepare')).reason, /diverged/);
-  assert.equal(f.writes.length, 0);
-  p.diverged = false;
   const report = await f.run('prepare');
   const row = gh(report);
   assert.equal(row.state, 'verified', row.reason);
@@ -430,6 +430,7 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   const older = { ...p.files, 'dodd.pack.yaml': p.files['dodd.pack.yaml'].replace('0.3.2', '0.3.1').replace('<0.64.0', '<0.65.0') };
   p.snapshots[old] = older;
   p.refs['tags/v0.3.1'] = old;
+  p.tags['v0.3.1'] = { sha: hash('older'), commit: old, message: 'Dodd github pack 0.3.1' };
   assert.equal(gh(await f.run('preview')).state, 'needed');
   // The ancestry guard: a tag outside main is refused, and so is a tag whose manifest differs.
   p.refs['heads/main'] = hash('later');
@@ -440,7 +441,59 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   assert.match(gh(await f.run('preview')).reason, /tag and manifest differ/);
   assert.equal(f.writes.length, 0);
 }
-console.log('ok: tag-only compatibility, divergent branches, stage behind a manual release, tag guards');
+{
+  // The real shape of a pack after a release: stage is a strict ancestor of main, two commits behind.
+  const f = fixture(others);
+  const p = f.packs.github;
+  const main = hash('release-merge'), stage = hash('stage-tip');
+  p.snapshots[stage] = p.files;
+  p.snapshots[main] = { ...p.files, 'changelog/0.3.2.md': 'released\n' };
+  Object.assign(p.refs, { 'heads/main': main, 'heads/stage': stage });
+  p.compare = { main, stage, status: 'behind', base: stage };
+  const row = gh(await f.run('prepare'));
+  assert.equal(row.state, 'verified', row.reason);
+  assert.deepEqual(p.commits[row.head].parents, [main]);
+  assert(p.snapshots[row.head]['changelog/0.3.2.md']);
+  assert.equal(p.refs['heads/stage'], stage);
+}
+// Stage moved on after a release merged into main: both hold commits the other lacks.
+function fork(mainFiles, stageFiles) {
+  const f = fixture(others);
+  const p = f.packs.github;
+  const main = hash('release-merge'), stage = hash('stage-work');
+  p.snapshots[main] = { ...p.files, ...mainFiles };
+  p.snapshots[stage] = { ...p.files, ...stageFiles };
+  Object.assign(p.refs, { 'heads/main': main, 'heads/stage': stage });
+  p.compare = { main, stage, status: 'diverged', base };
+  return { f, p, main, stage };
+}
+{
+  const { f, p, main, stage } = fork({ 'changelog/0.3.2.md': 'released\n' }, { 'src/feature.js': 'work\n' });
+  const report = await f.run('prepare');
+  const row = gh(report);
+  assert.equal(row.state, 'verified', row.reason);
+  // Main's release bookkeeping is merged into the compat commit, which has both parents and keeps stage's work.
+  assert.deepEqual(p.commits[row.head].parents, [stage, main]);
+  const files = p.snapshots[row.head];
+  assert.equal(files['src/feature.js'], 'work\n');
+  assert(files['changelog/0.3.2.md'] && files['changelog/0.3.3.md']);
+  assert.equal(JSON.parse(files['package.json']).version, '0.3.3');
+  // It publishes like any other: the maintainer merges, the Release PR's merge commit is tagged.
+  f.merge('github', 'stage');
+  await f.run('release', report);
+  f.merge('github', 'main');
+  assert((await f.run('release', report)).ready);
+  assert.equal(p.tags['v0.3.3'].commit, p.refs['heads/main']);
+}
+for (const [why, mainFiles, stageFiles, expected] of [
+  ['non-release content on main', { 'src/hotfix.js': 'x\n' }, { 'src/feature.js': 'work\n' }, /diverged, reconcile first: main changed src\/hotfix\.js/],
+  ['both changed a release file', { 'CHANGELOG.md': '# Changelog\n\nmain\n' }, { 'CHANGELOG.md': '# Changelog\n\nstage\n' }, /both changed CHANGELOG\.md/],
+]) {
+  const { f } = fork(mainFiles, stageFiles);
+  assert.match(gh(await f.run('prepare')).reason, expected, why);
+  assert.equal(f.writes.length, 0, why);
+}
+console.log('ok: tag-only compatibility, stage behind or diverged from main, tag guards');
 const push = p => p.runs.find(r => r.file === 'ci.yml' && r.event === 'push');
 const tagWrites = f => f.writes.filter(([, path, , data]) => path === 'git/refs' && data.ref.startsWith('refs/tags/')).length;
 // Merge as the maintainer would: the compatibility PRs, then (after the command opens them) the Release PRs.
@@ -566,6 +619,23 @@ for (const [why, mutate] of [
   assert((await f.run('release', report)).ready);
   assert.equal(f.writes.length, count);
 }
+{
+  // An annotated tag with the right text on the right commit, made by someone else, is accepted as ours.
+  const f = fixture(others);
+  const report = await f.run('prepare');
+  await toRelease(f, report);
+  const p = f.packs.github;
+  p.tags['v0.3.3'] = { sha: hash('t'), commit: p.refs['heads/main'], message: 'Dodd github pack 0.3.3\n' };
+  p.refs['tags/v0.3.3'] = p.refs['heads/main'];
+  assert((await f.run('release', report)).ready);
+  assert.equal(tagWrites(f), 0);
+}
+{
+  // A listed tag whose ref is gone is a clear error, not a crash.
+  const f = fixture(others);
+  f.packs.github.ghost = ['v0.3.9'];
+  assert.match(gh(await f.run('preview')).reason, /tag disappeared: v0\.3\.9/);
+}
 console.log('ok: existing tags, main moved after the merge, double run');
 
 {
@@ -677,6 +747,7 @@ console.log('ok: candidate drift, unexpected merge parents and manual branch cha
     await assert.rejects(tag(name, sha), /not allowed/, name);
   }
   await assert.rejects(tagApi(repo, 'git/tags', 'POST', { ...object, type: 'tree' }), /not allowed/);
+  await assert.rejects(list(async () => Array(100).fill({}), 'tags'), /too many pages/);
 }
 {
   // The host range may only advance by one minor: a range that already covers the target is refused.

@@ -32,6 +32,7 @@ export async function publishTag(api, { tag, commit, message }) {
     }
   }
   const found = await tagInfo(api, tag);
-  requireThat(found?.annotated && found.commit === commit && found.message?.trimEnd() === message.trimEnd(),
+  requireThat(found, `tag ${tag} disappeared after it was created`);
+  requireThat(found.annotated && found.commit === commit && found.message?.trimEnd() === message.trimEnd(),
     `tag ${tag} exists on another commit, is not annotated or has other text`);
 }

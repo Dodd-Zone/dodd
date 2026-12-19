@@ -47,7 +47,7 @@ export function oid(value) {
 
 export async function list(api, path, key) {
   const rows = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= 30; page++) {
     const result = await api(path + (path.includes('?') ? '&' : '?') + 'per_page=100&page=' + page);
     const items = key ? result?.[key] : result;
     requireThat(Array.isArray(items), 'missing ' + path);
@@ -57,6 +57,7 @@ export async function list(api, path, key) {
       return rows;
     }
   }
+  throw Error('too many pages: ' + path);
 }
 
 export async function ref(api, name, optional = false) {
@@ -91,12 +92,12 @@ export function matches(base, head, files) {
   return expected.size === head.entries.size && [...expected].every(([p, blob]) => head.entries.get(p) === blob);
 }
 
-export async function writeBranch(api, branch, base, previous, files, message, stage, main) {
+export async function writeBranch(api, branch, base, previous, files, message, stage, main, joined = null) {
   const changes = Object.entries(files).map(([path, content]) => ({
     path, mode: '100644', type: 'blob', ...(content === null ? { sha: null } : { content }),
   }));
   const next = await api('git/trees', 'POST', { base_tree: base.tree, tree: changes });
-  const commit = await api('git/commits', 'POST', { tree: oid(next.sha), parents: [previous || base.commit], message });
+  const commit = await api('git/commits', 'POST', { tree: oid(next.sha), parents: previous ? [previous] : [base.commit, ...(joined ? [oid(joined)] : [])], message });
   const head = oid(commit.sha);
   requireThat(await ref(api, 'heads/stage') === stage && await ref(api, 'heads/main') === main &&
     await ref(api, 'heads/' + branch, true) === previous, 'branch moved during preparation');
