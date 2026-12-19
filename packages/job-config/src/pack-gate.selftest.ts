@@ -5,6 +5,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import os from "node:os";
@@ -116,6 +117,25 @@ try {
   check("re-enable: modules return", names(r) === "acme-feed,legacy-mod", names(r));
   check("re-enable: data still byte-identical", snapshot() === before);
   check("scheduler discovery: re-enabled pack registers its job", jobs() === "acme-sync", jobs());
+  // Unrelated entries under configured roots need not permit stat.
+  for (const root of [roots()[0], path.join(ws, "packs/acme-feed/modules/acme-feed/jobs")]) {
+    const denied = path.join(root, "blocked");
+    fs.mkdirSync(denied);
+    const stat = fs.statSync;
+    try {
+      const probe = new Proxy(stat, { apply(target, self, args) {
+        if (args[0] === denied) throw Object.assign(new Error("denied"), { code: "EPERM" });
+        return Reflect.apply(target, self, args);
+      } });
+      Object.assign(fs, { statSync: probe });
+      syncBuiltinESMExports();
+      check(`unrelated protected folders in ${path.basename(root)} do not stop discovery`, jobs() === "acme-sync");
+    } finally {
+      Object.assign(fs, { statSync: stat });
+      syncBuiltinESMExports();
+      fs.rmdirSync(denied);
+    }
+  }
   fs.rmSync(path.join(ws, "packs/acme-feed/modules/acme-feed/jobs"), { recursive: true, force: true });
   contractPack("acme-feed", "");
 

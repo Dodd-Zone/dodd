@@ -6,6 +6,7 @@
 //        [--cap-min-age-hours <n>] [--root <folder named dodd-scratch>] [--json]
 //
 // Dry run is the default: it prints what --apply would remove and why, and removes nothing.
+// Volume metadata and trees that cannot be fully inspected are kept and excluded from the cap.
 //
 // A folder directly under the root with a valid owner marker (lib/scratch.mjs) is removed when
 //   1. its owner is gone (the marker's pid is not running, on the platform that wrote it) and
@@ -32,6 +33,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isVolumeFolder } from './lib/volume-folders.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { SCRATCH_DIRNAME, isPidAlive, newestChange, ownerPlatform, readMarker, removeTree, scratchRoot, treeSize } from './lib/scratch.mjs';
 
@@ -48,12 +50,19 @@ const ms = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? t : nul
  */
 function inspect(root, name, newest = newestChange) {
   const dir = path.join(root, name);
+  const skip = (why) => ({ name, dir, kind: 'skipped', keep: why });
+  if (isVolumeFolder(name)) return skip('reserved volume folder');
   let st;
-  try { st = fs.lstatSync(dir); } catch { return null; }
+  try { st = fs.lstatSync(dir); } catch (err) { return err.code === 'ENOENT' ? null : skip(`cannot inspect: ${err.code}`); }
   if (st.isSymbolicLink()) return { name, dir, kind: 'link' };
   if (!st.isDirectory()) return { name, dir, kind: 'file' };
   const marker = readMarker(dir);
-  const { bytes, files, newestMs: inner } = treeSize(dir, newest);
+  let size;
+  try { size = treeSize(dir, newest); } catch (err) {
+    if (!err.code) throw err;
+    return skip(`incomplete inspection: ${err.code}`);
+  }
+  const { bytes, files, newestMs: inner } = size;
   const newestMs = Math.max(newest(st), inner);
   return { name, dir, kind: 'dir', marker, bytes, files, newestMs, createdMs: ms(marker?.created) ?? newestMs };
 }
@@ -67,6 +76,7 @@ function inspect(root, name, newest = newestChange) {
  * for `unknownAgeMs` (7 days), and never for the cap.
  */
 export function decide(entry, { now, maxAgeMs, foreignAgeMs, unknownAgeMs = DEFAULTS.unknownAgeHours * HOUR, capMinAgeMs = maxAgeMs, here = ownerPlatform() }) {
+  if (entry.kind === 'skipped') return { keep: entry.keep };
   if (entry.kind !== 'dir') return { keep: entry.kind === 'link' ? 'link, left alone' : 'not a folder, left alone' };
   const m = entry.marker;
   if (!m) {
@@ -129,8 +139,10 @@ export function apply(p) {
   const fresh = (e) => {
     const f = inspect(p.root, e.name, p.newest);
     if (!f) { out.skipped.push({ name: e.name, why: 'gone' }); return null; }
-    if (f.kind !== 'dir') { out.skipped.push({ name: e.name, why: f.kind }); return null; }
-    if (path.dirname(fs.realpathSync(f.dir)) !== rootReal) { out.skipped.push({ name: e.name, why: 'resolves outside the root' }); return null; }
+    if (f.kind !== 'dir') { out.skipped.push({ name: e.name, why: f.keep ?? f.kind }); return null; }
+    let real;
+    try { real = fs.realpathSync(f.dir); } catch (err) { out.skipped.push({ name: e.name, why: `cannot resolve: ${err.code}` }); return null; }
+    if (path.dirname(real) !== rootReal) { out.skipped.push({ name: e.name, why: 'resolves outside the root' }); return null; }
     return f;
   };
   const take = (e, f) => {

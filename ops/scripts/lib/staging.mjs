@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { claudeKey, makeRewriter } from './path-rewrite.mjs';
+import { isVolumeFolder } from './volume-folders.mjs';
 import { installPath, versionInfo } from './versions.mjs';
 
 export const STAGING_PORT = 38473;
@@ -593,7 +594,7 @@ export async function copyWorkspace(src, dest, { backupDb } = {}) {
         continue;
       }
       if (e.isDirectory()) {
-        if (SKIP_DIRS.has(e.name)) continue;
+        if (SKIP_DIRS.has(e.name) || (from === src && isVolumeFolder(e.name))) continue;
         const rel = path.relative(src, a).split(path.sep);
         if (rel[0] === '.dodd' && rel.length > 1 && (e.name === 'upgrade-backups' || isNestedCopy(a))) {
           stats.nested.push(rel.join('/'));

@@ -350,6 +350,30 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
 
 // round 2: the cap's age floor, copies that keep old mtimes, a cap judged by what is there now, a junction swapped in half way
 {
+  const r = path.join(BASE, 'volume', SCRATCH_DIRNAME);
+  const reserved = ['system VOLUME information', '$Recycle.Bin', '_DevDrive-Check'];
+  for (const name of [...reserved, 'denied', 'partial', 'expired']) put(path.join(r, name, 'inner', 'file'));
+  const old = { newest: () => 0 };
+  const before = plan(r, old);
+  const read = fs.readdirSync;
+  const attempted = [];
+  try {
+    fs.readdirSync = (dir, ...args) => {
+      if (reserved.includes(path.basename(dir))) attempted.push(dir);
+      if (dir === longPath(path.join(r, 'denied'))) throw Object.assign(new Error('denied'), { code: 'EPERM' });
+      if (dir === longPath(path.join(r, 'partial', 'inner'))) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return read(dir, ...args);
+    };
+    const p = plan(r, old);
+    check('volume folders are never entered or scheduled', !attempted.length && !before.removal.some(e => reserved.includes(e.name)));
+    check('denied or incomplete trees are kept with a reason', ['denied', 'partial'].every(name => /EPERM|EACCES/.test(p.entries.find(e => e.name === name)?.keep)));
+    const out = apply(before);
+    check('apply rechecks access before deleting and still removes the readable sibling', out.removed.length === 1 && out.removed[0].name === 'expired' && out.failed.length === 0 && out.skipped.length === 2 && exists(path.join(r, 'partial', 'inner', 'file')));
+  } finally {
+    fs.readdirSync = read;
+  }
+}
+{
   const r = path.join(BASE, 'floor', SCRATCH_DIRNAME);
   put(path.join(r, 'a-minute-old', 'data.bin'), Buffer.alloc(MIB, 1));
   fs.writeFileSync(path.join(r, 'a-minute-old', MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(1 / 60), keep_until: null }));

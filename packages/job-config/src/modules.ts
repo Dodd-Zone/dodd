@@ -12,7 +12,7 @@
 // Installed = present in a scanned root. Whether a job RUNS is still decided
 // only by dodd.config.yaml jobs.<name>.enabled (see workspace-config.ts).
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { coreVersion, manifestFileOf, satisfiesRange } from "@dodd/core-lib";
 import { folderKey } from "@dodd/core-lib/pack-gate";
@@ -287,7 +287,7 @@ export function listModules(moduleRoots: string[], opts: ListModulesOptions = {}
     if (!existsSync(root)) continue;
     for (const entry of readdirSync(root).sort()) {
       const dir = join(root, entry);
-      if (!statSync(dir).isDirectory()) continue;
+      // Probe the manifest directly. Unrelated volume entries may deny stat.
       const mf = manifestFileOf(dir);
       if (mf.exists) found.push({ root, entry, dir, mf });
     }

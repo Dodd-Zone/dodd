@@ -689,7 +689,10 @@ the sweeper treats a folder it cannot attribute as possibly live.
   valid marker** (missing, unreadable, a non-numeric pid, a bad time) has an unknown owner: it may be
   a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
   inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
-  so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone. The
+  so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone.
+  The sweep skips `System Volume Information`, `$RECYCLE.BIN` and `_devdrive-check` at the root
+  regardless of case. It keeps a folder if any part of its tree cannot be inspected. These skipped
+  folders do not count toward the cap. The
   `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
   it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you
   expect.

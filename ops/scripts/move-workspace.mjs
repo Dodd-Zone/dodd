@@ -55,6 +55,7 @@ import { claudeKey, makeRewriter, normalizeWinPath, rewriteJson, rewriteRelative
 import { runPnpm } from './lib/pnpm.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { openSqlite } from './lib/sqlite.mjs';
+import { isVolumeFolder } from './lib/volume-folders.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
@@ -342,12 +343,19 @@ const keyRenames = [];
 const projectDirs = [];
 if (isDir(projectsDir)) {
   for (const name of fs.readdirSync(projectsDir)) {
+    if (isVolumeFolder(name)) continue;
     const dir = path.join(projectsDir, name);
     if (!isDir(dir)) continue;
     // The project path is the cwd whose folder name equals this folder's name.
     let project = moves.flatMap((m) => [m.from]).find((p) => claudeKey(p) === name) || null;
     if (!project) {
-      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).slice(0, 20);
+      let files;
+      try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).slice(0, 20); }
+      catch (err) {
+        if (err.code !== 'EPERM' && err.code !== 'EACCES') throw err;
+        console.warn(`  skipped unreadable project folder (${err.code}): ${name}`);
+        continue;
+      }
       for (const f of files) {
         const head = fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 200000);
         for (const m of head.matchAll(/"cwd":"((?:[^"\\]|\\.)*)"/g)) {

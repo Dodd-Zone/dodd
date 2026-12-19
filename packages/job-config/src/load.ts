@@ -7,7 +7,7 @@
 //                         good jobs and surface the bad ones. Module-level
 //                         discovery across roots lives in modules.ts.
 
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { ZodError } from "zod";
@@ -92,7 +92,7 @@ export function discoverJobs(definitionsDir: string, opts: DiscoverJobsOptions =
   if (!existsSync(definitionsDir)) return { jobs, errors };
   for (const entry of readdirSync(definitionsDir)) {
     const dir = join(definitionsDir, entry);
-    if (!statSync(dir).isDirectory()) continue;
+    // As in module discovery, only a readable definition is a candidate.
     const configPath = join(dir, "config.yaml");
     if (!existsSync(configPath)) continue;
     try {

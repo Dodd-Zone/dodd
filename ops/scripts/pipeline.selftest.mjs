@@ -390,8 +390,12 @@ try {
   fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(ws, '.claude', 'settings.json'), JSON.stringify(settings, null, 2));
   const backedUp = [];
+  const reserved = ['System Volume Information', '$Recycle.Bin', '_DevDrive-Check'];
+  for (const name of reserved) fs.mkdirSync(path.join(ws, name));
+  fs.mkdirSync(path.join(ws, 'content', '_devdrive-check'));
   const stats = await copyWorkspace(ws, prod.stagingWs, { backupDb: async (a, b) => { backedUp.push(path.basename(a)); fs.copyFileSync(a, b); } });
   const st = prod.stagingWs;
+  check('staging excludes volume folders only at the workspace root', reserved.every(name => !fs.existsSync(path.join(st, name))) && fs.existsSync(path.join(st, 'content', '_devdrive-check')));
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));
