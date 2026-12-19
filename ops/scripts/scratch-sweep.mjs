@@ -19,7 +19,7 @@
 // It is never removed while its owner runs, while keep_until is in the future (the cap
 // respects both, so the root can stay over the cap), or when the marker comes from another
 // platform (a Windows pid says nothing on WSL) and it is younger than 7 days.
-// A folder with no valid marker (missing, unreadable, a non-numeric pid or bad times) has an unknown
+// A folder with no valid marker (missing, a non-numeric pid or bad times) has an unknown
 // owner: it may be a live run's folder, written a moment ago. It counts toward the cap but is never
 // removed for it, and goes only when nothing anywhere inside it has changed for 7 days. "Changed" is the
 // newest of mtime, ctime and birthtime of anything inside, so a copy that keeps old modification times
@@ -33,7 +33,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isVolumeFolder } from './lib/volume-folders.mjs';
+import { isVolumeFolder, isAccessDenied } from '../../packages/core-lib/src/volume-folders.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { SCRATCH_DIRNAME, isPidAlive, newestChange, ownerPlatform, readMarker, removeTree, scratchRoot, treeSize } from './lib/scratch.mjs';
 
@@ -45,26 +45,25 @@ const ms = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? t : nul
 
 /**
  * Inspect one entry of the root without following it; sizes only for real folders. `marker` is a valid
- * owner marker or null (missing, unreadable or not valid: the owner is then unknown). `newestMs` is the
+ * owner marker or null (missing or not valid: the owner is then unknown). `newestMs` is the
  * newest change anywhere in the tree.
  */
 function inspect(root, name, newest = newestChange) {
   const dir = path.join(root, name);
   const skip = (why) => ({ name, dir, kind: 'skipped', keep: why });
   if (isVolumeFolder(name)) return skip('reserved volume folder');
-  let st;
-  try { st = fs.lstatSync(dir); } catch (err) { return err.code === 'ENOENT' ? null : skip(`cannot inspect: ${err.code}`); }
-  if (st.isSymbolicLink()) return { name, dir, kind: 'link' };
-  if (!st.isDirectory()) return { name, dir, kind: 'file' };
-  const marker = readMarker(dir);
-  let size;
-  try { size = treeSize(dir, newest); } catch (err) {
-    if (!err.code) throw err;
+  try {
+    const st = fs.lstatSync(dir);
+    if (st.isSymbolicLink()) return { name, dir, kind: 'link' };
+    if (!st.isDirectory()) return { name, dir, kind: 'file' };
+    const marker = readMarker(dir);
+    const { bytes, files, newestMs: inner } = treeSize(dir, newest);
+    const newestMs = Math.max(newest(st), inner);
+    return { name, dir, kind: 'dir', marker, bytes, files, newestMs, createdMs: ms(marker?.created) ?? newestMs };
+  } catch (err) {
+    if (!isAccessDenied(err)) throw err;
     return skip(`incomplete inspection: ${err.code}`);
   }
-  const { bytes, files, newestMs: inner } = size;
-  const newestMs = Math.max(newest(st), inner);
-  return { name, dir, kind: 'dir', marker, bytes, files, newestMs, createdMs: ms(marker?.created) ?? newestMs };
 }
 
 /**
@@ -135,13 +134,15 @@ export function plan(root, { capBytes = DEFAULTS.capGib * GIB, maxAgeMs = DEFAUL
 export function apply(p) {
   const out = { removed: [], failed: [], skipped: [] };
   const rootReal = fs.realpathSync(p.root);
-  const usage = () => fs.readdirSync(p.root).reduce((n, name) => n + (inspect(p.root, name, p.newest)?.bytes ?? 0), 0);
   const fresh = (e) => {
     const f = inspect(p.root, e.name, p.newest);
-    if (!f) { out.skipped.push({ name: e.name, why: 'gone' }); return null; }
     if (f.kind !== 'dir') { out.skipped.push({ name: e.name, why: f.keep ?? f.kind }); return null; }
     let real;
-    try { real = fs.realpathSync(f.dir); } catch (err) { out.skipped.push({ name: e.name, why: `cannot resolve: ${err.code}` }); return null; }
+    try { real = fs.realpathSync(f.dir); } catch (err) {
+      if (!isAccessDenied(err)) throw err;
+      out.skipped.push({ name: e.name, why: `cannot resolve: ${err.code}` });
+      return null;
+    }
     if (path.dirname(real) !== rootReal) { out.skipped.push({ name: e.name, why: 'resolves outside the root' }); return null; }
     return f;
   };
@@ -159,7 +160,10 @@ export function apply(p) {
   }
   // 2. the cap, oldest first, while it is still exceeded; every candidate of the plan stays eligible, so a skipped one is made up for.
   for (const e of p.entries.filter((x) => x.capCandidate).sort((a, b) => a.createdMs - b.createdMs)) {
-    if (usage() <= p.capBytes) break;
+    const names = fs.readdirSync(p.root);
+    const usage = names.reduce((n, name) => n + (inspect(p.root, name, p.newest).bytes ?? 0), 0);
+    if (usage <= p.capBytes) break;
+    if (!names.includes(e.name)) continue; // already gone before this measurement
     const f = fresh(e);
     if (!f) continue;
     const d = again(f);
@@ -209,11 +213,13 @@ export function main(argv = process.argv.slice(2)) {
   } catch (e) { console.error(`scratch-sweep: ${e.message}`); return 2; }
   const p = plan(o.root, { capBytes: o.capGib * GIB, maxAgeMs: o.maxAgeHours * HOUR, capMinAgeMs: (o.capMinAgeHours ?? o.maxAgeHours) * HOUR });
   const done = o.apply ? apply(p) : null;
+  const skipped = [...p.entries.filter(e => e.kind === 'skipped').map(e => ({ name: e.name, why: e.keep })), ...(done?.skipped ?? [])];
   if (o.json) {
-    console.log(JSON.stringify({ root: p.root, applied: o.apply, capGib: o.capGib, bytesBefore: p.bytesBefore, bytesAfter: p.bytesAfter, overCap: p.overCap,
+    console.log(JSON.stringify({ root: p.root, applied: o.apply, skipped, skippedCount: skipped.length, capGib: o.capGib, bytesBefore: p.bytesBefore, bytesAfter: p.bytesAfter, overCap: p.overCap,
       order: p.removal.map((e) => e.name), entries: p.entries.map(({ name, kind, bytes, files, remove, keep }) => ({ name, kind, bytes, files, action: remove ? 'remove' : 'keep', why: remove ?? keep })), ...(done && { result: done }) }, null, 2));
   } else {
     console.log(`scratch-sweep ${o.apply ? '--apply' : '--dry-run'}: ${p.root}, ${p.entries.length} entries, ${gib(p.bytesBefore)}, cap ${o.capGib} GiB`);
+    if (skipped.length) console.log(`skipped ${skipped.length}: ${skipped.map(s => s.name).join(', ')}`);
     // What goes, in the order it goes, then the rest.
     for (const e of [...p.removal, ...p.entries.filter((x) => !x.remove)]) console.log(`  ${e.remove ? (o.apply ? 'remove' : 'would remove') : 'keep'}  ${e.name}  ${e.bytes != null ? gib(e.bytes) : '-'}  ${e.remove ?? e.keep}`);
     if (done) {

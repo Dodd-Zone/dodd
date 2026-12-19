@@ -6,5 +6,6 @@ summary: "Safer scratch cleanup on mounted volumes — The sweep leaves volume m
 ## What changed
 
 Run `node ops/scripts/scratch-sweep.mjs --dry-run` to check the reasons for keeping folders.
-Staging and transcript discovery also skip volume metadata. Module and job discovery
-probe definition paths directly so an unrelated protected directory cannot stop discovery.
+Staging preserves ordinary workspace folders and reports skipped metadata on mounted roots.
+Workspace relocation checks transcript access before moving folders. Module, job and
+plugin discovery ignore reserved names at their configured roots.

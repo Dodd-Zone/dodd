@@ -686,12 +686,13 @@ the sweeper treats a folder it cannot attribute as possibly live.
   `--max-age-hours`), so at the defaults it adds nothing to the age rule. A running owner and a `keep_until`
   in the future are never removed, even over the cap. A marker written on another platform (a
   Windows pid seen from WSL) cannot be checked, so that folder waits 7 days. **A folder with no
-  valid marker** (missing, unreadable, a non-numeric pid, a bad time) has an unknown owner: it may be
+  valid marker** (missing, a non-numeric pid, a bad time) has an unknown owner: it may be
   a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
   inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
   so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone.
   The sweep skips `System Volume Information`, `$RECYCLE.BIN` and `_devdrive-check` at the root
-  regardless of case. It keeps a folder if any part of its tree cannot be inspected. These skipped
+  regardless of case. A permission denial anywhere in the tree, including the owner marker,
+  keeps the folder. Other I/O failures stop the sweep. The output lists skipped names and a count. These skipped
   folders do not count toward the cap. The
   `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
   it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you

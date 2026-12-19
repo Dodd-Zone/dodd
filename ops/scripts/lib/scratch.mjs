@@ -176,12 +176,15 @@ export function validMarker(m) {
     && (m.keep_until == null || isIso(m.keep_until)) && typeof m.platform === 'string' && m.platform !== '' && (m.wsl == null || typeof m.wsl === 'string');
 }
 
-/** The owner marker of a scratch folder, or null when it has none, cannot be read or is not valid. */
+/** Missing or malformed markers have unknown owners. I/O failures must stop deletion. */
 export function readMarker(dir) {
   try {
     const m = JSON.parse(fs.readFileSync(path.join(dir, MARKER_FILE), 'utf8'));
     return validMarker(m) ? m : null;
-  } catch { return null; }
+  } catch (err) {
+    if (err.code === 'ENOENT' || err instanceof SyntaxError) return null;
+    throw err;
+  }
 }
 
 function writeMarker(dir, marker) {

@@ -117,6 +117,16 @@ try {
   check("re-enable: modules return", names(r) === "acme-feed,legacy-mod", names(r));
   check("re-enable: data still byte-identical", snapshot() === before);
   check("scheduler discovery: re-enabled pack registers its job", jobs() === "acme-sync", jobs());
+  const volume = path.join(ws, "volume");
+  const jobSource = fs.readFileSync(path.join(ws, "packs/acme-feed/modules/acme-feed/jobs/acme-sync/config.yaml"), "utf8");
+  for (const name of ["system VOLUME Information", "$Recycle.Bin", "_DevDrive-Check", "visible"]) {
+    write(`volume/${name}/dodd.module.yaml`, JSON.stringify({ name }));
+    write(`volume/visible/jobs/${name}/config.yaml`, jobSource.replace("acme-sync", name));
+    write(`volume/visible/jobs/${name}/sync.mjs`, "");
+  }
+  const discovered = discoverModules({ moduleRoots: [volume], codeRoot: path.join(ws, "core") });
+  check("reserved module and job definitions are never probed or loaded", discovered.errors.length === 0 &&
+    discovered.jobs.length === 1 && discovered.jobs[0].name === "visible" && names(listModules([volume])) === "visible", JSON.stringify(discovered.errors));
   // Unrelated entries under configured roots need not permit stat.
   for (const root of [roots()[0], path.join(ws, "packs/acme-feed/modules/acme-feed/jobs")]) {
     const denied = path.join(root, "blocked");

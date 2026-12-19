@@ -9,6 +9,7 @@
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isVolumeFolder } from "@dodd/core-lib";
 import { parse as parseYaml } from "yaml";
 import { ZodError } from "zod";
 import { JobConfigSchema, type JobConfig } from "./schema.ts";
@@ -91,6 +92,7 @@ export function discoverJobs(definitionsDir: string, opts: DiscoverJobsOptions =
   const errors: JobConfigError[] = [];
   if (!existsSync(definitionsDir)) return { jobs, errors };
   for (const entry of readdirSync(definitionsDir)) {
+    if (isVolumeFolder(entry)) continue;
     const dir = join(definitionsDir, entry);
     // As in module discovery, only a readable definition is a candidate.
     const configPath = join(dir, "config.yaml");

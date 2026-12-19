@@ -355,6 +355,9 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   for (const name of [...reserved, 'denied', 'partial', 'expired']) put(path.join(r, name, 'inner', 'file'));
   const old = { newest: () => 0 };
   const before = plan(r, old);
+  const summary = spawnSync(process.execPath, [SWEEP, '--root', r, '--json'], { encoding: 'utf8' });
+  const json = JSON.parse(summary.stdout);
+  check('sweep reports the count and names of reserved entries', json.skippedCount === 3 && reserved.every(n => json.skipped.some(e => e.name === n)));
   const read = fs.readdirSync;
   const attempted = [];
   try {
@@ -371,6 +374,45 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
     check('apply rechecks access before deleting and still removes the readable sibling', out.removed.length === 1 && out.removed[0].name === 'expired' && out.failed.length === 0 && out.skipped.length === 2 && exists(path.join(r, 'partial', 'inner', 'file')));
   } finally {
     fs.readdirSync = read;
+  }
+}
+{
+  const fault = (method, target, code, run) => {
+    const real = fs[method];
+    try {
+      fs[method] = (file, ...args) => {
+        if (file === target) throw Object.assign(new Error('fixture fault'), { code });
+        return real(file, ...args);
+      };
+      return run();
+    } finally { fs[method] = real; }
+  };
+  const aged = { newest: () => 0 };
+  for (const code of ['EIO', 'ENOENT']) {
+    for (const method of ['lstatSync', 'readdirSync', 'realpathSync']) {
+      const r = path.join(BASE, method + code, SCRATCH_DIRNAME);
+      const dir = path.join(r, 'old');
+      put(path.join(dir, 'data'));
+      const p = plan(r, aged);
+      let failed;
+      try { fault(method, method === 'readdirSync' ? longPath(dir) : dir, code,
+        () => method === 'realpathSync' ? apply(p) : plan(r, aged)); } catch (e) { failed = e.code; }
+      check(`${method} ${code} fails closed`, failed === code && exists(dir));
+    }
+  }
+  for (const code of ['EPERM', 'EACCES', 'EIO']) {
+    const r = path.join(BASE, 'marker-' + code, SCRATCH_DIRNAME);
+    const marker = path.join(r, 'owner', MARKER_FILE);
+    put(marker, JSON.stringify({ pid: deadPid, ...here, created: ago(300) }));
+    const before = plan(r, aged);
+    for (const phase of ['plan', 'apply']) {
+      let result, failed;
+      try { result = fault('readFileSync', marker, code, () => phase === 'plan' ? plan(r, aged) : apply(before)); }
+      catch (e) { failed = e.code; }
+      const why = phase === 'plan' ? result?.entries[0].keep : result?.skipped[0]?.why;
+      check(`${phase}: unreadable owner marker ${code} never permits removal`, exists(marker) &&
+        (code === 'EIO' ? failed === code : why?.includes(code)));
+    }
   }
 }
 {

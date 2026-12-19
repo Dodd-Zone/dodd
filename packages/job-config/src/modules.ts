@@ -14,7 +14,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { coreVersion, manifestFileOf, satisfiesRange } from "@dodd/core-lib";
+import { coreVersion, isVolumeFolder, manifestFileOf, satisfiesRange } from "@dodd/core-lib";
 import { folderKey } from "@dodd/core-lib/pack-gate";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -286,6 +286,7 @@ export function listModules(moduleRoots: string[], opts: ListModulesOptions = {}
   for (const root of moduleRoots) {
     if (!existsSync(root)) continue;
     for (const entry of readdirSync(root).sort()) {
+      if (isVolumeFolder(entry)) continue;
       const dir = join(root, entry);
       // Probe the manifest directly. Unrelated volume entries may deny stat.
       const mf = manifestFileOf(dir);

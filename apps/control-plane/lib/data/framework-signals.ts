@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { makeLogger } from "../logger";
+import { isAccessDenied, isVolumeFolder } from "@dodd/core-lib";
 
 const log = makeLogger("pulse");
-const volumeFolders = new Set(["system volume information", "$recycle.bin", "_devdrive-check"]);
 
 interface FrameworkSignals {
   skillsRoot: string | null;
@@ -22,7 +22,7 @@ export function frameworkSignals(): FrameworkSignals {
   try {
     if (fs.existsSync(skillsRoot)) {
       const plugins = fs.readdirSync(skillsRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && !volumeFolders.has(d.name.toLowerCase()));
+        .filter((d) => d.isDirectory() && !isVolumeFolder(d.name));
       pluginCount = plugins.length;
       let skills = 0;
       for (const p of plugins) {
@@ -32,7 +32,7 @@ export function frameworkSignals(): FrameworkSignals {
         } catch (error) {
           const code = (error as NodeJS.ErrnoException).code;
           if (code === "ENOENT") continue;
-          if (code !== "EPERM" && code !== "EACCES") throw error;
+          if (!isAccessDenied(error)) throw error;
           log.warn("skipped unreadable plugin skills", { plugin: p.name, code });
         }
       }

@@ -395,7 +395,19 @@ try {
   fs.mkdirSync(path.join(ws, 'content', '_devdrive-check'));
   const stats = await copyWorkspace(ws, prod.stagingWs, { backupDb: async (a, b) => { backedUp.push(path.basename(a)); fs.copyFileSync(a, b); } });
   const st = prod.stagingWs;
-  check('staging excludes volume folders only at the workspace root', reserved.every(name => !fs.existsSync(path.join(st, name))) && fs.existsSync(path.join(st, 'content', '_devdrive-check')));
+  check('staging preserves ordinary workspace folders even with volume names', reserved.every(name => fs.existsSync(path.join(st, name))) && fs.existsSync(path.join(st, 'content', '_devdrive-check')));
+  const mounted = path.join(org, 'mounted');
+  const copy = path.join(org, 'mounted-copy');
+  for (const name of reserved) fs.mkdirSync(path.join(mounted, name), { recursive: true });
+  fs.mkdirSync(path.join(mounted, 'content', '_devdrive-check'), { recursive: true });
+  const stat = fs.statSync;
+  try {
+    fs.statSync = (dir, ...args) => dir === mounted ? { dev: -1 } : stat(dir, ...args);
+    const result = await copyWorkspace(mounted, copy);
+    check('staging reports excluded direct volume folders and keeps nested data', result.skipped.length === 3 &&
+      reserved.every(name => result.skipped.includes(name) && !fs.existsSync(path.join(copy, name))) &&
+      fs.existsSync(path.join(copy, 'content', '_devdrive-check')));
+  } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));

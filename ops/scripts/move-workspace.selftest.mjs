@@ -45,8 +45,6 @@ try {
 
   // Claude Code
   const proj = path.join(home, '.claude', 'projects', claudeKey(oldWs));
-  // A directory with a transcript suffix makes an attempted read fail even as administrator.
-  fs.mkdirSync(path.join(home, '.claude', 'projects', 'System Volume Information', 'private.jsonl'), { recursive: true });
   put(path.join(proj, 's1.jsonl'), JSON.stringify({ cwd: oldWs, message: `I worked in ${oldWs}` }) + '\n');
 
   // The Claude desktop app, both layouts
@@ -90,8 +88,13 @@ try {
   const mv = (...extra) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--move', `${oldWs}=${newWs}`, '--home', home, '--allow-running', '--backup', path.join(T, 'backup'), ...extra], { encoding: 'utf8', cwd: T });
 
   const dry = mv();
-  const denied = path.join(home, '.claude', 'projects', 'private');
-  fs.mkdirSync(denied);
+  const source = path.join(T, 'source');
+  const dest = path.join(T, 'dest');
+  const nested = path.join(source, 'child');
+  fs.mkdirSync(nested, { recursive: true });
+  const denied = path.join(home, '.claude', 'projects', claudeKey(nested));
+  const transcript = path.join(denied, 'nested.jsonl');
+  put(transcript, JSON.stringify({ cwd: nested }));
   const preload = path.join(T, 'deny.cjs');
   put(preload, `
     const fs = require('node:fs');
@@ -102,8 +105,10 @@ try {
     };
   `);
   const deniedRun = spawnSync(process.execPath, ['--require', preload, path.join(CORE, 'ops/scripts/move-workspace.mjs'),
-    '--move', `${oldWs}=${newWs}`, '--home', home, '--allow-running'], { encoding: 'utf8', cwd: T });
-  check('project discovery skips denied siblings with a warning', deniedRun.status === 0 && /skipped unreadable project folder \(EACCES\)/.test(deniedRun.stderr), deniedRun.stderr);
+    '--move', `${source}=${dest}`, '--home', home, '--allow-running', '--apply', '--backup', path.join(T, 'denied-backup')], { encoding: 'utf8', cwd: T });
+  check('denied nested project stops apply before any rename or backup', deniedRun.status !== 0 &&
+    /transcript preflight.*EACCES/.test(deniedRun.stderr) && fs.existsSync(nested) && !fs.existsSync(dest) &&
+    !fs.existsSync(path.join(T, 'denied-backup')) && JSON.parse(read(transcript)).cwd === nested, deniedRun.stderr);
   check('dry run changes nothing and reports both desktop layouts', dry.status === 0 && fs.existsSync(oldWs) && /Claude desktop app records\s+4/.test(dry.stdout) && /shadow-git links\s+4/.test(dry.stdout), dry.stdout + dry.stderr);
 
   const run = mv('--apply');
