@@ -59,7 +59,7 @@ async function compatible(api, row, target, main, releases) {
 }
 async function pull(api, row, base, branch, head, number, create) {
   const title = base === 'main' ? 'Release ' + row.version : row.title;
-  const body = `${row.summary}\n\nCore candidate ${row.candidate}\nPack head ${head}\nProducer ${row.producer}`;
+  const body = `${row.summary}\n\nCore candidate ${row.candidate}\nPack head ${head}${row.producer ? '\nProducer ' + row.producer : ''}`;
   if (!number) {
     const candidates = await list(api, `pulls?state=all&base=${base}&head=${owner}:${branch}`);
     const found = candidates.filter(p => p.state === 'open' || p.head.sha === head);
@@ -98,11 +98,9 @@ async function plan(api, row, context) {
     if (cmp?.status === 'behind' && cmp.merge_base_commit.sha === stage) source = main;
     else requireThat(cmp?.status === 'ahead' && cmp.merge_base_commit.sha === main, 'main and stage diverged, reconcile first');
   }
-  // Stage already carries an unreleased bump: do not bump again before it ships.
-  const current = manifest(await read(api, source, 'dodd.pack.yaml'), row.id);
-  const latest = [...releases.filter(stable).map(r => r.tag_name), ...(await list(api, 'tags')).map(t => t.name)]
-    .filter(t => t.startsWith('v') && versionPattern.test(t.slice(1))).sort((a, b) => compareVersions(b, a))[0];
-  if (latest && satisfiesRange(target, current.host.core) && compareVersions('v' + current.version, latest) > 0) {
+  // Stage already supports the target but nothing compatible is released: never bump again,
+  // whatever tags or Releases exist. This also covers manual version edits.
+  if (satisfiesRange(target, manifest(await read(api, source, 'dodd.pack.yaml'), row.id).host.core)) {
     throw new Pending(`stage already supports ${target}, release pending`);
   }
   const base = { ...await tree(api, source), commit: source };
@@ -114,6 +112,10 @@ async function plan(api, row, context) {
   Object.assign(row, { ...info, stage, main, tag, branch, title, paths: Object.keys(files), state: 'needed' });
   requireThat(!releases.filter(stable).some(r => compareVersions(r.tag_name, tag) > 0), 'newer release exists');
   requireThat(!releases.some(r => r.tag_name === tag) && !await ref(api, 'tags/' + tag, true), 'version collision ' + tag);
+  // A branch is named for its stage base. A moved stage must not leave a second PR for the same version.
+  const open = (await list(api, 'pulls?state=open&base=stage')).find(p => p.head.repo?.full_name === row.repo &&
+    p.head.ref.startsWith(`compat/core-${target}-`) && p.head.ref !== branch);
+  if (open) throw new Pending(`open compatibility PR #${open.number} is for an older stage, close it first`);
   const previous = await ref(api, 'heads/' + branch, true);
   let head = previous;
   if (previous) {
@@ -157,8 +159,10 @@ async function plan(api, row, context) {
 
 async function verify(api, row, context, branch, head, pr) {
   const common = { branch, head, evidence: row.runs, wait: context.wait };
-  await workflow(api, { ...common, file: pilot, event: 'workflow_dispatch', candidate: row.candidate,
-    dispatch: context.mode === 'prepare' });
+  if (row.producer) {
+    await workflow(api, { ...common, file: pilot, event: 'workflow_dispatch', candidate: row.candidate,
+      dispatch: context.mode === 'prepare' });
+  }
   await workflow(api, { ...common, file: 'ci.yml', event: pr ? 'pull_request' : 'push', pr });
   await checks(api, head);
 }

@@ -156,7 +156,8 @@ function fixture(compatible = []) {
       return {};
     }
     if (path === 'pulls') {
-      if (!data) return prs.filter(pr => pr.base.ref === query.get('base') && pr.head.ref === query.get('head').split(':')[1]);
+      if (!data) return prs.filter(pr => pr.base.ref === query.get('base') && (!query.get('head') || pr.head.ref === query.get('head').split(':')[1]) &&
+        (query.get('state') !== 'open' || pr.state === 'open'));
       const pr = { ...data, number: prs.length + 1, state: 'open', head: ptr(data.head), base: ptr(data.base) };
       prs.push(pr);
       start(p, 'ci.yml', 'pull_request', data.head, pr.head.sha, pr);
@@ -280,10 +281,14 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   assert.equal(p.refs['heads/stage'], old);
 }
 {
+  // A tag-only pack has no release caller and needs no producer.
   const f = fixture(others);
   delete f.packs.github.files[caller];
-  assert.match(gh(await f.run('prepare')).reason, /pilot/);
-  assert.equal(f.writes.length, 0);
+  const row = gh(await f.run('prepare'));
+  assert.equal(row.state, 'verified', row.reason);
+  assert(!f.packs.github.snapshots[row.head][caller]);
+  assert(!Object.keys(row.runs).some(label => label.startsWith('pack-release.yml')));
+  assert(!f.packs.github.prs[0].body.includes('Producer'));
 }
 {
   const f = fixture(others);
@@ -302,20 +307,48 @@ console.log('ok: tag-only compatibility, divergent branches, stage behind a manu
   assert.equal(f.writes.length, count);
 }
 {
-  // The stage PR merged but nothing was released: a rerun must not bump again.
+  // The stage PR merged but nothing compatible is released: a rerun must not bump again,
+  // whatever tags or Releases exist.
+  for (const setup of [
+    (p, head) => { p.refs['tags/v0.3.3'] = head; p.releases.push({ ...publication('github', 'v0.3.3', 2), prerelease: true }); },
+    (p) => { for (const key of Object.keys(p.refs)) if (key.startsWith('tags/')) delete p.refs[key]; p.releases.length = 0; },
+    () => {},
+  ]) {
+    const f = fixture(others);
+    const p = f.packs.github;
+    const merged = gh(await f.run('prepare')).head;
+    p.refs['heads/stage'] = merged;
+    Object.assign(p.prs[0], { state: 'closed', merged: true });
+    setup(p, merged);
+    const count = f.writes.length;
+    for (const mode of ['preview', 'prepare']) {
+      const row = gh(await f.run(mode));
+      assert.equal(row.state, 'pending', `${mode} bumped to ${row.version}`);
+      assert.match(row.reason, /stage already supports 0\.64\.0, release pending/);
+    }
+    assert.equal(f.writes.length, count);
+    assert.equal(p.prs.length, 1);
+  }
+}
+{
+  // An unrelated stage commit while the stage PR is open must not open a second PR.
   const f = fixture(others);
   const p = f.packs.github;
-  const merged = gh(await f.run('prepare')).head;
-  p.refs['heads/stage'] = merged;
-  Object.assign(p.prs[0], { state: 'closed', merged: true });
+  gh(await f.run('prepare'));
+  const moved = hash('moved');
+  p.snapshots[moved] = p.snapshots[base];
+  p.refs['heads/stage'] = moved;
   const count = f.writes.length;
-  for (const mode of ['preview', 'prepare']) {
-    const row = gh(await f.run(mode));
-    assert.equal(row.state, 'pending', `${mode} bumped to ${row.version}`);
-    assert.match(row.reason, /stage already supports 0\.64\.0, release pending/);
-  }
+  for (const mode of ['preview', 'prepare']) assert.match(gh(await f.run(mode)).reason, /older stage, close it first/);
   assert.equal(f.writes.length, count);
   assert.equal(p.prs.length, 1);
+}
+{
+  const api = github('token', true, assert.fail);
+  for (const [path, method, body] of [['pulls/1/merge', 'PUT'], ['git/refs/heads/main', 'PATCH'], ['git/refs/heads/main', 'DELETE'],
+    ['git/refs', 'POST', { ref: 'refs/tags/v1.0.0' }], ['releases', 'POST'], ['actions/workflows/ci.yml/dispatches', 'POST']]) {
+    await assert.rejects(api('Dodd-Zone/dodd-pack-github', path, method, body), /not allowed/);
+  }
 }
 {
   const f = fixture(others);

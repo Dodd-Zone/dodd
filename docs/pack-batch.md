@@ -11,27 +11,27 @@ directly and never runs code downloaded from a pack.
   tip. Its package version must equal the target. Keep that tip fixed through
   the batch and use the same reviewed core tools and catalog. Keep other
   writers off the pack branches during publication.
-* The candidate must include the pack artifact producer. First activate the
-  reviewed pilot in each participating pack's default branch and stage as
-  `.github/workflows/pack-release.yml`. Its local reusable `ci.yml` takes
-  `candidate` and exports `dist`. The caller tests that pin and supplies it as
-  `core-sha` to the existing `pack-build.yml` and `pack-release.yml` workflows
-  in Dodd-Zone/.github. Pin both to the same approved full workflow SHA.
-  Manual dispatch must only rehearse. A stable published release must run
-  the producer with the rehearsal checks and upload SHA256SUMS last.
-  Prove those behaviors on the GitHub pack before enabling the other four.
-* Preserve the pilot job names and every pack's own checks. The batch requires
-  the Windows and Ubuntu Node 24 and 26 checks for v0.60.0, v0.61.0 and the
-  candidate, plus the appropriate build or publish job. Keep the release-core
-  dist comparison and the ordinary PR, main and tag scans. Widget activation
-  stays Windows-only. Revisit the assertions if the pilot matrix changes.
+* A pack may carry a pilot release caller, `.github/workflows/pack-release.yml`,
+  but none is required. A pack without one is prepared, and verified through its
+  own `ci.yml` pull request run and checks, with nothing pinned. Where the
+  caller exists it must be the reviewed pilot: its local reusable `ci.yml`
+  takes `candidate` and exports `dist`, and the caller pins that candidate as
+  `core-sha` for the producer workflows in Dodd-Zone/.github at one approved
+  full workflow SHA. Manual dispatch must only rehearse. The batch then
+  requires the Windows and Ubuntu Node 24 and 26 checks for v0.60.0, v0.61.0
+  and the candidate, plus the rehearsal build job. Revisit the assertions if
+  the pilot matrix changes. Keep every pack's own checks, the ordinary PR, main
+  and tag scans, and Windows-only widget activation.
+* This command never tags, releases or merges. How a pack is released is
+  outside it.
 * Use a scoped GitHub App installation token or fine-grained PAT as `GH_TOKEN`.
   Core needs Contents read. For the pack repos grant Metadata, Contents,
   Pull requests, Checks, Commit statuses and Actions read for inspection.
   Writes require Contents, Workflows, Pull requests and Actions write on the
   packs. The identity needs no merge permission. Keep repository
-  protections in place. The publisher itself needs contents:write,
-  id-token:write and attestations:write. Keep LEAK_SCAN_DENYLIST in ordinary CI.
+  protections in place and LEAK_SCAN_DENYLIST in ordinary CI. The client
+  refuses every write except branch objects, the compatibility refs, its own
+  pull requests and the pilot dispatch.
   A workflow's own GITHUB_TOKEN can suppress downstream events. See
   [GitHub event triggering](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
   and [merge permissions and head matching](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request).
@@ -55,13 +55,14 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --prepare > ../reviewed.json
    across package, manifest and changelog. The upper bound advances one minor
    while preserving the current minimum core. Review any gap by hand.
    It folds outstanding changelog fragments, updates the gate table and
-   pins the candidate in the active caller. Older matrix legs exercise their
+   pins the candidate in the pilot caller when the pack has one. Older matrix legs exercise their
    actual versions. CI definitions and committed bundles stay intact. A stale bundle needs a separate fix.
-   A rerun after the stage PR merges, before a release, stops as pending
-   ("stage already supports <target>, release pending") and writes nothing.
+      If stage already supports the target, the pack stays pending whatever its
+   tags or releases say, so a manual version edit is never bumped again.
    Reruns reuse the PR or fast-forward a recognized generated branch on
-   the same base. A new stage base creates a separate branch. Close stale
-   PRs after inspection. Never edit generated branches by hand.
+   the same base. If stage moved while a compatibility PR for the target is
+   open, the pack stays pending until that PR is closed or merged. Never edit
+   generated branches by hand.
    If stage trails main after a manual release, the compatibility branch starts
    from main and targets stage. The reviewed PR brings the release commits
    back to stage. Reconcile diverged branches before preparing a batch.

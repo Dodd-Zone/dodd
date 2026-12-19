@@ -65,12 +65,12 @@ export async function bump({ id, target, candidate, date, paths, read }) {
   const version = `${a}.${b}.${c + 1}`;
   requireThat(JSON.parse(pkg).version === current.version && versionPattern.test(version), 'package version mismatch');
   const old = /^>=(\d+\.\d+\.0) <(\d+\.\d+\.0)$/.exec(current.host.core);
-  requireThat(old && [target, next].includes(old[2]) && compareVersions(old[1], target) <= 0, 'review non-adjacent host range');
+  requireThat(old && old[2] === target && compareVersions(old[1], target) <= 0, 'review non-adjacent host range');
   const range = `>=${old[1]} <${next}`;
-  requireThat(paths.has(caller), 'activate pinned pack pilot first');
-  const pinned = pin(await read(caller), candidate);
+  // The pilot caller is optional: a tag-only pack has none and needs no producer.
+  const pinned = paths.has(caller) ? pin(await read(caller), candidate) : {};
   const files = {
-    [caller]: pinned.text,
+    ...(pinned.text && { [caller]: pinned.text }),
     'package.json': once(pkg, /^  "version": "[0-9.]+",$/gm, `  "version": "${version}",`),
     'dodd.pack.yaml': once(once(yaml, /^version: [0-9.]+$/gm, 'version: ' + version),
       /^  core: ">=[0-9.]+ <[0-9.]+"$/gm, `  core: "${range}"`),

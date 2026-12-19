@@ -2,9 +2,16 @@
 import { createHash } from 'node:crypto';
 import { requireThat, sha } from './pack-bump.mjs';
 
+// The only writes the batch may make: branch objects and refs, its own PR and the pilot dispatch.
+const writes = (method, path, body) => method === 'POST'
+  ? /^(git\/(trees|commits)|pulls|actions\/workflows\/pack-release\.yml\/dispatches)$/.test(path) ||
+    (path === 'git/refs' && /^refs\/heads\/compat\/core-/.test(body?.ref))
+  : method === 'PATCH' && /^(git\/refs\/heads\/compat\/core-[\d.]+-[0-9a-f]{40}|pulls\/\d+)$/.test(path);
+
 export function github(token, writable, request = fetch) {
   return async (repo, path, method = 'GET', body) => {
     requireThat(writable || method === 'GET', 'preview is read-only');
+    requireThat(method === 'GET' || writes(method, path, body), `${method} ${path} is not allowed`);
     const response = await request(`https://api.github.com/repos/${repo}/${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: {
