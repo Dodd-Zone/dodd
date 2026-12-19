@@ -2254,6 +2254,9 @@ It changes nothing ([maintenance.md](maintenance.md), "Checking an install").
 
 ## Packs and core versions
 
+Use the [official pack batch](pack-batch.md) to check compatibility before
+publishing a core minor. Run it separately from the core release command.
+
 A pack's module manifests may say which cores they work with:
 
 ```yaml

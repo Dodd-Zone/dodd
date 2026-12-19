@@ -24,6 +24,7 @@ const suites = [
   ...partEntries('upgrade-txn.selftest.mjs', [4, 2, 1]),
   ...partEntries('pipeline.selftest.mjs', [4, 3, 5, 2, 1]),
   'pack-lock-write.selftest.mjs',
+  'pack-batch.selftest.mjs',
   'pack-provenance.selftest.mjs',
   'pack-install.selftest.mjs',
   ...partEntries('supervised-start.selftest.mjs', [3, 2, 1]),
