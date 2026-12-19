@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 import { gitIn, reusablePushRun, trainCandidate } from './lib/release-flow.mjs';
 import { buildPackageSuites } from './ci-parallel-packages.mjs';
 
@@ -125,6 +126,19 @@ check('every group (a push): every job runs', HEAVY.every((j) => jobRuns(j, CI_G
 
 const text = ci.join('\n');
 check('PRs run Node 26 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
+const workflows = path.join(ROOT, '.github', 'workflows');
+const yaml = yamlLib(ROOT);
+for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+  const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    const expected = file === 'ci.yml' && name === 'checks' ? '${{ matrix.node }}' : '26';
+    for (const step of job.steps ?? []) {
+      if (!step.uses?.startsWith('actions/setup-node@')) continue;
+      const version = step.with?.['node-version'];
+      check(`${file} / ${name} uses Node ${expected}`, String(version) === expected, version);
+    }
+  }
+}
 check('pushes to train branches run CI', text.includes("branches: [main, stage, 'train/**']"));
 check('the changes job may read Actions runs (train reuse) and fetches the landing\'s parents',
   /\n  changes:\n    runs-on: [^\n]+\n    permissions:\n      contents: read\n      actions: read\n/.test(text) && text.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}"));

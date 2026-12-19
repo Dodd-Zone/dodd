@@ -113,7 +113,7 @@ Unrelated workspace content edits follow the local path above.
 
 ### macOS CI
 
-`ci.yml` runs a focused Node 24 check on hosted `macos-latest`. It records the
+`ci.yml` runs a focused Node 26 check on hosted `macos-latest`. It records the
 OS and Node architecture, installs from the frozen lockfile, loads native SQLite,
 and tests setup, launcher ownership and ports, staging pack roots (pipeline
 part 2) and the content index. It builds the dashboard once. The existing
@@ -1186,7 +1186,7 @@ doctor's integrity row (docs/setup.md).
   resolves to another commit, and Sums refuses a manifest whose `tag` or `commit`
   differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
   mix in a platform built from an unchecked commit.
-- **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
+- **Build** (one job per platform, Node 26: `windows-latest`, `ubuntu-latest`,
   `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
