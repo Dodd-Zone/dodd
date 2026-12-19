@@ -74,10 +74,14 @@ export async function read(api, commit, path) {
   return new TextDecoder('utf8', { fatal: true }).decode(Buffer.from(blob.content, 'base64'));
 }
 
+// GitHub resolves a commit in git/trees but echoes the requested SHA, so read the commit's tree first:
+// callers compare `tree` with a merge commit's tree and pass it as `base_tree`.
 export async function tree(api, commit) {
-  const result = await api(`git/trees/${oid(commit)}?recursive=1`);
-  requireThat(result && !result.truncated, 'missing or truncated pack tree');
-  return { tree: oid(result.sha), entries: new Map(result.tree.filter(e => e.type !== 'tree')
+  const object = await api(`git/commits/${oid(commit)}`);
+  const sha = oid(object?.tree?.sha);
+  const result = await api(`git/trees/${sha}?recursive=1`);
+  requireThat(result && !result.truncated && result.sha === sha, 'missing or truncated pack tree');
+  return { tree: sha, entries: new Map(result.tree.filter(e => e.type !== 'tree')
     .map(e => [e.path, e.mode + ':' + oid(e.sha)])) };
 }
 
