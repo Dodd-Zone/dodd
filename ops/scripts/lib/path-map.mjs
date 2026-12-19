@@ -173,11 +173,14 @@ export function loadPathMapAt(dir, commit) {
 
 /**
  * Resolve a `--base` spec of the checkout at `dir` to { sha, mergeBase, head }. The map is read at
- * `sha` (the base tip) and the changed paths are taken from `mergeBase`, as a pull request's are.
- * A tag or branch that shadows a remote-tracking name must not stand in for it, so a spec that
- * starts with a remote's name resolves only as refs/remotes/<spec>; other specs are a full ref, a
- * branch, a commit id or `HEAD~n`, never a tag. A base equal to HEAD, or one that already contains
- * HEAD, is refused: it would read the head's own (possibly edited) map.
+ * `sha` (the base tip) and the changed paths, uncommitted and untracked ones included, are taken
+ * from `mergeBase` as a pull request's are. Only two forms name a base: `origin/<name>` or
+ * `refs/remotes/origin/<name>`, resolved as exactly that remote-tracking ref (so a tag or a branch
+ * of the same name cannot stand in), and a full 40-hex commit id. A literal `HEAD`, `HEAD~n`, tags
+ * (`refs/tags/*`, or a name that looks like a short id), local branches, short ids and the refs of
+ * other remotes are refused. A base equal to HEAD, or one that contains HEAD (a branch with
+ * nothing committed yet, or one behind a fetched base), is fine: the map is read as committed at
+ * the base, and a change to the map itself is a self-protected path.
  */
 export function resolveBase(dir, spec) {
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }).trim();
@@ -188,22 +191,17 @@ export function resolveBase(dir, spec) {
       return null;
     }
   };
-  const remotes = git('remote').split('\n').filter(Boolean);
   let sha = null;
-  if (/^refs\//.test(spec)) sha = commit(spec);
-  else if (remotes.includes(spec.split('/')[0]) && spec.includes('/')) sha = commit(`refs/remotes/${spec}`);
-  else if (/^HEAD([~^]\d*)*$/.test(spec) || /^[0-9a-f]{7,40}$/.test(spec)) sha = commit(spec);
-  else sha = commit(`refs/heads/${spec}`) ?? commit(`refs/remotes/${spec}`);
-  if (!sha) bad(`cannot resolve --base ${spec} to a commit (a remote-tracking ref, a branch, a commit id or HEAD~n; a tag is not accepted)`);
+  if (/^(refs\/remotes\/)?origin\/./.test(spec)) sha = commit(`refs/remotes/${spec.replace(/^refs\/remotes\//, '')}`);
+  else if (/^[0-9a-f]{40}$/.test(spec)) sha = commit(spec);
+  if (!sha) bad(`cannot resolve --base ${spec} to a commit (accepted: origin/<name> or refs/remotes/origin/<name>, or a full 40-hex commit id; HEAD, tags, branches, short ids and other remotes are not)`);
   const head = git('rev-parse', '--verify', 'HEAD^{commit}');
-  if (sha === head) bad(`--base ${spec} is HEAD itself: it would read the head's own path map; name the pull request's base`);
   let mergeBase;
   try {
     mergeBase = git('merge-base', sha, head);
   } catch {
     bad(`--base ${spec} shares no history with HEAD`);
   }
-  if (mergeBase === head) bad(`--base ${spec} already contains HEAD: nothing is left to check`);
   return { sha, mergeBase, head };
 }
 

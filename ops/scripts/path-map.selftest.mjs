@@ -372,6 +372,38 @@ check('lint: a job gated only through its needs is refused (decision: every gate
   .replace('\n  macos:\n', '\n  inherit:\n    needs: [checks, changes]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n\n  macos:\n')
   .replace('dashboard-e2e, macos]', 'dashboard-e2e, macos, inherit]')).some((x) => /job "inherit" is neither gated.*it has no if:/.test(x)));
 check('lint: parseGate takes exactly the canonical forms', parseGate("${{ !cancelled() && needs.changes.outputs.code == 'true' }}").gate && parseGate("needs.changes.outputs.code == 'true'").gate && !parseGate("needs.changes.outputs.code == 'true' || true").gate && !parseGate(undefined).gate && !parseGate('true').gate);
+// --- round 3: gated jobs carry !cancelled() and the success result, groups are judged per job, names and CI_GROUPS
+const SCRIPTS_JOB = "  checks-scripts:\n    needs: changes\n    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts') }}\n";
+const scriptsJob = (ifText, needs = 'changes') => `  checks-scripts:\n    needs: ${needs}\n    if: >-\n      \${{ ${ifText} }}\n`;
+const CODE = "needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts')";
+check('lint: the real checks-scripts job text is what these fixtures edit', ciText.includes(SCRIPTS_JOB));
+for (const [name, ifText, want] of [
+  ['no !cancelled() (the macos-in-needs hole)', `needs.changes.result == 'success' && ${CODE}`, /lacks !cancelled\(\)(?! and)/],
+  ['no success result', `!cancelled() && ${CODE}`, /lacks needs\.changes\.result == 'success'/],
+  ['neither', CODE, /lacks !cancelled\(\) and needs\.changes\.result == 'success'/],
+]) {
+  check(`lint: a gated job whose if: has ${name} is reported`, wf(edit(SCRIPTS_JOB, scriptsJob(ifText, name.startsWith('no !cancelled') ? '[changes, macos]' : 'changes'))).some((p) => /job "checks-scripts" is gated but/.test(p) && want.test(p)), wf(edit(SCRIPTS_JOB, scriptsJob(ifText))));
+}
+check('lint: group usage is judged per job: gating checks-scripts on another group is reported even though its steps name a group used elsewhere',
+  wf(edit(SCRIPTS_JOB, SCRIPTS_JOB.replace("'scripts') }}", "'hooks') }}"))).some((p) => /job "checks-scripts" gates a step on group "scripts", which its own job gate does not name \(hooks\)/.test(p)));
+check('lint: a job gate with a superset of its step groups is accepted', wf(edit(SCRIPTS_JOB, SCRIPTS_JOB.replace("contains(needs.changes.outputs.groups, 'scripts') }}", "(contains(needs.changes.outputs.groups, 'scripts') || contains(needs.changes.outputs.groups, 'hooks')) }}"))).length === 0);
+const SUMMARY_HEAD = '  ci-summary:\n    if: ${{ always() }}\n';
+check('lint: ci-summary under another display name is reported', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')).some((p) => /displays as "summary", so the required check ci-summary would not be it/.test(p)));
+check('lint: ci-summary with name: ci-summary is accepted', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: ci-summary\n')).length === 0);
+check('lint: another job displaying as ci-summary is reported', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')).some((p) => /job "leak-scan" displays as "ci-summary"/.test(p)));
+check('lint: the display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CI-Summary '\n")).some((p) => /job "leak-scan" displays as/.test(p)));
+check('lint: a computed display name is reported (it could resolve to ci-summary)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ${{ matrix.x }}\n')).some((p) => /job "leak-scan" has a computed display name/.test(p)));
+check('lint: the swap that gives the required name to another job is reported twice over', wf((t) => edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')(t))).length >= 2);
+const SCRIPTS_ENV = "      CI_GROUPS: ${{ needs.changes.outputs.groups }}\n    runs-on: ubuntu-latest\n";
+check('lint: a job env that blanks CI_GROUPS is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ''\n    runs-on: ubuntu-latest\n")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
+check('lint: a job env that sets CI_GROUPS to another expression is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ${{ github.ref }}\n    runs-on: ubuntu-latest\n")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
+check('lint: step gates on a job whose env does not set CI_GROUPS are reported', wf(edit(SCRIPTS_ENV, '    runs-on: ubuntu-latest\n')).some((p) => /has step gates on CI_GROUPS but its env does not set/.test(p)));
+check('lint: a step env that overrides CI_GROUPS is reported', wf(edit("      - run: node ops/scripts/migrations.selftest.mjs\n        if: contains(env.CI_GROUPS, 'scripts')\n", "      - run: node ops/scripts/migrations.selftest.mjs\n        if: contains(env.CI_GROUPS, 'scripts')\n        env:\n          CI_GROUPS: ''\n")).some((p) => /a step of job "[a-z-]+" overrides CI_GROUPS/.test(p)));
+check('lint: a top-level env that sets CI_GROUPS is reported', wf(edit('\njobs:\n', "\nenv:\n  CI_GROUPS: ''\n\njobs:\n")).some((p) => /top-level env/.test(p)));
+for (const term of ['cancelled()', 'always()', 'success()', 'failure()', '!failure()']) {
+  check(`lint: ${term} is not a canonical gate term, alone or beside a real gate`, !parseGate(term).gate && !parseGate(`${term} && needs.changes.outputs.code == 'true'`).gate && !parseGate(`!cancelled() && needs.changes.result == 'success' && ${term}`).gate);
+}
+check('lint: always() as the only gate of a heavy job is reported', wf(edit(SCRIPTS_JOB, scriptsJob('always()'))).some((p) => /job "checks-scripts" is neither gated/.test(p)));
 check('lint: a workflow without jobs or without ci-summary is reported', lintWorkflow('name: x\n', map, yaml).length === 1 && wf(edit('  ci-summary:\n', '  ci-summary-renamed:\n')).some((p) => /no ci-summary job/.test(p)));
 
 console.log(`path-map selftest: ${passed} passed, ${failed} failed`);

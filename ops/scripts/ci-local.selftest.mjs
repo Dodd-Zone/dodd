@@ -212,29 +212,62 @@ r = runChanged();
 check('a rename into docs includes the old script path', r.status === 0 && r.ran === 'one,two', r);
 git('commit', '--allow-empty', '-qm', 'Later tip');
 const sha = (rev) => String(git('rev-parse', rev)).trim();
-r = runChanged('--base', 'HEAD~1');
+r = runChanged('--base', sha('HEAD~1'));
 check('an explicit base can exclude the earlier rename', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests'), r);
-check('the resolved base commit is printed', r.out.includes(`base HEAD~1 is ${sha('HEAD~1')};`), r.out);
+check('the resolved base commit is printed', r.out.includes(`base ${sha('HEAD~1')} is ${sha('HEAD~1')};`), r.out);
 r = runChanged('--base', 'unknown-ref');
 check('an invalid base fails before running any command', r.status === 1 && !r.ran && r.out.includes('could not select checks against unknown-ref'), r);
 
-r = run(['--list', '--changed', '--base', 'HEAD~2']);
+r = run(['--list', '--changed', '--base', sha('HEAD~2')]);
 check('changed --list prints only the selected commands without running them', r.status === 0 && !r.ran && r.out.trim().replace(/\r/g, '').split('\n').slice(-2).join('\n') === 'node one.mjs\nnode two.mjs', r);
 
 // --- the base is resolved explicitly (round 2)
-r = runChanged('--base', 'HEAD');
-check('--base HEAD is refused: it would read the head\'s own path map', r.status === 1 && !r.ran && /is HEAD itself/.test(r.out), r);
+// Other remotes' tracking refs exist but are not accepted.
+git('update-ref', 'refs/remotes/upstream/stage', 'HEAD~2');
+for (const spec of ['HEAD', 'HEAD~1', 'HEAD^', 'refs/tags/never', 'stage', 'upstream/stage', 'refs/remotes/upstream/stage']) {
+  r = runChanged('--base', spec);
+  check(`--base ${spec} is refused as an accepted form (origin/<name> or a full commit id only)`, r.status === 1 && !r.ran && r.out.includes(`cannot resolve --base ${spec}`), r);
+}
+// A fresh branch at its base with uncommitted edits (--base is HEAD's own commit id), and a branch behind a fetched base.
+put('migrations/example4.mjs', '// uncommitted\n');
 r = runChanged('--base', sha('HEAD'));
-check('the commit id of HEAD is refused the same way', r.status === 1 && !r.ran && /is HEAD itself/.test(r.out), r);
-r = runChanged('--base', 'refs/tags/never');
-check('a base that is not a ref, branch, commit id or HEAD~n is refused', r.status === 1 && /cannot resolve --base refs\/tags\/never/.test(r.out), r);
+check('a base whose commit id is HEAD works: the uncommitted and untracked edits are what is checked', r.status === 0 && r.ran === 'one,two' && /selected scripts, dashboard from \d+ changed path/.test(r.out), r);
+fs.rmSync(path.join(tmp, 'migrations', 'example4.mjs'));
 git('tag', 'a-tag', 'HEAD~2');
 r = runChanged('--base', 'a-tag');
 git('tag', '-d', 'a-tag');
 check('a bare tag name is not accepted as a base', r.status === 1 && /cannot resolve --base a-tag/.test(r.out), r);
+git('tag', 'abcdef1', 'HEAD~2');
+r = runChanged('--base', 'abcdef1');
+git('tag', '-d', 'abcdef1');
+check('a tag named like a short commit id is not accepted', r.status === 1 && /cannot resolve --base abcdef1/.test(r.out), r);
+git('tag', 'v-base', 'HEAD~2');
+r = runChanged('--base', 'refs/tags/v-base');
+git('tag', '-d', 'v-base');
+check('refs/tags/<name> is not accepted', r.status === 1 && /cannot resolve --base refs\/tags\/v-base/.test(r.out), r);
+git('branch', 'old-base', 'HEAD~2');
+r = runChanged('--base', 'old-base');
+check('a local branch is not accepted', r.status === 1 && /cannot resolve --base old-base/.test(r.out), r);
+r = runChanged('--base', 'refs/heads/old-base');
+git('branch', '-q', '-D', 'old-base');
+check('refs/heads/<name> is not accepted', r.status === 1 && /cannot resolve --base refs\/heads\/old-base/.test(r.out), r);
+r = runChanged('--base', sha('HEAD~2'));
+check('a full commit id that is an ancestor of HEAD is accepted', r.status === 0 && r.out.includes(`base ${sha('HEAD~2')} is ${sha('HEAD~2')};`), r);
+r = runChanged('--base', sha('HEAD~2').slice(0, 10));
+check('a short commit id is not accepted', r.status === 1 && /cannot resolve --base/.test(r.out), r);
+r = runChanged('--base', 'refs/remotes/origin/stage');
+git('update-ref', '-d', 'refs/remotes/upstream/stage');
+check('refs/remotes/<remote>/<name> is accepted', r.status === 0 && r.out.includes(`is ${sha('refs/remotes/origin/stage')};`), r);
 
 const mapFile0 = path.join(tmp, '.github', 'path-map.json');
-const commitOn = (parent) => String(git('commit-tree', `${parent}^{tree}`, '-p', parent, '-m', 'A child of the parent')).trim();
+// A base is named as a remote-tracking ref: a bare commit id that is not an ancestor of HEAD is refused.
+let trackedBases = 0;
+const trackAs = (commit) => {
+  const name = `fake-${++trackedBases}`;
+  git('update-ref', `refs/remotes/origin/${name}`, commit);
+  return `origin/${name}`;
+};
+const commitOn = (parent) => trackAs(String(git('commit-tree', `${parent}^{tree}`, '-p', parent, '-m', 'A child of the parent')).trim());
 // A commit built from HEAD~1 (the rename commit) with another tree: a sibling of HEAD, so a base that has moved on.
 const fakeBase = ({ map, extra = {} }) => {
   const add = (mode, content, file) => {
@@ -246,7 +279,7 @@ const fakeBase = ({ map, extra = {} }) => {
   for (const [file, content] of Object.entries(extra)) add('100644', content, file);
   const tree = String(git('write-tree')).trim();
   git('read-tree', 'HEAD'); // the index is back to HEAD
-  return String(git('commit-tree', tree, '-p', 'HEAD~1', '-m', 'A base that moved on')).trim();
+  return trackAs(String(git('commit-tree', tree, '-p', 'HEAD~1', '-m', 'A base that moved on')).trim());
 };
 {
   // A tag named like the remote-tracking ref, on a commit whose map selects nothing for migrations: it must not stand in.
@@ -259,9 +292,13 @@ const fakeBase = ({ map, extra = {} }) => {
   fs.rmSync(path.join(tmp, 'migrations', 'example3.mjs'), { force: true });
   check('a tag named like the remote-tracking ref does not stand in for it, nor does its map', r.status === 0 && r.ran === 'one,two' && r.out.includes(`base origin/stage is ${sha('refs/remotes/origin/stage')};`), r);
 }
+put('migrations/example4.mjs', '// uncommitted\n');
 r = runChanged('--base', commitOn(sha('HEAD')));
-check('a base that already contains HEAD is refused', r.status === 1 && !r.ran && /already contains HEAD/.test(r.out), r);
-r = runChanged('--base', String(git('commit-tree', String(git('hash-object', '-t', 'tree', '-w', '--stdin')).trim(), '-m', 'Unrelated history')).trim());
+check('a base that is ahead of HEAD (a branch behind a fetched base) works: the merge base is HEAD, the uncommitted edits count', r.status === 0 && r.ran === 'one,two' && /changed paths since the merge base/.test(r.out), r);
+fs.rmSync(path.join(tmp, 'migrations', 'example4.mjs'));
+r = runChanged('--base', sha('refs/remotes/origin/fake-1'));
+check('a full commit id of a commit that is not an ancestor of HEAD is a base (the paths come from the merge base)', r.status === 0 && /changed paths since the merge base/.test(r.out), r);
+r = runChanged('--base', trackAs(String(git('commit-tree', String(git('hash-object', '-t', 'tree', '-w', '--stdin')).trim(), '-m', 'Unrelated history')).trim()));
 check('a base that shares no history with HEAD is refused', r.status === 1 && !r.ran && /shares no history/.test(r.out), r);
 r = runChanged('--base', fakeBase({ extra: { 'migrations/base-only.mjs': '// only in the base\n' } }));
 check('paths are taken from the merge base, not the base tip: what only the base changed does not count', r.status === 0 && !r.ran && r.out.includes('changed paths do not affect self-tests') && !/selected scripts/.test(r.out), r);
@@ -316,10 +353,10 @@ const changelogLog = () => {
   return text;
 };
 changelogLog();
-r = run(['--changed', '--no-leak-scan', '--base', 'HEAD~1'], noDeny);
+r = run(['--changed', '--no-leak-scan', '--base', sha('HEAD~1')], noDeny);
 check('--changed runs the changelog check against the base, and says so', r.status === 0 && changelogLog() === `--base ${sha('HEAD~1')}` && /changelog ok/.test(r.out), r);
 check('the PR text scan says it did not run without --pr-text', /PR text not run \(pass --pr-text <file>/.test(r.out), r.out);
-r = runChanged('--base', 'HEAD~1');
+r = runChanged('--base', sha('HEAD~1'));
 check('a docs-only change still runs the changelog check', r.status === 0 && !r.ran && changelogLog() === `--base ${sha('HEAD~1')}`, r);
 r = runChanged();
 changelogLog();
