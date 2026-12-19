@@ -1,0 +1,36 @@
+// The GitHub API surface of one pull request for the tier computation and the evidence check (lib/council-pass.mjs), as the
+// canned answers of fixtures/council-gh-stub.mjs: its files, the trees of its head and merge base, the path map at its base commit, the
+// CI of its head and the evidence pack in its body. world({ repo, number, head, ... }) returns { pr, canned } to put in the stub's state.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const MAP_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'path-map.json'), 'utf8');
+export const BASE = 'b'.repeat(40);
+export const MERGE_BASE = 'c'.repeat(40);
+export const b64 = (s) => Buffer.from(s).toString('base64');
+const blobSha = (label) => crypto.createHash('sha1').update(label).digest('hex');
+export const packBody = (head, tier, over = {}) => {
+  const check = { command: 'node a.mjs', argv: ['node', 'a.mjs'], cwd: '.', exit_code: 0, started_at: '2026-12-10T10:00:00Z', ended_at: '2026-12-10T10:01:00Z', after_last_edit: true, head, clean: true };
+  const pack = { schema: 1, head, tier, built_at: '2026-12-10T10:02:00Z', criteria: [{ criterion: 'it works', covered_by: 'node a.mjs', result: 'pass' }], checks: [check], failure_paths: [{ path: 'it fails', test: 'node a.mjs' }], ci: { conclusion: 'success', sha: head }, platforms: [{ os: 'win32', ran: true }], unverified: [], ...over };
+  return `<!-- evidence -->\n\`\`\`json\n${JSON.stringify(pack)}\n\`\`\`\n<!-- /evidence -->`;
+};
+export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, packTier = 'T1', body, ciConclusion = 'success', canned = {} }) => {
+  const tree = (side) => ({ truncated: false, tree: files.filter((f) => (side === 'head' ? f.status !== 'removed' : f.status !== 'added')).map((f) => ({ path: f.filename, mode: '100644', type: 'blob', sha: blobSha(`${side}:${f.filename}`), size: 1 })) });
+  const R = `repos/${repo}`;
+  return {
+    pr: { state: 'open', head, body: body ?? packBody(head, packTier), changedFiles: files.length },
+    canned: {
+      [`${R}/compare/${baseSha}...${head}`]: { status: 'ahead', merge_base_commit: { sha: MERGE_BASE } },
+      [`${R}/pulls/${number}/files`]: { lines: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: null, changes: 1 })) },
+      [`${R}/git/trees/${head}`]: tree('head'),
+      [`${R}/git/trees/${MERGE_BASE}`]: tree('base'),
+      [`${R}/contents/.github/path-map.json?ref=${baseSha}`]: { type: 'file', encoding: 'base64', content: b64(map) },
+      [`${R}/commits/${head}`]: { sha: head, commit: { committer: { date: '2026-12-01T00:00:00Z' } } },
+      [`${R}/commits/${head}/check-runs`]: { total_count: 1, check_runs: [{ id: 1, name: 'ci-summary', head_sha: head, status: 'completed', conclusion: ciConclusion, html_url: 'https://example.test/run/1' }] },
+      ...canned,
+    },
+  };
+};

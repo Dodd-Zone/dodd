@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { BOT_POSTER, appEnv, appToken, baseCovered, bindingSuffix, councilConfig, councilStatusOf, normalizeState, parseBinding, requireCouncilApp, SHA_RE, trustedCouncilPass, trustedPosters, verifyBot } from './lib/council.mjs';
 import { parseArgs } from './council-status.mjs';
+import { BASE as BASE_SHA, MAP_TEXT, b64, packBody, world as prWorld } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -32,7 +33,19 @@ const tokenScript = path.join(tmp, 'token.mjs');
 fs.writeFileSync(tokenScript, `process.stdout.write('${TOKEN}\\n');`);
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_TOKEN: TOKEN, DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
 for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO', 'DODD_COUNCIL_AUTHOR_APP_ID']) delete base[k];
-const put = (st) => fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], prs: {}, ...st }));
+// A PASS needs a tier and an evidence check (lib/council-pass.mjs), each a child process that reads GitHub through the stub:
+// world() (fixtures/council-pr-world.mjs) is the whole API surface of PR 7 for them, canned in the stub's state. Every PR given to put()
+// gets it, unless a test overrides a part.
+const BASE = BASE_SHA;
+const world = (o = {}) => {
+  const w = prWorld({ repo: REPO, number: 7, head: H('a'), ...o });
+  return { prs: { 7: w.pr }, canned: w.canned };
+};
+const put = (st) => {
+  const w = world();
+  const prs = Object.fromEntries(Object.entries(st.prs ?? {}).map(([n, p]) => [n, n === '7' ? { ...w.prs[7], ...p } : p]));
+  fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], ...st, prs, canned: { ...w.canned, ...st.canned } }));
+};
 const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 const run = (script, args, env = {}) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { encoding: 'utf8', env: { ...base, ...env } });
 const REPO = 'o/r';
@@ -139,8 +152,9 @@ check('a failed POST is a failure, not a pass', r.status === 1 && /failed/.test(
 put({ prs: { 7: { state: 'open', head: H('a') } } });
 r = run('council-status.mjs', status([]), { STUB_FAIL: `${H('a')}/status` });
 check('a PR whose base commit cannot be read is refused', (put({ prs: { 7: { state: 'open', head: H('a'), baseSha: 'short' } } }), run('council-status.mjs', status([])).status === 1 && get().posts.length === 0));
-put({ prs: { 7: { state: 'open', head: H('a') } } });
-r = run('council-status.mjs', status([]), { STUB_FAIL: `${H('a')}/status` });
+// the evidence check reads the combined status first (it answers), the readback after posting is the second read (it fails)
+put({ prs: { 7: { state: 'open', head: H('a') } }, canned: { [`repos/${REPO}/commits/${H('a')}/status`]: { seq: [{ sha: H('a'), total_count: 0, state: 'pending', statuses: [] }, { fail: 'HTTP 500: stub failure' }] } } });
+r = run('council-status.mjs', status([]));
 check('a failed readback is reported as such: exit 3, the status was posted', r.status === 3 && get().posts.length === 1 && /posted success on aaaaaaa.*reading the combined status back failed/.test(r.stderr), { r, posts: get().posts });
 
 // --- the binding: the description names PR, branch and base commit
@@ -195,6 +209,85 @@ check('not trusted: a PASS with no binding', /not bound to a PR and base/.test(t
 put({ compare: { [`${H('1')}...${H('2')}`]: 'behind', [`${H('3')}...${H('2')}`]: 'diverged', [`${H('4')}...${H('2')}`]: 'identical' } });
 check('baseCovered: the base is an ancestor of the tip (ahead) or the tip itself (identical), not behind or diverged', baseCovered(REPO, H('5'), H('2'), env) && baseCovered(REPO, H('4'), H('2'), env) && !baseCovered(REPO, H('1'), H('2'), env) && !baseCovered(REPO, H('3'), H('2'), env));
 put({ prs: { 7: { state: 'open', head: H('a') } } });
+
+// --- a PASS needs the tier computed from the BASE map, and the evidence check, on the exact head (P-004; lib/council-pass.mjs)
+const posted = () => get().posts.length;
+const pass = (extra = [], env = {}) => run('council-status.mjs', status(extra), env);
+const REFUSED = (r, re) => r.status === 1 && posted() === 0 && re.test(r.stderr);
+const DOCS = [{ filename: 'docs/a.md', status: 'modified' }];
+put({ ...world({ files: [{ filename: '.env', status: 'added' }] }) });
+r = pass();
+check('no --tier: the computed tier is posted (.env is T1 by the base map)', r.status === 0 && get().posts[0]?.description === `PASS T1${BIND}`, { r, posts: get().posts });
+put({ ...world({ files: [{ filename: '.env', status: 'added' }] }) });
+r = pass(['--tier', 'T3']);
+check('--tier T3 below the computed T1 is refused, nothing posted', REFUSED(r, /--tier T3 is lighter than the computed tier T1/), r);
+put({ ...world({ files: [{ filename: '.env', status: 'added' }] }) });
+r = pass(['--tier', 'T2']);
+check('--tier T2 below the computed T1 is refused too', REFUSED(r, /--tier T2 is lighter than the computed tier T1/), r);
+put({ ...world({ files: DOCS, packTier: 'T3' }) });
+r = pass(['--tier', 'T1']);
+check('--tier above the computed tier is allowed and says both', r.status === 0 && get().posts[0]?.description === `PASS T1 (computed T3)${BIND}`, { r, posts: get().posts });
+put({ ...world({ files: DOCS, packTier: 'T3' }) });
+r = pass();
+check('a docs-only PR computes T3', r.status === 0 && get().posts[0]?.description === `PASS T3${BIND}`, { r, posts: get().posts });
+r = run('council-status.mjs', ['--repo', REPO, '--pr', '7', '--sha', H('a'), '--state', 'FIX']);
+check('FIX needs neither tier nor evidence', r.status === 0 && get().posts.at(-1)?.state === 'failure', r);
+
+// the evidence pack's tier
+put({ ...world({ files: [{ filename: '.env', status: 'added' }], packTier: 'T2' }) });
+r = pass();
+check('an evidence pack tier (T2) below the computed tier (T1) is refused', REFUSED(r, /evidence pack says T2, which is lighter than the computed tier T1/), r);
+put({ ...world({ files: [{ filename: '.env', status: 'added' }], packTier: 'T1' }) });
+check('an evidence pack at the computed tier passes', pass().status === 0);
+
+// the evidence check itself
+put({ ...world({ body: 'no pack here' }) });
+r = pass();
+check('a PR with no evidence pack is refused', REFUSED(r, /evidence check --pr 7 does not pass.*NO_PACK/), r);
+put({ ...world({ body: packBody(H('d'), 'T1') }) });
+r = pass();
+check('an evidence pack for another head is refused', REFUSED(r, /evidence check --pr 7 does not pass.*HEAD_MISMATCH/), r);
+put({ ...world({ ciConclusion: 'failure' }) });
+r = pass();
+check('an evidence check with failing CI is refused', REFUSED(r, /evidence check --pr 7 does not pass.*CI_NOT_SUCCESS/), r);
+put({ ...world({ body: packBody(H('a'), 'T1', { checks: [{ command: 'node a.mjs', argv: ['node', 'a.mjs'], cwd: '.', exit_code: 1, started_at: '2026-12-10T10:00:00Z', ended_at: '2026-12-10T10:01:00Z', after_last_edit: true, head: H('a'), clean: true }] }) }) });
+r = pass();
+check('an evidence pack with a failed check is refused', REFUSED(r, /evidence check --pr 7 does not pass.*CHECK_FAILED/), r);
+
+// the base map decides: a PR that edits the map in its head to lower its own tier does not
+const LOWERED = JSON.stringify({ ...JSON.parse(MAP_TEXT), tiers: [{ id: 'all', tier: 'T3', class: 'docs', paths: ['**'] }] });
+put({ ...world({ files: [{ filename: '.env', status: 'added' }], packTier: 'T2', canned: { [`repos/${REPO}/contents/.github/path-map.json?ref=${H('a')}`]: { type: 'file', encoding: 'base64', content: b64(LOWERED) } } }) });
+r = pass(['--tier', 'T2']);
+check('the map in the PR head (all T3) cannot lower the tier: T1 from the base map, so --tier T2 and a T2 pack are refused', REFUSED(r, /--tier T2 is lighter than the computed tier T1/), r);
+check('the map was read only at the base commit, never at the head', get().calls.some((c) => c.includes(`ref=${BASE}`)) && !get().calls.some((c) => c.includes(`ref=${H('a')}`)), get().calls);
+put({ ...world({ files: [{ filename: '.env', status: 'added' }], packTier: 'T1', canned: { [`repos/${REPO}/contents/.github/path-map.json?ref=${H('a')}`]: { type: 'file', encoding: 'base64', content: b64(LOWERED) } } }) });
+r = pass(['--tier', 'T1']);
+check('...and with the right tier it passes as T1', r.status === 0 && get().posts[0]?.description === `PASS T1${BIND}`, { r, posts: get().posts });
+
+// a base map that cannot be used is never a lower tier
+const MAPURL = `repos/${REPO}/contents/.github/path-map.json?ref=${BASE}`;
+for (const [name, entry, re] of [
+  ['absent at the base commit', { fail: 'HTTP 404: Not Found' }, /cannot compute the review tier.*base path map/],
+  ['a symlink at the base commit', { type: 'symlink', encoding: 'base64', content: b64('x') }, /not a readable regular file/],
+  ['an unknown schema', { type: 'file', encoding: 'base64', content: b64(JSON.stringify({ ...JSON.parse(MAP_TEXT), schema: 2 })) }, /unknown schema/],
+  ['not JSON', { type: 'file', encoding: 'base64', content: b64('{') }, /base path map cannot be used/],
+]) {
+  put({ ...world({ canned: { [MAPURL]: entry } }) });
+  r = pass();
+  check(`a base map that is ${name}: refused, no tier, nothing posted`, REFUSED(r, re), r);
+}
+
+// the PR moves while it is checked
+put({ prs: { 7: { state: 'open', head: H('a'), headSeq: [H('a'), H('a'), H('a'), H('e')] } } });
+r = pass();
+check('a head that moves between the check and the post is refused (read again right before posting)', REFUSED(r, /moved while it was checked \(head eeeeeee/), r);
+// the head moves to another commit that has a PR's worth of API answers (its own trees and CI) while the tier is computed
+put({ prs: { 7: { state: 'open', head: H('a'), headSeq: [H('a'), H('e')] } }, canned: world({ head: H('e') }).canned });
+r = pass();
+check('a head that moves while the tier is computed is refused: the tier was computed on another commit', REFUSED(r, /tier was computed on eeeeeee, not on --sha aaaaaaa/), r);
+put({ prs: { 7: { state: 'open', head: H('a'), baseSeq: [BASE, BASE, BASE, 'd'.repeat(40)] } } });
+r = pass();
+check('a base that moves between the check and the post is refused', REFUSED(r, /moved while it was checked/), r);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`council-status selftest: ${passed} passed, ${failed} failed`);
