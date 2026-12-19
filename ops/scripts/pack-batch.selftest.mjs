@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { run } from './pack-batch.mjs';
 import { batch } from './lib/pack-batch.mjs';
 import { github } from './lib/pack-github.mjs';
-import { caller, contract } from './lib/pack-bump.mjs';
+import { bump, caller, contract } from './lib/pack-bump.mjs';
 import { CORE_REPO } from './lib/release-artifact.mjs';
 import catalog from '../../packages/core-lib/src/pack-catalog.json' with { type: 'json' };
 
@@ -59,6 +59,21 @@ for (const [version, supported] of [
 ]) {}
 `;
 
+// The packs' ci.yml: only a dispatch with core-ref can test a chosen core.
+const ci = input => `on:
+  pull_request:
+  workflow_dispatch:
+${input ? '    inputs:\n      core-ref:\n        required: false\n' : ''}jobs:
+  checks:
+    name: Checks (EXPR{{ matrix.os }}, Node EXPR{{ matrix.node }}, core EXPR{{ inputs.core-ref || matrix.core-ref }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [24, 26]
+        core-ref: [v0.60.0, v0.61.0]
+`.replaceAll('EXPR', '$');
+const ciPath = '.github/workflows/ci.yml';
+
 function pack(id, compatible) {
   const version = versions[id];
   const files = {
@@ -93,9 +108,9 @@ function fixture(compatible = []) {
   const writes = [];
   const f = { packs, writes, target: '0.64.0', candidate };
   let serial = 0;
-  function start(p, file, event, branch, head, pr) {
+  function start(p, file, event, branch, head, pr, coreRef) {
     p.runs.unshift({ id: ++serial, head_branch: branch, head_sha: head, event, file, conclusion: 'success',
-      status: 'completed', run_attempt: 1, candidate: f.candidate, pull_requests: pr ? [{ number: pr.number }] : [] });
+      status: 'completed', run_attempt: 1, candidate: f.candidate, coreRef, pull_requests: pr ? [{ number: pr.number }] : [] });
   }
   const file = content => ({ type: 'file', encoding: 'base64', content: Buffer.from(content).toString('base64') });
   async function api(repo, url, method = 'GET', data) {
@@ -170,7 +185,7 @@ function fixture(compatible = []) {
       throw Error('unexpected merge');
     }
     if (path.endsWith('/dispatches')) {
-      start(p, 'pack-release.yml', 'workflow_dispatch', data.ref, refs['heads/' + data.ref]);
+      start(p, path.split('/')[2], 'workflow_dispatch', data.ref, refs['heads/' + data.ref], null, data.inputs?.['core-ref']);
       return null;
     }
     if (path.endsWith('/runs')) {
@@ -181,6 +196,14 @@ function fixture(compatible = []) {
     if (path.endsWith('/jobs')) {
       const run = runs.find(r => r.id === Number(path.split('/')[2]));
       const jobs = [];
+      if (run.file === 'ci.yml') {
+        for (const os of ['ubuntu-latest', 'windows-latest'].filter(os => os !== p.rehearsal?.drop)) for (const node of [24, 26]) {
+          for (const core of run.coreRef ? [run.coreRef] : ['v0.60.0', 'v0.61.0']) {
+            jobs.push({ name: `Checks (${os}, Node ${node}, core ${core})`, conclusion: p.rehearsal?.skip === os ? 'skipped' : 'success' });
+          }
+        }
+        return { jobs, total_count: jobs.length };
+      }
       for (const os of ['ubuntu-latest', 'windows-latest']) for (const node of [24, 26]) {
         for (const core of ['v0.60.0', 'v0.61.0', run.candidate]) {
           jobs.push({ name: `test / Checks (${os}, Node ${node}, core ${core})`, conclusion: 'success' });
@@ -281,14 +304,33 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   assert.equal(p.refs['heads/stage'], old);
 }
 {
-  // A tag-only pack has no release caller and needs no producer.
-  const f = fixture(others);
-  delete f.packs.github.files[caller];
-  const row = gh(await f.run('prepare'));
+  // A tag-only pack has no release caller and needs no producer, but only a ci.yml dispatch on the
+  // target core can verify it.
+  const tagOnly = (input, rehearsal) => {
+    const f = fixture(others);
+    delete f.packs.github.files[caller];
+    f.packs.github.files[ciPath] = ci(input);
+    f.packs.github.trees[hash(JSON.stringify(f.packs.github.files))] = f.packs.github.files;
+    f.packs.github.rehearsal = rehearsal;
+    return f;
+  };
+  let f = tagOnly(true);
+  let row = gh(await f.run('prepare'));
   assert.equal(row.state, 'verified', row.reason);
   assert(!f.packs.github.snapshots[row.head][caller]);
   assert(!Object.keys(row.runs).some(label => label.startsWith('pack-release.yml')));
+  assert(Object.keys(row.runs).some(label => label.startsWith('ci.yml workflow_dispatch')));
   assert(!f.packs.github.prs[0].body.includes('Producer'));
+  assert.deepEqual(f.writes.filter(w => w[1].endsWith('/dispatches')).map(w => w[3].inputs), [{ 'core-ref': 'v0.64.0' }]);
+  f = tagOnly(true, { skip: 'windows-latest' });
+  assert.match(gh(await f.run('prepare')).reason, /unsuccessful or skipped/);
+  f = tagOnly(true, { drop: 'windows-latest' });
+  assert.match(gh(await f.run('prepare')).reason, /missing successful Checks \(windows-latest/);
+  f = tagOnly(false);
+  row = gh(await f.run('prepare'));
+  assert.equal(row.state, 'prepared');
+  assert.match(row.reason, /not verified/);
+  assert(!f.writes.some(w => w[1].endsWith('/dispatches')));
 }
 {
   const f = fixture(others);
@@ -344,11 +386,32 @@ console.log('ok: tag-only compatibility, divergent branches, stage behind a manu
   assert.equal(p.prs.length, 1);
 }
 {
-  const api = github('token', true, assert.fail);
-  for (const [path, method, body] of [['pulls/1/merge', 'PUT'], ['git/refs/heads/main', 'PATCH'], ['git/refs/heads/main', 'DELETE'],
-    ['git/refs', 'POST', { ref: 'refs/tags/v1.0.0' }], ['releases', 'POST'], ['actions/workflows/ci.yml/dispatches', 'POST']]) {
-    await assert.rejects(api('Dodd-Zone/dodd-pack-github', path, method, body), /not allowed/);
+  const repo = 'Dodd-Zone/dodd-pack-github', work = 'compat/core-0.64.0-' + base;
+  const allowed = [['git/trees', 'POST', { base_tree: base, tree: [] }], ['pulls', 'POST', { title: 'x' }],
+    ['git/refs', 'POST', { ref: 'refs/heads/' + work, sha: base }], ['git/refs/heads/' + work, 'PATCH', { sha: base, force: false }],
+    ['pulls/1', 'PATCH', { body: 'x' }], ['actions/workflows/pack-release.yml/dispatches', 'POST', { ref: work }],
+    ['actions/workflows/ci.yml/dispatches', 'POST', { ref: work, inputs: { 'core-ref': 'v0.64.0' } }]];
+  const refused = [['pulls/1/merge', 'PUT'], ['git/refs/heads/main', 'PATCH', { sha: base, force: false }], ['git/refs/heads/' + work, 'DELETE'],
+    ['git/refs/heads/' + work, 'PATCH', { sha: base, force: true }], ['git/refs', 'POST', { ref: 'refs/tags/v1.0.0', sha: base }],
+    ['git/refs', 'POST', { ref: 'refs/heads/' + work + 'x', sha: base }], ['releases', 'POST', {}],
+    ['pulls/1', 'PATCH', { body: 'x', base: 'main' }], ['pulls/1', 'PATCH', { state: 'closed' }],
+    ['actions/workflows/ci.yml/dispatches', 'POST', { ref: work }],
+    ['actions/workflows/ci.yml/dispatches', 'POST', { ref: work, inputs: { 'core-ref': 'main' } }],
+    ['actions/workflows/ci.yml/dispatches', 'POST', { ref: 'main', inputs: { 'core-ref': 'v0.64.0' } }],
+    ['actions/workflows/pack-release.yml/dispatches', 'POST', { ref: 'main' }]];
+  const api = github('token', true, async () => new Response(null, { status: 204 }));
+  for (const [path, method, body] of allowed) assert.equal(await api(repo, path, method, body), null, path);
+  for (const [path, method, body] of refused) await assert.rejects(api(repo, path, method, body), /not allowed/, path);
+  for (const other of [CORE_REPO, 'Dodd-Zone/.github', 'Dodd-Zone/dodd-pack-github/x']) {
+    await assert.rejects(api(other, 'pulls', 'POST', {}), /not allowed/, other);
   }
+}
+{
+  // The host range may only advance by one minor: a range that already covers the target is refused.
+  const input = compatible => { const { files } = pack('github', compatible); return { id: 'github', target: '0.64.0', candidate,
+    date: '2026-12-17', paths: new Set(Object.keys(files)), read: async p => files[p] }; };
+  await assert.rejects(bump(input(true)), /non-adjacent/);
+  assert.equal((await bump(input(false))).range, '>=0.60.0 <0.65.0');
 }
 {
   const f = fixture(others);

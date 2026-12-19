@@ -2,16 +2,23 @@
 import { createHash } from 'node:crypto';
 import { requireThat, sha } from './pack-bump.mjs';
 
-// The only writes the batch may make: branch objects and refs, its own PR and the pilot dispatch.
-const writes = (method, path, body) => method === 'POST'
-  ? /^(git\/(trees|commits)|pulls|actions\/workflows\/pack-release\.yml\/dispatches)$/.test(path) ||
-    (path === 'git/refs' && /^refs\/heads\/compat\/core-/.test(body?.ref))
-  : method === 'PATCH' && /^(git\/refs\/heads\/compat\/core-[\d.]+-[0-9a-f]{40}|pulls\/\d+)$/.test(path);
+// The only writes the batch may make, to a pack repo only: branch objects and refs, its own PR body
+// and the dispatches of the pilot rehearsal and of ci.yml on a compatibility branch.
+const branch = /^compat\/core-\d+\.\d+\.\d+-[0-9a-f]{40}$/;
+const exact = (value, ...keys) => Object.keys(value ?? {}).sort().join() === keys.join();
+const writes = (repo, method, path, body) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/.test(repo) && (method === 'POST'
+  ? /^(git\/(trees|commits)|pulls)$/.test(path) ||
+    (path === 'git/refs' && exact(body, 'ref', 'sha') && body.ref.startsWith('refs/heads/') && branch.test(body.ref.slice(11))) ||
+    (path === 'actions/workflows/pack-release.yml/dispatches' && exact(body, 'ref') && branch.test(body.ref)) ||
+    (path === 'actions/workflows/ci.yml/dispatches' && exact(body, 'inputs', 'ref') && branch.test(body.ref) &&
+      exact(body.inputs, 'core-ref') && /^v\d+\.\d+\.\d+$/.test(body.inputs['core-ref']))
+  : method === 'PATCH' && ((path.startsWith('git/refs/heads/') && branch.test(path.slice(15)) && exact(body, 'force', 'sha') && body.force === false) ||
+    (/^pulls\/\d+$/.test(path) && exact(body, 'body'))));
 
 export function github(token, writable, request = fetch) {
   return async (repo, path, method = 'GET', body) => {
     requireThat(writable || method === 'GET', 'preview is read-only');
-    requireThat(method === 'GET' || writes(method, path, body), `${method} ${path} is not allowed`);
+    requireThat(method === 'GET' || writes(repo, method, path, body), `${method} ${path} is not allowed`);
     const response = await request(`https://api.github.com/repos/${repo}/${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: {
@@ -94,7 +101,7 @@ export async function writeBranch(api, branch, base, previous, files, message, s
 export class Pending extends Error {}
 
 // Only a completed run on this exact head counts. Never substitute the most recent green run.
-export async function workflow(api, { file, event, head, branch, candidate, pr, dispatch, wait, evidence }) {
+export async function workflow(api, { file, event, head, branch, candidate, pr, dispatch, inputs, wait, evidence }) {
   const path = 'actions/workflows/' + file;
   let sent = false;
   for (;;) {
@@ -119,11 +126,11 @@ export async function workflow(api, { file, event, head, branch, candidate, pr, 
         }
         requireThat(green(event === 'release' ? 'release / publish' : 'rehearse / build'), 'producer job missing');
       }
-      return;
+      return run;
     }
     if (!run && dispatch && !sent) {
       requireThat(await ref(api, 'heads/' + branch) === head, 'dispatch ref moved');
-      await api(path + '/dispatches', 'POST', { ref: branch });
+      await api(path + '/dispatches', 'POST', { ref: branch, ...(inputs && { inputs }) });
       sent = true;
       continue;
     }

@@ -26,6 +26,15 @@ function once(text, re, replacement) {
   return text.replace(re, () => replacement);
 }
 
+// A pack's ci.yml can test one chosen core only if workflow_dispatch has a core-ref input and the
+// matrix job is named for it. Returns that job's operating systems, or null.
+export function dispatchMatrix(text) {
+  const { on, jobs } = YAML.parse(text);
+  const job = Object.values(jobs ?? {}).find(j => String(j.name).includes('inputs.core-ref'));
+  const os = job?.strategy?.matrix?.os;
+  return Object.hasOwn(on?.workflow_dispatch?.inputs ?? {}, 'core-ref') && Array.isArray(os) && os.length ? os : null;
+}
+
 // The pilot caller must already be active on the default branch for workflow_dispatch.
 function pin(text, candidate) {
   const { on, jobs } = YAML.parse(text);

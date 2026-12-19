@@ -32,7 +32,7 @@ if (isMainModule(import.meta.url)) {
   try {
     const report = await run(process.argv.slice(2), process.env.GH_TOKEN);
     console.log(JSON.stringify(report, null, 2));
-    if (!report.current || report.packs.some(p => ['failed', 'pending'].includes(p.state))) process.exitCode = 1;
+    if (!report.current || report.packs.some(p => ['failed', 'pending', 'prepared'].includes(p.state))) process.exitCode = 1;
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;

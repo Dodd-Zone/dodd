@@ -3,7 +3,7 @@ import { TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions, satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
 import { CORE_REPO } from './release-artifact.mjs';
 import { assetNames, SUMS_ASSET } from './release-fetch.mjs';
-import { bump, manifest, requireThat, versionPattern } from './pack-bump.mjs';
+import { bump, dispatchMatrix, manifest, requireThat, versionPattern } from './pack-bump.mjs';
 import { checks, list, matches, oid, Pending, read, ref, tree, workflow, writeBranch } from './pack-github.mjs';
 
 const owner = TRUSTED_SOURCES['dodd-zone'].owner;
@@ -150,11 +150,12 @@ async function plan(api, row, context) {
   row.pr = pr.number;
   row.url = `https://github.com/${row.repo}/pull/${pr.number}`;
   requireThat(!pr.merged && pr.base.sha === stage, 'stage changed');
-  await verify(api, row, context, branch, row.head, pr.number);
+  const tested = await verify(api, row, context, branch, row.head, pr.number);
   await guard();
   requireThat(await ref(api, 'heads/' + branch) === row.head && await ref(api, 'heads/stage') === stage &&
     await ref(api, 'heads/main') === main, 'pack refs moved');
-  row.state = 'verified';
+  row.state = tested ? 'verified' : 'prepared';
+  if (!tested) row.reason = 'ci.yml cannot test the target core, so the pack is not verified';
 }
 
 async function verify(api, row, context, branch, head, pr) {
@@ -164,7 +165,26 @@ async function verify(api, row, context, branch, head, pr) {
       dispatch: context.mode === 'prepare' });
   }
   await workflow(api, { ...common, file: 'ci.yml', event: pr ? 'pull_request' : 'push', pr });
+  // Only a producer pilot or a dispatched ci.yml run exercises the target core. A pack's own matrix may not.
+  let tested = Boolean(row.producer);
+  if (!tested) {
+    const os = dispatchMatrix(await read(api, head, '.github/workflows/ci.yml'));
+    if (os) {
+      const core = 'v' + context.target;
+      const run = await workflow(api, { ...common, file: 'ci.yml', event: 'workflow_dispatch', inputs: { 'core-ref': core },
+        dispatch: context.mode === 'prepare' });
+      const jobs = (await list(api, `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, 'jobs'))
+        .filter(j => /(^| \/ )Checks \(/.test(j.name));
+      requireThat(jobs.every(j => j.conclusion === 'success'), 'unsuccessful or skipped ci.yml job on ' + core);
+      for (const name of os) {
+        requireThat(jobs.some(j => j.name.includes(`(${name}, `) && j.name.endsWith(', core ' + core + ')')),
+          `missing successful Checks (${name}, core ${core})`);
+      }
+      tested = true;
+    }
+  }
   await checks(api, head);
+  return tested;
 }
 
 export async function batch({ target, candidate, mode = 'preview', api, wait = async () => false }) {

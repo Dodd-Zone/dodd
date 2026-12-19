@@ -12,8 +12,12 @@ directly and never runs code downloaded from a pack.
   the batch and use the same reviewed core tools and catalog. Keep other
   writers off the pack branches during publication.
 * A pack may carry a pilot release caller, `.github/workflows/pack-release.yml`,
-  but none is required. A pack without one is prepared, and verified through its
-  own `ci.yml` pull request run and checks, with nothing pinned. Where the
+  but none is required. A pack without one pins nothing. Its pull request run does
+  not test the target core, so the batch dispatches `ci.yml` on the branch with
+  `core-ref` set to `v<target>`, and requires that run to succeed with every
+  `Checks (…)` job green and none skipped, on each OS of the matrix. A
+  `ci.yml` without a `core-ref` input leaves the pack `prepared`, never
+  `verified`, and exit 1. Where the
   caller exists it must be the reviewed pilot: its local reusable `ci.yml`
   takes `candidate` and exports `dist`, and the caller pins that candidate as
   `core-sha` for the producer workflows in Dodd-Zone/.github at one approved
@@ -30,8 +34,8 @@ directly and never runs code downloaded from a pack.
   Writes require Contents, Workflows, Pull requests and Actions write on the
   packs. The identity needs no merge permission. Keep repository
   protections in place and LEAK_SCAN_DENYLIST in ordinary CI. The client
-  refuses every write except branch objects, the compatibility refs, its own
-  pull requests and the pilot dispatch.
+  refuses every write except, in a pack repo, branch objects, the compatibility
+  refs, its own pull requests and the pilot and `ci.yml` dispatches.
   A workflow's own GITHUB_TOKEN can suppress downstream events. See
   [GitHub event triggering](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
   and [merge permissions and head matching](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request).
