@@ -242,7 +242,7 @@ check('CLI: the NEWEST ci.yml run counts (an older green run does not hide a new
 put(withRuns([{ id: 5012, status: 'in_progress', conclusion: null }]));
 r = gate();
 check('CLI: a run that is not completed does not attest', r.status === 1 && /newest .*ci\.yml run is in_progress, not completed/.test(r.stdout), r);
-put(withRuns([{ head_sha: sha('9') }]));
+put(withRuns([{ head_sha: sha('9'), pull_requests: [prRef(12)] }]));
 r = gate();
 check('CLI: a run listed for another head does not attest', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
 // a newer GREEN run on the same commit that is not this pull request's
@@ -261,13 +261,72 @@ for (const [name, other] of [
 put(withRuns([{ id: 6100, run_number: 7, pull_requests: [prRef(99)] }, { id: 6101, run_number: 8, head_repository: { full_name: 'fork/r' }, pull_requests: [] }]));
 r = gate();
 check('CLI: when only other pull requests\' and forks\' runs exist there is no PASS, and the reason says a retarget needs a fresh run', r.status === 1 && /council-gate: fail: .*no .*ci\.yml run for pull request #12 into stage.*fresh CI run after the retarget/.test(r.stdout), r);
+// GitHub fills a run's pull_requests from the pull request as it is NOW, so a run from before a retarget lists the new base: the pull
+// request's timeline (base_ref_changed) is what says the run ran against another base
+const RETARGET = { event: 'base_ref_changed', created_at: '2026-12-15T10:00:00Z' };
+put(withRuns([{ created_at: '2026-12-14T09:00:00Z' }], { timeline: [RETARGET] }));
+r = gate();
+check('CLI: a run created before the pull request was retargeted does not attest, although the run now lists the new base', r.status === 1 && /council-gate: fail: .*no .*ci\.yml run for pull request #12 into stage.*fresh CI run after the retarget/.test(r.stdout), r);
+put(withRuns([{ created_at: '2026-12-15T10:00:00Z' }], { timeline: [RETARGET] }));
+r = gate();
+check('CLI: a run created at or after the retarget attests', r.status === 0, r);
+put(withRuns([{ created_at: '2026-12-16T09:00:00Z' }], { timeline: [{ event: 'labeled', created_at: '2026-12-17T00:00:00Z' }, { event: 'base_ref_changed', created_at: '2026-12-10T00:00:00Z' }, RETARGET] }));
+r = gate();
+check('CLI: the LATEST base change counts (earlier ones and other events do not move the line)', r.status === 0, r);
+put(withRuns([{ created_at: '2026-12-16T09:00:00Z' }], { timeline: [RETARGET, { event: 'base_ref_changed', created_at: '2026-12-17T00:00:00Z' }] }));
+r = gate();
+check('CLI: a second retarget after the run makes the run stale again', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+put(withRuns([{ created_at: '2026-12-16T09:00:00Z' }], { timeline: [...Array.from({ length: 100 }, () => ({ event: 'commented', created_at: '2026-12-01T00:00:00Z' })), { event: 'base_ref_changed', created_at: '2026-12-17T00:00:00Z' }] }));
+r = gate();
+check('CLI: the timeline is read page by page (a base change on page 2 counts)', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+put(withRuns([{}], { timeline: [{ event: 'base_ref_changed' }] }));
+r = gate();
+check('CLI: a base_ref_changed event without a time fails closed: retried, nothing attested', r.status === 1 && /council-gate: retry: .*no readable time/.test(r.stdout), r);
+r = (put(withRuns([{}])), gate({ STUB_FAIL: 'timeline' }));
+check('CLI: a timeline that cannot be read fails closed (a retry, never a PASS)', r.status === 1 && /council-gate: retry: /.test(r.stdout), r);
+put(withRuns([{}], { timeline: Array.from({ length: 2001 }, () => ({ event: 'commented', created_at: '2026-12-01T00:00:00Z' })) }));
+r = gate();
+check('CLI: a timeline longer than the page cap fails closed (cannot tell when the base last changed): a retry, never a PASS', r.status === 1 && /council-gate: retry: .*more than 2000 events/.test(r.stdout), r);
+put(withRuns([{ created_at: 'not a time' }], { timeline: [RETARGET] }));
+r = gate();
+check('CLI: a run without a readable creation time does not attest once the pull request was retargeted', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+// the pull request's own branch and repository, the run's event
+put(withRuns([own(), { id: 6200, run_number: 7, head_branch: 'other-branch', pull_requests: [prRef(12)] }]));
+r = gate();
+check('CLI: a newer green run of ANOTHER BRANCH on the same commit that lists this pull request does not attest', r.status === 1 && NOT_ATTESTED.test(r.stdout) && /checks-scripts: skipped/.test(r.stdout), r);
 {
-  const st = withRuns([{}]);
-  st.prs[12] = { ...st.prs[12], base: 'feat/path-map-c5' };
+  const st = withRuns([{ id: 6201, run_number: 7, head_branch: 'other-branch' }]);
+  st.prs[99] = { state: 'open', head: sha('1'), headRef: 'other-branch', base: 'stage', changedFiles: 1 };
   put(st);
   r = gate();
-  check('CLI: a pull request retargeted since its run (the run lists the old base branch) has no matching run: no PASS', r.status === 1 && /no .*ci\.yml run for pull request #12 into feat\/path-map-c5/.test(r.stdout), r);
+  check('CLI: the same commit as the head of another pull request from another branch: its run (listing only that pull request) does not attest', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
 }
+{
+  const st = withRuns([own()]);
+  st.prs[99] = { state: 'open', head: sha('1'), headRef: 'branch-12', base: 'release', changedFiles: 1 };
+  st.canned[`repos/${REPO}/actions/runs?head_sha=${sha('1')}&event=pull_request&per_page=100`] = { workflow_runs: [{ ...st.canned[`repos/${REPO}/actions/runs?head_sha=${sha('1')}&event=pull_request&per_page=100`].workflow_runs[0], jobs: undefined }] };
+  put(st);
+  r = gate();
+  check('CLI: a run that lists this pull request AND another one from the same branch (into another base) is ambiguous: no PASS', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+}
+put(withRuns([own({ head_branch: 'branch-12', pull_requests: [prRef(99, 'release')] }), { id: 6202, run_number: 7, pull_requests: [prRef(99, 'release')] }]));
+r = gate();
+check('CLI: a run of the same branch listing only a pull request into another base does not attest', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+for (const event of ['push', 'pull_request_target', 'workflow_dispatch']) {
+  put(withRuns([own(), { id: 6203, run_number: 7, event }]));
+  r = gate();
+  check(`CLI: a newer green run of a ${event} event does not attest`, r.status === 1 && NOT_ATTESTED.test(r.stdout) && /checks-scripts: skipped/.test(r.stdout), r);
+}
+{
+  const st = withRuns([{}]);
+  st.prs[12] = { ...st.prs[12], headRepo: 'fork/r' };
+  put(st);
+  r = gate();
+  check('CLI: a pull request from a fork is not attested (its head repository is not this repository)', r.status === 1 && /pull request #12 is not from a branch of o\/r/.test(r.stdout), r);
+}
+put(withRuns([{ head_repository: { full_name: 'fork/r' }, pull_requests: [prRef(12)] }]));
+r = gate();
+check('CLI: a run whose head repository is a fork does not attest even if it lists this pull request', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
 // a re-run: the run is at attempt 2, so the jobs must be those of attempt 2
 const jobRecs = (id, attempt, over = {}) => ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
 put(withRuns([{ id: 5012, run_attempt: 2, jobRecords: jobRecs(5012, 1) }]));

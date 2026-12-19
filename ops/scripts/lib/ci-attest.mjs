@@ -72,27 +72,56 @@ export function heavyJobNames({ repo, baseSha, env = process.env, load, yaml = l
   return names;
 }
 
+const PAGE = 100;
+const MAX_PAGES = 20;
+
+/** The time of the latest base-branch change of pull request #<number> (ms), or null when it never was retargeted. Throws when it cannot be read. */
+export function lastBaseChange(repo, number, env = process.env) {
+  let latest = null;
+  for (let page = 1; ; page++) {
+    if (page > MAX_PAGES) throw new Error(`the timeline of pull request #${number} has more than ${MAX_PAGES * PAGE} events: cannot tell when its base last changed`);
+    const events = ghApi(`repos/${repo}/issues/${number}/timeline?per_page=${PAGE}&page=${page}`, { env });
+    if (!Array.isArray(events)) throw new Error(`the timeline of pull request #${number} is unreadable`);
+    for (const e of events) {
+      if (e?.event !== 'base_ref_changed') continue;
+      const at = Date.parse(e.created_at);
+      if (!Number.isFinite(at)) throw new Error(`a base_ref_changed event of pull request #${number} has no readable time`);
+      if (latest === null || at > latest) latest = at;
+    }
+    if (events.length < PAGE) return latest;
+  }
+}
+
 /**
  * { ok, why } for pull request #<number> at <headSha>: when `ci.all` (the base classifier selected every group), every heavy job of the
- * newest pull_request run of the head's ci.yml that belongs to THIS pull request concluded success, exactly once per job name. A run belongs
- * to it when the run lists the pull request (its number, its current base branch, this head), comes from this repository (not a fork) and
- * is for the same head: another pull request's or a fork's green run on the same commit attests nothing. A lookup that fails throws (the
- * caller treats it as a transient failure).
+ * newest pull_request run of the head's ci.yml that belongs to THIS pull request concluded success, exactly once per job name.
+ * GitHub fills a run's `pull_requests` from the pull request as it is NOW (its current base and head), so that list alone proves nothing.
+ * A run counts only when it is a `pull_request` run of ci.yml for this head commit, of the pull request's own head branch and repository
+ * (a fork's run, or another branch's run of the same commit, is not), lists this pull request and no other, and was created after the
+ * pull request's base branch last changed (a run from before a retarget ran against another base). A lookup that fails throws (the caller
+ * treats it as a transient failure).
  */
 export function attestHeavyJobs({ repo, number, headSha, baseSha, ci, env = process.env, yaml, load }) {
   if (!ci?.all) return { ok: true, why: 'not every group was selected', attested: false };
   const expected = heavyJobNames({ repo, baseSha, env, yaml, load });
   const pull = ghApi(`repos/${repo}/pulls/${number}`, { env });
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
   const baseRef = pull?.base?.ref;
-  if (typeof baseRef !== 'string' || !baseRef || String(pull?.base?.repo?.full_name).toLowerCase() !== repo.toLowerCase()) return { ok: false, why: `cannot read the base branch of pull request #${number}` };
+  const headRef = pull?.head?.ref;
+  if (typeof baseRef !== 'string' || !baseRef || typeof headRef !== 'string' || !headRef) return { ok: false, why: `cannot read the branches of pull request #${number}` };
+  if (!same(pull.base?.repo?.full_name, repo) || !same(pull.head?.repo?.full_name, repo)) return { ok: false, why: `pull request #${number} is not from a branch of ${repo} (a fork's runs are not attested)` };
+  const since = lastBaseChange(repo, number, env);
   const list = ghApi(`repos/${repo}/actions/runs?head_sha=${headSha}&event=pull_request&per_page=100`, { env });
   const mine = (r) => r?.path === CI_FILE
+    && r.event === 'pull_request'
     && String(r.head_sha).toLowerCase() === headSha
-    && String(r.head_repository?.full_name).toLowerCase() === repo.toLowerCase()
-    && Array.isArray(r.pull_requests)
-    && r.pull_requests.some((p) => p?.number === number && p.base?.ref === baseRef && String(p.head?.sha).toLowerCase() === headSha);
+    && r.head_branch === headRef
+    && same(r.head_repository?.full_name, repo)
+    && Array.isArray(r.pull_requests) && r.pull_requests.length === 1
+    && r.pull_requests[0]?.number === number && r.pull_requests[0].base?.ref === baseRef && String(r.pull_requests[0].head?.sha).toLowerCase() === headSha
+    && (since === null || Date.parse(r.created_at) >= since);
   const runs = (Array.isArray(list?.workflow_runs) ? list.workflow_runs : []).filter(mine);
-  if (!runs.length) return { ok: false, why: `the head has no ${CI_FILE} run for pull request #${number} into ${baseRef} (a run of another pull request, base or fork does not count; a retargeted or stacked pull request needs a fresh CI run after the retarget: push or re-run CI)` };
+  if (!runs.length) return { ok: false, why: `the head has no ${CI_FILE} run for pull request #${number} into ${baseRef} (the run must be a pull_request run of this pull request's own branch, created after its base last changed, and listing no other pull request; a run of another pull request, base or fork does not count; a retargeted or stacked pull request needs a fresh CI run after the retarget: push or re-run CI)` };
   const run = runs.reduce((a, b) => (Number(b.run_number) > Number(a.run_number) ? b : a));
   if (run.status !== 'completed') return { ok: false, why: `its newest ${CI_FILE} run is ${run.status}, not completed` };
   const jobs = ghApi(`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, { env });

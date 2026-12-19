@@ -58,8 +58,8 @@
  {
   "name": "a run of another workflow stands in for ci.yml",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "r?.path === CI_FILE\n    && String(r.head_sha)",
-  "to": "String(r.head_sha)",
+  "from": "r?.path === CI_FILE\n    && r.event",
+  "to": "r.event",
   "tests": [
    "council-gate"
   ]
@@ -157,7 +157,7 @@
  {
   "name": "round 2: a run of another pull request on the same commit attests",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "p?.number === number && ",
+  "from": "r.pull_requests[0]?.number === number && ",
   "to": "",
   "tests": [
    "council-gate"
@@ -166,7 +166,7 @@
  {
   "name": "round 2: a run listing this pull request against another base attests",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "p.base?.ref === baseRef && ",
+  "from": "r.pull_requests[0].base?.ref === baseRef && ",
   "to": "",
   "tests": [
    "council-gate"
@@ -175,7 +175,7 @@
  {
   "name": "round 2: a fork run on the same commit attests",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "    && String(r.head_repository?.full_name).toLowerCase() === repo.toLowerCase()\n",
+  "from": "    && same(r.head_repository?.full_name, repo)\n",
   "to": "",
   "tests": [
    "council-gate"
@@ -184,8 +184,8 @@
  {
   "name": "round 2: the head listed in the run's pull request is not compared",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": " && String(p.head?.sha).toLowerCase() === headSha)",
-  "to": ")",
+  "from": " && String(r.pull_requests[0].head?.sha).toLowerCase() === headSha",
+  "to": "",
   "tests": [
    "council-gate"
   ]
@@ -265,8 +265,116 @@
  {
   "name": "round 2: the lint accepts two jobs with one display name",
   "file": "ops/scripts/lib/workflow-lint.mjs",
-  "from": "if (displayed.has(key))",
+  "from": "if (displayed.has(key) && displayed.get(key) !== name)",
   "to": "if (false)",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 3: a run from before the retarget attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "\n    && (since === null || Date.parse(r.created_at) >= since)",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the run event is not compared",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "\n    && r.event === 'pull_request'",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the run of another branch of the same commit attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "\n    && r.head_branch === headRef",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: a run listing several pull requests attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "r.pull_requests.length === 1",
+  "to": "r.pull_requests.length >= 1",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: a pull request from a fork is attested",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " || !same(pull.head?.repo?.full_name, repo)",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the first base change counts, not the latest",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (latest === null || at > latest) latest = at;",
+  "to": "if (latest === null) latest = at;",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: a base change without a time is skipped",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (!Number.isFinite(at))",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: only the first page of the timeline is read",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (events.length < PAGE) return latest;",
+  "to": "return latest;",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: no cap on the timeline pages",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (page > MAX_PAGES)",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the lint accepts another matrix job",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (name !== MATRIX_JOB) problems.push(",
+  "to": "if (false) problems.push(",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 3: the lint does not expand the matrix legs",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "else checkNames = [",
+  "to": "else void [",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 3: the lint expands only the pull_request leg",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "['pull_request', 'push'].flatMap",
+  "to": "['pull_request'].flatMap",
   "tests": [
    "path-map"
   ]

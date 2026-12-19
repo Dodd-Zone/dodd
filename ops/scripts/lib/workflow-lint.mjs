@@ -29,6 +29,8 @@
 // skips it only while every needed job is skipped and no `!cancelled()` or `always()` sits between,
 // which a later edit upstream can break without touching this job; the cost of the explicit `if:`
 // is one line, and the lint can then check the job on its own.
+import { MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
+
 const SUMMARY = 'ci-summary';
 const GATE_CONTAINS = String.raw`contains\(needs\.changes\.outputs\.groups,\s*'([a-z][a-z0-9-]*)'\)`;
 const GROUP_REF = /contains\(\s*(?:env\.CI_GROUPS|needs\.changes\.outputs\.groups)\s*,\s*'([^']*)'\s*\)/g;
@@ -118,9 +120,17 @@ export function lintWorkflow(text, map, yaml) {
     const shown = job.name === undefined ? name : String(job.name);
     if (/\$\{\{/.test(shown)) problems.push(`job "${name}" has a computed display name (${JSON.stringify(shown)}), which could resolve to "${SUMMARY}"`);
     else if (shown.trim().toLowerCase() === SUMMARY) problems.push(`job "${name}" displays as "${SUMMARY}", the name of the required check`);
-    const key = shown.trim().toLowerCase();
-    if (displayed.has(key)) problems.push(`jobs "${displayed.get(key)}" and "${name}" display as the same name ${JSON.stringify(shown)}, so a check name would not say which one passed`);
-    else displayed.set(key, name);
+    // the check names this job produces: a matrix job shows as "<name> (<leg>)" for each leg (the legs of the `checks` job: ci-summary.mjs)
+    let checkNames = [shown];
+    if (job.strategy?.matrix !== undefined) {
+      if (name !== MATRIX_JOB) problems.push(`job "${name}" is a matrix the lint cannot expand, so its check names are unknown`);
+      else checkNames = [...new Set(['pull_request', 'push'].flatMap((ev) => matrixNodes(ev)))].map((n) => `${shown} (${n})`);
+    }
+    for (const cn of checkNames) {
+      const key = cn.trim().toLowerCase();
+      if (displayed.has(key) && displayed.get(key) !== name) problems.push(`jobs "${displayed.get(key)}" and "${name}" display as the same name ${JSON.stringify(cn)}, so a check name would not say which one passed`);
+      else displayed.set(key, name);
+    }
     if (map.always.includes(name)) {
       if (/needs\.changes\.outputs/.test(cond)) problems.push(`job "${name}" is in "always" but is gated on groups`);
     } else {

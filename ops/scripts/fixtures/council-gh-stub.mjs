@@ -1,6 +1,6 @@
 // A stand-in for gh (DODD_GH_BIN) over a JSON state file (STUB_STATE), for the
 // council-status and council-gate self-tests. Serves (query strings ignored):
-//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, headRepo?, baseRepo?, body?, changedFiles?, headSeq?, baseSeq? }; headSeq and baseSeq = the
+//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, headRepo?, headRef? (default branch-<n>), baseRepo?, body?, changedFiles?, headSeq?, baseSeq? }; headSeq and baseSeq = the
 //                                              head or base to answer on the 1st, 2nd, ... read (the last one sticks): a PR that moves
 //   GET .../commits/<sha>/statuses             state.statuses[sha], newest first, each { context, state,
 //                                              description, creator: { login, id } }
@@ -37,6 +37,15 @@ if (hit !== undefined) {
   let v = hit;
   st.counts ??= {};
   if (v?.seq) { const k = st.counts[endpoint] ?? 0; st.counts[endpoint] = k + 1; v = v.seq[Math.min(k, v.seq.length - 1)]; }
+  // GitHub fills a run's pull_requests from the pull requests as they are NOW (open, same head commit and branch; none for a fork's run),
+  // not as they were when the run ran: a run that does not set pull_requests gets that list here.
+  const runsOf = /^repos\/([^/]+\/[^/]+)\/actions\/runs$/.exec(endpoint);
+  if (runsOf && Array.isArray(v?.workflow_runs)) {
+    const now = (r) => (r.head_repository?.full_name !== runsOf[1] ? [] : Object.entries(st.prs ?? {})
+      .filter(([n, p]) => p.state === 'open' && p.head === r.head_sha && (p.headRef ?? `branch-${n}`) === r.head_branch)
+      .map(([n, p]) => ({ number: Number(n), head: { sha: p.head, ref: r.head_branch }, base: { ref: p.base ?? 'stage', sha: p.baseSha ?? 'b'.repeat(40) } })));
+    v = { ...v, workflow_runs: v.workflow_runs.map((r) => (r.pull_requests === undefined ? { ...r, pull_requests: now(r) } : r)) };
+  }
   st.calls = [...(st.calls ?? []), full];
   fs.writeFileSync(file, JSON.stringify(st));
   if (v?.fail) { process.stderr.write(v.fail + '\n'); process.exit(1); }
@@ -65,7 +74,7 @@ if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
     [head, baseSha] = [at(p.headSeq, head), at(p.baseSeq, baseSha)];
     fs.writeFileSync(file, JSON.stringify(st));
   }
-  out({ number: Number(m[2]), state: p.state, head: { sha: head, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, body: p.body ?? '', changed_files: p.changedFiles });
+  out({ number: Number(m[2]), state: p.state, head: { sha: head, ref: p.headRef ?? `branch-${m[2]}`, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, body: p.body ?? '', changed_files: p.changedFiles });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/statuses$/.exec(endpoint))) out(st.statuses[m[1]] ?? []);
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint))) {
