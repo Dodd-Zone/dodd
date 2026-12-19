@@ -113,7 +113,7 @@ Unrelated workspace content edits follow the local path above.
 
 ### macOS CI
 
-`ci.yml` runs a focused Node 24 check on hosted `macos-latest`. It records the
+`ci.yml` runs a focused Node 26 check on hosted `macos-latest`. It records the
 OS and Node architecture, installs from the frozen lockfile, loads native SQLite,
 and tests setup, launcher ownership and ports, staging pack roots (pipeline
 part 2) and the content index. It builds the dashboard once. The existing
@@ -1187,7 +1187,10 @@ doctor's integrity row (docs/setup.md).
   differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
   mix in a platform built from an unchecked commit.
 - **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
-  `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
+  `macos-latest`): The bundled better-sqlite3 binary matches the minimum supported
+  Node ABI so a clean Node 24 install can use `--from` offline. On Node 26,
+  `ensure-native` may need to download a matching binary as before. The job runs
+  `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
   its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
