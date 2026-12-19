@@ -72,6 +72,12 @@ try {
   check('the summary line says timed out for it, an exit code for the others',
     logs.some((m) => /^hang suite: [\d.]+s \(timed out\)$/.test(m)) && logs.some((m) => /^bad suite: [\d.]+s \(exit 3\)$/.test(m)), logs.join('\n'));
   const grand = Number(fs.readFileSync(grandPidFile, 'utf8'));
+  // An entry's own limit shortens the pool's, and the message names the shorter one.
+  const capIdle = put('capIdle.mjs', 'setInterval(() => {}, 1000);\n');
+  const capErrors = [];
+  const capStart = Date.now();
+  const [capped] = await runSuites([{ name: 'capped suite', cwd: TMP, args: [capIdle], timeoutMs: 1000 }], { timeoutMs: 60_000, stdio: 'ignore', log: () => {}, error: (m) => capErrors.push(m) });
+  check('a suite with its own limit is stopped at it, not at the pool limit, and the message says so', capped.timedOut === true && Date.now() - capStart < 30_000 && capErrors.some((m) => /^capped suite: TIMED OUT after 1 s:/.test(m)), `${Date.now() - capStart} ms: ${capErrors.join(' | ')}`);
   const treeReport = errors.join('\n');
   check('the timeout report lists the processes still running: the suite and its child', /hang suite: still running at the limit/.test(treeReport) && new RegExp(`pid ${grand} parent`).test(treeReport), treeReport);
   let gone = false;

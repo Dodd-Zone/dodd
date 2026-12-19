@@ -11,6 +11,7 @@ summary: "A stalled command in the release-artifact acceptance run now fails its
   (`DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS`) is stopped and its row fails, naming the command, its pid and what it printed. A new
   `hang` fault proves it.
 - `upgrade-txn.selftest.mjs`: the full acceptance run has a 5-minute limit and prints its progress and newest logs if it stalls.
-- `lib/parallel-runner.mjs`: a suite stopped at the time limit first has its process tree (pid, parent, age, command) listed in the log.
+- `lib/parallel-runner.mjs`: a suite stopped at the time limit first has its process tree (pid, parent, age, command) listed in the log,
+  and an entry can carry its own shorter `timeoutMs`. `upgrade-txn.selftest.mjs --part 4` gets 5 minutes in `ci-parallel-selftests.mjs`.
 
 No install behaviour changes. The root cause of the hang is not yet known; the next occurrence will name the stalled command.
