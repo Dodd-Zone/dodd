@@ -131,8 +131,16 @@ const yaml = yamlLib(ROOT);
 for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
   const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    const expected = file === 'ci.yml' && name === 'checks' ? '${{ matrix.node }}' : '26';
-    for (const step of job.steps ?? []) {
+    const expected = file === 'ci.yml' && name === 'checks' ? '${{ matrix.node }}'
+      : file === 'release-artifacts.yml' && name === 'build' ? '24' : '26';
+    const steps = job.steps ?? [];
+    // Include shell blocks and command substitutions such as $(node -p ...).
+    const firstUse = steps.findIndex((step) => /(?:^|[\s(;|&])(?:node|npm|npx|pnpm)(?=\s|$)/.test(step.run ?? ''));
+    if (firstUse >= 0) {
+      check(`${file} / ${name} sets up Node before running it`,
+        steps.slice(0, firstUse).some((step) => step.uses?.startsWith('actions/setup-node@') && step.if == null));
+    }
+    for (const step of steps) {
       if (!step.uses?.startsWith('actions/setup-node@')) continue;
       const version = step.with?.['node-version'];
       check(`${file} / ${name} uses Node ${expected}`, String(version) === expected, version);

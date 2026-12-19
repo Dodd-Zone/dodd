@@ -1186,8 +1186,11 @@ doctor's integrity row (docs/setup.md).
   resolves to another commit, and Sums refuses a manifest whose `tag` or `commit`
   differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
   mix in a platform built from an unchecked commit.
-- **Build** (one job per platform, Node 26: `windows-latest`, `ubuntu-latest`,
-  `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
+- **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
+  `macos-latest`): The bundled better-sqlite3 binary matches the minimum supported
+  Node ABI so a clean Node 24 install can use `--from` offline. On Node 26,
+  `ensure-native` may need to download a matching binary as before. The job runs
+  `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
   its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not

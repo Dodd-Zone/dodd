@@ -6,7 +6,7 @@ name: release-artifacts
 # release: published, which `release.mjs --finish` triggers when it makes the GitHub
 # release. `tag` settles the tag and its commit once (a release tag must be on main, at
 # the release event's commit; later jobs accept only that commit). Then, for each
-# platform (win32-x64, linux-x64, darwin-arm64; Node 26), `build` builds the artifact
+# platform (win32-x64, linux-x64, darwin-arm64; Node 24), `build` builds the artifact
 # from the tag (build-artifact.mjs) and checks it the way an install reads it:
 # SHA256SUMS lines, extract into another folder, the tag, links, every file against the
 # manifest, the MCP smoke (artifact-check.mjs). It then starts the extracted artifact
@@ -176,9 +176,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Ship better-sqlite3 for the minimum supported Node ABI so Node 24 can
+      # install offline with --from. Node 26 keeps using ensure-native to repair it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: 24
           package-manager-cache: false
       - name: Tag this commit in this runner only (dry run)
         if: needs.tag.outputs.local == 'true'

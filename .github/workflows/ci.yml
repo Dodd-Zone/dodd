@@ -317,13 +317,15 @@ jobs:
             if sudo -n true 2>/dev/null; then deps="--with-deps"; fi
             pnpm --filter @dodd/control-plane exec playwright-core install $deps chromium
           fi
+      - name: Node major for the Next build cache
+        run: node -p '"NODE_MAJOR=" + process.versions.node.split(".")[0]' >> "$GITHUB_ENV"
       - name: Next build cache
         uses: actions/cache@v4
         with:
           path: apps/control-plane/.next-e2e/cache
-          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
+          key: next-e2e-${{ runner.os }}-node${{ env.NODE_MAJOR }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
           restore-keys: |
-            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            next-e2e-${{ runner.os }}-node${{ env.NODE_MAJOR }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: End-to-end suite
         run: node apps/control-plane/e2e/run.mjs --out "$RUNNER_TEMP/e2e-out"
       - name: Failure screenshots and server logs
