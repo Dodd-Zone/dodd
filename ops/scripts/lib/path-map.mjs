@@ -6,7 +6,10 @@
 // Semantics, unchanged from the map that lived in ci-paths.mjs:
 //   - the first rule whose path pattern matches wins (put a narrower pattern first);
 //   - `*` matches within one path segment, `**` across segments, and a match is anchored;
-//   - a path no rule matches gets `default`: every group (`"groups": "all"`).
+//   - a path no rule matches gets `default`: every group (`"groups": "all"`), enforced here
+//     whatever a compiled map says;
+//   - a path in SELF_PROTECTED selects every group whatever a rule says: the map cannot narrow
+//     the run that judges a change to the map, the selector or the workflow.
 // The file is data only. A reader that wants the base's map takes it from
 // `git show <base>:.github/path-map.json`; nothing here runs code from it.
 import fs from 'node:fs';
@@ -19,6 +22,26 @@ export const MAP_SCHEMA = 1;
 const TIERS = ['T1', 'T2', 'T3'];
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/**
+ * Paths whose change selects every group, hard-coded here and never read from the map, so a
+ * map cannot exempt itself (design note, "The safety rule"). A new entry is a change to this
+ * file, which is itself in the list. `ops/scripts/evidence.mjs` is listed ahead of its move
+ * into core.
+ */
+export const SELF_PROTECTED = [
+  '.github/**',
+  'ops/scripts/ci-select.mjs',
+  'ops/scripts/ci-summary.mjs',
+  'ops/scripts/ci-local.mjs',
+  'ops/scripts/review-tier.mjs',
+  'ops/scripts/lib/ci-paths.mjs',
+  'ops/scripts/lib/path-map.mjs',
+  'ops/scripts/lib/ci-commands.mjs',
+  'ops/scripts/council-*.mjs',
+  'ops/scripts/lib/council.mjs',
+  'ops/scripts/evidence.mjs',
+];
 
 /** A glob as an anchored regular expression. */
 export function globRegex(glob) {
@@ -33,6 +56,10 @@ export function globRegex(glob) {
   }
   return new RegExp(`^${re}$`);
 }
+
+const PROTECTED = SELF_PROTECTED.map(globRegex);
+/** True when a change to <file> (a repo-relative Git path) must select every group. */
+export const isSelfProtected = (file) => PROTECTED.some((re) => re.test(file));
 
 const bad = (why) => {
   throw new Error(`path map: ${why}`);
@@ -82,23 +109,37 @@ export function compilePathMap(map) {
   return { schema: map.schema, groups: [...groups], always: [...(map.always ?? [])], rules, entries, default: { groups: [...groups], tier: def.tier } };
 }
 
-/** Read and compile the map of the checkout at `root` (default: the checkout this file is in). */
+/**
+ * Read and compile the map of the checkout at `root` (default: the checkout this file is in).
+ * Every part below the root must be a plain folder or file: a symlink (or junction) at
+ * `.github` or at the file could point the map outside the checkout.
+ */
 export function loadPathMap(root = REPO_ROOT) {
-  const file = path.join(root, ...MAP_FILE.split('/'));
+  const parts = MAP_FILE.split('/');
+  let file = root;
+  parts.forEach((part, i) => {
+    file = path.join(file, part);
+    let st;
+    try {
+      st = fs.lstatSync(file);
+    } catch (e) {
+      bad(`cannot read ${file} (${e.code ?? e.message})`);
+    }
+    if (!(i < parts.length - 1 ? st.isDirectory() : st.isFile())) bad(`${file} is not a regular ${i < parts.length - 1 ? 'folder' : 'file'}`);
+  });
   let text;
   try {
-    // A symlink (or anything but a regular file) could point the map outside the checkout.
-    if (!fs.lstatSync(file).isFile()) bad(`${file} is not a regular file`);
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.message.startsWith('path map:')) throw e;
     bad(`cannot read ${file} (${e.code ?? e.message})`);
   }
+  let json;
   try {
-    return compilePathMap(JSON.parse(text));
+    json = JSON.parse(text);
   } catch (e) {
-    throw new Error(e.message.startsWith('path map:') ? e.message : `path map: ${file} is not valid JSON (${e.message})`);
+    bad(`${file} is not valid JSON (${e.message})`);
   }
+  return compilePathMap(json);
 }
 
 /** The first entry of a compiled map matching <file>, or null (then `map.default` applies). */
@@ -107,17 +148,20 @@ export function entryFor(map, file) {
 }
 
 /**
- * The groups raw, repo-relative Git paths need: { groups, unmapped }, in the map's group order.
- * An unmapped path selects every group (the default); an empty list selects none.
+ * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths }, in the map's
+ * group order. An unmapped path or a self-protected one selects every group of the map (the
+ * default is enforced here, not read from `map.default`); an empty list selects none.
  */
 export function groupsFor(map, files) {
   const picked = new Set();
   const unmapped = [];
+  const protectedPaths = [];
   for (const f of files.filter(Boolean)) {
+    if (isSelfProtected(f)) protectedPaths.push(f);
     const entry = entryFor(map, f);
     if (!entry) unmapped.push(f);
     else for (const g of entry.groups) picked.add(g);
   }
-  const groups = unmapped.length ? [...map.default.groups] : map.groups.filter((g) => picked.has(g));
-  return { groups, unmapped };
+  const groups = unmapped.length || protectedPaths.length ? [...map.groups] : map.groups.filter((g) => picked.has(g));
+  return { groups, unmapped, protectedPaths };
 }

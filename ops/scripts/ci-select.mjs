@@ -45,6 +45,7 @@ if (files) {
   const r = selectGroups(files);
   groups = r.groups;
   console.log(`ci-select: groups from ${why}`);
+  if (r.protectedPaths.length) console.log(`ci-select: self-protected paths select every group: ${r.protectedPaths.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${r.protectedPaths.length > 10 ? ', ...' : ''}`);
   if (r.unmapped.length) console.log(`ci-select: unmapped, so every group: ${r.unmapped.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${r.unmapped.length > 10 ? ', ...' : ''}`);
 } else {
   groups = [...CI_GROUPS];

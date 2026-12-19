@@ -8,7 +8,8 @@
 // file is the CI-group view of it and keeps the names ci-select.mjs, ci-local.mjs and
 // the self-tests import.
 //
-// Fail-safe: a path no rule matches selects every group. The first matching rule
+// Fail-safe: a path no rule matches selects every group, and so does a self-protected
+// path (lib/path-map.mjs), whatever the map says. The first matching rule
 // wins, so put a narrower glob before a wider one. `*` matches within one path
 // segment, `**` across segments. A rule must name every group whose commands
 // load a file it matches: ci-select.selftest.mjs follows each gated command's
@@ -35,8 +36,9 @@ export function ruleFor(file) {
 }
 
 /**
- * The groups raw, repo-relative Git paths need: { groups, unmapped }.
- * An unmapped file selects every group; an empty list selects none.
+ * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths }.
+ * An unmapped file or a self-protected one (the map, its loader, the selector, ci.yml:
+ * lib/path-map.mjs SELF_PROTECTED) selects every group; an empty list selects none.
  */
 export function selectGroups(files) {
   return groupsFor(MAP, files);
