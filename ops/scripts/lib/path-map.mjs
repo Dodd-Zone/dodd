@@ -235,6 +235,27 @@ export function parseRawDiff(text) {
 }
 
 /**
+ * The tracked entries that are a symlink (120000) or a submodule (160000), from `git ls-files -s -z`
+ * output. The repository has none, and the selector cannot judge them: a symlink from code into
+ * docs/ lets an edit of docs/ change code, and a submodule's content is not in the diff. The path
+ * map selftest fails while any exists, so adding one is a deliberate change to that lint.
+ */
+export function parseLinkEntries(text) {
+  const out = [];
+  for (const rec of String(text).split('\0')) {
+    if (!rec) continue;
+    const m = /^(\d{6}) \S+ \d\t([\s\S]+)$/.exec(rec);
+    if (!m) bad(`cannot read the ls-files entry ${JSON.stringify(rec)}`);
+    if (m[1] === '120000' || m[1] === '160000') out.push(m[2]);
+  }
+  return out;
+}
+
+export function trackedLinkEntries(dir = REPO_ROOT) {
+  return parseLinkEntries(execFileSync('git', ['ls-files', '-s', '-z'], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }));
+}
+
+/**
  * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths, typeChanged }, in
  * the map's group order. An unmapped path, a self-protected one, or a path in `typeChanged` (see
  * parseRawDiff) selects every group of the map (the default is enforced here, not read from

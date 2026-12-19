@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
-import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap, parseRawDiff } from './lib/path-map.mjs';
+import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap, parseLinkEntries, parseRawDiff, trackedLinkEntries } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
 import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -464,6 +464,29 @@ try {
   check('a doc that becomes a symlink selects every group', select().groups === ALL);
 } finally {
   fs.rmSync(typeDir, { recursive: true, force: true });
+}
+
+// --- no tracked symlink or submodule (a symlink from code into docs/ would let a docs edit change code)
+{
+  const ls = (mode, p) => `${mode} 0123456789abcdef0123456789abcdef01234567 0\t${p}\0`;
+  check('a tracked symlink and a submodule are listed, files are not', parseLinkEntries(ls('100644', 'a.md') + ls('120000', 'docs/link') + ls('100755', 'b.sh') + ls('160000', 'vendor/sub')).join() === 'docs/link,vendor/sub');
+  check('a path with spaces and an empty listing are read', parseLinkEntries(ls('120000', 'docs/my link')).join() === 'docs/my link' && parseLinkEntries('').length === 0);
+  check('a malformed ls-files entry is a path map error', (() => { try { parseLinkEntries('garbage\0'); return false; } catch (e) { return /^path map: /.test(e.message); } })());
+  const linkRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-links-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-c', 'safe.directory=*', ...a], { cwd: linkRepo, encoding: 'utf8', input: a[0] === 'hash-object' ? 'target' : undefined, stdio: ['pipe', 'pipe', 'pipe'] });
+    g('init', '-q');
+    const blobId = g('hash-object', '-w', '--stdin').trim();
+    check('a repository with no link lists none', trackedLinkEntries(linkRepo).length === 0);
+    g('update-index', '--add', '--cacheinfo', `120000,${blobId},docs/link`);
+    g('update-index', '--add', '--cacheinfo', `160000,0123456789abcdef0123456789abcdef01234567,vendor/sub`);
+    g('update-index', '--add', '--cacheinfo', `100644,${blobId},docs/plain.md`);
+    check('trackedLinkEntries finds a tracked symlink and a submodule in a real index', trackedLinkEntries(linkRepo).sort().join() === 'docs/link,vendor/sub', trackedLinkEntries(linkRepo));
+  } finally {
+    fs.rmSync(linkRepo, { recursive: true, force: true });
+  }
+  const links = trackedLinkEntries();
+  check('the repository tracks no symlink or submodule', links.length === 0, links);
 }
 
 console.log(`path-map selftest: ${passed} passed, ${failed} failed`);

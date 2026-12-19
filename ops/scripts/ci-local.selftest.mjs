@@ -347,7 +347,7 @@ check('a base whose map is not JSON fails closed', r.status === 1 && !r.ran && /
 // --- symlink, submodule and mode changes select every group, whatever their path (round 2 of C2b, item 5)
 {
   const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: tmp, input: 'guide.md', encoding: 'utf8' }).trim();
-  const typeRun = () => runChanged('--base', 'HEAD~1');
+  const typeRun = () => runChanged('--base', sha('HEAD~1'));
   r = typeRun();
   check('control: with only doc edits against the same base nothing is selected', r.status === 0 && !r.ran && !/symlink, submodule or mode/.test(r.out), r);
   git('update-index', '--add', '--cacheinfo', `120000,${blob},docs/link`);
