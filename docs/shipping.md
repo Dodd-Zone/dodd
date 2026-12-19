@@ -439,9 +439,11 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    leg), read from the newest `ci.yml` run **of that pull request** on the head. GitHub fills a run's `pull_requests` from the pull request as it is *now*,
    so that list alone proves nothing; the run must be a `pull_request` run of the pull request's own head branch and repository
    (the pull request must be from a branch of this repository, not a fork), list this pull request and no other, and have been created
-   after the pull request's base branch last changed (the latest `base_ref_changed` event of its timeline; a timeline that cannot be
+   strictly after the pull request's base branch last changed (the latest `base_ref_changed` or `automatic_base_change_succeeded` event of its
+   timeline: a retarget by hand, or by GitHub when the branch it was based on is deleted; a timeline that cannot be
    read fails closed). So another pull request's, another branch's, another event's or a fork's run on the same commit attests
-   nothing, and a retargeted or stacked pull request needs a fresh CI run after the retarget. The jobs must be
+   nothing, and a retargeted or stacked pull request needs a **push of a new commit, or a close and reopen**, after its retarget before council-status
+   will attest it (a re-run keeps the run's old creation time, and the `pull_request` trigger does not fire on a retarget). The jobs must be
    those of the run's latest attempt, with exactly one job per name. A skipped, cancelled, failed, duplicated or missing job, an unfinished
    run or no run fails the group; a lookup that fails is a retry, but a base map this code cannot use (unknown schema, not a regular file)
    fails it, since retrying will not help. The PR numbers the commits name must be exactly the ones the queue lists for the

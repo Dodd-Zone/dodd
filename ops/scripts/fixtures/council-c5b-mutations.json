@@ -274,7 +274,7 @@
  {
   "name": "round 3: a run from before the retarget attests",
   "file": "ops/scripts/lib/ci-attest.mjs",
-  "from": "\n    && (since === null || Date.parse(r.created_at) >= since)",
+  "from": "\n    && (since === null || Date.parse(r.created_at) > since)",
   "to": "",
   "tests": [
    "council-gate"
@@ -377,6 +377,33 @@
   "to": "['pull_request'].flatMap",
   "tests": [
    "path-map"
+  ]
+ },
+ {
+  "name": "round 4: an automatic base change does not count",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "new Set(['base_ref_changed', 'automatic_base_change_succeeded'])",
+  "to": "new Set(['base_ref_changed'])",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 4: a run created in the same second as the retarget attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "Date.parse(r.created_at) > since",
+  "to": "Date.parse(r.created_at) >= since",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 4: the refusal tells to re-run CI",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "push a new commit, or close and reopen the pull request",
+  "to": "push or re-run CI",
+  "tests": [
+   "council-gate"
   ]
  }
 ]

@@ -267,9 +267,27 @@ const RETARGET = { event: 'base_ref_changed', created_at: '2026-12-15T10:00:00Z'
 put(withRuns([{ created_at: '2026-12-14T09:00:00Z' }], { timeline: [RETARGET] }));
 r = gate();
 check('CLI: a run created before the pull request was retargeted does not attest, although the run now lists the new base', r.status === 1 && /council-gate: fail: .*no .*ci\.yml run for pull request #12 into stage.*fresh CI run after the retarget/.test(r.stdout), r);
+put(withRuns([{ created_at: '2026-12-15T10:00:01Z' }], { timeline: [RETARGET] }));
+r = gate();
+check('CLI: a run created after the retarget attests', r.status === 0, r);
 put(withRuns([{ created_at: '2026-12-15T10:00:00Z' }], { timeline: [RETARGET] }));
 r = gate();
-check('CLI: a run created at or after the retarget attests', r.status === 0, r);
+check('CLI: a run created in the same second as the retarget does not attest (strictly after)', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+// GitHub retargets a stacked pull request by itself when the branch it was based on is deleted: no base_ref_changed, an automatic_base_change_succeeded
+const AUTO = { event: 'automatic_base_change_succeeded', created_at: '2026-12-15T10:00:00Z' };
+put(withRuns([{ created_at: '2026-12-14T09:00:00Z' }], { timeline: [AUTO] }));
+r = gate();
+check('CLI: a run from before an AUTOMATIC retarget (the base branch was deleted) does not attest', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+put(withRuns([{ created_at: '2026-12-15T10:00:01Z' }], { timeline: [AUTO] }));
+r = gate();
+check('CLI: a run created after an automatic retarget attests', r.status === 0, r);
+put(withRuns([{ created_at: '2026-12-16T09:00:00Z' }], { timeline: [RETARGET, { event: 'automatic_base_change_succeeded', created_at: '2026-12-17T00:00:00Z' }] }));
+r = gate();
+check('CLI: the latest of a manual and an automatic base change counts', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
+put(withRuns([{}], { timeline: [{ event: 'automatic_base_change_succeeded' }] }));
+r = gate();
+check('CLI: an automatic base change without a time fails closed too', r.status === 1 && /council-gate: retry: .*automatic_base_change_succeeded event.*no readable time/.test(r.stdout), r);
+check('CLI: the refusal says to push a new commit or close and reopen (a re-run keeps its old time)', (put(withRuns([{ created_at: '2026-12-14T09:00:00Z' }], { timeline: [RETARGET] })), /push a new commit, or close and reopen the pull request/.test(gate().stdout)));
 put(withRuns([{ created_at: '2026-12-16T09:00:00Z' }], { timeline: [{ event: 'labeled', created_at: '2026-12-17T00:00:00Z' }, { event: 'base_ref_changed', created_at: '2026-12-10T00:00:00Z' }, RETARGET] }));
 r = gate();
 check('CLI: the LATEST base change counts (earlier ones and other events do not move the line)', r.status === 0, r);

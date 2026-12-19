@@ -73,6 +73,8 @@ export function heavyJobNames({ repo, baseSha, env = process.env, load, yaml = l
 }
 
 const PAGE = 100;
+// a base branch change in the timeline: a retarget by hand, or by GitHub itself when the branch a stacked pull request was based on is deleted
+const BASE_CHANGES = new Set(['base_ref_changed', 'automatic_base_change_succeeded']);
 const MAX_PAGES = 20;
 
 /** The time of the latest base-branch change of pull request #<number> (ms), or null when it never was retargeted. Throws when it cannot be read. */
@@ -83,9 +85,9 @@ export function lastBaseChange(repo, number, env = process.env) {
     const events = ghApi(`repos/${repo}/issues/${number}/timeline?per_page=${PAGE}&page=${page}`, { env });
     if (!Array.isArray(events)) throw new Error(`the timeline of pull request #${number} is unreadable`);
     for (const e of events) {
-      if (e?.event !== 'base_ref_changed') continue;
+      if (!BASE_CHANGES.has(e?.event)) continue;
       const at = Date.parse(e.created_at);
-      if (!Number.isFinite(at)) throw new Error(`a base_ref_changed event of pull request #${number} has no readable time`);
+      if (!Number.isFinite(at)) throw new Error(`a ${e.event} event of pull request #${number} has no readable time`);
       if (latest === null || at > latest) latest = at;
     }
     if (events.length < PAGE) return latest;
@@ -97,7 +99,7 @@ export function lastBaseChange(repo, number, env = process.env) {
  * newest pull_request run of the head's ci.yml that belongs to THIS pull request concluded success, exactly once per job name.
  * GitHub fills a run's `pull_requests` from the pull request as it is NOW (its current base and head), so that list alone proves nothing.
  * A run counts only when it is a `pull_request` run of ci.yml for this head commit, of the pull request's own head branch and repository
- * (a fork's run, or another branch's run of the same commit, is not), lists this pull request and no other, and was created after the
+ * (a fork's run, or another branch's run of the same commit, is not), lists this pull request and no other, and was created strictly after the
  * pull request's base branch last changed (a run from before a retarget ran against another base). A lookup that fails throws (the caller
  * treats it as a transient failure).
  */
@@ -119,9 +121,9 @@ export function attestHeavyJobs({ repo, number, headSha, baseSha, ci, env = proc
     && same(r.head_repository?.full_name, repo)
     && Array.isArray(r.pull_requests) && r.pull_requests.length === 1
     && r.pull_requests[0]?.number === number && r.pull_requests[0].base?.ref === baseRef && String(r.pull_requests[0].head?.sha).toLowerCase() === headSha
-    && (since === null || Date.parse(r.created_at) >= since);
+    && (since === null || Date.parse(r.created_at) > since);
   const runs = (Array.isArray(list?.workflow_runs) ? list.workflow_runs : []).filter(mine);
-  if (!runs.length) return { ok: false, why: `the head has no ${CI_FILE} run for pull request #${number} into ${baseRef} (the run must be a pull_request run of this pull request's own branch, created after its base last changed, and listing no other pull request; a run of another pull request, base or fork does not count; a retargeted or stacked pull request needs a fresh CI run after the retarget: push or re-run CI)` };
+  if (!runs.length) return { ok: false, why: `the head has no ${CI_FILE} run for pull request #${number} into ${baseRef} (the run must be a pull_request run of this pull request's own branch, created after its base last changed, and listing no other pull request; a run of another pull request, base or fork does not count; a retargeted or stacked pull request needs a fresh CI run after the retarget, and a re-run keeps the old creation time and the pull_request trigger does not fire on a retarget: push a new commit, or close and reopen the pull request)` };
   const run = runs.reduce((a, b) => (Number(b.run_number) > Number(a.run_number) ? b : a));
   if (run.status !== 'completed') return { ok: false, why: `its newest ${CI_FILE} run is ${run.status}, not completed` };
   const jobs = ghApi(`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, { env });

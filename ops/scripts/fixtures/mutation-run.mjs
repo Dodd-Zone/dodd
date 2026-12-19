@@ -28,8 +28,10 @@ if (!listFile) {
 }
 const list = JSON.parse(fs.readFileSync(path.resolve(listFile), 'utf8')).filter((m) => !only || m.name.includes(only));
 
+const TIMEOUT_MS = 15 * 60 * 1000;
 const run = (file, cwd) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [file], { cwd, env: process.env, windowsHide: true });
+  // a self-test that hangs is killed (counted as a crash, which never catches a mutation) instead of stalling the run
+  const child = spawn(process.execPath, [file], { cwd, env: process.env, windowsHide: true, timeout: TIMEOUT_MS });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });

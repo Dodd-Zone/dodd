@@ -13,8 +13,8 @@ summary: "The merge-queue reporter attests the heavy CI jobs when every group wa
 - **Which run.** GitHub lists a run's pull requests as they are now, so the attestation does not trust that list alone. The run must be a
   `pull_request` run of `ci.yml` of the pull request's own head branch and repository (a pull request from a fork is not attested), list
   that pull request and no other, and be created after the pull request's base branch last changed (its timeline's latest
-  `base_ref_changed`; an unreadable timeline fails closed). Another pull request's, another branch's, another event's or a fork's run on
-  the same commit does not count, and a retargeted or stacked pull request needs a fresh CI run. The jobs must belong to the run's latest attempt, one job per name. A base
+  `base_ref_changed` or `automatic_base_change_succeeded`, strictly; an unreadable timeline fails closed). Another pull request's, another branch's, another event's or a fork's run on
+  the same commit does not count, and a retargeted or stacked pull request needs a push of a new commit (or a close and reopen) after the retarget, since a re-run keeps the old creation time. The jobs must belong to the run's latest attempt, one job per name. A base
   map the code cannot use fails the group instead of being retried.
 - **Base lint on the head.** A PASS from `council-status.mjs` for a PR that changes `.github/workflows/ci.yml` also requires the head's file
   to pass the base's workflow lint (this checkout's `lib/workflow-lint.mjs`, the base commit's map, the head's file read through the API).
