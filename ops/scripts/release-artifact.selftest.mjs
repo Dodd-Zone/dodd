@@ -17,7 +17,7 @@ import {
   CORE_REPO, MANIFEST_FILE, RECEIPT_FILE, assembleArtifact, corePruneRules, createLink, createManifest, fileMode, globMatch,
   isSafeRelPath, linkDestination, manifestJson, readTar, relPosix, removeTree, validateManifest, verifyTree, writeEntries,
 } from './lib/release-artifact.mjs';
-import { buildEnvProblems, localPaths, parseArgs } from './build-artifact.mjs';
+import { buildEnvProblems, hasHoistedInstall, localPaths, parseArgs } from './build-artifact.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'build-artifact.mjs');
@@ -94,6 +94,25 @@ function makeTree(dir, { reverse = false } = {}) {
 }
 
 try {
+  const install = path.join(tmp, 'install');
+  const modules = path.join(install, 'node_modules');
+  const state = path.join(modules, '.modules.yaml');
+  fs.mkdirSync(modules, { recursive: true });
+  const yaml = path.resolve(HERE, '../../packages/job-config/node_modules/yaml');
+  fs.symlinkSync(fs.realpathSync(yaml), path.join(modules, 'yaml'), WIN ? 'junction' : 'dir');
+  check('ship install: no modules state is refused', !hasHoistedInstall(install));
+  for (const [label, data, hoisted] of [
+    ['pnpm 9 YAML', 'layoutVersion: 5\r\nnodeLinker: hoisted\r\n', true],
+    ['pnpm 10 JSON', '{ "layoutVersion": 5, "nodeLinker": "hoisted" }\n', true],
+    ['isolated JSON', '{ "nodeLinker": "isolated" }', false],
+    ['isolated YAML with a nested linker', 'nodeLinker: isolated\nother:\n  nodeLinker: hoisted\n', false],
+    ['malformed YAML', 'nodeLinker: hoisted\nother: [\n', false],
+    ['malformed JSON', '{ "nodeLinker": "hoisted", ]', false],
+  ]) {
+    fs.writeFileSync(state, data);
+    check(`ship install: ${label} ${hoisted ? 'accepted' : 'refused'}`, hasHoistedInstall(install) === hoisted);
+  }
+
   // ---------------------------------------------------------------- paths and rules
   check('relPosix: Windows paths', relPosix('C:\\org\\core', 'C:\\org\\core\\node_modules\\@dodd\\x', path.win32) === 'node_modules/@dodd/x');
   check('relPosix: POSIX paths', relPosix('/org/core', '/org/core/node_modules/@dodd/x', path.posix) === 'node_modules/@dodd/x');

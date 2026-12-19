@@ -12,6 +12,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
 import { gitIn, reusablePushRun, trainCandidate } from './lib/release-flow.mjs';
+import { buildPackageSuites } from './ci-parallel-packages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -37,7 +38,8 @@ for (const f of ['package.json', 'pnpm-lock.yaml', '.github/workflows/ci.yml', '
 }
 check('unmapped beside a dashboard file: still every group', groups(['apps/control-plane/app/page.tsx', 'package.json']) === CI_GROUPS.join(' '));
 check('control-plane-only: every group but hooks', groups(['apps/control-plane/app/page.tsx', 'apps/control-plane/lib/x.ts']) === 'packages scripts dashboard');
-check('Windows separators are normalized', groups(['migrations\\0001-x.mjs']) === 'scripts dashboard');
+check('Git paths with leading spaces or literal backslashes are not classified as docs',
+  [' docs/a.md', 'docs\\a.md'].every((file) => groups([file]) === CI_GROUPS.join(' ')));
 check('no group name contains another (ci.yml matches by substring)', CI_GROUPS.every((a) => CI_GROUPS.every((b) => a === b || !a.includes(b))));
 check('plugins: every group', groups(['plugins/dodd/hooks/git-guard.mjs']) === CI_GROUPS.join(' '));
 check('ops: every group', groups(['ops/scripts/train.mjs']) === CI_GROUPS.join(' '));
@@ -192,10 +194,22 @@ const walkDir = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   if (SKIP.test(`${rel(p)}/`)) return [];
   return e.isDirectory() ? walkDir(p) : CODE.test(e.name) ? [p] : [];
 });
+// Runners that build their suite list at run time (from package.json), which the
+// static import walk cannot see. Each maps to the files it will actually run.
+const suiteFiles = (suites) => suites.map((s) => (typeof s === 'string' ? path.resolve(HERE, s) : path.resolve(s.cwd, s.args.at(-1))));
+const RUNTIME_SUITES = { 'ops/scripts/ci-parallel-packages.mjs': () => suiteFiles(buildPackageSuites()) };
+// Every run-time suite must resolve to a real file, or it would drop out of the guard silently.
+for (const [runner, list] of Object.entries(RUNTIME_SUITES)) {
+  const missing = list().filter((f) => !fs.existsSync(f) || !fs.statSync(f).isFile());
+  check(`every suite ${runner} runs resolves to a file the import guard can follow`, missing.length === 0, missing.map((f) => path.relative(ROOT, f)));
+}
 /** The files a ci.yml command starts from. */
 function roots(command) {
   const filter = /^pnpm --filter (\S+) (.+)$/.exec(command);
-  if (!filter) return [path.join(ROOT, command.split(/\s+/)[1])];
+  if (!filter) {
+    const file = command.split(/\s+/)[1];
+    return [path.join(ROOT, file), ...(RUNTIME_SUITES[file]?.() ?? [])];
+  }
   const dir = path.join(ROOT, pkgDirs[filter[1]]);
   const [verb, ...rest] = filter[2].split(/\s+/);
   if (verb === 'exec') return [path.join(dir, rest.at(-1))];
@@ -216,6 +230,13 @@ function closure(command) {
     stack.push(...reach.get(f));
   }
   return seen;
+}
+// Pinned: the package runner's run-time suite list stays inside the guard.
+{
+  const pkgClosure = [...closure('node ops/scripts/ci-parallel-packages.mjs')].map(rel);
+  for (const f of ['services/jobs/src/selftest.ts', 'services/mcp/src/selftest.ts', 'packages/content-index/src/selftest.ts', 'packages/core-lib/src/quotas.selftest.mjs']) {
+    check(`the import guard follows the package runner into ${f}`, pkgClosure.includes(f));
+  }
 }
 const gaps = new Map();
 for (const j of HEAVY) {
@@ -249,6 +270,7 @@ const put = (rel, s) => {
 try {
   fs.mkdirSync(repo);
   git('init', '-q', '-b', 'stage');
+  git('config', 'core.quotepath', 'true');
   put('ops/scripts/a.mjs', 'a\n');
   put('docs/a.md', 'a\n');
   git('add', '-A');
@@ -259,14 +281,19 @@ try {
   const docs = git('rev-parse', 'HEAD');
   let r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: docs });
   check('CLI, docs-only PR: groups=none code=false in GITHUB_OUTPUT', r.status === 0 && r.file === 'groups=none\ncode=false\n', r);
+  put('docs/naïve.md', '# Unicode filename\n');
+  git('add', 'docs');
+  git('commit', '-qm', 'Docs with a Unicode filename');
+  r = cli([], { EVENT: 'pull_request', BASE: docs, HEAD: git('rev-parse', 'HEAD') });
+  check('CLI, a non-ASCII docs path remains docs-only with core.quotePath=true', r.status === 0 && r.file === 'groups=none\ncode=false\n', r);
   git('mv', 'ops/scripts/a.mjs', 'apps-moved.mjs');
   git('commit', '-q', '-m', 'move');
   r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: git('rev-parse', 'HEAD') });
   check('CLI, a rename counts both paths (the unmapped new one: every group)', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
   r = cli([], { EVENT: 'push' });
   check('CLI, a push: every group', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
-  r = cli(['--files', 'migrations/a.mjs']);
-  check('CLI --files: scripts and dashboard', r.status === 0 && /groups=scripts dashboard\ncode=true/.test(r.out), r);
+  r = cli(['--files', ' migrations\\a.mjs ']);
+  check('CLI --files normalizes Windows separators and surrounding spaces', r.status === 0 && /groups=scripts dashboard\ncode=true/.test(r.out), r);
   r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: '0'.repeat(40) });
   check('CLI, an unreadable diff fails the job', r.status !== 0 && !r.file, r);
   r = cli([], { EVENT: 'pull_request' });
@@ -295,8 +322,10 @@ try {
     "if (a[1].includes('/workflows/ci.yml/runs?')) {",
     "  const q = new URLSearchParams(a[1].split('?')[1]);",
     "  const ok = mode !== 'failure';",
-    "  console.log(JSON.stringify({ workflow_runs: q.get('head_sha') === process.env.STUB_TRAIN ? [{ id: 3, run_attempt: 1, path: '.github/workflows/ci.yml', event: 'push', head_branch: q.get('branch'), head_sha: q.get('head_sha'), status: 'completed', conclusion: ok ? 'success' : 'failure' }] : [] }));",
-    "} else console.log(JSON.stringify({ jobs: [{ head_sha: process.env.STUB_TRAIN, status: 'completed', conclusion: 'success', steps: [{ name: 'Run node ok.mjs', status: 'completed', conclusion: 'success' }] }] }));",
+    "  const group = q.get('event') === 'merge_group';",
+    "  const hit = q.get('head_sha') === (group ? process.env.STUB_GROUP : process.env.STUB_TRAIN);",
+    "  console.log(JSON.stringify({ workflow_runs: hit ? [{ id: 3, run_attempt: 1, path: '.github/workflows/ci.yml', event: q.get('event'), head_branch: group ? (process.env.STUB_GROUP_BRANCH || 'gh-readonly-queue/stage/pr-9-abc') : q.get('branch'), head_sha: q.get('head_sha'), status: 'completed', conclusion: ok ? 'success' : 'failure' }] : [] }));",
+    "} else console.log(JSON.stringify({ jobs: [{ head_sha: process.env.STUB_GROUP || process.env.STUB_TRAIN, status: 'completed', conclusion: 'success', steps: [{ name: 'Run node ok.mjs', status: 'completed', conclusion: 'success' }] }] }));",
   ].join('\n'));
   const land = (sha, extra = {}) => cli([], { EVENT: 'push', REF: 'refs/heads/stage', SHA: sha, REPO: 'o/r', GH_TOKEN: 'x', DODD_GH_BIN: stub, STUB_TRAIN: trainHead, ...extra });
   r = land(landing);
@@ -323,6 +352,27 @@ try {
     JSON.stringify(reusablePushRun({ g, repo: 'o/r', sha: landing, commands: ['node ok.mjs'], env })) === JSON.stringify({ branch: 'train/7', sha: trainHead }));
   check('reusablePushRun: a command the train run did not pass: nothing',
     reusablePushRun({ g, repo: 'o/r', sha: landing, commands: ['node ok.mjs', 'node other.mjs'], env }) === null);
+  // A merge-queue landing (docs/shipping.md, "Landing: merge queue"): the queue fast-forwards stage to the
+  // merge-group commit it tested, so the group's own passed run covers the push.
+  put('queued.txt', 'queued\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Merge pull request #9 from o/x');
+  const queued = git('rev-parse', 'HEAD');
+  const group = { STUB_GROUP: queued, STUB_TRAIN: '' };
+  r = land(queued, group);
+  check('CLI, a merge-queue landing with a passed merge-group run of that commit: no self-tests', r.status === 0 && r.file === 'groups=none\ncode=false\n' && /merge-queue landing/.test(r.out), r);
+  r = land(queued, { ...group, STUB_MODE: 'failure' });
+  check('CLI, a merge-queue landing whose group run failed: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(queued, { ...group, STUB_GROUP_BRANCH: 'feature/x' });
+  check('CLI, a merge_group-event run on a branch outside gh-readonly-queue/stage/: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(queued, { STUB_GROUP: 'f'.repeat(40), STUB_TRAIN: '' });
+  check('CLI, no merge-group run for that commit: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  r = land(queued, { ...group, REF: 'refs/heads/main' });
+  check('CLI, the same commit pushed to main: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
+  check('reusablePushRun: the merge-group run of the same commit (release.mjs --prepare)',
+    JSON.stringify(reusablePushRun({ g, repo: 'o/r', sha: queued, commands: ['node ok.mjs'], env: { ...env, ...group } })) === JSON.stringify({ branch: 'stage', sha: queued, event: 'merge_group' }));
+  check('reusablePushRun: a command the group run did not pass: nothing',
+    reusablePushRun({ g, repo: 'o/r', sha: queued, commands: ['node ok.mjs', 'node other.mjs'], env: { ...env, ...group } }) === null);
   r = land(stage);
   check('CLI, an ordinary stage push: full suite', r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
 } finally {

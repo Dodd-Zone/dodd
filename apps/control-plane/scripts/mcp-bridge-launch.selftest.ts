@@ -17,15 +17,14 @@ async function main() {
   };
   const base = { env, coreRoot, workspace: coreRoot, dashboardPort: 38472, exists: () => true };
   // Startup helpers run before Next instrumentation. The dependency install and
-  // native helper children must be filtered, while the dashboard keeps both the
-  // current and legacy names for instrumentation and bridge supervision.
+  // native helper children must be filtered. Instrumentation also scrubs stale keys.
   const startup = startupEnvironments({ ...env, DODD_MCP_BRIDGE_TOKEN: "fixture-current", JARVIS_MCP_BRIDGE_HEADERS: "fixture-legacy" });
   const childProbe = (childEnv: NodeJS.ProcessEnv) => {
     const result = spawnSync(process.execPath, ["-e", "console.log(JSON.stringify(Object.keys(process.env).filter((key) => /^(DODD|JARVIS)_MCP_BRIDGE_(TOKEN|HEADERS)$/i.test(key))))"], { env: childEnv, encoding: "utf8" });
     return JSON.parse(result.stdout.trim()) as string[];
   };
   assert.deepEqual(childProbe(startup.helperEnv), [], "dependency and native-helper children receive no bridge credentials");
-  assert.deepEqual(childProbe(startup.dashboardEnv).sort(), ["DODD_MCP_BRIDGE_HEADERS", "DODD_MCP_BRIDGE_TOKEN", "JARVIS_MCP_BRIDGE_HEADERS"].sort());
+  assert.deepEqual(childProbe(startup.dashboardEnv).sort(), ["DODD_MCP_BRIDGE_HEADERS", "DODD_MCP_BRIDGE_TOKEN"]);
   const helpers: string[] = [];
   const prepared = prepareStartup({
     env: { ...env, JARVIS_MCP_BRIDGE_TOKEN: "fixture-legacy" },
@@ -94,10 +93,10 @@ async function main() {
   Object.assign(process.env, options.env, {
     PORT: "38472", DODD_HOME: workspace, NEXT_RUNTIME: "nodejs",
     DODD_WIDGET: "0", DODD_MCP_HTTP: "0", DODD_SCHEDULER: "0",
-    JARVIS_MCP_BRIDGE_TOKEN: options.env.DODD_MCP_BRIDGE_TOKEN,
+    JARVIS_MCP_BRIDGE_TOKEN: "fixture-stale",
     JARVIS_MCP_BRIDGE_HEADERS: "fixture-ignored-in-favor-of-current-key",
   });
-  delete process.env.DODD_MCP_BRIDGE_TOKEN;
+  assert.equal((await checkMcpBridge({ env: { JARVIS_MCP_BRIDGE: "1" } })).result, "skip");
   let stop: (() => void) | undefined;
   try {
     await register();

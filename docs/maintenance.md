@@ -15,6 +15,9 @@
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
+| Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
+| Upgrade and rollback | `node ops/scripts/update-acceptance.mjs --faults` (docs/shipping.md, "Upgrade and rollback fault injection"): the update transaction under injected disk faults, a missing history, a damaged previous release and a machine without git or pnpm. |
+| Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
 
 The standalone dashboard typecheck generates Next.js route types for the current
@@ -25,6 +28,8 @@ On POSIX, Ctrl+C or SIGTERM waits for the active check process to stop before
 removing its temporary directory. Windows console Ctrl+C uses the same
 cleanup when Node receives the event. Force-killing the wrapper can leave its
 directory behind.
+
+Several agents often typecheck on one machine, so the root `turbo run` scripts (`pnpm typecheck`, `pnpm build`) run at most 2 tasks at a time (`concurrency` in `turbo.json`, instead of turbo's 10). Raise it for one run with `TURBO_CONCURRENCY=6 pnpm typecheck` or `pnpm typecheck --concurrency=6`. The package `tsconfig.json` files keep a TypeScript incremental cache in `node_modules/.cache/tsc/`, so a repeat `tsc --noEmit` only rechecks what changed; delete that folder to force a full check. `pnpm -r typecheck` is pnpm's own runner: the cap of 2 does not apply to it, and it runs up to 8 at a time (`workspace-concurrency=8` in the repository's `.npmrc`).
 
 Self-tests (all hermetic: temp folders, no real jobs, no tokens):
 
@@ -46,6 +51,7 @@ node packages/core-lib/src/state-layout.selftest.mjs   # .dodd/ layout map, read
 (cd packages/tasks && node --import tsx ../../ops/scripts/state-backup.selftest.mjs)   # fresh clone, private backup and restore, a hard-killed restore rerun; CI runs it in ci-parallel-selftests.mjs
 node ops/scripts/state-backup-safety.selftest.mjs   # strict options, existing state, SQLite side files, links, manifest paths
 node ops/scripts/state-backup-hardening.selftest.mjs   # temp files, abandon-restore, partial backups, empty databases, nested copies
+node ops/scripts/scratch.selftest.mjs   # scratch root: cleanup on exit, signal and error, keep, marker; the sweeper on a fake root (live owner, links, cap order); temp folder only
 node ops/scripts/changelog.selftest.mjs
 node ops/scripts/release-notes.selftest.mjs
 node ops/scripts/move-workspace.selftest.mjs
@@ -68,6 +74,7 @@ node ops/scripts/next-project.selftest.mjs # real Next setup/typegen/dev on two 
 node ops/scripts/start-dashboard.selftest.mjs # the launcher's two modes: a source tree installs and runs next dev; a release artifact skips the install, keeps ensure-native and runs next start; /api/health dist
 node ops/scripts/scheduler-lease.selftest.mjs # concurrent acquire, stalled and dead owners, unreadable lease state; embedded and supervised schedulers on one lease (hard-kill handover), DODD_SCHEDULER=0, no node:sqlite; /api/health shape and leaks
 node ops/scripts/agy-sync.selftest.mjs        # agy-sync: the Antigravity dodd plugin and AGENTS.md sync (temp Antigravity home)
+node plugins/dodd/hooks/installed-claude.selftest.mjs # Claude directory marketplace cache, approvals and delegated Stop
 node plugins/dodd/hooks/agy-hook.selftest.mjs # Antigravity hook adapter (SessionStart, PreInvocation, PreToolUse, Stop)
 node plugins/dodd/hooks/codex-hook.selftest.mjs # Codex hook adapter's lessons modes (SessionStart, UserPromptSubmit, PreToolUse with apply_patch and MCP, Stop, verify; Codex's output schema)
 ```
@@ -93,10 +100,10 @@ blocks `release.mjs`. Either way `.github/workflows/ci.yml` keeps runs short:
 | macOS job | Off unless the repository variable `MACOS_CI` is `1`; then only the release PR (head `stage`, in this repo, into `main`), pushes to `main` and `workflow_dispatch`. Never feature PRs or pushes to `stage`. A manual run with the `macos` input runs it whatever the variable (docs/shipping.md, "macOS CI", which also has its measured cost). A skipped job leaves the `ci` workflow green, which is what `release.mjs --prepare` and `--finish` wait for. |
 | Affected self-tests on PRs | The `changes` job runs `ops/scripts/ci-select.mjs`. On a PR it maps each changed path to self-test groups (`packages`, `hooks`, `scripts`, `dashboard`) with the globs in `ops/scripts/lib/ci-paths.mjs`; every heavy step but install, `ensure-native` and typecheck is gated on one group, and a job runs only when one of its steps can. A path no glob matches selects every group. A rule must name every group whose commands load a file it matches; `ci-select.selftest.mjs` follows each gated command's imports and fails otherwise. Paths built at run time and folders a self-test scans (`plugins/`, `migrations/`) are mapped by hand, each with a pinned check. A PR is classified with its base's copy of `ci-select.mjs` and the map, so it cannot narrow its own run (a base without them selects every group). A docs-only PR (`docs/`, `changelog/`, `CHANGELOG.md`, `README.md`) selects none and skips the three self-test jobs. A failed diff fails `changes`. Pushes (`stage`, `main`, `train/**`) and manual runs select every group, so the full suite still runs before anything lands. The one exception is a merge-train landing on `stage` whose tree a passed full train run already tested: it selects none (the job reads that run with `actions: read`; docs/shipping.md, "Merge train"). `leak-scan` and `changelog` always run, and `pr-text.yml` is its own workflow. `node ops/scripts/ci-select.mjs --files <a>,<b>` shows what a change would select. |
 | Superseded runs | A newer push to a PR, or to a train branch (`train/**`), cancels that PR's or train's running `ci` run (and `pr-text` its older run). Pushes to `main` and `stage` and manual runs have a group per commit and are never cancelled, so the run `--prepare` waits for stays alive. |
-| Self-test jobs | `checks` (typecheck, package and hook self-tests; it runs on Node 26, the current release, and on pushes and manual runs also on Node 24, the floor; PRs run Node 26 only), `checks-scripts` (the parallel suite and script self-tests) and `checks-dashboard` (control-plane build and the rest) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order, and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Add a new self-test to the job with the least time in the CI log. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
+| Self-test jobs | `checks` (typecheck, package and hook self-tests; it runs on Node 26, the current release, and on pushes and manual runs also on Node 24, the floor; PRs run Node 26 only), `checks-scripts` (the parallel suite and script self-tests) and `checks-dashboard` (control-plane build and the rest) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order, and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Most self-tests are not `- run:` lines of their own but entries in a parallel runner's list (next row): add a new self-test to the runner of the job with the least time in the CI log. Give it its own `- run:` line only when `ci-select.selftest.mjs` pins its direct command. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
 | Browser job | `dashboard-e2e` runs the dashboard [end-to-end suite](dashboard.md#end-to-end-suite) (15 flow cases in headless Chrome, a production build, about 3 minutes plus the build, a cached Next build). It runs when the `dashboard` group is selected, so a docs-only PR skips it, and on GitHub-hosted `ubuntu-latest` like the self-test jobs; if the image ever lacks Google Chrome it fetches Playwright's Chromium. Its steps are named steps with a `run:` key, not `- run:` lines, so `release.mjs` and `ci-local.mjs` do not replay it. A failing run uploads its screenshots and server logs as the `e2e-output` artifact. |
 | Short jobs | `leak-scan`, `changelog`, `changes` and `pr-text.yml` take seconds and run on `ubuntu-latest`, so they never queue behind a self-test job. Each hosted job bills at least one minute, about 4 per PR push. |
-| Parallel self-tests | Inside `checks-scripts`, `ci-parallel-selftests.mjs` runs the independent versions, pipeline and other listed self-tests concurrently. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
+| Parallel self-tests | Five runners start self-tests concurrently in one bounded worker pool each (`ops/scripts/lib/parallel-runner.mjs`), longest first: `ci-parallel-packages.mjs` (the nine packages' `selftest` scripts, expanded from each `package.json`, plus the core-lib quota and outcome tests), `ci-parallel-hooks.mjs` and `ci-parallel-checks-scripts.mjs` in `checks`, `ci-parallel-selftests.mjs` (versions, pipeline, train and the other script self-tests) in `checks-scripts`, and `ci-parallel-dashboard-scripts.mjs` in `checks-dashboard`. A multi-part script is listed one `--part` per entry, so the pool bounds every process; `ci-parallel-selftests.selftest.mjs` fails when a runner's part list differs from the parts the script fans out to itself. The pool size is the CPU count, at least 4 and at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners); `DODD_SELFTEST_CONCURRENCY` overrides it. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
 
 **The runner.** Every Linux job runs on GitHub-hosted `ubuntu-latest`. No workflow reads a runner
 variable or names a self-hosted runner, and `release.selftest.mjs` fails if one does. Never
@@ -106,6 +113,54 @@ a fork would run on that machine. macOS stays hosted and follows the rules above
 The Dodd band (a mod of the `dodd` plugin) has its own tests, which need the `claude`
 CLI and are not in CI: `claude plugin test plugins/dodd`, and `claude plugin validate
 plugins/dodd`. Run both after changing `plugins/dodd/hooks/band.tsx`.
+
+### Hostile-input harness
+
+Run `node ops/scripts/hostile-harness.mjs` before opening a PR that touches `ops/scripts/`, `packages/core-lib/`
+or any code that resolves, compares or prints a path or a configuration value. It is also in CI as
+`hostile-harness.selftest.mjs`. Everything happens under one temporary folder: no network, no port, no
+dashboard, and the real user profile is never read (`move-workspace` gets a fake `--home`). Options:
+`--list` (the cases and what each guards), `--case <id>[,<id>]`, `--json`, `--keep` (keep the temp folder of a failing case).
+Exit 0 when every case passes, 1 when one fails.
+
+| Case | What it asserts |
+| --- | --- |
+| `entry-via-junction` | `state-inventory`, `dodd doctor --plan` and `doctor` reached through a junction or symlink to the core still run and print JSON (the `isMainModule` check compares real paths). |
+| `roots-roundtrip` | A workspace under a folder with spaces, unicode, a decomposed accent, `$&`/`$1` sequences, quotes, a leading dash, `%VAR%`, `=` and `,`, or a path past 260 characters is found, named back exactly and read (`state-inventory`, `state-backup` plan, create and verify, `doctor`) with no stack trace. Names the OS refuses are skipped and reported. |
+| `no-secret-echo` | With secret-shaped values in the environment, `.env`, `dodd.config.yaml` and a log, none of `doctor` (text and JSON), `dodd` (plan and unknown action), `state-inventory`, `state-backup`, `leak-scan --text` or `move-content` prints a value, in plain, JSON-escaped, percent-encoded or base64 form. The report names the variable, never the value. |
+| `move-content-confined` | `move-content --apply` refuses a source or target that leaves `content/` lexically (`..`, a drive) or through a junction inside it, and never changes the folder a junction points to. |
+| `move-content-literal-names` | A folder named with `$&`, `$1`, `$$`, spaces and unicode moves, its references are rewritten character for character, and `--rollback` restores the tree byte for byte. |
+| `backup-links-not-followed` | `state-backup create` refuses a junction standing in for state, and with `--allow-links` never copies what it points to. |
+| `setup-hostile-names` | `dodd setup` under an org folder with `$&`, `$1`, spaces and unicode creates the workspace, links `dodd-core`, records that exact path in `installs.json` and is idempotent; a workspace name with a trailing dot or space, a path that leaves the org, and an org folder inside the core are refused before anything is created. |
+| `move-workspace-literal` | (Windows) `move-workspace` to a path with `$&` rewrites a stored transcript and a file in the moved folder to that exact path, and `--rollback` restores them. |
+
+Each case lists the council findings of its class in `refs` (`hostile-harness.mjs`). The fixtures
+(`lib/hostile-fixtures.mjs`) build secret shapes from fragments at run time, so the repository holds no token
+shape. To cover a new command, add a case that runs it through `ctx.runChecked` (which applies the secret and
+stack-trace checks) and asserts what must stay true of the files around it. A case never leaves the
+temp folder; `hostile-harness.selftest.mjs` aims the detectors at planted leaks and checks every case.
+
+### Entry-point smoke
+
+Run `node ops/scripts/entry-smoke.mjs --base origin/stage` before opening a PR that changes code under `ops/`,
+`packages/`, `services/` or `plugins/`. A unit test imports a module; a user runs the command, and a missing import, a
+renamed export, a registry row without an action or a script that exits silently only shows up then (core #21 shipped a
+full `doctor` that crashed on a missing import with both reviewers at 9/10). It is also in CI as `entry-smoke.selftest.mjs`.
+
+- **Which entry points.** The files changed since `--base` (plus uncommitted and untracked files), `--files a,b`, or `--all`.
+  A static import graph over `ops/`, `packages/`, `services/`, `plugins/` and the control-plane scripts maps each changed
+  file to the entry points that import it, directly or through other modules; a changed workspace package selects whoever imports
+  it. A change to `lib/action-registry.json` selects `dodd.mjs`; a change to the smoke itself selects all. A changed file no
+  entry point reaches is listed ("no entry point reaches"): say in the PR which command reaches it and run that.
+- **What runs.** `ops/scripts/lib/entry-smoke-specs.mjs` holds one spec per entry point: the real arguments, the exit codes it may
+  end with and the output shape (JSON keys, a pattern). Each case gets a fresh workspace, home and temp folder under one temporary
+  folder, with no network and no port. Every case also fails on a stack trace, a missing-module error, a secret value in the output
+  or a silent exit 0. `dodd.mjs` gets one `--plan` case per promised action (a pinned list, so a deleted registry row is noticed);
+  `doctor` runs both `--quick` and the full path; the MCP server is started and asked for `initialize` and `tools/list`;
+  every hook is fed an event and must exit 0 without a crash.
+- **Adding an entry point.** A new script under `ops/scripts`, a hook in the action registry or a file in `services/mcp/bin` needs a
+  spec, or a row in `SKIPPED` that says why it is not smoked and what covers it; `entry-smoke.selftest.mjs` fails otherwise.
+- Options: `--list`, `--entry <path>[,<path>]`, `--json`. Exit 0 when all selected entry points pass, 1 when one fails.
 
 ## Checking an install
 
@@ -525,10 +580,6 @@ again with `--already-moved` (dry run, then `--apply`, apps closed). It finishes
 what that version missed, and gives back the bytes it removed from Codex session
 files, so Codex's thread history lines up again. A second pass reports zeros.
 
-`ops/scripts/migrate-dodd-rename.mjs` is the 0.2.0 rename of a workspace's own
-names (see `CHANGELOG.md`). It works the same way: a dry run first, `--apply`,
-`--rollback`, and `--user` for the user-level Claude settings.
-
 ## Moving content
 
 `move-workspace.mjs` moves whole checkouts and workspaces on disk. Moving folders
@@ -598,6 +649,55 @@ Get-ChildItem <workspace>\.dodd\jobs\logs -Recurse -Filter *.log | Where-Object 
 
 `scheduler.log` rotates itself at 2 MB. Run history in `run-state.db` is small and
 is kept.
+
+### Scratch folders
+
+Throwaway work (a release rehearsal, a review checkout, a headless browser profile, a
+disposable install) goes under one root, `<os temp>/dodd-scratch/` (`%TEMP%\dodd-scratch`
+on Windows, `$TMPDIR/dodd-scratch` or `/tmp/dodd-scratch` elsewhere, made absolute when
+`TMPDIR`/`TEMP` is relative; inside WSL it is the Linux `/tmp`, a different folder from the
+Windows one). Never directly in the temp folder, and never a folder without an owner marker:
+the sweeper treats a folder it cannot attribute as possibly live.
+
+- **From a script:** `createScratch(label)` in `ops/scripts/lib/scratch.mjs` makes
+  `<root>/<run-id>-<label>` with an owner marker (`.dodd-scratch-owner.json`: pid, parent pid,
+  `T3CODE_THREAD_ID` when set, platform, created, `keep_until`) and removes the folder when the
+  process ends: normal exit, `process.exit`, an uncaught error, and SIGINT, SIGTERM, SIGHUP and
+  (on Windows) SIGBREAK. If the program handles a signal itself, the folder stays until it exits.
+  `{ keep: true }` or `handle.keep()` leaves it; `keepUntil` also protects it from the sweeper
+  until then. Removal retries a file another process holds, clears read-only files, handles
+  Windows long paths, never follows a symlink or junction and refuses a folder that turns into
+  a link while it is being removed.
+- **From a shell or an agent:** `DIR=$(node ops/scripts/scratch.mjs new <label> [--keep-until 12h])`
+  makes the marked folder and prints its path; `node ops/scripts/scratch.mjs rm "$DIR"` removes it
+  (only an absolute path of a folder directly under the root; an empty or relative argument, a link
+  a folder whose owner process is still running and one whose `keep_until` is in the future are refused unless the owner is the shell running the command or, for `keep_until`, the folder was made under the same `T3CODE_THREAD_ID`; `--force` overrides both).
+  The marker names the shell that ran the command as the owner (`--owner-pid` overrides it), but
+  that shell is often gone a second later (one per tool call), so the folder is also kept until
+  `--keep-until`, 24 hours from now by default.
+- **The root must be ours:** a `dodd-scratch` that is a link, or belongs to another user on a
+  shared `/tmp`, is refused by the helper, the CLI and the sweeper.
+- **What a hard kill leaves behind** (SIGKILL, power loss, "End task") is removed by
+  `ops/scripts/scratch-sweep.mjs`. It prints a dry run by default; `--apply` removes. A folder
+  with a valid marker goes when its owner pid is gone and it is older than `--max-age-hours` (24)
+  or its `keep_until` has passed; then, oldest first, the folders whose owner is gone go until the
+  root fits `--cap-gib` (20), and it stops the moment it fits (the size is measured again before
+  each removal). The cap never takes a folder younger than `--cap-min-age-hours` (default
+  `--max-age-hours`), so at the defaults it adds nothing to the age rule. A running owner and a `keep_until`
+  in the future are never removed, even over the cap. A marker written on another platform (a
+  Windows pid seen from WSL) cannot be checked, so that folder waits 7 days. **A folder with no
+  valid marker** (missing, unreadable, a non-numeric pid, a bad time) has an unknown owner: it may be
+  a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
+  inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
+  so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone. The
+  `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
+  it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you
+  expect.
+- **`update-acceptance.mjs`** puts its disposable install here by default, copies `report.md`,
+  `report.json` and `logs/` to an evidence folder (`--evidence <dir>`, default
+  `<os temp>/dodd-evidence/<folder name>`) and deletes the install at the end unless `--keep-install`
+  (then it stays 7 days). If the copy fails, the install is kept (7 days) and the run exits nonzero.
+  An explicit `--out` is the caller's, is never deleted, and may not be inside the scratch root (refused when the path as given or where it really leads is under it, so a junction or symlink into it, or one inside a folder of it, counts).
 
 ## Troubleshooting
 

@@ -41,15 +41,35 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { decide, holdDecision, outwardDecision } from "./git-guard-lib.mjs";
-import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
+import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
 import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 
 /** The core checkout this plugin runs from: where the leak scan looks for the denylist. */
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+// Keep the scanner off the hot path. Only outwardDecision knows which text needs scanning.
+const require = createRequire(import.meta.url);
+// require() of an ES module needs Node 22.12+ (the repo requires 24+). If the scanner cannot
+// load, the outward text is unchecked, so fail closed: a finding makes the guard ask.
+function scan(text) {
+  let rules;
+  try {
+    rules = require("../../../ops/scripts/lib/leak-rules.mjs");
+  } catch (e) {
+    return [{ line: 0, rule: "scanner-unavailable", shown: `the leak scanner could not load (${e.code ?? e.message})` }];
+  }
+  return rules.scanOutward(text, CORE);
+}
+
+// The standalone hook historically filters the original stdin, before JSON decoding.
+export function needsGitGuard(raw) {
+  return process.env.DODD_GIT_GUARD !== "0" && /git|\bgh\b/i.test(raw);
+}
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -63,7 +83,7 @@ function readStdin() {
   }).finally(() => process.stdin.destroy());
 }
 
-/** The workspace: DODD_HOME (or JARVIS_HOME) when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
+/** The workspace: DODD_HOME when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
 function workspace(cwd, env) {
   const isDir = (p) => {
     try {
@@ -72,11 +92,11 @@ function workspace(cwd, env) {
       return false;
     }
   };
-  const homeVar = env.DODD_HOME || env.JARVIS_HOME;
+  const homeVar = env.DODD_HOME;
   if (homeVar && isDir(path.join(homeVar, "content"))) return path.resolve(homeVar);
   let dir = cwd ? path.resolve(cwd) : null;
   while (dir) {
-    if ((fs.existsSync(path.join(dir, "dodd.config.yaml")) || fs.existsSync(path.join(dir, "jarvis.config.yaml"))) && isDir(path.join(dir, "content"))) return dir;
+    if (fs.existsSync(path.join(dir, "dodd.config.yaml")) && isDir(path.join(dir, "content"))) return dir;
     const up = path.dirname(dir);
     if (up === dir) break;
     dir = up;
@@ -84,18 +104,12 @@ function workspace(cwd, env) {
   return null;
 }
 
-async function main() {
-  if (process.env.DODD_GIT_GUARD === "0") return;
-  const raw = await readStdin();
-  // Fast path: nothing to look at without "git" (or a gh call) in the payload.
-  if (!/git|\bgh\b/i.test(raw)) return;
-  let input;
-  try {
-    input = JSON.parse(raw || "{}");
-  } catch (e) {
-    process.stderr.write(`dodd git-guard: unreadable hook input, allowed (${e.message})\n`);
-    return;
-  }
+/**
+ * Evaluate the git guard (protected checkouts/branches, release hold, outward text)
+ * for one PreToolUse payload. Returns { decision: "deny"|"ask", reason } or null.
+ * Both entry points use needsGitGuard on stdin before calling this.
+ */
+export function evaluateGitGuard(input) {
   let verdict = null;
   try {
     const cwd = input.cwd || process.cwd();
@@ -110,21 +124,38 @@ async function main() {
     // carries a local path, this machine's name or an org term. Its own fail-open.
     if (!verdict && process.env.DODD_OUTWARD_GUARD !== "0") {
       try {
-        verdict = outwardDecision(input, { scan: (text) => scanOutward(text, CORE), repoOf: (dir) => gitInfo(dir).repo ?? null });
+        verdict = outwardDecision(input, { scan, repoOf: (dir) => gitInfo(dir).repo ?? null });
       } catch (e) {
         process.stderr.write(`dodd git-guard: outward-text check skipped (${e.message})\n`);
       }
     }
   } catch (e) {
     process.stderr.write(`dodd git-guard: could not parse the command, allowed (${e.message})\n`);
+    return null;
+  }
+  if (!verdict) return null;
+  return { decision: verdict.decision === "ask" ? "ask" : "deny", reason: verdict.reason };
+}
+
+export async function runStandalone() {
+  if (process.env.DODD_GIT_GUARD === "0") return;
+  const raw = await readStdin();
+  // Fast path: nothing to look at without "git" (or a gh call) in the payload.
+  if (!needsGitGuard(raw)) return;
+  let input;
+  try {
+    input = JSON.parse(raw || "{}");
+  } catch (e) {
+    process.stderr.write(`dodd git-guard: unreadable hook input, allowed (${e.message})\n`);
     return;
   }
+  const verdict = evaluateGitGuard(input);
   if (!verdict) return;
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
-        permissionDecision: verdict.decision === "ask" ? "ask" : "deny",
+        permissionDecision: verdict.decision,
         permissionDecisionReason: verdict.reason,
       },
     }),
@@ -132,6 +163,8 @@ async function main() {
 }
 
 // No process.exit(): it can cut off piped stdout.
-main()
-  .catch((e) => process.stderr.write(`dodd git-guard: ${e?.message ?? e}, allowed\n`))
-  .finally(() => (process.exitCode = 0));
+if (isMainModule(import.meta.url)) {
+  runStandalone()
+    .catch((e) => process.stderr.write(`dodd git-guard: ${e?.message ?? e}, allowed\n`))
+    .finally(() => (process.exitCode = 0));
+}

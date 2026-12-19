@@ -31,7 +31,7 @@ const NextAction = z.object({
   action: ActionText,
   evidence: z.array(EvidencePath).max(4).optional(),
 }).strict();
-const NextActionOnDisk = NextAction.omit({ evidence: true }).extend({ evidence: z.unknown() });
+const NextActionOnDisk = NextAction.omit({ evidence: true }).extend({ evidence: z.unknown().optional() });
 
 export interface SessionLogMatch {
   path: string;

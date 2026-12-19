@@ -51,58 +51,70 @@ process.stdout.write(JSON.stringify({ request: req, cwd: process.cwd(), pack: pr
 `;
 const SCHEMA = { type: "object", properties: { text: { type: "string", maxLength: 20 } }, required: ["text"] };
 
-const ws = mkdtempSync(join(tmpdir(), "dodd pack mcp "));
-mkdirSync(join(ws, "content"), { recursive: true });
-mkdirSync(join(ws, ".dodd"), { recursive: true });
-const packDir = (id: string) => join(ws, "packs", id);
-function pack(id: string, tools: [string, string, Record<string, unknown>?][], core = ">=0.41.0 <1.0.0", secrets: string[] = []) {
-  const dir = packDir(id);
-  mkdirSync(join(dir, "modules", `${id}-mod`), { recursive: true });
-  mkdirSync(join(dir, "tools"), { recursive: true });
-  writeFileSync(join(dir, "modules", `${id}-mod`, "dodd.module.yaml"), `name: ${id}-mod\n`);
-  writeFileSync(join(dir, "tools", "handler.mjs"), HANDLER);
-  writeFileSync(join(dir, "tools", "helper.mjs"), "export const helper = 1;\n");
-  const lines = tools.map(([cid, name, extra = {}]) => {
-    writeFileSync(join(dir, "tools", `${cid}.json`), JSON.stringify({ schema: "dodd.tool/1", name, description: `Fixture ${name}.`, inputSchema: SCHEMA, grants: ["task.get"], handler: "tools/handler.mjs", ...extra }));
-    return `  - { id: ${cid}, type: tool, entry: tools/${cid}.json, files: [tools/] }`;
-  });
-  writeFileSync(join(dir, "dodd.pack.yaml"), ["schema: dodd.pack/1", `id: ${id}`, "version: 1.0.0", "packApi: 1", "host:", `  core: "${core}"`, ...(secrets.length ? [`requires: { secrets: [${secrets.join(", ")}] }`] : []), "contributions:", ...lines, ""].join("\n"));
-}
-pack("fx-tools", [["echo", "fx_echo"], ["slow", "fx_slow", { timeoutMs: 3000 }], ["orphan", "fx_orphan", { timeoutMs: 20000 }], ["crash", "fx_crash"], ["clash", "task_get"], ["land", "wt_land"],
-  ["bad", "fx_bad", { inputSchema: { type: "object", properties: { o: { type: "object" } } } }], ["dup", "fx_dup"],
-  ["plain", "fx_plain", { grants: [] }], ["nogrant", "fx_nogrant"]], undefined, ["FX_DECLARED", "DODD_MCP_BRIDGE_TOKEN"]);
-pack("fx-other", [["dup", "fx_dup"], ["other", "fx_other"]]);
-pack("fx-off", [["offtool", "fx_offtool"]]);
-pack("fx-held", [["heldtool", "fx_heldtool"]], ">=99.0.0");
-pack("fx-twin", [["twin", "fx_twin"]]);
-const roots = ["fx-tools", "fx-other", "fx-off", "fx-held", "fx-twin"].map((id) => join(packDir(id), "modules"));
-const config = (extra: string[] = []) => writeFileSync(join(ws, "dodd.config.yaml"), `moduleRoots:\n${[...roots, ...extra].map((r) => `  - ${JSON.stringify(r)}`).join("\n")}\n`);
-config();
-
 const coreVersion = JSON.parse(readFileSync(join(CORE, "package.json"), "utf8")).version as string;
-const host = { workspaceRoot: ws, coreRoot: CORE, coreVersion, readCandidates: (root: string) => moduleCandidates(moduleRootsOf(root, CORE)) };
-const store = openInstalledTaskGrantStore(ws);
-function grant(packId: string) {
-  const subject = installedTaskSubject(host, packId);
-  if (!subject) throw new Error(`no subject for ${packId}`);
-  store.write({ packId, grant: { ...subject, action: "task.get", projects: ["ORBIT"] }, ifRevision: store.snapshot().revision });
+
+function createFixtureWorkspace() {
+  const ws = mkdtempSync(join(tmpdir(), "dodd pack mcp "));
+  mkdirSync(join(ws, "content"), { recursive: true });
+  mkdirSync(join(ws, ".dodd"), { recursive: true });
+  const packDir = (id: string) => join(ws, "packs", id);
+  function pack(id: string, tools: [string, string, Record<string, unknown>?][], core = ">=0.41.0 <1.0.0", secrets: string[] = []) {
+    const dir = packDir(id);
+    mkdirSync(join(dir, "modules", `${id}-mod`), { recursive: true });
+    mkdirSync(join(dir, "tools"), { recursive: true });
+    writeFileSync(join(dir, "modules", `${id}-mod`, "dodd.module.yaml"), `name: ${id}-mod\n`);
+    writeFileSync(join(dir, "tools", "handler.mjs"), HANDLER);
+    writeFileSync(join(dir, "tools", "helper.mjs"), "export const helper = 1;\n");
+    const lines = tools.map(([cid, name, extra = {}]) => {
+      writeFileSync(join(dir, "tools", `${cid}.json`), JSON.stringify({ schema: "dodd.tool/1", name, description: `Fixture ${name}.`, inputSchema: SCHEMA, grants: ["task.get"], handler: "tools/handler.mjs", ...extra }));
+      return `  - { id: ${cid}, type: tool, entry: tools/${cid}.json, files: [tools/] }`;
+    });
+    writeFileSync(join(dir, "dodd.pack.yaml"), ["schema: dodd.pack/1", `id: ${id}`, "version: 1.0.0", "packApi: 1", "host:", `  core: "${core}"`, ...(secrets.length ? [`requires: { secrets: [${secrets.join(", ")}] }`] : []), "contributions:", ...lines, ""].join("\n"));
+  }
+  pack("fx-tools", [["echo", "fx_echo"], ["slow", "fx_slow", { timeoutMs: 3000 }], ["orphan", "fx_orphan", { timeoutMs: 20000 }], ["crash", "fx_crash"], ["clash", "task_get"], ["land", "wt_land"],
+    ["bad", "fx_bad", { inputSchema: { type: "object", properties: { o: { type: "object" } } } }], ["dup", "fx_dup"],
+    ["plain", "fx_plain", { grants: [] }], ["nogrant", "fx_nogrant"]], undefined, ["FX_DECLARED", "DODD_MCP_BRIDGE_TOKEN"]);
+  pack("fx-other", [["dup", "fx_dup"], ["other", "fx_other"]]);
+  pack("fx-off", [["offtool", "fx_offtool"]]);
+  pack("fx-held", [["heldtool", "fx_heldtool"]], ">=99.0.0");
+  pack("fx-twin", [["twin", "fx_twin"]]);
+  const roots = ["fx-tools", "fx-other", "fx-off", "fx-held", "fx-twin"].map((id) => join(packDir(id), "modules"));
+  const config = (extra: string[] = []) => writeFileSync(join(ws, "dodd.config.yaml"), `moduleRoots:\n${[...roots, ...extra].map((r) => `  - ${JSON.stringify(r)}`).join("\n")}\n`);
+  config();
+
+  const host = { workspaceRoot: ws, coreRoot: CORE, coreVersion, readCandidates: (root: string) => moduleCandidates(moduleRootsOf(root, CORE)) };
+  const store = openInstalledTaskGrantStore(ws);
+  function grant(packId: string) {
+    const subject = installedTaskSubject(host, packId);
+    if (!subject) throw new Error(`no subject for ${packId}`);
+    store.write({ packId, grant: { ...subject, action: "task.get", projects: ["ORBIT"] }, ifRevision: store.snapshot().revision });
+  }
+  const revoke = (packId: string) => store.write({ packId, grant: null, ifRevision: store.snapshot().revision });
+  /** Q36: each tool is exposed only by its own grant. */
+  function grantTool(packId: string, tool: string) {
+    const subject = installedTaskSubject(host, packId);
+    if (!subject) throw new Error(`no subject for ${packId}`);
+    store.writeToolGrant({ packId, tool, grant: { ...subject, tool }, ifRevision: store.snapshot().revision });
+  }
+  const revokeTool = (packId: string, tool: string) => store.writeToolGrant({ packId, tool, grant: null, ifRevision: store.snapshot().revision });
+  const machine = join(ws, ".dodd", "machine.yaml");
+  // fx_nogrant and fx_other get no tool grant: the pack's task.get grant alone must not expose them.
+  for (const p of ["fx-tools", "fx-other", "fx-off", "fx-twin"]) grant(p);
+  grantTool("fx-twin", "fx_twin");
+  for (const t of ["fx_echo", "fx_slow", "fx_orphan", "fx_crash", "fx_plain", "fx_dup", "fx_bad", "wt_land", "task_get"]) grantTool("fx-tools", t);
+  grantTool("fx-other", "fx_dup");
+  grantTool("fx-off", "fx_offtool");
+  writeFileSync(machine, "packOverrides:\n  fx-off: { enabled: false }\n");
+
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "DODD_HOME") env[k] = v;
+  Object.assign(env, { DODD_HOME: ws, DODD_NO_BROWSER: "1", DODD_MCP_BRIDGE_TOKEN: "fixture-not-for-tools",
+    FIXTURE_SECRET_TOKEN: "fixture-secret", ANTHROPIC_AUTH_TOKEN: "fixture-not-a-key", FX_DECLARED: "declared" });
+
+  return { ws, packDir, config, grant, revoke, grantTool, revokeTool, machine, env };
 }
-const revoke = (packId: string) => store.write({ packId, grant: null, ifRevision: store.snapshot().revision });
-/** Q36: each tool is exposed only by its own grant. */
-function grantTool(packId: string, tool: string) {
-  const subject = installedTaskSubject(host, packId);
-  if (!subject) throw new Error(`no subject for ${packId}`);
-  store.writeToolGrant({ packId, tool, grant: { ...subject, tool }, ifRevision: store.snapshot().revision });
-}
-const revokeTool = (packId: string, tool: string) => store.writeToolGrant({ packId, tool, grant: null, ifRevision: store.snapshot().revision });
-const machine = join(ws, ".dodd", "machine.yaml");
-// fx_nogrant and fx_other get no tool grant: the pack's task.get grant alone must not expose them.
-for (const p of ["fx-tools", "fx-other", "fx-off", "fx-twin"]) grant(p);
-grantTool("fx-twin", "fx_twin");
-for (const t of ["fx_echo", "fx_slow", "fx_orphan", "fx_crash", "fx_plain", "fx_dup", "fx_bad", "wt_land", "task_get"]) grantTool("fx-tools", t);
-grantTool("fx-other", "fx_dup");
-grantTool("fx-off", "fx_offtool");
-writeFileSync(machine, "packOverrides:\n  fx-off: { enabled: false }\n");
+
+type Fixture = ReturnType<typeof createFixtureWorkspace>;
 
 type Result = { isError?: boolean; content: { type: string; text?: string }[] };
 const text = (r: unknown) => (r as Result).content.map((c) => c.text ?? "").join("");
@@ -115,7 +127,8 @@ async function missing(c: Client, name: string) {
 }
 const listed = async (c: Client) => (await c.listTools()).tools.map((t) => t.name);
 
-async function exercise(c: Client, label: string, full: boolean) {
+async function exercise(c: Client, fx: Fixture, label: string, full: boolean) {
+  const { ws, packDir, config, grant, revoke, grantTool, revokeTool, machine } = fx;
   const names = await listed(c);
   check(`${label}: an active, granted tool is listed with its descriptor`, names.includes("fx_echo") &&
     JSON.stringify((await c.listTools()).tools.find((t) => t.name === "fx_echo")?.inputSchema) === JSON.stringify({ ...SCHEMA, additionalProperties: false }));
@@ -205,7 +218,7 @@ async function exercise(c: Client, label: string, full: boolean) {
 }
 
 /** bin/mcp-bridge.mjs in front of the HTTP server, through a TLS front; null without openssl. */
-async function realBridge(upstream: string): Promise<{ url: string; close: () => Promise<void> } | null> {
+async function realBridge(upstream: string, env: Record<string, string>): Promise<{ url: string; close: () => Promise<void> } | null> {
   const dir = mkdtempSync(join(tmpdir(), "dodd bridge tls "));
   const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
   const made = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1",
@@ -243,11 +256,11 @@ async function realBridge(upstream: string): Promise<{ url: string; close: () =>
   return { url, close: async () => { child.kill(); front.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
-const env: Record<string, string> = {};
-for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "DODD_HOME") env[k] = v;
-Object.assign(env, { DODD_HOME: ws, DODD_NO_BROWSER: "1", DODD_MCP_BRIDGE_TOKEN: "fixture-not-for-tools",
-  FIXTURE_SECRET_TOKEN: "fixture-secret", ANTHROPIC_AUTH_TOKEN: "fixture-not-a-key", FX_DECLARED: "declared" });
 const cleanups: (() => Promise<unknown> | void)[] = [];
+const fxStdio = createFixtureWorkspace();
+const fxHttp = createFixtureWorkspace();
+cleanups.push(() => rmSync(fxStdio.ws, { recursive: true, force: true }));
+cleanups.push(() => rmSync(fxHttp.ws, { recursive: true, force: true }));
 try {
   // Core alone: a workspace without packs lists exactly the core tools and still serves them.
   const bare = mkdtempSync(join(tmpdir(), "dodd core only "));
@@ -262,50 +275,55 @@ try {
     json(await coreOnly.callTool({ name: "task_list", arguments: {} }))?.total === 0);
   await coreOnly.close();
 
-  const stdio = new Client({ name: "pack-tools-stdio", version: "0" });
-  await stdio.connect(new StdioClientTransport({ command: process.execPath, args: [LAUNCHER], cwd: tmpdir(), env, stderr: "pipe" }));
-  cleanups.push(() => stdio.close());
-  await exercise(stdio, "stdio", true);
+  const runStdio = async () => {
+    const stdio = new Client({ name: "pack-tools-stdio", version: "0" });
+    await stdio.connect(new StdioClientTransport({ command: process.execPath, args: [LAUNCHER], cwd: tmpdir(), env: fxStdio.env, stderr: "pipe" }));
+    cleanups.push(() => stdio.close());
+    await exercise(stdio, fxStdio, "stdio", true);
+  };
 
-  const child = spawn(process.execPath, [LAUNCHER, "--http", "--host", "127.0.0.1", "--port", "0"], { env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
-  cleanups.push(() => { child.kill(); });
-  const url = await new Promise<string>((ok, fail) => {
-    let err = "";
-    const timer = setTimeout(() => fail(new Error(`HTTP server did not start: ${err}`)), 30_000);
-    child.stderr.on("data", (d: Buffer) => {
-      err += d;
-      const m = /at (http:\/\/127\.0\.0\.1:(\d+)\/mcp)/.exec(err);
-      if (m) { clearTimeout(timer); ok(m[1]); }
+  const runHttpAndBridge = async () => {
+    const child = spawn(process.execPath, [LAUNCHER, "--http", "--host", "127.0.0.1", "--port", "0"], { env: fxHttp.env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+    cleanups.push(() => { child.kill(); });
+    const url = await new Promise<string>((ok, fail) => {
+      let err = "";
+      const timer = setTimeout(() => fail(new Error(`HTTP server did not start: ${err}`)), 30_000);
+      child.stderr.on("data", (d: Buffer) => {
+        err += d;
+        const m = /at (http:\/\/127\.0\.0\.1:(\d+)\/mcp)/.exec(err);
+        if (m) { clearTimeout(timer); ok(m[1]); }
+      });
     });
-  });
-  check("http: the launcher listens on an ephemeral port", !["38472", "38473", "38474", "38475"].includes(new URL(url).port));
-  const httpClient = new Client({ name: "pack-tools-http", version: "0" });
-  await httpClient.connect(new StreamableHTTPClientTransport(new URL(url)));
-  cleanups.push(() => httpClient.close());
-  await exercise(httpClient, "http", true);
+    check("http: the launcher listens on an ephemeral port", !["38472", "38473", "38474", "38475"].includes(new URL(url).port));
+    const httpClient = new Client({ name: "pack-tools-http", version: "0" });
+    await httpClient.connect(new StreamableHTTPClientTransport(new URL(url)));
+    cleanups.push(() => httpClient.close());
+    await exercise(httpClient, fxHttp, "http", true);
 
-  // The real bridge launcher (bin/mcp-bridge.mjs) forwards only to HTTPS: a TLS front with a
-  // throwaway self-signed certificate stands in for the remote server. Without openssl, the
-  // in-process proxy is used and the test says so.
-  const bridge = (await realBridge(url)) ?? await (async () => {
-    console.log("SKIP real bridge launcher: openssl is not available; using the in-process proxy");
-    return startLoopbackProxy({
-      port: 0, upstreamUrl: "https://mcp.fixture.test/mcp", localToken: "fixture-local", upstreamHeaders: { Authorization: "Bearer fixture-upstream" },
-      fetchUpstream: (_u, init) => fetch(url, init),
-    });
-  })();
-  cleanups.push(() => bridge.close());
-  const bridged = new Client({ name: "pack-tools-bridge", version: "0" });
-  await bridged.connect(new StreamableHTTPClientTransport(new URL(bridge.url), { requestInit: { headers: { Authorization: "Bearer fixture-local" } } }));
-  cleanups.push(() => bridged.close());
-  await exercise(bridged, "bridge", false);
-  revokeTool("fx-tools", "fx_echo");
-  check("bridge: a cached call after the tool grant is revoked is refused", await missing(bridged, "fx_echo"));
+    // The real bridge launcher (bin/mcp-bridge.mjs) forwards only to HTTPS: a TLS front with a
+    // throwaway self-signed certificate stands in for the remote server. Without openssl, the
+    // in-process proxy is used and the test says so.
+    const bridge = (await realBridge(url, fxHttp.env)) ?? await (async () => {
+      console.log("SKIP real bridge launcher: openssl is not available; using the in-process proxy");
+      return startLoopbackProxy({
+        port: 0, upstreamUrl: "https://mcp.fixture.test/mcp", localToken: "fixture-local", upstreamHeaders: { Authorization: "Bearer fixture-upstream" },
+        fetchUpstream: (_u, init) => fetch(url, init),
+      });
+    })();
+    cleanups.push(() => bridge.close());
+    const bridged = new Client({ name: "pack-tools-bridge", version: "0" });
+    await bridged.connect(new StreamableHTTPClientTransport(new URL(bridge.url), { requestInit: { headers: { Authorization: "Bearer fixture-local" } } }));
+    cleanups.push(() => bridged.close());
+    await exercise(bridged, fxHttp, "bridge", false);
+    fxHttp.revokeTool("fx-tools", "fx_echo");
+    check("bridge: a cached call after the tool grant is revoked is refused", await missing(bridged, "fx_echo"));
+  };
+
+  await Promise.all([runStdio(), runHttpAndBridge()]);
 } catch (err) {
   check("pack tool transports ran to completion", false, String((err as Error)?.stack ?? err));
 } finally {
   for (const c of cleanups.reverse()) await Promise.resolve(c()).catch(() => {});
-  rmSync(ws, { recursive: true, force: true });
 }
 
 console.log(`\n${pass}/${total} pack tool checks passed`);

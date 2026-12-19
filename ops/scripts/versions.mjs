@@ -69,7 +69,7 @@ const fail = (msg, code = 1) => {
 };
 const wsArg = opt('--ws') || process.env.DODD_HOME;
 // A workspace has content/ or its config (a new one may not have content/ yet).
-const isWorkspace = (d) => ['content', 'dodd.config.yaml', 'jarvis.config.yaml'].some((f) => fs.existsSync(path.join(d, f)));
+const isWorkspace = (d) => ['content', 'dodd.config.yaml'].some((f) => fs.existsSync(path.join(d, f)));
 const WS = wsArg && isWorkspace(wsArg) ? path.resolve(wsArg) : null;
 const PORT = Number(opt('--port') || 38472);
 
@@ -389,7 +389,10 @@ async function selectionRollback(state, sel) {
   say(flag('--revert-migrations') ? 'The migration run of that transaction is reverted too.' : 'Workspace migrations stay applied (--revert-migrations reverts the run of the transaction you leave).');
   if (!YES) return say('\nNothing changed. Run again with --yes to roll back.');
   await refuseWhileDashboardRuns();
-  const b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } });
+  let b;
+  // begin() writes the journal; a disk that refuses it must end in a sentence, not a stack trace (update-acceptance --faults, f-journal-write)
+  try { b = begin({ workspace: WS, root: ROOT, kind: 'rollback', from: { repos: from } }); }
+  catch (error) { fail(error.code === 'txn-write' ? `${error.message}. Nothing was switched, and the half-made journal was removed.` : error.message); }
   if (!b.ok) fail(`${b.code}: ${b.message}`);
   const { txn } = b;
   try {

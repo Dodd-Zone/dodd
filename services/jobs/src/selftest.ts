@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import parser from "cron-parser";
-import { aliasLegacyEnv, repoRootFrom, resolveWorkspace, withLegacyEnv } from "@dodd/core-lib";
+import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import { defaultJobGroup, discoverModules, listModules, loadWorkspaceConfig, moduleContributions, resolveModuleConfig, writeJobEnabled, type JobConfig } from "@dodd/job-config";
 import { discoverJobDefinitions, jobSources } from "./discover.ts";
 import { renderPrompt } from "./render.ts";
@@ -404,21 +404,24 @@ const wsN = await executeJob(nodeWs, "manual", { store, repoRoot, workspaceRoot:
 check("node job gets the workspace and core roots", wsN?.status === "success", `exit ${wsN?.exitCode}`);
 
 // Use both prefixes and mixed case. The child checks keys only and can still
-// see normal job metadata and its legacy alias.
+// see Dodd job metadata without generated aliases.
 {
   const keys = ["DODD_MCP_BRIDGE_TOKEN", "DODD_MCP_BRIDGE_HEADERS", "JARVIS_MCP_BRIDGE_TOKEN", "jarvis_mcp_bridge_headers"];
   const previous = keys.map((key) => process.env[key]);
+  const previousName = process.env.JARVIS_JOB_NAME;
   const script = `
     const leaked = Object.keys(process.env).some((key) => /^(DODD|JARVIS)_MCP_BRIDGE_(TOKEN|HEADERS)$/i.test(key));
-    process.exit(leaked || !process.env.DODD_JOB_NAME || !process.env.JARVIS_JOB_NAME ? 1 : 0);
+    process.exit(leaked || !process.env.DODD_JOB_NAME || process.env.JARVIS_JOB_NAME !== undefined ? 1 : 0);
   `;
   try {
+    delete process.env.JARVIS_JOB_NAME;
     for (const key of keys) process.env[key] = "fixture";
     const job: JobConfig = { ...nodeOk, name: "node-env-test", exec: { base: "code", command: process.execPath, args: ["-e", script] } };
     const result = await executeJob(job, "cron", { store, repoRoot, logDir, lockPath });
-    check("scheduled node child has job metadata and no bridge credential keys", result?.status === "success");
+    check("scheduled node child receives Dodd metadata without aliases or bridge credentials", result?.status === "success");
     check("running the job preserves the parent bridge credential keys", keys.every((key) => Object.hasOwn(process.env, key)));
   } finally {
+    if (previousName !== undefined) process.env.JARVIS_JOB_NAME = previousName;
     keys.forEach((key, i) => {
       if (previous[i] === undefined) delete process.env[key];
       else process.env[key] = previous[i];
@@ -893,24 +896,20 @@ check("localDateInTz UTC baseline", localDateInTz("UTC", new Date("2026-06-10T21
     writeFileSync(join(legacyRoot, "twice", "jarvis.module.yaml"), "name: twice\n");
     writeFileSync(join(legacyRoot, "twice", "dodd.module.yaml"), "name: twice\n");
     const ld = discoverModules({ moduleRoots: [legacyRoot], codeRoot: legacyRoot });
-    check("a module with the old jarvis.module.yaml is still discovered", ld.jobs.some((j) => j.name === "old-job"), JSON.stringify(ld.errors));
-    check("a module folder with both manifest names is an error", ld.errors.some((e) => e.message.includes("both dodd.module.yaml and jarvis.module.yaml")));
+    check("an old manifest alone contributes no module or job", !ld.modules.some((m) => m.name === "old") && !ld.jobs.some((j) => j.name === "old-job"));
+    check("a Dodd manifest loads even alongside an old one", ld.modules.some((m) => m.name === "twice") && ld.errors.length === 0, JSON.stringify(ld.errors));
 
     const oldWs = mkdtempSync(join(tmpdir(), "dodd-oldws-"));
     mkdirSync(join(oldWs, ".jarvis"), { recursive: true });
     writeFileSync(join(oldWs, "jarvis.config.yaml"), "jobs:\n  old-job:\n    enabled: false\n");
-    const oldPaths = resolveWorkspace("/unused", { JARVIS_HOME: oldWs });
-    check("JARVIS_HOME still selects the workspace", oldPaths.root === oldWs);
-    check("an unmigrated workspace keeps its .jarvis state folder", oldPaths.stateDir === join(oldWs, ".jarvis"));
-    check("the old jarvis.config.yaml is read when it is the only one", loadWorkspaceConfig(oldWs).config.jobs?.["old-job"]?.enabled === false);
+    check("JARVIS_HOME alone leaves the code root selected", resolveWorkspace(legacyRoot, { JARVIS_HOME: oldWs }).root === legacyRoot);
+    const oldPaths = resolveWorkspace(legacyRoot, { DODD_HOME: oldWs, JARVIS_HOME: legacyRoot });
+    check("DODD_HOME selects the workspace even with JARVIS_HOME present", oldPaths.root === oldWs);
+    check("only .dodd is selected for state", oldPaths.stateDir === join(oldWs, ".dodd"));
+    check("the old config is ignored", !loadWorkspaceConfig(oldWs).exists);
     writeJobEnabled(oldWs, "old-job", true);
-    check("a write goes to the old config file, never a second one", readFileSync(join(oldWs, "jarvis.config.yaml"), "utf8").includes("enabled: true") && !existsSync(join(oldWs, "dodd.config.yaml")));
-    check("no .dodd folder is created next to .jarvis", !existsSync(join(oldWs, ".dodd")));
-    const childEnv = withLegacyEnv({ DODD_JOB_NAME: "x" });
-    check("child jobs also get the old JARVIS_* names", childEnv.JARVIS_JOB_NAME === "x");
-    const aliased: NodeJS.ProcessEnv = { JARVIS_SCHEDULER: "0", DODD_LESSONS: "1", JARVIS_LESSONS: "0" };
-    aliasLegacyEnv(aliased);
-    check("an old variable fills its new name, a set new name wins", aliased.DODD_SCHEDULER === "0" && aliased.DODD_LESSONS === "1");
+    check("writes use the Dodd config", loadWorkspaceConfig(oldWs).config.jobs?.["old-job"]?.enabled === true);
+    check("old files are left alone", readFileSync(join(oldWs, "jarvis.config.yaml"), "utf8") === "jobs:\n  old-job:\n    enabled: false\n");
     rmSync(legacyRoot, { recursive: true, force: true });
     rmSync(oldWs, { recursive: true, force: true });
   }

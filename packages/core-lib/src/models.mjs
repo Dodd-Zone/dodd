@@ -110,22 +110,16 @@ export function parseSimpleYaml(text) {
   return parseBlock(0);
 }
 
-/** Extract `advisor.models` from `<home>/dodd.config.yaml` (or `jarvis.config.yaml`), or null. */
+/** Extract `advisor.models` from `<home>/dodd.config.yaml`, or null. */
 export function readWorkspaceModelOverrides(home) {
   if (!home) return null;
-  for (const name of ["dodd.config.yaml", "jarvis.config.yaml"]) {
-    const file = path.join(home, name);
-    try {
-      if (!fs.existsSync(file)) continue;
-      const raw = fs.readFileSync(file, "utf8");
-      if (!/^advisor:\s*$/m.test(raw)) return null;
-      const parsed = parseSimpleYaml(raw);
-      return parsed?.advisor?.models ?? null;
-    } catch {
-      return null;
-    }
+  try {
+    const raw = fs.readFileSync(path.join(home, "dodd.config.yaml"), "utf8");
+    if (!/^advisor:\s*$/m.test(raw)) return null;
+    return parseSimpleYaml(raw)?.advisor?.models ?? null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /** Merge `override` onto `base` (custom models prepend so they match first; targets merge per archetype). */

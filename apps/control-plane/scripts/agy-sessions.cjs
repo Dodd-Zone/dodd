@@ -118,7 +118,7 @@ function summariseToolInput(name, args) {
 
 /** Try to read cwd from .dodd/presence/<sessionId>.json when DODD_HOME is set. */
 function presenceCwd(sessionId) {
-  const home = process.env.DODD_HOME || process.env.JARVIS_HOME;
+  const home = process.env.DODD_HOME;
   if (!home) return null;
   try {
     const rec = JSON.parse(fs.readFileSync(path.join(home, ".dodd", "presence", `${sessionId}.json`), "utf8"));

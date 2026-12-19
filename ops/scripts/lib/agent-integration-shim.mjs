@@ -25,7 +25,7 @@ const CORE = fileURLToPath(new URL("../../../", import.meta.url));
 /** The workspace the script will use: the last --ws (as the scripts read it), else DODD_HOME. */
 function workspaceOf(argv, env) {
   const i = argv.lastIndexOf("--ws");
-  const raw = (i >= 0 ? argv[i + 1] : undefined) ?? env.DODD_HOME ?? env.JARVIS_HOME;
+  const raw = (i >= 0 ? argv[i + 1] : undefined) ?? env.DODD_HOME;
   return raw && !raw.startsWith("--") && raw.trim() ? path.resolve(raw.trim()) : null;
 }
 

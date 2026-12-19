@@ -11,7 +11,7 @@
 //   node ops/scripts/migrate.mjs --plan --json                 # the dry run: each pending migration's plan and declared writes
 //   node ops/scripts/migrate.mjs --revert <run id> [--yes]     # undo one --apply run (its journaled writes), newest first
 //
-// The workspace is --ws, else DODD_HOME (or JARVIS_HOME). Status changes nothing.
+// The workspace is --ws, else DODD_HOME. Status changes nothing.
 // --apply shows the plan and asks first (unless --yes) and makes one run: every write
 // is journaled in <state>/migrations/runs/<run id>/ (lib/migration-runs.mjs), a failed
 // run is reverted, and <state>/migrations.json records what ran with its run id.
@@ -37,7 +37,7 @@ const fail = (msg) => {
   process.exit(2);
 };
 
-const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const wsArg = opt('--ws') || process.env.DODD_HOME;
 if (!wsArg) fail('pass --ws <workspace> (or set DODD_HOME)');
 const WS = path.resolve(wsArg);
 if (!fs.existsSync(path.join(WS, 'content'))) fail(`${WS} has no content/ folder; is it a workspace?`);

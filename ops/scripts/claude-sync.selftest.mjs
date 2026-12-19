@@ -135,6 +135,12 @@ try {
 
   const stdioDesired = desiredClaudeMcp({ transport: "stdio", ws: path.join(tmp, "ws"), coreDir: path.join(tmp, "core") });
   check("desiredClaudeMcp: --stdio emits node launcher + DODD_HOME", stdioDesired.type === "stdio" && stdioDesired.command === "node" && stdioDesired.env.DODD_HOME === path.join(tmp, "ws"), stdioDesired);
+  const stdio = { transport: "stdio", ws: path.join(tmp, "ws"), coreDir: path.join(tmp, "core"), claudeJson: cj };
+  const stale = { ...stdioDesired, env: { JARVIS_HOME: stdio.ws } };
+  fs.writeFileSync(cj, JSON.stringify({ mcpServers: { dodd: stale } }));
+  check("a stale workspace key cannot satisfy a stdio registration", !checkClaudeMcp(stdio).configured);
+  fs.writeFileSync(cj, JSON.stringify({ mcpServers: { dodd: stdioDesired } }));
+  check("the generated Dodd registration matches without an alias", checkClaudeMcp(stdio).configured && !("JARVIS_HOME" in stdioDesired.env));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

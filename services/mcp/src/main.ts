@@ -12,15 +12,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolveWorkspace } from "@dodd/core-lib/workspace";
-import { aliasLegacyEnv } from "@dodd/core-lib/legacy-names";
 import { parseMcpPort } from "@dodd/core-lib/mcp-ports";
 import { DEFAULT_MCP_HOST, startHttpMcpServer } from "./http.ts";
 import { createDoddServer, type Workspace } from "./server.ts";
 
 console.log = (...args: unknown[]) => console.error(...args);
-
-// Pre-rename JARVIS_* variables (core 0.2.0) still apply, e.g. JARVIS_HOME in an old registration.
-aliasLegacyEnv();
 
 // The activity log names who made each change; stdio defaults to claude unless DODD_ACTOR says otherwise.
 process.env.DODD_ACTOR ??= "claude";

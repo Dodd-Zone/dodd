@@ -206,7 +206,8 @@ const byVersion = (a, b) => {
  * a pack nothing fits is already held on the running core, so it is kept, not a blocker.
  * A pack whose lock pin is `origin: adopted` (bytes the owner confirmed by hash) is never moved: it is kept,
  * and blocks like any other only when its adopted release does not fit the target core.
- * Returns { rows, problems, pins } with rows { id, name, dir, current, target, choice, reason } and
+ * Returns { rows, problems, pins } with rows { id, name, dir, current, target, choice, reason,
+ * enabled, adopted, range } (the selected range, or the installed one if refused) and
  * choice update | keep | stopped | unprotected; problems [{ code, pack, message }].
  */
 export async function selectPackReleases(ws, packs, { target, coreMoves = true, allowStopped = [] }) {
@@ -270,7 +271,8 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
     }
     const here = fit(installed);
     const id = installed?.id ?? pick?.m?.id ?? p.name;
-    const row = { id, name: p.name, dir: p.dir, current: p.current, target: null };
+    const row = { id, name: p.name, dir: p.dir, current: p.current, target: null,
+      enabled: !off(id), adopted, range: (pick ? pick.m : installed)?.range ?? null };
     if (pick) {
       Object.assign(row, { target: pick.version, choice: pick.f.unprotected ? 'unprotected' : 'update',
         reason: skipped.length ? `newest that fits; ${skipped.join('; ')}` : (pick.f.unprotected ? 'no dodd.pack.yaml host.core range: not checked' : 'newest release') });
@@ -316,8 +318,10 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
  * files by the pack host gate itself. Returns { blockers, problems, unprotected, stopped }: a pack the
  * owner turned off never blocks; a pack without a contract manifest has no range, so it is only listed
  * as unprotected; a pack named in `allowStopped` is listed in `stopped` instead of blocking.
+ * A pre-tag preview can inspect installed folders too, even without a moving core revision.
+ * onFolder receives gate observations before scratch copies go away.
  */
-export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped = [] } = {}) {
+export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped = [], inspectInstalled = false, onFolder } = {}) {
   const target = core.target ?? core.current;
   const view = targetView({ core, packs });
   try {
@@ -363,8 +367,9 @@ export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped 
     const block = (id, message) => (allow.has(id) ? stopped.push(id) : problems.push({ code: 'pack-incompatible', pack: id, message }));
     for (const f of folders) {
       const moving = view.planned(f.dir);
-      // Neither the core nor this pack changes: the upgrade does not change what the gate decides for it.
-      if (!moving && !core.revision) continue;
+      // An ordinary pack-only update need not recheck unchanged folders.
+      if (!moving && !core.revision && !inspectInstalled) continue;
+      onFolder?.(f, overrides[f.id]?.enabled !== false);
       // A module root with no pack folder around it is a folder, not a pack.
       if (f.kind === 'legacy' || f.kind === 'unpacked') unprotected.push(`${f.kind === 'legacy' ? 'pack' : 'folder'} '${f.id}'`);
       if (f.idSource === 'damaged') {

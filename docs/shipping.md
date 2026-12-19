@@ -64,6 +64,29 @@ or enable itself in other workspaces. Knowledge follows the lesson queue.
 Pack issues/PRs target that pack's repository and use its documented checks;
 core-specific pnpm suites and core migration paths apply to core changes only.
 
+### Targeted local checks
+
+From a core checkout with dependencies installed, use this command to run the
+self-test groups that hosted CI selects for the same paths.
+
+```sh
+node ops/scripts/ci-local.mjs --changed
+```
+
+The default comparison is against the tip of `origin/stage`. Pass `--base <ref>`
+to compare against a different ref's tip. Local selection uses that tip even
+when the branches have diverged. Hosted PR selection uses the merge base.
+Local selection compares the index against the chosen tip, then adds unstaged
+edits and untracked files Git does not ignore. A rename includes both paths.
+The command reports the selected groups and
+skipped steps, runs typecheck and the applicable CI setup and self-tests, and
+prints the total time. When the changed paths select no self-tests, such as
+for a docs-only change, the command exits successfully without running checks.
+Add `--list` to preview the commands. Dashboard browser end-to-end tests
+run separately in hosted CI and are omitted from the local replay.
+
+Before pushing, run the required denylist and changelog checks as usual.
+
 ### Platform and harness support
 
 Record the support declaration for Dodd machinery in the task, brief or proposal
@@ -131,6 +154,50 @@ the thread or tool's repository binding. Use an available supported route with
 the required authorization and linking behavior; do not place credentials in a
 handoff or diagnostic.
 
+### Review tier classifier
+
+`ops/scripts/review-tier.mjs` gives a diff its review tier from the changed paths,
+with no model and no network beyond read-only `gh api` GETs. It only classifies:
+no workflow or skill calls it. CI runs it only through its self-test
+(`review-tier.selftest.mjs`, in the `checks` job).
+
+```
+node ops/scripts/review-tier.mjs --base <ref> --head <ref> [--cwd <repo>]
+node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
+```
+
+It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor }`.
+`source` names the exact `baseSha`, `headSha` and `mergeBase` the result was
+computed on. Exit 0 means classified; exit 2 means a usage, read or data error (an
+unknown ref, a gh failure, an incomplete file list or tree, a file record with an
+unknown status, a missing rename source or an invalid file mode) and nothing is
+printed, so a gate that needs `T3` can never get one from a failure. The tier of a
+diff is the highest tier of its files:
+
+| Tier | Paths |
+|---|---|
+| T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), verified test files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `selftest.*`) and fixture data (`fixtures/**` JSON, text, CSV, Markdown or images), and pure visual CSS or an SVG under `docs/` |
+| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
+| T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
+
+Code is never T3. Instruction paths are checked before any test or docs marker, and a
+test counts only when its name says so or it is fixture data; a file in a test folder
+that merely runs tests is T2. A CSS file or docs SVG is T3 only when its whole content
+at the head, not just the added lines, loads nothing outside the repository and runs
+nothing: `@import` and `url()` targets (also across lines, comments and escapes),
+scripts, event handlers, external references and entity-encoded script URLs are
+checked, and a file that is missing, binary, not UTF-8 or over 1 MiB is T2. File
+modes are compared on both sides (base and head, deleted entries included), and each
+GitHub file record is validated (known status, rename source, mode) before use. In pull request mode the changed paths are derived from the trees of the pinned merge base and head commits, and the pulls API file list is accepted only when it names exactly those paths once each (a duplicate, a missing or an extra path, or a status that disagrees exits 2); a blob counts as read only when its base64 is strict and its size matches the reported sizes. In git mode the diff ignores configuration that hides entries (`diff.ignoreSubmodules`, `submodule.*.ignore`, external diff drivers, `diff.renames`). The
+self-test checks every tracked file of this checkout, that no production file imports
+a test file, and one fixture per rule. A rename counts as the higher class of its old
+and new path, so moving code into `docs/` stays T2. A diff with no files is T2.
+
+**Rollback.** `--floor T2` (or `DODD_REVIEW_TIER_FLOOR=T2`) lifts every result to at
+least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`.
+A floor can raise a tier, never lower one. Run `node ops/scripts/review-tier.selftest.mjs`
+after changing a rule.
+
 ## The life of a core change
 
 The `dodd:ship` skill walks a session through these steps; the `dodd:admin` agent
@@ -196,9 +263,11 @@ follows it.
    with a warning. The `skip-changelog` label passes a change no install needs
    to hear about. Merge
    with a merge commit (squash and rebase are disabled on the repo) when it passes
-   and the maintainer approves. **Since the merge train is in use, PRs reach
-   `stage` only through `train.mjs land`** ("Merge train" below): nobody merges
-   one into `stage` on GitHub. A PR into `main` fails CI unless it is
+   and the maintainer approves. **PRs reach `stage` through the merge queue
+   once it is live** ("Landing: merge queue" below; live on Dodd-Zone/dodd since 2026-12-19): the author turns on auto-merge
+   when opening the PR and GitHub lands it once CI and the council have passed its exact head.
+   `train.mjs land` ("Merge train", the way in until then and the fallback after) is the other way; nobody
+   merges a PR into `stage` by hand. A PR into `main` fails CI unless it is
    the release PR ("Releasing").
 6. **Release** when the changes should reach the other installs (below): a
    reviewed PR from `stage` into `main`.
@@ -207,10 +276,188 @@ follows it.
 A change made on any install follows the same path, because they all push to the
 same core repo. Work on the PC that has the context, then upgrade the others.
 
+### Council verdict as a commit status
+
+The council records its verdict on a PR's exact head as the `dodd/council` commit
+status, so a check can gate on it without reading text. The council coordinator runs
+`node ops/scripts/council-status.mjs --repo <owner>/<name> --pr <n> --sha <head>
+--state PASS|FIX|HOLD --tier T1 --scores "9/9/8" --round 1`: PASS posts success, FIX
+failure, HOLD pending. The description carries the tier, scores and round and ends with
+the **binding** `pr=<n> base=stage@<40-hex base commit>`: the PR, the branch it targets and
+the base commit the verdict was given against. The script then prints the head's combined
+status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
+
+- It refuses unless `--sha` is the PR's current head and the PR is open, so a verdict never
+  lands on a commit the council did not review; a new push gives the PR a new head with no
+  status, which has to be reviewed again.
+- **A PASS is recorded only for a PR that targets `stage`** (the branch is not configurable).
+  A stacked PR is reviewed against its lower layer; a PASS recorded then would approve the
+  same commit once it is retargeted. Stacked PRs get their PASS status after they are retargeted
+  to `stage` (`gh pr edit <pr> --base stage`), on the head that will land. FIX and HOLD are
+  accepted on any base: they only block.
+- **The gates enforce the binding**: a PASS counts only for that PR (a status copied to another
+  head or PR does not), only when it was given against `stage`, and only when its base commit is
+  part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
+- If the status was posted but reading it back failed, the script says so and exits 3 (a
+  failed POST exits 1).
+- **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can
+  post any commit status, and a PR's own workflow can post one with `statuses: write`; so the script
+  posts as a GitHub App, and the stage ruleset pins `dodd/council` to that app's id, so nothing but
+  the app satisfies the check. **It must not be an app the authoring agents hold** (the app that
+  an author-agent wrapper hands to every author is exactly that: an author could post its own PASS).
+  The council app is created by the owner for this only: permissions "Commit statuses: Read and write"
+  plus read-only "Pull requests", "Contents" and "Metadata", installed on the repository; its private
+  key and token command live only on the machine of the council coordinator and the reporter, never in
+  the author agents' environment. The machine is configured, with **no default** (an unset value
+  refuses, nothing is guessed): `DODD_COUNCIL_APP_ID` (the app's id: what the ruleset pins),
+  `DODD_COUNCIL_APP_BOT_ID` (the numeric user id of its bot account: the only creator whose success
+  counts), `DODD_COUNCIL_APP_BOT` (the bot's login, `<slug>[bot]`, cross-checked with the id using the
+  app's own token), `DODD_COUNCIL_APP_TOKEN_CMD` (a JSON array: the command that prints an
+  installation token; the token is read from its output, handed to `gh` in the child's environment and
+  never printed or put on a command line) and, optionally, `DODD_COUNCIL_AUTHOR_APP_ID` (the authoring
+  agents' app id; the script and the reporter refuse when it equals the council app's id). A scheduled
+  job gets the same from the module config of `updates` (`councilAppId`, `councilAppBotId`,
+  `councilAppBot`, `councilAppTokenCommand`, `councilAuthorAppId`, `councilRepo`). Without them the
+  script refuses and posts nothing; after posting it reads the status back and exits 3 unless its
+  creator is the configured bot id. The gates trust a council success only when its creator's numeric
+  user id is the configured bot id and the login is not `github-actions[bot]`; an unconfigured app trusts
+  nobody. These are settings of the machine, not of the repository: no PR and no repository variable
+  widens them. **What cannot be checked:** whether an author also holds the council app's key. Only the
+  author-app-id comparison above is detected (cheaply, from configuration); the real guarantee is key
+  custody, so do not put the council app's key or token command anywhere an author agent runs.
+  **The configuration is verified, not just read:** before posting (and in `train.mjs land`) the app
+  named by the bot login (`apps/<slug>`) must have the configured app id and the login must resolve to
+  the configured bot id, so an app id of one app combined with another app's bot id (the authoring
+  agents') is refused.
+  **Threat model.** On a single machine every agent runs as the owner and could run the token command,
+  so this does not isolate the owner's local agents from each other. What the separate status-only app
+  buys: a leaked token can only write commit statuses (and read), the authoring app's token can no
+  longer post a PASS that the ruleset accepts, and the pin names one app. The real control is that only
+  the coordinator's reporter and `council-status.mjs` are configured with the token command: nothing
+  else gets `DODD_COUNCIL_APP_TOKEN_CMD`.
+- Only the coordinator posts it, after the council passed that head; the author never does.
+  The PR body section stays the human record.
+
+### Landing: merge queue
+
+A PR into `stage` lands by itself once two required checks are green on its exact
+head; nobody runs a train. It is set up once by the repo admin (the app, the `stage` ruleset, the
+repository's "Allow auto-merge" setting) and needs the reporter job running ("Setting it up").
+
+> **The root of trust is outside the workflow.** In a `merge_group` run the job definitions come
+> from the group's own `ci.yml`, and a PR's own workflow can post a plain `dodd/council` status,
+> so any check that a workflow produces can be satisfied or removed by the PR it judges; the council
+> does not enforce that changes to CI are reviewed, and nothing in the queue does. So the required
+> `dodd/council` is **pinned to the council GitHub App** (the ruleset's `integration_id`, the
+> separate status-only app of "Council verdict as a commit status", never the authoring agents' app)
+> and posted by `ops/scripts/council-queue-reporter.mjs`, a scheduled Dodd job on the owner's
+> machine that no PR can edit. `ci-summary` is pinned to GitHub Actions (15368). **Until the
+> status-only app exists, the machine is configured with it and the reporter job is running, the
+> ruleset must not be applied and landing stays on `train.mjs`** ("Merge train"), which checks the
+> same council PASS itself.
+
+1. **Open the PR and turn on auto-merge**: `gh pr merge <n> --repo <owner>/<name> --auto --merge`
+   (the merge method is fixed by the queue, merge commit). The PR waits; GitHub
+   puts it in the queue only when both required checks pass on its head. A stacked PR
+   is retargeted to `stage` first ("Council verdict as a commit status").
+2. **`ci-summary`** (an Actions job of `ci.yml`, the last one) is green when no CI
+   job failed or was cancelled; a skipped job counts as passed, so a docs-only PR
+   gets it too. GitHub can report a matrix as green when a leg was cancelled before a
+   runner was assigned, so the job also reads the run's jobs
+   (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
+   24 and 26 otherwise) is missing or not success. Every new job of `ci.yml` goes into its `needs`.
+3. **`dodd/council`** is the commit status on the PR head that the council coordinator
+   posts with `council-status.mjs` after the council passed that head ("Council verdict
+   as a commit status" above). A new push gives the PR a new head with no status, so it
+   waits for a new review: the pin that `train.mjs` keeps as `<pr>@<sha>` is now the
+   status itself. Only the app can post it (the ruleset pins the context to it), so a status from a
+   PR's own workflow or from a user with write access never makes a PR eligible.
+4. **The queue** (merge commit method, up to 5 groups built in parallel, group size 1 to 6,
+   2 minutes of waiting, every entry of a group must be green: `grouping_strategy` ALLGREEN) builds
+   each group on the tip of `stage` plus the groups ahead of it and runs `ci.yml` on that commit
+   (the `merge_group` event, the full suite on Node 24 and 26 like a train). The queue then waits
+   for the required `dodd/council` on that group commit, up to 60 minutes. **The reporter** posts
+   it: each run lists the queue's groups (GraphQL `repository.mergeQueue`: base commit, head commit,
+   pull request) and judges each one (`council-gate.mjs`, the same code as its diagnostic CLI) over
+   the group's **first-parent chain** from its head to its base: each queue merge ("Merge pull
+   request #n", parents = previous tip + the PR head that was merged) is an entry, and commits inside
+   a PR's own history are never read. For each entry the PR must be open, its **current head must
+   equal the head the group merged** (a push after the PASS fails the group: the commit that lands
+   is the commit that was reviewed), and that head must carry `dodd/council` = success created by
+   the app's bot, bound to that PR into `stage`, with its base commit in the history the entry
+   merged onto. The PR numbers the commits name must be exactly the ones the queue lists for the
+   group (every page of entries is read; a queue too long to read fails closed), because a merge
+   commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
+   chain that does not reach the base, a commit that is not a PR merge and a group with no PR
+   fail too), and nothing on a PR head. A failed lookup posts nothing and the next run retries; a
+   permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
+   it already posted is not posted again, and a failure the app has already posted on the group is never
+   flipped back to success by a second run (the status is read again right before posting). After
+   posting, the creator must be the configured bot id; if it is not (the token belongs to another
+   app) the run stops, records it and refuses to post again until the configuration changes, instead
+   of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
+   configuration) or delete `.dodd/cache/council-queue-reporter/last-run.json` in the workspace;
+   `council-queue-reporter.mjs --dry-run` ignores the stop, posts nothing and does not touch that file. A failing group leaves the queue; GitHub rebuilds
+   the groups behind it without it and the others merge. Run it every minute (the job is
+   `council-queue-reporter` of the `updates` module, shipped disabled): the delay from the
+   group commit to the status is one run, and CI takes longer anyway. The job shares the scheduler's
+   serial job queue (one job at a time): in the same process a fire while another job runs waits
+   in that queue and runs right after it, so the status can come later than one minute after the
+   group commit, by as long as the job ahead takes. Only a lock held by another process (a manual run,
+   a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
+   jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
+5. **The push to `stage`** is the group commit itself (the queue fast-forwards `stage`
+   to what it tested). `ci-select.mjs` finds the passed `merge_group` run of that SHA and
+   selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt
+   runs the full suite.
+
+**Trust boundary.** What a PR can change: its own workflows (`ci.yml` in a `merge_group` run
+included), the variables and scripts they read, and any status they can post with their token.
+What it cannot: the reporter (it runs from the installed core on the owner's machine, outside GitHub
+Actions), the app's token (no workflow and no author agent holds it) and the ruleset (it pins `dodd/council` to the app).
+So a PR that removes or rewrites a job still cannot make `dodd/council` green on its group
+commit; at worst it changes what `ci-summary` reports, which is why `ci-summary` runs its
+script from the base checkout and the ruleset pins it to GitHub Actions. An admin can still bypass
+the ruleset (needed for `release.mjs`), and anyone who holds the app's token can post as it: keep the
+token command on the owner's machine only.
+
+**Setting it up.** Repository admin and the owner, once, in this order: (1) the owner creates the
+separate status-only council GitHub App (Commit statuses R/W; Pull requests, Contents and Metadata
+read-only) and installs it on the repository; no author agent gets its key; (2) the machine of the
+reporter is configured with its app id, bot user id, bot login and token command ("Council verdict as a
+commit status"), and a dry run (`council-queue-reporter.mjs --dry-run`) and one real status post as
+the app check it; (3) the `council-queue-reporter` job is switched on in System > Jobs, with `jobs
+plan` showing it; (4) "Allow auto-merge"; (5) only then the `stage` ruleset (merge queue,
+`grouping_strategy` ALLGREEN, required checks `ci-summary` pinned to GitHub Actions 15368 and
+`dodd/council` pinned to the status-only app's id: the reporter PR's evidence `stage-ruleset.json` has
+the JSON with the app id left to fill in). **PRs that were open before the ruleset need a new head
+and a fresh PASS**: their last run used the old `ci.yml` (no `ci-summary` job), and re-running CI alone
+reuses that old file, so push a commit (or update the branch) to each, then have the council record the
+PASS on the new head.
+
+**Direct pushes and releases.** The ruleset lets repository admins bypass it (the
+existing bypass, kept): `release.mjs` pushes its `Release x.y.z` commit to `stage` and
+`train.mjs land` pushes `stage` directly, both as admin, unchanged. Pushes to
+`main` and the release PR (`stage` into `main`) are outside the queue. A release
+push waits for a quiet queue like any other direct push: release when none is waiting.
+
+**On red.** A PR that fell out of the queue shows the failing run on the group
+commit (the `ci` run on the `gh-readonly-queue/stage/...` branch). Fix it on the PR
+head and have the council review the new head (a new `dodd/council` status), then
+turn auto-merge on again. A group that fails only combined with another PR names
+both in the run: fix the later one.
+
+**Back to the train.** Remove the `merge_queue` and `required_status_checks` rules from
+the `stage` ruleset (UI: Settings, Rules, Rulesets; or the API call that edits it),
+and land with `train.mjs` as before. `ci.yml`'s `merge_group` trigger is then idle.
+`train.mjs land` holds the council bar and cannot skip it: every member's pinned head must carry a
+trusted `dodd/council` success (created by the council app's bot from the owner's machine
+configuration; bound to that PR into `stage`; its base part of `stage`'s history).
+
 ### Merge train
 
-When several PRs are ready, the maintainer lands them together instead of one by
-one (each would run the full CI again on `stage`). `ops/scripts/train.mjs` keeps
+The fallback to the merge queue above. When several PRs are ready, the maintainer
+lands them together instead of one by one (each would run the full CI again on `stage`). `ops/scripts/train.mjs` keeps
 no state of its own: the train branch `train/<n>` is the record. Each merge on it
 is `Merge #<pr> (<sha>) into train/<n>` with a `Train-PR: <pr> <sha>` trailer, and
 its base is the first commit below them.
@@ -599,6 +846,27 @@ The script must run on the branch `stage` itself, not on a branch made from it.
 `worktree add ... stage` fails when another worktree already has `stage` checked
 out (`git -C <dev clone> worktree list` shows it): use that one.
 
+Preparation and its dry run report **pack compatibility** for the proposed core version.
+The dry run uses the checked `stage` HEAD before the version bump. The PR uses
+the actual release commit. Neither needs the future core tag. To check a
+specific source, pass `--dir <stage checkout> --candidate-ref <ref>`. The ref
+must resolve to that checkout's HEAD at the start of preparation.
+`--ws <workspace>` selects the workspace for pack evidence only. Otherwise
+prepare uses the same workspace discovery as the release lock below.
+
+The preview uses the updater's selection and range checks on installed packs
+and locally known release tags, without fetching packs. A missing compatible
+release means none is known locally. Refresh release data before concluding
+that one must be published. An incompatible adopted pin stays blocked even
+when a newer tag fits. Disabled packs are omitted. Missing workspace inputs,
+a skipped production plan or no enabled packs leave evidence absent. A pack
+without a tested range cannot establish readiness.
+
+The local output names the packs. The PR numbers them and lists installed and
+selected versions, source, tested core range and result without repository
+addresses. These findings inform review. They do not prevent opening the PR
+or replace the updater's checkout, launch, provenance and transaction checks.
+
 It refuses unless the checkout is on `stage`, clean and level with `origin/stage`
 (it names the fix); the version is above `package.json`'s; there is something to
 release (a valid fragment, or content under `## Unreleased`); without fragments,
@@ -730,8 +998,10 @@ wait for it; it publishes the release only after `main` holds the tag's commit, 
 the workflow's on-`main` check passes. Any token starts it, a person's or a GitHub
 App installation's (`gh release create` as `--finish` runs it), except a workflow's
 own `GITHUB_TOKEN`. Editing an existing release (a `--finish` rerun) does not start
-it. Check the run under Actions > release-artifacts. When it fails the release has no
-assets. Git installs are not affected. `dodd update` lists only releases that carry
+it. Check the release's assets, not only the run's colour: a run whose `darwin-arm64`
+build got no runner can show as failed although Windows and Linux were published. When a
+required platform (`win32-x64`, `linux-x64`) fails the release has no assets. Git installs
+are not affected. `dodd update` lists only releases that carry
 this platform's artifact, so installed releases do not see it. A new install does:
 `npx @dodd-zone/dodd@latest setup` takes the latest release and fails (`no-asset`)
 while that release has no files, unless you pass `--tag <previous release>`:
@@ -785,10 +1055,10 @@ release):
 
 | Asset | What it is |
 | --- | --- |
-| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, `darwin-arm64` | The artifact. |
+| `dodd-core-<version>-<platform>-<arch>.tar.gz`, one per platform: `win32-x64`, `linux-x64`, and `darwin-arm64` when its build ran | The artifact. |
 | `dodd-core-<version>-<platform>-<arch>.dodd-release.json`, one per platform | Its [manifest](#the-manifest-dodd-releasejson-schema-doddrelease1): every file with its SHA-256, and the links to create. The same bytes as `dodd-release.json` inside the tarball. |
-| `SHA256SUMS` | One line for each of the six files above. |
-| An attestation for each of the six | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
+| `SHA256SUMS` | One line for each of the files above (six with macOS, four without). |
+| An attestation for each of those files | Sigstore build provenance: the file's digest was built by `release-artifacts.yml` in `Dodd-Zone/dodd` at the release tag. GitHub keeps it; `gh attestation verify` reads it. |
 
 [Verify a release by hand](#verify-a-release-by-hand) shows how to check them
 yourself; installs and updates do the same checks.
@@ -921,16 +1191,27 @@ doctor's integrity row (docs/setup.md).
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
   its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
-  gated on `MACOS_CI`: hosted runners are free on this public repo, and
-  `darwin-arm64` is a release platform.
-- **Sums:** when every platform passed, one job downloads each platform's files by
-  name into a folder of their own. It refuses any other file, and a `.sha256` that
-  lists anything but that platform's tarball and manifest. It checks them, and combines
-  the six lines into `SHA256SUMS`. A failed platform means no assets at all.
-- **Publish** (release only): checks it holds exactly the six assets and
-  `SHA256SUMS`, and that they match. It attests every asset listed in `SHA256SUMS`
-  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads the
-  six by name with `gh release upload --clobber`, so a re-run replaces a partial
+  gated on `MACOS_CI`: hosted runners are free on this public repo.
+- **Required and optional platforms:** `win32-x64` and `linux-x64` are required.
+  `darwin-arm64` is optional, because GitHub's macOS arm64 runners are often
+  unavailable (a job that never gets a runner is cancelled). When its build fails or
+  gets no runner, the release ships without it, with a warning, and a Mac install
+  finds no artifact for that release (`dodd update` lists only releases that carry this
+  platform's files). Re-running the `build (darwin-arm64)` job on that run adds it
+  later, within 7 days: `sums` reuses the Windows and Linux files of the first attempt,
+  which are kept that long. "Re-run all jobs" rebuilds everything; a required platform
+  that fails in that attempt can be filled from the earlier attempt's file of the same
+  tag and commit, which passed every check then.
+- **Sums:** once the required platforms passed, one job downloads each built
+  platform's files by name into a folder of their own. It refuses any other file, and
+  a `.sha256` that lists anything but that platform's tarball and manifest. It checks
+  them, and combines their lines into `SHA256SUMS`. A failed required platform means
+  no assets at all.
+- **Publish** (release only): checks it holds exactly the built assets (both required
+  platforms, and `darwin-arm64`'s pair only when it was built) and `SHA256SUMS`, and
+  that they match. It attests every asset listed in `SHA256SUMS`
+  (`actions/attest-build-provenance`, Sigstore build provenance), then uploads them
+  by name with `gh release upload --clobber`, so a re-run replaces a partial
   upload, and `SHA256SUMS` last.
 - **Verify a downloaded asset:** [Verify a release by hand](#verify-a-release-by-hand)
   below.
@@ -1018,6 +1299,84 @@ lists the native binaries `ensure-native` replaced: a changed file listed in `na
 passes only when it hashes to its entry. `validateManifest` checks the schema alone.
 The library also reads tar (`readTar`, `writeEntries`), so nothing depends on a
 system `tar`.
+
+### Pack release assets
+
+Run `node ops/scripts/pack-artifact.selftest.mjs` for a local example with
+synthetic tags, an offline fetch, extraction and checks after tampering. A
+maintainer with an exact HTTPS checkout, fetched tags and `origin/main` can run
+the following from a core with its dependencies installed. Supply the reviewed
+event commit and CI result. The parent of the new output folder must exist.
+
+```sh
+node ops/scripts/build-pack-artifact.mjs --dir ../dodd-pack-github --out ../assets \
+  --repo Dodd-Zone/dodd-pack-github --tag v1.2.3 --commit "$EVENT_SHA" --dist "$DIST"
+```
+
+The version above is illustrative. Add `--dry-run` to rehearse an untagged HEAD
+at its declared version. This skips only the local tag and main ancestry checks.
+Neither mode publishes. Only Git blobs enter the archive. Dirty checkout files,
+filters, generated folders and local dependencies cannot supply bytes. The
+producer requires the catalog mapping, exact origin, HEAD and release identity.
+For bundled packs `--dist` is the lowercase SHA-256 of compact UTF-8 JSON
+`[[relativePath,sha256],...]` with no final newline, from a **fresh build** on
+the pack's release core. Paths below `dist/` use slash separators and byte
+order. An omitted, different or obsolete file changes the digest. Omit the
+option for source-only packs.
+
+For the example, `SHA256SUMS` contains exactly two lowercase SHA-256 lines,
+two spaces before the name and LF after each line, in this order.
+
+1. `dodd-pack-github-1.2.3.tar.gz`
+2. `dodd-pack-github-1.2.3.dodd-release.json`
+
+The sidecar equals the embedded `dodd-release.json` byte for byte. The table
+above applies with `kind: "pack"`, `name: "dodd-pack-github"`,
+`repo: "Dodd-Zone/dodd-pack-github"`, `tag: "v1.2.3"`, the peeled commit
+and its timestamp. Platform, arch, node and buildId are null. Links, native
+and pruned are empty. The file list covers all tracked regular files, including
+source, docs and committed bundles. Modes come from Git plus the shared
+shebang rule. The pack path policy in `lib/pack-artifact.mjs` rejects unknown
+roots, hidden state, nonportable paths, aliases and special entries. Both
+packed and expanded sizes are capped at 64 MiB and the sidecar at 1 MiB.
+
+#### Consumer handoff
+
+Resolve the catalog source, stable published release, tag commit and main
+ancestry independently. A checksum or local fixture alone cannot establish
+origin. Use the existing fetcher's `platform: null, arch: null`, canonical
+GitHub URLs and API digests. Its default signer targets the core workflow.
+Supply a pack-specific attestation verifier before online use. For example,
+the [reusable workflow is the signer](https://cli.github.com/manual/gh_attestation_verify).
+
+```sh
+gh attestation verify "$ARCHIVE" --repo Dodd-Zone/dodd-pack-github \
+  --signer-workflow Dodd-Zone/.github/.github/workflows/pack-release.yml \
+  --source-ref refs/tags/v1.2.3 --source-digest "$EVENT_SHA" --deny-self-hosted-runners
+```
+
+Preserve advisory policy for unavailable verification and fail on rejected
+evidence. Before extraction call the independent reader with trusted inputs.
+
+```js
+const verified = verifyPackAssets(dir, {
+  repo: 'Dodd-Zone/dodd-pack-github', tag: 'v1.2.3', commit: resolvedCommit,
+});
+writeEntries(emptyFolder, verified.entries);
+const result = verifyTree(emptyFolder, verified.manifest, {
+  manifestSha256: verified.manifestSha256,
+});
+if (!result.ok) throw Error('pack tree mismatch');
+```
+
+The reader returns `sha256` for the archive, `manifestSha256` for the sidecar
+and `pack` parsed from `dodd.pack.yaml`. Enforce host.core, pack API, platforms,
+capabilities and the existing activation gate separately. A neutral Widget
+archive still requires Windows. Pin both hashes and the provenance result in
+the receipt for offline checks. Preserve the installed identity in the lock,
+distinct from these transport hashes. The planned lock v3 release entry keeps
+source, repo, commit, modules and artifact and adds `dist: "artifact"` or
+`"git"`. Installer, lock migration, rollback and activation remain separate work.
 
 ## Publishing to a release repo
 
@@ -1306,6 +1665,8 @@ node ops/scripts/upgrade.mjs --ws <workspace>
   - there are uncommitted changes;
   - there are local commits the release does not contain (push them as a branch
     and open a PR first);
+  - a single checkout would install dependencies with a pnpm version that differs
+    from the release's pin. Correct the version and retry;
   - any process runs from the core checkout. Installing over files a running
     process holds open fails on Windows. That includes the dashboard, and **every
     Claude session**, which starts the Dodd MCP server from the core, idle or
@@ -1537,9 +1898,12 @@ and run `--recover --yes` again, or keep the files as they are with `--recover -
 core link at all, so each journal folder has `recover.cmd` and `recover.sh` that call
 the old core by its real path.
 
-**A single checkout** (no versions layout) keeps the journal and the lock handling, but
-nothing can be installed before the stop: commit fast-forwards and installs, and a
-rollback resets each checkout to the revision it started from and installs again.
+**A single checkout** (no versions layout) checks the pnpm pin of each target with a
+lockfile before it opens a transaction. If the launcher supplies the wrong version,
+correct it and retry immediately. Commit fast-forwards and installs after the stop.
+Rollback resets each checkout and reinstalls unless the version check stopped that
+checkout before install. If the restored release requires a different pnpm, rollback
+finishes with a warning to run `pnpm install` there before restarting.
 
 **Release artifacts** (a core installed by `dodd setup` or the bootstrap CLI, or a git core
 moved with `--dist artifact`). Only the install step of prepare differs; commit, finalize,
@@ -1629,8 +1993,28 @@ journal steps with its recovery, a pack whose folder is gone and a damaged pinne
 each row it compares the links, `versions/state.json`, the lock bytes, the journal, the gate's
 pack states and a hash of the workspace data. The packs are fixtures with the catalog's names;
 their own code is not run. `--dashboard` adds Update now with a running dashboard (a console
-window opens on Windows). Everything stays in one new temp folder with `report.md` and
-`report.json`; it never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+window opens on Windows). Everything stays in one new folder under the scratch root
+(`<os temp>/dodd-scratch/<run-id>-update-acceptance`, [maintenance.md](maintenance.md), "Scratch folders"),
+which is deleted when the run ends, however it ends. `report.md`, `report.json` and `logs/` are copied first
+to an evidence folder (`--evidence <dir>`, default `<os temp>/dodd-evidence/<folder name>`; it must be outside
+the scratch root). If that copy fails the install is kept for 7 days and the run exits nonzero. `--keep-install` keeps the install too, for 7 days. A dashboard started by `--dashboard` is stopped before the install is deleted, on a crash or a signal too. An explicit `--out <dir>` is yours: it is
+not deleted, and it may not be inside the scratch root (refused when the path as given or where it really leads is under it). `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
+the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+
+**Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
+Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
+versions code (`versions.mjs`, `upgrade.mjs`, `update.mjs`, `lib/update-transaction.mjs`, `lib/upgrade-txn.mjs`,
+`lib/versions.mjs`, `lib/release-artifact.mjs`). It builds the fixture world the `--artifacts` rows use (a git release folder and
+three release artifacts, no network, no `pnpm install`, about 40 seconds) and then breaks it on purpose, the way the council has
+been finding by hand (core #36 rollback and transaction rounds): each `f-*` row injects one fault and checks that the link,
+`versions/state.json` and the journal still name one release, that the command said what happened in a sentence (no stack trace),
+and that the next command is not blocked. A fault is an `fs` call that fails (`lib/fault-preload.mjs`, loaded with
+`NODE_OPTIONS=--import`, configured by `DODD_FAULTS`; its own self-test `fault-preload.selftest.mjs` runs in CI) or a tool the machine
+does not have. The rows are `f-state-write` (the state file cannot be written during a rollback), `f-journal-write` (the update
+journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
+update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
+The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log` and is copied with the other logs to the evidence folder before the install is deleted. `--out <dir>` keeps the report
+(`report.md`, `report.json`); it never uses ports 38472 to 38475.
 
 ### Updating without closing sessions (the versions layout)
 
@@ -1676,10 +2060,12 @@ is an extracted artifact with `dodd-release.json` and `.dodd-release-receipt.jso
   helpers using the checkout still block. New client registrations use shared
   HTTP by default, so the legacy stdio case applies only to older open sessions
   and clients configured for stdio.
-- **Hooks and instructions** are read through the junction: an old session gets the
-  new hook scripts on its next call, with the hook wiring (`hooks.json`) it loaded at
-  start. So a hook script is never removed or renamed within a release; keep a stub
-  for one release.
+- **Hooks and instructions** follow the stable junction. From plugin 0.16.1,
+  Claude's cached launcher resolves the handlers through its registered directory
+  marketplace on every call. The launcher and `hooks.json` themselves stay in
+  the plugin cache. After a wiring change, update `dodd@dodd` in each Claude
+  profile and restart Claude Code. Keep a stub for one release when replacing a
+  hook script so that a session with older wiring can still call it.
 - **Tool changes stay additive.** A session that already loaded a tool's schema keeps
   it until it restarts (Claude Code re-reads the tool list, but the model keeps
   the schema it has). New tools and new optional fields are safe; a removed tool, a
@@ -1842,10 +2228,10 @@ moves to 0.60.0: run `migrate.mjs` from that older core until it says "Up to dat
 then switch cores. `doctor.mjs` names what such a workspace still lacks and points
 here: the pre-0.2.0 names (`jarvis.config.yaml`, `.jarvis/`, the `jarvis@jarvis`
 plugin, the `jarvis` MCP server), and a `metaMission` key or meta mission from
-before 0.5.0. The code that read those names stays, so such a workspace still
-starts; rename them with `ops/scripts/migrate-dodd-rename.mjs` (`--user` for
-the user settings) and move Dodd's own sessions into a mission with
-`move-content.mjs`.
+before 0.5.0. This core no longer reads the pre-0.2.0 names: rename them by hand
+with the dashboard stopped (`jarvis.config.yaml` to `dodd.config.yaml`, `.jarvis/`
+to `.dodd/`, `jarvis.module.yaml` to `dodd.module.yaml`, `JARVIS_*` settings to
+`DODD_*`). Move Dodd's own sessions into a mission with `move-content.mjs`.
 
 An install on such a core cannot reach 0.60.0 with Update now or `upgrade.mjs`: the public
 repository's history starts at 0.60.0, so the installed release is not contained in it (the
@@ -1944,5 +2330,3 @@ reaches other installs only after a person decides it should.
 To move a workspace, the core or a pack to new paths, use
 `ops/scripts/move-workspace.mjs`. It carries Claude Code, desktop app and Codex
 sessions with the folder ([maintenance.md](maintenance.md), "Moving folders").
-`ops/scripts/migrate-dodd-rename.mjs` is the 0.2.0 rename of a workspace's own
-names (`CHANGELOG.md`).

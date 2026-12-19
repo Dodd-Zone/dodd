@@ -15,9 +15,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { decide as decideGitGuard, holdDecision } from "./git-guard-lib.mjs";
+import { runLessons } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
@@ -26,9 +26,6 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { collectFacts, factsDir } from "../../../packages/lessons/src/facts.mjs";
 import { writeCheckpoint } from "../../../packages/lessons/src/checkpoint.mjs";
 import { findWorkspace } from "../../../packages/lessons/src/store.mjs";
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const LESSONS_HOOK = path.join(HERE, "lessons-hook.mjs");
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -140,16 +137,10 @@ export function toClaudeInput(mode, input = {}, fallbackCwd = process.cwd()) {
 }
 
 function runLessonsHook(args, payload, env) {
-  const r = spawnSync(process.execPath, [LESSONS_HOOK, ...args], {
-    input: JSON.stringify(payload),
-    encoding: "utf8",
-    env,
-    timeout: 8000,
-    windowsHide: true,
-  });
-  if (!r.stdout) return null;
   try {
-    return JSON.parse(r.stdout);
+    const mode = args[0];
+    const guardsOnly = args.includes("--guards-only");
+    return runLessons(mode, payload, { env, guardsOnly });
   } catch {
     return null;
   }
@@ -212,8 +203,8 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   const wsArg = parseWsArg(process.argv);
   const env = {
     ...baseEnv,
-    DODD_HARNESS: baseEnv.DODD_HARNESS || "antigravity",
-    ...(wsArg && !baseEnv.DODD_HOME && !baseEnv.JARVIS_HOME ? { DODD_HOME: wsArg } : {}),
+    DODD_HARNESS: "antigravity",
+    ...(wsArg && !baseEnv.DODD_HOME ? { DODD_HOME: wsArg } : {}),
   };
   const resolvedMode = normalizeMode(mode, rawInput?.hookEventName);
   if (!resolvedMode) return null;

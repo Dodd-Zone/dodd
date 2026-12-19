@@ -43,7 +43,7 @@ if (opt('--rollback')) {
   process.exit(0);
 }
 
-const WS = opt('--ws') ? path.resolve(opt('--ws')) : process.env.DODD_HOME || process.env.JARVIS_HOME;
+const WS = opt('--ws') ? path.resolve(opt('--ws')) : process.env.DODD_HOME;
 if (!WS) fail('--ws <workspace> is required (or DODD_HOME)');
 const moves = opts('--move').map((m) => pair(m, '--move'));
 if (!moves.length) fail('nothing to move: give one or more --move <from>=<to>');

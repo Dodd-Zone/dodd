@@ -26,6 +26,8 @@ function status(method: string, host: string | null, extra: Record<string, strin
 
 delete process.env.DODD_TRUSTED_HOSTS;
 delete process.env.DODD_ALLOW_REMOTE_WRITES;
+process.env.JARVIS_ALLOW_REMOTE_WRITES = "1";
+check("a stale remote-write alias cannot authorize a write", status("POST", "evil.test") === 403);
 delete process.env.JARVIS_ALLOW_REMOTE_WRITES;
 
 // Reads: the Host check now runs.

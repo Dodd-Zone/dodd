@@ -822,7 +822,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // Who made a proposal, when it was not an agent's tool call: `view:<KEY>/<view>`, set by the
   // host from the grant, never from the request.
   const Origin = z.string().regex(/^view:[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$/);
-  const Proposal = z.object({ id: z.string().uuid(), project: key, sourceId: z.string(), path: z.string(),
+  const Proposal = z.object({ id: z.guid(), project: key, sourceId: z.string(), path: z.string(),
     before: z.string(), after: z.string(), baseDigest: z.string(), nextDigest: z.string(),
     reason: z.string(), createdAt: z.string(), origin: Origin.optional(),
     // This private record retains the inputs used to resolve the write target.
@@ -832,7 +832,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       localPaths: z.array(z.string().max(1000).refine(isMachinePath)).max(20).optional(),
     }).strict().optional() }).strict();
   const RelatedFile = z.object({ sourceId: z.string(), path: z.string(), before: z.string(), after: z.string(), baseDigest: z.string(), nextDigest: z.string() }).strict();
-  const RelatedProposal = z.object({ id: z.string().uuid(), project: key, reason: z.string(), createdAt: z.string(), origin: Origin.optional(), files: z.array(RelatedFile).min(2).max(20), revisionSetDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  const RelatedProposal = z.object({ id: z.guid(), project: key, reason: z.string(), createdAt: z.string(), origin: Origin.optional(), files: z.array(RelatedFile).min(2).max(20), revisionSetDigest: z.string().regex(/^[a-f0-9]{64}$/),
     evidence: z.object({ projects: z.array(z.string().max(200)).max(20), linkedProjects: z.array(key).max(20), localPaths: z.array(z.string().max(1000).refine(isMachinePath)).max(20).optional() }).strict().optional() }).strict();
   type Evidence = NonNullable<z.infer<typeof Proposal>["evidence"]>;
   type RelatedRecord = z.infer<typeof RelatedProposal>;
@@ -880,7 +880,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return path.join(root, relative);
   }
   function stateFile(id: string, suffix: string, create = false) {
-    if (!z.string().uuid().safeParse(id).success) throw new ProjectContextError("update_unavailable", "Update is not available in this project scope.");
+    if (!z.guid().safeParse(id).success) throw new ProjectContextError("update_unavailable", "Update is not available in this project scope.");
     const dir = stateDirectory(create);
     const file = path.join(dir, `${id}${suffix}`);
     try { if (fs.existsSync(file)) checkedPath(root, path.relative(root, file)); }

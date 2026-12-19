@@ -73,8 +73,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';
-import { stateDirOf } from './lib/legacy-names.mjs';
-import { runPnpm } from './lib/pnpm.mjs';
+import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
+import { checkPnpmVersion, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
@@ -148,7 +148,7 @@ const nodeNote = nodeFloor();
 if (nodeNote.level !== 'ok') console.error(`upgrade: warning: Node ${nodeNote.text}`);
 
 const current = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 'utf8')).version;
-const wsArg = opt('--ws') || process.env.DODD_HOME || process.env.JARVIS_HOME;
+const wsArg = opt('--ws') || process.env.DODD_HOME;
 const WS = wsArg && fs.existsSync(path.join(wsArg, 'content')) ? path.resolve(wsArg) : null;
 const receiptStarted = new Date().toISOString();
 const receiptRepos = [installedRevision(CORE)];
@@ -174,13 +174,10 @@ if (WS && !flag('--check') && !PHASE && !flag('--recover')) {
 }
 const instance = (() => {
   if (!WS) return null;
-  for (const f of ['dodd.config.yaml', 'jarvis.config.yaml']) {
-    const p = path.join(WS, f);
-    if (!fs.existsSync(p)) continue;
-    const m = /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(fs.readFileSync(p, 'utf8'));
-    return m ? m[1] : null;
-  }
-  return null;
+  const p = configFileOf(WS);
+  if (!fs.existsSync(p)) return null;
+  const m = /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(fs.readFileSync(p, 'utf8'));
+  return m ? m[1] : null;
 })();
 
 // ------------------------------------------------------------------ transaction steps
@@ -194,13 +191,31 @@ function installDeps(dir, { frozen = true } = {}) {
 const moved = (j) => j.to.repos.filter((t) => j.from.repos.find((f) => f.name === t.name)?.revision !== t.revision);
 const coreMovedIn = (j) => moved(j).some((r) => r.role === 'core');
 
+/** Probe beside the target manifest so Corepack sees the new pin, even across a major upgrade. */
+function checkTargetPnpm({ dir, revision }) {
+  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml').split('\n');
+  if (!files.includes('pnpm-lock.yaml') || !files.includes('package.json')) return;
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-upgrade-pnpm-'));
+  try {
+    fs.writeFileSync(path.join(scratch, 'package.json'), git('-C', dir, 'show', `${revision}:package.json`));
+    checkPnpmVersion(scratch);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+// Only the current switch can prove which checkout stopped before install. Recovery cannot assume it.
+let refusedBeforeInstall;
 /** D24: a single checkout moves by fast-forward, then installs. */
 function switchSingle(j) {
   for (const t of moved(j)) {
     const was = j.from.repos.find((f) => f.name === t.name).revision;
     fastForward(t.dir, t.version, t.revision);
     say(`\n${t.role === 'core' ? 'Core' : `Pack ${t.name}`} at v${t.version} (${t.revision.slice(0, 7)}, was ${was.slice(0, 7)}).`);
-    installDeps(t.dir, { frozen: false });
+    try { installDeps(t.dir, { frozen: false }); } catch (e) {
+      if (e instanceof PnpmVersionError) refusedBeforeInstall = t.dir;
+      throw e;
+    }
   }
 }
 /** Its rollback: each checkout back at its *from* revision and installed again. Idempotent. */
@@ -209,7 +224,11 @@ function restoreSingle(j) {
     if (execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() === f.revision) continue;
     execFileSync('git', ['-C', f.dir, 'reset', '--quiet', '--hard', f.revision]);
     say(`${f.name}: back at ${f.revision.slice(0, 7)}`);
-    installDeps(f.dir, { frozen: false });
+    if (f.dir === refusedBeforeInstall) continue;
+    try { installDeps(f.dir, { frozen: false }); } catch (e) {
+      if (!(e instanceof PnpmVersionError)) throw e;
+      console.error(`upgrade: restored Git but dependencies may have changed. ${e.message} Run pnpm install in ${f.dir} before restarting.`);
+    }
   }
 }
 /** The to-core's migrations (V3), journaled under this transaction; only when the core moves. */
@@ -522,6 +541,11 @@ if (flag('--check')) {
 // ------------------------------------------------------------------ process preflight
 
 if (problems.length) fail(`not upgrading:\n- ${messages().join('\n- ')}`);
+const moves = [selection.core, ...selection.packs].filter((repo) => repo.target);
+// Check all in-place installs before --stop-mcp or a journal write. Versions prepare in separate folders.
+if (!VINFO) {
+  try { for (const repo of moves) checkTargetPnpm(repo); } catch (e) { fail(e.message); }
+}
 // --phase prepare touches nothing that runs (and runs beside the dashboard): its driver checks holders before the stop.
 if (process.platform === 'win32' && PHASE !== 'prepare') {
   // Anything running from these checkouts holds files that pnpm install replaces.
@@ -603,7 +627,6 @@ const recheckRanges = async () => {
   const ranges = await checkTargetPackRanges(WS, selection, { allowStopped: ALLOW_STOPPED });
   if (ranges.blockers.length) throw new Error(`not upgrading:\n- ${ranges.blockers.join('\n- ')}`);
 };
-const moves = [selection.core, ...selection.packs].filter((repo) => repo.target);
 let txn;
 try {
   const from = fromRepos({ core: selection.core, packs: selection.packs, root: VINFO?.root ?? null, state: VSTATE, packIds: new Map(packRows.filter((r) => r.dir).map((r) => [r.dir, r.id])) });

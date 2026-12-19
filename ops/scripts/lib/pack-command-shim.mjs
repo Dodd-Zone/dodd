@@ -4,7 +4,7 @@
 // a held or disabled pack has no command.
 //
 // The workspace is `--home <dir>` in the arguments (left in place for the
-// command), else DODD_HOME or JARVIS_HOME. `pack` names the only pack that may
+// command), else DODD_HOME. `pack` names the only pack that may
 // provide the name; a held folder of it (a damaged manifest included) is off, not
 // absent.
 
@@ -16,7 +16,7 @@ const CORE = fileURLToPath(new URL("../../../", import.meta.url));
 
 export function workspaceOf(argv, env = process.env) {
   const i = argv.indexOf("--home");
-  const home = (i >= 0 ? argv[i + 1] : undefined) ?? env.DODD_HOME ?? env.JARVIS_HOME;
+  const home = (i >= 0 ? argv[i + 1] : undefined) ?? env.DODD_HOME;
   return home?.trim() ? path.resolve(home.trim()) : null;
 }
 
