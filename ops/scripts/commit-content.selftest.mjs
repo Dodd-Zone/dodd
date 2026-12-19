@@ -107,6 +107,23 @@ const ledger = (ws) => {
 const filesIn = (ws, ref = 'HEAD') => g(ws, 'show', '--name-only', '--format=', ref).split('\n').filter(Boolean).sort();
 
 // 1. Refusals: no DODD_HOME, not a git repo, not on main, nothing selected, path outside.
+if (want('links') || want('1')) {
+  const { ws, dir } = setup();
+  const outside = path.join(dir, 'outside');
+  put(path.join(outside, 'external-canary.md'), 'outside\n');
+  const link = path.join(ws, 'content', 'missions', 'linked');
+  fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  for (const selection of [['--paths', 'content/missions/linked/external-canary.md'], ['--paths', 'content'], ['--machine']]) {
+    for (const mode of ['--dry-run', '--no-push']) {
+      const r = run(ws, [...selection, mode]);
+      check(`refuses links before scanning ${selection.join(' ')} ${mode}`,
+        r.status === 2 && /link/i.test(r.out) && !r.out.includes('external-canary'), r.out);
+    }
+  }
+  check('linked files never staged or committed', g(ws, 'rev-parse', 'HEAD') === head && !g(ws, 'diff', '--cached', '--name-only'));
+  fs.unlinkSync(link);
+}
 if (want('1')) {
 {
   const { ws, dir } = setup();

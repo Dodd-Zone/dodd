@@ -72,6 +72,16 @@ async function main() {
   assert.throws(() => layoutPaths({ platform: 'linux', home: '/h', core: '/h/dodd/dodd-core', ws: '/elsewhere/ws' }), (e) => e.code === 'workspace-outside-org');
   assert.throws(() => layoutPaths({ platform: 'darwin', home: '/Profiles/a', core: '/x', org: '/O', ws: '/o/ws' }), (e) => e.code === 'workspace-outside-org', 'POSIX is case-sensitive');
   step('layout paths: Windows and POSIX forms, org from the core folder, workspace must sit in the org');
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    const root = platform === 'win32' ? 'C:/org' : '/org';
+    const layout = (name, org = root) => layoutPaths({ platform, core: '/src', home: '/home', org, ws: org + '/' + name });
+    for (const name of ['CON', 'NuL.txt', 'PRN.a.b', 'aux .log', 'com1', 'LPT9.dat', 'com¹', 'conout$']) {
+      assert.throws(() => layout(name), { code: 'workspace-reserved' }, platform + ': ' + name);
+    }
+    assert.throws(() => layout('work', root + '/Aux.bak/team'), { code: 'workspace-reserved' });
+    for (const name of ['console', 'null.txt', 'com10', 'notes.con']) assert.doesNotThrow(() => layout(name));
+  }
+  step('device names in the workspace and its parents are reserved on every platform');
 
   // 2. Template filling: launchers unchanged (CRLF for .bat), paths and the name filled, both still parse.
   const bat = fillTemplate('start.bat', 'a\nb\r\n', {});

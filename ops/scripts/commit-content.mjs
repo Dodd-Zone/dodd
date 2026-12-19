@@ -137,6 +137,7 @@ if (branch !== 'main') refuse(`the workspace is on "${branch || '(detached)'}", 
 
 // Explicit paths stay inside the workspace; they become literal pathspecs.
 const pathspecs = [];
+const roots = [];
 for (const p of explicit) {
   const abs = path.resolve(WS, p);
   const rel = path.relative(WS, abs);
@@ -144,12 +145,40 @@ for (const p of explicit) {
   const posix = rel.split(path.sep).join('/');
   if (posix === '.git' || posix.startsWith('.git/')) refuse(`path is inside .git: ${p}`);
   pathspecs.push(`:(literal)${posix}`);
+  roots.push(rel);
 }
-if (MACHINE) pathspecs.push(...MACHINE_PATHS.map((g) => `:(glob)${g}`));
+if (MACHINE) {
+  pathspecs.push(...MACHINE_PATHS.map((g) => `:(glob)${g}`));
+  roots.push(...MACHINE_PATHS.map(g => g.slice(0, -3)));
+}
+
+// Git for Windows can descend into a junction during status itself. Walk
+// components first, then directories, without opening any linked target.
+function checkSelection(rel) {
+  const linked = file => refuse(`refusing a symbolic link or junction at ${path.relative(WS, file)}`);
+  let dir = WS;
+  for (const part of rel.split(path.sep)) {
+    dir = path.join(dir, part);
+    const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat) return; // Git still needs to see deletions.
+    if (stat.isSymbolicLink()) linked(dir);
+    if (!stat.isDirectory()) return;
+  }
+  const pending = [dir];
+  while (pending.length) {
+    const parent = pending.pop();
+    for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+      if (parent === WS && entry.name === '.git') continue;
+      if (entry.isSymbolicLink()) linked(path.join(parent, entry.name));
+      if (entry.isDirectory()) pending.push(path.join(parent, entry.name));
+    }
+  }
+}
 
 // ---------- what changed under those paths ----------
 /** [{ x, y, file }] from `git status --porcelain -z` (untracked files listed one by one). */
 function changed() {
+  for (const root of roots) checkSelection(root);
   const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs]).stdout;
   const parts = raw.split('\0');
   const list = [];
@@ -340,6 +369,7 @@ function checkPublication(commits) {
 
 function divergenceBlocker(rows) {
   if (rows.some((r) => r.adopted)) return 'origin/main diverged; reconcile commits made outside commit-content before retrying';
+  checkSelection('.'); // The clean-worktree check below covers the whole checkout.
   if (git(['status', '--porcelain', '--untracked-files=all']).stdout.trim()) {
     return 'origin/main diverged; pending commits kept locally because the index/worktree is dirty; reconcile or clean it before retrying';
   }

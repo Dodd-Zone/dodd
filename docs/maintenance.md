@@ -852,6 +852,10 @@ What it guarantees:
 - **Explicit paths only:** never `git add -A`. Only the listed paths that git
   reports as modified, deleted or untracked are staged, and the commit is limited
   to them, so a file another session staged stays staged and out of the commit.
+  Preview and commit refuse symlinks and junctions anywhere on or below a
+  selected path, including ignored folders. Select a narrower path or move
+  the link out of the tree. The clean-worktree check before a rebase covers
+  the entire checkout.
   Already-staged changes inside selected paths are refused (exit 2), preserving
   partial staging; unrelated staged paths stay staged. With no selected changes,
   a run with `--push` still checks or retries pending publication.

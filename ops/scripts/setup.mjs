@@ -65,6 +65,12 @@ export function layoutPaths({ platform = process.platform, home, core, org = nul
   core = p.resolve(core);
   const orgDir = org ? p.resolve(org) : p.basename(core) === 'dodd-core' ? p.dirname(core) : p.join(home, DEFAULT_ORG_NAME);
   const wsDir = ws ? p.resolve(ws) : p.join(orgDir, DEFAULT_WS_NAME);
+  // A device stays reserved with an extension, even with spaces before the dot.
+  // Check parents too, before setup creates the org or its core link.
+  const device = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i;
+  if (wsDir.slice(p.parse(wsDir).root.length).split(p.sep).some(part => device.test(part))) {
+    throw new SetupError('workspace-reserved', `${wsDir}: choose an org and workspace path without Windows device names`);
+  }
   const key = (x) => (platform === 'win32' ? x.toLowerCase() : x);
   if (key(p.dirname(wsDir)) !== key(orgDir)) {
     throw new SetupError('workspace-outside-org', `${wsDir} must be a folder directly in the org folder ${orgDir}: its start and open scripts find the core at ../dodd-core`);
