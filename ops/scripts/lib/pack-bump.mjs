@@ -26,6 +26,26 @@ function once(text, re, replacement) {
   return text.replace(re, () => replacement);
 }
 
+// The pilot caller must already be active on the default branch for workflow_dispatch.
+function pin(text, candidate) {
+  const { on, jobs } = YAML.parse(text);
+  const old = jobs.test.with.candidate;
+  const producer = jobs.release.uses.split('@')[1];
+  requireThat(Object.hasOwn(on, 'workflow_dispatch') && on.release.types.join() === 'published' &&
+    jobs.rehearse.if === "github.event_name == 'workflow_dispatch'" &&
+    jobs.release.if === "github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft" &&
+    Object.keys(jobs).length === 3 && !Object.values(jobs).some(job => job.secrets) &&
+    jobs.test.uses === './.github/workflows/ci.yml' && sha.test(old) && sha.test(producer), 'activate pinned pack pilot first');
+  for (const [job, file] of [[jobs.release, 'release'], [jobs.rehearse, 'build']]) {
+    requireThat(job.uses === `Dodd-Zone/.github/.github/workflows/pack-${file}.yml@${producer}` &&
+      job.needs === 'test' && job.with['core-sha'] === old && job.with.dist === '${{ needs.test.outputs.dist }}',
+    'unexpected pack producer');
+  }
+  const keys = /^      (candidate|core-sha): [0-9a-f]{40}$/gm;
+  requireThat([...text.matchAll(keys)].length === 3, 'unexpected candidate pins');
+  return { text: text.replace(keys, '      $1: ' + candidate), producer };
+}
+
 function boundaries(text, version, next) {
   const rows = text.match(/^    \["\d+\.\d+\.\d+", (true|false)\],$/gm);
   requireThat(rows?.length >= 3 && text.includes(rows.join('\n')), 'unexpected contract gate table');
@@ -35,7 +55,7 @@ function boundaries(text, version, next) {
   return text.replace(rows.join('\n'), table.join('\n'));
 }
 
-export async function bump({ id, target, date, paths, read }) {
+export async function bump({ id, target, candidate, date, paths, read }) {
   const [major, minor] = target.split('.').map(Number);
   const next = `${major}.${minor + 1}.0`;
   const yaml = await read('dodd.pack.yaml');
@@ -48,7 +68,9 @@ export async function bump({ id, target, date, paths, read }) {
   requireThat(old && [target, next].includes(old[2]) && compareVersions(old[1], target) <= 0, 'review non-adjacent host range');
   const range = `>=${old[1]} <${next}`;
   requireThat(paths.has(caller), 'activate pinned pack pilot first');
+  const pinned = pin(await read(caller), candidate);
   const files = {
+    [caller]: pinned.text,
     'package.json': once(pkg, /^  "version": "[0-9.]+",$/gm, `  "version": "${version}",`),
     'dodd.pack.yaml': once(once(yaml, /^version: [0-9.]+$/gm, 'version: ' + version),
       /^  core: ">=[0-9.]+ <[0-9.]+"$/gm, `  core: "${range}"`),
@@ -79,5 +101,5 @@ export async function bump({ id, target, date, paths, read }) {
     'changelog collision');
   files[note] = notes.releaseText;
   files['CHANGELOG.md'] = notes.changelog;
-  return { files, version, range, summary };
+  return { files, version, range, producer: pinned.producer, summary };
 }

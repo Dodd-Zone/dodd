@@ -10,9 +10,43 @@ import catalog from '../../packages/core-lib/src/pack-catalog.json' with { type:
 
 const hash = t => createHash('sha1').update(t).digest('hex');
 const blob = t => hash(`blob ${Buffer.byteLength(t)}\0${t}`);
-const candidate = hash('core'), base = hash('base'), old = hash('prior');
+const candidate = hash('core'), base = hash('base'), old = hash('prior'), producer = hash('producer');
 const versions = { 'agent-integration': '0.2.1', github: '0.3.2', widget: '0.4.3',
   'workspace-automation': '0.3.2', 'worktree-monitoring': '0.4.2' };
+const active = `name: Pack release
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions: {}
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      candidate: ${old}
+  rehearse:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    permissions:
+      contents: read
+    uses: Dodd-Zone/.github/.github/workflows/pack-build.yml@${producer}
+    with:
+      core-sha: ${old}
+      dist: EXPR{{ needs.test.outputs.dist }}
+  release:
+    if: github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft
+    needs: test
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: Dodd-Zone/.github/.github/workflows/pack-release.yml@${producer}
+    with:
+      core-sha: ${old}
+      dist: EXPR{{ needs.test.outputs.dist }}
+`.replaceAll('EXPR', '$');
 const gate = `const coreVersion = JSON.parse(fs.readFileSync(path.join(CORE, "package.json"), "utf8")).version;
 for (const [version, supported] of [
     ["0.59.99", false],
@@ -37,7 +71,7 @@ ${id === 'widget' ? 'platforms: [win32]\n' : ''}host:
   core: "${compatible ? '>=0.60.0 <0.65.0' : '>=0.60.0 <0.64.0'}"
 `,
     'CHANGELOG.md': `# Changelog\n\n${id === 'workspace-automation' ? '' : '## Unreleased\n\n'}## ${version} (2026-12-16)\n`,
-    [caller]: 'name: Pack release\n',
+    [caller]: active,
     ...(id !== 'agent-integration' && { [contract]: gate }),
     ...(id === 'worktree-monitoring' && { 'changelog/unreleased/2026-12-16-fix.md': '---\ntype: Fixed\nsummary: "Keep this fix"\n---\n' }),
   };
@@ -58,6 +92,11 @@ function fixture(compatible = []) {
   const packs = Object.fromEntries(Object.keys(versions).map(id => [id, pack(id, compatible.includes(id))]));
   const writes = [];
   const f = { packs, writes, target: '0.64.0', candidate };
+  let serial = 0;
+  function start(p, file, event, branch, head, pr) {
+    p.runs.unshift({ id: ++serial, head_branch: branch, head_sha: head, event, file, conclusion: 'success',
+      status: 'completed', run_attempt: 1, candidate: f.candidate, pull_requests: pr ? [{ number: pr.number }] : [] });
+  }
   const file = content => ({ type: 'file', encoding: 'base64', content: Buffer.from(content).toString('base64') });
   async function api(repo, url, method = 'GET', data) {
     const [path, search] = url.split('?');
@@ -73,7 +112,8 @@ function fixture(compatible = []) {
     }
     const p = packs[repo.split('dodd-pack-')[1]];
     assert.equal(repo, 'Dodd-Zone/' + catalog.packs[p.id].repo);
-    const { refs, snapshots, releases } = p;
+    const { refs, snapshots, prs, runs, releases, commits, trees } = p;
+    const ptr = name => ({ ref: name, sha: refs['heads/' + name], repo: { full_name: repo } });
     if (path.startsWith('git/ref/')) {
       const value = refs[path.slice(8)];
       return value ? { object: { type: 'commit', sha: value } } : null;
@@ -87,6 +127,69 @@ function fixture(compatible = []) {
       return { sha: hash(JSON.stringify(files)), tree: Object.entries(files).map(([path, text]) =>
         ({ path, type: 'blob', mode: '100644', sha: blob(text) })) };
     }
+    if (path === 'git/trees') {
+      const files = { ...trees[data.base_tree] };
+      for (const change of data.tree) {
+        if (change.sha === null) delete files[change.path];
+        else files[change.path] = change.content;
+      }
+      const sha = hash(JSON.stringify(files));
+      trees[sha] = files;
+      return { sha };
+    }
+    if (path === 'git/commits') {
+      const sha = hash(JSON.stringify(data));
+      commits[sha] = data;
+      snapshots[sha] = trees[data.tree];
+      return { sha };
+    }
+    if (path.startsWith('git/commits/')) return commits[path.slice(12)];
+    if (path === 'git/refs' || path.startsWith('git/refs/')) {
+      const name = path === 'git/refs' ? data.ref.slice(5) : path.slice(9);
+      if (method === 'POST') assert(!refs[name]);
+      else assert.equal(data.force, false);
+      refs[name] = data.sha;
+      for (const pr of prs.filter(pr => !pr.merged && 'heads/' + pr.head.ref === name)) {
+        pr.head.sha = data.sha;
+        start(p, 'ci.yml', 'pull_request', pr.head.ref, data.sha, pr);
+      }
+      return {};
+    }
+    if (path === 'pulls') {
+      if (!data) return prs.filter(pr => pr.base.ref === query.get('base') && pr.head.ref === query.get('head').split(':')[1]);
+      const pr = { ...data, number: prs.length + 1, state: 'open', head: ptr(data.head), base: ptr(data.base) };
+      prs.push(pr);
+      start(p, 'ci.yml', 'pull_request', data.head, pr.head.sha, pr);
+      return pr;
+    }
+    if (path.startsWith('pulls/')) {
+      const pr = prs[Number(path.split('/')[1]) - 1];
+      if (method === 'PATCH') Object.assign(pr, data);
+      if (method !== 'PUT') return pr;
+      throw Error('unexpected merge');
+    }
+    if (path.endsWith('/dispatches')) {
+      start(p, 'pack-release.yml', 'workflow_dispatch', data.ref, refs['heads/' + data.ref]);
+      return null;
+    }
+    if (path.endsWith('/runs')) {
+      const filtered = runs.filter(r => r.file === path.split('/')[2] && r.event === query.get('event') &&
+        r.head_sha === query.get('head_sha'));
+      return { total_count: filtered.length, workflow_runs: filtered };
+    }
+    if (path.endsWith('/jobs')) {
+      const run = runs.find(r => r.id === Number(path.split('/')[2]));
+      const jobs = [];
+      for (const os of ['ubuntu-latest', 'windows-latest']) for (const node of [24, 26]) {
+        for (const core of ['v0.60.0', 'v0.61.0', run.candidate]) {
+          jobs.push({ name: `test / Checks (${os}, Node ${node}, core ${core})`, conclusion: 'success' });
+        }
+      }
+      jobs.push({ name: run.event === 'release' ? 'release / publish' : 'rehearse / build', conclusion: 'success' });
+      return { jobs, total_count: jobs.length };
+    }
+    if (path.endsWith('/check-runs')) return { total_count: 1, check_runs: [{ status: 'completed', conclusion: p.failure || 'success' }] };
+    if (path.endsWith('/status')) return { total_count: 0 };
     if (path === 'releases') return releases;
     throw Error(method + ' ' + path);
   }
@@ -94,9 +197,10 @@ function fixture(compatible = []) {
     assert.equal(options.redirect, 'error');
     const [, repo, path] = /^https:\/\/api\.github\.com\/repos\/(Dodd-Zone\/[\w-]+)\/(.+)$/.exec(address);
     const result = await api(repo, path, options.method, options.body && JSON.parse(options.body));
+    if (path.endsWith('/dispatches')) return new Response(null, { status: 204 });
     return Response.json(result, { status: result === null ? 404 : 200 });
   };
-  f.run = () => batch({ api: async (...args) => {
+  f.run = (mode = 'preview') => batch({ mode, api: async (...args) => {
     const response = await api(...args);
     return structuredClone(response);
   }, target: f.target, candidate: f.candidate });
@@ -106,23 +210,51 @@ function fixture(compatible = []) {
 const gh = report => report.packs.find(p => p.id === 'github');
 const good = (report, state) => assert.deepEqual(report.packs.map(p => p.reason || p.state),
   Object.keys(versions).map(() => state));
-await assert.rejects(github(null, assert.fail)('test', 'test', 'POST'), /read-only/);
+await assert.rejects(github(null, false, assert.fail)('test', 'test', 'POST'), /read-only/);
 {
   const f = fixture();
-  const report = await f.run();
-  good(report, 'needed');
-  assert.equal(gh(report).range, '>=0.60.0 <0.65.0');
+  good(await f.run(), 'needed');
   assert.equal(f.writes.length, 0);
   f.target = '0.64.1';
-  good(await f.run(), 'patch has no compatible release, manual inspection required');
+  good(await f.run('prepare'), 'patch has no compatible release, manual inspection required');
   assert.equal(f.writes.length, 0);
   f.candidate = 'stage';
   await assert.rejects(f.run(), /full commit SHA/);
   f.candidate = candidate;
   f.catalog = { packs: {} };
-  await assert.rejects(f.run(), /catalog differs/);
+  await assert.rejects(f.run('prepare'), /catalog differs/);
   assert.equal(f.writes.length, 0);
 }
+{
+  const f = fixture();
+  const report = await f.run('prepare');
+  good(report, 'verified');
+  const p = f.packs.github;
+  const head = gh(report).head;
+  const files = p.snapshots[head];
+  assert.equal(JSON.parse(files['package.json']).version, '0.3.3');
+  assert(files['dodd.pack.yaml'].includes('>=0.60.0 <0.65.0'));
+  assert(files[contract].includes('["0.64.0", true]'));
+  assert(files[contract].includes('["0.61.0", true]'));
+  assert(files[contract].includes('["0.63.99", true]'));
+  assert(files[contract].includes('["0.59.99", false]'));
+  assert(!files[contract].includes('actualCore'));
+  assert(files[contract].includes('["0.65.0", false]'));
+  assert.equal(files[caller].split(candidate).length, 4);
+  assert(files[caller].includes(producer));
+  for (const row of report.packs) {
+    const changes = f.packs[row.id].snapshots[row.head];
+    if (row.id === 'widget') assert(changes['dodd.pack.yaml'].includes('platforms: [win32]'));
+    if (row.id === 'worktree-monitoring') assert(changes['CHANGELOG.md'].includes('Keep this fix'));
+  }
+  const count = f.writes.length;
+  good(await f.run('prepare'), 'verified');
+  assert.equal(f.writes.length, count);
+  f.candidate = hash('changed');
+  good(await f.run('prepare'), 'verified');
+  assert.equal(p.prs.length, 1);
+}
+
 const others = Object.keys(versions).filter(id => id !== 'github');
 {
   const f = fixture(others);
@@ -130,31 +262,52 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   p.releases.length = 0;
   p.refs['heads/stage'] = old;
   f.target = '0.63.0';
-  const manual = gh(await f.run());
+  const manual = gh(await f.run('prepare'));
   assert.equal(manual.state, 'pending', manual.reason);
   assert.equal(manual.tag, 'v' + versions.github);
   assert.match(manual.reason, /compatible tag/);
   assert.equal(f.writes.length, 0);
   f.target = '0.64.0';
   p.diverged = true;
-  assert.match(gh(await f.run()).reason, /diverged/);
+  assert.match(gh(await f.run('prepare')).reason, /diverged/);
   assert.equal(f.writes.length, 0);
   p.diverged = false;
-  assert.equal(gh(await f.run()).state, 'needed');
+  const report = await f.run('prepare');
+  const row = gh(report);
+  assert.equal(row.state, 'verified', row.reason);
+  assert.deepEqual(p.commits[row.head].parents, [base]);
+  assert.equal(p.prs[0].base.ref, 'stage');
+  assert.equal(p.refs['heads/stage'], old);
 }
 {
   const f = fixture(others);
   delete f.packs.github.files[caller];
-  assert.match(gh(await f.run()).reason, /pilot/);
+  assert.match(gh(await f.run('prepare')).reason, /pilot/);
   assert.equal(f.writes.length, 0);
 }
 {
   const f = fixture(others);
   f.packs.github.files['dodd.pack.yaml'] = f.packs.github.files['dodd.pack.yaml'].replace('<0.64.0', '<0.62.0');
-  assert.match(gh(await f.run()).reason, /non-adjacent/);
+  assert.match(gh(await f.run('prepare')).reason, /non-adjacent/);
   assert.equal(f.writes.length, 0);
 }
-const preview = fixture(['widget']);
-assert.equal((await run(['0.64', candidate], undefined, preview.request)).packs.find(p => p.id === 'widget').state, 'compatible');
-assert.equal(preview.writes.length, 0);
-console.log('ok: read-only CLI, five layouts, patch, manual tags, range gap, drift and missing caller');
+console.log('ok: tag-only compatibility, divergent branches, stage behind a manual release');
+{
+  const f = fixture(others);
+  const report = await f.run('prepare');
+  const p = f.packs.github;
+  p.snapshots[gh(report).head].unrelated = 'do not discard';
+  const count = f.writes.length;
+  assert.match(gh(await f.run('prepare')).reason, /unexpected compatibility branch/);
+  assert.equal(f.writes.length, count);
+}
+{
+  const f = fixture(others);
+  const args = ['0.64', candidate, '--minutes', '0'];
+  assert.equal(gh(await run(args, undefined, f.request)).state, 'needed');
+  assert.equal(f.writes.length, 0);
+  await assert.rejects(run([...args, '--prepare'], undefined, f.request), /GH_TOKEN/);
+  const review = await run([...args, '--prepare'], 'fixture', f.request);
+  assert.equal(gh(review).state, 'verified', gh(review).reason);
+}
+console.log('ok: prepare, refresh, matrix verification and read-only preview');

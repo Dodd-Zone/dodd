@@ -1,9 +1,10 @@
 // A single fixed host. Never run a pack, follow redirects, or send tokens to response URLs.
+import { createHash } from 'node:crypto';
 import { requireThat, sha } from './pack-bump.mjs';
 
-export function github(token, request = fetch) {
+export function github(token, writable, request = fetch) {
   return async (repo, path, method = 'GET', body) => {
-    requireThat(method === 'GET', 'preview is read-only');
+    requireThat(writable || method === 'GET', 'preview is read-only');
     const response = await request(`https://api.github.com/repos/${repo}/${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: {
@@ -58,4 +59,78 @@ export async function tree(api, commit) {
     .map(e => [e.path, e.mode + ':' + oid(e.sha)])) };
 }
 
+// Compare every leaf, including modes, without creating Git objects in preview.
+export function matches(base, head, files) {
+  const expected = new Map(base.entries);
+  for (const [file, content] of Object.entries(files)) {
+    requireThat(!expected.has(file) || expected.get(file).startsWith('100644:'), 'unexpected mode ' + file);
+    if (content === null) expected.delete(file);
+    else expected.set(file, '100644:' + createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0`).update(content).digest('hex'));
+  }
+  return expected.size === head.entries.size && [...expected].every(([p, blob]) => head.entries.get(p) === blob);
+}
+
+export async function writeBranch(api, branch, base, previous, files, message, stage, main) {
+  const changes = Object.entries(files).map(([path, content]) => ({
+    path, mode: '100644', type: 'blob', ...(content === null ? { sha: null } : { content }),
+  }));
+  const next = await api('git/trees', 'POST', { base_tree: base.tree, tree: changes });
+  const commit = await api('git/commits', 'POST', { tree: oid(next.sha), parents: [previous || base.commit], message });
+  const head = oid(commit.sha);
+  requireThat(await ref(api, 'heads/stage') === stage && await ref(api, 'heads/main') === main &&
+    await ref(api, 'heads/' + branch, true) === previous, 'branch moved during preparation');
+  if (previous) await api('git/refs/heads/' + branch, 'PATCH', { sha: head, force: false });
+  else await api('git/refs', 'POST', { ref: 'refs/heads/' + branch, sha: head });
+  return head;
+}
+
 export class Pending extends Error {}
+
+// Only a completed run on this exact head counts. Never substitute the most recent green run.
+export async function workflow(api, { file, event, head, branch, candidate, pr, dispatch, wait, evidence }) {
+  const path = 'actions/workflows/' + file;
+  let sent = false;
+  for (;;) {
+    const result = await api(`${path}/runs?event=${event}&head_sha=${head}&per_page=100`);
+    requireThat(result && result.total_count <= 100, 'missing workflow or ambiguous run history');
+    const run = result.workflow_runs.filter(r => r.head_sha === head && r.event === event &&
+      r.head_repository?.full_name === r.repository?.full_name &&
+      r.head_branch === branch && (!pr || r.pull_requests?.some(p => p.number === pr)))
+      .sort((a, b) => b.id - a.id)[0];
+    const label = `${file} ${event} ${branch}`;
+    if (run) evidence[label] = { id: run.id, attempt: run.run_attempt, head, status: run.conclusion || run.status };
+    if (run?.status === 'completed') {
+      requireThat(run.conclusion === 'success', label + ' ' + run.conclusion);
+      if (candidate) {
+        const jobs = await list(api, `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, 'jobs');
+        const green = name => jobs.some(j => (j.name === name || j.name.endsWith(' / ' + name)) && j.conclusion === 'success');
+        for (const os of ['ubuntu-latest', 'windows-latest']) for (const node of [24, 26]) {
+          for (const core of ['v0.60.0', 'v0.61.0', candidate]) {
+            const name = `Checks (${os}, Node ${node}, core ${core})`;
+            requireThat(green(name), 'missing successful ' + name);
+          }
+        }
+        requireThat(green(event === 'release' ? 'release / publish' : 'rehearse / build'), 'producer job missing');
+      }
+      return;
+    }
+    if (!run && dispatch && !sent) {
+      requireThat(await ref(api, 'heads/' + branch) === head, 'dispatch ref moved');
+      await api(path + '/dispatches', 'POST', { ref: branch });
+      sent = true;
+      continue;
+    }
+    if (!await wait()) throw new Pending(label + ' pending');
+  }
+}
+
+export async function checks(api, head) {
+  const checks = await list(api, `commits/${head}/check-runs?filter=latest`, 'check_runs');
+  const status = await api(`commits/${head}/status`);
+  requireThat(status && (!status.total_count || ['success', 'pending'].includes(status.state)) &&
+    checks.every(c => c.status !== 'completed' || ['success', 'skipped', 'neutral'].includes(c.conclusion)),
+  'failing checks on ' + head);
+  if (!checks.length || checks.some(c => c.status !== 'completed') || (status.total_count && status.state === 'pending')) {
+    throw new Pending('missing or pending checks on ' + head);
+  }
+}
