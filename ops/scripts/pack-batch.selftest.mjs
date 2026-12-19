@@ -156,8 +156,10 @@ function fixture(compatible = []) {
       return { status: p.offMain === from ? 'diverged' : 'ahead', merge_base_commit: { sha: from } };
     }
     if (path.startsWith('git/trees/')) {
-      const files = snapshots[path.slice(10)];
-      return { sha: hash(JSON.stringify(files)), tree: Object.entries(files).map(([path, text]) =>
+      // Like GitHub: a commit SHA resolves to its tree, but `sha` echoes the SHA that was asked for.
+      const sha = path.slice(10);
+      const files = trees[sha] || snapshots[sha] || Object.values(snapshots).find(f => hash(JSON.stringify(f)) === sha);
+      return { sha, tree: Object.entries(files).map(([path, text]) =>
         ({ path, type: 'blob', mode: '100644', sha: blob(text) })) };
     }
     if (path === 'git/trees') {
@@ -176,7 +178,13 @@ function fixture(compatible = []) {
       snapshots[sha] = trees[data.tree];
       return { sha };
     }
-    if (path.startsWith('git/commits/')) return commits[path.slice(12)];
+    if (path.startsWith('git/commits/')) {
+      // GitHub's shape: tree and parents are objects. Seeded commits have only a snapshot.
+      const sha = path.slice(12), c = commits[sha];
+      if (!c) return snapshots[sha] ? { sha, tree: { sha: hash(JSON.stringify(snapshots[sha])) }, parents: [] } : null;
+      if (typeof c.tree !== 'string') return c;
+      return { ...c, sha, tree: { sha: c.tree }, parents: c.parents.map(p => ({ sha: p })) };
+    }
     if (path === 'git/refs' || path.startsWith('git/refs/')) {
       const name = path === 'git/refs' ? data.ref.slice(5) : path.slice(9);
       if (method === 'POST' && refs[name]) throw Error('POST git/refs returned HTTP 422');
@@ -681,6 +689,16 @@ for (const base of ['stage', 'main']) {
   p.commits[p.refs['heads/' + base]].tree.sha = hash('another tree');
   assert.match(gh(await f.run('release', report)).reason, /merge parents or tree/, base);
   assert.equal(p.tags['v0.3.3'], undefined, base);
+}
+// git/trees/<commit> echoes the commit SHA, so a row must record the head's real tree, which the merge keeps.
+{
+  const f = fixture(others);
+  const row = gh(await f.run('prepare'));
+  const p = f.packs.github;
+  assert.notEqual(row.tree, row.head);
+  assert.equal(row.tree, hash(JSON.stringify(p.snapshots[row.head])));
+  f.merge('github', 'stage');
+  assert.equal(p.commits[p.refs['heads/stage']].tree.sha, row.tree);
 }
 console.log('ok: existing tags, main moved after the merge, double run');
 
