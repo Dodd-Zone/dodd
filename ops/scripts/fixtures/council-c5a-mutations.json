@@ -1,0 +1,114 @@
+[
+ {
+  "name": "declared tier may be lighter",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (declared && lighter(declared, computed.tier))",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "pack tier may be lighter",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (lighter(ev.tier, computed.tier))",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "evidence not required",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "const ev = evidenceCheck(repo, pr, env);",
+  "to": "const ev = { ok: true, tier: 'T3', head: sha.slice(0, 12), why: '' };",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "no read-again before the post",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (now.head !== sha || now.baseSha !== before.baseSha)",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "read-again checks the head only",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (now.head !== sha || now.baseSha !== before.baseSha)",
+  "to": "if (now.head !== sha)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "tier computed on another head accepted",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.headSha !== sha)",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "map read at the head",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "map = baseMapOf({ repo: o.repo, baseSha: loaded.shas.base });",
+  "to": "map = baseMapOf({ repo: o.repo, baseSha: loaded.shas.head });",
+  "tests": [
+   "council-status",
+   "review-tier"
+  ]
+ },
+ {
+  "name": "map from the checkout in --pr mode",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "map = baseMapOf({ repo: o.repo, baseSha: loaded.shas.base });",
+  "to": "map = undefined;",
+  "tests": [
+   "council-status",
+   "review-tier"
+  ]
+ },
+ {
+  "name": "base map symlink accepted",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "if (f.type !== 'file' ||",
+  "to": "if (",
+  "tests": [
+   "council-status",
+   "review-tier"
+  ]
+ },
+ {
+  "name": "unusable base map falls back to the checkout",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "    throw new TierError(`the base path map cannot be used: ${e.message}`);",
+  "to": "    return loadPathMap();",
+  "tests": [
+   "council-status",
+   "review-tier"
+  ]
+ },
+ {
+  "name": "no preconditions on PASS",
+  "file": "ops/scripts/council-status.mjs",
+  "from": "if (state === 'success') {\n    const computed",
+  "to": "if (false) {\n    const computed",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "description shows the declared tier",
+  "file": "ops/scripts/council-status.mjs",
+  "from": "tier = o.tier && o.tier !== computed ? `${o.tier} (computed ${computed})` : computed;",
+  "to": "tier = o.tier ?? computed;",
+  "tests": [
+   "council-status"
+  ]
+ }
+]
