@@ -5,11 +5,10 @@
 
 import { NextResponse } from "next/server";
 
-import fs from "node:fs";
-import path from "node:path";
 import os from "node:os";
 
 import { ROOT } from "@/lib/config";
+import { frameworkSignals } from "@/lib/data/framework-signals";
 import { loadJobsConfig, reportsList } from "@/lib/scan";
 import { jobsWithState, recentRunsFor } from "@/lib/jobs";
 import { lockBusy } from "@dodd/jobs";
@@ -68,12 +67,6 @@ interface SelfStats {
   bootedAt: string;
   cwd: string;
   memMB: number;
-}
-
-interface FrameworkSignals {
-  skillsRoot: string | null;
-  pluginCount: number | null;
-  skillCount: number | null;
 }
 
 // ---------- Scheduler timeline ----------
@@ -214,37 +207,6 @@ function selfStats(): SelfStats {
 }
 
 // ---------- Framework signals (best-effort, local files only) ----------
-function frameworkSignals(): FrameworkSignals {
-  // A skill framework's plugins folder (one subfolder per plugin, each with
-  // skills/), set by the workspace when it uses one. Unset = no framework panel.
-  const configured = process.env.DODD_FRAMEWORK_PLUGINS_DIR?.trim();
-  if (!configured) return { skillsRoot: null, pluginCount: null, skillCount: null };
-  const skillsRoot = path.resolve(configured);
-  let pluginCount: number | null = null;
-  let skillCount: number | null = null;
-  try {
-    if (fs.existsSync(skillsRoot)) {
-      const plugins = fs.readdirSync(skillsRoot, { withFileTypes: true }).filter((d) => d.isDirectory());
-      pluginCount = plugins.length;
-      let skills = 0;
-      for (const p of plugins) {
-        const sd = path.join(skillsRoot, p.name, "skills");
-        if (fs.existsSync(sd)) {
-          skills += fs.readdirSync(sd, { withFileTypes: true }).filter((d) => d.isDirectory()).length;
-        }
-      }
-      skillCount = skills;
-    }
-  } catch (err) {
-    log.warn("framework read failed", { error: (err as Error).message });
-  }
-  return {
-    skillsRoot: pluginCount != null ? skillsRoot : null,
-    pluginCount,
-    skillCount,
-  };
-}
-
 export async function GET(_req: Request) {
   const t0 = Date.now();
   // The same list (and 30 s cache) the Sessions page reads: Pulse used to

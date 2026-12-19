@@ -111,6 +111,28 @@ async function main() {
   delete process.env.DODD_FS_ROOTS;
   check("... and only while it is set", (await list(outside)).status === 403);
 
+  // Pulse also enumerates a configurable root. An unreadable plugin must not
+  // hide the skills discovered under its siblings.
+  const { frameworkSignals } = await import("../lib/data/framework-signals");
+  const plugins = path.join(base, "plugins");
+  process.env.DODD_FRAMEWORK_PLUGINS_DIR = plugins;
+  for (const name of ["System Volume Information", "$Recycle.Bin", "_DevDrive-Check", "blocked", "visible"]) {
+    mk(path.join(plugins, name, "skills", "example"));
+  }
+  const read = fs.readdirSync;
+  try {
+    Object.assign(fs, { readdirSync: new Proxy(read, { apply(target, self, args) {
+      if (args[0] === path.join(plugins, "blocked", "skills")) throw Object.assign(new Error("denied"), { code: "EACCES" });
+      return Reflect.apply(target, self, args);
+    } }) });
+    const signals = frameworkSignals();
+    check("Pulse excludes volume metadata from plugin counts", signals.pluginCount === 2);
+    check("Pulse keeps readable skill counts on access denial", signals.skillCount === 1);
+  } finally {
+    Object.assign(fs, { readdirSync: read });
+    delete process.env.DODD_FRAMEWORK_PLUGINS_DIR;
+  }
+
   fs.rmSync(base, { recursive: true, force: true });
   console.log(`\n${pass}/${total} checks passed`);
   process.exit(pass === total ? 0 : 1);
