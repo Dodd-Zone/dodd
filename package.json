@@ -1,6 +1,6 @@
 {
   "name": "dodd",
-  "version": "0.63.0",
+  "version": "0.64.0",
   "private": true,
   "license": "MIT",
   "description": "Dodd — local AI operations platform (monorepo: apps, services, packages)",
