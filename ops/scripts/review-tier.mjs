@@ -20,7 +20,7 @@
 //        can never be T3.
 //   T1 for paths that write data, decide permissions, hold secrets, own or kill processes,
 //        upgrade, migrate, roll back or release, activate or approve, run as hooks, define CI,
-//        or pin dependencies (manifests, lockfiles). See T1_FIRST, T1_RULES and T1_TOKENS.
+//        or pin dependencies (manifests, lockfiles). The T1 places are the `tiers` of .github/path-map.json; T1_TOKENS stays here.
 //   T2 for everything else, including any path no rule names (unknown is T2, never T3),
 //        and for the instructions agents execute (CLAUDE.md, SKILL.md, prompts, templates),
 //        wherever they sit, fixtures and docs included.
@@ -28,11 +28,25 @@
 // never hide code. File modes are compared on both sides: a symlink or submodule on either side,
 // a type change or an execute-bit change is T1, and an executable "document" is T1.
 //
+// The place rules (which path is T1, T2 or T3) are data: the `tiers` list of .github/path-map.json, read
+// through ops/scripts/lib/path-map.mjs, first match wins, a path no rule names is T2. What stays in
+// this file are the invariants, and they can only RAISE a tier, whatever the map says: code is never
+// T3 (a T3 place needs a doc, picture or verified-test kind of file), an instruction file is at least
+// T2, CSS and SVG are read as whole files, the T1 path tokens apply, a path in SELF_PROTECTED (the map, its
+// loader, this classifier, the selector, .github/**, the council scripts) is T1, and a mode, symlink or
+// submodule change is T1. An invariant that lifts a map's tier still lets the others run. A map that cannot
+// be read or is not valid is an error (exit 2), never a lower tier. The map is always this checkout's own
+// (core's); a repository (--cwd, else the current folder) that has a map of its own is refused.
+//
 // DEFAULT_FLOOR is the rollback: set it to 'T2' and no diff is ever T3 again.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
+import { MAP_FILE, isSelfProtected, loadPathMap, tierFor } from './lib/path-map.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export const DEFAULT_FLOOR = 'T3';
 const SEVERITY = { T3: 0, T2: 1, T1: 2 };
@@ -42,47 +56,34 @@ const higher = (a, b) => (SEVERITY[a] >= SEVERITY[b] ? a : b);
 /** Raised for any read problem; the CLI turns it into exit 2. */
 export class TierError extends Error {}
 
-// --- T1: paths that are critical whatever they contain (checked before everything else, so a
-// file named like a test inside them still counts: migrations/ loads every .mjs it holds).
-const T1_FIRST = [
-  { id: 'ci-workflow', re: /^\.github\/(?:workflows|actions)\//, why: 'CI workflow or action' },
-  { id: 'repo-policy', re: /^\.github\/(?:dependabot\.ya?ml|CODEOWNERS)$|^\.gitmodules$|^\.(?:husky|githooks)\//, why: 'repository policy or git hook' },
-  { id: 'manifest-lock', re: /(?:^|\/)(?:package\.json|pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-workspace\.yaml|\.npmrc|\.yarnrc(?:\.yml)?|turbo\.json)$/, why: 'package manifest, lockfile or install config' },
-  { id: 'migration', re: /^migrations\//, why: 'migration (loaded and run on upgrade)' },
-  { id: 'plugin-hook', re: /(?:^|\/)\.claude-plugin\/|(?:^|\/)hooks\.json$/, why: 'plugin manifest or hook registry' },
-  { id: 'leak-policy', re: /^\.leak-scan-allow\.json$/, why: 'leak-scan allowlist (secrets policy)' },
-  { id: 'agent-config', re: /^\.(?:claude|codex|agents)\/(?:[^/]*(?:settings|config|hooks)[^/]*\.(?:json|toml|ya?ml)$|(?:.*\/)?hooks?\/)/, why: 'agent permission or hook configuration' },
-  { id: 'env-file', re: /(?:^|\/)\.env(?:\.(?!example$)[\w.-]+)?$/, why: 'environment file (secrets)' },
-];
+let defaultMap;
+/** The compiled path map of this checkout, read once; a map that cannot be read is a TierError. */
+function checkoutMap() {
+  if (!defaultMap) {
+    try {
+      defaultMap = loadPathMap();
+    } catch (e) {
+      throw new TierError(`the path map cannot be used: ${e.message}`);
+    }
+  }
+  return defaultMap;
+}
 
-// --- instructions agents execute (T2, never docs and never a test): checked before the test and
-// docs rules, so fixtures/skills/SKILL.md or docs/CLAUDE.md is still an instruction.
+// --- instructions agents execute (T2, never docs and never a test): the map ranks them ahead of the
+// test and docs rules, and this pattern keeps them out of T3 even if a map does not, so
+// fixtures/skills/SKILL.md or docs/CLAUDE.md is still an instruction.
 const INSTRUCTION = /(?:^|\/)(?:CLAUDE|AGENTS|GEMINI|SKILL|prompt)\.md$|(?:^|\/)(?:CLAUDE|Codex)\.core\.md$|^\.(?:claude|agents|codex)\/|^templates\/|(?:^|\/)agents\/[^/]+\.md$|^\.github\/pull_request_template\.md$/;
 
-// --- test-only (T3): verified by name, never by folder alone. A runner, helper or config inside
+// --- test-only (T3): verified by name, never by folder alone (the map names them; these patterns are
+// the invariant that a T3 place must be one of them or a document, picture or stylesheet). A runner, helper or config inside
 // a tests folder (e2e/run.mjs, e2e/lib/*, fixtures/*.mjs, e2e/known-bugs.json) can be loaded by
 // CI or by code, so it is code and stays T2. Fixture DATA (json, text, images) is T3.
 const TEST_NAME = /\.(?:selftest|test|spec)\.(?:[cm]?[jt]sx?)$|(?:^|\/)selftest\.[cm]?[jt]sx?$/;
 const FIXTURE_DATA = /(?:^|\/)(?:fixtures|__fixtures__)\/.+\.(?:json|txt|csv|md|png|jpe?g|gif|webp)$/i;
 
-// --- docs and changelog (T3). Mirrors the docs rule of .github/path-map.json (read by
-// ops/scripts/lib/path-map.mjs), where docs/**, changelog/**, CHANGELOG.md and README.md are the
-// paths "no self-test reads". Any other .md is T2: a
-// self-test may read it, and agents execute instruction files.
-const DOCS_ROOT = /^(?:README\.md|CHANGELOG\.md)$/;
-const DOCS_DIR = /^(?:docs|changelog)\//;
-const DOCS_EXT = /\.(?:md|png|jpe?g|gif|webp)$/i; // not .svg: it can carry script (see svgProblem)
-
-// --- T1 by place (code, after the rules above have been tried).
-const T1_RULES = [
-  { id: 'service', re: /^services\//, why: 'long-running service (scheduler or MCP server: owns processes, writes state)' },
-  { id: 'activation-package', re: /^packages\/activation\//, why: 'activation and approval of managed changes' },
-  { id: 'plugin-hooks', re: /^plugins\/[^/]+\/(?:hooks\/|run-hook\.mjs$)/, why: 'hook (runs on every tool call and prompt)' },
-  { id: 'data-layer', re: /^packages\/(?:tasks|lessons)\/src\/|^packages\/(?:roadmaps|run-state)\/src\/store\.ts$|^packages\/project-context\/src\/(?:actions|project-actions)\.ts$|^packages\/core-lib\/src\/(?:actions\.ts|outcomes\.m?js|inbound-state\.m?js)$/, why: 'store that writes tasks, inbox, decisions, lessons or state' },
-  { id: 'dashboard-api', re: /^apps\/control-plane\/app\/api\//, why: 'dashboard HTTP API (the write and permission surface)' },
-  { id: 'dashboard-trust', re: /^apps\/control-plane\/(?:middleware\.ts|lib\/(?:csp|dashboard-request|project-access|safe-href|safe-slug|marked-safe)\.ts)$/, why: 'dashboard request, origin or content-safety boundary' },
-  { id: 'dashboard-process', re: /^apps\/control-plane\/(?:stop-running\.|start\.|open\.|instrumentation\.ts)/, why: 'dashboard process start, stop or ownership' },
-];
+// A T3 place is honoured only for these kinds of file: a doc, a picture, a stylesheet, a verified test
+// or fixture data. Anything else is code, and code is never T3.
+const T3_KIND = /\.(?:md|png|jpe?g|gif|webp|svg|css|txt|csv)$/i;
 
 // Whole-word tokens of a path (split on anything that is not a letter or digit), each one
 // naming a T1 concern. A token must be a whole word: `updates` (a page) does not match
@@ -197,29 +198,38 @@ function pictureOk(entry, problemOf, what) {
   return bad ? { ok: false, why: `has ${bad}` } : { ok: true };
 }
 
-/** The class of one path, without rename or mode handling: { class, tier, rule, why }. */
-export function classifyPath(rawPath, entry = {}) {
+/**
+ * The class of one path, without rename or mode handling: { class, tier, rule, why }. The tier is the
+ * map's place tier (`map` defaults to this checkout's), then the invariants, which only raise it.
+ */
+export function classifyPath(rawPath, entry = {}, map = checkoutMap()) {
   const p = normalizePath(rawPath);
   const hit = (cls, tier, rule, why) => ({ class: cls, tier, rule, why });
-  for (const r of T1_FIRST) if (r.re.test(p)) return hit('critical', 'T1', r.id, r.why);
-  if (INSTRUCTION.test(p)) return hit('instruction', 'T2', 'instruction', 'instructions agents execute');
-  if (TEST_NAME.test(p)) return hit('test', 'T3', 'test-only', 'self-test, spec or test file');
-  if (FIXTURE_DATA.test(p)) return hit('test', 'T3', 'fixture-data', 'fixture data (json, text or image)');
-  if (DOCS_ROOT.test(p) || (DOCS_DIR.test(p) && DOCS_EXT.test(p))) {
-    return hit(/^changelog\/|^CHANGELOG\.md$/.test(p) ? 'changelog' : 'docs', 'T3', 'docs', 'documentation or changelog');
+  // The map, its loader, the classifier and the CI policy are T1 whatever the map says: a map cannot lighten itself.
+  if (isSelfProtected(p)) return hit('critical', 'T1', 'self-protected', 'path map, classifier, selector or CI policy (SELF_PROTECTED)');
+  const place = tierFor(map, p);
+  const instruction = INSTRUCTION.test(p);
+  const testish = TEST_NAME.test(p) || FIXTURE_DATA.test(p);
+  let r = hit(place.class, place.tier, place.id, place.why);
+  if (place.tier === 'T3') {
+    // Each invariant lifts the tier and lets the next one run (a lifted code file still meets the path tokens).
+    if (instruction) r = hit('instruction', 'T2', 'instruction', 'instructions agents execute');
+    else if (!testish && !T3_KIND.test(p)) r = hit('code', 'T2', 'never-t3', `code is never T3 (the map says ${place.id})`);
+    else if (/\.svg$/i.test(p)) {
+      const c = pictureOk(entry, svgProblem, 'a plain picture');
+      if (!c.ok) r = hit('code', 'T2', 'svg-unproven', `SVG that is not shown to be a plain picture: ${c.why}`);
+    } else if (/\.css$/i.test(p)) {
+      const c = pictureOk(entry, cssProblem, 'pure visual CSS');
+      if (!c.ok) r = hit('code', 'T2', 'css-unproven', `CSS that is not shown to be visual only: ${c.why}`);
+    }
   }
-  if (/^docs\/.+\.svg$/i.test(p)) {
-    const c = pictureOk(entry, svgProblem, 'a plain picture');
-    return c.ok ? hit('docs', 'T3', 'docs-svg', 'a plain SVG picture under docs/') : hit('code', 'T2', 'svg-unproven', `SVG that is not shown to be a plain picture: ${c.why}`);
+  if (r.tier === 'T1') return r;
+  const codeLike = CODE_EXT.test(p) || !/\.[a-z0-9]+$/i.test(p);
+  if (r.tier === 'T2' && codeLike && !instruction && !testish) {
+    const concerns = new Set(tokensOf(p).map((t) => TOKEN_CONCERN.get(t) ?? (!DASHBOARD_UI.test(p) && WEAK_TOKENS.includes(t) ? 'data writes' : null)).filter(Boolean));
+    if (concerns.size) return hit('critical', 'T1', 'concern', [...concerns].join(', '));
   }
-  if (/\.css$/i.test(p)) {
-    const c = pictureOk(entry, cssProblem, 'pure visual CSS');
-    return c.ok ? hit('css', 'T3', 'css', 'pure visual CSS') : hit('code', 'T2', 'css-unproven', `CSS that is not shown to be visual only: ${c.why}`);
-  }
-  for (const r of T1_RULES) if (r.re.test(p)) return hit('critical', 'T1', r.id, r.why);
-  const concerns = new Set(tokensOf(p).map((t) => TOKEN_CONCERN.get(t) ?? (!DASHBOARD_UI.test(p) && WEAK_TOKENS.includes(t) ? 'data writes' : null)).filter(Boolean));
-  if (concerns.size && (CODE_EXT.test(p) || !/\.[a-z0-9]+$/i.test(p))) return hit('critical', 'T1', 'concern', [...concerns].join(', '));
-  return hit('code', 'T2', 'default', CODE_EXT.test(p) ? 'code or configuration' : 'unknown path (unknown is T2)');
+  return place.mapped || r.rule !== place.id ? r : hit('code', r.tier, 'default', CODE_EXT.test(p) ? 'code or configuration' : 'unknown path (unknown is T2)');
 }
 
 const EXEC = '100755';
@@ -236,28 +246,28 @@ function modeProblem(entry, base) {
   const was = oldMode === EXEC;
   const is = mode === EXEC;
   if (oldMode !== undefined && mode !== undefined && oldMode !== '000000' && mode !== '000000' && was !== is) return 'execute bit changed';
-  if ((was || is) && ['docs', 'changelog', 'css'].includes(base.class)) return 'executable file at a documentation or CSS path';
+  if ((was || is) && base.tier === 'T3' && !TEST_NAME.test(normalizePath(entry.path)) && !FIXTURE_DATA.test(normalizePath(entry.path))) return 'executable file at a documentation or CSS path';
   return null;
 }
 
 /** One changed file { path, status, oldPath?, oldMode?, mode?, content? } to { path, class, tier, rule, why }. */
-export function classifyEntry(entry) {
+export function classifyEntry(entry, map = checkoutMap()) {
   if (entry.status !== undefined && !STATUSES.has(entry.status)) throw new TierError(`${entry.path}: unknown change status ${JSON.stringify(entry.status)}`);
-  const base = classifyPath(entry.path, entry);
+  const base = classifyPath(entry.path, entry, map);
   let result = { ...base };
   const mode = modeProblem(entry, base);
   if (mode) result = { class: 'critical', tier: 'T1', rule: 'mode', why: mode };
   if (entry.oldPath) {
-    const old = classifyPath(entry.oldPath, { ...entry, path: entry.oldPath, content: undefined });
+    const old = classifyPath(entry.oldPath, { ...entry, path: entry.oldPath, content: undefined }, map);
     if (SEVERITY[old.tier] > SEVERITY[result.tier]) result = { ...old, rule: `rename-from:${old.rule}`, why: `renamed from ${old.why}` };
   }
   return { path: normalizePath(entry.path), ...(entry.oldPath ? { from: normalizePath(entry.oldPath) } : {}), ...result };
 }
 
 /** Classify a whole diff. `floor` lifts a lower result (the rollback switch). */
-export function classifyDiff(entries, { floor = DEFAULT_FLOOR } = {}) {
+export function classifyDiff(entries, { floor = DEFAULT_FLOOR, map = checkoutMap() } = {}) {
   if (!TIERS.includes(floor)) throw new TierError(`unknown floor ${JSON.stringify(floor)}`);
-  const files = entries.map(classifyEntry);
+  const files = entries.map((e) => classifyEntry(e, map));
   let tier = 'T3';
   const reasons = [];
   if (!files.length) {
@@ -473,6 +483,14 @@ function parseArgs(argv) {
   return o;
 }
 
+/** The map is core's own: a --cwd repository with a map of its own would be classified by the wrong one, so refuse it. */
+function refuseForeignMap(cwd = process.cwd()) {
+  const top = fs.realpathSync.native(gitRun(cwd, ['rev-parse', '--show-toplevel']).trim());
+  if (top !== fs.realpathSync.native(REPO_ROOT) && fs.existsSync(path.join(top, MAP_FILE))) {
+    throw new TierError(`--cwd is another repository with its own ${MAP_FILE}; this classifier uses the map of its own checkout and would tier it by the wrong one`);
+  }
+}
+
 export function run(argv, env = process.env) {
   const o = parseArgs(argv);
   const git_ = o.base != null || o.head != null;
@@ -488,6 +506,7 @@ export function run(argv, env = process.env) {
   let source;
   if (git_) {
     if (!o.base || !o.head) throw new TierError('--base and --head go together');
+    refuseForeignMap(o.cwd);
     loaded = entriesFromGit({ base: o.base, head: o.head, cwd: o.cwd });
     source = { kind: 'git', base: o.base, head: o.head, baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase };
   } else {
