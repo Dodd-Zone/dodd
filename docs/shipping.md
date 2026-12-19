@@ -168,8 +168,8 @@ handoff or diagnostic.
 ### Review tier classifier
 
 `ops/scripts/review-tier.mjs` gives a diff its review tier from the changed paths,
-with no model and no network beyond read-only `gh api` GETs. It only classifies:
-no workflow or skill calls it. CI runs it only through its self-test
+with no model and no network beyond read-only `gh api` GETs. It only classifies. `council-status.mjs`
+runs its `--pr` mode before it records a PASS (below); CI runs it through its self-test
 (`review-tier.selftest.mjs`, in the `checks` job).
 
 ```
@@ -200,8 +200,11 @@ loader, the classifier, the selector, `.github/**`, the council scripts) is T1, 
 or submodule change is T1. An invariant that lifts a tier lets the next one run, so a code file a
 map calls T3 still meets the path words. The loader refuses an unknown tier, class or key, and a map that cannot be read is exit 2, never
 a lighter tier. `tiers` must not be empty and the map text must not repeat a key (`JSON.parse`
-would keep the last). The map is the classifier's own checkout's: a `--cwd` (or current folder) that
-is another repository with a map of its own is refused. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
+would keep the last). In git mode the map is the classifier's own checkout's: a `--cwd` (or current folder) that
+is another repository with a map of its own is refused. In `--pr` mode the classifier is this checkout's (the installed
+core's) and the map is the one **committed at the PR's base commit**, read through the API (`source.map` says `base`): the
+head's map is never read, so a PR cannot lighten its own tier by editing the map. A base with no map, a map that is not a regular
+file, or a schema this code does not know is exit 2. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
 (`fixtures/review-tier-legacy.mjs`) on every tracked path, and `fixtures/path-map-p004-run.mjs` is
 the read-only run over the merged pull requests.
 
@@ -331,6 +334,13 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 - **The gates enforce the binding**: a PASS counts only for that PR (a status copied to another
   head or PR does not), only when it was given against `stage`, and only when its base commit is
   part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
+- **A PASS also needs the tier and the evidence** (`lib/council-pass.mjs`, both run as child processes of the
+  checkout that runs `council-status`, never the PR's). The script computes the tier itself with
+  `review-tier --pr` (the base commit's map, above) and puts it in the description (`PASS T1 ...`; `PASS T1 (computed T3)`
+  when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when
+  `evidence check --pr <n>` does not pass, when the evidence pack's tier is lighter than the computed tier, or when the PR's
+  head or base moved while it checked (the PR is read again right before the post). A tier or evidence tool that cannot
+  run is a refusal too. FIX and HOLD need none of it.
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
 - **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can

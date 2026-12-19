@@ -35,8 +35,9 @@
 // T2, CSS and SVG are read as whole files, the T1 path tokens apply, a path in SELF_PROTECTED (the map, its
 // loader, this classifier, the selector, .github/**, the council scripts) is T1, and a mode, symlink or
 // submodule change is T1. An invariant that lifts a map's tier still lets the others run. A map that cannot
-// be read or is not valid is an error (exit 2), never a lower tier. The map is always this checkout's own
-// (core's); a repository (--cwd, else the current folder) that has a map of its own is refused.
+// be read or is not valid is an error (exit 2), never a lower tier. In git mode the map is this checkout's own
+// (core's) and a repository (--cwd, else the current folder) that has a map of its own is refused; in --pr mode the
+// map is the one committed at the PR's base commit (read through the API), classified by this checkout's code.
 //
 // DEFAULT_FLOOR is the rollback: set it to 'T2' and no diff is ever T3 again.
 import { spawnSync } from 'node:child_process';
@@ -44,7 +45,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { MAP_FILE, isSelfProtected, loadPathMap, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, isSelfProtected, loadPathMap, parsePathMap, tierFor } from './lib/path-map.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -384,6 +385,23 @@ function modeFrom(tree, p, what) {
   return entry;
 }
 
+/**
+ * The path map as committed at the PR's BASE commit, read through the API and compiled by this checkout's
+ * code: a PR cannot lighten its own tier by editing the map (the head's map is never read). A base with no
+ * map, a map that is not a regular file, or a schema this code does not know is a TierError, never a lower tier.
+ */
+export function baseMapOf({ repo, baseSha }) {
+  if (!REPO_RE.test(repo ?? '') || !SHA_RE.test(baseSha ?? '')) throw new TierError('baseMapOf needs a repository and a full base sha');
+  const f = ghObject(['api', `repos/${repo}/contents/${MAP_FILE}?ref=${baseSha}`], 'base path map');
+  const b64 = typeof f.content === 'string' ? f.content.replace(/\s/g, '') : '';
+  if (f.type !== 'file' || f.encoding !== 'base64' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) throw new TierError(`${MAP_FILE} at ${baseSha.slice(0, 12)} is not a readable regular file`);
+  try {
+    return parsePathMap(Buffer.from(b64, 'base64').toString('utf8'), `${MAP_FILE} at ${baseSha.slice(0, 12)}`);
+  } catch (e) {
+    throw new TierError(`the base path map cannot be used: ${e.message}`);
+  }
+}
+
 /** The files of a pull request from the GitHub API (read-only GETs), with both sides' file modes. */
 export function entriesFromPr({ pr, repo }) {
   if (!Number.isInteger(pr) || pr < 1) throw new TierError(`bad pull request number ${JSON.stringify(pr)}`);
@@ -504,6 +522,7 @@ export function run(argv, env = process.env) {
   }
   let loaded;
   let source;
+  let map;
   if (git_) {
     if (!o.base || !o.head) throw new TierError('--base and --head go together');
     refuseForeignMap(o.cwd);
@@ -513,9 +532,11 @@ export function run(argv, env = process.env) {
     if (!o.prText || !o.repo) throw new TierError('--pr and --repo go together');
     if (!/^\d+$/.test(o.prText)) throw new TierError(`bad pull request number ${JSON.stringify(o.prText)}`);
     loaded = entriesFromPr({ pr: Number(o.prText), repo: o.repo });
-    source = { kind: 'pr', repo: o.repo, pr: Number(o.prText), baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase };
+    // The classifier is this checkout's (the installed core's); the map is the base commit's, never the head's.
+    map = baseMapOf({ repo: o.repo, baseSha: loaded.shas.base });
+    source = { kind: 'pr', repo: o.repo, pr: Number(o.prText), baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase, map: 'base' };
   }
-  return { source, ...classifyDiff(loaded.entries, { floor }) };
+  return { source, ...classifyDiff(loaded.entries, map ? { floor, map } : { floor }) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

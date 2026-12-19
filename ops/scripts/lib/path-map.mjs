@@ -55,6 +55,7 @@ export const SELF_PROTECTED = [
   'ops/scripts/lib/pnpm.mjs',
   'ops/scripts/council-*.mjs',
   'ops/scripts/lib/council.mjs',
+  'ops/scripts/lib/council-pass.mjs',
   'ops/scripts/evidence.mjs',
 ];
 

@@ -499,6 +499,13 @@ else if (/\\/pulls\\/\\d+\\/files/.test(url)) {
   if (s.garbage) { console.log('not json'); process.exit(0); }
   for (const f of s.rawFiles) console.log(typeof f === 'string' ? f : JSON.stringify(f));
 }
+else if (/\\/contents\\/\\.github\\/path-map\\.json\\?ref=/.test(url)) {
+  if (s.fail === 'map') fail('HTTP 404: Not Found');
+  const ref = /ref=([0-9a-f]{40})$/.exec(url)[1];
+  s.mapRefs = [...(s.mapRefs || []), ref]; fs.writeFileSync(process.env.FAKE_GH_SCENARIO, JSON.stringify(s));
+  const text = ref === s.meta.head.sha && s.headMap ? s.headMap : s.baseMap ?? fs.readFileSync(process.env.REAL_MAP, 'utf8');
+  console.log(JSON.stringify({ type: s.mapType ?? 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') }));
+}
 else if ((m = /\\/git\\/trees\\/([0-9a-f]{40})/.exec(url))) {
   const t = s.trees[m[1]];
   if (!t || (s.fail === 'headtree' && m[1] === s.meta.head.sha) || (s.fail === 'basetree' && m[1] !== s.meta.head.sha)) fail('tree gone');
@@ -516,7 +523,7 @@ const MB = 'c'.repeat(40);
 const shaOf = (label) => crypto.createHash('sha1').update(label).digest('hex');
 // files: [{ filename, status, previous_filename?, content?, headMode?, baseMode?, size?, rawContentRecord? }]
 const scenario = (files, opts = {}) => {
-  const { count, fail, garbage, noHead = false, noBase = false, noMergeBase = false, truncated = false, baseTruncated = false, dropHead = [], dropBase = [], rawFiles, blobEncoding = 'base64' } = opts;
+  const { count, fail, garbage, noHead = false, noBase = false, noMergeBase = false, truncated = false, baseTruncated = false, dropHead = [], dropBase = [], rawFiles, blobEncoding = 'base64', baseMap, headMap, mapType } = opts;
   const file = path.join(tmp, `scenario-${crypto.randomBytes(4).toString('hex')}.json`);
   const headTree = [];
   const baseTree = [];
@@ -546,10 +553,13 @@ const scenario = (files, opts = {}) => {
     blobs,
     fail,
     garbage,
+    baseMap,
+    headMap,
+    mapType,
   }));
   return file;
 };
-const ghRun = (sc, args = ['--pr', '7', '--repo', 'Org/repo'], env = {}) => run(args, { env: { DODD_GH_BIN: FAKE, FAKE_GH_SCENARIO: sc, ...env } });
+const ghRun = (sc, args = ['--pr', '7', '--repo', 'Org/repo'], env = {}) => run(args, { env: { DODD_GH_BIN: FAKE, FAKE_GH_SCENARIO: sc, REAL_MAP: path.join(ROOT, '.github', 'path-map.json'), ...env } });
 const mod = (filename, extra = {}) => ({ filename, status: 'modified', ...extra });
 const gh = (files, opts, expectTier, name) => {
   const r = ghRun(scenario(files, opts));
@@ -671,6 +681,28 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
     check('gh source: a copy listed with its unchanged source is accepted', r.code === 0 && r.json?.tier === 'T3' && r.json.files.length === 1, r);
     const r2 = ghRun(scenario([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }, mod('ops/x.mjs')]));
     check('gh source: a rename and a change are both accepted', r2.code === 0 && r2.json?.tier === 'T2' && r2.json.files.length === 2, r2);
+  }
+  // C5: the map is the one committed at the PR's base commit, read through the API; the head's is never read
+  {
+    const real = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));
+    const lowered = JSON.stringify({ ...real, tiers: [{ id: 'all', tier: 'T3', class: 'docs', paths: ['**'] }] });
+    const envFile = [{ filename: '.env', status: 'added' }];
+    const sc = scenario(envFile, { headMap: lowered });
+    const r = ghRun(sc);
+    check('gh source: the base map decides (.env is T1) and says so', r.code === 0 && r.json?.tier === 'T1' && r.json.source.map === 'base', r);
+    const refs = JSON.parse(fs.readFileSync(sc, 'utf8')).mapRefs;
+    check('gh source: the map was read at the base commit only, never at the head', refs?.length === 1 && refs[0] === BASE, refs);
+    const low = ghRun(scenario(envFile, { baseMap: lowered }));
+    check('gh source: a lowered map at the BASE is the base map (the trust root is the base, not the checkout)', low.code === 0 && low.json?.tier === 'T2', low);
+    for (const [name, opts, re] of [
+      ['absent at the base commit', { fail: 'map' }, /base path map failed/],
+      ['a symlink', { mapType: 'symlink' }, /not a readable regular file/],
+      ['an unknown schema', { baseMap: JSON.stringify({ ...real, schema: 9 }) }, /unknown schema/],
+      ['a map with a repeated key', { baseMap: '{"schema":1,"schema":1}' }, /twice|path map/],
+    ]) {
+      const f = ghRun(scenario(envFile, opts));
+      check(`gh source: a base map that is ${name} is exit 2, never a lower tier`, f.code === 2 && f.json === null && re.test(f.err), f);
+    }
   }
   check('gh source: no gh at all is exit 2', run(['--pr', '1', '--repo', 'o/r'], { env: { DODD_GH_BIN: path.join(tmp, 'missing.mjs'), FAKE_GH_SCENARIO: '' } }).code === 2);
 }
