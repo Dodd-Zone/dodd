@@ -1,11 +1,12 @@
 # P-004 read-only run: Dodd-Zone/dodd, merged pull requests into stage
 
-76 merged PRs (limit 100), 76 classified, 0 unreadable. Tier per PR: before = the classifier at 497359b, after = review-tier.mjs reading the place tiers from the map.
+78 merged PRs (limit 100), 78 classified, 0 unreadable. Tier per PR: before = the classifier before C3 (fixtures/review-tier-legacy.mjs), after = review-tier.mjs reading the place tiers from the map.
 Recorded tier = the `dodd/council` PASS status of the merged head, else the evidence pack tier in the body; absent on the early PRs.
 
-- before vs after: 76 same, 0 different; files whose tier changed: 0
-- classifier (after) vs recorded tier, on 25 PRs with a record: 17 agree, 5 lighter than recorded, 3 heavier than recorded
-- classifier T3 where the record is higher (the unsafe direction for an automatic T3 pass): 0; lighter than recorded but not T3: 5
+- before vs after: 70 same, 8 different; files whose tier changed: 49
+- of those files, not self-protected (the one deliberate difference: SELF_PROTECTED paths are T1 in code): 0
+- classifier (after) vs recorded tier, on 27 PRs with a record: 19 agree, 2 lighter than recorded, 6 heavier than recorded
+- classifier T3 where the record is higher (the unsafe direction for an automatic T3 pass): 0; lighter than recorded but not T3: 2
 - code files in T3: 0 (T3 PRs: 5)
 
 | PR | files | before | after | evidence | council | note |
@@ -63,8 +64,8 @@ Recorded tier = the `dodd/council` PASS status of the merged head, else the evid
 | #61 | 14 | T1 | T1 |  |  |  |
 | #63 | 9 | T1 | T1 | T2 |  | heavier than recorded |
 | #64 | 17 | T1 | T1 | T1 |  |  |
-| #65 | 7 | T2 | T2 | T1 |  | lighter than recorded; self-protected or map paths: ops/scripts/council-status.mjs, ops/scripts/council-status.selftest.mjs, ops/scripts/lib/council.mjs |
-| #66 | 5 | T2 | T2 | T2 |  |  |
+| #65 | 7 | T2 | T1 | T1 |  |  |
+| #66 | 5 | T2 | T1 | T2 |  | heavier than recorded |
 | #67 | 7 | T1 | T1 | T1 |  |  |
 | #68 | 20 | T1 | T1 | T1 |  |  |
 | #69 | 6 | T2 | T2 | T2 | T2 |  |
@@ -73,7 +74,7 @@ Recorded tier = the `dodd/council` PASS status of the merged head, else the evid
 | #72 | 15 | T1 | T1 | T2 |  | heavier than recorded |
 | #73 | 14 | T1 | T1 | T1 | T1 |  |
 | #74 | 22 | T1 | T1 | T1 | T1 |  |
-| #76 | 8 | T2 | T2 | T2 | T2 |  |
+| #76 | 8 | T2 | T1 | T2 | T2 | heavier than recorded |
 | #78 | 1 | T3 | T3 | T3 | T3 |  |
 | #80 | 6 | T1 | T1 | T1 | T1 |  |
 | #81 | 1 | T3 | T3 | T3 | T3 |  |
@@ -83,6 +84,8 @@ Recorded tier = the `dodd/council` PASS status of the merged head, else the evid
 | #85 | 10 | T2 | T2 | T2 | T2 |  |
 | #86 | 7 | T2 | T2 | T1 | T1 | lighter than recorded |
 | #87 | 8 | T1 | T1 | T1 | T1 |  |
-| #88 | 9 | T2 | T2 | T1 | T1 | lighter than recorded; self-protected or map paths: .github/path-map.json, ops/scripts/lib/ci-paths.mjs, ops/scripts/lib/path-map.mjs, ops/scripts/review-tier.mjs |
-| #89 | 6 | T2 | T2 | T2 | T2 |  |
-| #90 | 7 | T2 | T2 | T1 | T1 | lighter than recorded; self-protected or map paths: ops/scripts/ci-select.mjs, ops/scripts/lib/ci-paths.mjs, ops/scripts/lib/path-map.mjs |
+| #88 | 9 | T2 | T1 | T1 | T1 |  |
+| #89 | 6 | T2 | T1 | T2 | T2 | heavier than recorded |
+| #90 | 7 | T2 | T1 | T1 | T1 |  |
+| #91 | 8 | T2 | T1 | T1 | T1 |  |
+| #92 | 8 | T2 | T1 | T1 | T1 |  |
