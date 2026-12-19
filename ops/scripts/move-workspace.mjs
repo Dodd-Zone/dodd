@@ -276,6 +276,18 @@ try {
   fail(`Claude transcript preflight failed (${err.code ?? 'invalid record'}): ${err.path ?? projectsDir}. Nothing moved.`);
 }
 
+// A session folder renamed onto one that already exists is merged entry by entry and
+// a shared entry stays behind, so its transcripts would no longer be where they are
+// rewritten. Refuse that before anything moves.
+for (const p of projectDirs) {
+  const target = path.join(projectsDir, p.newName);
+  const vacated = projectDirs.some((o) => o !== p && o.name === p.newName && o.newName !== o.name);
+  if (p.newName === p.name || vacated || !fs.existsSync(target)) continue;
+  const taken = new Set(fs.readdirSync(target));
+  const shared = fs.readdirSync(path.join(projectsDir, p.name)).filter((e) => taken.has(e));
+  if (shared.length) fail(`Claude session folder ${p.newName} already exists and shares ${shared.join(', ')} with ${p.name}. Nothing moved. Merge or remove one of them first.`);
+}
+
 // Every folder must be free to rename before the first one moves: a folder that a
 // program holds open (an Explorer window, an editor, a terminal whose current folder
 // is inside it) fails with EBUSY or EPERM, and would stop the move halfway. Each is

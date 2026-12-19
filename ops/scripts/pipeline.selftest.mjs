@@ -402,11 +402,24 @@ try {
   fs.mkdirSync(path.join(mounted, 'content', '_devdrive-check'), { recursive: true });
   const stat = fs.statSync;
   try {
-    fs.statSync = (dir, ...args) => dir === mounted ? { dev: -1 } : stat(dir, ...args);
+    const mountedReal = fs.realpathSync.native(mounted);
+    fs.statSync = (dir, ...args) => dir === mountedReal ? { dev: -1 } : stat(dir, ...args);
     const result = await copyWorkspace(mounted, copy);
     check('staging reports excluded direct volume folders and keeps nested data', result.skipped.length === 3 &&
       reserved.every(name => result.skipped.includes(name) && !fs.existsSync(path.join(copy, name))) &&
       fs.existsSync(path.join(copy, 'content', '_devdrive-check')));
+  } finally { fs.statSync = stat; }
+  // A junction to an ordinary workspace on another device is not a volume root: the
+  // folder is judged by what the junction resolves to, not by the junction's own device.
+  const plain = path.join(org, 'plain-ws');
+  const junction = path.join(org, 'plain-junction');
+  for (const name of reserved) fs.mkdirSync(path.join(plain, name), { recursive: true });
+  fs.symlinkSync(plain, junction, 'junction');
+  try {
+    fs.statSync = (dir, ...args) => dir === junction ? { dev: -1 } : stat(dir, ...args);
+    const result = await copyWorkspace(junction, path.join(org, 'junction-copy'));
+    check('a junction to an ordinary workspace on another device keeps folders with volume names', result.skipped.length === 0 &&
+      reserved.every(name => fs.existsSync(path.join(org, 'junction-copy', name))), result.skipped.join());
   } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));

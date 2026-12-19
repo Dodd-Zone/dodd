@@ -414,6 +414,17 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
         (code === 'EIO' ? failed === code : why?.includes(code)));
     }
   }
+  {
+    // The marker turns unreadable only while the cap is measured: the folder stays and the failure is reported.
+    const r = path.join(BASE, 'cap-marker', SCRATCH_DIRNAME);
+    const marker = path.join(r, 'owner', MARKER_FILE);
+    put(marker, JSON.stringify({ pid: deadPid, ...here, created: ago(5) }));
+    put(path.join(r, 'owner', 'data'), Buffer.alloc(MIB, 1));
+    const before = plan(r, { ...aged, capBytes: 1, capMinAgeMs: HOUR });
+    const out = fault('readFileSync', marker, 'EPERM', () => apply(before));
+    check('cap measurement reports an owner marker it cannot read and keeps the folder', before.entries[0].capCandidate && exists(marker) &&
+      out.removed.length === 0 && out.skipped.length === 1 && out.skipped[0].name === 'owner' && out.skipped[0].why.includes('EPERM'), JSON.stringify(out));
+  }
 }
 {
   const r = path.join(BASE, 'floor', SCRATCH_DIRNAME);

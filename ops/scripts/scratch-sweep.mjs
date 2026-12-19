@@ -161,7 +161,13 @@ export function apply(p) {
   // 2. the cap, oldest first, while it is still exceeded; every candidate of the plan stays eligible, so a skipped one is made up for.
   for (const e of p.entries.filter((x) => x.capCandidate).sort((a, b) => a.createdMs - b.createdMs)) {
     const names = fs.readdirSync(p.root);
-    const usage = names.reduce((n, name) => n + (inspect(p.root, name, p.newest).bytes ?? 0), 0);
+    // An entry that cannot be inspected counts as no bytes; it is reported, never removed.
+    const usage = names.reduce((n, name) => {
+      const m = inspect(p.root, name, p.newest);
+      if (m.kind === 'skipped' && m.keep.startsWith('incomplete') && !out.skipped.some((x) => x.name === name)
+        && !p.entries.some((x) => x.name === name && x.keep === m.keep)) out.skipped.push({ name, why: m.keep });
+      return n + (m.bytes ?? 0);
+    }, 0);
     if (usage <= p.capBytes) break;
     if (!names.includes(e.name)) continue; // already gone before this measurement
     const f = fresh(e);

@@ -7,8 +7,11 @@ const reserved = new Set(['system volume information', '$recycle.bin', '_devdriv
 export const isVolumeFolder = (name) => reserved.has(name.toLowerCase());
 export const isAccessDenied = (error) => error?.code === 'EPERM' || error?.code === 'EACCES';
 
+// A mount point: the resolved folder sits on another device than its own parent. A
+// link or junction is followed first, so one that leads to an ordinary folder on
+// another volume does not make that folder look like a root.
 export function isVolumeRoot(dir) {
-  const root = path.resolve(dir);
-  const parent = path.dirname(root);
-  return root === parent || fs.statSync(root).dev !== fs.statSync(parent).dev;
+  const real = fs.realpathSync.native(dir);
+  const parent = path.dirname(real);
+  return real === parent || fs.statSync(real).dev !== fs.statSync(parent).dev;
 }
