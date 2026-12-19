@@ -198,6 +198,14 @@ least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`
 A floor can raise a tier, never lower one. Run `node ops/scripts/review-tier.selftest.mjs`
 after changing a rule.
 
+### Evidence checker
+
+`ops/scripts/evidence.mjs` records the checks an agent PR claims (`run`), builds the
+evidence pack for the PR body (`build`) and verifies it (`check --pr <n|url>`: the pack
+against the PR head and the hosted CI, failing closed). `node ops/scripts/evidence.mjs selftest`
+runs in the `checks` job (`ci-parallel-checks-scripts.mjs`). It reads GitHub only through
+read-only `gh api` GETs and takes no workspace configuration.
+
 ## The life of a core change
 
 The `dodd:ship` skill walks a session through these steps; the `dodd:admin` agent

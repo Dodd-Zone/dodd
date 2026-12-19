@@ -21,6 +21,7 @@ const suites = [
   'agent-integration-shim.selftest.mjs',
   'claude-sync.selftest.mjs',
   'review-tier.selftest.mjs',
+  'evidence.selftest.mjs',
 ];
 
 if (isMainModule(import.meta.url)) {
