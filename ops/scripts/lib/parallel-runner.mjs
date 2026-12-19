@@ -3,7 +3,7 @@
 // inspects each batch manifest independently under its own CI_GROUPS gate.
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { killTree } from './service-supervisor.mjs';
 
 export const DEFAULT_SUITE_TIMEOUT_MS = 15 * 60_000;
@@ -12,6 +12,22 @@ export const DEFAULT_SUITE_TIMEOUT_MS = 15 * 60_000;
 export function suiteTimeoutMs(env = process.env) {
   const v = Number(env.DODD_SELFTEST_TIMEOUT_MS);
   return Number.isFinite(v) && v > 0 ? v : DEFAULT_SUITE_TIMEOUT_MS;
+}
+
+/**
+ * The processes still running under `pid` (itself included), one line each: pid, parent, age, command.
+ * Taken just before a timed-out suite is killed, so the log names the process that never returned.
+ */
+export function describeTree(pid, { run = spawnSync } = {}) {
+  const win = process.platform === 'win32';
+  const r = win
+    ? run('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $($_.Name) $($_.CommandLine)" }'], { encoding: 'utf8', timeout: 15_000, windowsHide: true })
+    : run('ps', ['-eo', 'pid=,ppid=,etimes=,args='], { encoding: 'utf8', timeout: 10_000 });
+  const rows = String(r.stdout ?? '').split(/\r?\n/).map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l)).filter(Boolean)
+    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), age: m[3], cmd: m[4] }));
+  const keep = new Set([pid]);
+  for (let grew = true; grew;) { grew = false; for (const p of rows) if (!keep.has(p.pid) && keep.has(p.ppid)) { keep.add(p.pid); grew = true; } }
+  return rows.filter((p) => keep.has(p.pid)).map((p) => `  pid ${p.pid} parent ${p.ppid} age ${p.age === '-' ? '?' : `${p.age} s`}: ${p.cmd.slice(0, 220)}`);
 }
 
 /** Max suites running at once: bounded to avoid OS process/filesystem thrashing while keeping CPUs busy. */
@@ -112,6 +128,9 @@ export async function runSuites(
     const timer = setTimeout(() => {
       timedOut = true;
       error(`${name}: TIMED OUT after ${(timeoutMs / 1000).toFixed(0)} s: killing its process tree (pid ${child.pid}). A suite that printed "passed" above still fails. Set DODD_SELFTEST_TIMEOUT_MS to change the limit.`);
+      let tree = [];
+      try { tree = describeTree(child.pid); } catch { /* the stop matters more than the report */ }
+      error(`${name}: still running at the limit (${tree.length ? 'process tree' : 'no process tree available'}):${tree.length ? `\n${tree.join('\n')}` : ''}`);
       killTree(child.pid);
       releasePipes();
     }, timeoutMs);

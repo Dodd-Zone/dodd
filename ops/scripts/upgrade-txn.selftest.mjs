@@ -537,7 +537,7 @@ try {
   fs.mkdirSync(tmpRoot);
   const scratchRoot = path.join(tmpRoot, 'dodd-scratch');
   const scratchEnv = { ...env, TMPDIR: tmpRoot, TEMP: tmpRoot, TMP: tmpRoot };
-  const acc = (extra, timeout = 15 * 60_000, more = {}) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
+  const acc = (extra, timeout = 5 * 60_000, more = {}) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
   const folderOf = (r) => /^update-acceptance: (.+?) \(/m.exec(r.stdout)?.[1];
   // A kept install's dependency links point into this checkout: removed first at the end, never followed.
   const linksOf = (dir) => { const nm = path.join(dir, 'node_modules'); for (const n of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, n)); };
@@ -545,6 +545,8 @@ try {
   const ev = path.join(TMP, 'evidence');
   const r = acc(['--evidence', ev]);
   const dir = folderOf(r);
+  // The run takes seconds. If it stalls, the runner's limit must not be the first to notice: say which row, and which command, held it.
+  if (r.error) console.log(`  update-acceptance did not finish (${r.error.code ?? r.error.message}); what it printed:\n${String(r.stdout ?? '').split('\n').map((l) => `    ${l}`).join('\n')}\n  and its newest logs: ${(() => { try { return fs.readdirSync(path.join(ev, 'logs')).slice(-3).join(', '); } catch { return 'none copied'; } })()}`);
   let report = null;
   try { report = JSON.parse(fs.readFileSync(path.join(ev, 'report.json'), 'utf8')); } catch { /* reported below */ }
   for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache', 'a-lock', 'a-changed', 'a-retry']) {
@@ -607,6 +609,10 @@ try {
   const s3 = sig(['--out', ownS, '--evidence', evS3]);
   linksOf(ownS);
   check('update-acceptance --out: on SIGTERM the evidence is still copied and the caller\'s folder stays', s3.status === 143 && logsOf(evS3).length > 0 && fs.existsSync(ownS), tail(s3));
+  // A command that never exits is stopped at its limit and named, not left to hold the run to the caller's limit.
+  const t0 = Date.now();
+  const hung = acc(['--rows', 'a-setup', '--evidence', path.join(TMP, 'evidence-hang')], 60_000, { DODD_UPDATE_ACCEPTANCE_FAULT: 'hang', DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS: '3000' });
+  check('update-acceptance: a command that never exits is stopped at its limit and named, with its log', hung.status !== 0 && !hung.error && Date.now() - t0 < 45_000 && /fault-hang \(pid \d+\) stalled: no exit in 3 s.*fixture: waiting/.test(`${hung.stderr}${hung.stdout}`), tail(hung));
   const inScratch = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, 'mine')]);
   check('update-acceptance: an --out inside the scratch root is refused (the sweeper would remove it), nothing created', inScratch.status === 2 && /inside the scratch root/.test(inScratch.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(inScratch));
 

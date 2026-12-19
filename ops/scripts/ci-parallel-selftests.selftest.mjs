@@ -72,6 +72,8 @@ try {
   check('the summary line says timed out for it, an exit code for the others',
     logs.some((m) => /^hang suite: [\d.]+s \(timed out\)$/.test(m)) && logs.some((m) => /^bad suite: [\d.]+s \(exit 3\)$/.test(m)), logs.join('\n'));
   const grand = Number(fs.readFileSync(grandPidFile, 'utf8'));
+  const treeReport = errors.join('\n');
+  check('the timeout report lists the processes still running: the suite and its child', /hang suite: still running at the limit/.test(treeReport) && new RegExp(`pid ${grand} parent`).test(treeReport), treeReport);
   let gone = false;
   for (let i = 0; i < 40 && !gone; i++) {
     gone = !isPidAlive(grand);
