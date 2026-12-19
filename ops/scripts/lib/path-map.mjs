@@ -13,6 +13,7 @@
 // The file is data only. A reader that wants the base's map takes it from
 // `git show <base>:.github/path-map.json`; nothing here runs code from it.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -138,6 +139,26 @@ export function loadPathMap(root = REPO_ROOT) {
     json = JSON.parse(text);
   } catch (e) {
     bad(`${file} is not valid JSON (${e.message})`);
+  }
+  return compilePathMap(json);
+}
+
+/**
+ * The map as committed at <commit> of the checkout at `dir`, compiled; null when that commit has no
+ * map (an older base: the caller then selects every group, as CI does). A map that is not a regular
+ * file in the tree (a symlink, a submodule) is refused, like a symlinked file on disk.
+ */
+export function loadPathMapAt(dir, commit) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+  const entry = git('ls-tree', '-z', commit, '--', MAP_FILE).split('\0')[0];
+  if (!entry) return null;
+  const mode = entry.split(' ')[0];
+  if (mode !== '100644' && mode !== '100755') bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not a regular file (mode ${mode})`);
+  let json;
+  try {
+    json = JSON.parse(git('show', `${commit}:${MAP_FILE}`));
+  } catch (e) {
+    bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not valid JSON (${e.message})`);
   }
   return compilePathMap(json);
 }

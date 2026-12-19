@@ -11,7 +11,7 @@
 // when LEAK_SCAN_DENYLIST or LEAK_SCAN_DENYLIST_FILE is set but gives no terms
 // (an unreadable file, an empty list), or when --require-denylist is passed.
 //
-//   node ops/scripts/ci-local.mjs [--changed [--base <ref>]] [--dir <checkout>] [--from <n>] [--skip <text>]...
+//   node ops/scripts/ci-local.mjs [--changed [--base <ref>] [--pr-text <file>]] [--dir <checkout>] [--from <n>] [--skip <text>]...
 //                                 [--keep-going] [--no-leak-scan] [--require-denylist] [--list]
 //
 // --list          print the CI commands, one per line, and exit (nothing runs)
@@ -22,19 +22,25 @@
 // --require-denylist  fail the leak scan when no org denylist is found (default: skip it, with a warning)
 // --keep-going    run every command and report all failures (default: stop at the first)
 // --dir <path>    the checkout to run in (default: this script's)
-// --changed       run typecheck and the CI steps selected by changed paths
+// --changed       run typecheck and the CI steps selected by changed paths, then the always-run
+//                 checks (leak scan, changelog, PR text). The paths are selected with the path map
+//                 committed at --base, never the working tree's, so editing the map cannot narrow
+//                 the run; a base with no map selects every group, and a change to a self-protected
+//                 path (lib/path-map.mjs) selects every group.
 // --base <ref>    compare staged, unstaged and untracked paths against this ref (default: origin/stage)
+// --pr-text <file>  with --changed: leak-scan this file (the PR title and body), as pr-text.yml does
 //
-// Not included: the changelog job (a PR-only check against the PR's base; run
-// changelog-check.mjs --base origin/stage beside it) and `pnpm install` (the
-// checkout must be installed). Exit 0 when every command passed, 1 on a failure,
+// With --changed the changelog check (`changelog-check.mjs --base <ref>`, committed changes only,
+// as in the PR job; `SKIP=true` passes it like the skip-changelog label) and the PR text scan run
+// after the steps, also when no group is selected. Without --pr-text the PR text scan is reported
+// as not run. Not included: `pnpm install` (the checkout must be installed). Exit 0 when every command passed, 1 on a failure,
 // 2 on a usage error.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ciSteps, runCiCommand } from './lib/ci-commands.mjs';
-import { CI_GROUPS, selectGroups } from './lib/ci-paths.mjs';
+import { groupsFor, loadPathMapAt } from './lib/path-map.mjs';
 import { loadRules } from './lib/leak-rules.mjs';
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,14 +48,15 @@ const argv = process.argv.slice(2);
 
 function usage(msg) {
   console.error(`ci-local: ${msg}`);
-  console.error('usage: node ops/scripts/ci-local.mjs [--changed [--base <ref>]] [--dir <checkout>] [--from <n>] [--skip <text>]... [--keep-going] [--no-leak-scan] [--require-denylist] [--list]');
+  console.error('usage: node ops/scripts/ci-local.mjs [--changed [--base <ref>] [--pr-text <file>]] [--dir <checkout>] [--from <n>] [--skip <text>]... [--keep-going] [--no-leak-scan] [--require-denylist] [--list]');
   process.exit(2);
 }
 
-const KNOWN = new Set(['--list', '--keep-going', '--no-leak-scan', '--require-denylist', '--from', '--skip', '--dir', '--changed', '--base', '--help', '-h']);
+const KNOWN = new Set(['--list', '--keep-going', '--no-leak-scan', '--require-denylist', '--from', '--skip', '--dir', '--changed', '--base', '--pr-text', '--help', '-h']);
 let dir = SELF;
 let from = 1;
 let base;
+let prText;
 const skips = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -58,7 +65,7 @@ for (let i = 0; i < argv.length; i++) {
     console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\nimport ')[0].split('\n').slice(1).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
     process.exit(0);
   }
-  if (a === '--from' || a === '--skip' || a === '--dir' || a === '--base') {
+  if (a === '--from' || a === '--skip' || a === '--dir' || a === '--base' || a === '--pr-text') {
     const v = argv[++i];
     if (v === undefined || v.startsWith('--')) usage(`${a} needs a value`);
     if (a === '--from') {
@@ -66,17 +73,17 @@ for (let i = 0; i < argv.length; i++) {
       if (!Number.isInteger(from) || from < 1) usage(`--from takes a command number (1 or more), not ${v}`);
     } else if (a === '--skip') skips.push(v);
     else if (a === '--base') base = v;
+    else if (a === '--pr-text') prText = path.resolve(v);
     else dir = path.resolve(v);
   }
 }
 const flag = (n) => argv.includes(n);
 const changed = flag('--changed');
-if (base && !changed) usage('--base needs --changed');
+if ((base || prText) && !changed) usage(`${base ? '--base' : '--pr-text'} needs --changed`);
 base ??= 'origin/stage';
 
-function changedPaths() {
-  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
-  const commit = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
+const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
+function changedPaths(commit) {
   const diff = ['diff', '--name-only', '--no-renames', '-z'];
   return [...new Set([
     ...git(...diff, '--cached', commit, '--').split('\0'),
@@ -92,12 +99,17 @@ let selection;
 try {
   steps = ciSteps(dir);
   if (changed) {
-    const files = changedPaths();
-    selection = { ...selectGroups(files), count: files.length };
+    const commit = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
+    const files = changedPaths(commit);
+    // The base's map, never the working tree's: a change that edits the map must not narrow its own run.
+    const map = loadPathMapAt(dir, commit);
+    const groups = map?.groups ?? [...new Set(steps.map((step) => /^contains\(env\.CI_GROUPS, '(\w+)'\)$/.exec(step.condition ?? '')?.[1]).filter(Boolean))];
+    selection = map ? { ...groupsFor(map, files), count: files.length } : { groups, unmapped: [], protectedPaths: [], count: files.length, noMap: true };
+    selection.all = groups;
     for (const step of steps) {
       if (step.condition === undefined) continue;
       step.group = /^contains\(env\.CI_GROUPS, '(\w+)'\)$/.exec(step.condition)?.[1];
-      if (!CI_GROUPS.includes(step.group)) throw new Error(`unsupported CI gate for ${step.command}: ${step.condition}`);
+      if (!step.group) throw new Error(`unsupported CI gate for ${step.command}: ${step.condition}`);
     }
     // Typecheck first, followed by shared CI setup and the gated steps in workflow order.
     const typecheck = steps.findIndex(({ command }) => command === 'pnpm -r typecheck');
@@ -109,20 +121,24 @@ try {
   process.exit(1);
 }
 
-if (selection && !selection.groups.length) {
+// A group the base's map does not declare (a PR adding one) is never skipped.
+const selected = ({ group }) => !selection || !group || selection.groups.includes(group) || !selection.all.includes(group);
+if (selection && !selection.groups.length && !steps.some(({ group }) => group && !selection.all.includes(group))) {
   const why = selection.count ? 'changed paths do not affect self-tests' : 'no changed paths';
   console.log(`ci-local: no CI commands selected against ${base} (${why}); nothing to run (${elapsed()} s)`);
-  process.exit(0);
+  if (flag('--list')) process.exit(0);
+  steps = []; // the always-run checks below still run
 }
-const selected = ({ group }) => !selection || !group || selection.groups.includes(group);
 if (flag('--list')) {
   for (const step of steps.filter(selected)) console.log(step.command);
   process.exit(0);
 }
-if (from > steps.length) usage(`--from ${from}: ci.yml has ${steps.length} commands`);
-if (selection) {
+if (steps.length && from > steps.length) usage(`--from ${from}: ci.yml has ${steps.length} commands`);
+if (selection && steps.length) {
+  if (selection.noMap) console.log(`ci-local: ${base} has no path map, so every group is selected`);
+  if (selection.protectedPaths.length) console.log(`ci-local: self-protected paths select every group: ${selection.protectedPaths.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${selection.protectedPaths.length > 10 ? ', ...' : ''}`);
   console.log(`ci-local: selected ${selection.groups.join(', ')} from ${selection.count} changed path(s) against ${base}`);
-  const omitted = CI_GROUPS.filter((group) => !selection.groups.includes(group));
+  const omitted = selection.all.filter((group) => !selection.groups.includes(group));
   if (omitted.length) console.log(`ci-local: skipped groups ${omitted.join(', ')} (no changed path selects them)`);
   if (selection.unmapped.length) console.log(`ci-local: unmapped paths select every group: ${selection.unmapped.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${selection.unmapped.length > 10 ? ', ...' : ''}`);
 }
@@ -174,13 +190,37 @@ if (!flag('--no-leak-scan') && !scanLeaks && (!failed.length || flag('--keep-goi
   if (r.status !== 0) failed.push({ n: 'leak', c: 'leak scan --require-denylist', status: r.status });
 } else if (!flag('--no-leak-scan')) leak = 'not run (stopped at the first failure)';
 
+// The always-run set of the path map, beside the leak scan: the changelog job and pr-text.yml.
+let changelog = 'not run';
+let prTextScan = 'not run';
+if (changed && (!failed.length || flag('--keep-going'))) {
+  const script = path.join(dir, 'ops', 'scripts', 'changelog-check.mjs');
+  if (fs.existsSync(script)) {
+    console.log(`$ changelog check --base ${base}`);
+    const r = spawnSync(process.execPath, [script, '--base', base], { cwd: dir, stdio: 'inherit' });
+    changelog = r.status === 0 ? 'ok' : `FAILED (exit ${r.status ?? 'none'})`;
+    if (r.status !== 0) failed.push({ n: 'changelog', c: `changelog check --base ${base}`, status: r.status });
+  } else changelog = 'skipped (no changelog-check.mjs in this checkout)';
+  if (!prText) prTextScan = 'not run (pass --pr-text <file> with the PR title and body)';
+  else {
+    console.log('$ leak scan of the PR text');
+    const r = spawnSync(process.execPath, [path.join(SELF, 'ops', 'scripts', 'leak-scan.mjs'), '--root', dir, ...(scanLeaks ? ['--require-denylist'] : []), '--text', prText], { cwd: dir, stdio: 'inherit' });
+    prTextScan = r.status === 0 ? `clean${scanLeaks ? '' : ' (generic rules only, no org denylist found)'}` : `FAILED (exit ${r.status ?? 'none'})`;
+    if (r.status !== 0) failed.push({ n: 'pr-text', c: 'leak scan of the PR text', status: r.status });
+  }
+} else if (changed) {
+  changelog = 'not run (stopped at the first failure)';
+  prTextScan = changelog;
+}
+
 const secs = changed ? elapsed() : ((Date.now() - started) / 1000).toFixed(0);
-const passed = ran - failed.filter((f) => f.n !== 'leak').length;
+const isCommand = (f) => typeof f.n === 'number';
+const passed = ran - failed.filter(isCommand).length;
 console.log('');
-console.log(`ci-local: ${steps.length} CI commands, ${ran} run, ${passed} passed, ${failed.filter((f) => f.n !== 'leak').length} failed, ${skipped} skipped; leak scan ${leak} (${secs} s)`);
+console.log(`ci-local: ${steps.length} CI commands, ${ran} run, ${passed} passed, ${failed.filter(isCommand).length} failed, ${skipped} skipped; leak scan ${leak}${changed ? `; changelog ${changelog}; PR text ${prTextScan}` : ''} (${secs} s)`);
 if (failed.length) {
-  for (const f of failed) console.log(`  failed: ${f.n === 'leak' ? '' : `[${f.n}] `}${f.c}`);
-  const first = failed.find((f) => f.n !== 'leak');
+  for (const f of failed) console.log(`  failed: ${isCommand(f) ? `[${f.n}] ` : ''}${f.c}`);
+  const first = failed.find(isCommand);
   if (first && !flag('--keep-going')) {
     const rest = argv.filter((a, i) => a !== '--from' && argv[i - 1] !== '--from');
     console.log(`  resume: node ops/scripts/ci-local.mjs ${[...rest, '--from', String(first.n)].join(' ')}`);

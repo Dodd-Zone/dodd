@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
 import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
+import { lintWorkflow } from './lib/workflow-lint.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -313,6 +315,34 @@ try {
 } finally {
   fs.rmSync(repoDir, { recursive: true, force: true });
 }
+
+// --- C2b: the workflow lint, over the real ci.yml and mutations of it
+const yaml = yamlLib(ROOT);
+const ciText = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+const wf = (fn, m = map) => lintWorkflow(fn(ciText), m, yaml);
+const addStray = (t) => t.replace('\n  macos:\n', '\n  stray:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n\n  macos:\n');
+const edit = (from, to) => (t) => { if (!t.includes(from)) throw new Error(`ci.yml has no "${from}"`); return t.replace(from, to); };
+check('the real ci.yml agrees with the real map', lintWorkflow(ciText, map, yaml).length === 0, lintWorkflow(ciText, map, yaml));
+check('lint: a job that is neither gated nor in "always" is reported', wf(addStray).some((p) => /job "stray" is neither gated/.test(p)));
+check('lint: an ungated job added to "always" is accepted, but is still checked against ci-summary.needs', (() => {
+  const m = compilePathMap({ ...raw, always: [...raw.always, 'stray'] });
+  const p = wf(addStray, m);
+  return p.length === 1 && /job "stray" is not in ci-summary.needs/.test(p[0]);
+})());
+check('lint: a job gated on a group alone (no code output) counts as gated', wf(edit("needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on", "contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on")).length === 0);
+check('lint: a heavy job that lost its needs: changes is reported', wf(edit('  checks-scripts:\n    needs: changes\n', '  checks-scripts:\n')).some((p) => /job "checks-scripts" is neither gated/.test(p)));
+check('lint: a heavy job that lost its if: is reported', wf(edit("    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}\n", '')).some((p) => /job "checks" is neither gated/.test(p)));
+check('lint: a job missing from ci-summary.needs is reported', wf(edit('checks-dashboard, dashboard-e2e, macos]', 'checks-dashboard, macos]')).some((p) => /job "dashboard-e2e" is not in ci-summary.needs/.test(p)));
+check('lint: ci-summary.needs naming a job that does not exist is reported', wf(edit('dashboard-e2e, macos]', 'dashboard-e2e, macos, nope]')).some((p) => /names "nope"/.test(p)));
+check('lint: ci-summary without if: always() is reported', wf(edit('    if: ${{ always() }}\n    needs: [leak-scan', '    needs: [leak-scan')).some((p) => /if: always\(\)/.test(p)));
+check('lint: an always job gated on groups is reported', wf(edit('  leak-scan:\n', "  leak-scan:\n    if: ${{ needs.changes.outputs.code == 'true' }}\n")).some((p) => /"leak-scan" is in "always" but is gated/.test(p)));
+check('lint: a job gate naming an unknown group is reported', wf(edit("contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25", "contains(needs.changes.outputs.groups, 'nope') }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25")).some((p) => /names group "nope"/.test(p)));
+check('lint: a step gate naming an unknown group is reported', wf(edit("if: contains(env.CI_GROUPS, 'hooks')", "if: contains(env.CI_GROUPS, 'hookz')")).some((p) => /names group "hookz"/.test(p)));
+check('lint: a declared group nothing is gated on is reported', (() => {
+  const m = compilePathMap({ ...raw, groups: [...raw.groups, 'extra'], rules: raw.rules.map((x, i) => (i === 0 ? { ...x, groups: ['extra'] } : x)) });
+  return lintWorkflow(ciText, m, yaml).some((p) => /group "extra" is declared in the path map but no job or step is gated on it/.test(p));
+})());
+check('lint: a workflow without jobs or without ci-summary is reported', lintWorkflow('name: x\n', map, yaml).length === 1 && wf(edit('  ci-summary:\n', '  ci-summary-renamed:\n')).some((p) => /no ci-summary job/.test(p)));
 
 console.log(`path-map selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

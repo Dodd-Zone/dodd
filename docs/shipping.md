@@ -80,12 +80,17 @@ Local selection compares the index against the chosen tip, then adds unstaged
 edits and untracked files Git does not ignore. A rename includes both paths.
 The command reports the selected groups and
 skipped steps, runs typecheck and the applicable CI setup and self-tests, and
-prints the total time. When the changed paths select no self-tests, such as
-for a docs-only change, the command exits successfully without running checks.
-Add `--list` to preview the commands. Dashboard browser end-to-end tests
-run separately in hosted CI and are omitted from the local replay.
-
-Before pushing, run the required denylist and changelog checks as usual.
+prints the total time. The groups are selected with the path map committed at
+the base (`.github/path-map.json` at `--base`), never the working tree's, so
+editing the map cannot narrow the local run; a base without a map selects every
+group, and a change to a self-protected path (the map, its loader, the selector,
+`ci.yml`) selects every group, as in CI. When the changed paths select no
+self-tests, such as for a docs-only change, no self-test runs. After the steps
+the command also runs the always-run checks: the leak scan, the changelog check
+(`changelog-check.mjs --base <ref>`, committed changes only) and, with
+`--pr-text <file>` (the PR title and body), the leak scan of that text as
+`pr-text.yml` runs it. Add `--list` to preview the commands. Dashboard browser
+end-to-end tests run separately in hosted CI and are omitted from the local replay.
 
 ### Platform and harness support
 
