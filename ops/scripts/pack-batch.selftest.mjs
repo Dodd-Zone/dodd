@@ -370,7 +370,9 @@ const others = Object.keys(versions).filter(id => id !== 'github');
   assert.equal(f.writes.length, 0);
   // A lightweight tag never counts as a release (and the pack is not bumped again either).
   delete p.tags['v' + versions.github];
-  assert.match(gh(await f.run('prepare')).reason, /release pending/);
+  const ignored = gh(await f.run('prepare'));
+  assert.match(ignored.reason, /release pending/);
+  assert.match(ignored.warnings[0], /lightweight tag v0\.3\.2 is ignored/);
   assert.equal(f.writes.length, 0);
   f.target = '0.64.0';
   const report = await f.run('prepare');
@@ -461,8 +463,9 @@ function fork(mainFiles, stageFiles) {
   const f = fixture(others);
   const p = f.packs.github;
   const main = hash('release-merge'), stage = hash('stage-work');
-  p.snapshots[main] = { ...p.files, ...mainFiles };
-  p.snapshots[stage] = { ...p.files, ...stageFiles };
+  const make = extra => Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, typeof v === 'function' ? v(p.files[k]) : v]));
+  p.snapshots[main] = { ...p.files, ...make(mainFiles) };
+  p.snapshots[stage] = { ...p.files, ...make(stageFiles) };
   Object.assign(p.refs, { 'heads/main': main, 'heads/stage': stage });
   p.compare = { main, stage, status: 'diverged', base };
   return { f, p, main, stage };
@@ -487,11 +490,23 @@ function fork(mainFiles, stageFiles) {
 }
 for (const [why, mainFiles, stageFiles, expected] of [
   ['non-release content on main', { 'src/hotfix.js': 'x\n' }, { 'src/feature.js': 'work\n' }, /diverged, reconcile first: main changed src\/hotfix\.js/],
+  ['manifest range changed on main', { 'dodd.pack.yaml': t => t.replace('<0.64.0', '<0.65.0') }, {}, /main changed dodd\.pack\.yaml/],
+  ['contract table changed on main', { [contract]: t => t + '// x\n' }, {}, /main changed scripts\/contract/],
+  ['pilot caller changed on main', { [caller]: t => t + '# x\n' }, {}, /main changed \.github\/workflows\/pack-release\.yml/],
   ['both changed a release file', { 'CHANGELOG.md': '# Changelog\n\nmain\n' }, { 'CHANGELOG.md': '# Changelog\n\nstage\n' }, /both changed CHANGELOG\.md/],
 ]) {
   const { f } = fork(mainFiles, stageFiles);
   assert.match(gh(await f.run('prepare')).reason, expected, why);
   assert.equal(f.writes.length, 0, why);
+}
+{
+  // A version-field change of the two manifests is release bookkeeping, and the files taken from main are reported.
+  const { f, p } = fork({ 'package.json': t => t.replace('0.3.2', '0.3.4'), 'dodd.pack.yaml': t => t.replace('version: 0.3.2', 'version: 0.3.4') },
+    { 'src/feature.js': 'work\n' });
+  const row = gh(await f.run('prepare'));
+  assert.equal(row.state, 'verified', row.reason);
+  assert.equal(row.version, '0.3.5');
+  assert.deepEqual(row.fromMain, ['dodd.pack.yaml', 'package.json']);
 }
 console.log('ok: tag-only compatibility, stage behind or diverged from main, tag guards');
 const push = p => p.runs.find(r => r.file === 'ci.yml' && r.event === 'push');
@@ -636,6 +651,35 @@ for (const [why, mutate] of [
   f.packs.github.ghost = ['v0.3.9'];
   assert.match(gh(await f.run('preview')).reason, /tag disappeared: v0\.3\.9/);
 }
+// The release re-reads the rehearsal and CI for the reviewed head: a saved report is not proof.
+for (const [why, mutate, expected] of [
+  ['red rehearsal', p => p.runs.filter(r => r.file === 'pack-release.yml').forEach(r => { r.conclusion = 'failure'; }), /failure/],
+  ['missing rehearsal', p => { p.runs = p.runs.filter(r => r.file !== 'pack-release.yml'); }, /pending/],
+  ['rehearsal on another core', p => p.runs.filter(r => r.file === 'pack-release.yml').forEach(r => { r.candidate = old; }), /missing successful Checks/],
+]) {
+  const f = fixture(others);
+  const report = await f.run('prepare');
+  await toRelease(f, report);
+  mutate(f.packs.github);
+  const count = f.writes.length;
+  assert.match(gh(await f.run('release', report)).reason, expected, why);
+  assert.equal(f.writes.length, count, why);
+  assert.equal(f.packs.github.tags['v0.3.3'], undefined, why);
+}
+// A merge commit with the right parents but another tree is refused, for either PR.
+for (const base of ['stage', 'main']) {
+  const f = fixture(others);
+  const report = await f.run('prepare');
+  f.merge('github', 'stage');
+  if (base === 'main') {
+    await f.run('release', report);
+    f.merge('github', 'main');
+  }
+  const p = f.packs.github;
+  p.commits[p.refs['heads/' + base]].tree.sha = hash('another tree');
+  assert.match(gh(await f.run('release', report)).reason, /merge parents or tree/, base);
+  assert.equal(p.tags['v0.3.3'], undefined, base);
+}
 console.log('ok: existing tags, main moved after the merge, double run');
 
 {
@@ -743,7 +787,7 @@ console.log('ok: candidate drift, unexpected merge parents and manual branch cha
   await assert.rejects(tag('v1.2.3', made), /not allowed/);
   await tagApi(repo, 'git/tags', 'POST', object);
   await tag('v1.2.3', made);
-  for (const [name, sha] of [['v1.2.3', 'b'.repeat(40)], ['v01.2.3', made], ['v1.2', made], ['latest', made]]) {
+  for (const [name, sha] of [['v1.2.3', 'b'.repeat(40)], ['v1.2.4', made], ['v01.2.3', made], ['v1.2', made], ['latest', made]]) {
     await assert.rejects(tag(name, sha), /not allowed/, name);
   }
   await assert.rejects(tagApi(repo, 'git/tags', 'POST', { ...object, type: 'tree' }), /not allowed/);

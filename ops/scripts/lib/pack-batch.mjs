@@ -2,7 +2,7 @@ import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { ty
 import { TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions, satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
 import { CORE_REPO } from './release-artifact.mjs';
-import { bump, caller, contract, dispatchMatrix, manifest, requireThat, versionPattern } from './pack-bump.mjs';
+import { bump, dispatchMatrix, manifest, requireThat, versionPattern } from './pack-bump.mjs';
 import { checks, list, matches, oid, Pending, read, ref, tree, workflow, writeBranch } from './pack-github.mjs';
 import { publishTag, tagInfo } from './pack-publish.mjs';
 
@@ -30,7 +30,10 @@ async function compatible(api, row, target, main, releases) {
   for (const name of names) {
     const found = await tagInfo(api, name);
     requireThat(found, 'tag disappeared: ' + name);
-    if (!found.annotated) continue;
+    if (!found.annotated) {
+      (row.warnings ??= []).push(`lightweight tag ${name} is ignored: only an annotated tag counts as a release`);
+      continue;
+    }
     [tag, commit] = [name, found.commit];
     break;
   }
@@ -70,13 +73,24 @@ async function pull(api, row, base, branch, head, number, create) {
 // safe only while everything main added is release bookkeeping and stage did not touch the same files.
 // The compat commit then takes main's side and has both as parents, so the Release PR merges cleanly and
 // the folded changelog is not reverted. Content on main that is not from a release is a real divergence.
-const bookkeeping = p => [caller, contract, 'package.json', 'dodd.pack.yaml', 'CHANGELOG.md'].includes(p) || p.startsWith('changelog/');
+// Changelog files are release bookkeeping. package.json and dodd.pack.yaml are only when nothing but the
+// version field differs. The pilot caller and the contract table are refused: a release prep that touches
+// them is not a plain release.
+async function bookkeeping(api, path, was, main) {
+  if (path === 'CHANGELOG.md' || path.startsWith('changelog/')) return true;
+  if (!['package.json', 'dodd.pack.yaml'].includes(path)) return false;
+  const [a, b] = await Promise.all([was, main].map(commit => read(api, commit, path).catch(() => null)));
+  if (a === null || b === null) return false;
+  const bare = path === 'package.json' ? text => JSON.stringify({ ...JSON.parse(text), version: 0 })
+    : text => text.replace(/^version: .*$/m, '');
+  return bare(a) === bare(b);
+}
 async function releaseMerge(api, mergeBase, stage, main) {
   const [was, here, there] = (await Promise.all([mergeBase, stage, main].map(c => tree(api, c)))).map(t => t.entries);
   const delta = {};
   for (const path of new Set([...was.keys(), ...there.keys()])) {
     if (there.get(path) === was.get(path)) continue;
-    requireThat(bookkeeping(path), 'main and stage diverged, reconcile first: main changed ' + path);
+    requireThat(await bookkeeping(api, path, mergeBase, main), 'main and stage diverged, reconcile first: main changed ' + path);
     if (here.get(path) === there.get(path)) continue;
     requireThat(here.get(path) === was.get(path), 'main and stage diverged, reconcile first: both changed ' + path);
     delta[path] = there.has(path) ? await read(api, main, path) : null;
@@ -119,6 +133,7 @@ async function plan(api, row, context, reviewed) {
     ? (requireThat(delta[p] !== null, 'missing file ' + p), delta[p]) : read(api, source, p) };
   const build = async over => { const { files, ...info } = await bump({ ...spec, ...over }); return { files: { ...delta, ...files }, info }; };
   const { files, info } = await build();
+  if (joined) row.fromMain = Object.keys(delta).sort();
   const tag = 'v' + info.version;
   const branch = `compat/core-${target}-${stage}`;
   const title = 'Support core ' + target;
@@ -233,6 +248,9 @@ async function publish(api, row, context, pr) {
   const message = `Dodd ${row.id} pack ${row.version}`;
   const precheck = async () => requireThat(await ref(api, 'heads/main') === main && !await ref(api, 'tags/' + tag, true) &&
     !(await list(api, 'releases')).some(r => r.tag_name === tag), 'main moved or version collision');
+  // Read-only: the saved report is not proof. Re-read the rehearsal and CI for the reviewed head, including
+  // the run on the target core, before anything is opened or tagged. Nothing is dispatched in release mode.
+  requireThat(await verify(api, row, context, row.branch, head, row.pr), 'no run proves the target core on ' + head);
   row.staged = await mergedInto(api, row, pr, stage, head);
   let promotion = await pull(api, row, 'main', 'stage', row.staged, null, false);
   if (!promotion?.merged) {
@@ -246,8 +264,7 @@ async function publish(api, row, context, pr) {
   // Main may have moved on since the merge. Tag the merge commit, never main's tip, and only while it is on main.
   const tip = await ref(api, 'heads/main');
   await ancestor(api, row.commit, tip);
-  // The merge tree is the reviewed tree, which the rehearsal and the PR's CI already covered, and the
-  // allow-list permits dispatches on compatibility branches only. So main's push CI is what is left to check.
+  // The merge tree is the reviewed tree (checked above). Main's push CI covers the released cores only.
   await workflow(api, { branch: 'main', head: row.commit, evidence: row.runs, wait: context.wait, file: 'ci.yml', event: 'push' });
   await checks(api, row.commit);
   await context.guard();

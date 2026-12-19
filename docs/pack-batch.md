@@ -54,7 +54,8 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    ancestry, reads the exact manifest and reports the pack compatible when its
    range covers the target. An annotated tag on main is a release. A
    lightweight tag never counts, and a tag whose only Release is a draft or
-   pre-release does not either. No GitHub Release is needed or created. Only
+   pre-release does not either. No GitHub Release is needed or created. A
+   newer lightweight tag is reported in the row's `warnings`. Only
    the newest annotated tag counts: if it excludes the target the pack needs a
    bump, even when an older tag covered it. A patch such as 0.64.1 never creates a PR,
    even if no tag covers it.
@@ -74,8 +75,10 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    from main and targets stage. The reviewed PR brings the release commits
    back to stage. If stage has moved on since, so each has commits the other
    lacks, that is accepted only when everything main added is release
-   bookkeeping (version files, changelog, the pilot caller or the contract
-   table) that stage did not also change. The compatibility commit then takes
+   bookkeeping that stage did not also change: changelog files, and a
+   `package.json` or `dodd.pack.yaml` whose only difference is the version
+   field. A changed pilot caller or contract table is refused. The files taken
+   from main are listed as `fromMain` in the row. The compatibility commit then takes
    main's side and has both as parents, so the Release PR merges cleanly and the
    folded changelog is not reverted. Any other content on main, or a file both
    sides changed, is a real divergence: reconcile it before preparing a batch.
@@ -84,24 +87,27 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    `head`, matrix run IDs and any failed or pending rows. Keep the original
    UTF-8 report intact. The explicit release command approves the verified
    rows in that file. No approval is inferred from a green workflow.
-4. Release repeats validation and **never merges**. A maintainer merges each PR
+4. Release **never merges** and dispatches nothing. A maintainer merges each PR
    with a merge commit, and the command resumes after every merge: first the
    compatibility PR into stage, then the `Release x.y.z` PR from stage to main
    that the command opens. Until a PR is merged the row stays pending and
-   nothing is written. After a merge it checks both parents and the reviewed
-   tree. GitHub's merge API guards only the head, so a squash, a rebase or a
-   concurrent base change stops publication for inspection. The merge tree
-   must equal the reviewed tree that the rehearsal and PR CI covered, and main's push CI
-   and checks on the merge commit must pass. The command then creates
-   an **annotated tag** `v<x.y.z>` on that commit, with the message
-   `Dodd <pack> pack <x.y.z>`. Stage is not touched: it
-   trails main by that merge until the next compatibility PR brings it back. It creates no GitHub Release, so a pack's release-event workflow does
-   not run. If main moved on after the merge, the tag still goes on the merge
-   commit while it is on main, never on main's tip. An existing tag on another
-   commit, a lightweight tag or any other message is refused. No
-   forced updates or release deletion. Publication lives in
-   `ops/scripts/lib/pack-publish.mjs`: moving to GitHub Releases later changes
-   only that function.
+   nothing is written. The saved report is not proof: on every run, before it
+   opens or tags anything, the command re-reads the rehearsal and CI runs for
+   the reviewed head, including the run on the target core with every operating
+   system passing and none skipped. A red, missing or pending run blocks it.
+   After each merge it checks both parents and the reviewed tree. GitHub's merge
+   API guards only the head, so a squash, a rebase or a concurrent base change
+   stops publication for inspection. Main's push CI and checks on the merge
+   commit must pass too, though they cover the released cores only. The command
+   then creates an **annotated tag** `v<x.y.z>` on that commit, with the message
+   `Dodd <pack> pack <x.y.z>`. Stage is not touched: it trails main by that
+   merge until the next compatibility PR brings it back. It creates no GitHub
+   Release, so a pack's release-event workflow does not run. If main moved on
+   after the merge, the tag still goes on the merge commit while it is on main,
+   never on main's tip. An existing tag on another commit, a lightweight tag or
+   any other message is refused. No forced updates or release deletion.
+   Publication lives in `ops/scripts/lib/pack-publish.mjs`: moving to GitHub
+   Releases later changes only that function.
 5. Pass `--adopted <dodd.pack.yaml>` once per adopted pack that is not in the
    catalog, for example from the workspace's installed copy. A pack whose range
    excludes the target is listed under `adopted` and makes `ready` false.
