@@ -8,10 +8,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
-import { MAP_FILE, compilePathMap, groupsFor, loadPathMap } from './lib/path-map.mjs';
+import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap } from './lib/path-map.mjs';
+import { lintPathMap } from './lib/path-map-lint.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -182,6 +183,136 @@ check('first match wins: a narrower pattern before a wider one', (() => {
 check('an unmatched path selects every group, and so does one beside a docs path', selectGroups(['nowhere.txt']).groups.join(' ') === CI_GROUPS.join(' ') && selectGroups(['docs/a.md', 'nowhere.txt']).groups.length === CI_GROUPS.length);
 check('the groups come out in the map order', selectGroups(['migrations/0001-x.mjs']).groups.join(' ') === 'scripts dashboard');
 check('the always-run jobs are declared', ['leak-scan', 'changelog', 'ci-summary', 'changes'].every((j) => map.always.includes(j)));
+
+// --- C2: the self-protected paths select every group, whatever the map says
+const ALL = CI_GROUPS.join(' ');
+// One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample; evidence.mjs is not in core yet).
+const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
+  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/council-gate.mjs',
+  'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/evidence.mjs'];
+// A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
+const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [], tier: 'T3' }, ...raw.rules] });
+check('every SELF_PROTECTED pattern has a sample that it protects', SELF_PROTECTED.every((p) => SAMPLES.some((s) => globRegex(p).test(s))), SELF_PROTECTED.filter((p) => !SAMPLES.some((s) => globRegex(p).test(s))));
+for (const f of SAMPLES) {
+  check(`self-protected ${f} selects every group, even under a map that exempts it`, groupsFor(hostile, [f]).groups.join(' ') === ALL && groupsFor(map, [f]).groups.join(' ') === ALL && isSelfProtected(f), groupsFor(hostile, [f]));
+}
+check('the hostile map really narrows an unprotected path (the control)', groupsFor(hostile, ['ops/scripts/other-tool.mjs']).groups.length === 0);
+check('a protected path widens a list that would otherwise select none', groupsFor(map, ['docs/a.md', '.github/path-map.json']).groups.join(' ') === ALL && groupsFor(map, ['docs/a.md']).groups.length === 0);
+check('groupsFor reports the protected paths', groupsFor(map, ['docs/a.md', '.github/path-map.json']).protectedPaths.join() === '.github/path-map.json');
+check('protection is anchored: a lookalike path is not protected', !isSelfProtected('docs/.github/x') && !isSelfProtected('ops/scripts/lib/ci-paths.mjs.bak') && !isSelfProtected('ops/scripts/council.mjs'));
+// Each non-wildcard entry names a file that exists (a rename must update the list), except the one announced ahead.
+const AHEAD = new Set(['ops/scripts/evidence.mjs']);
+check('every SELF_PROTECTED file exists in the tree (or is announced ahead of its move)',
+  SELF_PROTECTED.every((p) => AHEAD.has(p) || (p.includes('*') ? tracked.some((f) => globRegex(p).test(f)) : tracked.includes(p))), SELF_PROTECTED.filter((p) => !AHEAD.has(p) && !(p.includes('*') ? tracked.some((f) => globRegex(p).test(f)) : tracked.includes(p))));
+
+// --- C2: the default is enforced by the selector, not trusted from a compiled map
+const tampered = structuredClone(map);
+tampered.default.groups = [];
+check('an unmapped path selects every group even if a compiled map claims a narrower default', groupsFor(tampered, ['nowhere.txt']).groups.join(' ') === ALL && groupsFor(tampered, ['nowhere.txt']).unmapped.join() === 'nowhere.txt');
+
+// --- C2: lint of the map against the tracked files
+const lint = (fn, files = tracked) => {
+  const copy = structuredClone(raw);
+  fn(copy);
+  return lintPathMap(compilePathMap(copy), files);
+};
+check('the real map lints clean against the tracked files', lintPathMap(map, tracked).length === 0, lintPathMap(map, tracked));
+check('lint: a pattern that matches no tracked file is dead', lint((m) => { m.rules.find((r) => r.id === 'docs').paths.push('nothing-here/**'); }).some((p) => /nothing-here.*\(dead\)/.test(p)));
+check('lint: a wider rule ahead of a narrower one shadows it', (() => {
+  const p = lint((m) => { m.rules.unshift({ id: 'wide', paths: ['apps/**'], groups: [...m.groups], tier: 'T2' }); });
+  return p.length === 1 && /rule control-plane.*claimed by an earlier pattern \(wide "apps\/\*\*"\).*shadowed/.test(p[0]);
+})());
+check('lint: a pattern repeated in a later rule is shadowed', lint((m) => { m.rules.push({ id: 'again', paths: ['docs/**'], groups: [], tier: 'T3' }); }).some((p) => /rule again.*shadowed/.test(p)));
+check('lint: a pattern that matches only part of what an earlier one claims still counts as live', lint((m) => { m.rules.unshift({ id: 'part', paths: ['ops/scripts/lib/**'], groups: [...m.groups], tier: 'T2' }); }).length === 0);
+check('lint: a group no rule selects is unused', lint((m) => { m.groups.push('extra'); }).some((p) => /group "extra".*unused/.test(p)));
+check('lint: it reports every problem, not just the first', lint((m) => { m.groups.push('extra'); m.rules[0].paths.push('nope/**'); }).length === 2);
+check('lint: an empty tree makes every pattern dead', lintPathMap(map, []).filter((p) => /\(dead\)/.test(p)).length === map.entries.length);
+
+// --- C2: the loader refuses a symlinked .github folder, and keeps its errors apart
+const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-links-'));
+try {
+  const fails = (dir, re) => { try { loadPathMap(dir); return false; } catch (e) { return re.test(e.message) && /^path map: /.test(e.message); } };
+  const realGithub = path.join(root2, 'elsewhere', '.github');
+  fs.mkdirSync(realGithub, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, MAP_FILE), path.join(realGithub, 'path-map.json'));
+  const repo = path.join(root2, 'repo');
+  fs.mkdirSync(repo);
+  let folderLinked = true;
+  try {
+    fs.symlinkSync(realGithub, path.join(repo, '.github'), 'junction'); // a junction needs no privilege on Windows; elsewhere it is a symlink
+  } catch {
+    folderLinked = false;
+    console.log('note: cannot link a folder here, so the symlinked-.github refusal ran only where CI can create one');
+  }
+  if (folderLinked) {
+    check('a map reached through a symlinked .github folder is refused', fails(repo, /\.github is not a regular folder/));
+    fs.rmSync(path.join(repo, '.github'), { recursive: true, force: true });
+    check('the link was removed, not its target', fs.existsSync(path.join(realGithub, 'path-map.json')));
+  }
+  fs.mkdirSync(path.join(repo, '.github'));
+  fs.copyFileSync(path.join(ROOT, MAP_FILE), path.join(repo, '.github', 'path-map.json'));
+  // A read that fails after the lstat checks passed (a permission, a race) is still a path map error. The real
+  // fs call is replaced for one load, because a file cannot be made unreadable portably (not on Windows, not as root).
+  const realRead = fs.readFileSync;
+  fs.readFileSync = () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); };
+  try {
+    check('a map that cannot be read is a path map error naming the cause', fails(repo, /cannot read .*path-map\.json \(EACCES\)/));
+  } finally {
+    fs.readFileSync = realRead;
+  }
+  check('the same map under a plain .github folder loads', loadPathMap(repo).entries.length === map.entries.length);
+  const noGithub = path.join(root2, 'empty');
+  fs.mkdirSync(noGithub);
+  check('a missing .github folder is "cannot read", not "not a regular"', fails(noGithub, /cannot read/) && !fails(noGithub, /not a regular/));
+  check('a .github that is a file is not a regular folder', (() => { const r = path.join(root2, 'r3'); fs.mkdirSync(r); fs.writeFileSync(path.join(r, '.github'), 'x'); return fails(r, /\.github is not a regular folder/); })());
+} finally {
+  fs.rmSync(root2, { recursive: true, force: true });
+}
+
+// --- C2: a default that is not an object gets the loader's message, never a raw TypeError
+for (const v of [null, 5, 'all', [], true]) {
+  check(`a default of ${JSON.stringify(v)} is refused with a path map error`, bad((m) => { m.default = v; }));
+}
+check('a missing default is refused with a path map error', bad((m) => { delete m.default; }));
+
+// --- C2: a fixture pull request. A temp repository whose head commit edits the map, selected
+// through ci-select.mjs exactly as ci.yml's `changes` job runs it (EVENT=pull_request, BASE, HEAD).
+const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-pr-'));
+try {
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture', '-c', 'commit.gpgsign=false', ...a], { cwd: repoDir, encoding: 'utf8' }).trim();
+  const write = (f, t) => { fs.mkdirSync(path.dirname(path.join(repoDir, f)), { recursive: true }); fs.writeFileSync(path.join(repoDir, f), t); };
+  git('init', '-q', '-b', 'stage');
+  write('docs/a.md', 'a\n');
+  write('.github/path-map.json', fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8'));
+  git('add', '.');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  const select = (head) => {
+    const r = spawnSync(process.execPath, [path.join(HERE, 'ci-select.mjs')], { cwd: repoDir, encoding: 'utf8', env: { ...process.env, EVENT: 'pull_request', BASE: base, HEAD: head, GITHUB_OUTPUT: '' } });
+    return { groups: /^groups=(.*)$/m.exec(r.stdout)?.[1], out: r.stdout + r.stderr, status: r.status };
+  };
+  write('docs/a.md', 'b\n');
+  git('commit', '-q', '-am', 'docs only');
+  const docsHead = git('rev-parse', 'HEAD');
+  check('control: a PR that edits only a doc selects no group', select(docsHead).groups === 'none', select(docsHead));
+  git('reset', '-q', '--hard', base);
+  // The head narrows the map to nothing and says so: the PR's own map must not decide its own run.
+  const narrowed = JSON.parse(fs.readFileSync(path.join(repoDir, '.github', 'path-map.json'), 'utf8'));
+  narrowed.rules.unshift({ id: 'exempt', paths: ['.github/**'], groups: [], tier: 'T3' });
+  write('.github/path-map.json', `${JSON.stringify(narrowed, null, 2)}\n`);
+  git('commit', '-q', '-am', 'edit the map');
+  const mapHead = git('rev-parse', 'HEAD');
+  const sel = select(mapHead);
+  check('a PR that edits the map selects every group', sel.groups === ALL && sel.status === 0, sel);
+  check('and says why', /self-protected paths select every group: ".github\/path-map.json"/.test(sel.out), sel.out);
+  git('reset', '-q', '--hard', base);
+  write('.github/workflows/ci.yml', 'name: ci\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'edit ci.yml');
+  check('a PR that edits ci.yml selects every group', select(git('rev-parse', 'HEAD')).groups === ALL);
+} finally {
+  fs.rmSync(repoDir, { recursive: true, force: true });
+}
 
 console.log(`path-map selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
