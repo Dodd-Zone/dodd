@@ -239,13 +239,7 @@ export function loadPathMapAt(dir, commit) {
   if (!entry) return null;
   const mode = entry.split(' ')[0];
   if (mode !== '100644' && mode !== '100755') bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not a regular file (mode ${mode})`);
-  let json;
-  try {
-    json = JSON.parse(git('show', `${commit}:${MAP_FILE}`));
-  } catch (e) {
-    bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not valid JSON (${e.message})`);
-  }
-  return compilePathMap(json);
+  return parsePathMap(git('show', `${commit}:${MAP_FILE}`), `${MAP_FILE} at ${commit.slice(0, 12)}`);
 }
 
 /**

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
-import { MAP_FILE, SELF_PROTECTED, compilePathMap, duplicateKey, globRegex, groupsFor, isSelfProtected, loadPathMap, parseLinkEntries, parsePathMap, parseRawDiff, trackedLinkEntries, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, SELF_PROTECTED, compilePathMap, duplicateKey, globRegex, groupsFor, isSelfProtected, loadPathMap, loadPathMapAt, parseLinkEntries, parsePathMap, parseRawDiff, trackedLinkEntries, tierFor } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
 import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -183,6 +183,25 @@ const refusedText = (text, re) => { try { parsePathMap(text); return false; } ca
 check('a map with a second "tiers" (or "default", or a rule key) is refused, whatever JSON.parse keeps',
   refusedText(dupText((t) => t.replace('"tiers": [', '"tiers": [], "tiers": [')), /"tiers" twice/) && refusedText(dupText((t) => t.replace('  "default":', '  "default": { "groups": "all", "tier": "T1" },\n  "default":')), /"default" twice/)
   && refusedText(dupText((t) => t.replace('"id": "migration", "tier": "T1"', '"id": "migration", "tier": "T1", "tier": "T3"')), /"tier" twice/));
+{
+  // The base map is read with the same parser: a repeated key in a committed map is refused there too.
+  const baseRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-dup-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture', '-c', 'commit.gpgsign=false', ...a], { cwd: baseRepo, encoding: 'utf8' }).trim();
+    g('init', '-q', '-b', 'stage');
+    fs.mkdirSync(path.join(baseRepo, '.github'));
+    fs.writeFileSync(path.join(baseRepo, MAP_FILE), fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8'));
+    g('add', '.');
+    g('commit', '-q', '-m', 'good');
+    const good = g('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(baseRepo, MAP_FILE), dupText((t) => t.replace('"tiers": [', '"tiers": [], "tiers": [')));
+    g('commit', '-q', '-am', 'dup');
+    check('the map committed at a base loads, and a repeated key in it is refused', loadPathMapAt(baseRepo, good).tierEntries.length === map.tierEntries.length
+      && (() => { try { loadPathMapAt(baseRepo, g('rev-parse', 'HEAD')); return false; } catch (e) { return /"tiers" twice/.test(e.message); } })());
+  } finally {
+    fs.rmSync(baseRepo, { recursive: true, force: true });
+  }
+}
 check('parsePathMap of the real text compiles to the loaded map', parsePathMap(fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8')).tierEntries.length === map.tierEntries.length && refusedText('{ nope', /not valid JSON/));
 check('a default tier below T2 is refused', bad((m) => { m.default.tier = 'T3'; }) && bad((m) => { m.default.tier = 'T9'; }));
 check('a group name that contains another is refused', bad((m) => { m.groups.push('hooks-more'); }));
