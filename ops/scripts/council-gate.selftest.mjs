@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isPermanentError, judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
+import { world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -78,6 +79,7 @@ const lookups = (over = {}) => ({
   pr: (r, n) => (over.prs?.[n] ?? { state: 'open', head: HEADS[n] }),
   council: (r, sha) => (over.council ? over.council(sha) : S('success', 'coordinator', '1001', PRN[sha])),
   covered: over.covered ?? (() => true),
+  attest: over.attest ?? (() => ({ ok: true })),
 });
 let v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups() });
 check('judgeGroup: three PRs, each merged at its current head with a trusted PASS: success', v.ok && v.summary === 'council PASS on #3, #4, #5', v);
@@ -118,6 +120,18 @@ const STALE = [{ sha: 'c0fd0071a9e52ced9fdf595b11f97dc3ddcef410', parents: ['55d
 v = judgeGroup({ repo: REPO, base: '55ddf62ea5912e61d0cebc7c246abda55182db5c', head: 'c0fd0071a9e52ced9fdf595b11f97dc3ddcef410', env: {}, commits: STALE, ...lookups({ prs: { 3: { state: 'open', head: HEADS[3] } } }) });
 check('judgeGroup: the stale-head group of the scratch run (merged ecaac29, head now a5a806f) fails', !v.ok && /#3 was merged at ecaac29 but its head is now a5a806f/.test(v.summary), v);
 
+// --- the heavy jobs of a PR the base classifier ran with every group must have succeeded (attest: { ok, why })
+const asked2 = [];
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ attest: (a) => { asked2.push([a.number, a.head, a.baseSha]); return { ok: true }; } }) });
+check('judgeGroup: each PR is attested at its current head and the base its council PASS was bound to', v.ok && JSON.stringify(asked2) === JSON.stringify([3, 4, 5].map((n) => [n, HEADS[n], BASE])), asked2);
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ attest: (a) => (a.number === 4 ? { ok: false, why: 'checks-scripts: skipped' } : { ok: true }) }) });
+check('judgeGroup: a PR whose heavy jobs are not attested fails the group, naming it, and is not a retry', !v.ok && !v.retry && /#4 heavy jobs are not attested: checks-scripts: skipped/.test(v.summary) && !/#3 /.test(v.summary), v);
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ attest: () => { throw new Error('gh api actions failed: HTTP 500'); } }) });
+check('judgeGroup: an attestation lookup that fails is a retry, not a verdict', !v.ok && v.retry, v);
+const askedAttest = [];
+v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ covered: () => false, attest: (a) => { askedAttest.push(a.number); return { ok: true }; } }) });
+check('judgeGroup: a PR that fails an earlier step is not attested', !v.ok && askedAttest.length === 0, askedAttest);
+
 // --- the queue's own list of PRs for the group must match the commits (a subject names a PR, nothing signs it)
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, expected: [3, 4, 5], ...lookups() });
 check('judgeGroup: the PRs the queue lists equal the PRs the commits name: pass', v.ok, v);
@@ -146,14 +160,19 @@ const GH = sha('d');
 const m12 = sha('e');
 const app = { login: 'council-app[bot]', id: 5001 };
 const pass = (n) => [{ context: 'dodd/council', state: 'success', description: `PASS pr=${n} base=stage@${GB}`, creator: app }];
-const cliState = (extra = {}) => ({
+// the API surface the attestation reads for each PR (fixtures/council-pr-world.mjs): a ci.yml change, so every group, and every heavy job green
+const prWorld = (n, head, o = {}) => world({ number: n, head, extraBases: [GB], ...o });
+const w12 = prWorld(12, sha('1'));
+const w9 = prWorld(9, sha('2'));
+const cliState = ({ canned = {}, ...extra } = {}) => ({
   commits: [
     { sha: sha('1'), parents: [GB], subject: 'PR 12: a change' },
     { sha: m12, parents: [GB, sha('1')], subject: 'Merge pull request #12 from o/x' },
     { sha: GH, parents: [m12, sha('2')], subject: 'Merge pull request #9 from o/y' },
     { sha: sha('2'), parents: [GB], subject: 'PR 9: a change' },
   ].map(tab),
-  prs: { 12: { state: 'open', head: sha('1') }, 9: { state: 'open', head: sha('2') } },
+  prs: { 12: w12.pr, 9: w9.pr },
+  canned: { ...w12.canned, ...w9.canned, ...canned },
   statuses: { [sha('1')]: pass(12), [sha('2')]: pass(9) },
   ...extra,
 });
@@ -161,7 +180,7 @@ const gate = (env = {}) => run('council-gate.mjs', ['--repo', REPO, '--base', GB
 put(cliState());
 let r = gate();
 check('CLI: every PR passed at its head by the council app: exit 0, and nothing is posted', r.status === 0 && get().posts.length === 0 && /council-gate: pass: council PASS on #12, #9/.test(r.stdout), r);
-put(cliState({ prs: { 12: { state: 'open', head: sha('7') }, 9: { state: 'open', head: sha('2') } } }));
+put(cliState({ prs: { 12: { ...w12.pr, head: sha('7') }, 9: w9.pr } }));
 r = gate();
 check('CLI: a PR pushed after the group merged it: exit 1, fail', r.status === 1 && /fail: not passed: #12 was merged at 1111111 but its head is now 7777777/.test(r.stdout) && get().posts.length === 0, r);
 put(cliState());
@@ -182,10 +201,62 @@ check('CLI: a failed PR lookup is a retry', r.status === 1 && /council-gate: ret
 put(cliState({ commits: [] }));
 r = gate();
 check('CLI: a listing that does not reach the base is a fail', r.status === 1 && /council-gate: fail: .*does not reach the group base/.test(r.stdout), r);
+const ciText = fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+// the attestation through the real code and the stub: a PR's own run is not evidence, the Actions API is
+// (PR 12's jobs and run are the ones varied; PR 9 gets the same files and a green run, since both share the merge-base tree)
+const attested = (jobs, o = {}) => cliState({ canned: { ...prWorld(9, sha('2'), { files: o.files }).canned, ...prWorld(12, sha('1'), { jobs, ...o }).canned } });
+const heavy = (name, conclusion) => ({ [name]: conclusion });
+for (const [name, jobs, re] of [
+  ['a heavy job skipped', heavy('checks-scripts', 'skipped'), /#12 heavy jobs are not attested: .*checks-scripts: skipped/],
+  ['a heavy job cancelled', heavy('dashboard-e2e', 'cancelled'), /dashboard-e2e: cancelled/],
+  ['a heavy job failed', heavy('checks (26)', 'failure'), /checks \(26\): failure/],
+  ['a heavy job missing from the run', heavy('checks-dashboard', null), /checks-dashboard: missing/],
+]) {
+  put(attested(jobs));
+  r = gate();
+  check(`CLI: every group was required and ${name}: the group fails (not a retry)`, r.status === 1 && /council-gate: fail: /.test(r.stdout) && re.test(r.stdout) && !/#9 heavy/.test(r.stdout), r);
+}
+put(attested({}, { run: false }));
+r = gate();
+check('CLI: every group was required and the head has no ci run: fail', r.status === 1 && /council-gate: fail: .*#12 heavy jobs are not attested: the head has no .*ci\.yml run/.test(r.stdout), r);
+put(attested({ 'ci-summary': 'failure', 'macos': 'failure' }));
+r = gate();
+check('CLI: only the heavy jobs of the BASE ci.yml are attested (a failed ci-summary or always-run job is not this check)', r.status === 0, r);
+// a head that drops a heavy job from its own ci.yml: the expectation is the base's, so the run is missing it
+put(attested({ 'dashboard-e2e': null }, { headCi: ciText.replace(/\n  dashboard-e2e:[\s\S]*?\n  ci-summary:/, '\n  ci-summary:') }));
+r = gate();
+check('CLI: a head ci.yml that drops a heavy job does not drop it from the expectation', r.status === 1 && /dashboard-e2e: missing/.test(r.stdout), r);
+// which run counts: the newest ci.yml run of the head on a pull request (a re-run), never another workflow's run or an unfinished one
+const RUNS = `repos/${REPO}/actions/runs?head_sha=${sha('1')}&event=pull_request&per_page=100`;
+const jobsDoc = (conclusion) => ({ total_count: 5, jobs: ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, status: 'completed', conclusion })) });
+const run12 = (id, n, extra = {}) => ({ id, run_number: n, path: '.github/workflows/ci.yml', head_sha: sha('1'), status: 'completed', conclusion: 'success', ...extra });
+const JOBS = (id) => `repos/${REPO}/actions/runs/${id}/jobs`;
+put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(6001, 9, { path: '.github/workflows/fake.yml' }), run12(5012, 1)] }, [JOBS(6001)]: jobsDoc('success'), [JOBS(5012)]: jobsDoc('skipped') } }));
+r = gate();
+check('CLI: a green run of ANOTHER workflow does not stand in for ci.yml', r.status === 1 && /fail: .*#12 heavy jobs are not attested: .*checks-scripts: skipped/.test(r.stdout), r);
+put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(5012, 1), run12(5013, 2)] }, [JOBS(5012)]: jobsDoc('success'), [JOBS(5013)]: jobsDoc('skipped') } }));
+r = gate();
+check('CLI: the NEWEST ci.yml run counts (an older green run does not hide a newer skipped one)', r.status === 1 && /checks-scripts: skipped/.test(r.stdout), r);
+put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(5012, 1, { status: 'in_progress', conclusion: null })] }, [JOBS(5012)]: jobsDoc('success') } }));
+r = gate();
+check('CLI: a run that is not completed does not attest', r.status === 1 && /newest .*ci\.yml run is in_progress, not completed/.test(r.stdout), r);
+put(attested({}, { canned: { [RUNS]: { workflow_runs: [run12(5012, 1, { head_sha: sha('9') })] }, [JOBS(5012)]: jobsDoc('success') } }));
+r = gate();
+check('CLI: a run listed for another head does not attest', r.status === 1 && /no .*ci\.yml run on a pull request/.test(r.stdout), r);
+// the head moves to another commit between the gate's read of the PR and the classifier's: the attestation is for the head that was merged
+put(cliState({ prs: { 12: { ...w12.pr, headSeq: [sha('1'), sha('7')] }, 9: w9.pr }, canned: prWorld(12, sha('7')).canned }));
+r = gate();
+check('CLI: a head that moves between the gate and the classifier fails the PR (the classifier read another commit)', r.status === 1 && /#12 heavy jobs are not attested: the classifier read 7777777, not the head 1111111/.test(r.stdout), r);
+// not every group: nothing to attest (a docs-only PR's heavy jobs are skipped by design)
+put(attested({ 'checks (26)': 'skipped', 'checks-scripts': 'skipped', 'checks-dashboard': 'skipped', 'dashboard-e2e': 'skipped' }, { files: [{ filename: 'docs/a.md', status: 'modified' }] }));
+r = gate();
+check('CLI: a docs-only PR (not every group) is not attested: its skipped heavy jobs are fine', r.status === 0, r);
+put(attested({ 'checks-scripts': 'skipped' }, { files: [{ filename: 'ops/scripts/x.mjs', status: 'modified' }] }));
+r = gate();
+check('CLI: an unmapped path selects every group, so it is attested', r.status === 1 && /checks-scripts: skipped/.test(r.stdout), r);
 check('CLI: exit 2 without a head, and no --dry-run any more', run('council-gate.mjs', ['--repo', REPO]).status === 2 && run('council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH, '--dry-run']).status === 2);
 
 // --- ci.yml no longer carries the gate: a job of the group's own workflow is the PR's to edit
-const ciText = fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
 check('ci.yml: there is no council-gate job, no statuses: write and no poster variable', !/^  council-gate:$/m.test(ciText) && !/statuses: write/.test(ciText) && !/COUNCIL_STATUS_POSTERS/.test(ciText) && !/council-gate\.mjs/.test(ciText.replace(/#.*$/gm, '')));
 check('ci.yml: the comment says where the council status comes from (the out-of-band reporter, pinned in the ruleset) and that the council does not enforce CI-change review', /council-queue-reporter/.test(ciText) && /does not enforce that CI changes are/.test(ciText) && !/the council always reviews it/.test(ciText));
 

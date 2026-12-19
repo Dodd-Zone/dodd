@@ -5,10 +5,13 @@
 //   - computeTier: `review-tier --pr` classifies the files of the PR with this checkout's classifier and
 //     the path map committed at the PR's BASE commit (read through the API), so a PR cannot edit its way to a lower tier.
 //   - evidenceCheck: `evidence check --pr <url>`: pack head == PR head == CI head, CI green, every criterion covered.
-// A failure of either (including a tool that cannot run or prints something unreadable) refuses the PASS.
+//   - lintHeadWorkflow (lib/ci-attest.mjs): when the PR changes ci.yml, the head's file must pass the BASE's workflow lint.
+// A failure of any (including a tool that cannot run or prints something unreadable) refuses the PASS.
+// attestPr is the reporter's side: when the base classifier selects every group, every heavy job of the head's run must have succeeded.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CI_FILE, attestHeavyJobs, lintHeadWorkflow } from './ci-attest.mjs';
 
 const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_ROOT = path.resolve(SCRIPTS, '..', '..');
@@ -25,7 +28,7 @@ function child(script, args, env, cwd) {
   return r;
 }
 
-/** { tier, headSha } of PR <pr>: the installed classifier over the base commit's map. Throws when it cannot be had. */
+/** { tier, headSha, ci, files } of PR <pr>: the installed classifier over the base commit's map. Throws when it cannot be had. */
 export function computeTier(repo, pr, env = process.env) {
   const r = child('review-tier.mjs', ['--pr', String(pr), '--repo', repo], env, CORE_ROOT);
   if (r.status !== 0) throw new Error(`cannot compute the review tier of PR #${pr}: ${firstLine(r.stderr) || `review-tier exit ${r.status}`}`);
@@ -36,7 +39,7 @@ export function computeTier(repo, pr, env = process.env) {
     throw new Error(`cannot compute the review tier of PR #${pr}: unreadable review-tier output`);
   }
   if (!Object.hasOwn(TIER_RANK, j?.tier) || !SHA.test(j.source?.headSha ?? '')) throw new Error(`cannot compute the review tier of PR #${pr}: unreadable review-tier output`);
-  return { tier: j.tier, headSha: j.source.headSha };
+  return { tier: j.tier, headSha: j.source.headSha, ci: j.ci, files: Array.isArray(j.files) ? j.files : [] };
 }
 
 /** { ok, tier, why } of `evidence check --pr` for PR <pr>; ok only when it printed PASS and exited 0. */
@@ -49,6 +52,17 @@ export function evidenceCheck(repo, pr, env = process.env) {
   if (r.status === 0 && m) return { ok: true, tier: m[1], why: '' };
   const why = out.split('\n').find((l) => l.startsWith('FAIL ')) ?? firstLine(r.stderr) ?? firstLine(out);
   return { ok: false, tier: null, why: why || `evidence check exit ${r.status}` };
+}
+
+/**
+ * The reporter's attestation for PR <number> at <head> (given the base commit its council PASS was bound to): { ok, why }. When the base
+ * classifier selects every group for the PR, every heavy job of the head's run must have concluded success (Actions API). Throws when
+ * a lookup fails, so the caller can retry.
+ */
+export function attestPr({ repo, number, head, baseSha, env = process.env, tierOf = computeTier, attest = attestHeavyJobs }) {
+  const computed = tierOf(repo, number, env);
+  if (computed.headSha !== head) return { ok: false, why: `the classifier read ${computed.headSha.slice(0, 7)}, not the head ${head.slice(0, 7)}` };
+  return attest({ repo, headSha: head, baseSha, ci: computed.ci, env });
 }
 
 /**
@@ -67,6 +81,16 @@ export function passPreconditions({ repo, pr, sha, declared, before, reread, env
   }
   if (computed.headSha !== sha) throw refuse(`the tier was computed on ${computed.headSha.slice(0, 7)}, not on --sha ${sha.slice(0, 7)}: the head moved; review the new head first`);
   if (declared && lighter(declared, computed.tier)) throw refuse(`--tier ${declared} is lighter than the computed tier ${computed.tier} (review-tier from the base map). A PASS needs at least ${computed.tier}`);
+  // A PR that changes ci.yml defines its own gates: its file must pass the base's lint (the lint and the map are not the PR's).
+  if (computed.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) {
+    let problems;
+    try {
+      problems = lintHeadWorkflow({ repo, headSha: sha, baseSha: before.baseSha, env });
+    } catch (e) {
+      throw refuse(`cannot lint the head's ${CI_FILE} with the base's lint (${e.message}), so no PASS is recorded`);
+    }
+    if (problems.length) throw refuse(`the head's ${CI_FILE} fails the base's workflow lint (${problems.slice(0, 3).join('; ')}${problems.length > 3 ? `; +${problems.length - 3} more` : ''})`);
+  }
   const ev = evidenceCheck(repo, pr, env);
   if (!ev.ok) throw refuse(`evidence check --pr ${pr} does not pass on ${sha.slice(0, 7)} (${ev.why})`);
   if (lighter(ev.tier, computed.tier)) throw refuse(`the evidence pack says ${ev.tier}, which is lighter than the computed tier ${computed.tier}; rebuild the pack with --tier ${computed.tier}`);

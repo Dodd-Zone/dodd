@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { BOT_POSTER, appEnv, appToken, baseCovered, bindingSuffix, councilConfig, councilStatusOf, normalizeState, parseBinding, requireCouncilApp, SHA_RE, trustedCouncilPass, trustedPosters, verifyBot } from './lib/council.mjs';
 import { parseArgs } from './council-status.mjs';
-import { BASE as BASE_SHA, MAP_TEXT, b64, packBody, world as prWorld } from './fixtures/council-pr-world.mjs';
+import { BASE as BASE_SHA, CI_TEXT, MAP_TEXT, b64, packBody, world as prWorld } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -288,6 +288,32 @@ check('a head that moves while the tier is computed is refused: the tier was com
 put({ prs: { 7: { state: 'open', head: H('a'), baseSeq: [BASE, BASE, BASE, 'd'.repeat(40)] } } });
 r = pass();
 check('a base that moves between the check and the post is refused', REFUSED(r, /moved while it was checked/), r);
+
+// --- a PR that changes ci.yml defines its own gates: its file must pass the BASE's workflow lint (lib/ci-attest.mjs)
+const ROGUE = `${CI_TEXT.trimEnd()}\n\n  rogue:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo not gated\n`;
+const CIPATH = `repos/${REPO}/contents/.github/workflows/ci.yml?ref=${H('a')}`;
+put({ ...world({ headCi: CI_TEXT }) });
+r = pass();
+check('a PR that changes ci.yml, whose head passes the base lint: allowed', r.status === 0, r);
+put({ ...world({ headCi: ROGUE }) });
+r = pass();
+check('a head ci.yml with a job that is neither gated nor always-run fails the base lint: refused, nothing posted', REFUSED(r, /ci\.yml fails the base's workflow lint \(.*rogue/), r);
+put({ ...world({ files: [{ filename: 'ops/scripts/x.mjs', status: 'modified' }], packTier: 'T2', headCi: ROGUE }) });
+r = pass();
+check('...but a PR that does not change ci.yml is not linted (its head file may only be behind the base)', r.status === 0, r);
+put({ ...world({ canned: { [CIPATH]: { fail: 'HTTP 404: Not Found' } } }) });
+r = pass();
+check('a PR whose head has no ci.yml: refused', REFUSED(r, /fails the base's workflow lint \(the head has no \.github\/workflows\/ci\.yml/), r);
+put({ ...world({ canned: { [CIPATH]: { fail: 'HTTP 500: stub failure' } } }) });
+r = pass();
+check('a head ci.yml that cannot be read: refused (no PASS on a lint that did not run)', REFUSED(r, /cannot lint the head's .*ci\.yml with the base's lint/), r);
+put({ ...world({ headCi: 'jobs: [unclosed' }) });
+r = pass();
+check('a head ci.yml that is not YAML: refused', REFUSED(r, /ci\.yml fails the base's workflow lint \(the head's .* cannot be parsed/), r);
+const lowerLint = `${CI_TEXT.replace(/\n  ci-summary:\n    if: \$\{\{ always\(\) \}\}/, '\n  ci-summary:\n    if: ${{ success() }}')}`;
+put({ ...world({ headCi: lowerLint }) });
+r = pass();
+check('a head ci.yml whose ci-summary is not if: always(): refused', REFUSED(r, /must run with exactly if: always\(\)/), r);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`council-status selftest: ${passed} passed, ${failed} failed`);

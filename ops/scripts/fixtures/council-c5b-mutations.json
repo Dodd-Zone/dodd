@@ -1,0 +1,157 @@
+[
+ {
+  "name": "the gate does not attest the heavy jobs",
+  "file": "ops/scripts/council-gate.mjs",
+  "from": "if (!a.ok) problem =",
+  "to": "if (false) problem =",
+  "tests": [
+   "council-gate",
+   "council-queue-reporter"
+  ]
+ },
+ {
+  "name": "a skipped or cancelled heavy job counts as success",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "?.conclusion !== 'success')",
+  "to": "?.conclusion === 'failure')",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "a heavy job missing from the run counts as success",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "const bad = expected.filter((name) => jobs.jobs.find((j) => j?.name === name)?.conclusion !== 'success')",
+  "to": "const bad = expected.filter((name) => (jobs.jobs.find((j) => j?.name === name)?.conclusion ?? 'success') !== 'success')",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "every group required is never attested",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (!ci?.all) return",
+  "to": "if (true) return",
+  "tests": [
+   "council-gate",
+   "council-queue-reporter"
+  ]
+ },
+ {
+  "name": "every PR is attested, not only the ones that needed every group",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (!ci?.all) return",
+  "to": "if (false) return",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "the heavy jobs are read from the head ci.yml, not the base",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "const expected = heavyJobNames({ repo, baseSha, env, yaml });",
+  "to": "const expected = heavyJobNames({ repo, baseSha: headSha, env, yaml });",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "a run of another workflow stands in for ci.yml",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "r?.path === CI_FILE && ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "the oldest ci.yml run counts",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "Number(b.run_number) > Number(a.run_number) ? b : a",
+  "to": "Number(b.run_number) < Number(a.run_number) ? b : a",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "an unfinished run attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (run.status !== 'completed')",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "a run of another head attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " && String(r.head_sha).toLowerCase() === headSha",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "the classifier may have read another head than the one merged",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.headSha !== head)",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "no base lint of the head ci.yml",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) {",
+  "to": "if (false) {",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "the base lint runs on every PASS, changed or not",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) {",
+  "to": "if (true) {",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "the base lint result is ignored",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (problems.length) throw refuse",
+  "to": "if (false) throw refuse",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "a head ci.yml that cannot be linted is let through",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "      throw refuse(`cannot lint the head's ${CI_FILE} with the base's lint (${e.message}), so no PASS is recorded`);",
+  "to": "      problems = [];",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "a mode or symlink change does not select every group",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "const { groups } = groupsFor(map, paths, typeChanged);",
+  "to": "const { groups } = groupsFor(map, paths, []);",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "the old path of a rename is not counted for the groups",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "entries.flatMap((e) => [e.path, e.oldPath])",
+  "to": "entries.flatMap((e) => [e.path])",
+  "tests": [
+   "review-tier"
+  ]
+ }
+]
