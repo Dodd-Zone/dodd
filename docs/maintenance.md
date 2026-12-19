@@ -861,6 +861,11 @@ What it guarantees:
   commits that index. Later edits stay in the working tree. These checks
   cannot prevent all concurrent filesystem changes during a Git command.
   Keep other writers from replacing directories during the run.
+  The commit is built on the HEAD seen at the start and moves `main` only if
+  it is still there; a commit another writer made meanwhile is never reverted
+  (exit 3, nothing committed). If Windows refuses the final index update, the
+  commit and its ledger row stay, the run resets the index entries of those
+  files and exits 3.
   Already-staged changes inside selected paths are refused (exit 2), preserving
   partial staging; unrelated staged paths stay staged. With no selected changes,
   a run with `--push` still checks or retries pending publication.

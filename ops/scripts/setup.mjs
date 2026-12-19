@@ -66,13 +66,16 @@ export function layoutPaths({ platform = process.platform, home, core, org = nul
   const orgDir = org ? p.resolve(org) : p.basename(core) === 'dodd-core' ? p.dirname(core) : p.join(home, DEFAULT_ORG_NAME);
   const wsDir = ws ? p.resolve(ws) : p.join(orgDir, DEFAULT_WS_NAME);
   // A device stays reserved with an extension, even with spaces before the dot.
-  // Check parents too, before setup creates the org or its core link.
-  const device = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i;
-  for (const dir of [wsDir, core]) {
-    if (dir.slice(p.parse(dir).root.length).split(p.sep).some(part => device.test(part))) {
-      throw new SetupError('workspace-reserved', `${dir}: choose paths without Windows device names`);
-    }
-  }
+  // A colon in a name is a Windows stream (`nul:`, `x:s`). Refuse both before setup
+  // creates anything. The names setup creates (the org and workspace folders) are
+  // checked on every platform; existing parents and the core path only on Windows.
+  const bad = /^(?:(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)|.*:)/i;
+  const names = (dir) => dir.slice(p.parse(dir).root.length).split(/[\\/]/).filter(Boolean);
+  const check = (dir, parts) => {
+    if (parts.some(part => bad.test(part))) throw new SetupError('workspace-reserved', `${dir}: choose paths without Windows device names or ':'`);
+  };
+  check(wsDir, [p.basename(orgDir), p.basename(wsDir)]);
+  if (platform === 'win32') for (const dir of [wsDir, core]) check(dir, names(dir));
   const key = (x) => (platform === 'win32' ? x.toLowerCase() : x);
   if (key(p.dirname(wsDir)) !== key(orgDir)) {
     throw new SetupError('workspace-outside-org', `${wsDir} must be a folder directly in the org folder ${orgDir}: its start and open scripts find the core at ../dodd-core`);

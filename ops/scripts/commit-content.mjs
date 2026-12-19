@@ -38,8 +38,8 @@
 //   session, pushed). The latest event for a sha is its publication status.
 //
 // Exit: 0 local success (including nothing to commit or a deferred push),
-// 1 secret findings, 2 local refusal or usage, 3 Git/ledger failure or a blocked
-// publication preview, 4 lock not acquired in time.
+// 1 secret findings, 2 local refusal or usage, 3 Git/ledger failure, a moved HEAD, a
+// commit whose index update failed, or a blocked publication preview, 4 lock not acquired in time.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,6 +47,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { GENERIC, scanText } from './lib/leak-rules.mjs';
+import { retrying } from '../../packages/core-lib/src/locks.mjs';
 
 /** Workspace trees maintained by the content-commit job. Git ignore rules apply to untracked files. */
 export const MACHINE_PATHS = ['content/**', 'profiles/**'];
@@ -157,7 +158,8 @@ if (MACHINE) {
 const linked = () => refuse('refusing a symbolic link or junction in the selection');
 function checkSelection(rel) {
   let dir = WS;
-  for (const part of rel.split(path.sep)) {
+  // Git reports '/' on every platform; a lone path.sep split would skip the folders in between.
+  for (const part of rel.split(path.sep === '\\' ? /[\\/]/ : '/')) {
     dir = path.join(dir, part);
     const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
     if (!stat) return; // Git still needs to see deletions.
@@ -175,16 +177,19 @@ function checkSelection(rel) {
   }
 }
 
-function validate(files) {
+// Every listed file except a deletion must exist as a regular file: a name Git
+// listed through a link that is gone again must not be printed or committed.
+function validate(files, gone = new Set()) {
   for (const root of roots) checkSelection(root);
   for (const file of files) {
     if (file.includes('\n') || !roots.some(root => {
       const rel = path.relative(path.resolve(WS, root), path.resolve(WS, file));
       return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
     })) refuse('Git reported a path outside the selection or with a newline');
-    checkSelection(file);
+    if (!checkSelection(file)?.isFile() && !gone.has(file)) refuse('a listed file is missing or is not a regular file');
   }
 }
+const isDeletion = (c) => c.x === 'D' || c.y === 'D';
 
 // ---------- what changed under those paths ----------
 /** [{ x, y, file }] from `git status --porcelain -z` (untracked files listed one by one). */
@@ -200,7 +205,7 @@ function changed() {
     const y = e[1];
     list.push({ x, y, file: e.slice(3) });
   }
-  validate(list.map(c => c.file)); // Never print names from a swapped directory.
+  validate(list.map(c => c.file), new Set(list.filter(isDeletion).map(c => c.file))); // Never print names from a swapped directory.
   return list;
 }
 
@@ -511,7 +516,7 @@ const files = list.map((c) => c.file);
 if (list.some((c) => c.x !== ' ' && c.x !== '?')) refuse('selected paths already have staged changes; preserve/reconcile that staging before retrying');
 const nulList = files.join('\0') + '\0';
 
-const deleted = new Set(list.filter((c) => c.x === 'D' || c.y === 'D').map((c) => c.file));
+const deleted = new Set(list.filter(isDeletion).map((c) => c.file));
 const index = path.resolve(WS, git(['rev-parse', '--git-path', 'index']).stdout.trim());
 const lock = index + '.lock';
 const scratch = fs.mkdtempSync(path.join(path.dirname(index), 'content-snapshot-'));
@@ -545,18 +550,19 @@ for (const file of present) {
 
 // Hold Git's real index lock until the selected entries can be published.
 // The private commit index starts from HEAD, excluding unrelated staging.
+// The commit is parented on this HEAD and moves the branch only if it is still here.
+const parent = git(['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true }).stdout?.trim() ?? '';
 try {
   if (fs.existsSync(index)) fs.copyFileSync(index, lock, fs.constants.COPYFILE_EXCL);
   else fs.closeSync(fs.openSync(lock, 'wx'));
   locked = true;
 } catch { refuse('could not reserve the workspace index', 3); }
 if (git(['diff', '--cached', '--quiet', '--', ...pathspecs], { allowFail: true }).status !== 0) refuse('selection staging changed');
-const hasHead = git(['rev-parse', '--verify', 'HEAD'], { allowFail: true }).status === 0;
-git(['read-tree', hasHead ? 'HEAD' : '--empty'], { env: isolated });
+git(['read-tree', parent || '--empty'], { env: isolated });
 const reserved = { ...isolated, GIT_INDEX_FILE: lock };
 if (!fs.statSync(lock).size) git(['read-tree', '--empty'], { env: reserved });
 const fileArgs = ['--pathspec-from-file=-', '--pathspec-file-nul'];
-validate(files);
+validate(files, deleted);
 git(['add', '-f', ...fileArgs], { input: nulList, env: { ...isolated, GIT_WORK_TREE: snapshot } });
 const findings = scanStaged(present, '', isolated);
 if (findings.length) {
@@ -576,18 +582,39 @@ const msgFile = path.join(scratch, 'message');
 fs.writeFileSync(msgFile, `${subject}\n\n${shown.join('\n')}\n\n${trailers.join('\n')}\n`);
 const tree = git(['write-tree'], { env: isolated }).stdout.trim();
 git(['restore', '--staged', '--source=' + tree, ...fileArgs], { input: nulList, env: reserved });
-validate(files);
-// Path-limited commit would read the worktree again after the scan.
-const committed = git(['commit', '-F', msgFile], { env: isolated, allowFail: true });
-if (committed.status !== 0) {
-  refuse(`git commit failed:\n${(committed.stderr || committed.stdout).trim()}`, 3);
+validate(files, deleted);
+// Build the commit from the scanned tree (a path-limited commit would read the
+// worktree again), then move main only if nobody else moved it since `parent`.
+// The commit hooks run as `git commit` would run them; commit signing does not apply.
+const hook = (name, ...args) => git(['hook', 'run', '--ignore-missing', name, '--', ...args], { env: isolated, allowFail: true });
+for (const [name, ...args] of [['pre-commit'], ['prepare-commit-msg', msgFile, 'message'], ['commit-msg', msgFile]]) {
+  const h = hook(name, ...args);
+  if (h.status !== 0) refuse(`${name} hook failed:\n${(h.stderr || h.stdout).trim()}`, 3);
 }
-fs.renameSync(lock, index);
-locked = false;
+const made = git(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', msgFile], { env: isolated, allowFail: true });
+if (made.status !== 0) refuse(`git commit-tree failed:\n${(made.stderr || made.stdout).trim()}`, 3);
+const sha = made.stdout.trim();
+const moved = git(['update-ref', '-m', `commit-content: ${subject}`, 'refs/heads/main', sha, parent], { allowFail: true });
+if (moved.status !== 0) refuse(`main moved while committing (or could not be updated); nothing was committed and no changes were lost:\n${(moved.stderr || moved.stdout).trim()}`, 3);
+out(`committed ${sha.slice(0, 8)}: ${subject} (${files.length} file(s))`);
+hook('post-commit');
+// The ledger row comes before the index update: a crash after this point still leaves a row.
+let ledgerError = null;
+try { record({ sha, paths: files, task: TASK ?? null, session: SESSION || null }); } catch (e) { ledgerError = e; }
+// An antivirus scanner or indexer can hold .git/index for a moment on Windows.
+let indexError = null;
+try {
+  retrying(() => fs.renameSync(lock, index), { retries: 8 });
+  locked = false;
+} catch (e) { indexError = e; }
 process.off('exit', cleanup);
 cleanup();
-const sha = git(['rev-parse', 'HEAD']).stdout.trim();
-out(`committed ${sha.slice(0, 8)}: ${subject} (${files.length} file(s))`);
-record({ sha, paths: files, task: TASK ?? null, session: SESSION || null });
+if (indexError) {
+  const reset = git(['reset', '-q', '--', ...files], { allowFail: true, env: { ...GIT_ENV, GIT_LITERAL_PATHSPECS: '1' } });
+  const cmd = `git reset -q -- ${files.slice(0, 20).map((f) => JSON.stringify(f)).join(' ')}${files.length > 20 ? ' ... (the remaining files too)' : ''}`;
+  refuse(`${sha.slice(0, 8)} is committed and recorded, but the index could not be updated (${indexError.code ?? indexError.message}). ` +
+    (reset.status === 0 ? 'The index was reset to the new commit for those files.' : `Run this in the workspace to finish: ${cmd}`), 3);
+}
+if (ledgerError) refuse(`${sha.slice(0, 8)} is committed, but the ledger row could not be written (${ledgerError.message}); nothing published`, 3);
 if (!PUSH) out(`publication skipped; ${sha.slice(0, 8)} is on local main`);
 else publish();

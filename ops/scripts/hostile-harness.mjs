@@ -255,7 +255,7 @@ export const CASES = [
         const r = ctx.runChecked(`setup --ws ${label}`, 'setup.mjs', [...base, '--org', o, '--ws', path.join(o, name)], { env });
         ctx.expect(r.status !== 0 && !fs.existsSync(path.join(o, 'dodd-core')), `setup accepted ${label} (exit ${r.status}) or created the org first`);
       }
-      for (const [i, name] of ['CON', 'nul.txt'].entries()) {
+      for (const [i, name] of ['CON', 'nul.txt', 'nul:'].entries()) {
         const o = path.join(ctx.tmp, 'device-' + i);
         const r = ctx.runChecked('setup device name', 'setup.mjs', [...base, '--org', o, '--ws', path.join(o, name)], { env });
         ctx.expect(r.status !== 0 && !fs.existsSync(o), `setup accepted ${name} or created the org before refusing`);

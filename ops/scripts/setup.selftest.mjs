@@ -78,13 +78,18 @@ async function main() {
     for (const name of ['CON', 'NuL.txt', 'PRN.a.b', 'aux .log', 'com1', 'LPT9.dat', 'com¹', 'conout$']) {
       assert.throws(() => layout(name), { code: 'workspace-reserved' }, platform + ': ' + name);
     }
-    assert.throws(() => layout('work', root + '/Aux.bak/team'), { code: 'workspace-reserved' });
+    for (const name of ['nul:', 'x:stream', 'a::$DATA']) assert.throws(() => layout(name), { code: 'workspace-reserved' }, platform + ': ' + name);
+    if (platform === 'win32') assert.throws(() => layout('work', root + '/Aux.bak/team'), { code: 'workspace-reserved' });
+    else assert.doesNotThrow(() => layout('work', root + '/Aux/team'), 'a device name in an existing parent folder is Windows-only');
+    assert.throws(() => layout('work', root + '/Aux.bak'), { code: 'workspace-reserved' }, platform + ': the org folder is created by setup');
     for (const name of ['COM0', 'LPT0.txt', 'nul.txt']) {
-      assert.throws(() => layoutPaths({ platform, home: root, core: root + '/' + name + '/src' }), { code: 'workspace-reserved' });
+      const core = root + '/' + name + '/src';
+      if (platform === 'win32') assert.throws(() => layoutPaths({ platform, home: root, core }), { code: 'workspace-reserved' });
+      else assert.doesNotThrow(() => layoutPaths({ platform, home: root, core }));
     }
     for (const name of ['console', 'null.txt', 'com10', 'notes.con']) assert.doesNotThrow(() => layout(name));
   }
-  step('device names in the workspace and its parents are reserved on every platform');
+  step('device names and colons are refused in the folders setup creates on every platform, in parents only on Windows');
 
   // 2. Template filling: launchers unchanged (CRLF for .bat), paths and the name filled, both still parse.
   const bat = fillTemplate('start.bat', 'a\nb\r\n', {});
