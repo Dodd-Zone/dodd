@@ -13,7 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const MAP_FILE = path.join('.github', 'path-map.json');
+// Posix on every OS: it is also a Git path (`git show <ref>:.github/path-map.json`).
+export const MAP_FILE = '.github/path-map.json';
 export const MAP_SCHEMA = 1;
 const TIERS = ['T1', 'T2', 'T3'];
 
@@ -36,6 +37,10 @@ export function globRegex(glob) {
 const bad = (why) => {
   throw new Error(`path map: ${why}`);
 };
+/** Refuse a key this code does not know: a reader never skips what it cannot interpret. */
+const onlyKeys = (obj, allowed, where) => {
+  for (const k of Object.keys(obj)) if (!allowed.includes(k)) bad(`unknown key "${k}" in ${where}`);
+};
 const isList = (v, ok) => Array.isArray(v) && v.every((x) => typeof x === 'string' && ok(x));
 
 /**
@@ -47,6 +52,7 @@ const isList = (v, ok) => Array.isArray(v) && v.every((x) => typeof x === 'strin
 export function compilePathMap(map) {
   if (!map || typeof map !== 'object' || Array.isArray(map)) bad('not an object');
   if (map.schema !== MAP_SCHEMA) bad(`unknown schema ${JSON.stringify(map.schema)}`);
+  onlyKeys(map, ['schema', 'groups', 'always', 'rules', 'default'], 'the map');
   const groups = map.groups;
   if (!isList(groups, (g) => /^[a-z][a-z0-9-]*$/.test(g)) || !groups.length) bad('"groups" must be a non-empty list of names');
   if (new Set(groups).size !== groups.length) bad('duplicate group');
@@ -55,13 +61,18 @@ export function compilePathMap(map) {
   if (!isList(map.always ?? [], (j) => j.length > 0)) bad('"always" must be a list of job names');
   const known = new Set(groups);
   const def = map.default;
-  if (!def || def.groups !== 'all' || !TIERS.includes(def.tier) || def.tier === 'T3') bad('"default" must select all groups at tier T1 or T2');
+  if (!def || typeof def !== 'object' || Array.isArray(def)) bad('"default" must be an object');
+  onlyKeys(def, ['groups', 'tier'], '"default"');
+  if (def.groups !== 'all' || !TIERS.includes(def.tier) || def.tier === 'T3') bad('"default" must select all groups at tier T1 or T2');
   if (!Array.isArray(map.rules)) bad('"rules" must be a list');
   const ids = new Set();
   const entries = [];
   const rules = map.rules.map((r) => {
-    if (!r || typeof r.id !== 'string' || !r.id || ids.has(r.id)) bad(`rule without a unique id: ${JSON.stringify(r?.id)}`);
+    if (!r || typeof r !== 'object' || Array.isArray(r)) bad('a rule is not an object');
+    onlyKeys(r, ['id', 'why', 'paths', 'groups', 'tier'], `rule ${JSON.stringify(r.id)}`);
+    if (typeof r.id !== 'string' || !r.id || ids.has(r.id)) bad(`rule without a unique id: ${JSON.stringify(r?.id)}`);
     ids.add(r.id);
+    if ('why' in r && typeof r.why !== 'string') bad(`rule ${r.id}: "why" must be text`);
     if (!isList(r.paths, (p) => p.length > 0) || !r.paths.length) bad(`rule ${r.id}: "paths" must be a non-empty list of globs`);
     if (!isList(r.groups, (g) => known.has(g))) bad(`rule ${r.id}: "groups" must be a list of known groups`);
     if (!TIERS.includes(r.tier)) bad(`rule ${r.id}: "tier" must be one of ${TIERS.join(', ')}`);
@@ -73,11 +84,14 @@ export function compilePathMap(map) {
 
 /** Read and compile the map of the checkout at `root` (default: the checkout this file is in). */
 export function loadPathMap(root = REPO_ROOT) {
-  const file = path.join(root, MAP_FILE);
+  const file = path.join(root, ...MAP_FILE.split('/'));
   let text;
   try {
+    // A symlink (or anything but a regular file) could point the map outside the checkout.
+    if (!fs.lstatSync(file).isFile()) bad(`${file} is not a regular file`);
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
+    if (e.message.startsWith('path map:')) throw e;
     bad(`cannot read ${file} (${e.code ?? e.message})`);
   }
   try {

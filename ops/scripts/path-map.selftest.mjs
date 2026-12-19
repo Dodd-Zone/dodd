@@ -81,16 +81,21 @@ function disagreements(select, singles, lists) {
 // --- the data: tracked files and the historical runs
 const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
 const fixture = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'path-map-history.json'), 'utf8'));
-const runs = fixture.runs.map((idx) => idx.map((i) => fixture.paths[i]));
-check('the fixture holds 235 runs', runs.length === 235, runs.length);
-check('the fixture is path lists only', fixture.paths.every((p) => typeof p === 'string' && p && !p.startsWith('/') && !/^[A-Za-z]:/.test(p)) && runs.every((l) => l.length > 0));
+const expand = (ranges) => ranges.split(',').flatMap((r) => {
+  const [a, b = a] = r.split('-').map(Number);
+  return Array.from({ length: b - a + 1 }, (_, k) => fixture.paths[a + k]);
+});
+const runs = fixture.runs.map(([, ranges]) => expand(ranges)); // one list per distinct file list
+const runCount = fixture.runs.reduce((n, [times]) => n + times, 0);
+check('the fixture holds the file lists of 235 runs', runCount === 235, runCount);
+check('the fixture is path lists only', fixture.paths.every((p) => typeof p === 'string' && p && !p.startsWith('/') && !/^[A-Za-z]:/.test(p)) && runs.every((l) => l.length > 0 && l.every((p) => typeof p === 'string')));
 check('there are tracked files', tracked.length > 500, tracked.length);
 
 // --- parity: the map selects what the old PATH_MAP selected
 const map = loadPathMap(ROOT);
 check('the map file is where the loader reads it', fs.existsSync(path.join(ROOT, MAP_FILE)));
 const viaAdapter = disagreements(selectGroups, tracked, runs);
-check(`ci-paths over the map matches the old PATH_MAP on ${tracked.length} tracked files and ${runs.length} runs`, viaAdapter.length === 0, viaAdapter.slice(0, 10));
+check(`ci-paths over the map matches the old PATH_MAP on ${tracked.length} tracked files and the ${runCount} runs (${runs.length} distinct lists)`, viaAdapter.length === 0, viaAdapter.slice(0, 10));
 check('CI_GROUPS is the old group list, in order', CI_GROUPS.join(' ') === OLD_GROUPS.join(' '), CI_GROUPS);
 const everyHistoricalFile = fixture.paths;
 check('the paths of the historical runs match one by one', disagreements((fs) => groupsFor(map, fs), everyHistoricalFile, []).length === 0);
@@ -140,11 +145,30 @@ check('a group name that contains another is refused', bad((m) => { m.groups.pus
 check('a rule naming an unknown group is refused', bad((m) => { m.rules[0].groups = ['nope']; }));
 check('a rule without paths, a tier or a unique id is refused',
   bad((m) => { m.rules[0].paths = []; }) && bad((m) => { delete m.rules[0].tier; }) && bad((m) => { m.rules[1].id = m.rules[0].id; }));
+check('an unknown key is refused at every level', bad((m) => { m.extra = 1; }) && bad((m) => { m.default.extra = 1; }) && bad((m) => { m.rules[0].extra = 1; }) && bad((m) => { m.rules[0].why = 1; }));
+check('the map path is a posix Git path on every OS', MAP_FILE === '.github/path-map.json');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'path-map-'));
 try {
   check('a missing map file is an error, never an empty map', (() => { try { loadPathMap(tmp); return false; } catch (e) { return /cannot read/.test(e.message); } })());
   fs.mkdirSync(path.join(tmp, '.github'));
-  fs.writeFileSync(path.join(tmp, MAP_FILE), '{ not json');
+  const mapAt = path.join(tmp, '.github', 'path-map.json');
+  fs.mkdirSync(mapAt);
+  check('a map that is not a regular file is refused', (() => { try { loadPathMap(tmp); return false; } catch (e) { return /not a regular file/.test(e.message); } })());
+  fs.rmdirSync(mapAt);
+  const real = path.join(tmp, 'real-map.json');
+  fs.copyFileSync(path.join(ROOT, MAP_FILE), real);
+  let linked = true;
+  try {
+    fs.symlinkSync(real, mapAt, 'file');
+  } catch {
+    linked = false; // creating a symlink needs a privilege on some Windows setups
+    console.log('note: no symlink privilege here, so the symlinked-map refusal ran only where CI can create one');
+  }
+  if (linked) {
+    check('a symlinked map is refused', (() => { try { loadPathMap(tmp); return false; } catch (e) { return /not a regular file/.test(e.message); } })());
+    fs.unlinkSync(mapAt);
+  }
+  fs.writeFileSync(mapAt, '{ not json');
   check('a malformed map file is an error', (() => { try { loadPathMap(tmp); return false; } catch (e) { return /not valid JSON/.test(e.message); } })());
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
