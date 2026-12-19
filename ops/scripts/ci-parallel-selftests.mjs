@@ -86,6 +86,7 @@ const suites = [
   { name: '@dodd/job-config pack gate selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-gate.selftest.ts'] },
   '../../plugins/dodd/hooks/project-grant-guard.selftest.mjs',
   'changelog-release.selftest.mjs',
+  'path-map.selftest.mjs',
   { name: 'state-backup recovery selftest', cwd: '../../packages/tasks', args: ['--import', 'tsx', '../../ops/scripts/state-backup.selftest.mjs'] },
   { name: '@dodd/job-config pack identity selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-identity.selftest.ts'] },
   { name: 'control-plane review destination selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/review-index.selftest.ts'] },

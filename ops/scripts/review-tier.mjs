@@ -65,8 +65,9 @@ const INSTRUCTION = /(?:^|\/)(?:CLAUDE|AGENTS|GEMINI|SKILL|prompt)\.md$|(?:^|\/)
 const TEST_NAME = /\.(?:selftest|test|spec)\.(?:[cm]?[jt]sx?)$|(?:^|\/)selftest\.[cm]?[jt]sx?$/;
 const FIXTURE_DATA = /(?:^|\/)(?:fixtures|__fixtures__)\/.+\.(?:json|txt|csv|md|png|jpe?g|gif|webp)$/i;
 
-// --- docs and changelog (T3). Mirrors ops/scripts/lib/ci-paths.mjs, where docs/**, changelog/**,
-// CHANGELOG.md and README.md are the paths "no self-test reads". Any other .md is T2: a
+// --- docs and changelog (T3). Mirrors the docs rule of .github/path-map.json (read by
+// ops/scripts/lib/path-map.mjs), where docs/**, changelog/**, CHANGELOG.md and README.md are the
+// paths "no self-test reads". Any other .md is T2: a
 // self-test may read it, and agents execute instruction files.
 const DOCS_ROOT = /^(?:README\.md|CHANGELOG\.md)$/;
 const DOCS_DIR = /^(?:docs|changelog)\//;

@@ -1,0 +1,123 @@
+// The path map: one data file per repository (.github/path-map.json) that says, per
+// changed path, which CI self-test groups it needs and (from a later change on) its
+// review tier. This module only reads and validates the file and matches paths against
+// it; lib/ci-paths.mjs is the CI-group adapter over it.
+//
+// Semantics, unchanged from the map that lived in ci-paths.mjs:
+//   - the first rule whose path pattern matches wins (put a narrower pattern first);
+//   - `*` matches within one path segment, `**` across segments, and a match is anchored;
+//   - a path no rule matches gets `default`: every group (`"groups": "all"`).
+// The file is data only. A reader that wants the base's map takes it from
+// `git show <base>:.github/path-map.json`; nothing here runs code from it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Posix on every OS: it is also a Git path (`git show <ref>:.github/path-map.json`).
+export const MAP_FILE = '.github/path-map.json';
+export const MAP_SCHEMA = 1;
+const TIERS = ['T1', 'T2', 'T3'];
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** A glob as an anchored regular expression. */
+export function globRegex(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      re += '.*';
+      i++;
+    } else if (c === '*') re += '[^/]*';
+    else re += c.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+const bad = (why) => {
+  throw new Error(`path map: ${why}`);
+};
+/** Refuse a key this code does not know: a reader never skips what it cannot interpret. */
+const onlyKeys = (obj, allowed, where) => {
+  for (const k of Object.keys(obj)) if (!allowed.includes(k)) bad(`unknown key "${k}" in ${where}`);
+};
+const isList = (v, ok) => Array.isArray(v) && v.every((x) => typeof x === 'string' && ok(x));
+
+/**
+ * Validate a parsed map and compile it: { schema, groups, always, rules, entries, default }.
+ * `entries` is every rule's patterns flattened in rule order ({ id, glob, groups, tier, re }),
+ * so the first matching entry is the first matching rule. Throws on anything malformed or on
+ * a schema this code does not know: a reader never guesses.
+ */
+export function compilePathMap(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) bad('not an object');
+  if (map.schema !== MAP_SCHEMA) bad(`unknown schema ${JSON.stringify(map.schema)}`);
+  onlyKeys(map, ['schema', 'groups', 'always', 'rules', 'default'], 'the map');
+  const groups = map.groups;
+  if (!isList(groups, (g) => /^[a-z][a-z0-9-]*$/.test(g)) || !groups.length) bad('"groups" must be a non-empty list of names');
+  if (new Set(groups).size !== groups.length) bad('duplicate group');
+  // ci.yml matches groups by substring (contains(env.CI_GROUPS, 'x')), so none may contain another.
+  for (const a of groups) for (const b of groups) if (a !== b && a.includes(b)) bad(`group "${a}" contains "${b}"`);
+  if (!isList(map.always ?? [], (j) => j.length > 0)) bad('"always" must be a list of job names');
+  const known = new Set(groups);
+  const def = map.default;
+  if (!def || typeof def !== 'object' || Array.isArray(def)) bad('"default" must be an object');
+  onlyKeys(def, ['groups', 'tier'], '"default"');
+  if (def.groups !== 'all' || !TIERS.includes(def.tier) || def.tier === 'T3') bad('"default" must select all groups at tier T1 or T2');
+  if (!Array.isArray(map.rules)) bad('"rules" must be a list');
+  const ids = new Set();
+  const entries = [];
+  const rules = map.rules.map((r) => {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) bad('a rule is not an object');
+    onlyKeys(r, ['id', 'why', 'paths', 'groups', 'tier'], `rule ${JSON.stringify(r.id)}`);
+    if (typeof r.id !== 'string' || !r.id || ids.has(r.id)) bad(`rule without a unique id: ${JSON.stringify(r?.id)}`);
+    ids.add(r.id);
+    if ('why' in r && typeof r.why !== 'string') bad(`rule ${r.id}: "why" must be text`);
+    if (!isList(r.paths, (p) => p.length > 0) || !r.paths.length) bad(`rule ${r.id}: "paths" must be a non-empty list of globs`);
+    if (!isList(r.groups, (g) => known.has(g))) bad(`rule ${r.id}: "groups" must be a list of known groups`);
+    if (!TIERS.includes(r.tier)) bad(`rule ${r.id}: "tier" must be one of ${TIERS.join(', ')}`);
+    for (const glob of r.paths) entries.push({ id: r.id, glob, groups: [...r.groups], tier: r.tier, re: globRegex(glob) });
+    return { id: r.id, paths: [...r.paths], groups: [...r.groups], tier: r.tier };
+  });
+  return { schema: map.schema, groups: [...groups], always: [...(map.always ?? [])], rules, entries, default: { groups: [...groups], tier: def.tier } };
+}
+
+/** Read and compile the map of the checkout at `root` (default: the checkout this file is in). */
+export function loadPathMap(root = REPO_ROOT) {
+  const file = path.join(root, ...MAP_FILE.split('/'));
+  let text;
+  try {
+    // A symlink (or anything but a regular file) could point the map outside the checkout.
+    if (!fs.lstatSync(file).isFile()) bad(`${file} is not a regular file`);
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e.message.startsWith('path map:')) throw e;
+    bad(`cannot read ${file} (${e.code ?? e.message})`);
+  }
+  try {
+    return compilePathMap(JSON.parse(text));
+  } catch (e) {
+    throw new Error(e.message.startsWith('path map:') ? e.message : `path map: ${file} is not valid JSON (${e.message})`);
+  }
+}
+
+/** The first entry of a compiled map matching <file>, or null (then `map.default` applies). */
+export function entryFor(map, file) {
+  return map.entries.find((e) => e.re.test(file)) ?? null;
+}
+
+/**
+ * The groups raw, repo-relative Git paths need: { groups, unmapped }, in the map's group order.
+ * An unmapped path selects every group (the default); an empty list selects none.
+ */
+export function groupsFor(map, files) {
+  const picked = new Set();
+  const unmapped = [];
+  for (const f of files.filter(Boolean)) {
+    const entry = entryFor(map, f);
+    if (!entry) unmapped.push(f);
+    else for (const g of entry.groups) picked.add(g);
+  }
+  const groups = unmapped.length ? [...map.default.groups] : map.groups.filter((g) => picked.has(g));
+  return { groups, unmapped };
+}
