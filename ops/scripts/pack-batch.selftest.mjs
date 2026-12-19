@@ -254,6 +254,8 @@ function fixture(compatible = []) {
       p.snapshots[sha] = p.snapshots[pr.head.sha];
       p.commits[sha] = { tree: { sha: hash(JSON.stringify(p.snapshots[sha])) }, parents: [ptr(p, base), pr.head] };
       Object.assign(pr, { merged: true, state: 'closed', merge_commit_sha: sha });
+      // GitHub lists a run's pull requests only while they are open.
+      for (const run of p.runs) run.pull_requests = run.pull_requests.filter(open => open.number !== pr.number);
       p.refs['heads/' + base] = sha;
       if (base === 'main') start(p, 'ci.yml', 'push', base, sha);
     }
@@ -500,8 +502,8 @@ for (const [why, mainFiles, stageFiles, expected] of [
   assert.equal(f.writes.length, 0, why);
 }
 {
-  // A version-field change of the two manifests is release bookkeeping, and the files taken from main are reported.
-  const { f, p } = fork({ 'package.json': t => t.replace('0.3.2', '0.3.4'), 'dodd.pack.yaml': t => t.replace('version: 0.3.2', 'version: 0.3.4') },
+  // A version-field change of the two manifests (parsed, so a comment is not a difference) is release bookkeeping, and the files taken from main are reported.
+  const { f, p } = fork({ 'package.json': t => t.replace('0.3.2', '0.3.4'), 'dodd.pack.yaml': t => t.replace('version: 0.3.2', 'version: 0.3.4') + '# release note\n' },
     { 'src/feature.js': 'work\n' });
   const row = gh(await f.run('prepare'));
   assert.equal(row.state, 'verified', row.reason);

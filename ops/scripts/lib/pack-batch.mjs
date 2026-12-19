@@ -2,7 +2,8 @@ import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { ty
 import { TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions, satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
 import { CORE_REPO } from './release-artifact.mjs';
-import { bump, dispatchMatrix, manifest, requireThat, versionPattern } from './pack-bump.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { bump, dispatchMatrix, manifest, parseYaml, requireThat, versionPattern } from './pack-bump.mjs';
 import { checks, list, matches, oid, Pending, read, ref, tree, workflow, writeBranch } from './pack-github.mjs';
 import { publishTag, tagInfo } from './pack-publish.mjs';
 
@@ -81,9 +82,9 @@ async function bookkeeping(api, path, was, main) {
   if (!['package.json', 'dodd.pack.yaml'].includes(path)) return false;
   const [a, b] = await Promise.all([was, main].map(commit => read(api, commit, path).catch(() => null)));
   if (a === null || b === null) return false;
-  const bare = path === 'package.json' ? text => JSON.stringify({ ...JSON.parse(text), version: 0 })
-    : text => text.replace(/^version: .*$/m, '');
-  return bare(a) === bare(b);
+  const bare = ({ version, ...rest }) => rest;
+  const parse = path === 'package.json' ? JSON.parse : parseYaml;
+  return isDeepStrictEqual(bare(parse(a)), bare(parse(b)));
 }
 async function releaseMerge(api, mergeBase, stage, main) {
   const [was, here, there] = (await Promise.all([mergeBase, stage, main].map(c => tree(api, c)))).map(t => t.entries);
@@ -207,7 +208,7 @@ async function verify(api, row, context, branch, head, pr) {
   if (row.producer) {
     await workflow(api, { ...common, file: pilot, event: 'workflow_dispatch', candidate: row.candidate, dispatch: context.mode === 'prepare' });
   }
-  await workflow(api, { ...common, file: 'ci.yml', event: pr ? 'pull_request' : 'push', pr });
+  await workflow(api, { ...common, file: 'ci.yml', event: pr ? 'pull_request' : 'push' });
   // Only a producer pilot or a dispatched ci.yml run exercises the target core. A pack's own matrix may not.
   let tested = Boolean(row.producer);
   if (!tested) {

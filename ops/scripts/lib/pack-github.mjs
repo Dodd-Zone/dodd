@@ -109,7 +109,7 @@ export async function writeBranch(api, branch, base, previous, files, message, s
 export class Pending extends Error {}
 
 // Only a completed run on this exact head counts. Never substitute the most recent green run.
-export async function workflow(api, { file, event, head, branch, candidate, pr, dispatch, inputs, wait, evidence }) {
+export async function workflow(api, { file, event, head, branch, candidate, dispatch, inputs, wait, evidence }) {
   const path = 'actions/workflows/' + file;
   let sent = false;
   for (;;) {
@@ -117,7 +117,7 @@ export async function workflow(api, { file, event, head, branch, candidate, pr, 
     requireThat(result && result.total_count <= 100, 'missing workflow or ambiguous run history');
     const run = result.workflow_runs.filter(r => r.head_sha === head && r.event === event &&
       r.head_repository?.full_name === r.repository?.full_name &&
-      r.head_branch === branch && (!pr || r.pull_requests?.some(p => p.number === pr)))
+      r.head_branch === branch)
       .sort((a, b) => b.id - a.id)[0];
     const label = `${file} ${event} ${branch}`;
     if (run) evidence[label] = { id: run.id, attempt: run.run_attempt, head, status: run.conclusion || run.status };

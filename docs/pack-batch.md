@@ -93,7 +93,8 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    that the command opens. Until a PR is merged the row stays pending and
    nothing is written. The saved report is not proof: on every run, before it
    opens or tags anything, the command re-reads the rehearsal and CI runs for
-   the reviewed head, including the run on the target core with every operating
+   the reviewed head (matched by head SHA, event, workflow and branch, since GitHub clears a
+   run's pull requests once the PR merges), including the run on the target core with every operating
    system passing and none skipped. A red, missing or pending run blocks it.
    After each merge it checks both parents and the reviewed tree. GitHub's merge
    API guards only the head, so a squash, a rebase or a concurrent base change

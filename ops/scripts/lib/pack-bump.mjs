@@ -5,6 +5,7 @@ import { compareVersions } from '../../../packages/core-lib/src/version.mjs';
 import { assembleRelease, isFragmentPath } from './changelog-fragments.mjs';
 
 const YAML = createRequire(new URL('../../../packages/core-lib/package.json', import.meta.url))('yaml');
+export const parseYaml = text => YAML.parse(text);
 export const caller = '.github/workflows/pack-release.yml';
 export const contract = 'scripts/contract.selftest.mjs';
 export const sha = /^[0-9a-f]{40}$/;
