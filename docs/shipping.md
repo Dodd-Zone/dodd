@@ -73,19 +73,30 @@ self-test groups that hosted CI selects for the same paths.
 node ops/scripts/ci-local.mjs --changed
 ```
 
-The default comparison is against the tip of `origin/stage`. Pass `--base <ref>`
-to compare against a different ref's tip. Local selection uses that tip even
-when the branches have diverged. Hosted PR selection uses the merge base.
-Local selection compares the index against the chosen tip, then adds unstaged
+The default comparison is against `origin/stage`. Pass `--base <ref>` to
+compare against `origin/<name>` (or `refs/remotes/origin/<name>`, resolved as
+exactly that ref, so a tag or branch of the same name cannot stand in) or a
+full 40-hex commit id; `HEAD`, `HEAD~n`, tags, branches, short ids and other
+remotes are refused. The base commit is printed. A base equal to HEAD (a fresh
+branch with uncommitted edits) or one ahead of HEAD (a branch behind a fetched
+base) works: the paths come from the merge base to the working tree, uncommitted
+and untracked files included. As for a pull request, the map is read at the base tip and the changed paths are
+taken from the merge base, so a base that has moved on does not add its own
+changes. Local selection compares the index against the merge base, then adds unstaged
 edits and untracked files Git does not ignore. A rename includes both paths.
 The command reports the selected groups and
 skipped steps, runs typecheck and the applicable CI setup and self-tests, and
-prints the total time. When the changed paths select no self-tests, such as
-for a docs-only change, the command exits successfully without running checks.
-Add `--list` to preview the commands. Dashboard browser end-to-end tests
-run separately in hosted CI and are omitted from the local replay.
-
-Before pushing, run the required denylist and changelog checks as usual.
+prints the total time. The groups are selected with the path map committed at
+the base (`.github/path-map.json` at `--base`), never the working tree's, so
+editing the map cannot narrow the local run; a base without a map selects every
+group, and a change to a self-protected path (the map, its loader, the selector,
+`ci.yml`) selects every group, as in CI. When the changed paths select no
+self-tests, such as for a docs-only change, no self-test runs. After the steps
+the command also runs the always-run checks: the leak scan, the changelog check
+(`changelog-check.mjs --base <ref>`, committed changes only) and, with
+`--pr-text <file>` (the PR title and body), the leak scan of that text as
+`pr-text.yml` runs it. Add `--list` to preview the commands. Dashboard browser
+end-to-end tests run separately in hosted CI and are omitted from the local replay.
 
 ### Platform and harness support
 

@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
 import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
+import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -188,7 +190,7 @@ check('the always-run jobs are declared', ['leak-scan', 'changelog', 'ci-summary
 const ALL = CI_GROUPS.join(' ');
 // One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample; evidence.mjs is not in core yet).
 const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
-  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/council-gate.mjs',
+  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
   'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
 const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [], tier: 'T3' }, ...raw.rules] });
@@ -313,6 +315,96 @@ try {
 } finally {
   fs.rmSync(repoDir, { recursive: true, force: true });
 }
+
+// --- C2b: the workflow lint, over the real ci.yml and mutations of it
+const yaml = yamlLib(ROOT);
+const ciText = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+const wf = (fn, m = map) => lintWorkflow(fn(ciText), m, yaml);
+const addStray = (t) => t.replace('\n  macos:\n', '\n  stray:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n\n  macos:\n');
+const edit = (from, to) => (t) => { if (!t.includes(from)) throw new Error(`ci.yml has no "${from}"`); return t.replace(from, to); };
+check('the real ci.yml agrees with the real map', lintWorkflow(ciText, map, yaml).length === 0, lintWorkflow(ciText, map, yaml));
+check('lint: a job that is neither gated nor in "always" is reported', wf(addStray).some((p) => /job "stray" is neither gated/.test(p)));
+check('lint: an ungated job added to "always" is accepted, but is still checked against ci-summary.needs', (() => {
+  const m = compilePathMap({ ...raw, always: [...raw.always, 'stray'] });
+  const p = wf(addStray, m);
+  return p.length === 1 && /job "stray" is not in ci-summary.needs/.test(p[0]);
+})());
+check('lint: a job gated on a group alone (no code output) counts as gated', wf(edit("needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on", "contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on")).length === 0);
+check('lint: a heavy job that lost its needs: changes is reported', wf(edit('  checks-scripts:\n    needs: changes\n', '  checks-scripts:\n')).some((p) => /job "checks-scripts" is neither gated/.test(p)));
+check('lint: a heavy job that lost its if: is reported', wf(edit("    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}\n", '')).some((p) => /job "checks" is neither gated/.test(p)));
+check('lint: a job missing from ci-summary.needs is reported', wf(edit('checks-dashboard, dashboard-e2e, macos]', 'checks-dashboard, macos]')).some((p) => /job "dashboard-e2e" is not in ci-summary.needs/.test(p)));
+check('lint: ci-summary.needs naming a job that does not exist is reported', wf(edit('dashboard-e2e, macos]', 'dashboard-e2e, macos, nope]')).some((p) => /names "nope"/.test(p)));
+check('lint: ci-summary without if: always() is reported', wf(edit('    if: ${{ always() }}\n    needs: [leak-scan', '    needs: [leak-scan')).some((p) => /if: always\(\)/.test(p)));
+check('lint: an always job gated on groups is reported', wf(edit('  leak-scan:\n', "  leak-scan:\n    if: ${{ needs.changes.outputs.code == 'true' }}\n")).some((p) => /"leak-scan" is in "always" but is gated/.test(p)));
+check('lint: a job gate naming an unknown group is reported', wf(edit("contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25", "contains(needs.changes.outputs.groups, 'nope') }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25")).some((p) => /names group "nope"/.test(p)));
+check('lint: a step gate naming an unknown group is reported', wf(edit("if: contains(env.CI_GROUPS, 'hooks')", "if: contains(env.CI_GROUPS, 'hookz')")).some((p) => /names group "hookz"/.test(p)));
+check('lint: a declared group nothing is gated on is reported', (() => {
+  const m = compilePathMap({ ...raw, groups: [...raw.groups, 'extra'], rules: raw.rules.map((x, i) => (i === 0 ? { ...x, groups: ['extra'] } : x)) });
+  return lintWorkflow(ciText, m, yaml).some((p) => /group "extra" is declared in the path map but no job or step is gated on it/.test(p));
+})());
+// --- round 2: the ci-summary condition and the gate forms are canonical, read from the parsed YAML
+const SUMMARY_IF = '    if: ${{ always() }}\n    needs: [leak-scan';
+for (const [name, bad] of [['always() && false', '${{ always() && false }}'], ['!always()', '${{ !always() }}'], ['always() || x', "${{ always() || github.ref == 'x' }}"], ['a trailing comment', '${{ always() }} # x'], ['success()', 'success()'], ['false', 'false']]) {
+  check(`lint: ci-summary with if: ${name} ${name === 'a trailing comment' ? 'is accepted (the comment is not part of the value)' : 'is reported'}`, (() => {
+    const p = wf(edit(SUMMARY_IF, `    if: ${bad}\n    needs: [leak-scan`));
+    return name === 'a trailing comment' ? p.length === 0 : p.some((x) => /exactly if: always\(\)/.test(x));
+  })());
+}
+check('lint: ci-summary with if: always() written without the braces is accepted', wf(edit(SUMMARY_IF, '    if: always()\n    needs: [leak-scan')).length === 0);
+check('lint: ci-summary with no if: at all is reported', wf(edit(SUMMARY_IF, '    needs: [leak-scan')).some((x) => /exactly if: always\(\)/.test(x)));
+const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25";
+const E2E_GATE = "contains(needs.changes.outputs.groups, 'dashboard')";
+for (const [name, tail] of [['gate && false', ' && false'], ['gate && push only', " && github.event_name == 'push'"], ['gate && !x', " && !contains(github.ref, 'x')"], ['gate || always()', ' || always()']]) {
+  check(`lint: a heavy job gated as "${name}" is reported`, wf(edit(E2E_GATE + E2E_TAIL, E2E_GATE + tail + E2E_TAIL)).some((x) => /job "dashboard-e2e" is neither gated.*not a canonical term/.test(x)));
+}
+check('lint: a negated group gate is reported', wf(edit(E2E_GATE + E2E_TAIL, '!' + E2E_GATE + E2E_TAIL)).some((x) => /job "dashboard-e2e" is neither gated/.test(x)));
+const OR_GATE = "(contains(needs.changes.outputs.groups, 'dashboard') || contains(needs.changes.outputs.groups, 'scripts'))";
+check('lint: a gate OR-ed with something that is not a group test is reported', wf(edit(OR_GATE, "(contains(needs.changes.outputs.groups, 'dashboard') || github.event_name == 'push')")).some((x) => /job "checks-dashboard" is neither gated/.test(x)));
+check('lint: the canonical OR of group tests is accepted, in either order', wf(edit(OR_GATE, "(contains(needs.changes.outputs.groups, 'scripts') || contains(needs.changes.outputs.groups, 'dashboard'))")).length === 0);
+check('lint: !cancelled() and success() alone are not a gate', wf(edit("needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts') }}", "needs.changes.result == 'success' }}")).some((x) => /job "checks-scripts" is neither gated.*neither the code output nor a group/.test(x)));
+check('lint: a gate that only a YAML comment mentions does not count', wf(edit("    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}\n", "    # if: needs.changes.outputs.code == 'true'\n")).some((x) => /job "checks" is neither gated/.test(x)));
+check('lint: a group named only in a comment is still unused', (() => {
+  const m = compilePathMap({ ...raw, groups: [...raw.groups, 'extra'], rules: raw.rules.map((x, i) => (i === 0 ? { ...x, groups: ['extra'] } : x)) });
+  return lintWorkflow(ciText.replace('\njobs:\n', "\n# contains(env.CI_GROUPS, 'extra')\njobs:\n"), m, yaml).some((x) => /group "extra" is declared/.test(x));
+})());
+// Decision: a job gated only through the jobs it needs (no if: of its own) is refused; every gate is explicit.
+check('lint: a job gated only through its needs is refused (decision: every gate is explicit)', wf((t) => t
+  .replace('\n  macos:\n', '\n  inherit:\n    needs: [checks, changes]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n\n  macos:\n')
+  .replace('dashboard-e2e, macos]', 'dashboard-e2e, macos, inherit]')).some((x) => /job "inherit" is neither gated.*it has no if:/.test(x)));
+check('lint: parseGate takes exactly the canonical forms', parseGate("${{ !cancelled() && needs.changes.outputs.code == 'true' }}").gate && parseGate("needs.changes.outputs.code == 'true'").gate && !parseGate("needs.changes.outputs.code == 'true' || true").gate && !parseGate(undefined).gate && !parseGate('true').gate);
+// --- round 3: gated jobs carry !cancelled() and the success result, groups are judged per job, names and CI_GROUPS
+const SCRIPTS_JOB = "  checks-scripts:\n    needs: changes\n    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts') }}\n";
+const scriptsJob = (ifText, needs = 'changes') => `  checks-scripts:\n    needs: ${needs}\n    if: >-\n      \${{ ${ifText} }}\n`;
+const CODE = "needs.changes.outputs.code == 'true' &&\n        contains(needs.changes.outputs.groups, 'scripts')";
+check('lint: the real checks-scripts job text is what these fixtures edit', ciText.includes(SCRIPTS_JOB));
+for (const [name, ifText, want] of [
+  ['no !cancelled() (the macos-in-needs hole)', `needs.changes.result == 'success' && ${CODE}`, /lacks !cancelled\(\)(?! and)/],
+  ['no success result', `!cancelled() && ${CODE}`, /lacks needs\.changes\.result == 'success'/],
+  ['neither', CODE, /lacks !cancelled\(\) and needs\.changes\.result == 'success'/],
+]) {
+  check(`lint: a gated job whose if: has ${name} is reported`, wf(edit(SCRIPTS_JOB, scriptsJob(ifText, name.startsWith('no !cancelled') ? '[changes, macos]' : 'changes'))).some((p) => /job "checks-scripts" is gated but/.test(p) && want.test(p)), wf(edit(SCRIPTS_JOB, scriptsJob(ifText))));
+}
+check('lint: group usage is judged per job: gating checks-scripts on another group is reported even though its steps name a group used elsewhere',
+  wf(edit(SCRIPTS_JOB, SCRIPTS_JOB.replace("'scripts') }}", "'hooks') }}"))).some((p) => /job "checks-scripts" gates a step on group "scripts", which its own job gate does not name \(hooks\)/.test(p)));
+check('lint: a job gate with a superset of its step groups is accepted', wf(edit(SCRIPTS_JOB, SCRIPTS_JOB.replace("contains(needs.changes.outputs.groups, 'scripts') }}", "(contains(needs.changes.outputs.groups, 'scripts') || contains(needs.changes.outputs.groups, 'hooks')) }}"))).length === 0);
+const SUMMARY_HEAD = '  ci-summary:\n    if: ${{ always() }}\n';
+check('lint: ci-summary under another display name is reported', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')).some((p) => /displays as "summary", so the required check ci-summary would not be it/.test(p)));
+check('lint: ci-summary with name: ci-summary is accepted', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: ci-summary\n')).length === 0);
+check('lint: another job displaying as ci-summary is reported', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')).some((p) => /job "leak-scan" displays as "ci-summary"/.test(p)));
+check('lint: the display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CI-Summary '\n")).some((p) => /job "leak-scan" displays as/.test(p)));
+check('lint: a computed display name is reported (it could resolve to ci-summary)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ${{ matrix.x }}\n')).some((p) => /job "leak-scan" has a computed display name/.test(p)));
+check('lint: the swap that gives the required name to another job is reported twice over', wf((t) => edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')(t))).length >= 2);
+const SCRIPTS_ENV = "      CI_GROUPS: ${{ needs.changes.outputs.groups }}\n    runs-on: ubuntu-latest\n";
+check('lint: a job env that blanks CI_GROUPS is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ''\n    runs-on: ubuntu-latest\n")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
+check('lint: a job env that sets CI_GROUPS to another expression is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ${{ github.ref }}\n    runs-on: ubuntu-latest\n")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
+check('lint: step gates on a job whose env does not set CI_GROUPS are reported', wf(edit(SCRIPTS_ENV, '    runs-on: ubuntu-latest\n')).some((p) => /has step gates on CI_GROUPS but its env does not set/.test(p)));
+check('lint: a step env that overrides CI_GROUPS is reported', wf(edit("      - run: node ops/scripts/migrations.selftest.mjs\n        if: contains(env.CI_GROUPS, 'scripts')\n", "      - run: node ops/scripts/migrations.selftest.mjs\n        if: contains(env.CI_GROUPS, 'scripts')\n        env:\n          CI_GROUPS: ''\n")).some((p) => /a step of job "[a-z-]+" overrides CI_GROUPS/.test(p)));
+check('lint: a top-level env that sets CI_GROUPS is reported', wf(edit('\njobs:\n', "\nenv:\n  CI_GROUPS: ''\n\njobs:\n")).some((p) => /top-level env/.test(p)));
+for (const term of ['cancelled()', 'always()', 'success()', 'failure()', '!failure()']) {
+  check(`lint: ${term} is not a canonical gate term, alone or beside a real gate`, !parseGate(term).gate && !parseGate(`${term} && needs.changes.outputs.code == 'true'`).gate && !parseGate(`!cancelled() && needs.changes.result == 'success' && ${term}`).gate);
+}
+check('lint: always() as the only gate of a heavy job is reported', wf(edit(SCRIPTS_JOB, scriptsJob('always()'))).some((p) => /job "checks-scripts" is neither gated/.test(p)));
+check('lint: a workflow without jobs or without ci-summary is reported', lintWorkflow('name: x\n', map, yaml).length === 1 && wf(edit('  ci-summary:\n', '  ci-summary-renamed:\n')).some((p) => /no ci-summary job/.test(p)));
 
 console.log(`path-map selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

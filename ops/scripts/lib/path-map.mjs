@@ -13,6 +13,7 @@
 // The file is data only. A reader that wants the base's map takes it from
 // `git show <base>:.github/path-map.json`; nothing here runs code from it.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +39,14 @@ export const SELF_PROTECTED = [
   'ops/scripts/lib/ci-paths.mjs',
   'ops/scripts/lib/path-map.mjs',
   'ops/scripts/lib/ci-commands.mjs',
+  'ops/scripts/lib/path-map-lint.mjs',
+  'ops/scripts/lib/workflow-lint.mjs',
+  'ops/scripts/path-map.selftest.mjs',
+  'ops/scripts/ci-select.selftest.mjs',
+  'ops/scripts/fixtures/path-map-history.json',
+  'ops/scripts/lib/release-flow.mjs',
+  'ops/scripts/lib/gh.mjs',
+  'ops/scripts/lib/pnpm.mjs',
   'ops/scripts/council-*.mjs',
   'ops/scripts/lib/council.mjs',
   'ops/scripts/evidence.mjs',
@@ -140,6 +149,60 @@ export function loadPathMap(root = REPO_ROOT) {
     bad(`${file} is not valid JSON (${e.message})`);
   }
   return compilePathMap(json);
+}
+
+/**
+ * The map as committed at <commit> of the checkout at `dir`, compiled; null when that commit has no
+ * map (an older base: the caller then selects every group, as CI does). A map that is not a regular
+ * file in the tree (a symlink, a submodule) is refused, like a symlinked file on disk.
+ */
+export function loadPathMapAt(dir, commit) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+  const entry = git('ls-tree', '-z', commit, '--', MAP_FILE).split('\0')[0];
+  if (!entry) return null;
+  const mode = entry.split(' ')[0];
+  if (mode !== '100644' && mode !== '100755') bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not a regular file (mode ${mode})`);
+  let json;
+  try {
+    json = JSON.parse(git('show', `${commit}:${MAP_FILE}`));
+  } catch (e) {
+    bad(`${MAP_FILE} at ${commit.slice(0, 12)} is not valid JSON (${e.message})`);
+  }
+  return compilePathMap(json);
+}
+
+/**
+ * Resolve a `--base` spec of the checkout at `dir` to { sha, mergeBase, head }. The map is read at
+ * `sha` (the base tip) and the changed paths, uncommitted and untracked ones included, are taken
+ * from `mergeBase` as a pull request's are. Only two forms name a base: `origin/<name>` or
+ * `refs/remotes/origin/<name>`, resolved as exactly that remote-tracking ref (so a tag or a branch
+ * of the same name cannot stand in), and a full 40-hex commit id. A literal `HEAD`, `HEAD~n`, tags
+ * (`refs/tags/*`, or a name that looks like a short id), local branches, short ids and the refs of
+ * other remotes are refused. A base equal to HEAD, or one that contains HEAD (a branch with
+ * nothing committed yet, or one behind a fetched base), is fine: the map is read as committed at
+ * the base, and a change to the map itself is a self-protected path.
+ */
+export function resolveBase(dir, spec) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }).trim();
+  const commit = (rev) => {
+    try {
+      return git('rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`);
+    } catch {
+      return null;
+    }
+  };
+  let sha = null;
+  if (/^(refs\/remotes\/)?origin\/./.test(spec)) sha = commit(`refs/remotes/${spec.replace(/^refs\/remotes\//, '')}`);
+  else if (/^[0-9a-f]{40}$/.test(spec)) sha = commit(spec);
+  if (!sha) bad(`cannot resolve --base ${spec} to a commit (accepted: origin/<name> or refs/remotes/origin/<name>, or a full 40-hex commit id; HEAD, tags, branches, short ids and other remotes are not)`);
+  const head = git('rev-parse', '--verify', 'HEAD^{commit}');
+  let mergeBase;
+  try {
+    mergeBase = git('merge-base', sha, head);
+  } catch {
+    bad(`--base ${spec} shares no history with HEAD`);
+  }
+  return { sha, mergeBase, head };
 }
 
 /** The first entry of a compiled map matching <file>, or null (then `map.default` applies). */

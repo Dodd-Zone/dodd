@@ -1,0 +1,145 @@
+// Lint of .github/workflows/ci.yml against the path map. The map says which jobs always run
+// (`always`) and which groups exist; the workflow must agree, or a required check can go
+// stuck or a heavy job can run (or be skipped) outside the map:
+//   - every job but `ci-summary` is gated by a path-map group or is listed in the map's `always`.
+//     A gated job has `needs: changes` and a job-level `if:` in the canonical form only (below);
+//     a job gated only through the jobs it needs is refused (see GATED_BY_NEEDS);
+//   - an `always` job carries no gate on the changes outputs;
+//   - a job's step-level group gates name only groups its own job gate names (a group is "used" by the
+//     job that tests it, not by any job in the file), and `CI_GROUPS` is never overridden;
+//   - the job with the id `ci-summary` has no other display name, and no other job can display as `ci-summary`
+//     (a required check is matched by that name);
+//   - every job is in `ci-summary.needs`, and `ci-summary` runs with exactly `if: always()`
+//     (anything stricter is skipped when a job fails, and a skipped required check reports success);
+//   - every group named in a gate (job- or step-level) is a declared group, and every declared
+//     group is gated on somewhere.
+// Gates are read from the parsed YAML values (a comment cannot count), not from the raw text.
+// Returns a list of problems, empty when the workflow agrees with the map. `yaml` is the
+// `yaml` package (migrations.mjs yamlLib), passed in so this file has no dependency of its own.
+//
+// Canonical gate: a conjunction (`&&`) of these terms, at least one of the last two. A gated job must
+// also carry the first two: without `!cancelled()` GitHub's implicit `success()` skips the job whenever
+// any job it needs is skipped, and `ci-summary` (which counts a skip as a pass) would still be green.
+//   !cancelled()   needs.changes.result == 'success'   needs.changes.outputs.code == 'true'
+//   contains(needs.changes.outputs.groups, '<group>')  or  ( contains(...) || contains(...) )
+// Nothing else is a gate: `gate && false`, `gate && github.event_name == 'push'`, a negation or
+// `always() || gate` can skip or force a job independently of the map.
+//
+// GATED_BY_NEEDS: a job with no `if:` of its own whose needed jobs are all gated is refused. GitHub
+// skips it only while every needed job is skipped and no `!cancelled()` or `always()` sits between,
+// which a later edit upstream can break without touching this job; the cost of the explicit `if:`
+// is one line, and the lint can then check the job on its own.
+const SUMMARY = 'ci-summary';
+const GATE_CONTAINS = String.raw`contains\(needs\.changes\.outputs\.groups,\s*'([a-z][a-z0-9-]*)'\)`;
+const GROUP_REF = /contains\(\s*(?:env\.CI_GROUPS|needs\.changes\.outputs\.groups)\s*,\s*'([^']*)'\s*\)/g;
+const TERM = {
+  cancelled: /^!cancelled\(\)$/,
+  success: /^needs\.changes\.result\s*==\s*'success'$/,
+  code: /^needs\.changes\.outputs\.code\s*==\s*'true'$/,
+  contains: new RegExp(`^${GATE_CONTAINS}$`),
+};
+
+const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map(String);
+const stripExpr = (s) => String(s).trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
+
+/** Split `text` at a top-level (outside parentheses and quotes) operator. */
+function splitTop(text, op) {
+  const parts = [];
+  let depth = 0;
+  let quote = false;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'") quote = !quote;
+    else if (!quote && c === '(') depth++;
+    else if (!quote && c === ')') depth--;
+    else if (!quote && depth === 0 && text.startsWith(op, i)) {
+      parts.push(text.slice(from, i).trim());
+      from = i + op.length;
+      i += op.length - 1;
+    }
+  }
+  parts.push(text.slice(from).trim());
+  return parts;
+}
+
+/**
+ * Parse a job-level `if:` as a canonical gate: { gate: true, groups } when it is one, else
+ * { gate: false, why }. `groups` are the groups its `contains` terms name; `code` says it
+ * tests the code output.
+ */
+export function parseGate(raw) {
+  const text = stripExpr(raw ?? '').replace(/\s+/g, ' ');
+  if (!text) return { gate: false, why: 'it has no if:' };
+  const groups = [];
+  let code = false;
+  let gateTerm = false;
+  let cancelled = false;
+  let success = false;
+  for (const conj of splitTop(text, '&&')) {
+    const inner = conj.startsWith('(') && conj.endsWith(')') && splitTop(conj.slice(1, -1), '||').length > 1 ? conj.slice(1, -1) : conj;
+    const alts = splitTop(inner, '||');
+    if (alts.length > 1 && !alts.every((a) => TERM.contains.test(a))) return { gate: false, why: `"${conj}" is not a canonical term` };
+    if (alts.length > 1 || TERM.contains.test(alts[0])) {
+      for (const a of alts) groups.push(TERM.contains.exec(a)[1]);
+      gateTerm = true;
+    } else if (TERM.code.test(alts[0])) code = gateTerm = true;
+    else if (TERM.cancelled.test(alts[0])) cancelled = true;
+    else if (TERM.success.test(alts[0])) success = true;
+    else return { gate: false, why: `"${alts[0]}" is not a canonical term` };
+  }
+  if (!gateTerm) return { gate: false, why: 'it tests neither the code output nor a group' };
+  return { gate: true, groups, code, cancelled, success };
+}
+
+export function lintWorkflow(text, map, yaml) {
+  const problems = [];
+  const doc = yaml.parse(text);
+  const jobs = doc && typeof doc.jobs === 'object' && doc.jobs ? doc.jobs : null;
+  if (!jobs) return ['the workflow has no jobs'];
+  const names = Object.keys(jobs);
+  const known = new Set(map.groups);
+  const used = new Set();
+  if (doc.env && 'CI_GROUPS' in doc.env) problems.push('the workflow sets CI_GROUPS in its top-level env');
+  const refs = (src) => [...String(src ?? '').matchAll(GROUP_REF)].map((m) => m[1]);
+
+  for (const name of names.filter((n) => n !== SUMMARY)) {
+    const job = jobs[name] ?? {};
+    const cond = job.if === undefined ? '' : String(job.if);
+    for (const g of refs(cond)) used.add(g);
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    const stepGroups = steps.flatMap((step) => refs(step?.if));
+    for (const g of stepGroups) used.add(g);
+    // CI_GROUPS is what the step gates read: it is the changes output, set once on the job, never overridden.
+    if (job.env && 'CI_GROUPS' in job.env && stripExpr(job.env.CI_GROUPS) !== 'needs.changes.outputs.groups') problems.push(`job "${name}" overrides CI_GROUPS in its env`);
+    else if (stepGroups.length && stripExpr(job.env?.CI_GROUPS ?? '') !== 'needs.changes.outputs.groups') problems.push(`job "${name}" has step gates on CI_GROUPS but its env does not set CI_GROUPS to the changes output`);
+    for (const step of steps) if (step?.env && 'CI_GROUPS' in step.env) problems.push(`a step of job "${name}" overrides CI_GROUPS in its env`);
+    const shown = job.name === undefined ? name : String(job.name);
+    if (/\$\{\{/.test(shown)) problems.push(`job "${name}" has a computed display name (${JSON.stringify(shown)}), which could resolve to "${SUMMARY}"`);
+    else if (shown.trim().toLowerCase() === SUMMARY) problems.push(`job "${name}" displays as "${SUMMARY}", the name of the required check`);
+    if (map.always.includes(name)) {
+      if (/needs\.changes\.outputs/.test(cond)) problems.push(`job "${name}" is in "always" but is gated on groups`);
+    } else {
+      const g = parseGate(job.if);
+      if (!list(job.needs).includes('changes')) problems.push(`job "${name}" is neither gated by a path-map group nor listed in "always": it lacks needs: changes`);
+      else if (!g.gate) problems.push(`job "${name}" is neither gated by a path-map group nor listed in "always": ${g.why}`);
+      else {
+        if (!g.cancelled || !g.success) problems.push(`job "${name}" is gated but its if: lacks ${[!g.cancelled && '!cancelled()', !g.success && "needs.changes.result == 'success'"].filter(Boolean).join(' and ')}: GitHub would skip it whenever a job it needs is skipped`);
+        if (g.groups.length) for (const sg of new Set(stepGroups)) if (!g.groups.includes(sg)) problems.push(`job "${name}" gates a step on group "${sg}", which its own job gate does not name (${g.groups.join(', ')})`);
+      }
+    }
+    if (!list(jobs[SUMMARY]?.needs).includes(name)) problems.push(`job "${name}" is not in ${SUMMARY}.needs`);
+  }
+
+  const summary = jobs[SUMMARY];
+  if (!summary) problems.push(`the workflow has no ${SUMMARY} job`);
+  else {
+    if (summary.name !== undefined && String(summary.name) !== SUMMARY) problems.push(`the ${SUMMARY} job displays as ${JSON.stringify(String(summary.name))}, so the required check ${SUMMARY} would not be it`);
+    if (stripExpr(summary.if ?? '') !== 'always()') problems.push(`${SUMMARY} must run with exactly if: always() (found ${JSON.stringify(summary.if ?? null)}) so it reports when a job failed`);
+    for (const n of list(summary.needs)) if (!names.includes(n) || n === SUMMARY) problems.push(`${SUMMARY}.needs names "${n}", which is not another job of the workflow`);
+  }
+
+  for (const g of used) if (!known.has(g)) problems.push(`a gate names group "${g}", which the path map does not declare`);
+  for (const g of map.groups) if (!used.has(g)) problems.push(`group "${g}" is declared in the path map but no job or step is gated on it`);
+  return problems;
+}
