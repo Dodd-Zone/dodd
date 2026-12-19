@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Keep content commits inside the selected folders — preview and commit refuse links and junctions before Git scans them. Setup rejects Windows device names on every platform."
+summary: "Check selected paths for links and junctions — content commits stage a private snapshot and recheck selections before committing. Setup rejects Windows device names on every platform."
 ---
 
 ## Upgrade steps

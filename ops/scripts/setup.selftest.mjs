@@ -79,6 +79,9 @@ async function main() {
       assert.throws(() => layout(name), { code: 'workspace-reserved' }, platform + ': ' + name);
     }
     assert.throws(() => layout('work', root + '/Aux.bak/team'), { code: 'workspace-reserved' });
+    for (const name of ['COM0', 'LPT0.txt', 'nul.txt']) {
+      assert.throws(() => layoutPaths({ platform, home: root, core: root + '/' + name + '/src' }), { code: 'workspace-reserved' });
+    }
     for (const name of ['console', 'null.txt', 'com10', 'notes.con']) assert.doesNotThrow(() => layout(name));
   }
   step('device names in the workspace and its parents are reserved on every platform');

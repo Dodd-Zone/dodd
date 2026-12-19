@@ -68,8 +68,10 @@ export function layoutPaths({ platform = process.platform, home, core, org = nul
   // A device stays reserved with an extension, even with spaces before the dot.
   // Check parents too, before setup creates the org or its core link.
   const device = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i;
-  if (wsDir.slice(p.parse(wsDir).root.length).split(p.sep).some(part => device.test(part))) {
-    throw new SetupError('workspace-reserved', `${wsDir}: choose an org and workspace path without Windows device names`);
+  for (const dir of [wsDir, core]) {
+    if (dir.slice(p.parse(dir).root.length).split(p.sep).some(part => device.test(part))) {
+      throw new SetupError('workspace-reserved', `${dir}: choose paths without Windows device names`);
+    }
   }
   const key = (x) => (platform === 'win32' ? x.toLowerCase() : x);
   if (key(p.dirname(wsDir)) !== key(orgDir)) {
@@ -274,6 +276,7 @@ export async function setup(o, io) {
   if (floor.level !== 'ok') throw new SetupError('node-too-old', `Dodd needs Node ${NODE_FLOOR} or newer; this is Node ${io.nodeVersion ?? process.versions.node}. Install it from https://nodejs.org and run setup again.`);
   if (!['win32', 'linux', 'darwin'].includes(platform)) throw new SetupError('unsupported-platform', `Dodd runs on Windows, Linux and macOS, not ${platform}.`);
   const core = path.resolve(o.core ?? SELF_CORE);
+  const L = layoutPaths({ platform, home, core, org: o.org, ws: o.ws });
   if (!fs.existsSync(path.join(core, 'templates', 'workspace', 'dodd.config.yaml'))) throw new SetupError('not-a-core', `${core} is not a Dodd core (no templates/workspace)`);
   const kind = coreDist(core) === 'artifact' ? 'artifact' : fs.existsSync(path.join(core, '.git')) ? 'git' : 'source';
   const version = JSON.parse(fs.readFileSync(path.join(core, 'package.json'), 'utf8')).version;
@@ -283,7 +286,6 @@ export async function setup(o, io) {
   if (unknown.length) throw new SetupError('usage', `--packs: no pack ${unknown.join(', ')} in the catalog (known: ${Object.keys(catalog).join(', ')})`);
 
   // 2. The org folder and the core in it.
-  const L = layoutPaths({ platform, home, core, org: o.org, ws: o.ws });
   // A broken record is refused before anything is written (the CLI's forwarder trusts it).
   const installs = readInstalls(L.installs);
   if (fs.statSync(L.org, { throwIfNoEntry: false })?.isDirectory() === false) throw new SetupError('org-not-folder', `${L.org} is a file, not a folder: pick another with --org <folder>.`);

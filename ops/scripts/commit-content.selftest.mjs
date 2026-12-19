@@ -124,6 +124,55 @@ if (want('links') || want('1')) {
   check('linked files never staged or committed', g(ws, 'rev-parse', 'HEAD') === head && !g(ws, 'diff', '--cached', '--name-only'));
   fs.unlinkSync(link);
 }
+// Change the directory at a Git call boundary without relying on scheduler timing.
+if (want('swaps') || want('1')) {
+  const preload = path.join(TMP, 'swap.cjs');
+  put(preload, `
+    const cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
+    const spawn = cp.spawnSync;
+    const swap = () => {
+      const dir = path.join(process.env.DODD_HOME, 'content', 'tasks');
+      fs.renameSync(dir, dir + '-saved');
+      fs.symlinkSync(process.env.OUTSIDE, dir, process.platform === 'win32' ? 'junction' : 'dir');
+    };
+    cp.spawnSync = (cmd, args, options) => {
+      const point = process.env.SWAP;
+      if (args[0] === 'commit' && point === 'edit') {
+        fs.writeFileSync(path.join(process.env.DODD_HOME, 'content', 'tasks', 'selected.md'), 'later edit');
+      }
+      if (args[0] === 'status' && point === 'before') swap();
+      const result = spawn(cmd, args, options);
+      if ((args[0] === 'status' && point === 'after') || (args[0] === 'cat-file' && point === 'scan')) swap();
+      return result;
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  for (const point of ['before', 'after', 'scan']) {
+    const { ws, dir } = setup();
+    const outside = path.join(dir, 'outside');
+    const head = g(ws, 'rev-parse', 'HEAD');
+    put(path.join(ws, 'content', 'tasks', 'selected.md'), 'inside\n');
+    put(path.join(outside, 'selected.md'), 'outside\n');
+    put(path.join(outside, 'external-canary.md'), 'private\n');
+    const r = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', 'content/tasks',
+      point === 'before' ? '--dry-run' : '--no-push'], { encoding: 'utf8', env: baseEnv(ws, { SWAP: point, OUTSIDE: outside }) });
+    const link = path.join(ws, 'content', 'tasks');
+    check(`swap ${point}: refuse without exposing outside names`, fs.lstatSync(link).isSymbolicLink()
+      && r.status === 2 && /link|junction/i.test(r.stderr) && !(r.stdout + r.stderr).includes('external-canary'), r.stdout + r.stderr);
+    fs.unlinkSync(link);
+    check(`swap ${point}: preserve HEAD, staging and ledger`, g(ws, 'rev-parse', 'HEAD') === head
+      && !g(ws, 'diff', '--cached', '--name-only') && !ledger(ws).length && !fs.existsSync(path.join(ws, '.git/index.lock')));
+  }
+  const { ws } = setup();
+  const file = 'content/tasks/selected.md';
+  put(path.join(ws, file), 'scanned bytes\n');
+  const edit = spawnSync(process.execPath, ['--require', preload, SCRIPT, '--paths', file], {
+    encoding: 'utf8', env: baseEnv(ws, { SWAP: 'edit' }),
+  });
+  check('a late edit stays unstaged and the commit uses the scanned blob', edit.status === 0
+    && g(ws, 'show', 'HEAD:' + file) === 'scanned bytes' && g(ws, 'show', ':' + file) === 'scanned bytes'
+    && fs.readFileSync(path.join(ws, file), 'utf8') === 'later edit', edit.stdout + edit.stderr);
+}
 if (want('1')) {
 {
   const { ws, dir } = setup();

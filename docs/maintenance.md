@@ -855,7 +855,12 @@ What it guarantees:
   Preview and commit refuse symlinks and junctions anywhere on or below a
   selected path, including ignored folders. Select a narrower path or move
   the link out of the tree. The clean-worktree check before a rebase covers
-  the entire checkout.
+  the entire checkout. The command checks paths before and after Git status,
+  before staging and before committing. It copies selected files into a
+  temporary tree, stages them in a private index, scans those blobs and
+  commits that index. Later edits stay in the working tree. These checks
+  cannot prevent all concurrent filesystem changes during a Git command.
+  Keep other writers from replacing directories during the run.
   Already-staged changes inside selected paths are refused (exit 2), preserving
   partial staging; unrelated staged paths stay staged. With no selected changes,
   a run with `--push` still checks or retries pending publication.

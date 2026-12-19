@@ -240,7 +240,9 @@ In order, it:
    ignores `DODD_CORE` and `DODD_HOME`.
 3. Creates the workspace `<org>/dodd` (or `--ws <org>/<name>`; never `dodd-core`,
    `versions` or `packages`). On every platform the org and workspace paths must
-   avoid Windows device names such as `CON` or `nul.txt`. Setup copies files from
+   avoid Windows device names such as `CON` or `nul.txt`. This also applies to
+   `--core`. Setup conservatively excludes `COM0` and `LPT0` for consistency
+   with backup validation across Windows versions. Setup copies files from
    `templates/workspace/`:
    - `.claude/settings.json` gets the absolute marketplace path of
      `<org>/dodd-core`;

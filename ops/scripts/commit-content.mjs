@@ -20,8 +20,8 @@
 // Rules:
 // - The workspace is DODD_HOME. It must be the top of a git checkout on `main`.
 // - Never `git add -A`: only the given paths that git reports as modified, deleted
-//   or untracked are staged, and the commit is limited to them (`git commit --
-//   <paths>`), so files another session staged stay out of it.
+//   or untracked are staged in a private index, so files another session
+//   staged stay out of the commit.
 // - Serialized: an exclusive lock file at <state>/locks/commit-content.lock (pid and
 //   time inside; stale after 10 minutes or when its pid is gone). A second run waits
 //   for it. A git `index.lock` held by someone else is waited out too (up to 30 s).
@@ -108,8 +108,8 @@ if (!fs.existsSync(WS)) refuse(`DODD_HOME does not exist: ${WS}`);
 // Unattended: a credential prompt must fail the push, not hang while holding the lock.
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
 if (DRY) GIT_ENV.GIT_OPTIONAL_LOCKS = '0'; // status must not refresh the index on disk
-const git = (args, { input, allowFail = false } = {}) => {
-  const r = spawnSync('git', args, { cwd: WS, encoding: 'utf8', input, maxBuffer: 1 << 28, env: GIT_ENV, timeout: GIT_TIMEOUT_MS, windowsHide: true });
+const git = (args, { input, allowFail = false, env = GIT_ENV } = {}) => {
+  const r = spawnSync('git', args, { cwd: WS, encoding: 'utf8', input, maxBuffer: 1 << 28, env, timeout: GIT_TIMEOUT_MS, windowsHide: true });
   if (r.error) {
     if (allowFail) return { ...r, status: r.status ?? 1, stderr: r.stderr || r.error.message };
     refuse(`git did not run: ${r.error.message}`, 3);
@@ -154,24 +154,35 @@ if (MACHINE) {
 
 // Git for Windows can descend into a junction during status itself. Walk
 // components first, then directories, without opening any linked target.
+const linked = () => refuse('refusing a symbolic link or junction in the selection');
 function checkSelection(rel) {
-  const linked = file => refuse(`refusing a symbolic link or junction at ${path.relative(WS, file)}`);
   let dir = WS;
   for (const part of rel.split(path.sep)) {
     dir = path.join(dir, part);
     const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
     if (!stat) return; // Git still needs to see deletions.
-    if (stat.isSymbolicLink()) linked(dir);
-    if (!stat.isDirectory()) return;
+    if (stat.isSymbolicLink()) linked();
+    if (!stat.isDirectory()) return stat;
   }
   const pending = [dir];
   while (pending.length) {
     const parent = pending.pop();
     for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
       if (parent === WS && entry.name === '.git') continue;
-      if (entry.isSymbolicLink()) linked(path.join(parent, entry.name));
+      if (entry.isSymbolicLink()) linked();
       if (entry.isDirectory()) pending.push(path.join(parent, entry.name));
     }
+  }
+}
+
+function validate(files) {
+  for (const root of roots) checkSelection(root);
+  for (const file of files) {
+    if (file.includes('\n') || !roots.some(root => {
+      const rel = path.relative(path.resolve(WS, root), path.resolve(WS, file));
+      return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+    })) refuse('Git reported a path outside the selection or with a newline');
+    checkSelection(file);
   }
 }
 
@@ -189,6 +200,7 @@ function changed() {
     const y = e[1];
     list.push({ x, y, file: e.slice(3) });
   }
+  validate(list.map(c => c.file)); // Never print names from a swapped directory.
   return list;
 }
 
@@ -270,9 +282,9 @@ function waitForIndexLock() {
 }
 
 // ---------- secret scan of the staged blobs ----------
-function scanStaged(files, ref = '') {
+function scanStaged(files, ref = '', env = GIT_ENV) {
   if (!files.length) return [];
-  const r = spawnSync('git', ['cat-file', '--batch'], { cwd: WS, input: files.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 1 << 30, timeout: GIT_TIMEOUT_MS, windowsHide: true });
+  const r = spawnSync('git', ['cat-file', '--batch'], { cwd: WS, env, input: files.map((f) => `${ref}:${f}`).join('\n') + '\n', maxBuffer: 1 << 30, timeout: GIT_TIMEOUT_MS, windowsHide: true });
   if (r.status !== 0) refuse(`git cat-file failed: ${r.stderr}`, 3);
   const buf = r.stdout;
   const findings = [];
@@ -495,20 +507,59 @@ if (!list.length) {
 const files = list.map((c) => c.file);
 // Do not turn another writer's partial staging into a full-file commit (or
 // destroy its staged version when a scan/commit fails). Unrelated staged paths
-// remain supported because the path-limited commit leaves them untouched.
+// remain supported because the private index starts from HEAD.
 if (list.some((c) => c.x !== ' ' && c.x !== '?')) refuse('selected paths already have staged changes; preserve/reconcile that staging before retrying');
 const nulList = files.join('\0') + '\0';
 
-git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulList });
-
-const unstage = () => {
-  git(['restore', '--staged', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulList, allowFail: true });
-};
-
 const deleted = new Set(list.filter((c) => c.x === 'D' || c.y === 'D').map((c) => c.file));
-const findings = scanStaged(files.filter((f) => !deleted.has(f)));
+const index = path.resolve(WS, git(['rev-parse', '--git-path', 'index']).stdout.trim());
+const lock = index + '.lock';
+const scratch = fs.mkdtempSync(path.join(path.dirname(index), 'content-snapshot-'));
+const snapshot = path.join(scratch, 'tree');
+const isolated = { ...GIT_ENV, GIT_INDEX_FILE: path.join(scratch, 'index'), GIT_LITERAL_PATHSPECS: '1' };
+let locked = false;
+function cleanup() {
+  if (locked) fs.rmSync(lock, { force: true });
+  fs.rmSync(scratch, { recursive: true, force: true });
+}
+process.once('exit', cleanup);
+fs.mkdirSync(snapshot);
+// Read each file through one descriptor. A replacement before or during
+// the read must still match the checked file identity and directory chain.
+const present = files.filter(f => !deleted.has(f));
+for (const file of present) {
+  const before = checkSelection(file);
+  if (!before?.isFile()) refuse('selected file disappeared or changed type');
+  const fd = fs.openSync(path.join(WS, file), 'r');
+  try {
+    const matches = s => s?.isFile() && s.dev === before.dev && s.ino === before.ino &&
+      s.size === before.size && s.ctimeMs === before.ctimeMs;
+    if (!matches(fs.fstatSync(fd))) refuse('selected file replaced while opening');
+    const bytes = fs.readFileSync(fd);
+    if (!matches(fs.fstatSync(fd)) || !matches(checkSelection(file))) refuse('selected file changed during snapshot');
+    const dest = path.join(snapshot, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, bytes, { flag: 'wx', mode: before.mode & 0o777 });
+  } finally { fs.closeSync(fd); }
+}
+
+// Hold Git's real index lock until the selected entries can be published.
+// The private commit index starts from HEAD, excluding unrelated staging.
+try {
+  if (fs.existsSync(index)) fs.copyFileSync(index, lock, fs.constants.COPYFILE_EXCL);
+  else fs.closeSync(fs.openSync(lock, 'wx'));
+  locked = true;
+} catch { refuse('could not reserve the workspace index', 3); }
+if (git(['diff', '--cached', '--quiet', '--', ...pathspecs], { allowFail: true }).status !== 0) refuse('selection staging changed');
+const hasHead = git(['rev-parse', '--verify', 'HEAD'], { allowFail: true }).status === 0;
+git(['read-tree', hasHead ? 'HEAD' : '--empty'], { env: isolated });
+const reserved = { ...isolated, GIT_INDEX_FILE: lock };
+if (!fs.statSync(lock).size) git(['read-tree', '--empty'], { env: reserved });
+const fileArgs = ['--pathspec-from-file=-', '--pathspec-file-nul'];
+validate(files);
+git(['add', '-f', ...fileArgs], { input: nulList, env: { ...isolated, GIT_WORK_TREE: snapshot } });
+const findings = scanStaged(present, '', isolated);
 if (findings.length) {
-  unstage();
   console.error(`[commit-content] secret scan: ${findings.length} finding(s); nothing committed, this run's staging undone:`);
   for (const f of findings) console.error(`  ${f.file}  ${f.rule}`);
   console.error('[commit-content] remove the secret from the file (or move the file out of the paths) and run again.');
@@ -521,15 +572,20 @@ const subject = MESSAGE?.trim() || `Content: ${files.length} file(s) under ${dir
 const shown = files.slice(0, 30).map((f) => `- ${f}`);
 if (files.length > 30) shown.push(`- ... and ${files.length - 30} more`);
 const trailers = [TASK && `Task: ${TASK}`, SESSION && `Session: ${SESSION}`, 'Committed-by: commit-content'].filter(Boolean);
-const msgFile = path.join(os.tmpdir(), `commit-content-${process.pid}-${Date.now()}.txt`);
+const msgFile = path.join(scratch, 'message');
 fs.writeFileSync(msgFile, `${subject}\n\n${shown.join('\n')}\n\n${trailers.join('\n')}\n`);
-// `--` limits the commit to these paths (git commit --only): other staged files stay staged.
-const committed = git(['commit', '-F', msgFile, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: nulList, allowFail: true });
-fs.rmSync(msgFile, { force: true });
+const tree = git(['write-tree'], { env: isolated }).stdout.trim();
+git(['restore', '--staged', '--source=' + tree, ...fileArgs], { input: nulList, env: reserved });
+validate(files);
+// Path-limited commit would read the worktree again after the scan.
+const committed = git(['commit', '-F', msgFile], { env: isolated, allowFail: true });
 if (committed.status !== 0) {
-  unstage();
   refuse(`git commit failed:\n${(committed.stderr || committed.stdout).trim()}`, 3);
 }
+fs.renameSync(lock, index);
+locked = false;
+process.off('exit', cleanup);
+cleanup();
 const sha = git(['rev-parse', 'HEAD']).stdout.trim();
 out(`committed ${sha.slice(0, 8)}: ${subject} (${files.length} file(s))`);
 record({ sha, paths: files, task: TASK ?? null, session: SESSION || null });
