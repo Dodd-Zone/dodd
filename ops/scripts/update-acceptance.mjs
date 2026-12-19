@@ -202,11 +202,19 @@ fs.writeFileSync(env.GIT_CONFIG_GLOBAL, [
 
 let seq = 0;
 const LOGS = path.join(OUT, 'logs');
+// A command of the fixture rows (--artifacts, --faults) ends in seconds: past 3 minutes it is stalled, and the run
+// says which one (a hung command held a CI job to its limit with no sign of where). The full run keeps 30 minutes
+// for pnpm install. DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS sets either, for the self-test.
+const CMD_TIMEOUT_MS = Number(process.env.DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS) > 0 ? Number(process.env.DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS) : (ARTIFACTS || FAULTS ? 3 : 30) * 60 * 1000;
 /** Run a program in the isolated environment; output goes to logs/<n>-<label>.log. */
-function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {}, input, timeout = 30 * 60 * 1000 } = {}) {
+function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {}, input, timeout = CMD_TIMEOUT_MS } = {}) {
   const r = spawnSync(file, args, { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', input, timeout, windowsHide: true, maxBuffer: 256 * 1024 * 1024, shell: false });
   const log = path.join(LOGS, `${String(++seq).padStart(3, '0')}-${label.replace(/[^\w.-]+/g, '_')}.log`);
   fs.writeFileSync(log, `$ ${file} ${args.join(' ')}\n(cwd ${cwd})\nexit ${r.status}${r.error ? ` error ${r.error.message}` : ''}\n--- stdout\n${r.stdout ?? ''}\n--- stderr\n${r.stderr ?? ''}`);
+  if (r.error?.code === 'ETIMEDOUT') {
+    const seen = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-3).join(' | ').slice(-300);
+    throw new Error(`${label} (pid ${r.pid}) stalled: no exit in ${Math.round(timeout / 1000)} s, stopped; ${path.relative(OUT, log)} has what it printed: ${seen || 'nothing'}`);
+  }
   return { status: r.status ?? 1, pid: r.pid, stdout: r.stdout ?? '', stderr: r.stderr ?? '', out: `${r.stdout ?? ''}${r.stderr ?? ''}`, log: path.relative(OUT, log) };
 }
 const git = (cwd, ...a) => {
@@ -331,9 +339,10 @@ if (ARTIFACTS || FAULTS) {
 
 // Self-test only (upgrade-txn.selftest.mjs): end the run as a crash or a signal would, with a stand-in
 // dashboard process running, to prove the way out stops it and still copies the evidence.
-//   dash-crash | dash-signal | signal | crash
+//   dash-crash | dash-signal | signal | crash | hang (a command that never exits: the stall is named)
 async function injectFault(kind) {
   if (!kind) return;
+  if (kind === 'hang') sh(process.execPath, ['-e', "console.log('fixture: waiting'); setInterval(() => {}, 1000)"], { label: 'fault-hang' });
   if (kind.startsWith('dash')) {
     fakeDash = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
     fakeDash.unref();
