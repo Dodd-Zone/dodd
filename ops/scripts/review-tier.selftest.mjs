@@ -788,6 +788,8 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
       gitIn(other, 'commit', '-q', '-m', 'x');
       const r = run(['--base', 'HEAD', '--head', 'HEAD', '--cwd', other]);
       check('--cwd on another repository with its own path map is refused', r.code === 2 && /another repository with its own \.github\/path-map\.json/.test(r.err), r);
+      const here = spawnSync(process.execPath, [SCRIPT, '--base', 'HEAD', '--head', 'HEAD'], { cwd: other, encoding: 'utf8' });
+      check('the current folder counts too: run from another repository with its own map, it is refused', here.status === 2 && /another repository with its own/.test(here.stderr), here.stderr);
       check('--cwd on this repository is classified', run(['--base', 'HEAD', '--head', 'HEAD', '--cwd', ROOT]).code === 0);
       const sub = run(['--base', 'HEAD', '--head', 'HEAD', '--cwd', path.join(ROOT, 'ops')]);
       check('--cwd on a subfolder of this repository is classified', sub.code === 0, sub);
