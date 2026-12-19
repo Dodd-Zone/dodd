@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "groups": ["packages", "hooks", "scripts", "dashboard"],
+  "always": ["leak-scan", "changelog", "pr-text", "changes", "ci-summary"],
+  "rules": [
+    {
+      "id": "docs",
+      "why": "Docs: no self-test reads them (the old docs-only rule).",
+      "paths": ["docs/**", "changelog/**", "CHANGELOG.md", "README.md"],
+      "groups": [],
+      "tier": "T3"
+    },
+    {
+      "id": "control-plane",
+      "why": "Script and MCP self-tests load control-plane code too (ci-parallel-selftests, stop-running, next-project, services/mcp).",
+      "paths": ["apps/control-plane/**"],
+      "groups": ["packages", "scripts", "dashboard"],
+      "tier": "T2"
+    },
+    {
+      "id": "plugins",
+      "why": "The sync scripts install the plugin; @dodd/lessons spawns its hooks, and state-layout (packages) and frontmatter-safety (dashboard) scan plugins/.",
+      "paths": ["plugins/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"],
+      "tier": "T1"
+    },
+    {
+      "id": "ops",
+      "why": "Hooks (leak-rules), packages (content-index) and the dashboard import ops/.",
+      "paths": ["ops/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"],
+      "tier": "T2"
+    },
+    {
+      "id": "migrations",
+      "why": "frontmatter-safety (dashboard) scans migrations/ too.",
+      "paths": ["migrations/**"],
+      "groups": ["scripts", "dashboard"],
+      "tier": "T1"
+    },
+    {
+      "id": "packages",
+      "why": "core-lib is imported by every group.",
+      "paths": ["packages/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"],
+      "tier": "T2"
+    },
+    {
+      "id": "services",
+      "why": "The services are imported by every group.",
+      "paths": ["services/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"],
+      "tier": "T1"
+    }
+  ],
+  "default": { "groups": "all", "tier": "T2" }
+}
