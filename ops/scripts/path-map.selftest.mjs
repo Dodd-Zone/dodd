@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
-import { MAP_FILE, SELF_PROTECTED, compilePathMap, globRegex, groupsFor, isSelfProtected, loadPathMap, parseLinkEntries, parseRawDiff, trackedLinkEntries, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, SELF_PROTECTED, compilePathMap, duplicateKey, globRegex, groupsFor, isSelfProtected, loadPathMap, parseLinkEntries, parsePathMap, parseRawDiff, trackedLinkEntries, tierFor } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
 import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -145,7 +145,7 @@ check('an unknown schema is refused', bad((m) => { m.schema = 2; }) && bad((m) =
 check('a default that does not select every group is refused', bad((m) => { m.default.groups = []; }) && bad((m) => { delete m.default; }));
 // --- C3: the place tiers
 const badTiers = (fn) => bad((m) => fn(m.tiers));
-check('tiers are required, and must be a list', bad((m) => { delete m.tiers; }) && bad((m) => { m.tiers = {}; }));
+check('tiers are required, and must be a non-empty list (an empty list would drop every T1 place to T2)', bad((m) => { delete m.tiers; }) && bad((m) => { m.tiers = {}; }) && bad((m) => { m.tiers = []; }));
 check('a tier rule with an unknown or missing tier is refused', badTiers((t) => { t[0].tier = 'T4'; }) && badTiers((t) => { t[0].tier = 't1'; }) && badTiers((t) => { delete t[0].tier; }) && badTiers((t) => { t[0].tier = 1; }));
 check('a tier rule with an unknown class, key, id or paths is refused',
   badTiers((t) => { t[0].class = 'docs-ish'; }) && badTiers((t) => { t[0].extra = 1; }) && badTiers((t) => { t[1].id = t[0].id; }) && badTiers((t) => { delete t[0].id; })
@@ -154,9 +154,10 @@ check('a glob with an unclosed, nested or unmatched brace is refused', ['a/{b,c'
 check('group rules no longer carry a tier', bad((m) => { m.rules[0].tier = 'T2'; }));
 check('every tier rule of the real map has a tier and a known class', map.tierEntries.length > 30 && map.tierEntries.every((e) => ['T1', 'T2', 'T3'].includes(e.tier) && e.class));
 const withTiers = (tiers, def = raw.default) => compilePathMap({ ...raw, tiers, default: def });
+const NONE = [{ id: 'none', paths: ['no-such-path/**'], tier: 'T2' }]; // a map that names nothing
 check('an unmapped path is T2 by default, T1 if the map says so, and never T3 even from a hand-built map',
-  tierFor(withTiers([]), 'x/y.mjs').tier === 'T2' && !tierFor(withTiers([]), 'x/y.mjs').mapped && tierFor(withTiers([], { groups: 'all', tier: 'T1' }), 'x/y.mjs').tier === 'T1'
-  && ['T3', 'T9', undefined, 'T1x'].every((t) => tierFor({ ...withTiers([]), default: { tier: t } }, 'x/y.mjs').tier === 'T2') && tierFor({ ...withTiers([]), default: null }, 'x').tier === 'T2');
+  tierFor(withTiers(NONE), 'x/y.mjs').tier === 'T2' && !tierFor(withTiers(NONE), 'x/y.mjs').mapped && tierFor(withTiers(NONE, { groups: 'all', tier: 'T1' }), 'x/y.mjs').tier === 'T1'
+  && ['T3', 'T9', undefined, 'T1x'].every((t) => tierFor({ ...withTiers(NONE), default: { tier: t } }, 'x/y.mjs').tier === 'T2') && tierFor({ ...withTiers(NONE), default: null }, 'x').tier === 'T2');
 check('the first matching tier rule wins', (() => {
   const m = withTiers([{ id: 'a', paths: ['x/y/**'], tier: 'T1' }, { id: 'b', paths: ['x/**'], tier: 'T3' }]);
   return tierFor(m, 'x/y/z').tier === 'T1' && tierFor(m, 'x/q').tier === 'T3' && tierFor(m, 'x/q').id === 'b' && tierFor(m, 'q').id === 'default';
@@ -171,6 +172,18 @@ check('an except pattern removes a path from its rule', (() => {
   return tierFor(m, '.env.local').tier === 'T1' && tierFor(m, 'a/.env.example').id === 'default' && tierFor(m, '.env.example.local').tier === 'T1';
 })());
 check('mutation: a tier rule that lowers a path is seen by tierFor', tierFor(withTiers([{ id: 'x', paths: ['migrations/**'], tier: 'T3' }]), 'migrations/0001.mjs').tier === 'T3' && tierFor(map, 'migrations/0001.mjs').tier === 'T1');
+// --- C3 round 2: duplicate keys in the map text, and the text parser the base map will be read with
+check('duplicateKey finds a key twice in one object, at any depth, through escapes', duplicateKey('{"a":1,"a":2}') === 'a' && duplicateKey('{"a":{"b":1,"b":2}}') === 'b' && duplicateKey('{"x":[{"k":1,"k":2}]}') === 'k'
+  && duplicateKey('{"a":1,"\\u0061":2}') === 'a' && duplicateKey('{"tiers":[],"rules":[],"tiers":[]}') === 'tiers');
+check('duplicateKey ignores the same key in different objects, strings that look like keys, and arrays', duplicateKey('{"a":{"b":1},"c":{"b":2}}') === null && duplicateKey('{"a":"x","b":"a"}') === null
+  && duplicateKey('{"a":["a","a"],"b":[{"a":1},{"a":2}]}') === null && duplicateKey('{"a":"q\\"a\\":1,\\"a\\":2"}') === null);
+check('the real map text has no duplicate key', duplicateKey(fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8')) === null);
+const dupText = (tweak) => { const t = fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8'); return tweak(t); };
+const refusedText = (text, re) => { try { parsePathMap(text); return false; } catch (e) { return re.test(e.message) && /^path map: /.test(e.message); } };
+check('a map with a second "tiers" (or "default", or a rule key) is refused, whatever JSON.parse keeps',
+  refusedText(dupText((t) => t.replace('"tiers": [', '"tiers": [], "tiers": [')), /"tiers" twice/) && refusedText(dupText((t) => t.replace('  "default":', '  "default": { "groups": "all", "tier": "T1" },\n  "default":')), /"default" twice/)
+  && refusedText(dupText((t) => t.replace('"id": "migration", "tier": "T1"', '"id": "migration", "tier": "T1", "tier": "T3"')), /"tier" twice/));
+check('parsePathMap of the real text compiles to the loaded map', parsePathMap(fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8')).tierEntries.length === map.tierEntries.length && refusedText('{ nope', /not valid JSON/));
 check('a default tier below T2 is refused', bad((m) => { m.default.tier = 'T3'; }) && bad((m) => { m.default.tier = 'T9'; }));
 check('a group name that contains another is refused', bad((m) => { m.groups.push('hooks-more'); }));
 check('a rule naming an unknown group is refused', bad((m) => { m.rules[0].groups = ['nope']; }));

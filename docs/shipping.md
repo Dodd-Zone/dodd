@@ -195,9 +195,13 @@ diff is the highest tier of its files:
 (first match wins, a path no rule names is T2; `except` removes a path from a rule), read through
 `ops/scripts/lib/path-map.mjs`. The classifier keeps only invariants, and they can only raise a
 tier whatever the map says: code is never T3, an instruction file is at least T2, CSS and SVG are
-read as whole files, the `T1_TOKENS` path words apply, and a mode, symlink or submodule change is
-T1. The loader refuses an unknown tier, class or key, and a map that cannot be read is exit 2, never
-a lighter tier. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
+read as whole files, the `T1_TOKENS` path words apply, every path in `SELF_PROTECTED` (the map, its
+loader, the classifier, the selector, `.github/**`, the council scripts) is T1, and a mode, symlink
+or submodule change is T1. An invariant that lifts a tier lets the next one run, so a code file a
+map calls T3 still meets the path words. The loader refuses an unknown tier, class or key, and a map that cannot be read is exit 2, never
+a lighter tier. `tiers` must not be empty and the map text must not repeat a key (`JSON.parse`
+would keep the last). The map is the classifier's own checkout's: a `--cwd` (or current folder) that
+is another repository with a map of its own is refused. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
 (`fixtures/review-tier-legacy.mjs`) on every tracked path, and `fixtures/path-map-p004-run.mjs` is
 the read-only run over the merged pull requests.
 

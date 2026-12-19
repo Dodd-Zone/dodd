@@ -32,15 +32,21 @@
 // through ops/scripts/lib/path-map.mjs, first match wins, a path no rule names is T2. What stays in
 // this file are the invariants, and they can only RAISE a tier, whatever the map says: code is never
 // T3 (a T3 place needs a doc, picture or verified-test kind of file), an instruction file is at least
-// T2, CSS and SVG are read as whole files, the T1 path tokens apply, and a mode, symlink or submodule
-// change is T1. A map that cannot be read or is not valid is an error (exit 2), never a lower tier.
+// T2, CSS and SVG are read as whole files, the T1 path tokens apply, a path in SELF_PROTECTED (the map, its
+// loader, this classifier, the selector, .github/**, the council scripts) is T1, and a mode, symlink or
+// submodule change is T1. An invariant that lifts a map's tier still lets the others run. A map that cannot
+// be read or is not valid is an error (exit 2), never a lower tier. The map is always this checkout's own
+// (core's); a repository (--cwd, else the current folder) that has a map of its own is refused.
 //
 // DEFAULT_FLOOR is the rollback: set it to 'T2' and no diff is ever T3 again.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { loadPathMap, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, isSelfProtected, loadPathMap, tierFor } from './lib/path-map.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export const DEFAULT_FLOOR = 'T3';
 const SEVERITY = { T3: 0, T2: 1, T1: 2 };
@@ -199,30 +205,31 @@ function pictureOk(entry, problemOf, what) {
 export function classifyPath(rawPath, entry = {}, map = checkoutMap()) {
   const p = normalizePath(rawPath);
   const hit = (cls, tier, rule, why) => ({ class: cls, tier, rule, why });
+  // The map, its loader, the classifier and the CI policy are T1 whatever the map says: a map cannot lighten itself.
+  if (isSelfProtected(p)) return hit('critical', 'T1', 'self-protected', 'path map, classifier, selector or CI policy (SELF_PROTECTED)');
   const place = tierFor(map, p);
   const instruction = INSTRUCTION.test(p);
   const testish = TEST_NAME.test(p) || FIXTURE_DATA.test(p);
+  let r = hit(place.class, place.tier, place.id, place.why);
   if (place.tier === 'T3') {
-    if (instruction) return hit('instruction', 'T2', 'instruction', 'instructions agents execute');
-    if (!testish && !T3_KIND.test(p)) return hit('code', 'T2', 'never-t3', `code is never T3 (the map says ${place.id})`);
-    if (/\.svg$/i.test(p)) {
+    // Each invariant lifts the tier and lets the next one run (a lifted code file still meets the path tokens).
+    if (instruction) r = hit('instruction', 'T2', 'instruction', 'instructions agents execute');
+    else if (!testish && !T3_KIND.test(p)) r = hit('code', 'T2', 'never-t3', `code is never T3 (the map says ${place.id})`);
+    else if (/\.svg$/i.test(p)) {
       const c = pictureOk(entry, svgProblem, 'a plain picture');
-      return c.ok ? hit(place.class, 'T3', place.id, place.why) : hit('code', 'T2', 'svg-unproven', `SVG that is not shown to be a plain picture: ${c.why}`);
-    }
-    if (/\.css$/i.test(p)) {
+      if (!c.ok) r = hit('code', 'T2', 'svg-unproven', `SVG that is not shown to be a plain picture: ${c.why}`);
+    } else if (/\.css$/i.test(p)) {
       const c = pictureOk(entry, cssProblem, 'pure visual CSS');
-      return c.ok ? hit(place.class, 'T3', place.id, place.why) : hit('code', 'T2', 'css-unproven', `CSS that is not shown to be visual only: ${c.why}`);
+      if (!c.ok) r = hit('code', 'T2', 'css-unproven', `CSS that is not shown to be visual only: ${c.why}`);
     }
-    return hit(place.class, 'T3', place.id, place.why);
   }
-  if (place.tier === 'T1') return hit(place.class, 'T1', place.id, place.why);
+  if (r.tier === 'T1') return r;
   const codeLike = CODE_EXT.test(p) || !/\.[a-z0-9]+$/i.test(p);
-  if (codeLike && !instruction && !testish) {
+  if (r.tier === 'T2' && codeLike && !instruction && !testish) {
     const concerns = new Set(tokensOf(p).map((t) => TOKEN_CONCERN.get(t) ?? (!DASHBOARD_UI.test(p) && WEAK_TOKENS.includes(t) ? 'data writes' : null)).filter(Boolean));
     if (concerns.size) return hit('critical', 'T1', 'concern', [...concerns].join(', '));
   }
-  if (place.mapped) return hit(place.class, 'T2', place.id, place.why);
-  return hit('code', 'T2', 'default', CODE_EXT.test(p) ? 'code or configuration' : 'unknown path (unknown is T2)');
+  return place.mapped || r.rule !== place.id ? r : hit('code', r.tier, 'default', CODE_EXT.test(p) ? 'code or configuration' : 'unknown path (unknown is T2)');
 }
 
 const EXEC = '100755';
@@ -476,6 +483,14 @@ function parseArgs(argv) {
   return o;
 }
 
+/** The map is core's own: a --cwd repository with a map of its own would be classified by the wrong one, so refuse it. */
+function refuseForeignMap(cwd = process.cwd()) {
+  const top = fs.realpathSync.native(gitRun(cwd, ['rev-parse', '--show-toplevel']).trim());
+  if (top !== fs.realpathSync.native(REPO_ROOT) && fs.existsSync(path.join(top, MAP_FILE))) {
+    throw new TierError(`--cwd is another repository with its own ${MAP_FILE}; this classifier uses the map of its own checkout and would tier it by the wrong one`);
+  }
+}
+
 export function run(argv, env = process.env) {
   const o = parseArgs(argv);
   const git_ = o.base != null || o.head != null;
@@ -491,6 +506,7 @@ export function run(argv, env = process.env) {
   let source;
   if (git_) {
     if (!o.base || !o.head) throw new TierError('--base and --head go together');
+    refuseForeignMap(o.cwd);
     loaded = entriesFromGit({ base: o.base, head: o.head, cwd: o.cwd });
     source = { kind: 'git', base: o.base, head: o.head, baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase };
   } else {

@@ -119,7 +119,8 @@ export function compilePathMap(map) {
   onlyKeys(def, ['groups', 'tier'], '"default"');
   if (def.groups !== 'all' || !TIERS.includes(def.tier) || def.tier === 'T3') bad('"default" must select all groups at tier T1 or T2');
   if (!Array.isArray(map.rules)) bad('"rules" must be a list');
-  if (!Array.isArray(map.tiers)) bad('"tiers" must be a list');
+  // An empty list would drop every T1 place to T2, so it is refused like a missing one.
+  if (!Array.isArray(map.tiers) || !map.tiers.length) bad('"tiers" must be a non-empty list');
   const globOf = (glob, id) => {
     try {
       return globRegex(glob);
@@ -160,6 +161,47 @@ export function compilePathMap(map) {
 }
 
 /**
+ * The first key that appears twice in one object of a JSON text, or null. JSON.parse keeps the last of
+ * two equal keys, so a second "tiers" would silently replace the first. The text must already parse.
+ */
+export function duplicateKey(text) {
+  const stack = []; // one entry per open container: { keys: Set, expectKey } for an object, null for an array
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '{') stack.push({ keys: new Set(), expectKey: true });
+    else if (c === '[') stack.push(null);
+    else if (c === '}' || c === ']') stack.pop();
+    else if (c === ',' && stack.at(-1)) stack.at(-1).expectKey = true;
+    else if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const top = stack.at(-1);
+      if (top?.expectKey) {
+        const key = JSON.parse(text.slice(i, j + 1));
+        if (top.keys.has(key)) return key;
+        top.keys.add(key);
+        top.expectKey = false;
+      }
+      i = j;
+    }
+  }
+  return null;
+}
+
+/** Parse and compile map text (a file, or `git show <base>:.github/path-map.json`); a duplicate key is refused. */
+export function parsePathMap(text, where = MAP_FILE) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    bad(`${where} is not valid JSON (${e.message})`);
+  }
+  const dup = duplicateKey(text);
+  if (dup !== null) bad(`${where} has the key ${JSON.stringify(dup)} twice in one object`);
+  return compilePathMap(json);
+}
+
+/**
  * Read and compile the map of the checkout at `root` (default: the checkout this file is in).
  * Every part below the root must be a plain folder or file: a symlink (or junction) at
  * `.github` or at the file could point the map outside the checkout.
@@ -183,13 +225,7 @@ export function loadPathMap(root = REPO_ROOT) {
   } catch (e) {
     bad(`cannot read ${file} (${e.code ?? e.message})`);
   }
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch (e) {
-    bad(`${file} is not valid JSON (${e.message})`);
-  }
-  return compilePathMap(json);
+  return parsePathMap(text, file);
 }
 
 /**
