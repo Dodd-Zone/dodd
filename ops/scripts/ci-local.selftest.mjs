@@ -344,6 +344,55 @@ check('a base whose map is not JSON fails closed', r.status === 1 && !r.ran && /
   check('a step gated on a group the base map does not declare still runs', r.status === 0 && r.ran === 'one,three' && !/hooks group not selected/.test(r.out), r);
 }
 
+// --- symlink, submodule and mode changes select every group, whatever their path (round 2 of C2b, item 5)
+{
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: tmp, input: 'guide.md', encoding: 'utf8' }).trim();
+  const typeRun = () => runChanged('--base', sha('HEAD~1'));
+  r = typeRun();
+  check('control: with only doc edits against the same base nothing is selected', r.status === 0 && !r.ran && !/symlink, submodule or mode/.test(r.out), r);
+  git('update-index', '--add', '--cacheinfo', `120000,${blob},docs/link`);
+  r = typeRun();
+  git('reset', '-q');
+  check('a staged symlink under docs/ selects every group and says so', r.status === 0 && r.ran === 'one,two,three' && /symlink, submodule or mode changes select every group: "docs\/link"/.test(r.out), r);
+  git('update-index', '--add', '--cacheinfo', `160000,${sha('HEAD')},docs/sub`);
+  r = typeRun();
+  git('reset', '-q');
+  check('a staged submodule under docs/ selects every group', r.status === 0 && r.ran === 'one,two,three', r);
+  git('update-index', '--chmod=+x', 'docs/guide.md');
+  r = typeRun();
+  git('reset', '-q');
+  check('a staged mode change of a doc selects every group', r.status === 0 && r.ran === 'one,two,three' && /"docs\/guide.md"/.test(r.out), r);
+  let linked = true;
+  try {
+    fs.symlinkSync(path.join(tmp, 'docs', 'guide.md'), path.join(tmp, 'docs', 'ulink'), 'file');
+  } catch {
+    linked = false; // creating a symlink needs a privilege on some Windows setups
+    console.log('note: no symlink privilege here, so the untracked-symlink check ran only where CI can create one');
+  }
+  if (linked) {
+    r = typeRun();
+    fs.rmSync(path.join(tmp, 'docs', 'ulink'), { force: true });
+    check('an untracked symlink under docs/ selects every group', r.status === 0 && r.ran === 'one,two,three' && /"docs\/ulink"/.test(r.out), r);
+  }
+  if (linked) {
+    // A tracked doc replaced by a symlink in the working tree: an unstaged type change.
+    fs.rmSync(path.join(tmp, 'docs', 'guide.md'));
+    fs.symlinkSync(path.join(tmp, 'docs', 'example.md'), path.join(tmp, 'docs', 'guide.md'), 'file');
+    r = typeRun();
+    fs.rmSync(path.join(tmp, 'docs', 'guide.md'));
+    git('checkout', '-q', '--', 'docs/guide.md');
+    check('an unstaged type change (a doc replaced by a symlink) selects every group', r.status === 0 && r.ran === 'one,two,three' && /"docs\/guide.md"/.test(r.out), r);
+  }
+  fs.mkdirSync(path.join(tmp, 'docs', 'nested'));
+  execFileSync('git', ['init', '-q'], { cwd: path.join(tmp, 'docs', 'nested') });
+  fs.writeFileSync(path.join(tmp, 'docs', 'nested', 'x.md'), 'x\n');
+  r = typeRun();
+  fs.rmSync(path.join(tmp, 'docs', 'nested'), { recursive: true, force: true });
+  check('an untracked repository under docs/ (a submodule in the making) selects every group', r.status === 0 && r.ran === 'one,two,three' && /"docs\/nested\/"/.test(r.out), r);
+  r = typeRun();
+  check('and the control is clean again afterwards', r.status === 0 && !r.ran, r);
+}
+
 // --- the always-run checks join --changed: changelog and PR text
 const noDeny = { LEAK_SCAN_DENYLIST: undefined, LEAK_SCAN_DENYLIST_FILE: undefined };
 const changelogLog = () => {

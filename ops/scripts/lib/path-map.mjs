@@ -211,11 +211,57 @@ export function entryFor(map, file) {
 }
 
 /**
- * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths }, in the map's
- * group order. An unmapped path or a self-protected one selects every group of the map (the
- * default is enforced here, not read from `map.default`); an empty list selects none.
+ * Parse `git diff --raw --no-renames -z` output into { files, typeChanged }: every changed path, and
+ * those whose change is of a kind a path map cannot judge, which select every group (design note,
+ * "One map format"): a symlink (120000) or a submodule (160000) added, removed or changed, and a
+ * mode change of a file that exists on both sides (a type change such as file to symlink, or
+ * 100644 to 100755).
  */
-export function groupsFor(map, files) {
+export function parseRawDiff(text) {
+  const parts = String(text).split('\0');
+  if (parts.at(-1) === '') parts.pop();
+  if (parts.length % 2) bad('a raw diff is not meta and path pairs (was --no-renames -z used?)');
+  const files = [];
+  const typeChanged = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const m = /^:(\d{6}) (\d{6}) \S+ \S+ [A-Z]\d*$/.exec(parts[i]);
+    if (!m) bad(`cannot read the raw diff entry ${JSON.stringify(parts[i])}`);
+    const [, from, to] = m;
+    files.push(parts[i + 1]);
+    const link = (mode) => mode === '120000' || mode === '160000';
+    if (link(from) || link(to) || (from !== '000000' && to !== '000000' && from !== to)) typeChanged.push(parts[i + 1]);
+  }
+  return { files, typeChanged };
+}
+
+/**
+ * The tracked entries that are a symlink (120000) or a submodule (160000), from `git ls-files -s -z`
+ * output. The repository has none, and the selector cannot judge them: a symlink from code into
+ * docs/ lets an edit of docs/ change code, and a submodule's content is not in the diff. The path
+ * map selftest fails while any exists, so adding one is a deliberate change to that lint.
+ */
+export function parseLinkEntries(text) {
+  const out = [];
+  for (const rec of String(text).split('\0')) {
+    if (!rec) continue;
+    const m = /^(\d{6}) \S+ \d\t([\s\S]+)$/.exec(rec);
+    if (!m) bad(`cannot read the ls-files entry ${JSON.stringify(rec)}`);
+    if (m[1] === '120000' || m[1] === '160000') out.push(m[2]);
+  }
+  return out;
+}
+
+export function trackedLinkEntries(dir = REPO_ROOT) {
+  return parseLinkEntries(execFileSync('git', ['ls-files', '-s', '-z'], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }));
+}
+
+/**
+ * The groups raw, repo-relative Git paths need: { groups, unmapped, protectedPaths, typeChanged }, in
+ * the map's group order. An unmapped path, a self-protected one, or a path in `typeChanged` (see
+ * parseRawDiff) selects every group of the map (the default is enforced here, not read from
+ * `map.default`); an empty list selects none.
+ */
+export function groupsFor(map, files, typeChanged = []) {
   const picked = new Set();
   const unmapped = [];
   const protectedPaths = [];
@@ -225,6 +271,6 @@ export function groupsFor(map, files) {
     if (!entry) unmapped.push(f);
     else for (const g of entry.groups) picked.add(g);
   }
-  const groups = unmapped.length || protectedPaths.length ? [...map.groups] : map.groups.filter((g) => picked.has(g));
-  return { groups, unmapped, protectedPaths };
+  const groups = unmapped.length || protectedPaths.length || typeChanged.length ? [...map.groups] : map.groups.filter((g) => picked.has(g));
+  return { groups, unmapped, protectedPaths, typeChanged: [...typeChanged] };
 }
