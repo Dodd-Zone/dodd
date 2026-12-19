@@ -2,13 +2,17 @@
 import { createHash } from 'node:crypto';
 import { requireThat, sha } from './pack-bump.mjs';
 
-// The only writes the batch may make, to a pack repo only: branch objects and refs, its own PR body
-// and the dispatches of the pilot rehearsal and of ci.yml on a compatibility branch.
+// The only writes the batch may make, to a pack repo only: branch objects and refs, its own PR body, the
+// dispatches of the pilot rehearsal and of ci.yml on a compatibility branch, and the annotated release tag.
+// A tag ref must point at a tag object this adapter created, under the same name, so no lightweight tag can be made.
 const branch = /^compat\/core-\d+\.\d+\.\d+-[0-9a-f]{40}$/;
+const tagName = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const exact = (value, ...keys) => Object.keys(value ?? {}).sort().join() === keys.join();
-const writes = (repo, method, path, body) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/.test(repo) && (method === 'POST'
+const writes = (repo, method, path, body, made) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/.test(repo) && (method === 'POST'
   ? /^(git\/(trees|commits)|pulls)$/.test(path) ||
-    (path === 'git/refs' && exact(body, 'ref', 'sha') && body.ref.startsWith('refs/heads/') && branch.test(body.ref.slice(11))) ||
+    (path === 'git/tags' && exact(body, 'message', 'object', 'tag', 'type') && body.type === 'commit' && tagName.test(body.tag)) ||
+    (path === 'git/refs' && exact(body, 'ref', 'sha') && (body.ref.startsWith('refs/heads/') && branch.test(body.ref.slice(11)) ||
+      body.ref.startsWith('refs/tags/') && tagName.test(body.ref.slice(10)) && made.get(body.sha) === body.ref.slice(10))) ||
     (path === 'actions/workflows/pack-release.yml/dispatches' && exact(body, 'ref') && branch.test(body.ref)) ||
     (path === 'actions/workflows/ci.yml/dispatches' && exact(body, 'inputs', 'ref') && branch.test(body.ref) &&
       exact(body.inputs, 'core-ref') && /^v\d+\.\d+\.\d+$/.test(body.inputs['core-ref']))
@@ -16,9 +20,10 @@ const writes = (repo, method, path, body) => /^Dodd-Zone\/dodd-pack-[a-z0-9-]+$/
     (/^pulls\/\d+$/.test(path) && exact(body, 'body'))));
 
 export function github(token, writable, request = fetch) {
+  const made = new Map();
   return async (repo, path, method = 'GET', body) => {
     requireThat(writable || method === 'GET', 'preview is read-only');
-    requireThat(method === 'GET' || writes(repo, method, path, body), `${method} ${path} is not allowed`);
+    requireThat(method === 'GET' || writes(repo, method, path, body, made), `${method} ${path} is not allowed`);
     const response = await request(`https://api.github.com/repos/${repo}/${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: {
@@ -29,7 +34,9 @@ export function github(token, writable, request = fetch) {
     });
     if (response.status === 404 && method === 'GET') return null;
     requireThat(response.ok, `${method} ${path} returned HTTP ${response.status}`);
-    return response.status === 204 ? null : response.json();
+    const result = response.status === 204 ? null : await response.json();
+    if (method === 'POST' && path === 'git/tags') made.set(result?.sha, body.tag);
+    return result;
   };
 }
 
@@ -40,7 +47,7 @@ export function oid(value) {
 
 export async function list(api, path, key) {
   const rows = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= 30; page++) {
     const result = await api(path + (path.includes('?') ? '&' : '?') + 'per_page=100&page=' + page);
     const items = key ? result?.[key] : result;
     requireThat(Array.isArray(items), 'missing ' + path);
@@ -50,6 +57,7 @@ export async function list(api, path, key) {
       return rows;
     }
   }
+  throw Error('too many pages: ' + path);
 }
 
 export async function ref(api, name, optional = false) {
@@ -84,12 +92,12 @@ export function matches(base, head, files) {
   return expected.size === head.entries.size && [...expected].every(([p, blob]) => head.entries.get(p) === blob);
 }
 
-export async function writeBranch(api, branch, base, previous, files, message, stage, main) {
+export async function writeBranch(api, branch, base, previous, files, message, stage, main, joined = null) {
   const changes = Object.entries(files).map(([path, content]) => ({
     path, mode: '100644', type: 'blob', ...(content === null ? { sha: null } : { content }),
   }));
   const next = await api('git/trees', 'POST', { base_tree: base.tree, tree: changes });
-  const commit = await api('git/commits', 'POST', { tree: oid(next.sha), parents: [previous || base.commit], message });
+  const commit = await api('git/commits', 'POST', { tree: oid(next.sha), parents: previous ? [previous] : [base.commit, ...(joined ? [oid(joined)] : [])], message });
   const head = oid(commit.sha);
   requireThat(await ref(api, 'heads/stage') === stage && await ref(api, 'heads/main') === main &&
     await ref(api, 'heads/' + branch, true) === previous, 'branch moved during preparation');
@@ -101,7 +109,7 @@ export async function writeBranch(api, branch, base, previous, files, message, s
 export class Pending extends Error {}
 
 // Only a completed run on this exact head counts. Never substitute the most recent green run.
-export async function workflow(api, { file, event, head, branch, candidate, pr, dispatch, inputs, wait, evidence }) {
+export async function workflow(api, { file, event, head, branch, candidate, dispatch, inputs, wait, evidence }) {
   const path = 'actions/workflows/' + file;
   let sent = false;
   for (;;) {
@@ -109,7 +117,7 @@ export async function workflow(api, { file, event, head, branch, candidate, pr, 
     requireThat(result && result.total_count <= 100, 'missing workflow or ambiguous run history');
     const run = result.workflow_runs.filter(r => r.head_sha === head && r.event === event &&
       r.head_repository?.full_name === r.repository?.full_name &&
-      r.head_branch === branch && (!pr || r.pull_requests?.some(p => p.number === pr)))
+      r.head_branch === branch)
       .sort((a, b) => b.id - a.id)[0];
     const label = `${file} ${event} ${branch}`;
     if (run) evidence[label] = { id: run.id, attempt: run.run_attempt, head, status: run.conclusion || run.status };
