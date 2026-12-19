@@ -127,7 +127,11 @@ const journals = (ws) => {
   return fs.existsSync(dir) ? fs.readdirSync(dir).sort().map((id) => JSON.parse(fs.readFileSync(path.join(dir, id, 'journal.json'), 'utf8'))) : [];
 };
 const last = (ws) => journals(ws).at(-1) ?? {};
-const tail = (r) => `exit ${r.status}: ${r.stderr.slice(-700)} ${r.stdout.slice(-500)}`;
+const tail = (r) => {
+  const signal = r.signal ? ` (signal ${r.signal})` : '';
+  const error = r.error ? ` (${r.error.code ?? r.error.name}: ${r.error.message})` : '';
+  return `exit ${r.status ?? 'none'}${signal}${error}: ${r.stderr?.slice(-700) ?? ''} ${r.stdout?.slice(-500) ?? ''}`;
+};
 
 try {
   const port = await freePort();
@@ -261,7 +265,10 @@ try {
   const other = up(['--phase', 'commit', '--txn', 'not-this-one']);
   check('a phase refuses a transaction id that is not the unfinished one', other.status === 2 && /is not the unfinished transaction/.test(other.stderr), tail(other));
   const com = up(['--phase', 'commit', '--txn', id, '--yes'], { FIXTURE_DOCTOR_FAIL: '1' });
-  check('--phase commit switches, migrates and verifies; a failing doctor row is reported and does not fail it (D17)', com.status === 0 && /FAIL\s+fixture row/.test(com.stdout) && byId().state === 'verified' && at('dodd-core', '1.3.0') && at('p', '0.4.0'), tail(com));
+  const commitState = byId().state;
+  check('--phase commit switches, migrates and verifies; a failing doctor row is reported and does not fail it (D17)',
+    com.status === 0 && /FAIL\s+fixture row/.test(com.stdout) && commitState === 'verified' && at('dodd-core', '1.3.0') && at('p', '0.4.0'),
+    `${tail(com)}; transaction state ${commitState ?? 'unavailable'}`);
   const fin = up(['--phase', 'finalize', '--txn', id]);
   check('--phase finalize commits and saves the selections', fin.status === 0 && byId().state === 'committed' && current()?.txn === id, tail(fin));
   const gate = spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'packs.mjs'), 'check', '--ws', ws, '--json'], { encoding: 'utf8', env });
@@ -464,18 +471,62 @@ try {
   git(sCore, 'switch', '-q', 'main');
   put(sWs, 'content/.keep', '');
   put(sWs, 'dodd.config.yaml', 'moduleRoots: []\n');
-  const sUp = (args) => spawnSync(process.execPath, [path.join(sCore, 'ops', 'scripts', 'upgrade.mjs'), '--ws', sWs, '--port', port, ...args], { cwd: sCore, encoding: 'utf8', env });
+  const bin = path.join(TMP, 'bin');
+  put(bin, 'pnpm.cmd', '@if "%1"=="--version" (echo %FIXTURE_PNPM%) else (echo installed>>node_modules\\installs)\r\n');
+  put(bin, 'pnpm', '#!/bin/sh\nif [ "$1" = --version ]; then echo "$FIXTURE_PNPM"; else echo installed >> node_modules/installs; fi\n');
+  fs.chmodSync(path.join(bin, 'pnpm'), 0o755);
+  const sEnv = { ...env, APPDATA: bin, npm_config_prefix: bin };
+  for (const key of Object.keys(sEnv)) if (key.toUpperCase() === 'PATH') delete sEnv[key];
+  sEnv.PATH = bin + path.delimiter + process.env.PATH;
+  const sUp = (args, version = '10.33.2', ws = sWs) => spawnSync(process.execPath, [path.join(sCore, 'ops', 'scripts', 'upgrade.mjs'), '--ws', ws, '--port', port, ...args], { cwd: sCore, encoding: 'utf8', env: { ...sEnv, FIXTURE_PNPM: version } });
   const v100 = git(sCore, 'rev-parse', 'HEAD');
   publish('1.1.0', { 'ops/scripts/migrate.mjs': migrateStub(1) });
   const s1 = JSON.parse(sUp(['--check', '--json']).stdout);
   const sFail = sUp(['--yes', '--expected-plan', s1.planId]);
   check('D24: in a single checkout a failed migration resets the checkout to its from revision; journal rolled-back',
     sFail.status === 2 && git(sCore, 'rev-parse', 'HEAD') === v100 && git(sCore, 'status', '--porcelain') === '' && last(sWs).state === 'rolled-back' && last(sWs).layout === 'single', tail(sFail));
-  publish('1.2.0', { 'ops/scripts/migrate.mjs': migrateStub(0) });
+  put(sCore, 'node_modules/installs', '');
+  const installs = () => fs.readFileSync(path.join(sCore, 'node_modules/installs'), 'utf8').trim();
+  publish('1.2.0', { 'ops/scripts/migrate.mjs': migrateStub(0), 'package.json': JSON.stringify({ name: 'dodd-core', packageManager: 'pnpm@10.33.2' }), 'pnpm-lock.yaml': '' });
   const s2 = JSON.parse(sUp(['--check', '--json']).stdout);
+  const before = journals(sWs).length;
+  const newPin = sUp(['--yes'], '9.15.0');
+  check('D24: a pin introduced by the target is checked before creating a journal',
+    newPin.status === 2 && /requires pnpm 10\.33\.2.*found 9\.15\.0/.test(newPin.stderr) && journals(sWs).length === before && git(sCore, 'rev-parse', 'HEAD') === v100, tail(newPin));
   const sOk = sUp(['--yes', '--expected-plan', s2.planId]);
   check('D24: a single checkout fast-forwards to the release and commits the transaction',
     sOk.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.2.0^{commit}') && last(sWs).state === 'committed', tail(sOk));
+
+  publish('1.3.0');
+  const previous = git(sCore, 'rev-parse', 'HEAD');
+  const reflog = git(sCore, 'reflog', '-1', '--format=%gs');
+  const count = journals(sWs).length;
+  const stale = sUp(['--yes', '--to', '1.3.0'], '9.15.0');
+  check('D24: both tags pin 10.33.2, stale PATH leaves HEAD, installs and journal unchanged',
+    stale.status === 2 && /requires pnpm 10\.33\.2.*found 9\.15\.0/.test(stale.stderr) && git(sCore, 'rev-parse', 'HEAD') === previous &&
+    git(sCore, 'reflog', '-1', '--format=%gs') === reflog && installs() === 'installed' &&
+    journals(sWs).length === count && last(sWs).state === 'committed', `journal ${last(sWs).state}, ${tail(stale)}`);
+  const retry = sUp(['--yes', '--to', '1.3.0']);
+  check('D24: correcting PATH allows an immediate retry without recovery',
+    retry.status === 0 && git(sCore, 'rev-parse', 'HEAD') === git(sCore, 'rev-parse', 'v1.3.0^{commit}') && last(sWs).state === 'committed', tail(retry));
+
+  // A driver can have a different PATH when it commits an already prepared transaction.
+  publish('1.4.0');
+  const head = git(sCore, 'rev-parse', 'HEAD');
+  for (const phase of ['commit', 'rollback']) {
+    const ws = path.join(TMP, 'single', phase);
+    put(ws, 'content/.keep', '');
+    put(ws, 'dodd.config.yaml', 'moduleRoots: []\n');
+    const log = installs();
+    const ready = sUp(['--phase', 'prepare'], '10.33.2', ws);
+    const step = (name, version) => sUp(['--phase', name, '--txn', last(ws).id, '--yes'], version, ws);
+    if (phase === 'rollback') step('commit', '10.33.2');
+    const refused = step(phase, '9.15.0');
+    check(`D24: stale PATH at ${phase} finishes rollback, warning if dependencies may have changed`,
+      ready.status === 0 && last(ws).state === 'rolled-back' && git(sCore, 'rev-parse', 'HEAD') === head &&
+      /requires pnpm 10\.33\.2/.test(refused.stderr) && (phase === 'commit' ? refused.status === 2 && installs() === log && !/run pnpm install/i.test(refused.stderr) :
+        refused.status === 0 && installs() !== log && /run pnpm install/i.test(refused.stderr)), `journal ${last(ws).state}, ${tail(refused)}`);
+  }
   }
 
   // ---------- release artifacts: update-acceptance.mjs --artifacts (fixture cores, offline) ----------
@@ -486,7 +537,7 @@ try {
   fs.mkdirSync(tmpRoot);
   const scratchRoot = path.join(tmpRoot, 'dodd-scratch');
   const scratchEnv = { ...env, TMPDIR: tmpRoot, TEMP: tmpRoot, TMP: tmpRoot };
-  const acc = (extra, timeout = 15 * 60_000, more = {}) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
+  const acc = (extra, timeout = 5 * 60_000, more = {}) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
   const folderOf = (r) => /^update-acceptance: (.+?) \(/m.exec(r.stdout)?.[1];
   // A kept install's dependency links point into this checkout: removed first at the end, never followed.
   const linksOf = (dir) => { const nm = path.join(dir, 'node_modules'); for (const n of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, n)); };
@@ -494,6 +545,8 @@ try {
   const ev = path.join(TMP, 'evidence');
   const r = acc(['--evidence', ev]);
   const dir = folderOf(r);
+  // The run takes seconds. If it stalls, the runner's limit must not be the first to notice: say which row, and which command, held it.
+  if (r.error) console.log(`  update-acceptance did not finish (${r.error.code ?? r.error.message}); what it printed:\n${String(r.stdout ?? '').split('\n').map((l) => `    ${l}`).join('\n')}\n  and its newest logs: ${(() => { try { return fs.readdirSync(path.join(ev, 'logs')).slice(-3).join(', '); } catch { return 'none copied'; } })()}`);
   let report = null;
   try { report = JSON.parse(fs.readFileSync(path.join(ev, 'report.json'), 'utf8')); } catch { /* reported below */ }
   for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache', 'a-lock', 'a-changed', 'a-retry']) {
@@ -556,6 +609,10 @@ try {
   const s3 = sig(['--out', ownS, '--evidence', evS3]);
   linksOf(ownS);
   check('update-acceptance --out: on SIGTERM the evidence is still copied and the caller\'s folder stays', s3.status === 143 && logsOf(evS3).length > 0 && fs.existsSync(ownS), tail(s3));
+  // A command that never exits is stopped at its limit and named, not left to hold the run to the caller's limit.
+  const t0 = Date.now();
+  const hung = acc(['--rows', 'a-setup', '--evidence', path.join(TMP, 'evidence-hang')], 60_000, { DODD_UPDATE_ACCEPTANCE_FAULT: 'hang', DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS: '3000' });
+  check('update-acceptance: a command that never exits is stopped at its limit and named, with its log', hung.status !== 0 && !hung.error && Date.now() - t0 < 45_000 && /fault-hang \(pid \d+\) stalled: no exit in 3 s.*fixture: waiting/.test(`${hung.stderr}${hung.stdout}`), tail(hung));
   const inScratch = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, 'mine')]);
   check('update-acceptance: an --out inside the scratch root is refused (the sweeper would remove it), nothing created', inScratch.status === 2 && /inside the scratch root/.test(inScratch.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(inScratch));
 

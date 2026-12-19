@@ -18,11 +18,15 @@
 //     is not configured trusts nobody), and bound to THIS PR into `stage`
 //     (its description ends "pr=<n> base=stage@<sha>"), and
 //   - the base commit of that verdict is part of the history the entry merged onto (the entry's
-//     first parent), so a PASS given against anything else does not count.
+//     first parent), so a PASS given against anything else does not count, and
+//   - when the base classifier (the installed code over the base commit's map) selects EVERY group for the PR, every heavy job of the
+//     head's run concluded `success` in the Actions API (lib/ci-attest.mjs): a PR that edits ci.yml defines its own gates, and a
+//     skipped, cancelled or missing heavy job means no PASS.
 // A first-parent commit that is not such a merge, a chain that does not reach the base, a group
 // with no entry, or any failed lookup fails: unknown is not a pass.
 // A failed lookup is reported as `retry`: the reporter posts nothing for it and tries again.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { attestPr } from './lib/council-pass.mjs';
 import { runGh } from './lib/gh.mjs';
 import { REPO_RE, SHA_RE, baseCovered, councilStatusOf, prNow, trustedCouncilPass, trustedPosters } from './lib/council.mjs';
 
@@ -77,7 +81,7 @@ export const isPermanentError = (e) => /\bHTTP (404|422)\b/.test(String(e?.messa
  * Returns { ok, retry, prs: [{ number, head, problem, transient }], summary }: ok when every
  * entry passes; retry when a lookup failed (nothing is known: do not post a verdict on it).
  */
-export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env), commits, pr = prNow, council = councilStatusOf, covered = baseCovered, expected }) {
+export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env), commits, pr = prNow, council = councilStatusOf, covered = baseCovered, attest = attestPr, expected }) {
   const { entries, problems } = queueEntries(commits ?? groupCommits(repo, base, head, env), base, head);
   if (expected) {
     const want = new Set(expected.map(Number));
@@ -98,10 +102,17 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
         step = 'base';
         if (!t.ok) problem = `${t.reason} (head ${p.head.slice(0, 7)})`;
         else if (!covered(repo, t.binding.baseSha, first, env)) problem = `its council PASS was given against ${t.binding.baseSha.slice(0, 7)}, which is not in the history it merged onto (head ${p.head.slice(0, 7)})`;
+        else {
+          // When the base classifier selects every group (the PR may have edited ci.yml, so its own run could have skipped them), every
+          // heavy job of the head's run must have succeeded, read from the Actions API (lib/ci-attest.mjs).
+          step = 'attest';
+          const a = attest({ repo, number, head: p.head, baseSha: t.binding.baseSha, env });
+          if (!a.ok) problem = `heavy jobs are not attested: ${a.why} (head ${p.head.slice(0, 7)})`;
+        }
       }
       return { number, head: p.head, problem, transient: false };
     } catch (e) {
-      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !(isPermanentError(e) && step !== 'council') };
+      return { number, head: null, problem: `lookup failed (${e.message})`, transient: !((isPermanentError(e) || e.permanent === true) && step !== 'council') };
     }
   });
   const bad = prs.filter((p) => p.problem);

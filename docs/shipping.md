@@ -64,6 +64,40 @@ or enable itself in other workspaces. Knowledge follows the lesson queue.
 Pack issues/PRs target that pack's repository and use its documented checks;
 core-specific pnpm suites and core migration paths apply to core changes only.
 
+### Targeted local checks
+
+From a core checkout with dependencies installed, use this command to run the
+self-test groups that hosted CI selects for the same paths.
+
+```sh
+node ops/scripts/ci-local.mjs --changed
+```
+
+The default comparison is against `origin/stage`. Pass `--base <ref>` to
+compare against `origin/<name>` (or `refs/remotes/origin/<name>`, resolved as
+exactly that ref, so a tag or branch of the same name cannot stand in) or a
+full 40-hex commit id; `HEAD`, `HEAD~n`, tags, branches, short ids and other
+remotes are refused. The base commit is printed. A base equal to HEAD (a fresh
+branch with uncommitted edits) or one ahead of HEAD (a branch behind a fetched
+base) works: the paths come from the merge base to the working tree, uncommitted
+and untracked files included. As for a pull request, the map is read at the base tip and the changed paths are
+taken from the merge base, so a base that has moved on does not add its own
+changes. Local selection compares the index against the merge base, then adds unstaged
+edits and untracked files Git does not ignore. A rename includes both paths.
+The command reports the selected groups and
+skipped steps, runs typecheck and the applicable CI setup and self-tests, and
+prints the total time. The groups are selected with the path map committed at
+the base (`.github/path-map.json` at `--base`), never the working tree's, so
+editing the map cannot narrow the local run; a base without a map selects every
+group, and a change to a self-protected path (the map, its loader, the selector,
+`ci.yml`) selects every group, as in CI. When the changed paths select no
+self-tests, such as for a docs-only change, no self-test runs. After the steps
+the command also runs the always-run checks: the leak scan, the changelog check
+(`changelog-check.mjs --base <ref>`, committed changes only) and, with
+`--pr-text <file>` (the PR title and body), the leak scan of that text as
+`pr-text.yml` runs it. Add `--list` to preview the commands. Dashboard browser
+end-to-end tests run separately in hosted CI and are omitted from the local replay.
+
 ### Platform and harness support
 
 Record the support declaration for Dodd machinery in the task, brief or proposal
@@ -90,7 +124,7 @@ Unrelated workspace content edits follow the local path above.
 
 ### macOS CI
 
-`ci.yml` runs a focused Node 24 check on hosted `macos-latest`. It records the
+`ci.yml` runs a focused Node 26 check on hosted `macos-latest`. It records the
 OS and Node architecture, installs from the frozen lockfile, loads native SQLite,
 and tests setup, launcher ownership and ports, staging pack roots (pipeline
 part 2) and the content index. It builds the dashboard once. The existing
@@ -134,8 +168,8 @@ handoff or diagnostic.
 ### Review tier classifier
 
 `ops/scripts/review-tier.mjs` gives a diff its review tier from the changed paths,
-with no model and no network beyond read-only `gh api` GETs. It only classifies:
-no workflow or skill calls it. CI runs it only through its self-test
+with no model and no network beyond read-only `gh api` GETs. It only classifies. `council-status.mjs`
+runs its `--pr` mode before it records a PASS (below); CI runs it through its self-test
 (`review-tier.selftest.mjs`, in the `checks` job).
 
 ```
@@ -157,6 +191,31 @@ diff is the highest tier of its files:
 | T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
 | T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
 
+**Spelling.** A path is classified as the file system would read it, and never lighter. The classifier drops `.` segments
+(`ops/scripts/./review-tier.mjs` is `ops/scripts/review-tier.mjs`; `..`, empty segments and absolute paths are exit 2). The
+`SELF_PROTECTED` list and the T1 place rules are matched **case-folded and Windows-tolerant** (`foldPath`: lower case, no `.` segment, no
+alternate-data-stream suffix, no trailing dots or spaces), so `OPS/scripts/release.mjs` and `.GitHub/workflows/ci.yml` are T1, and the CI group
+selector treats them as protected too. A T2 or T3 place stays case-sensitive: `DOCS/a.md` is T2, never T3, and an instruction file in
+another case (`docs/claude.md`) is still an instruction. 8.3 short names (`REVIEW~1.MJS`) cannot be resolved by reading a string and are
+not folded. Nothing here lowers a tier.
+
+**Place tiers are data.** Which path is T1, T2 or T3 is the `tiers` list of `.github/path-map.json`
+(first match wins, a path no rule names is T2; `except` removes a path from a rule), read through
+`ops/scripts/lib/path-map.mjs`. The classifier keeps only invariants, and they can only raise a
+tier whatever the map says: code is never T3, an instruction file is at least T2, CSS and SVG are
+read as whole files, the `T1_TOKENS` path words apply, every path in `SELF_PROTECTED` (the map, its
+loader, the classifier, the selector, `.github/**`, the council scripts) is T1, and a mode, symlink
+or submodule change is T1. An invariant that lifts a tier lets the next one run, so a code file a
+map calls T3 still meets the path words. The loader refuses an unknown tier, class or key, and a map that cannot be read is exit 2, never
+a lighter tier. `tiers` must not be empty and the map text must not repeat a key (`JSON.parse`
+would keep the last). In git mode the map is the classifier's own checkout's: a `--cwd` (or current folder) that
+is another repository with a map of its own is refused. In `--pr` mode the classifier is this checkout's (the installed
+core's) and the map is the one **committed at the PR's base commit**, read through the API (`source.map` says `base`): the
+head's map is never read, so a PR cannot lighten its own tier by editing the map. A base with no map, a map that is not a regular
+file, or a schema this code does not know is exit 2. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
+(`fixtures/review-tier-legacy.mjs`) on every tracked path, and `fixtures/path-map-p004-run.mjs` is
+the read-only run over the merged pull requests.
+
 Code is never T3. Instruction paths are checked before any test or docs marker, and a
 test counts only when its name says so or it is fixture data; a file in a test folder
 that merely runs tests is T2. A CSS file or docs SVG is T3 only when its whole content
@@ -174,6 +233,14 @@ and new path, so moving code into `docs/` stays T2. A diff with no files is T2.
 least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`.
 A floor can raise a tier, never lower one. Run `node ops/scripts/review-tier.selftest.mjs`
 after changing a rule.
+
+### Evidence checker
+
+`ops/scripts/evidence.mjs` records the checks an agent PR claims (`run`), builds the
+evidence pack for the PR body (`build`) and verifies it (`check --pr <n|url>`: the pack
+against the PR head and the hosted CI, failing closed). `node ops/scripts/evidence.mjs selftest`
+runs in the `checks` job (`ci-parallel-checks-scripts.mjs`). It reads GitHub only through
+read-only `gh api` GETs and takes no workspace configuration.
 
 ## The life of a core change
 
@@ -241,7 +308,7 @@ follows it.
    to hear about. Merge
    with a merge commit (squash and rebase are disabled on the repo) when it passes
    and the maintainer approves. **PRs reach `stage` through the merge queue
-   once it is live** ("Landing: merge queue" below, not applied yet): the author turns on auto-merge
+   once it is live** ("Landing: merge queue" below; live on Dodd-Zone/dodd since 2026-12-19): the author turns on auto-merge
    when opening the PR and GitHub lands it once CI and the council have passed its exact head.
    `train.mjs land` ("Merge train", the way in until then and the fallback after) is the other way; nobody
    merges a PR into `stage` by hand. A PR into `main` fails CI unless it is
@@ -275,6 +342,16 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 - **The gates enforce the binding**: a PASS counts only for that PR (a status copied to another
   head or PR does not), only when it was given against `stage`, and only when its base commit is
   part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
+- **A PASS also needs the tier and the evidence** (`lib/council-pass.mjs`, both run as child processes of the
+  checkout that runs `council-status`, never the PR's). The script computes the tier itself with
+  `review-tier --pr` (the base commit's map, above) and puts it in the description (`PASS T1 ...`; `PASS T1 (computed T3)`
+  when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when
+  `evidence check --pr <n>` does not pass, when the evidence pack's tier is lighter than the computed tier, or when the PR's
+  head or base moved while it checked (the PR is read again right before the post). A tier or evidence tool that cannot
+  run is a refusal too. **When the PR changes `.github/workflows/ci.yml`**, the head's file must also pass the **base's** workflow lint
+  (`lib/workflow-lint.mjs` of the checkout that runs the script, the map and the lint rules of the base commit, the file read at the
+  head through the API): a PR's own `ci.yml` defines the `changes` job and the gates, so only a lint that is not the PR's can check them.
+  FIX and HOLD need none of it.
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
 - **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can
@@ -362,7 +439,22 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    equal the head the group merged** (a push after the PASS fails the group: the commit that lands
    is the commit that was reviewed), and that head must carry `dodd/council` = success created by
    the app's bot, bound to that PR into `stage`, with its base commit in the history the entry
-   merged onto. The PR numbers the commits name must be exactly the ones the queue lists for the
+   merged onto. **Heavy-job attestation:** when the base classifier (`review-tier --pr`: the installed code over the
+   map at the PR's base commit) selects *every* CI group for the PR (a self-protected path such as `ci.yml`,
+   an unmapped path, a symlink or a mode change), every heavy job of the head's `ci.yml` run must have concluded
+   `success` in the Actions API (`lib/ci-attest.mjs`): a PR that edits `ci.yml` defines its own gates and could have skipped
+   them. The heavy jobs are the ones of the *base's* `ci.yml` (not in the map's `always`, not `ci-summary`; the `checks` Node 26
+   leg), read from the newest `ci.yml` run **of that pull request** on the head. GitHub fills a run's `pull_requests` from the pull request as it is *now*,
+   so that list alone proves nothing; the run must be a `pull_request` run of the pull request's own head branch and repository
+   (the pull request must be from a branch of this repository, not a fork), list this pull request and no other, and have been created
+   strictly after the pull request's base branch last changed (the latest `base_ref_changed` or `automatic_base_change_succeeded` event of its
+   timeline: a retarget by hand, or by GitHub when the branch it was based on is deleted; a timeline that cannot be
+   read fails closed). So another pull request's, another branch's, another event's or a fork's run on the same commit attests
+   nothing, and a retargeted or stacked pull request needs a **push of a new commit, or a close and reopen**, after its retarget before council-status
+   will attest it (a re-run keeps the run's old creation time, and the `pull_request` trigger does not fire on a retarget). The jobs must be
+   those of the run's latest attempt, with exactly one job per name. A skipped, cancelled, failed, duplicated or missing job, an unfinished
+   run or no run fails the group; a lookup that fails is a retry, but a base map this code cannot use (unknown schema, not a regular file)
+   fails it, since retrying will not help. The PR numbers the commits name must be exactly the ones the queue lists for the
    group (every page of entries is read; a queue too long to read fails closed), because a merge
    commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
    chain that does not reach the base, a commit that is not a PR merge and a group with no PR
@@ -1164,7 +1256,10 @@ doctor's integrity row (docs/setup.md).
   differs. So a tag moved after the check, followed by "Re-run failed jobs", cannot
   mix in a platform built from an unchecked commit.
 - **Build** (one job per platform, Node 24: `windows-latest`, `ubuntu-latest`,
-  `macos-latest`): `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
+  `macos-latest`): The bundled better-sqlite3 binary matches the minimum supported
+  Node ABI so a clean Node 24 install can use `--from` offline. On Node 26,
+  `ensure-native` may need to download a matching binary as before. The job runs
+  `build-artifact.mjs --tag <tag> --skip-typecheck` (the release
   commit's CI typechecked it), then `artifact-check.mjs --tag <tag>` and the
   extracted artifact's own `core-only-smoke.mjs --core`. Each job hands over exactly
   its three files: the tarball, the manifest and the tarball's `.sha256`. macOS is not
@@ -1642,6 +1737,8 @@ node ops/scripts/upgrade.mjs --ws <workspace>
   - there are uncommitted changes;
   - there are local commits the release does not contain (push them as a branch
     and open a PR first);
+  - a single checkout would install dependencies with a pnpm version that differs
+    from the release's pin. Correct the version and retry;
   - any process runs from the core checkout. Installing over files a running
     process holds open fails on Windows. That includes the dashboard, and **every
     Claude session**, which starts the Dodd MCP server from the core, idle or
@@ -1873,9 +1970,12 @@ and run `--recover --yes` again, or keep the files as they are with `--recover -
 core link at all, so each journal folder has `recover.cmd` and `recover.sh` that call
 the old core by its real path.
 
-**A single checkout** (no versions layout) keeps the journal and the lock handling, but
-nothing can be installed before the stop: commit fast-forwards and installs, and a
-rollback resets each checkout to the revision it started from and installs again.
+**A single checkout** (no versions layout) checks the pnpm pin of each target with a
+lockfile before it opens a transaction. If the launcher supplies the wrong version,
+correct it and retry immediately. Commit fast-forwards and installs after the stop.
+Rollback resets each checkout and reinstalls unless the version check stopped that
+checkout before install. If the restored release requires a different pnpm, rollback
+finishes with a warning to run `pnpm install` there before restarting.
 
 **Release artifacts** (a core installed by `dodd setup` or the bootstrap CLI, or a git core
 moved with `--dist artifact`). Only the install step of prepare differs; commit, finalize,
@@ -2222,6 +2322,9 @@ lessons, pending migrations, and whether each pack's `requires.core` fits this c
 It changes nothing ([maintenance.md](maintenance.md), "Checking an install").
 
 ## Packs and core versions
+
+Use the [official pack batch](pack-batch.md) to check compatibility before
+publishing a core minor. Run it separately from the core release command.
 
 A pack's module manifests may say which cores they work with:
 

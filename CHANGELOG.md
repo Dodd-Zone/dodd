@@ -12,6 +12,32 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.64.0 (2026-12-19)
+
+- **Added:** Run path-selected local checks with ci-local --changed
+- **Added:** The PR evidence checker (`ops/scripts/evidence.mjs`) now ships in core with its self-test, so PR gates can rely on a tracked copy.
+- **Added:** Preview official pack compatibility — inspect core ranges, release assets and manual tags without changing repositories.
+- **Added:** Prepare compatibility pull requests — update official pack ranges on review branches and verify the candidate against the hosted matrix.
+- **Added:** Publish reviewed official packs — after a maintainer merges the compatibility and Release PRs, tag the Release PR's merge commit with an annotated v<version> (no GitHub Release). A pack counts as released with an annotated tag on main, adopted packs can block ready, and a not-ready run exits 1.
+- **Changed:** Source installs now use pnpm 10.33.2 and share the pnpm 10 store across worktrees.
+- **Changed:** The merge-queue reporter attests the heavy CI jobs when every group was required, and a PASS lints the head's ci.yml with the base's lint
+- **Changed:** A council PASS computes the review tier from the base map and requires the evidence check on the exact head
+- **Changed:** CI uses Node 26 by default — The minimum supported version and the native SQLite binary in release artifacts stay on Node 24.
+- **Changed:** The CI path map is now a data file, `.github/path-map.json`, read by a new loader — which self-tests a pull request runs does not change.
+- **Changed:** A pull request that edits the CI path map, its loader, the selector or the workflow now always runs every self-test group, and the map is linted for dead, shadowed and unused entries.
+- **Changed:** The review tier's place rules (which paths are T1, T2 or T3) now live in .github/path-map.json; review-tier.mjs keeps only the invariants, which can only raise a tier.
+- **Changed:** A pull request that adds, removes or changes a symlink or submodule, or changes a file's mode, now runs every self-test group, whatever the path (a symlink under docs/ no longer counts as a doc).
+- **Changed:** `ci-local --changed` now selects checks with the path map of the base, not the working tree's, and also runs the changelog check and the PR text scan; a lint keeps `ci.yml` and the path map in agreement (`ci-summary` must run with exactly `if: always()` and be the only job displayed as `ci-summary`, a gated job's `if:` must be in the canonical form with `!cancelled()` and the success result, its step gates may name only the groups its own gate names, and `CI_GROUPS` may not be overridden).
+- **Fixed:** Recognize an exited updater during recovery
+- **Fixed:** A protected path written in another case or with a dot segment is T1, and the workflow lint refuses more ways around the group gates
+- **Fixed:** Check selected paths for links and junctions — content commits stage a private snapshot and recheck selections before committing. A commit never reverts a commit made meanwhile, and a failed index update keeps the commit and exits 3. Commit hooks run on the scanned tree (index entries a pre-commit hook adds are not committed; Git 2.36+ or Linux/macOS), and commit signing no longer applies. Setup rejects Windows device names and colons in the folders it creates on every platform, and in parent folders on Windows.
+- **Fixed:** Safer scratch cleanup on mounted volumes — The sweep leaves volume metadata and incompletely inspected folders alone, reports why and continues with readable folders.
+- **Fixed:** A stalled command in the release-artifact acceptance run now fails its row by name, and a timed-out CI suite lists the processes still running, instead of the job hanging for 15 minutes with no sign of where.
+
+### Upgrade notes
+
+See [`changelog/0.64.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.64.0/changelog/0.64.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.63.0 (2026-12-18)
 
 - **Added:** A scheduled council-queue-reporter job posts the required dodd/council status on merge-queue commits as the council GitHub App, outside any workflow.

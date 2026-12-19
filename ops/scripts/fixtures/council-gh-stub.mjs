@@ -1,6 +1,7 @@
 // A stand-in for gh (DODD_GH_BIN) over a JSON state file (STUB_STATE), for the
 // council-status and council-gate self-tests. Serves (query strings ignored):
-//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha? }
+//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, headRepo?, headRef? (default branch-<n>), baseRepo?, body?, changedFiles?, headSeq?, baseSeq? }; headSeq and baseSeq = the
+//                                              head or base to answer on the 1st, 2nd, ... read (the last one sticks): a PR that moves
 //   GET .../commits/<sha>/statuses             state.statuses[sha], newest first, each { context, state,
 //                                              description, creator: { login, id } }
 //   GET .../commits/<sha>/status               the combined status (newest status of each context)
@@ -17,16 +18,39 @@
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/<a>...<b> with --jq        state.commits = [{ sha, parents: [..], subject }], printed as the
 //                                              "sha<TAB>parents<TAB>subject" lines the gate's jq produces
+//   state.canned[<endpoint or endpoint?query>]  a fixed answer for any other GET (checked first): a value; { lines: [..] } printed one
+//                                              JSON object per line (a --jq listing); { seq: [v1, v2, ..] } v1 on the 1st read, v2 on the 2nd, ...
+//                                              (the last one sticks); { fail: "text" } fails with that text. Every canned read is logged in state.calls.
 // STUB_FAIL=<substring> fails any call whose endpoint contains it.
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const file = process.env.STUB_STATE;
 const st = JSON.parse(fs.readFileSync(file, 'utf8'));
-const full = args.slice(1).find((a) => !a.startsWith('--')) ?? '';
+const rest = args[1] === '-X' ? args.slice(3) : args.slice(1); // evidence.mjs calls: gh api -X GET <endpoint>
+const full = rest.find((a) => !a.startsWith('--')) ?? '';
 const endpoint = full.split('?')[0];
 if (process.env.STUB_404 && full.includes(process.env.STUB_404)) { process.stderr.write('HTTP 404: Not Found\n'); process.exit(1); }
 if (process.env.STUB_FAIL && full.includes(process.env.STUB_FAIL)) { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
 const out = (v) => { process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v)); process.exit(0); };
+const hit = st.canned?.[full] ?? st.canned?.[endpoint];
+if (hit !== undefined) {
+  let v = hit;
+  st.counts ??= {};
+  if (v?.seq) { const k = st.counts[endpoint] ?? 0; st.counts[endpoint] = k + 1; v = v.seq[Math.min(k, v.seq.length - 1)]; }
+  // GitHub fills a run's pull_requests from the pull requests as they are NOW (open, same head commit and branch; none for a fork's run),
+  // not as they were when the run ran: a run that does not set pull_requests gets that list here.
+  const runsOf = /^repos\/([^/]+\/[^/]+)\/actions\/runs$/.exec(endpoint);
+  if (runsOf && Array.isArray(v?.workflow_runs)) {
+    const now = (r) => (r.head_repository?.full_name !== runsOf[1] ? [] : Object.entries(st.prs ?? {})
+      .filter(([n, p]) => p.state === 'open' && p.head === r.head_sha && (p.headRef ?? `branch-${n}`) === r.head_branch)
+      .map(([n, p]) => ({ number: Number(n), head: { sha: p.head, ref: r.head_branch }, base: { ref: p.base ?? 'stage', sha: p.baseSha ?? 'b'.repeat(40) } })));
+    v = { ...v, workflow_runs: v.workflow_runs.map((r) => (r.pull_requests === undefined ? { ...r, pull_requests: now(r) } : r)) };
+  }
+  st.calls = [...(st.calls ?? []), full];
+  fs.writeFileSync(file, JSON.stringify(st));
+  if (v?.fail) { process.stderr.write(v.fail + '\n'); process.exit(1); }
+  out(v?.lines ? v.lines.map((l) => JSON.stringify(l)).join('\n') + '\n' : v);
+}
 let m;
 if (endpoint === 'graphql') {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
@@ -38,15 +62,25 @@ if (endpoint === 'graphql') {
   }
   out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queue } } } } });
 }
-if ((m = /^repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(endpoint))) {
-  const p = st.prs[m[1]];
+if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
+  const p = st.prs[m[2]];
   if (!p) { process.stderr.write('HTTP 404\n'); process.exit(1); }
-  out({ number: Number(m[1]), state: p.state, head: { sha: p.head }, base: { ref: p.base ?? 'stage', sha: p.baseSha ?? 'b'.repeat(40) } });
+  let [head, baseSha] = [p.head, p.baseSha ?? 'b'.repeat(40)];
+  if (p.headSeq || p.baseSeq) {
+    st.counts ??= {};
+    const k = st.counts['pr' + m[2]] ?? 0;
+    st.counts['pr' + m[2]] = k + 1;
+    const at = (seq, d) => (seq ? seq[Math.min(k, seq.length - 1)] : d);
+    [head, baseSha] = [at(p.headSeq, head), at(p.baseSeq, baseSha)];
+    fs.writeFileSync(file, JSON.stringify(st));
+  }
+  out({ number: Number(m[2]), state: p.state, head: { sha: head, ref: p.headRef ?? `branch-${m[2]}`, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, body: p.body ?? '', changed_files: p.changedFiles });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/statuses$/.exec(endpoint))) out(st.statuses[m[1]] ?? []);
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint))) {
   const seen = new Set();
-  out({ state: 'pending', statuses: (st.statuses[m[1]] ?? []).filter((s) => !seen.has(s.context) && seen.add(s.context)) });
+  const cur = (st.statuses[m[1]] ?? []).filter((s) => !seen.has(s.context) && seen.add(s.context));
+  out({ sha: m[1], total_count: cur.length, state: !cur.length || cur.some((s) => s.state === 'pending') ? 'pending' : cur.every((s) => s.state === 'success') ? 'success' : 'failure', statuses: cur });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }

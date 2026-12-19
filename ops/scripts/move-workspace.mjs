@@ -55,6 +55,7 @@ import { claudeKey, makeRewriter, normalizeWinPath, rewriteJson, rewriteRelative
 import { runPnpm } from './lib/pnpm.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { openSqlite } from './lib/sqlite.mjs';
+import { isVolumeFolder, isVolumeRoot } from '../../packages/core-lib/src/volume-folders.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
@@ -75,12 +76,12 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
 const lower = (p) => normalizeWinPath(p).toLowerCase();
 const under = (p, root) => { const a = lower(p); const b = lower(root); return a === b || a.startsWith(b + '\\'); };
 
-function walk(dir, test, out = []) {
+function walk(dir, test, out = [], strict = false) {
   let entries = [];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (err) { if (strict) throw err; return out; }
   for (const e of entries) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, test, out);
+    if (e.isDirectory()) walk(p, test, out, strict);
     else if (test(p)) out.push(p);
   }
   return out;
@@ -240,6 +241,53 @@ function defaultBackupDir() {
   return path.join(dir, `move-backup-${manifest.createdAt.replace(/[:.]/g, '-')}`);
 }
 
+// Discover and check transcript access before even the temporary rename probes.
+const projectsDir = path.join(HOME, '.claude', 'projects');
+const projectDirs = [];
+try {
+  const root = fs.statSync(projectsDir, { throwIfNoEntry: false });
+  if (root) {
+    const mounted = isVolumeRoot(projectsDir);
+    for (const name of fs.readdirSync(projectsDir)) {
+      if (mounted && isVolumeFolder(name)) {
+        console.warn(`skipped volume folder: ${name}`);
+        continue;
+      }
+      const dir = path.join(projectsDir, name);
+      if (!fs.statSync(dir).isDirectory()) continue;
+      let project = moves.find(m => claudeKey(m.from) === name)?.from;
+      if (!project) {
+        for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).slice(0, 20)) {
+          const head = fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 200000);
+          for (const m of head.matchAll(/"cwd":"((?:[^"\\]|\\.)*)"/g)) {
+            const cwd = JSON.parse(`"${m[1]}"`);
+            if (/^[A-Za-z]:/.test(cwd) && claudeKey(cwd) === name) { project = cwd; break; }
+          }
+          if (project) break;
+        }
+      }
+      if (!project || !moves.some(m => under(project, m.from))) continue;
+      const files = walk(dir, p => p.endsWith('.jsonl'), [], true);
+      for (const file of files) fs.accessSync(file, fs.constants.R_OK);
+      projectDirs.push({ name, newName: claudeKey(finalOf(project)), files: files.map(file => path.relative(dir, file)) });
+    }
+  }
+} catch (err) {
+  fail(`Claude transcript preflight failed (${err.code ?? 'invalid record'}): ${err.path ?? projectsDir}. Nothing moved.`);
+}
+
+// A session folder renamed onto one that already exists is merged entry by entry and
+// a shared entry stays behind, so its transcripts would no longer be where they are
+// rewritten. Refuse that before anything moves.
+for (const p of projectDirs) {
+  const target = path.join(projectsDir, p.newName);
+  const vacated = projectDirs.some((o) => o !== p && o.name === p.newName && o.newName !== o.name);
+  if (p.newName === p.name || vacated || !fs.existsSync(target)) continue;
+  const taken = new Set(fs.readdirSync(target));
+  const shared = fs.readdirSync(path.join(projectsDir, p.name)).filter((e) => taken.has(e));
+  if (shared.length) fail(`Claude session folder ${p.newName} already exists and shares ${shared.join(', ')} with ${p.name}. Nothing moved. Merge or remove one of them first.`);
+}
+
 // Every folder must be free to rename before the first one moves: a folder that a
 // program holds open (an Explorer window, an editor, a terminal whose current folder
 // is inside it) fails with EBUSY or EPERM, and would stop the move halfway. Each is
@@ -335,31 +383,10 @@ for (const j of junctions) if (!moves.some((m) => lower(m.from) === lower(j))) f
 
 // ------------------------------------------------------------------ 2. Claude Code
 
-const projectsDir = path.join(HOME, '.claude', 'projects');
 let transcripts = 0;
 let cwdFields = 0;
 const keyRenames = [];
-const projectDirs = [];
-if (isDir(projectsDir)) {
-  for (const name of fs.readdirSync(projectsDir)) {
-    const dir = path.join(projectsDir, name);
-    if (!isDir(dir)) continue;
-    // The project path is the cwd whose folder name equals this folder's name.
-    let project = moves.flatMap((m) => [m.from]).find((p) => claudeKey(p) === name) || null;
-    if (!project) {
-      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).slice(0, 20);
-      for (const f of files) {
-        const head = fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 200000);
-        for (const m of head.matchAll(/"cwd":"((?:[^"\\]|\\.)*)"/g)) {
-          const cwd = JSON.parse(`"${m[1]}"`);
-          if (/^[A-Za-z]:/.test(cwd) && claudeKey(cwd) === name) { project = cwd; break; }
-        }
-        if (project) break;
-      }
-    }
-    if (!project || !moves.some((m) => under(project, m.from))) continue;
-    projectDirs.push({ name, newName: claudeKey(finalOf(project)) });
-  }
+if (projectDirs.length) {
   // A folder renamed into another's old name waits until that one is renamed.
   const queue = projectDirs.filter((p) => p.newName !== p.name);
   const ordered = [];
@@ -379,8 +406,9 @@ if (isDir(projectsDir)) {
       else rename(path.join(dir, e), path.join(target, e));
     }
   }
-  for (const { name, newName } of projectDirs) {
-    for (const f of walk(path.join(projectsDir, APPLY ? newName : name), (p) => p.endsWith('.jsonl'))) {
+  for (const { name, newName, files } of projectDirs) {
+    for (const relative of files) {
+      const f = path.join(projectsDir, APPLY ? newName : name, relative);
       const text = fs.readFileSync(f, 'utf8');
       if (!rw.mentions(text)) continue;
       let n = 0;

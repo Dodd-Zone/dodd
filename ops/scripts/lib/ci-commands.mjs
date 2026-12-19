@@ -11,18 +11,30 @@ import { runPnpm } from './pnpm.mjs';
 
 export const CI_FILE = path.join('.github', 'workflows', 'ci.yml');
 
-/** The `- run:` commands of a workflow's text, in order, minus `pnpm install`. */
-export function parseCiCommands(text) {
-  return [...String(text).matchAll(/^\s*- run: (.+)$/gm)]
-    .map((m) => m[1].trim())
-    .filter((c) => c && !/^pnpm install\b/.test(c));
+/** The single-line run steps and their conditions, in workflow order. */
+export function parseCiSteps(text) {
+  return [...String(text).matchAll(/^([ \t]*)- run: ([^\r\n]+)((?:\r?\n\1 {2}[^\r\n]*)*)/gm)]
+    .map(([, indent, run, keys]) => ({
+      command: run.trim(),
+      condition: keys.split(/\r?\n/).find((line) => line.startsWith(`${indent}  if:`))?.trim().slice(3).trim(),
+    }))
+    .filter(({ command }) => command && !/^pnpm install\b/.test(command));
 }
 
-/** The CI commands of the checkout at `dir`; throws when it has no ci.yml. */
-export function ciCommands(dir) {
+/** The `- run:` commands of a workflow's text, in order, minus `pnpm install`. */
+export function parseCiCommands(text) {
+  return parseCiSteps(text).map(({ command }) => command);
+}
+
+/** The CI steps of the checkout at `dir`; throws when it has no ci.yml. */
+export function ciSteps(dir) {
   const file = path.join(dir, CI_FILE);
   if (!fs.existsSync(file)) throw new Error(`no ${file}: nothing to check with`);
-  return parseCiCommands(fs.readFileSync(file, 'utf8'));
+  return parseCiSteps(fs.readFileSync(file, 'utf8'));
+}
+
+export function ciCommands(dir) {
+  return ciSteps(dir).map(({ command }) => command);
 }
 
 /**

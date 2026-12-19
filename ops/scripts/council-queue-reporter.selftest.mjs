@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { configKey, queueGroups, skipReason, statusFor } from './council-queue-reporter.mjs';
 import { appEnv, councilConfig } from './lib/council.mjs';
+import { world as prWorld } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -43,14 +44,18 @@ const GB = sha('c');
 const G1 = sha('d');
 const G2 = sha('f');
 const PIN = (n, at = GB) => [{ context: 'dodd/council', state: 'success', description: `PASS T1 pr=${n} base=stage@${at}`, creator: { login: 'council-app[bot]', id: 5001 } }];
-const world = (extra = {}) => ({
+// each PR's API surface for the attestation (a ci.yml change, so every group, with every heavy job green): fixtures/council-pr-world.mjs
+const w12 = prWorld({ number: 12, head: sha('1'), extraBases: [GB] });
+const w9 = prWorld({ number: 9, head: sha('2'), extraBases: [GB] });
+const world = ({ canned = {}, ...extra } = {}) => ({
+  canned: { ...w12.canned, ...w9.canned, ...canned },
   commits: [
     { sha: sha('1'), parents: [GB], subject: 'PR 12: a change' },
     { sha: G1, parents: [GB, sha('1')], subject: 'Merge pull request #12 from o/x' },
     { sha: sha('2'), parents: [GB], subject: 'PR 9: a change' },
     { sha: G2, parents: [G1, sha('2')], subject: 'Merge pull request #9 from o/y' },
   ].map((c) => ({ sha: c.sha, parents: c.parents, subject: c.subject })),
-  prs: { 12: { state: 'open', head: sha('1') }, 9: { state: 'open', head: sha('2') } },
+  prs: { 12: w12.pr, 9: w9.pr },
   statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9) },
   queue: [
     { state: 'AWAITING_CHECKS', baseCommit: { oid: GB }, headCommit: { oid: G1, committedDate: new Date(Date.now() - 12_000).toISOString() }, pullRequest: { number: 12 } },
@@ -87,7 +92,7 @@ r = run(['--repo', REPO]);
 check('a second run posts nothing (the app already reported the same verdict)', r.status === 0 && get().posts.length === 2 && /unchanged success/.test(r.stdout), { r, posts: get().posts.length });
 
 // --- a failure: PR 9 was pushed after its PASS
-put(world({ prs: { 12: { state: 'open', head: sha('1') }, 9: { state: 'open', head: sha('7') } } }));
+put(world({ prs: { 12: w12.pr, 9: { ...w9.pr, head: sha('7') } } }));
 r = run(['--repo', REPO]);
 st = get();
 check('a PR pushed after the group took it: success on the first group, failure naming it on the second', r.status === 0 && st.posts.length === 2 && st.posts[0].state === 'success' && st.posts[1].state === 'failure' && /#9 was merged at 2222222 but its head is now 7777777/.test(st.posts[1].description), { r, posts: st.posts });
@@ -176,8 +181,23 @@ put(two({ queue: [one(0, G2, GB, 12), one(0, G2, G1, 9)] }));
 r = run(['--repo', REPO]);
 check('entries of one group that disagree on its base: nothing posted, exit 1', r.status === 1 && get().posts.length === 0 && /disagree on its base/.test(r.stdout), r);
 
+// --- the attestation of the heavy jobs: a PASS is posted on a group only when every PR that needed every group has them green
+const jobsOf = (n, head, jobs) => prWorld({ number: n, head, extraBases: [GB], jobs }).canned;
+put(world({ canned: jobsOf(9, sha('2'), { 'checks-scripts': 'skipped' }) }));
+r = run(['--repo', REPO]);
+st = get();
+check('a PR with a skipped heavy job (every group required): its group gets a failure, the group without it a success', r.status === 0 && st.posts.length === 2 && st.posts.find((p) => p.sha === G1)?.state === 'success' && st.posts.find((p) => p.sha === G2)?.state === 'failure' && /#9 heavy jobs are not attested: .*checks-scripts: skipped/.test(st.posts.find((p) => p.sha === G2).description), { r, posts: st.posts });
+put(world({ canned: jobsOf(12, sha('1'), { 'dashboard-e2e': 'cancelled' }) }));
+r = run(['--repo', REPO]);
+st = get();
+check('a cancelled heavy job in the first group: that group gets a failure naming it', st.posts.find((p) => p.sha === G1)?.state === 'failure' && /dashboard-e2e: cancelled/.test(st.posts.find((p) => p.sha === G1).description), { r, posts: st.posts });
+put(world({ canned: { [`repos/${REPO}/actions/runs/${5000 + 12}/jobs`]: { fail: 'HTTP 500: stub failure' } } }));
+r = run(['--repo', REPO]);
+st = get();
+check('an Actions API lookup that fails is a retry: nothing is posted for that group', r.status === 1 && !st.posts.some((p) => p.sha === G1) && /group ddddddd.*retry/.test(r.stdout), { r, posts: st.posts });
+
 // --- permanent lookup errors are a verdict; transient ones post nothing
-put(world({ prs: { 12: { state: 'open', head: sha('1') } } }));
+put(world({ prs: { 12: w12.pr } }));
 r = run(['--repo', REPO]);
 check('a PR that cannot be found (HTTP 404) is a failure verdict on its group, not a retry', get().posts.some((p) => p.sha === G2 && p.state === 'failure') && !/retry/.test(r.stdout), { r, posts: get().posts });
 

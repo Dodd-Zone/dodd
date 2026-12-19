@@ -79,6 +79,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
       - name: Which tag
         id: tag
         env:
@@ -172,6 +176,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Ship better-sqlite3 for the minimum supported Node ABI so Node 24 can
+      # install offline with --from. Node 26 keeps using ensure-native to repair it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -236,6 +242,10 @@ jobs:
         with:
           name: ${{ needs.tag.outputs.prefix }}dodd-core-darwin-arm64
           path: in/darwin-arm64
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
       - name: Take the expected files and combine SHA256SUMS
         env:
           TAG: ${{ needs.tag.outputs.tag }}

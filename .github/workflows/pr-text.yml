@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
       - name: Leak scan of the PR title and body
         env:
           LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}

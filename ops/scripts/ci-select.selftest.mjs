@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 import { gitIn, reusablePushRun, trainCandidate } from './lib/release-flow.mjs';
 import { buildPackageSuites } from './ci-parallel-packages.mjs';
 
@@ -38,7 +39,8 @@ for (const f of ['package.json', 'pnpm-lock.yaml', '.github/workflows/ci.yml', '
 }
 check('unmapped beside a dashboard file: still every group', groups(['apps/control-plane/app/page.tsx', 'package.json']) === CI_GROUPS.join(' '));
 check('control-plane-only: every group but hooks', groups(['apps/control-plane/app/page.tsx', 'apps/control-plane/lib/x.ts']) === 'packages scripts dashboard');
-check('Windows separators are normalized', groups(['migrations\\0001-x.mjs']) === 'scripts dashboard');
+check('Git paths with leading spaces or literal backslashes are not classified as docs',
+  [' docs/a.md', 'docs\\a.md'].every((file) => groups([file]) === CI_GROUPS.join(' ')));
 check('no group name contains another (ci.yml matches by substring)', CI_GROUPS.every((a) => CI_GROUPS.every((b) => a === b || !a.includes(b))));
 check('plugins: every group', groups(['plugins/dodd/hooks/git-guard.mjs']) === CI_GROUPS.join(' '));
 check('ops: every group', groups(['ops/scripts/train.mjs']) === CI_GROUPS.join(' '));
@@ -124,6 +126,27 @@ check('every group (a push): every job runs', HEAVY.every((j) => jobRuns(j, CI_G
 
 const text = ci.join('\n');
 check('PRs run Node 26 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
+const workflows = path.join(ROOT, '.github', 'workflows');
+const yaml = yamlLib(ROOT);
+for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+  const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    const expected = file === 'ci.yml' && name === 'checks' ? '${{ matrix.node }}'
+      : file === 'release-artifacts.yml' && name === 'build' ? '24' : '26';
+    const steps = job.steps ?? [];
+    // Include shell blocks and command substitutions such as $(node -p ...).
+    const firstUse = steps.findIndex((step) => /(?:^|[\s(;|&])(?:node|npm|npx|pnpm)(?=\s|$)/.test(step.run ?? ''));
+    if (firstUse >= 0) {
+      check(`${file} / ${name} sets up Node before running it`,
+        steps.slice(0, firstUse).some((step) => step.uses?.startsWith('actions/setup-node@') && step.if == null));
+    }
+    for (const step of steps) {
+      if (!step.uses?.startsWith('actions/setup-node@')) continue;
+      const version = step.with?.['node-version'];
+      check(`${file} / ${name} uses Node ${expected}`, String(version) === expected, version);
+    }
+  }
+}
 check('pushes to train branches run CI', text.includes("branches: [main, stage, 'train/**']"));
 check('the changes job may read Actions runs (train reuse) and fetches the landing\'s parents',
   /\n  changes:\n    runs-on: [^\n]+\n    permissions:\n      contents: read\n      actions: read\n/.test(text) && text.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}"));
@@ -269,6 +292,7 @@ const put = (rel, s) => {
 try {
   fs.mkdirSync(repo);
   git('init', '-q', '-b', 'stage');
+  git('config', 'core.quotepath', 'true');
   put('ops/scripts/a.mjs', 'a\n');
   put('docs/a.md', 'a\n');
   git('add', '-A');
@@ -279,14 +303,19 @@ try {
   const docs = git('rev-parse', 'HEAD');
   let r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: docs });
   check('CLI, docs-only PR: groups=none code=false in GITHUB_OUTPUT', r.status === 0 && r.file === 'groups=none\ncode=false\n', r);
+  put('docs/naïve.md', '# Unicode filename\n');
+  git('add', 'docs');
+  git('commit', '-qm', 'Docs with a Unicode filename');
+  r = cli([], { EVENT: 'pull_request', BASE: docs, HEAD: git('rev-parse', 'HEAD') });
+  check('CLI, a non-ASCII docs path remains docs-only with core.quotePath=true', r.status === 0 && r.file === 'groups=none\ncode=false\n', r);
   git('mv', 'ops/scripts/a.mjs', 'apps-moved.mjs');
   git('commit', '-q', '-m', 'move');
   r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: git('rev-parse', 'HEAD') });
   check('CLI, a rename counts both paths (the unmapped new one: every group)', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
   r = cli([], { EVENT: 'push' });
   check('CLI, a push: every group', r.status === 0 && r.file === `groups=${CI_GROUPS.join(' ')}\ncode=true\n`, r);
-  r = cli(['--files', 'migrations/a.mjs']);
-  check('CLI --files: scripts and dashboard', r.status === 0 && /groups=scripts dashboard\ncode=true/.test(r.out), r);
+  r = cli(['--files', ' migrations\\a.mjs ']);
+  check('CLI --files normalizes Windows separators and surrounding spaces', r.status === 0 && /groups=scripts dashboard\ncode=true/.test(r.out), r);
   r = cli([], { EVENT: 'pull_request', BASE: base, HEAD: '0'.repeat(40) });
   check('CLI, an unreadable diff fails the job', r.status !== 0 && !r.file, r);
   r = cli([], { EVENT: 'pull_request' });

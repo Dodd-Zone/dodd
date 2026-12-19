@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "groups": ["packages", "hooks", "scripts", "dashboard"],
+  "always": ["leak-scan", "changelog", "pr-text", "changes", "ci-summary", "macos"],
+  "rules": [
+    {
+      "id": "docs",
+      "why": "Docs: no self-test reads them (the old docs-only rule).",
+      "paths": ["docs/**", "changelog/**", "CHANGELOG.md", "README.md"],
+      "groups": []
+    },
+    {
+      "id": "control-plane",
+      "why": "Script and MCP self-tests load control-plane code too (ci-parallel-selftests, stop-running, next-project, services/mcp).",
+      "paths": ["apps/control-plane/**"],
+      "groups": ["packages", "scripts", "dashboard"]
+    },
+    {
+      "id": "plugins",
+      "why": "The sync scripts install the plugin; @dodd/lessons spawns its hooks, and state-layout (packages) and frontmatter-safety (dashboard) scan plugins/.",
+      "paths": ["plugins/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"]
+    },
+    {
+      "id": "ops",
+      "why": "Hooks (leak-rules), packages (content-index) and the dashboard import ops/.",
+      "paths": ["ops/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"]
+    },
+    {
+      "id": "migrations",
+      "why": "frontmatter-safety (dashboard) scans migrations/ too.",
+      "paths": ["migrations/**"],
+      "groups": ["scripts", "dashboard"]
+    },
+    {
+      "id": "packages",
+      "why": "core-lib is imported by every group.",
+      "paths": ["packages/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"]
+    },
+    {
+      "id": "services",
+      "why": "The services are imported by every group.",
+      "paths": ["services/**"],
+      "groups": ["packages", "hooks", "scripts", "dashboard"]
+    }
+  ],
+  "tiers": [
+    { "id": "ci-workflow", "tier": "T1", "class": "critical", "why": "CI workflow or action", "paths": [".github/workflows/**", ".github/actions/**"] },
+    { "id": "repo-policy", "tier": "T1", "class": "critical", "why": "repository policy or git hook", "paths": [".github/dependabot.{yml,yaml}", ".github/CODEOWNERS", ".gitmodules", ".husky/**", ".githooks/**"] },
+    { "id": "manifest-lock", "tier": "T1", "class": "critical", "why": "package manifest, lockfile or install config", "paths": ["{,**/}{package.json,pnpm-lock.yaml,package-lock.json,npm-shrinkwrap.json,yarn.lock,pnpm-workspace.yaml,.npmrc,.yarnrc,.yarnrc.yml,turbo.json}"] },
+    { "id": "migration", "tier": "T1", "class": "critical", "why": "migration (loaded and run on upgrade)", "paths": ["migrations/**"] },
+    { "id": "plugin-hook", "tier": "T1", "class": "critical", "why": "plugin manifest or hook registry", "paths": ["{,**/}.claude-plugin/**", "{,**/}hooks.json"] },
+    { "id": "leak-policy", "tier": "T1", "class": "critical", "why": "leak-scan allowlist (secrets policy)", "paths": [".leak-scan-allow.json"] },
+    { "id": "agent-config", "tier": "T1", "class": "critical", "why": "agent permission or hook configuration", "paths": [".{claude,codex,agents}/*{settings,config,hooks}*.{json,toml,yaml,yml}", ".{claude,codex,agents}/{,**/}{hook,hooks}/**"] },
+      { "id": "env-file", "tier": "T1", "class": "critical", "why": "environment file (secrets)", "paths": ["{,**/}.env", "{,**/}.env.*"], "except": ["{,**/}.env.example"] },
+    { "id": "instruction", "tier": "T2", "class": "instruction", "why": "instructions agents execute", "paths": ["{,**/}{CLAUDE,AGENTS,GEMINI,SKILL,prompt}.md", "{,**/}{CLAUDE,Codex}.core.md", ".{claude,agents,codex}/**", "templates/**", "{,**/}agents/*.md", ".github/pull_request_template.md"] },
+    { "id": "test-only", "tier": "T3", "class": "test", "why": "self-test, spec or test file", "paths": ["**.{selftest,test,spec}.{,c,m}{j,t}s{,x}", "{,**/}selftest.{,c,m}{j,t}s{,x}"] },
+    { "id": "fixture-data", "tier": "T3", "class": "test", "why": "fixture data (json, text or image)", "paths": ["{,**/}{fixtures,__fixtures__}/**.{json,txt,csv,md,png,jpg,jpeg,gif,webp}"] },
+    { "id": "docs", "tier": "T3", "class": "docs", "why": "documentation", "paths": ["README.md", "docs/**.{md,png,jpg,jpeg,gif,webp}"] },
+    { "id": "changelog", "tier": "T3", "class": "changelog", "why": "changelog", "paths": ["CHANGELOG.md", "changelog/**.{md,png,jpg,jpeg,gif,webp}"] },
+    { "id": "docs-svg", "tier": "T3", "class": "docs", "why": "a plain SVG picture under docs/", "paths": ["docs/**.svg"] },
+    { "id": "css", "tier": "T3", "class": "css", "why": "pure visual CSS", "paths": ["**.css"] },
+    { "id": "service", "tier": "T1", "class": "critical", "why": "long-running service (scheduler or MCP server: owns processes, writes state)", "paths": ["services/**"] },
+    { "id": "activation-package", "tier": "T1", "class": "critical", "why": "activation and approval of managed changes", "paths": ["packages/activation/**"] },
+    { "id": "plugin-hooks", "tier": "T1", "class": "critical", "why": "hook (runs on every tool call and prompt)", "paths": ["plugins/*/hooks/**", "plugins/*/run-hook.mjs"] },
+    { "id": "data-layer", "tier": "T1", "class": "critical", "why": "store that writes tasks, inbox, decisions, lessons or state", "paths": ["packages/{tasks,lessons}/src/**", "packages/{roadmaps,run-state}/src/store.ts", "packages/project-context/src/{actions,project-actions}.ts", "packages/core-lib/src/{actions.ts,outcomes.js,outcomes.mjs,inbound-state.js,inbound-state.mjs}"] },
+    { "id": "dashboard-api", "tier": "T1", "class": "critical", "why": "dashboard HTTP API (the write and permission surface)", "paths": ["apps/control-plane/app/api/**"] },
+    { "id": "dashboard-trust", "tier": "T1", "class": "critical", "why": "dashboard request, origin or content-safety boundary", "paths": ["apps/control-plane/middleware.ts", "apps/control-plane/lib/{csp,dashboard-request,project-access,safe-href,safe-slug,marked-safe}.ts"] },
+    { "id": "dashboard-process", "tier": "T1", "class": "critical", "why": "dashboard process start, stop or ownership", "paths": ["apps/control-plane/{stop-running,start,open}.**", "apps/control-plane/instrumentation.ts**"] }
+  ],
+  "default": { "groups": "all", "tier": "T2" }
+}

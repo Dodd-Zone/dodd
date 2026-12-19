@@ -64,7 +64,9 @@ export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
   if (!validPid(holder?.pid)) return true;
   let row;
   try { row = snapshot().get(holder.pid); } catch { return definitelyGone(holder.pid); }
-  if (row) return typeof holder.birth === 'string' && typeof row.birth === 'string' && row.birth !== holder.birth;
+  if (typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth) return true;
+  // The process can exit after enumeration, including when recovery reuses
+  // the lock's snapshot. Check the PID before treating that snapshot as live.
   return definitelyGone(holder.pid);
 }
 

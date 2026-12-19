@@ -10,6 +10,10 @@
 // Refuses (exit 1, nothing posted) when the PR is not open, --sha is not the PR's current
 // head, or a PASS is asked for a PR that does not target `stage` (a stacked PR is reviewed
 // against its lower layer: it gets its PASS after retargeting, on the commit that will land).
+// A PASS also needs the tier and the evidence (lib/council-pass.mjs, design note section 3): the tier is computed here with
+// review-tier --pr (this checkout's classifier over the map committed at the PR's BASE commit, never the head's) and is put in the
+// description; a --tier below it is refused; `evidence check --pr <n>` must pass on the exact head and its pack's tier must not be
+// below the computed one; the PR's head and base are read again right before the post. FIX and HOLD need none of it.
 // The description ends with the binding "pr=<n> base=stage@<base sha>": the PR, the branch and
 // the base commit the verdict was given against. The gates count a PASS only for that PR into
 // stage (docs/shipping.md, "Council verdict as a commit status").
@@ -21,6 +25,7 @@
 // Exit 2 on a usage error, 3 when the status was posted but reading it back failed.
 // Prints the combined status afterwards.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { passPreconditions } from './lib/council-pass.mjs';
 import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, appEnv, bindingSuffix, councilConfig, councilStatusOf, ghApi, normalizeState, postCouncilStatus, prNow, requireCouncilApp, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>]';
@@ -65,8 +70,13 @@ export function recordCouncil(o, env = process.env) {
   }
   if (!SHA_RE.test(String(pr.baseSha ?? ''))) throw new Error(`refused: cannot read the base commit of PR #${o.pr}`);
   // The binding ends the description, so the cap never cuts it.
+  let tier = o.tier;
+  if (state === 'success') {
+    const computed = passPreconditions({ repo: o.repo, pr: o.pr, sha: o.sha, declared: o.tier, before: pr, reread: () => prNow(o.repo, o.pr, env), env }).tier;
+    tier = o.tier && o.tier !== computed ? `${o.tier} (computed ${computed})` : computed;
+  }
   const tail = bindingSuffix(o.pr, pr.base, pr.baseSha);
-  const lead = [WORD[state], o.tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
+  const lead = [WORD[state], tier, o.scores && `scores ${o.scores}`, o.round && `round ${o.round}`].filter(Boolean).join(' ');
   const description = lead.slice(0, 140 - tail.length) + tail;
   postCouncilStatus(o.repo, o.sha, state, description, { env: postEnv, url: o.url });
   let combined;

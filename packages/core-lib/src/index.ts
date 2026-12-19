@@ -2,6 +2,7 @@
 // Consumed as TypeScript source via tsx (no build step); see package.json exports.
 
 export { findRepoRoot, repoRootFrom } from "./paths.ts";
+export { isVolumeFolder, isAccessDenied } from "./volume-folders.mjs";
 export { resolveWorkspace } from "./workspace.ts";
 export { stateDirOf, configFileOf, manifestFileOf } from "./legacy-names.ts";
 export type { WorkspacePaths } from "./workspace.ts";

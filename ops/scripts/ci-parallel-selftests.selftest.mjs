@@ -72,6 +72,23 @@ try {
   check('the summary line says timed out for it, an exit code for the others',
     logs.some((m) => /^hang suite: [\d.]+s \(timed out\)$/.test(m)) && logs.some((m) => /^bad suite: [\d.]+s \(exit 3\)$/.test(m)), logs.join('\n'));
   const grand = Number(fs.readFileSync(grandPidFile, 'utf8'));
+  // An entry's own limit shortens the pool's, and the message names the shorter one.
+  const capIdle = put('capIdle.mjs', 'setInterval(() => {}, 1000);\n');
+  const capErrors = [];
+  const capStart = Date.now();
+  const savedLimit = process.env.DODD_SELFTEST_TIMEOUT_MS;
+  delete process.env.DODD_SELFTEST_TIMEOUT_MS;
+  const [capped] = await runSuites([{ name: 'capped suite', cwd: TMP, args: [capIdle], timeoutMs: 1000 }], { timeoutMs: 60_000, stdio: 'ignore', log: () => {}, error: (m) => capErrors.push(m) });
+  // Set, DODD_SELFTEST_TIMEOUT_MS decides instead of the entry's own limit, in either direction.
+  const upErrors = [];
+  process.env.DODD_SELFTEST_TIMEOUT_MS = '3000';
+  const [raised] = await runSuites([{ name: 'raised suite', cwd: TMP, args: [capIdle], timeoutMs: 1000 }], { stdio: 'ignore', log: () => {}, error: (m) => upErrors.push(m) });
+  if (savedLimit === undefined) delete process.env.DODD_SELFTEST_TIMEOUT_MS; else process.env.DODD_SELFTEST_TIMEOUT_MS = savedLimit;
+  check('DODD_SELFTEST_TIMEOUT_MS overrides an entry\'s own shorter limit: it stops at the variable, and the message says what applied', raised.timedOut === true && raised.seconds >= 2.5 && upErrors.some((m) => /^raised suite: TIMED OUT after 3 s:/.test(m)), `${raised.seconds}s: ${upErrors.join(' | ')}`);
+  check('the message of an entry-limited stop says the variable overrides it', capErrors.some((m) => /TIMED OUT after 1 s: .*1 s is this suite's own limit; the variable overrides it/.test(m)), capErrors.join(' | '));
+  check('a suite with its own limit is stopped at it, not at the pool limit, and the message says so', capped.timedOut === true && Date.now() - capStart < 30_000 && capErrors.some((m) => /^capped suite: TIMED OUT after 1 s:/.test(m)), `${Date.now() - capStart} ms: ${capErrors.join(' | ')}`);
+  const treeReport = errors.join('\n');
+  check('the timeout report lists the processes still running: the suite and its child', /hang suite: still running at the limit/.test(treeReport) && new RegExp(`pid ${grand} parent`).test(treeReport), treeReport);
   let gone = false;
   for (let i = 0; i < 40 && !gone; i++) {
     gone = !isPidAlive(grand);

@@ -1,0 +1,409 @@
+[
+ {
+  "name": "the gate does not attest the heavy jobs",
+  "file": "ops/scripts/council-gate.mjs",
+  "from": "if (!a.ok) problem =",
+  "to": "if (false) problem =",
+  "tests": [
+   "council-gate",
+   "council-queue-reporter"
+  ]
+ },
+ {
+  "name": "a skipped or cancelled heavy job counts as success",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "found[0].conclusion === 'success' ? [] :",
+  "to": "found[0].conclusion !== 'failure' ? [] :",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "a heavy job missing from the run counts as success",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (found.length !== 1) return [",
+  "to": "if (found.length !== 1) return found.length === 0 ? [] : [",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "every group required is never attested",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (!ci?.all) return",
+  "to": "if (true) return",
+  "tests": [
+   "council-gate",
+   "council-queue-reporter"
+  ]
+ },
+ {
+  "name": "every PR is attested, not only the ones that needed every group",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (!ci?.all) return",
+  "to": "if (false) return",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "the heavy jobs are read from the head ci.yml, not the base",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "const expected = heavyJobNames({ repo, baseSha, env, yaml, load });",
+  "to": "const expected = heavyJobNames({ repo, baseSha: headSha, env, yaml, load });",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "a run of another workflow stands in for ci.yml",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "r?.path === CI_FILE\n    && r.event",
+  "to": "r.event",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "the oldest ci.yml run counts",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "Number(b.run_number) > Number(a.run_number) ? b : a",
+  "to": "Number(b.run_number) < Number(a.run_number) ? b : a",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "an unfinished run attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (run.status !== 'completed')",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "a run of another head attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " && String(r.head_sha).toLowerCase() === headSha",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "the classifier may have read another head than the one merged",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.headSha !== head)",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "no base lint of the head ci.yml",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) {",
+  "to": "if (false) {",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "the base lint runs on every PASS, changed or not",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) {",
+  "to": "if (true) {",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "the base lint result is ignored",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (problems.length) throw refuse",
+  "to": "if (false) throw refuse",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "a head ci.yml that cannot be linted is let through",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "      throw refuse(`cannot lint the head's ${CI_FILE} with the base's lint (${e.message}), so no PASS is recorded`);",
+  "to": "      problems = [];",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "a mode or symlink change does not select every group",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "const { groups } = groupsFor(map, paths, typeChanged);",
+  "to": "const { groups } = groupsFor(map, paths, []);",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "the old path of a rename is not counted for the groups",
+  "file": "ops/scripts/review-tier.mjs",
+  "from": "entries.flatMap((e) => [e.path, e.oldPath])",
+  "to": "entries.flatMap((e) => [e.path])",
+  "tests": [
+   "review-tier"
+  ]
+ },
+ {
+  "name": "round 2: a run of another pull request on the same commit attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "r.pull_requests[0]?.number === number && ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a run listing this pull request against another base attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "r.pull_requests[0].base?.ref === baseRef && ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a fork run on the same commit attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "    && same(r.head_repository?.full_name, repo)\n",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the head listed in the run's pull request is not compared",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " && String(r.pull_requests[0].head?.sha).toLowerCase() === headSha",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the attempt of the jobs is not compared with the run's",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " || j.run_attempt !== run.run_attempt",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the run of the jobs is not compared with the run",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "j?.run_id !== run.id || ",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a job name that occurs twice counts as one",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (found.length !== 1)",
+  "to": "if (found.length === 0)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the base moving while the tier is computed is ignored",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (computed.baseSha !== before.baseSha)",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "round 2: council-status runs from a checkout that contains the head",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "if (runsFromHead(sha))",
+  "to": "if (false)",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "round 2: an unusable base map is retried, not failed",
+  "file": "ops/scripts/lib/council-pass.mjs",
+  "from": "permanent: /the base path map cannot be used/.test(why)",
+  "to": "permanent: false",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: the gate retries a permanent error",
+  "file": "ops/scripts/council-gate.mjs",
+  "from": "(isPermanentError(e) || e.permanent === true)",
+  "to": "isPermanentError(e)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 2: a missing yaml package is reported as a bare module error",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "{ permanent: true }",
+  "to": "{}",
+  "tests": [
+   "council-status"
+  ]
+ },
+ {
+  "name": "round 2: the lint accepts two jobs with one display name",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (displayed.has(key) && displayed.get(key) !== name)",
+  "to": "if (false)",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 3: a run from before the retarget attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "\n    && (since === null || Date.parse(r.created_at) > since)",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the run event is not compared",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "\n    && r.event === 'pull_request'",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the run of another branch of the same commit attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "\n    && r.head_branch === headRef",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: a run listing several pull requests attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "r.pull_requests.length === 1",
+  "to": "r.pull_requests.length >= 1",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: a pull request from a fork is attested",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": " || !same(pull.head?.repo?.full_name, repo)",
+  "to": "",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the first base change counts, not the latest",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (latest === null || at > latest) latest = at;",
+  "to": "if (latest === null) latest = at;",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: a base change without a time is skipped",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (!Number.isFinite(at))",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: only the first page of the timeline is read",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (events.length < PAGE) return latest;",
+  "to": "return latest;",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: no cap on the timeline pages",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "if (page > MAX_PAGES)",
+  "to": "if (false)",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 3: the lint accepts another matrix job",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "if (name !== MATRIX_JOB) problems.push(",
+  "to": "if (false) problems.push(",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 3: the lint does not expand the matrix legs",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "else checkNames = [",
+  "to": "else void [",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 3: the lint expands only the pull_request leg",
+  "file": "ops/scripts/lib/workflow-lint.mjs",
+  "from": "['pull_request', 'push'].flatMap",
+  "to": "['pull_request'].flatMap",
+  "tests": [
+   "path-map"
+  ]
+ },
+ {
+  "name": "round 4: an automatic base change does not count",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "new Set(['base_ref_changed', 'automatic_base_change_succeeded'])",
+  "to": "new Set(['base_ref_changed'])",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 4: a run created in the same second as the retarget attests",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "Date.parse(r.created_at) > since",
+  "to": "Date.parse(r.created_at) >= since",
+  "tests": [
+   "council-gate"
+  ]
+ },
+ {
+  "name": "round 4: the refusal tells to re-run CI",
+  "file": "ops/scripts/lib/ci-attest.mjs",
+  "from": "push a new commit, or close and reopen the pull request",
+  "to": "push or re-run CI",
+  "tests": [
+   "council-gate"
+  ]
+ }
+]

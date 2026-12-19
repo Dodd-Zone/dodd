@@ -21,9 +21,12 @@ export { DEFAULT_SUITE_TIMEOUT_MS, suiteConcurrency, suiteTimeoutMs };
 // TypeScript self-test that needs its own node_modules (tsx).
 const suites = [
   // Heaviest flattened --part items first (ordered by measured solo part time).
-  ...partEntries('upgrade-txn.selftest.mjs', [4, 2, 1]),
+  // Part 4 ends in 26-42 s on a runner; it hung to the 15 minute limit three times, so it gets 5 minutes.
+  ...partEntries('upgrade-txn.selftest.mjs', [4], { timeoutMs: 5 * 60_000 }),
+  ...partEntries('upgrade-txn.selftest.mjs', [2, 1]),
   ...partEntries('pipeline.selftest.mjs', [4, 3, 5, 2, 1]),
   'pack-lock-write.selftest.mjs',
+  'pack-batch.selftest.mjs',
   'pack-provenance.selftest.mjs',
   'pack-install.selftest.mjs',
   ...partEntries('supervised-start.selftest.mjs', [3, 2, 1]),
@@ -85,6 +88,7 @@ const suites = [
   { name: '@dodd/job-config pack gate selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-gate.selftest.ts'] },
   '../../plugins/dodd/hooks/project-grant-guard.selftest.mjs',
   'changelog-release.selftest.mjs',
+  'path-map.selftest.mjs',
   { name: 'state-backup recovery selftest', cwd: '../../packages/tasks', args: ['--import', 'tsx', '../../ops/scripts/state-backup.selftest.mjs'] },
   { name: '@dodd/job-config pack identity selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-identity.selftest.ts'] },
   { name: 'control-plane review destination selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/review-index.selftest.ts'] },
