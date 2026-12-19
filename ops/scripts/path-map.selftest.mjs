@@ -475,6 +475,20 @@ for (const term of ['cancelled()', 'always()', 'success()', 'failure()', '!failu
   check(`lint: ${term} is not a canonical gate term, alone or beside a real gate`, !parseGate(term).gate && !parseGate(`${term} && needs.changes.outputs.code == 'true'`).gate && !parseGate(`!cancelled() && needs.changes.result == 'success' && ${term}`).gate);
 }
 check('lint: always() as the only gate of a heavy job is reported', wf(edit(SCRIPTS_JOB, scriptsJob('always()'))).some((p) => /job "checks-scripts" is neither gated/.test(p)));
+// C5: step gates in one form only, no CI_GROUPS in GITHUB_ENV, no continue-on-error
+{
+  const firstGate = "if: contains(env.CI_GROUPS, 'packages')";
+  const gateAs = (to) => wf(edit(firstGate, `if: \${{ ${to.replace(/^\$\{\{\s*|\s*\}\}$/g, '')} }}`)); // always in the expression wrapper: a bare `!x` or `[x]` is not a plain YAML scalar
+  const refused = (to) => gateAs(to).some((p) => /names the groups in a form other than exactly contains\(env\.CI_GROUPS, '<group>'\)/.test(p));
+  check('lint: a step gate in bracket form (env[\'CI_GROUPS\']) is refused', refused("contains(env['CI_GROUPS'], 'packages')"));
+  check('lint: a step gate in another case, with other spacing, quoted differently or with extra terms is refused', ["contains(env.ci_groups, 'packages')", "contains(env.CI_GROUPS,'packages')", 'contains(env.CI_GROUPS, "packages")', "contains(env.CI_GROUPS, 'packages') || true", "!contains(env.CI_GROUPS, 'packages')", "contains(env.CI_GROUPS, 'packages') && github.event_name == 'push'"].every(refused));
+  check('lint: a step gate on the needs output, or on a variable that names the groups, is refused', refused("contains(needs.changes.outputs.groups, 'packages')") && refused("contains(vars.CI_GROUPS_X, 'packages')"));
+  check('lint: the canonical step gate, with or without the expression wrapper, is accepted', gateAs("contains(env.CI_GROUPS, 'packages')").length === 0 && gateAs("${{ contains(env.CI_GROUPS, 'packages') }}").length === 0);
+  const envWrite = (to) => wf(edit('echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"', to));
+  check('lint: a step that writes CI_GROUPS to GITHUB_ENV is refused (any case); another variable is fine', envWrite('echo "CI_GROUPS=packages" >> "$GITHUB_ENV"').some((p) => /writes CI_GROUPS to GITHUB_ENV/.test(p)) && envWrite('echo "ci_groups=x" >> $GITHUB_ENV').some((p) => /writes CI_GROUPS/.test(p)) && envWrite('echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"').length === 0);
+  const coe = (from, to) => wf(edit(from, to)).some((p) => /continue-on-error/.test(p));
+  check('lint: continue-on-error on a job or a step is refused unless it is false', coe('\n  checks-scripts:\n    needs: changes', '\n  checks-scripts:\n    continue-on-error: true\n    needs: changes') && coe('\n  checks-scripts:\n    needs: changes', '\n  checks-scripts:\n    continue-on-error: ${{ matrix.x }}\n    needs: changes') && coe('      - run: node ops/scripts/migrations.selftest.mjs\n', '      - run: node ops/scripts/migrations.selftest.mjs\n        continue-on-error: true\n') && !coe('\n  checks-scripts:\n    needs: changes', '\n  checks-scripts:\n    continue-on-error: false\n    needs: changes'));
+}
 check('lint: a workflow without jobs or without ci-summary is reported', lintWorkflow('name: x\n', map, yaml).length === 1 && wf(edit('  ci-summary:\n', '  ci-summary-renamed:\n')).some((p) => /no ci-summary job/.test(p)));
 
 // --- C2c: symlink, submodule and mode changes select every group (design note, "One map format")

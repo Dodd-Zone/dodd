@@ -46,7 +46,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { MAP_FILE, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -75,6 +75,8 @@ function checkoutMap() {
 // test and docs rules, and this pattern keeps them out of T3 even if a map does not, so
 // fixtures/skills/SKILL.md or docs/CLAUDE.md is still an instruction.
 const INSTRUCTION = /(?:^|\/)(?:CLAUDE|AGENTS|GEMINI|SKILL|prompt)\.md$|(?:^|\/)(?:CLAUDE|Codex)\.core\.md$|^\.(?:claude|agents|codex)\/|^templates\/|(?:^|\/)agents\/[^/]+\.md$|^\.github\/pull_request_template\.md$/;
+// ...and its case-folded form, used only to lift a T3 place (never to exempt a file from the path words): docs/claude.md is CLAUDE.md on a case-insensitive checkout.
+const INSTRUCTION_ANY_CASE = new RegExp(INSTRUCTION.source, 'i');
 
 // --- test-only (T3): verified by name, never by folder alone (the map names them; these patterns are
 // the invariant that a T3 place must be one of them or a document, picture or stylesheet). A runner, helper or config inside
@@ -112,9 +114,12 @@ const CODE_EXT = /\.(?:[cm]?[jt]sx?|json|ya?ml|sh|bat|ps1|cmd|py|toml|d\.[cm]?ts
 const MODES = new Set(['000000', '100644', '100755', '120000', '160000']);
 const STATUSES = new Set(['added', 'removed', 'modified', 'renamed', 'copied', 'typechange']);
 
-/** Normalise a git path: slashes forward, no leading ./ . Rejects anything that is not a clean relative path. */
+/**
+ * Normalise a git path: slashes forward and no `.` segment (`ops/scripts/./review-tier.mjs` is `ops/scripts/review-tier.mjs`: a path
+ * that only differs by a dot segment must never be read as another, lighter file). Rejects anything that is not a clean relative path.
+ */
 export function normalizePath(p) {
-  const s = String(p ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+  const s = String(p ?? '').replace(/\\/g, '/').split('/').filter((seg) => seg !== '.').join('/');
   if (!s || s.startsWith('/') || /^[A-Za-z]:/.test(s) || s.split('/').some((seg) => seg === '..' || seg === '')) {
     throw new TierError(`unusable path ${JSON.stringify(String(p))}`);
   }
@@ -215,7 +220,7 @@ export function classifyPath(rawPath, entry = {}, map = checkoutMap()) {
   let r = hit(place.class, place.tier, place.id, place.why);
   if (place.tier === 'T3') {
     // Each invariant lifts the tier and lets the next one run (a lifted code file still meets the path tokens).
-    if (instruction) r = hit('instruction', 'T2', 'instruction', 'instructions agents execute');
+    if (instruction || INSTRUCTION_ANY_CASE.test(p)) r = hit('instruction', 'T2', 'instruction', 'instructions agents execute');
     else if (!testish && !T3_KIND.test(p)) r = hit('code', 'T2', 'never-t3', `code is never T3 (the map says ${place.id})`);
     else if (/\.svg$/i.test(p)) {
       const c = pictureOk(entry, svgProblem, 'a plain picture');
@@ -224,6 +229,11 @@ export function classifyPath(rawPath, entry = {}, map = checkoutMap()) {
       const c = pictureOk(entry, cssProblem, 'pure visual CSS');
       if (!c.ok) r = hit('code', 'T2', 'css-unproven', `CSS that is not shown to be visual only: ${c.why}`);
     }
+  }
+  // A case variant of a T1 place is T1 (the map's globs are case-sensitive, a checkout on Windows or macOS is not).
+  if (r.tier !== 'T1') {
+    const folded = foldedT1(map, p);
+    if (folded) r = hit('critical', 'T1', `${folded.id}:case-folded`, `${folded.why || 'T1 place'} (matched after case folding)`);
   }
   if (r.tier === 'T1') return r;
   const codeLike = CODE_EXT.test(p) || !/\.[a-z0-9]+$/i.test(p);
@@ -504,6 +514,10 @@ function parseArgs(argv) {
 function refuseForeignMap(cwd = process.cwd()) {
   const top = fs.realpathSync.native(gitRun(cwd, ['rev-parse', '--show-toplevel']).trim());
   if (top !== fs.realpathSync.native(REPO_ROOT) && fs.existsSync(path.join(top, MAP_FILE))) {
+    // another checkout of core itself (a sibling worktree) has its own classifier and map: the one to run is that checkout's
+    if (fs.existsSync(path.join(top, 'ops', 'scripts', 'review-tier.mjs'))) {
+      throw new TierError(`--cwd is another checkout of core (${path.basename(top)}) with its own ${MAP_FILE}, not the one this classifier runs from: run review-tier.mjs from that checkout, or classify the pull request with --pr`);
+    }
     throw new TierError(`--cwd is another repository with its own ${MAP_FILE}; this classifier uses the map of its own checkout and would tier it by the wrong one`);
   }
 }

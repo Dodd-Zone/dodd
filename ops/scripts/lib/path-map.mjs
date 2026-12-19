@@ -85,9 +85,21 @@ export function globRegex(glob) {
   return new RegExp(`^${globSource(glob)}$`);
 }
 
+/**
+ * A path as a case-insensitive, Windows-tolerant file system would read it, for the places a mismatch must never LIGHTEN a result:
+ * lower case, no `.` segment, no alternate-data-stream suffix (`name:stream`) and no trailing dots or spaces on a segment (Windows
+ * drops them). `OPS/scripts/./Review-Tier.mjs.` folds to `ops/scripts/review-tier.mjs`. 8.3 short names (`REVIEW~1.MJS`) cannot be
+ * resolved by reading a string and are not folded. Git paths themselves stay case-sensitive; this only widens what counts as protected.
+ */
+export const foldPath = (file) => String(file).split('/').filter((s) => s !== '.').map((s) => s.split(':')[0].replace(/[. ]+$/, '').toLowerCase()).join('/');
+
 const PROTECTED = SELF_PROTECTED.map(globRegex);
-/** True when a change to <file> (a repo-relative Git path) must select every group. */
-export const isSelfProtected = (file) => PROTECTED.some((re) => re.test(file));
+const PROTECTED_FOLDED = SELF_PROTECTED.map((g) => globRegex(g.toLowerCase()));
+/**
+ * True when a change to <file> (a repo-relative Git path) must select every group. Case-folded (see foldPath): `OPS/scripts/review-tier.mjs`
+ * and `.GitHub/workflows/ci.yml` are protected too, because a checkout on a case-insensitive file system writes the same file.
+ */
+export const isSelfProtected = (file) => PROTECTED.some((re) => re.test(file)) || PROTECTED_FOLDED.some((re) => re.test(foldPath(file)));
 
 const bad = (why) => {
   throw new Error(`path map: ${why}`);
@@ -156,7 +168,8 @@ export function compilePathMap(map) {
     if (!isList(r.except ?? [], (p) => p.length > 0)) bad(`tier rule ${r.id}: "except" must be a list of globs`);
     if (!TIERS.includes(r.tier)) bad(`tier rule ${r.id}: "tier" must be one of ${TIERS.join(', ')}`);
     const except = (r.except ?? []).map((g) => globOf(g, r.id));
-    for (const glob of r.paths) tierEntries.push({ id: r.id, glob, tier: r.tier, class: r.class ?? 'code', why: r.why ?? '', re: globOf(glob, r.id), except });
+    const exceptFolded = (r.except ?? []).map((g) => globOf(g.toLowerCase(), r.id));
+    for (const glob of r.paths) tierEntries.push({ id: r.id, glob, tier: r.tier, class: r.class ?? 'code', why: r.why ?? '', re: globOf(glob, r.id), except, reFolded: globOf(glob.toLowerCase(), r.id), exceptFolded });
     return { id: r.id, paths: [...r.paths], tier: r.tier };
   });
   return { schema: map.schema, groups: [...groups], always: [...(map.always ?? [])], rules, entries, tiers, tierEntries, default: { groups: [...groups], tier: def.tier } };
@@ -282,7 +295,17 @@ export function resolveBase(dir, spec) {
     }
   };
   let sha = null;
-  if (/^(refs\/remotes\/)?origin\/./.test(spec)) sha = commit(`refs/remotes/${spec.replace(/^refs\/remotes\//, '')}`);
+  if (/^(refs\/remotes\/)?origin\/./.test(spec)) {
+    // the ref itself, by its full name: `rev-parse refs/remotes/origin/x` would also read a TAG or a branch named "refs/remotes/origin/x"
+    // when the remote-tracking ref is missing (git tries refs/tags/<name> and refs/heads/<name> next), so ask show-ref for exactly this ref
+    const ref = `refs/remotes/${spec.replace(/^refs\/remotes\//, '')}`;
+    try {
+      git('show-ref', '--verify', '--quiet', ref);
+      sha = commit(ref);
+    } catch {
+      sha = null;
+    }
+  }
   else if (/^[0-9a-f]{40}$/.test(spec)) sha = commit(spec);
   if (!sha) bad(`cannot resolve --base ${spec} to a commit (accepted: origin/<name> or refs/remotes/origin/<name>, or a full 40-hex commit id; HEAD, tags, branches, short ids and other remotes are not)`);
   const head = git('rev-parse', '--verify', 'HEAD^{commit}');
@@ -301,6 +324,18 @@ export const matches = (entry, file) => entry.re.test(file) && !entry.except?.so
 /** The first entry of a compiled map matching <file>, or null (then `map.default` applies). */
 export function entryFor(map, file) {
   return map.entries.find((e) => e.re.test(file)) ?? null;
+}
+
+/**
+ * The T1 place rule that is the FIRST match for <file> once it is folded (foldPath): a case variant of a T1 place (`MIGRATIONS/0001-x.mjs`,
+ * `.ENV`, `Package.json`) is T1 whatever the map's case-sensitive globs say. A T2 or T3 rule is not widened this way: its case variants
+ * stay T2. Null when none matches.
+ */
+export function foldedT1(map, file) {
+  const folded = foldPath(file);
+  // first match wins, as in tierFor: a T3 rule listed ahead of a T1 one (a test file under services/) still carves its exception
+  const first = map.tierEntries.find((e) => e.reFolded.test(folded) && !e.exceptFolded.some((re) => re.test(folded)));
+  return first?.tier === 'T1' ? first : null;
 }
 
 /**

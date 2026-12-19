@@ -191,6 +191,14 @@ diff is the highest tier of its files:
 | T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
 | T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
 
+**Spelling.** A path is classified as the file system would read it, and never lighter. The classifier drops `.` segments
+(`ops/scripts/./review-tier.mjs` is `ops/scripts/review-tier.mjs`; `..`, empty segments and absolute paths are exit 2). The
+`SELF_PROTECTED` list and the T1 place rules are matched **case-folded and Windows-tolerant** (`foldPath`: lower case, no `.` segment, no
+alternate-data-stream suffix, no trailing dots or spaces), so `OPS/scripts/release.mjs` and `.GitHub/workflows/ci.yml` are T1, and the CI group
+selector treats them as protected too. A T2 or T3 place stays case-sensitive: `DOCS/a.md` is T2, never T3, and an instruction file in
+another case (`docs/claude.md`) is still an instruction. 8.3 short names (`REVIEW~1.MJS`) cannot be resolved by reading a string and are
+not folded. Nothing here lowers a tier.
+
 **Place tiers are data.** Which path is T1, T2 or T3 is the `tiers` list of `.github/path-map.json`
 (first match wins, a path no rule names is T2; `except` removes a path from a rule), read through
 `ops/scripts/lib/path-map.mjs`. The classifier keeps only invariants, and they can only raise a

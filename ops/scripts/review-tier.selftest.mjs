@@ -745,7 +745,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   const lighter = variants.filter((p) => sev[classifyPath(p).tier] < sev[legacy.classifyPath(p).tier]);
   check(`parity: on ${variants.length} variants of the tracked paths the map is never lighter than the old code`, lighter.length === 0, lighter.slice(0, 8));
   const stricter = variants.filter((p) => sev[classifyPath(p).tier] > sev[legacy.classifyPath(p).tier]);
-  check('parity: the only stricter variants are self-protected paths or case variants of a T3 pattern (the map is case-sensitive)', stricter.every((p) => isSelfProtected(p) || (/[A-Z]/.test(p) && legacy.classifyPath(p).tier === 'T3')), stricter.filter((p) => !isSelfProtected(p)).slice(0, 8));
+  check('parity: the only stricter variants are self-protected paths, case variants of a T3 pattern (T2: the T3 patterns stay case-sensitive) or case variants of a T1 place (T1: folded, C5)', stricter.every((p) => isSelfProtected(p) || (/[A-Z]/.test(p) && (legacy.classifyPath(p).tier === 'T3' || classifyPath(p).tier === 'T1'))), stricter.filter((p) => !isSelfProtected(p)).slice(0, 8));
 
   // The guards, against hostile maps: each one holds whatever the tier rules say.
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));
@@ -834,6 +834,21 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
       check('--cwd on another repository with its own path map is refused', r.code === 2 && /another repository with its own \.github\/path-map\.json/.test(r.err), r);
       const here = spawnSync(process.execPath, [SCRIPT, '--base', 'HEAD', '--head', 'HEAD'], { cwd: other, encoding: 'utf8' });
       check('the current folder counts too: run from another repository with its own map, it is refused', here.status === 2 && /another repository with its own/.test(here.stderr), here.stderr);
+      // a sibling checkout of core (it has its own classifier) gets a message that says what to do, not "another repository"
+      const sibling = fs.mkdtempSync(path.join(os.tmpdir(), 'review-tier-sibling-'));
+      try {
+        gitIn(sibling, 'init', '-q', '-b', 'main');
+        fs.mkdirSync(path.join(sibling, '.github'));
+        fs.mkdirSync(path.join(sibling, 'ops', 'scripts'), { recursive: true });
+        fs.writeFileSync(path.join(sibling, '.github', 'path-map.json'), '{}');
+        fs.writeFileSync(path.join(sibling, 'ops', 'scripts', 'review-tier.mjs'), '// a sibling checkout of core\n');
+        gitIn(sibling, 'add', '.');
+        gitIn(sibling, 'commit', '-q', '-m', 'x');
+        const s = run(['--base', 'HEAD', '--head', 'HEAD', '--cwd', sibling]);
+        check('--cwd on a sibling checkout of core is refused with a message that names it and says what to run', s.code === 2 && /another checkout of core/.test(s.err) && /run review-tier\.mjs from that checkout, or classify the pull request with --pr/.test(s.err) && !/another repository/.test(s.err), s);
+      } finally {
+        fs.rmSync(sibling, { recursive: true, force: true });
+      }
       check('--cwd on this repository is classified', run(['--base', 'HEAD', '--head', 'HEAD', '--cwd', ROOT]).code === 0);
       const sub = run(['--base', 'HEAD', '--head', 'HEAD', '--cwd', path.join(ROOT, 'ops')]);
       check('--cwd on a subfolder of this repository is classified', sub.code === 0, sub);
@@ -841,6 +856,51 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
       fs.rmSync(other, { recursive: true, force: true });
     }
   }
+}
+
+// --- C5: a protected path written another way is still protected. Decision (pinned here): the SELF_PROTECTED list and the T1 place
+// rules are matched case-folded and Windows-tolerant (foldPath: lower case, no `.` segment, no trailing dots or spaces, no stream
+// suffix), because a checkout on a case-insensitive file system writes the same file; a T2 or T3 place stays case-sensitive, so its
+// case variants are T2 (stricter than T3, never lighter). Nothing here ever lowers a tier.
+{
+  const { SELF_PROTECTED, foldPath, isSelfProtected, foldedT1 } = await import('./lib/path-map.mjs');
+  const { normalizePath } = await import('./review-tier.mjs');
+  const sample = (glob) => glob.replace(/\*\*/g, 'x/y').replace(/\*/g, 'x');
+  const mixed = (s) => [...s].map((c, i) => (i % 2 ? c.toUpperCase() : c)).join('');
+  const dotted = (s) => `./${s.replace(/\//g, '/./')}`;
+  const variants = (s) => [['upper case', s.toUpperCase()], ['mixed case', mixed(s)], ['dot segments', dotted(s)], ['upper case with dot segments', dotted(s.toUpperCase())], ['a trailing dot', `${s}.`], ['a trailing space', `${s} `], ['a stream suffix', `${s}::$DATA`], ['backslashes', s.replace(/\//g, '\\')], ['a dot segment mid-path', s.replace(/\/([^/]*)$/, '/./$1')]];
+  let bad = [];
+  let n = 0;
+  for (const glob of SELF_PROTECTED) {
+    const s = sample(glob);
+    for (const [what, v] of variants(s)) {
+      n++;
+      let t;
+      try { t = classifyPath(v).tier; } catch (e) { t = `error: ${e.message}`; }
+      if (t !== 'T1') bad.push(`${what}: ${JSON.stringify(v)} is ${t}`);
+    }
+  }
+  check(`every SELF_PROTECTED entry (${SELF_PROTECTED.length}) is T1 in ${n} spellings: upper, mixed, dot segments, trailing dot or space, stream suffix, backslashes`, bad.length === 0, bad.slice(0, 6));
+  check('the examples of the follow-up: OPS/scripts/release.mjs, .GitHub/workflows/ci.yml and ops/scripts/./review-tier.mjs are T1', ['OPS/scripts/release.mjs', '.GitHub/workflows/ci.yml', 'ops/scripts/./review-tier.mjs', 'OPS/SCRIPTS/REVIEW-TIER.MJS'].every((p) => classifyPath(p).tier === 'T1'), ['OPS/scripts/release.mjs', '.GitHub/workflows/ci.yml', 'ops/scripts/./review-tier.mjs'].map((p) => classifyPath(p)));
+  check('normalizePath drops `.` segments and still refuses `..`, empty segments and absolute paths', normalizePath('ops/scripts/./review-tier.mjs') === 'ops/scripts/review-tier.mjs' && normalizePath('./a/./b') === 'a/b' && ['a/../b', 'a//b', '/a', 'C:/a', '.', './', ''].every((p) => { try { normalizePath(p); return false; } catch { return true; } }));
+  check('foldPath: case, dots, trailing dots and spaces and stream suffixes fold; a dotfile keeps its dot', foldPath('.GitHub/./Workflows/CI.yml::$DATA') === '.github/workflows/ci.yml' && foldPath('a/b. /c ') === 'a/b/c' && foldPath('.env') === '.env');
+  check('isSelfProtected folds too (the CI group selector uses it)', isSelfProtected('OPS/scripts/./ci-select.mjs') && isSelfProtected('.GITHUB/workflows/ci.yml') && !isSelfProtected('ops/scripts/ci-selector.mjs') && !isSelfProtected('docs/ops/scripts/ci-select.mjs'));
+
+  // the T1 places of the map, case-folded
+  const real = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));
+  const map = (await import('./lib/path-map.mjs')).compilePathMap(real);
+  const t1 = [['MIGRATIONS/0001-x.mjs', 'migration'], ['.ENV', 'env-file'], ['Package.JSON', 'manifest-lock'], ['apps/Control-Plane/PNPM-LOCK.YAML', 'manifest-lock'], ['SERVICES/jobs/src/index.ts', 'service']];
+  check('a case variant of a T1 place is T1 (migrations, .env, manifests, services)', t1.every(([p]) => classifyPath(p, {}, map).tier === 'T1' && foldedT1(map, p)), t1.map(([p]) => [p, classifyPath(p, {}, map).tier, classifyPath(p, {}, map).rule]));
+  check('...by its case-folded rule, and an `except` is folded too (.ENV.EXAMPLE is not the env file)', classifyPath('.ENV', {}, map).rule === 'env-file:case-folded' && foldedT1(map, '.ENV.EXAMPLE') === null && classifyPath('.ENV.EXAMPLE', {}, map).tier !== 'T1');
+  check('first match still wins when folded: a test file under SERVICES/ keeps its T3-carved exception only as T2 (a variant of a T3 pattern)', classifyPath('SERVICES/jobs/src/SELFTEST.TS', {}, map).tier === 'T2' && classifyPath('SERVICES/jobs/src/selftest.ts', {}, map).tier === 'T3' && classifyPath('services/jobs/src/selftest.ts', {}, map).tier === 'T3');
+  // a T2 or T3 place stays case-sensitive: its variants are T2, never T3
+  check('case variants of a T3 place (docs, tests, fixtures) are T2, not T3', ['DOCS/a.md', 'Docs/Guide.MD', 'ops/scripts/X.SELFTEST.MJS', 'ops/scripts/FIXTURES/a.JSON'].every((p) => classifyPath(p).tier === 'T2'), ['DOCS/a.md', 'Docs/Guide.MD'].map((p) => classifyPath(p)));
+  check('an instruction file in another case is not a doc: docs/claude.md and DOCS/SKILL.MD are T2 at least', ['docs/claude.md', 'DOCS/SKILL.MD', 'docs/Agents.md'].every((p) => classifyPath(p).tier !== 'T3'));
+  check('the lower-case paths are unchanged: docs/a.md is T3, docs/claude.md was and stays an instruction', classifyPath('docs/a.md').tier === 'T3' && classifyPath('docs/CLAUDE.md').rule === 'instruction');
+  // through the gh source and the CI group selection: a `.` segment from the API is the same file
+  const { ciGroups } = await import('./review-tier.mjs');
+  const grp = (p) => ciGroups([{ status: 'modified', path: p }], map);
+  check('the CI groups: a protected path in another spelling selects every group', ['OPS/scripts/ci-select.mjs', 'ops/scripts/./ci-select.mjs', '.GitHub/workflows/ci.yml'].every((p) => grp(p).all === true));
 }
 
 console.log(`review-tier selftest: ${passed} passed, ${failed} failed`);
