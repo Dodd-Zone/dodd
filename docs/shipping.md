@@ -264,7 +264,7 @@ follows it.
    to hear about. Merge
    with a merge commit (squash and rebase are disabled on the repo) when it passes
    and the maintainer approves. **PRs reach `stage` through the merge queue
-   once it is live** ("Landing: merge queue" below, not applied yet): the author turns on auto-merge
+   once it is live** ("Landing: merge queue" below; live on Dodd-Zone/dodd since 2026-12-19): the author turns on auto-merge
    when opening the PR and GitHub lands it once CI and the council have passed its exact head.
    `train.mjs land` ("Merge train", the way in until then and the fallback after) is the other way; nobody
    merges a PR into `stage` by hand. A PR into `main` fails CI unless it is
