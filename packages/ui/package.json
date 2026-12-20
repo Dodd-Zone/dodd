@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@tabler/icons": "3.60.0",
+    "@dodd/core-lib": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

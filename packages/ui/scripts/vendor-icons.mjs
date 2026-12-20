@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { isMainModule } from '@dodd/core-lib/is-main';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -15,20 +16,40 @@ const require = createRequire(import.meta.url);
 const TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon']);
 const ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'points']);
 const BOUNDING_BOX = '<path stroke="none" d="M0 0h24v24H0z" fill="none" />';
+// The root every outline icon carries: the 24 grid, outlined, round. `class` is dropped on output.
+const ROOT = {
+  xmlns: 'http://www.w3.org/2000/svg', width: '24', height: '24', viewBox: '0 0 24 24', fill: 'none',
+  stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+};
+
+/** `name="value"` pairs of one tag's attribute text; refuses malformed text and a repeated name. */
+function readAttrs(name, where, text) {
+  if (!/^(?:\s+[a-zA-Z][a-zA-Z0-9:-]*="[^"<>]*")*\s*$/.test(text)) throw new Error(`${name}: malformed attributes on ${where}`);
+  const attrs = {};
+  for (const a of text.matchAll(/([a-zA-Z][a-zA-Z0-9:-]*)="([^"]*)"/g)) {
+    if (Object.hasOwn(attrs, a[1])) throw new Error(`${name}: attribute ${a[1]} is repeated on ${where}`);
+    attrs[a[1]] = a[2];
+  }
+  return attrs;
+}
 
 export function parseSvg(name, svg) {
-  const body = svg.replace(/\r\n/g, '\n').match(/^<svg[^>]*>([\s\S]*)<\/svg>\s*$/)?.[1];
-  if (body === undefined) throw new Error(`${name}: not an <svg> file`);
+  const file = svg.replace(/\r\n/g, '\n').match(/^<svg((?:\s+[^>]*)?)>([\s\S]*)<\/svg>\s*$/);
+  if (!file) throw new Error(`${name}: not an <svg> file`);
+  const root = readAttrs(name, '<svg>', file[1]);
+  for (const [k, v] of Object.entries(root)) {
+    if (k === 'class') continue;
+    if (!Object.hasOwn(ROOT, k)) throw new Error(`${name}: root attribute ${k} is not allowed`);
+    if (ROOT[k] !== v) throw new Error(`${name}: root ${k}="${v}" differs from the expected "${ROOT[k]}"`);
+  }
+  for (const k of Object.keys(ROOT)) if (!Object.hasOwn(root, k)) throw new Error(`${name}: root attribute ${k} is missing`);
   const nodes = [];
-  let rest = body.trim().replace(BOUNDING_BOX, '').trim();
+  let rest = file[2].trim().replace(BOUNDING_BOX, '').trim();
   while (rest) {
     const m = rest.match(/^<([a-z]+)((?:\s+[a-z0-9-]+="[^"]*")*)\s*\/>\s*/);
     if (!m || !TAGS.has(m[1])) throw new Error(`${name}: unexpected markup near "${rest.slice(0, 40)}"`);
-    const attrs = {};
-    for (const a of m[2].matchAll(/([a-z0-9-]+)="([^"]*)"/g)) {
-      if (!ATTRS.has(a[1])) throw new Error(`${name}: attribute ${a[1]} is not allowed`);
-      attrs[a[1]] = a[2];
-    }
+    const attrs = readAttrs(name, `<${m[1]}>`, m[2]);
+    for (const k of Object.keys(attrs)) if (!ATTRS.has(k)) throw new Error(`${name}: attribute ${k} is not allowed`);
     nodes.push([m[1], attrs]);
     rest = rest.slice(m[0].length);
   }
@@ -61,25 +82,25 @@ export function renderIcons({ names, version, svgFor }) {
   ].join('\n');
 }
 
-export function vendorIcons({ check = false } = {}) {
+export function vendorIcons({ check = false, root: outRoot = root } = {}) {
   const pkgDir = dirname(require.resolve('@tabler/icons/package.json'));
   const { version } = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
-  const pinned = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).devDependencies['@tabler/icons'];
+  const pinned = JSON.parse(readFileSync(join(outRoot, 'package.json'), 'utf8')).devDependencies['@tabler/icons'];
   if (version !== pinned) throw new Error(`@tabler/icons ${version} is installed but ${pinned} is pinned`);
-  const subset = JSON.parse(readFileSync(join(root, 'scripts', 'icon-subset.json'), 'utf8'));
+  const subset = JSON.parse(readFileSync(join(outRoot, 'scripts', 'icon-subset.json'), 'utf8'));
   const svgFor = (name) => {
     const file = join(pkgDir, 'icons', 'outline', `${name}.svg`);
     if (!existsSync(file)) throw new Error(`${name}: not in @tabler/icons ${version} outline`);
     return readFileSync(file, 'utf8');
   };
   const outputs = [
-    [join(root, 'src', 'icons', 'data.generated.ts'), renderIcons({ names: [...subset.d36, ...subset.extra], version, svgFor })],
-    [join(root, 'vendor', 'tabler', 'LICENSE'), readFileSync(join(pkgDir, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n')],
+    [join(outRoot, 'src', 'icons', 'data.generated.ts'), renderIcons({ names: [...subset.d36, ...subset.extra], version, svgFor })],
+    [join(outRoot, 'vendor', 'tabler', 'LICENSE'), readFileSync(join(pkgDir, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n')],
   ];
   const stale = [];
   for (const [path, text] of outputs) {
     if (existsSync(path) && readFileSync(path, 'utf8') === text) continue;
-    stale.push(path.slice(root.length + 1).replace(/\\/g, '/'));
+    stale.push(path.slice(outRoot.length + 1).replace(/\\/g, '/'));
     if (!check) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, text);
@@ -88,7 +109,7 @@ export function vendorIcons({ check = false } = {}) {
   return stale;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMainModule(import.meta.url)) {
   const check = process.argv.includes('--check');
   const stale = vendorIcons({ check });
   if (check && stale.length) {

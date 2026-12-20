@@ -41,12 +41,12 @@ const SHAPES: Record<StatusKind, readonly Shape[]> = {
   skipped: [['circle', [['cx', '8'], ['cy', '8'], ['r', '5.25'], ['stroke-dasharray', '3 2.5'], ['stroke-linecap', 'butt']]]],
 };
 
-export function isStatusKind(kind: string): kind is StatusKind {
-  return (STATUS_KINDS as readonly string[]).includes(kind);
+export function isStatusKind(kind: unknown): kind is StatusKind {
+  return (STATUS_KINDS as readonly unknown[]).includes(kind);
 }
 
 export interface StatusOptions {
-  /** Replaces the default word, e.g. a project's own label for the kind. */
+  /** Replaces the default word, e.g. a project's own label for the kind. Empty or blank text keeps the default word: a status never has an empty name. */
   label?: string;
   className?: string;
 }
@@ -56,8 +56,9 @@ export interface StatusOptions {
  * technology: the visible word is the accessible name. Parts: glyph, label.
  */
 export function statusTree(kind: StatusKind, { label, className }: StatusOptions = {}): El {
+  if (!isStatusKind(kind)) throw new Error(`unknown status: ${String(kind)}`);
   const shapes = SHAPES[kind];
-  if (!shapes) throw new Error(`unknown status: ${String(kind)}`);
+  const word = label?.trim() || STATUS_LABEL[kind];
   const svg = el(
     'svg',
     [
@@ -68,7 +69,7 @@ export function statusTree(kind: StatusKind, { label, className }: StatusOptions
   );
   return el('span', [['class', className ? `dodd-status ${className}` : 'dodd-status'], ['data-kind', kind]], [
     el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [svg]),
-    el('span', [['data-part', 'label']], label ?? STATUS_LABEL[kind]),
+    el('span', [['data-part', 'label']], word),
   ]);
 }
 

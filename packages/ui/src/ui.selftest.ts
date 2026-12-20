@@ -1,6 +1,8 @@
 // Hermetic self-test: tokens, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { createElement } from 'react';
@@ -72,9 +74,10 @@ test('vendored icons: pinned version, licence kept, safe markup only', () => {
   assert.match(read('vendor/tabler/LICENSE'), /MIT License[\s\S]*Permission is hereby granted/);
   assert.match(read('src/icons/data.generated.ts'), /vendor\/tabler\/LICENSE/);
   for (const name of Object.keys(iconNodes)) assert.ok(!/script|href|url\(|http|style|on[a-z]+=/i.test(iconSvg(name as never)), name);
-  assert.throws(() => parseSvg('bad', '<svg><script>alert(1)</script></svg>'), /unexpected markup/);
-  assert.throws(() => parseSvg('bad', '<svg><path d="M0 0" onload="x"/></svg>'), /not allowed/);
-  assert.throws(() => parseSvg('bad', '<svg><image href="x"/></svg>'), /unexpected markup/);
+  const root24 = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+  assert.throws(() => parseSvg('bad', `${root24}<script>alert(1)</script></svg>`), /unexpected markup/);
+  assert.throws(() => parseSvg('bad', `${root24}<path d="M0 0" onload="x"/></svg>`), /not allowed/);
+  assert.throws(() => parseSvg('bad', `${root24}<image href="x"/></svg>`), /unexpected markup/);
 });
 
 test('Icon: size, 1.5px stroke, currentColor, hidden unless labelled', () => {
@@ -123,6 +126,88 @@ test('package metadata: generated files exist, Node 24 floor', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.engines.node, '>=24');
   for (const f of ['src/tokens/tokens.css', 'src/tokens/tokens.ts', 'src/icons/data.generated.ts', 'vendor/tabler/LICENSE', 'README.md']) assert.ok(existsSync(join(root, f)), f);
+});
+
+test('generated files are LF in a checkout: .gitattributes says so, and CRLF is caught as stale', () => {
+  const generated = ['src/tokens/tokens.css', 'src/tokens/tokens.ts', 'src/icons/data.generated.ts', 'vendor/tabler/LICENSE'];
+  let attrs = '';
+  try {
+    attrs = execFileSync('git', ['check-attr', 'text', 'eol', '--', ...generated], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    console.log('skip - not a git checkout: .gitattributes rule not checked');
+  }
+  if (attrs) for (const f of generated) assert.ok(attrs.includes(`${f}: eol: lf`) && attrs.includes(`${f}: text: set`), `${f} is not text eol=lf`);
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-crlf-'));
+  try {
+    const crlf = (p: string) => readFileSync(join(root, p), 'utf8').replace(/\r?\n/g, '\r\n');
+    mkdirSync(join(tmp, 'src', 'tokens'), { recursive: true });
+    mkdirSync(join(tmp, 'src', 'icons'), { recursive: true });
+    mkdirSync(join(tmp, 'vendor', 'tabler'), { recursive: true });
+    mkdirSync(join(tmp, 'scripts'));
+    writeFileSync(join(tmp, 'src/tokens/tokens.json'), read('src/tokens/tokens.json'));
+    for (const f of generated) writeFileSync(join(tmp, f), crlf(f));
+    for (const f of ['package.json', 'scripts/icon-subset.json']) writeFileSync(join(tmp, f), read(f));
+    assert.deepEqual(buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), ['tokens.css', 'tokens.ts']);
+    assert.deepEqual(vendorIcons({ check: true, root: tmp }), ['src/icons/data.generated.ts', 'vendor/tabler/LICENSE']);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('token source: a missing alias, an alias cycle and a non-string value are refused with a clear message', () => {
+  assert.throws(() => flatten({ a: { x: '{b.nope}' }, b: { y: '1px' } }), /a\.x refers to \{b\.nope\}, which does not exist/);
+  assert.throws(() => flatten({ a: '{b}', b: '{c}', c: '{a}' }), /alias cycle a -> b -> c -> a/);
+  assert.throws(() => flatten({ a: '{a}' }), /alias cycle a -> a/);
+  assert.throws(() => flatten({ a: { x: 4 } }), /a\.x must be a string or a group/);
+  assert.deepEqual(flatten({ $comment: 'x', a: { b: '1px', c: '{a.b}' } }), { '--dodd-a-b': '1px', '--dodd-a-c': 'var(--dodd-a-b)' });
+});
+
+test('icon source: the root svg and repeated or malformed attributes are checked', () => {
+  const svg = (root: string, body = '<path d="M0 0" />') => `<svg ${root}>${body}</svg>`;
+  const ok = 'xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  assert.equal(parseSvg('ok', svg(ok)).length, 1);
+  assert.throws(() => parseSvg('bad', svg(ok.replace('0 0 24 24', '0 0 16 16'))), /viewBox="0 0 16 16" differs/);
+  assert.throws(() => parseSvg('bad', svg(`${ok} onload="x"`)), /root attribute onload is not allowed/);
+  assert.throws(() => parseSvg('bad', svg(ok.replace('fill="none" ', ''))), /root attribute fill is missing/);
+  assert.throws(() => parseSvg('bad', svg(`${ok} width="24"`)), /attribute width is repeated on <svg>/);
+  assert.throws(() => parseSvg('bad', svg(ok, '<path d="M0 0" d="M1 1" />')), /attribute d is repeated on <path>/);
+  assert.throws(() => parseSvg('bad', svg(ok, '<path d="M0 0" / >')), /unexpected markup/);
+  assert.throws(() => parseSvg('bad', svg(`${ok} data-x=1`)), /malformed attributes on <svg>/);
+});
+
+test('runtime guards: own-property lookups, supported sizes only, never an empty accessible name', () => {
+  for (const bad of ['constructor', '__proto__', 'toString', 'nope', '']) {
+    assert.throws(() => iconSvg(bad as never), /unknown icon/, bad);
+    assert.throws(() => statusHtml(bad as never), /unknown status/, bad);
+  }
+  for (const size of [0, 12, 18, 24, -16, NaN, '16', null]) {
+    assert.throws(() => iconSvg('search', { size: size as never }), /unsupported icon size/, String(size));
+  }
+  assert.throws(() => strokeWidthFor(0 as never), /unsupported icon size/);
+  for (const label of ['', '   ', '\n\t']) {
+    const html = iconSvg('search', { label });
+    assert.ok(html.includes('aria-hidden="true"') && !html.includes('aria-label'), `blank label ${JSON.stringify(label)} is decorative`);
+  }
+  assert.match(iconSvg('search', { label: '  Search  ' }), /role="img" aria-label="Search"/);
+  for (const kind of STATUS_KINDS) {
+    for (const label of ['', '  ']) assert.match(statusHtml(kind, { label }), new RegExp(`<span data-part="label">${STATUS_LABEL[kind]}</span>`));
+  }
+  assert.match(statusHtml('done', { label: ' Shipped ' }), /<span data-part="label">Shipped<\/span>/);
+});
+
+test('run directly through a junction or symlink, the generators still run', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-link-'));
+  try {
+    const link = join(tmp, 'ui');
+    symlinkSync(root, link, 'junction');
+    for (const [script, out] of [['build-tokens.mjs', 'tokens up to date'], ['vendor-icons.mjs', 'icons up to date']]) {
+      const res = spawnSync(process.execPath, [join(link, 'scripts', script), '--check'], { encoding: 'utf8' });
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(res.stdout.trim(), out, `${script} printed nothing through the link`);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 console.log(`${passed} tests passed`);

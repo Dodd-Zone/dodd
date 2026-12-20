@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { isMainModule } from '@dodd/core-lib/is-main';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = join(root, 'src', 'tokens');
@@ -10,22 +11,49 @@ export const PREFIX = '--dodd-';
 
 /** The source's alias form: "{color.emerald}" -> var(--dodd-color-emerald). */
 function resolve(value) {
-  return value.replace(/\{([a-z.-]+)\}/g, (_, path) => `var(${PREFIX}${path.replace(/\./g, '-')})`);
+  return value.replace(/\{([a-z0-9.-]+)\}/g, (_, path) => `var(${PREFIX}${path.replace(/\./g, '-')})`);
 }
 
-/** Flat { "--dodd-color-canvas": "#05090A", ... } in source order. */
-export function flatten(source) {
+/** Every leaf of tokens.json as { "color.canvas": "#05090A", ... } in source order; refuses a non-string leaf. */
+function leaves(source) {
   const out = {};
   const walk = (node, path) => {
     for (const [key, value] of Object.entries(node)) {
       if (key.startsWith('$')) continue;
       const next = [...path, key];
-      if (typeof value === 'string') out[PREFIX + next.join('-')] = resolve(value);
-      else walk(value, next);
+      if (typeof value === 'string') out[next.join('.')] = value;
+      else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, next);
+      else throw new Error(`tokens.json: ${next.join('.')} must be a string or a group, not ${JSON.stringify(value)}`);
     }
   };
   walk(source, []);
   return out;
+}
+
+/** Refuses an alias to a token that does not exist and any alias cycle. */
+function checkAliases(raw) {
+  const refs = (value) => [...value.matchAll(/\{([a-z0-9.-]+)\}/g)].map((m) => m[1]);
+  for (const [name, value] of Object.entries(raw)) {
+    for (const ref of refs(value)) {
+      if (!Object.hasOwn(raw, ref)) throw new Error(`tokens.json: ${name} refers to {${ref}}, which does not exist`);
+    }
+  }
+  const state = {};
+  const visit = (name, trail) => {
+    if (state[name] === 'done') return;
+    if (state[name] === 'open') throw new Error(`tokens.json: alias cycle ${[...trail.slice(trail.indexOf(name)), name].join(' -> ')}`);
+    state[name] = 'open';
+    for (const ref of refs(raw[name])) visit(ref, [...trail, name]);
+    state[name] = 'done';
+  };
+  for (const name of Object.keys(raw)) visit(name, []);
+}
+
+/** Flat { "--dodd-color-canvas": "#05090A", ... } in source order. */
+export function flatten(source) {
+  const raw = leaves(source);
+  checkAliases(raw);
+  return Object.fromEntries(Object.entries(raw).map(([name, value]) => [PREFIX + name.replace(/\./g, '-'), resolve(value)]));
 }
 
 export function renderTokens(source) {
@@ -73,12 +101,12 @@ function stripComments(node) {
   );
 }
 
-export function buildTokens({ check = false } = {}) {
-  const source = JSON.parse(readFileSync(join(dir, 'tokens.json'), 'utf8'));
+export function buildTokens({ check = false, dir: outDir = dir } = {}) {
+  const source = JSON.parse(readFileSync(join(outDir, 'tokens.json'), 'utf8'));
   const { css, ts } = renderTokens(source);
   const stale = [];
   for (const [file, text] of [['tokens.css', css], ['tokens.ts', ts]]) {
-    const path = join(dir, file);
+    const path = join(outDir, file);
     if (existsSync(path) && readFileSync(path, 'utf8') === text) continue;
     stale.push(file);
     if (!check) writeFileSync(path, text);
@@ -86,7 +114,7 @@ export function buildTokens({ check = false } = {}) {
   return stale;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMainModule(import.meta.url)) {
   const check = process.argv.includes('--check');
   const stale = buildTokens({ check });
   if (check && stale.length) {

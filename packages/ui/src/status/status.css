@@ -6,8 +6,7 @@
   align-items: center;
   gap: var(--status-gap, var(--dodd-space-xs));
   color: var(--dodd-color-text-secondary);
-  font: 400 var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
-  white-space: nowrap;
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
 }
 
 .dodd-status > [data-part='glyph'] {
