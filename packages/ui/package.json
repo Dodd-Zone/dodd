@@ -20,7 +20,7 @@
     "build": "node scripts/build-tokens.mjs && node scripts/vendor-icons.mjs",
     "check:generated": "node scripts/build-tokens.mjs --check && node scripts/vendor-icons.mjs --check",
     "typecheck": "tsc --noEmit",
-    "selftest": "node --import tsx src/ui.selftest.tsx"
+    "selftest": "node --import tsx src/ui.selftest.ts"
   },
   "engines": {
     "node": ">=24"
