@@ -1,0 +1,41 @@
+{
+  "name": "@dodd/ui",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "The Dodd component library: design tokens, a vendored Tabler icon subset and the eight status glyphs, shared by the dashboard (React) and the View Kit (plain elements). Consumed as TS source via tsx (no bundle step).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens": "./src/tokens/tokens.ts",
+    "./tokens.css": "./src/tokens/tokens.css",
+    "./icons": "./src/icons/svg.ts",
+    "./icons/react": "./src/icons/Icon.tsx",
+    "./status": "./src/status/Status.tsx",
+    "./status/html": "./src/status/html.ts",
+    "./status.css": "./src/status/status.css",
+    "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
+  },
+  "scripts": {
+    "build": "node scripts/build-tokens.mjs && node scripts/vendor-icons.mjs",
+    "check:generated": "node scripts/build-tokens.mjs --check && node scripts/vendor-icons.mjs --check",
+    "typecheck": "tsc --noEmit",
+    "selftest": "node --import tsx src/ui.selftest.tsx"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tabler/icons": "3.60.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -24,6 +24,7 @@ const PACKAGES = [
   'packages/content-index',
   'packages/run-state',
   'packages/job-config',
+  'packages/ui',
 ];
 
 const DIRECT = [
