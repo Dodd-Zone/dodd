@@ -16,9 +16,16 @@
 //   --dry-run         previews local changes and, with --push, outgoing history
 //   --push            requests publication after the local commit
 //   --no-push         explicitly selects local-only mode (the default)
+//   --quiet-minutes N leave --machine files modified in the last N minutes for the next run
+//                     (default 10; env COMMIT_CONTENT_QUIET_MINUTES; 0 turns it off)
 //
 // Rules:
 // - The workspace is DODD_HOME. It must be the top of a git checkout on `main`.
+// - --machine never commits new scratch: untracked files under content/ in a `_parts/`
+//   or `_tools/` folder, or named `*.tmp` (a tracked file there is content and commits
+//   as usual), and (see --quiet-minutes) files still being written.
+//   Skipped files stay in the worktree for a later run. Deletions are always eligible.
+//   Files named with --paths are exempt: naming a file is the request to commit it.
 // - Never `git add -A`: only the given paths that git reports as modified, deleted
 //   or untracked are staged in a private index, so files another session
 //   staged stay out of the commit.
@@ -58,12 +65,14 @@ const INDEX_LOCK_WAIT_MS = Number(process.env.COMMIT_CONTENT_INDEX_WAIT_MS) || 3
 const GIT_TIMEOUT_MS = 60 * 1000;
 // Test hook: hold the lock this long before working, so a selftest can make two runs overlap.
 const HOLD_MS = Number(process.env.COMMIT_CONTENT_TEST_HOLD_MS) || 0;
+const QUIET_DEFAULT_MIN = 10;
+const FUTURE_SLACK_MS = 60 * 1000;
 const SECRET_RULES = GENERIC.filter((r) => r.secret);
 const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|wasm)$/i;
 
 // ---------- arguments ----------
 const argv = process.argv.slice(2);
-const KNOWN = new Set(['--paths', '--machine', '--message', '--task', '--session', '--dry-run', '--push', '--no-push', '--help', '-h']);
+const KNOWN = new Set(['--paths', '--machine', '--quiet-minutes', '--message', '--task', '--session', '--dry-run', '--push', '--no-push', '--help', '-h']);
 const opt = (n) => {
   const i = argv.indexOf(n);
   return i >= 0 ? argv[i + 1] : undefined;
@@ -76,7 +85,9 @@ const refuse = (s, code = 2) => {
 };
 
 if (flag('--help') || flag('-h')) {
-  console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 18).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  const lines = fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n');
+  const end = lines.findIndex((l) => l.startsWith('// Rules:')); // the usage block ends where the rules start
+  console.log(lines.slice(1, end > 1 ? end : 20).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
 }
 for (const a of argv) if (a.startsWith('--') && !KNOWN.has(a)) refuse(`unknown option ${a}`);
@@ -96,6 +107,11 @@ if (flag('--task') && !/^T-\d{4,}$/.test(TASK ?? '')) refuse(`--task must look l
 const SESSION = (opt('--session') ?? (process.env.DODD_JOB_NAME ? '' : process.env.CLAUDE_CODE_SESSION_ID) ?? '').trim();
 const MESSAGE = opt('--message');
 if (flag('--message') && !MESSAGE?.trim()) refuse('--message needs text');
+if (flag('--quiet-minutes') && (opt('--quiet-minutes') === undefined || opt('--quiet-minutes').startsWith('--'))) refuse('--quiet-minutes needs a number of minutes');
+// An empty variable (a blank line in a job's environment) means the default, not a refusal of every run.
+const QUIET_RAW = opt('--quiet-minutes') ?? (String(process.env.COMMIT_CONTENT_QUIET_MINUTES ?? '').trim() || String(QUIET_DEFAULT_MIN));
+const QUIET_MIN = /^\d+(\.\d+)?$/.test(String(QUIET_RAW).trim()) ? Number(QUIET_RAW) : NaN;
+if (!Number.isFinite(QUIET_MIN)) refuse(`--quiet-minutes must be a number of minutes (0 or more), got ${QUIET_RAW}`);
 const DRY = flag('--dry-run');
 const PUSH = flag('--push');
 if (PUSH && flag('--no-push')) refuse('--push and --no-push are mutually exclusive');
@@ -192,6 +208,27 @@ function validate(files, gone = new Set()) {
 const isDeletion = (c) => c.x === 'D' || c.y === 'D';
 
 // ---------- what changed under those paths ----------
+/** New scratch, never content: untracked files in _parts/ and _tools/ folders and *.tmp files under content/.
+ *  A tracked file there was committed on purpose (evidence tooling, say), so its edits commit as usual. */
+const isScratch = (c) => c.x === '?' && c.file.startsWith('content/') && (/(^|\/)(_parts|_tools)\//.test(c.file) || /\.tmp$/i.test(c.file));
+const underExplicit = (file) => roots.slice(0, explicit.length).some((root) => {
+  const rel = path.relative(path.resolve(WS, root), path.resolve(WS, file));
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+});
+/** Why a --machine file waits: 'scratch', 'recent', or null. A file named with --paths and a deletion never wait. */
+function waitReason(c, now) {
+  if (isDeletion(c) || underExplicit(c.file)) return null;
+  if (isScratch(c)) return 'scratch';
+  if (QUIET_MIN > 0) {
+    const stat = fs.lstatSync(path.join(WS, c.file), { throwIfNoEntry: false });
+    // A file up to a minute in the future (a skewed clock) still counts as just written; one further
+    // in the future (a bad archive date, another device's clock) is not "recent", or it would never commit.
+    const age = stat ? now - stat.mtimeMs : Infinity;
+    if (age > -FUTURE_SLACK_MS && age < QUIET_MIN * 60 * 1000) return 'recent';
+  }
+  return null;
+}
+let skipped = { scratch: [], recent: [] };
 /** [{ x, y, file }] from `git status --porcelain -z` (untracked files listed one by one). */
 function changed() {
   for (const root of roots) checkSelection(root);
@@ -205,8 +242,30 @@ function changed() {
     const y = e[1];
     list.push({ x, y, file: e.slice(3) });
   }
-  validate(list.map(c => c.file), new Set(list.filter(isDeletion).map(c => c.file))); // Never print names from a swapped directory.
-  return list;
+  // Held files skip validate() (a vanished one is fine), so refuse a newline in any name here, as before.
+  if (list.some((c) => c.file.includes('\n'))) refuse('Git reported a path outside the selection or with a newline');
+  const now = Date.now();
+  skipped = { scratch: [], recent: [] };
+  const keep = [];
+  for (const c of list) {
+    const why = waitReason(c, now);
+    if (why) skipped[why].push(c.file);
+    else keep.push(c);
+  }
+  // Never print names from a swapped directory. A skipped file that vanished meanwhile is no error.
+  validate(keep.map(c => c.file), new Set(keep.filter(isDeletion).map(c => c.file)));
+  return keep;
+}
+function reportSkipped(verbose) {
+  const n = skipped.scratch.length + skipped.recent.length;
+  if (!n) return;
+  out(`left ${n} file(s) for a later run: ${skipped.scratch.length} scratch (_parts/, _tools/, *.tmp), ${skipped.recent.length} modified in the last ${QUIET_MIN} min`);
+  if (verbose) {
+    for (const f of [...skipped.scratch, ...skipped.recent].slice(0, 20)) {
+      checkSelection(f); // refuses a link in the path; a vanished file is fine
+      console.log(`  waits  ${f}`);
+    }
+  }
 }
 
 // ---------- sleeping without a busy loop ----------
@@ -489,6 +548,7 @@ function publish() {
 // ---------- run ----------
 if (DRY) {
   const list = changed();
+  reportSkipped(true);
   if (!list.length) {
     out('nothing to commit under the given paths');
   } else {
@@ -508,6 +568,7 @@ waitForIndexLock();
 records(); // Fail closed before changing files/index if existing history is damaged.
 
 const list = changed();
+reportSkipped(false);
 if (!list.length) {
   out('nothing to commit under the given paths');
   if (PUSH) publish();

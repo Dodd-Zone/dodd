@@ -56,7 +56,7 @@ const g = (cwd, ...args) => {
   return r.stdout.trim();
 };
 const baseEnv = (ws, extra = {}) => {
-  const env = { ...process.env, DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: '', COMMIT_CONTENT_LOCK_WAIT_MS: '60000', ...extra };
+  const env = { ...process.env, DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: '', COMMIT_CONTENT_LOCK_WAIT_MS: '60000', COMMIT_CONTENT_QUIET_MINUTES: '0', ...extra };
   delete env.JARVIS_HOME;
   return env;
 };
@@ -376,6 +376,120 @@ if (want('1')) {
   check('machine: deletion exit 0', d.status === 0, d.out);
   check('machine: the deletion is committed', g(ws, 'show', '--name-status', '--format=', 'HEAD') === 'D\tcontent/tasks/T-0002-new.md', g(ws, 'show', '--name-status', '--format=', 'HEAD'));
   check('machine: a job run has no Session trailer', !/^Session:/m.test(g(ws, 'log', '-1', '--format=%B')), g(ws, 'log', '-1', '--format=%B'));
+}
+
+// 3b. --machine leaves files still being written and scratch folders for a later run.
+{
+  const { ws } = setup();
+  const old = (rel, text = 'x\n') => {
+    const file = path.join(ws, rel);
+    put(file, text);
+    const t = new Date(Date.now() - 60 * 60 * 1000);
+    fs.utimesSync(file, t, t);
+  };
+  old('content/missions/m1/old.md');
+  old('content/missions/m1/_parts-not/ok.md'); // only the exact folder names are scratch
+  old('content/missions/m1/_parts/a.md');
+  old('content/missions/m1/_tools/b.mjs');
+  old('content/tasks/leftover.tmp');
+  old('profiles/_tools/keep.md'); // the scratch rule covers content/ only
+  put(path.join(ws, 'content', 'missions', 'm1', 'fresh.md'), 'being written\n');
+  const quiet = { COMMIT_CONTENT_QUIET_MINUTES: '10' };
+  const dry = run(ws, ['--machine', '--dry-run'], quiet);
+  check('quiet: dry run lists what waits', dry.status === 0 && /left 4 file\(s\)/.test(dry.out) &&
+    /waits {2}content\/missions\/m1\/fresh\.md/.test(dry.out) && /waits {2}content\/missions\/m1\/_parts\/a\.md/.test(dry.out), dry.out);
+  const r = run(ws, ['--machine', '--no-push'], quiet);
+  check('quiet: exit 0', r.status === 0, r.out);
+  check('quiet: only settled content is committed', JSON.stringify(filesIn(ws)) === JSON.stringify([
+    'content/missions/m1/_parts-not/ok.md',
+    'content/missions/m1/old.md',
+    'profiles/_tools/keep.md',
+  ]), filesIn(ws));
+  const left = g(ws, 'status', '--porcelain', '--untracked-files=all').split('\n').map((l) => l.slice(3)).sort();
+  check('quiet: skipped files stay in the worktree', JSON.stringify(left) === JSON.stringify([
+    'content/missions/m1/_parts/a.md',
+    'content/missions/m1/_tools/b.mjs',
+    'content/missions/m1/fresh.md',
+    'content/tasks/leftover.tmp',
+  ]), left);
+  // The next run, once the file has settled: it is committed; scratch never is.
+  const t = new Date(Date.now() - 20 * 60 * 1000);
+  fs.utimesSync(path.join(ws, 'content', 'missions', 'm1', 'fresh.md'), t, t);
+  const next = run(ws, ['--machine', '--no-push'], quiet);
+  check('quiet: a settled file is committed by the next run', next.status === 0 && JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/fresh.md']), next.out);
+  const again = run(ws, ['--machine', '--no-push'], quiet);
+  check('quiet: scratch alone leaves nothing to commit', again.status === 0 && /nothing to commit/.test(again.out) && /left 3 file\(s\)/.test(again.out), again.out);
+  // --quiet-minutes 0 turns the wait off (scratch still waits); an explicit --paths file is always committed.
+  put(path.join(ws, 'content', 'missions', 'm1', 'now.md'), 'x\n');
+  const zero = run(ws, ['--machine', '--no-push', '--quiet-minutes', '0'], quiet);
+  check('quiet: --quiet-minutes 0 commits a fresh file but not scratch', zero.status === 0 && JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/now.md']), zero.out);
+  const named = run(ws, ['--paths', 'content/missions/m1/_parts/a.md', '--no-push'], quiet);
+  check('quiet: a file named with --paths is committed anyway', named.status === 0 && JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/_parts/a.md']), named.out);
+  const bad = run(ws, ['--machine', '--quiet-minutes', 'soon']);
+  check('quiet: a bad value is refused', bad.status === 2 && /--quiet-minutes/.test(bad.out), bad.out);
+  // A deletion is never held back.
+  fs.rmSync(path.join(ws, 'content', 'missions', 'm1', 'old.md'));
+  const del = run(ws, ['--machine', '--no-push'], quiet);
+  check('quiet: a deletion is committed at once', del.status === 0 && g(ws, 'show', '--name-status', '--format=', 'HEAD') === 'D\tcontent/missions/m1/old.md', del.out);
+}
+// A tracked file in a _tools/ or _parts/ folder (or a tracked *.tmp) is content: its edits commit as usual.
+{
+  const { ws } = setup();
+  const tools = path.join(ws, 'content', 'missions', 'm1', 'evidence', '_tools', 'render.mjs');
+  const tmp = path.join(ws, 'content', 'missions', 'm1', 'keep.tmp');
+  put(tools, 'v1\n');
+  put(tmp, 'v1\n');
+  const add = run(ws, ['--paths', 'content/missions/m1/evidence/_tools/render.mjs', 'content/missions/m1/keep.tmp', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('tracked scratch: committed on purpose with --paths', add.status === 0 && filesIn(ws).length === 2, add.out);
+  const t = new Date(Date.now() - 60 * 60 * 1000);
+  for (const f of [tools, tmp]) { put(f, 'v2\n'); fs.utimesSync(f, t, t); }
+  put(path.join(ws, 'content', 'missions', 'm1', 'evidence', '_tools', 'new.mjs'), 'x\n');
+  fs.utimesSync(path.join(ws, 'content', 'missions', 'm1', 'evidence', '_tools', 'new.mjs'), t, t);
+  const r = run(ws, ['--machine', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('tracked scratch: an edit commits, a new file there still waits', r.status === 0 && JSON.stringify(filesIn(ws)) === JSON.stringify([
+    'content/missions/m1/evidence/_tools/render.mjs',
+    'content/missions/m1/keep.tmp',
+  ]) && /left 1 file\(s\)/.test(r.out), JSON.stringify({ files: filesIn(ws), out: r.out }));
+}
+// A future mtime: within a minute it counts as just written; further ahead it is not "recent" (it would never commit).
+{
+  const { ws } = setup();
+  const far = path.join(ws, 'content', 'missions', 'm1', 'from-the-future.md');
+  const near = path.join(ws, 'content', 'missions', 'm1', 'skewed.md');
+  put(far, 'x\n');
+  put(near, 'x\n');
+  fs.utimesSync(far, new Date(Date.now() + 2 * 86_400_000), new Date(Date.now() + 2 * 86_400_000));
+  fs.utimesSync(near, new Date(Date.now() + 20_000), new Date(Date.now() + 20_000));
+  const r = run(ws, ['--machine', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('future mtime: two days ahead commits, 20 s ahead waits', r.status === 0 &&
+    JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/from-the-future.md']) && /left 1 file\(s\)/.test(r.out), JSON.stringify({ files: filesIn(ws), out: r.out }));
+}
+// Option edges: --help shows --quiet-minutes, a missing value is refused, an empty variable means the default.
+{
+  const { ws } = setup();
+  const help = run(ws, ['--help']);
+  check('quiet: --help documents --quiet-minutes', help.status === 0 && /--quiet-minutes N/.test(help.out), help.out);
+  const missing = run(ws, ['--machine', '--dry-run', '--quiet-minutes']);
+  check('quiet: --quiet-minutes without a value is refused', missing.status === 2 && /--quiet-minutes/.test(missing.out), missing.out);
+  const flagNext = run(ws, ['--machine', '--quiet-minutes', '--dry-run']);
+  check('quiet: --quiet-minutes followed by a flag is refused', flagNext.status === 2 && /--quiet-minutes/.test(flagNext.out), flagNext.out);
+  put(path.join(ws, 'content', 'missions', 'm1', 'fresh.md'), 'x\n');
+  const blank = run(ws, ['--machine', '--dry-run'], { COMMIT_CONTENT_QUIET_MINUTES: '' });
+  check('quiet: an empty variable uses the default window', blank.status === 0 && /left 1 file\(s\).*last 10 min/.test(blank.out), blank.out);
+}
+// A file written while the run is waiting on the lock is left for the next run.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content', 'missions', 'm1', 'settled.md'), 'x\n');
+  const t = new Date(Date.now() - 60 * 60 * 1000);
+  fs.utimesSync(path.join(ws, 'content', 'missions', 'm1', 'settled.md'), t, t);
+  const running = runAsync(ws, ['--machine', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10', COMMIT_CONTENT_TEST_HOLD_MS: '2000' });
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  put(path.join(ws, 'content', 'missions', 'm1', 'written-during-run.md'), 'half a draft\n');
+  const r = await running;
+  check('quiet: a file written during the run is left for the next one', r.status === 0 &&
+    JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/settled.md']) &&
+    /\?\? content\/missions\/m1\/written-during-run\.md/.test(g(ws, 'status', '--porcelain', '--untracked-files=all')), r.out);
 }
 
 // 4. --dry-run stages nothing and commits nothing.
