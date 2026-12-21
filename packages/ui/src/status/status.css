@@ -1,0 +1,29 @@
+/* Status: glyph and word, coloured text, no fill. Needs tokens.css.
+   Knobs: --status-gap, --status-glyph-size. Parts: glyph, label.
+   Status colours are not knobs. */
+.dodd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--status-gap, var(--dodd-space-xs));
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-status > [data-part='glyph'] {
+  display: inline-flex;
+  flex: none;
+}
+
+.dodd-status > [data-part='glyph'] > svg {
+  width: var(--status-glyph-size, var(--dodd-size-icon-sm));
+  height: var(--status-glyph-size, var(--dodd-size-icon-sm));
+}
+
+.dodd-status[data-kind='todo'] { color: var(--dodd-color-text-secondary); }
+.dodd-status[data-kind='running'] { color: var(--dodd-color-blue); }
+.dodd-status[data-kind='waiting'],
+.dodd-status[data-kind='late'] { color: var(--dodd-color-amber); }
+.dodd-status[data-kind='done'] { color: var(--dodd-color-emerald); }
+.dodd-status[data-kind='failed'],
+.dodd-status[data-kind='blocked'] { color: var(--dodd-color-coral); }
+.dodd-status[data-kind='skipped'] { color: var(--dodd-color-text-muted); }
