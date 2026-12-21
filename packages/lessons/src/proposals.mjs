@@ -120,7 +120,7 @@ export function summaryImprovements(text) {
   if (!m) return [];
   const out = [];
   for (const line of m[1].split(/\r?\n/)) {
-    const b = /^[-*]\s+(.+)$/.exec(line);
+    const b = /^[-*][ \t]+(\S.*)$/.exec(line);
     if (!b) continue;
     const t = b[1].trim();
     let bold = /^\*\*(.+?)\*\*\s*(?:[-:—–]\s*)?(.*)$/.exec(t);

@@ -784,6 +784,65 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("reject and task record their outcome", rejectProposal(p, cidOf("Org channel list"), "not now").status === "rejected");
   const labelled = summaryImprovements("## Dodd Improvements\n\n- **Candidate skill:** `tc-validate` — wraps the validation run\n- **Candidate skill:** `pr-review`: wraps the review steps\n");
   check("a bold label ending in a colon is not the title", labelled.length === 2 && labelled[0].title === "tc-validate" && labelled[1].title === "pr-review" && labelled[0].summary.startsWith("`tc-validate`"), JSON.stringify(labelled));
+  {
+    // Bullet lines: the same ideas as the former pattern, except where a marker is followed by
+    // a whitespace character other than a space or tab, and a steady cost on hostile lines.
+    const bullets = summaryImprovements("## Dodd Improvements\n\n- **Skill A** - does a thing\n*   Plain idea; with more\n-\tTabbed idea. Next sentence\n  - indented sub bullet\n-no space\n- \n");
+    check("bullets with spaces or a tab after the marker are read, sub-bullets and bare markers are not", bullets.length === 3 && bullets[0].title === "Skill A" && bullets[1].title === "Plain idea" && bullets[2].title === "Tabbed idea", JSON.stringify(bullets));
+    const odd = summaryImprovements("## Dodd Improvements\n\n- \u00a0No-break space idea\n-\u3000Ideographic space idea\n* \u2003 Em space idea\n-\u00a0\u00a0Only odd blanks\n- Real idea\n");
+    check("a marker followed by a no-break, ideographic or other non-space blank is not a bullet (a space or tab is required)", odd.length === 1 && odd[0].title === "Real idea", JSON.stringify(odd));
+    // The function as it was, with the former bullet pattern, as the reference.
+    const former = (text) => {
+      const m = /^##\s+(?:Jarvis|Dodd)\s+Improvements\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(text);
+      if (!m) return [];
+      const out = [];
+      for (const line of m[1].split(/\r?\n/)) {
+        const b = /^[-*]\s+(.+)$/.exec(line);
+        if (!b) continue;
+        const t = b[1].trim();
+        let bold = /^\*\*(.+?)\*\*\s*(?:[-:—–]\s*)?(.*)$/.exec(t);
+        if (bold && /:\s*$/.test(bold[1]) && bold[2]) bold = null;
+        const plain = t.replace(/^\*\*[^*]+:\s*\*\*\s*/, "");
+        const title = (bold ? bold[1] : plain.split(/[.;—–]\s|:\s/)[0]).replace(/[`*]/g, "").trim().slice(0, 160);
+        const summary = (bold && bold[2] ? bold[2] : plain).replace(/\*\*/g, "").trim().slice(0, 600);
+        if (title && summary) out.push({ title, summary });
+      }
+      return out;
+    };
+    let s = 4242;
+    const next = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const parts = ["-", "*", " ", " ", "\t", "x", "ab", "**", ":", "—", ".", "`", "\u00a0", "\u3000", "\u2003"];
+    let differs = "";
+    let intended = 0;
+    for (let n = 0; n < 20000 && !differs; n++) {
+      let line = "";
+      for (let k = next() * 8 | 0; k >= 0; k--) line += parts[next() * parts.length | 0];
+      const text = "## Dodd Improvements\n" + line + (next() < 0.5 ? "\n" : "\r\n");
+      const was = JSON.stringify(former(text));
+      const now = JSON.stringify(summaryImprovements(text));
+      if (was === now) continue;
+      // The one intended difference: the marker (and any spaces or tabs) is followed by another kind
+      // of blank. Such a line is no longer a bullet, so nothing comes from it.
+      if (now === "[]" && /^[-*][ \t]*[^\S \t]/.test(line)) intended++;
+      else differs = JSON.stringify(line);
+    }
+    check("20,000 random lines read as before, except a marker followed by another kind of blank", !differs, differs);
+    check("the random lines include some of the intended differences", intended > 50, String(intended));
+    const BIG = 128 * 1024;
+    const hostile = `## Dodd Improvements\n\n- ${" ".repeat(BIG)}\u2028\n- ${"\t ".repeat(BIG / 2)}\u2028\n`;
+    let none = [];
+    let ms = 0;
+    let steadyOk = false;
+    // Steady under load: pass on the first run under 500 ms; over 2 s is a real slowdown; between, try again.
+    for (let attempt = 0; attempt < 3 && !steadyOk; attempt++) {
+      const t0 = process.hrtime.bigint();
+      none = summaryImprovements(hostile);
+      ms = Number(process.hrtime.bigint() - t0) / 1e6;
+      steadyOk = ms < 500;
+      if (ms > 2000) break;
+    }
+    check("two long bullet lines of blanks ending in a line separator stay under 500 ms and give no idea", steadyOk && none.length === 0, `${ms.toFixed(1)} ms`);
+  }
   check("repoFromRemote reads https and ssh remotes", repoFromRemote("https://github.com/dodd-zone/dodd.git") === "dodd-zone/dodd" && repoFromRemote("git@github.com:a/b.git") === "a/b" && repoFromRemote("C:/x/remote.git") === null);
 
   // detail, done and suggestions

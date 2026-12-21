@@ -213,7 +213,7 @@ export function readNote(contentDir: string, noteId: string): InboxNoteDoc {
     name: name.replace(/\.md$/, ""),
     title: String(data.title ?? name.replace(/\.md$/, "")),
     fields: data,
-    body: body.replace(/^\n+/, "").replace(/\s+$/, ""),
+    body: body.replace(/^\n+/, "").trimEnd(),
     mtime: statSync(file).mtimeMs,
   };
 }
@@ -251,9 +251,9 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
   }
   let body = oldBody.replace(/^\n+/, "");
   if (patch.body !== undefined) {
-    const b = patch.body.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+    const b = patch.body.replace(/\r\n/g, "\n").trimEnd();
     if (b.length > MAX) throw new InboxNoteInvalidError(`the note is longer than ${MAX} characters`);
-    if (b !== body.replace(/\s+$/, "")) changed.push("content");
+    if (b !== body.trimEnd()) changed.push("content");
     body = b ? `${b}\n` : "";
   }
 
