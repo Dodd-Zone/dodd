@@ -66,6 +66,7 @@ const GIT_TIMEOUT_MS = 60 * 1000;
 // Test hook: hold the lock this long before working, so a selftest can make two runs overlap.
 const HOLD_MS = Number(process.env.COMMIT_CONTENT_TEST_HOLD_MS) || 0;
 const QUIET_DEFAULT_MIN = 10;
+const FUTURE_SLACK_MS = 60 * 1000;
 const SECRET_RULES = GENERIC.filter((r) => r.secret);
 const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|wasm)$/i;
 
@@ -84,7 +85,9 @@ const refuse = (s, code = 2) => {
 };
 
 if (flag('--help') || flag('-h')) {
-  console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 18).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  const lines = fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n');
+  const end = lines.findIndex((l) => l.startsWith('// Rules:')); // the usage block ends where the rules start
+  console.log(lines.slice(1, end > 1 ? end : 20).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
 }
 for (const a of argv) if (a.startsWith('--') && !KNOWN.has(a)) refuse(`unknown option ${a}`);
@@ -104,7 +107,9 @@ if (flag('--task') && !/^T-\d{4,}$/.test(TASK ?? '')) refuse(`--task must look l
 const SESSION = (opt('--session') ?? (process.env.DODD_JOB_NAME ? '' : process.env.CLAUDE_CODE_SESSION_ID) ?? '').trim();
 const MESSAGE = opt('--message');
 if (flag('--message') && !MESSAGE?.trim()) refuse('--message needs text');
-const QUIET_RAW = opt('--quiet-minutes') ?? process.env.COMMIT_CONTENT_QUIET_MINUTES ?? String(QUIET_DEFAULT_MIN);
+if (flag('--quiet-minutes') && (opt('--quiet-minutes') === undefined || opt('--quiet-minutes').startsWith('--'))) refuse('--quiet-minutes needs a number of minutes');
+// An empty variable (a blank line in a job's environment) means the default, not a refusal of every run.
+const QUIET_RAW = opt('--quiet-minutes') ?? (String(process.env.COMMIT_CONTENT_QUIET_MINUTES ?? '').trim() || String(QUIET_DEFAULT_MIN));
 const QUIET_MIN = /^\d+(\.\d+)?$/.test(String(QUIET_RAW).trim()) ? Number(QUIET_RAW) : NaN;
 if (!Number.isFinite(QUIET_MIN)) refuse(`--quiet-minutes must be a number of minutes (0 or more), got ${QUIET_RAW}`);
 const DRY = flag('--dry-run');
@@ -216,7 +221,10 @@ function waitReason(c, now) {
   if (isScratch(c)) return 'scratch';
   if (QUIET_MIN > 0) {
     const stat = fs.lstatSync(path.join(WS, c.file), { throwIfNoEntry: false });
-    if (stat && now - stat.mtimeMs < QUIET_MIN * 60 * 1000) return 'recent';
+    // A file up to a minute in the future (a skewed clock) still counts as just written; one further
+    // in the future (a bad archive date, another device's clock) is not "recent", or it would never commit.
+    const age = stat ? now - stat.mtimeMs : Infinity;
+    if (age > -FUTURE_SLACK_MS && age < QUIET_MIN * 60 * 1000) return 'recent';
   }
   return null;
 }
@@ -234,6 +242,8 @@ function changed() {
     const y = e[1];
     list.push({ x, y, file: e.slice(3) });
   }
+  // Held files skip validate() (a vanished one is fine), so refuse a newline in any name here, as before.
+  if (list.some((c) => c.file.includes('\n'))) refuse('Git reported a path outside the selection or with a newline');
   const now = Date.now();
   skipped = { scratch: [], recent: [] };
   const keep = [];

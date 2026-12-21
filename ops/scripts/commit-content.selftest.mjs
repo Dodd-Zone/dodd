@@ -451,6 +451,32 @@ if (want('1')) {
     'content/missions/m1/keep.tmp',
   ]) && /left 1 file\(s\)/.test(r.out), JSON.stringify({ files: filesIn(ws), out: r.out }));
 }
+// A future mtime: within a minute it counts as just written; further ahead it is not "recent" (it would never commit).
+{
+  const { ws } = setup();
+  const far = path.join(ws, 'content', 'missions', 'm1', 'from-the-future.md');
+  const near = path.join(ws, 'content', 'missions', 'm1', 'skewed.md');
+  put(far, 'x\n');
+  put(near, 'x\n');
+  fs.utimesSync(far, new Date(Date.now() + 2 * 86_400_000), new Date(Date.now() + 2 * 86_400_000));
+  fs.utimesSync(near, new Date(Date.now() + 20_000), new Date(Date.now() + 20_000));
+  const r = run(ws, ['--machine', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('future mtime: two days ahead commits, 20 s ahead waits', r.status === 0 &&
+    JSON.stringify(filesIn(ws)) === JSON.stringify(['content/missions/m1/from-the-future.md']) && /left 1 file\(s\)/.test(r.out), JSON.stringify({ files: filesIn(ws), out: r.out }));
+}
+// Option edges: --help shows --quiet-minutes, a missing value is refused, an empty variable means the default.
+{
+  const { ws } = setup();
+  const help = run(ws, ['--help']);
+  check('quiet: --help documents --quiet-minutes', help.status === 0 && /--quiet-minutes N/.test(help.out), help.out);
+  const missing = run(ws, ['--machine', '--dry-run', '--quiet-minutes']);
+  check('quiet: --quiet-minutes without a value is refused', missing.status === 2 && /--quiet-minutes/.test(missing.out), missing.out);
+  const flagNext = run(ws, ['--machine', '--quiet-minutes', '--dry-run']);
+  check('quiet: --quiet-minutes followed by a flag is refused', flagNext.status === 2 && /--quiet-minutes/.test(flagNext.out), flagNext.out);
+  put(path.join(ws, 'content', 'missions', 'm1', 'fresh.md'), 'x\n');
+  const blank = run(ws, ['--machine', '--dry-run'], { COMMIT_CONTENT_QUIET_MINUTES: '' });
+  check('quiet: an empty variable uses the default window', blank.status === 0 && /left 1 file\(s\).*last 10 min/.test(blank.out), blank.out);
+}
 // A file written while the run is waiting on the lock is left for the next run.
 {
   const { ws } = setup();

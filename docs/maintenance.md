@@ -843,7 +843,7 @@ everything that commits workspace content goes through it:
   a tracked file there commits as usual) and files modified in the last
   10 minutes, so a draft still being written is not committed half done. Change the
   wait with `--quiet-minutes N` or `COMMIT_CONTENT_QUIET_MINUTES` (`0` turns it off;
-  scratch always waits). Deletions and files named with `--paths` are never held back.
+  scratch always waits). A modified time more than a minute in the future is not recent. Deletions and files named with `--paths` are never held back.
   The run prints how many files it left; `--dry-run` lists them.
 
 ```bash
