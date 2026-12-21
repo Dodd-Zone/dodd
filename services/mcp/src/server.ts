@@ -10,6 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ActionError } from "@dodd/core-lib/actions";
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { defaultScan, type ScanResult } from "./leak-scan.ts";
 import { registerProjectContextTools } from "./project-context.ts";
@@ -584,7 +585,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       // The dashboard knows job health and every Needs you rule; ask it first. Its brief is used only when it
       // names this server's workspace: a dashboard for another workspace (the default URL while this server
       // serves a second workspace) would show that workspace's tasks and next actions as this one's.
-      const base = (process.env.DODD_DASHBOARD_URL || "http://127.0.0.1:38472").replace(/\/+$/, "");
+      const base = trimTrailingSlashes(process.env.DODD_DASHBOARD_URL || "http://127.0.0.1:38472");
       let otherWorkspace = false;
       try {
         // Generous: a dev-mode dashboard compiles the route on its first request.

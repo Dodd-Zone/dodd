@@ -28,10 +28,10 @@ const PACKAGES = [
 ];
 
 const DIRECT = [
+  '../../packages/core-lib/src/trim-text.selftest.mjs',
   '../../packages/core-lib/src/quotas.selftest.mjs',
   '../../packages/core-lib/src/outcomes.selftest.mjs',
   '../../packages/core-lib/src/content-links.selftest.mjs',
-  '../../packages/core-lib/src/trim-text.selftest.mjs',
 ];
 
 /** Expand one package's `scripts.selftest` string into runnable pool entries. */

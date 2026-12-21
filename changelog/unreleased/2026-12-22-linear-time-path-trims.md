@@ -9,6 +9,7 @@ Trimming a trailing run of slashes with a pattern such as `/\/+$/` rescans a lon
 - the session home named by a caller of the session log tool, and the lesson store's home and folder-glob matching;
 - the content index's link targets;
 - pack contribution file lists, the worktree-conversion preview, the brief's next-action paths;
+- content moves, the MCP client config URL, the release publisher's repository comparison and the dashboard address the MCP server reads;
 - the dashboard's path comparisons for jobs, today's plan, scans and page titles;
 - the repository name the git guard hook compares.
 

@@ -28,6 +28,7 @@ import {
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { activationsFile, createBaseline } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
+import { parseHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
 import { listMemoryCandidates, memoryDirFor, projectKey } from "./memory.mjs";
 import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates } from "./queue.mjs";
@@ -1111,6 +1112,28 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("coverage: not ready to generate while anything is uncovered", cov.readyToGenerate === false);
   const all = migrationCoverage({ knownIssues, gotchas, lessons: [...lessons, { id: "x", sources: ["vault/learnings/known-issues/README.md (KI-001)", "vault/learnings/mcp-integration-gotchas/README.md (Atlassian API tokens are account-scoped)"] }] });
   check("coverage: ready once every row has a lesson", all.readyToGenerate === true);
+}
+
+// --- path trims: the same results, and a long run of slashes costs the same per character
+{
+  check("trim: a home with trailing slashes or backslashes and a content/ prefix is read", JSON.stringify(parseHome("content/missions/alpha///")) === JSON.stringify({ kind: "mission", home: "missions/alpha", sessions: "missions/alpha/sessions" }) && parseHome("missions\\alpha\\")?.home === "missions/alpha");
+  check("trim: a home with a slash inside the name is not a mission home", parseHome("missions/a/b/") === null && parseHome("/") === null && parseHome("") === null);
+  const lesson = (globs) => ({ triggers: { cwd: globs } });
+  check("trim: a cwd glob matches a folder, with or without trailing slashes, in any case", cwdMatches(lesson(["C:/Work/App/"]), "c:\\work\\app\\sub") && cwdMatches(lesson(["/work/x///"]), "/work/x") && !cwdMatches(lesson(["/work/x/"]), "/work/xy"));
+  // A ratio of best-of-three runs at two sizes: linear is about 4, quadratic about 16.
+  const run = (n) => {
+    let ms = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = process.hrtime.bigint();
+      parseHome(`missions/a${"/".repeat(n)}x`);
+      cwdMatches(lesson([`/a${"/".repeat(n)}`]), "/a");
+      ms = Math.min(ms, Number(process.hrtime.bigint() - t0) / 1e6);
+    }
+    return ms;
+  };
+  const t1 = run(1 << 15);
+  const t2 = run(1 << 17);
+  check("trim: a run of slashes in a home or a glob scales linearly", t2 < 40 || t2 / Math.max(t1, 0.05) < 8, `${t1.toFixed(1)} ms, ${t2.toFixed(1)} ms`);
 }
 
 await import("./intake-integrity.selftest.mjs");

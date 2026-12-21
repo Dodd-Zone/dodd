@@ -18,10 +18,10 @@
 // session's facts, so it is never committed (owner decision Q9). The summary skill
 // folds what matters from it into summary.md.
 
+import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { listSessionFolders, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
-import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import { stateDirOf } from "./names.mjs";
 
 /** The files whose frontmatter can name the session a folder belongs to. */
