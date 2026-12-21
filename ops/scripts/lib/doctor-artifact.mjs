@@ -7,7 +7,8 @@
 // and link must match dodd-release.json (lib/release-artifact.mjs verifyTree), offline.
 //
 // What the running core writes into its own folder is not a change to the release:
-// Next's runtime cache and trace under the shipped .next, and the aside copy ensure-native
+// Next's runtime cache, route cache and trace under the shipped .next, the remote-access
+// launcher's owner records beside it, and the aside copy ensure-native
 // leaves beside the binary it replaced (lib/native-binary.mjs). ensure-native replaces one
 // binary only, better-sqlite3's, and only when this Node's ABI is not the build's; any
 // other changed native binary (sharp's, say) is a change like any other file.
@@ -16,8 +17,19 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { NEXT_BUILD_ID, readManifest, sha256File, validateManifest, verifyTree } from './release-artifact.mjs';
 
-/** Files and folders (ending in /) the running core writes: not part of the release. */
-export const RUNTIME_PATHS = Object.freeze(['apps/control-plane/.next/cache/', 'apps/control-plane/.next/trace']);
+/**
+ * Files and folders (ending in /) the running core writes: not part of the release. Only what a
+ * normal run creates and the build never ships: Next's cache and trace, its route cache (a served
+ * icon.svg lands in .next/server/route-cache/), and the launcher's owner records, kept in a folder
+ * named for the build output (`..next.dodd-owners` beside .next). Build output elsewhere in .next
+ * (server/app, chunks, manifests) is not listed: an extra file there is a change.
+ */
+export const RUNTIME_PATHS = Object.freeze([
+  'apps/control-plane/.next/cache/',
+  'apps/control-plane/.next/trace',
+  'apps/control-plane/.next/server/route-cache/',
+  'apps/control-plane/..next.dodd-owners/',
+]);
 /** The one native binary ensure-native may replace (ops/scripts/ensure-native.mjs). */
 export const REPAIRABLE_NATIVE = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
 const REINSTALL = 'reinstall this release from its artifact (docs/shipping.md, "Release artifacts")';

@@ -195,7 +195,7 @@ It checks:
   the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
   other changed native binary (sharp's, for example), or better-sqlite3's with the
   build's own ABI, is a changed file and fails. What the running dashboard writes into
-  the folder (`.next/cache/`, `.next/trace`, the `<binary>.shared-<pid>-<time>` copy
+  the folder (`.next/cache/`, `.next/trace`, `.next/server/route-cache/`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
   `ensure-native` leaves beside the binary it replaced) is not counted as a change.
   Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots

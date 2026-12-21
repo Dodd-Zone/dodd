@@ -2032,8 +2032,8 @@ selection, and abandons it otherwise (`selection-moved`). Within one process the
 re-entrant (a rollback that extracts from the cache, a commit that rolls back).
 
 An installed folder is reused only when its receipt names the same tarball and manifest digest as
-this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`
-and `.next/trace`, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
+this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`,
+`.next/trace`, `.next/server/route-cache/` and the launcher's `..next.dodd-owners/` records, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
 without a receipt was not made by an installer and is left alone, and a git prepare never removes an
 artifact folder or one `state.json` names. A folder with only one of the receipt and the manifest is
 half an artifact: it is refused, never removed as a failed git prepare, and its revision is never read
