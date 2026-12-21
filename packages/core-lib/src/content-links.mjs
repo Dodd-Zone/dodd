@@ -63,6 +63,52 @@ function* inlineLinks(text) {
   }
 }
 
+/**
+ * Targets of [[wiki links]] and [[target|label]] / [[target#heading]]: the same matches as
+ * /\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, found in one pass. A target run and the search for its
+ * closing "]]" are each done once however many "[[" openers fall inside them.
+ */
+export function* wikiLinkTargets(text) {
+  const n = text.length;
+  const stop = /[\]|#]/g;
+  let runFrom = -1; // The last target run: every position in [runFrom, runTo] ends at runTo.
+  let runTo = -1;
+  let closeFrom = -1; // The last search for "]": none lies in [closeFrom, closeTo).
+  let closeTo = -1;
+  const runEnd = (p) => {
+    if (p >= runFrom && p <= runTo) return runTo;
+    stop.lastIndex = p;
+    const m = stop.exec(text);
+    runFrom = p;
+    runTo = m ? m.index : n;
+    return runTo;
+  };
+  const firstClose = (p) => {
+    if (p >= closeFrom && p <= closeTo) return closeTo;
+    const k = text.indexOf(']', p);
+    closeFrom = p;
+    closeTo = k === -1 ? n : k;
+    return closeTo;
+  };
+  let pos = 0;
+  while (pos < n) {
+    const i = text.indexOf('[[', pos);
+    if (i === -1) return;
+    const t = i + 2;
+    const e = runEnd(t);
+    if (e > t && e < n) {
+      // A "]" ends the target at once; "|" or "#" starts a label that runs to the next "]".
+      const k = text[e] === ']' ? e : firstClose(e);
+      if (k < n && text[k + 1] === ']') {
+        yield text.slice(t, e);
+        pos = k + 2;
+        continue;
+      }
+    }
+    pos = i + 1;
+  }
+}
+
 export function* markdownTargets(text) {
   for (const { t, e } of inlineLinks(text)) yield text.slice(t, e);
   for (const match of text.matchAll(REFERENCE)) yield match[3];

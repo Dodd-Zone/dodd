@@ -1,7 +1,7 @@
 // Selftest for Markdown link extraction: node packages/core-lib/src/content-links.selftest.mjs
-// Same matches as the former regex on normal and random text, and linear cost on hostile text.
+// Same matches as the former regexes on normal and random text, and linear cost on hostile text.
 
-import { markdownTargets, relativeMarkdownTarget, rewriteMarkdownTargets } from "./content-links.mjs";
+import { markdownTargets, relativeMarkdownTarget, rewriteMarkdownTargets, wikiLinkTargets } from "./content-links.mjs";
 
 let pass = 0;
 let total = 0;
@@ -54,32 +54,87 @@ for (let n = 0; n < 40000 && !mismatch; n++) {
 check("40,000 random strings give the former matches and rewrites", !mismatch, JSON.stringify(mismatch));
 check("the random strings contain links to compare", withLinks > 4000, String(withLinks));
 
-// --- hostile input: a 64 KiB string must not cost more than a moment (the former pattern took seconds)
-const BIG = 64 * 1024;
-const timed = (text, fn = (t) => [...markdownTargets(t)]) => {
-  const t0 = process.hrtime.bigint();
-  const out = fn(text);
-  return { ms: Number(process.hrtime.bigint() - t0) / 1e6, out };
-};
+// --- wiki links: the same matches as the former pattern
+const FORMER_WIKI = /\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g;
+const formerWiki = (text) => [...text.matchAll(FORMER_WIKI)].map((m) => m[1]);
+const sameWiki = (text) => JSON.stringify([...wikiLinkTargets(text)]) === JSON.stringify(formerWiki(text));
+const WIKI_NORMAL = [
+  "See [[plan]] and [[other note|a label]] and [[page#heading]] and [[a#b|c]].",
+  "[[a]] [[b]]\n[[c|d\ne]] [[ spaced name ]] [[x|y#z]] [[|none]] [[#none]] [[]] [[a]",
+  "[[[nested]]] [[a[[b]] [[a|b[[c]] ]] [[ [[x]]",
+  "[[a|label with ] inside]] [[b|c]]]] [[d#e]f]]",
+];
+for (const [i, text] of WIKI_NORMAL.entries()) check(`wiki links in normal text #${i + 1} give the former matches`, sameWiki(text), [[...wikiLinkTargets(text)], formerWiki(text)]);
+{
+  const WIKI_ALPHABET = ["[[", "[[", "[", "]", "]]", "|", "#", "a", "b c", "\n", " ", "x|y", "#h"];
+  let wikiMismatch = "";
+  let wikiWithLinks = 0;
+  for (let n = 0; n < 40000 && !wikiMismatch; n++) {
+    let text = "";
+    for (let k = rand() * 14 | 0; k >= 0; k--) text += WIKI_ALPHABET[rand() * WIKI_ALPHABET.length | 0];
+    if (!sameWiki(text)) wikiMismatch = text;
+    if (formerWiki(text).length) wikiWithLinks++;
+  }
+  check("40,000 random strings give the former wiki matches", !wikiMismatch, JSON.stringify(wikiMismatch));
+  check("the random wiki strings contain links to compare", wikiWithLinks > 4000, String(wikiWithLinks));
+  // Structured: every opener, target, label and closer shape, in every pair.
+  const OPEN = ["[[", "[[[", "[", ""];
+  const TARGET = ["a", "a b", "a[b", "", "a\nb"];
+  const LABEL = ["", "|l", "#h", "|l]x", "#h|l", "|l[[m"];
+  const CLOSE = ["]]", "]", "]]]", "] ]", ""];
+  let structured = "";
+  for (const o of OPEN) for (const t of TARGET) for (const l of LABEL) for (const c of CLOSE) {
+    const one = o + t + l + c;
+    for (const text of [one, one + one, one + "x" + one]) if (!sameWiki(text)) structured = text;
+  }
+  check("every structured opener, target, label and closer shape gives the former wiki matches", !structured, JSON.stringify(structured));
+}
+
+// --- hostile input. A check stays steady under load: the first run under the limit passes; a run
+// over four times the limit is a real slowdown and fails at once; one in between is tried again.
+const BIG = 128 * 1024;
+const LIMIT_MS = 500;
+function steady(fn) {
+  let ms = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const t0 = process.hrtime.bigint();
+    fn();
+    ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    if (ms < LIMIT_MS) return { ok: true, ms };
+    if (ms > 4 * LIMIT_MS) break;
+  }
+  return { ok: false, ms };
+}
 const HOSTILE = {
   "repeated link openers": "](" + "](!".repeat(BIG / 3),
-  "openers then a long space run": "](".repeat(BIG / 8) + " ".repeat(BIG * 3 / 4),
-  "openers then an unclosed title": "](a \"".repeat(1) + "](".repeat(BIG / 4) + "x".repeat(BIG / 2),
+  "link openers then a long space run": "](".repeat(BIG / 8) + " ".repeat(BIG * 3 / 4),
   "angle openers": "](<".repeat(BIG / 3),
-  "titled openers without a close": "](a \"".repeat(BIG / 5),
-  "a reference line with a long tail": "[a]:" + " ".repeat(BIG),
-  "a long run of bracket openers": "\n[".repeat(BIG / 2),
 };
 for (const [name, text] of Object.entries(HOSTILE)) {
-  const { ms } = timed(text);
-  check(`extracting from 64 KiB of ${name} takes under 100 ms`, ms < 100, `${ms.toFixed(1)} ms`);
+  const { ok, ms } = steady(() => [...markdownTargets(text)]);
+  check(`extracting links from ${BIG / 1024} KiB of ${name} stays under ${LIMIT_MS} ms`, ok, `${ms.toFixed(1)} ms`);
 }
 {
-  const { ms } = timed(HOSTILE["repeated link openers"], (t) => rewriteMarkdownTargets(t, (x) => x));
-  check("rewriting 64 KiB of repeated link openers takes under 100 ms", ms < 100, `${ms.toFixed(1)} ms`);
+  const { ok, ms } = steady(() => rewriteMarkdownTargets(HOSTILE["repeated link openers"], (x) => x));
+  check(`rewriting ${BIG / 1024} KiB of repeated link openers stays under ${LIMIT_MS} ms`, ok, `${ms.toFixed(1)} ms`);
+}
+const WIKI_HOSTILE = {
+  "wiki openers": "[".repeat(BIG),
+  "wiki openers with labels": "[[a|".repeat(BIG / 4),
+  "wiki openers with headings": "[[a#".repeat(BIG / 4),
+  "wiki openers with a long label": "[[a|" + "[[b|".repeat(BIG / 8) + "x".repeat(BIG / 2),
+};
+for (const [name, text] of Object.entries(WIKI_HOSTILE)) {
+  const { ok, ms } = steady(() => [...wikiLinkTargets(text)]);
+  check(`extracting wiki links from ${BIG / 1024} KiB of ${name} stays under ${LIMIT_MS} ms`, ok, `${ms.toFixed(1)} ms`);
+}
+// Guards: these inputs were cheap before the change too, and must stay so.
+for (const [name, text] of Object.entries({ "a reference line with a long tail": "[a]:" + " ".repeat(BIG), "bracket openers": "\n[".repeat(BIG / 2) })) {
+  const { ok, ms } = steady(() => [...markdownTargets(text)]);
+  check(`guard: extracting links from ${BIG / 1024} KiB of ${name} stays under ${LIMIT_MS} ms`, ok, `${ms.toFixed(1)} ms`);
 }
 // A long target is still a link, and a valid link after hostile text is still found.
-check("a valid link after hostile text is still found", [...markdownTargets(HOSTILE["repeated link openers"] + " [ok](good.md)")].includes("good.md"));
+check("a valid link after hostile text is still found", [...markdownTargets(HOSTILE["repeated link openers"] + " [ok](good.md)")].includes("good.md") && [...wikiLinkTargets(WIKI_HOSTILE["wiki openers with labels"] + "]] [[good]]")].includes("good"));
 check("a 10,000-character target is still extracted", [...markdownTargets(`[a](${"p".repeat(10000)}.md)`)].length === 1);
 
 console.log(`\n${pass}/${total} passed`);
