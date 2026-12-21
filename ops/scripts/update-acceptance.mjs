@@ -207,13 +207,33 @@ const LOGS = path.join(OUT, 'logs');
 // for pnpm install. DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS sets either, for the self-test.
 const CMD_TIMEOUT_MS = Number(process.env.DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS) > 0 ? Number(process.env.DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS) : (ARTIFACTS || FAULTS ? 3 : 30) * 60 * 1000;
 /** Run a program in the isolated environment; output goes to logs/<n>-<label>.log. */
-function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {}, input, timeout = CMD_TIMEOUT_MS } = {}) {
-  const r = spawnSync(file, args, { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', input, timeout, windowsHide: true, maxBuffer: 256 * 1024 * 1024, shell: false });
+function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {}, input, timeout = CMD_TIMEOUT_MS, fileOutput = false } = {}) {
   const log = path.join(LOGS, `${String(++seq).padStart(3, '0')}-${label.replace(/[^\w.-]+/g, '_')}.log`);
+  const options = { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', input, timeout, windowsHide: true, maxBuffer: 256 * 1024 * 1024, shell: false };
+  let r;
+  if (fileOutput) {
+    // dodd forwards its stdio to a second Node process. Wait for the CLI's exit
+    // without also waiting for EOF on pipes inherited by its descendants.
+    const files = [log + '.stdout', log + '.stderr'];
+    const fds = [];
+    try {
+      for (const f of files) fds.push(fs.openSync(f, 'wx'));
+      r = spawnSync(file, args, { ...options, stdio: ['ignore', ...fds] });
+    } finally {
+      for (const fd of fds) fs.closeSync(fd);
+    }
+    [r.stdout, r.stderr] = files.map((f) => fs.readFileSync(f, 'utf8'));
+    for (const f of files) fs.rmSync(f, { force: true });
+  } else {
+    r = spawnSync(file, args, options);
+  }
   fs.writeFileSync(log, `$ ${file} ${args.join(' ')}\n(cwd ${cwd})\nexit ${r.status}${r.error ? ` error ${r.error.message}` : ''}\n--- stdout\n${r.stdout ?? ''}\n--- stderr\n${r.stderr ?? ''}`);
   if (r.error?.code === 'ETIMEDOUT') {
     const seen = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-3).join(' | ').slice(-300);
     throw new Error(`${label} (pid ${r.pid}) stalled: no exit in ${Math.round(timeout / 1000)} s, stopped; ${path.relative(OUT, log)} has what it printed: ${seen || 'nothing'}`);
+  }
+  if (fileOutput && (r.error || r.status === null)) {
+    throw new Error(`${label} did not exit normally: ${r.error?.message ?? r.signal} (see ${path.relative(OUT, log)})`);
   }
   return { status: r.status ?? 1, pid: r.pid, stdout: r.stdout ?? '', stderr: r.stderr ?? '', out: `${r.stdout ?? ''}${r.stderr ?? ''}`, log: path.relative(OUT, log) };
 }
@@ -311,6 +331,13 @@ function check(ok, what, detail = '') {
 async function row(id, title, fn) {
   if (ONLY_ROWS && !ONLY_ROWS.has(id)) return true;
   current = { id, title, ok: true, checks: [], commands: [], seconds: 0 };
+  // Artifact rows advance one shared installation. Never mutate it again after a failed step.
+  const failed = ARTIFACTS && !FAULTS && rows.find((r) => !r.ok);
+  if (failed) {
+    rows.push({ ...current, ok: false, blockedBy: failed.id, error: `blocked by ${failed.id}` });
+    console.log(`${id}: blocked by ${failed.id}`);
+    return false;
+  }
   const t0 = Date.now();
   process.stdout.write(`${id}: ${title} ... `);
   try { await fn(); } catch (e) { current.ok = false; current.error = e.stack?.split('\n').slice(0, 4).join(' | ') ?? String(e); }
@@ -342,7 +369,7 @@ if (ARTIFACTS || FAULTS) {
 //   dash-crash | dash-signal | signal | crash | hang (a command that never exits: the stall is named)
 async function injectFault(kind) {
   if (!kind) return;
-  if (kind === 'hang') sh(process.execPath, ['-e', "console.log('fixture: waiting'); setInterval(() => {}, 1000)"], { label: 'fault-hang' });
+  if (kind === 'hang') sh(process.execPath, ['-e', "console.log('fixture: waiting'); setInterval(() => {}, 1000)"], { label: 'fault-hang', fileOutput: true });
   if (kind.startsWith('dash')) {
     fakeDash = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
     fakeDash.unref();
@@ -1025,7 +1052,7 @@ async function artifactRows(faultsOnly = false) {
     return { ...upgrade(['--yes', '--to', to, '--expected-plan', plan.planId, ...extra], extraEnv), plan };
   };
   /** The user's commands: dodd update / dodd rollback, through the running core's dodd.mjs. */
-  const dodd = (action, args) => node(path.join(real(LINK), 'ops', 'scripts', 'dodd.mjs'), [action, '--core', LINK, '--ws', AWS, ...args], { cwd: AORG, label: `dodd-${action}`, extraEnv: { DODD_DASHBOARD_PORT: String(PORT) } });
+  const dodd = (action, args) => node(path.join(real(LINK), 'ops', 'scripts', 'dodd.mjs'), [action, '--core', LINK, '--ws', AWS, ...args], { cwd: AORG, label: `dodd-${action}`, fileOutput: true, extraEnv: { DODD_DASHBOARD_PORT: String(PORT) } });
   const versionsCli = (args, extraEnv) => node(path.join(real(LINK), 'ops', 'scripts', 'versions.mjs'), [...args, '--ws', AWS, '--port', String(PORT)], { cwd: AORG, label: `versions-${args[0]}`, extraEnv });
 
   // --faults: the council's upgrade and rollback findings as fault-injection rows, on the fixture world a-setup
@@ -1243,6 +1270,7 @@ async function artifactRows(faultsOnly = false) {
   });
 
   await row('a-rollback', 'dodd rollback: recover only an unrecorded SQLite repair from the pinned cache', async () => {
+    if (!at('0.61.1') || st().previous !== '0.61.0') throw new Error('a-rollback needs the release pair installed by a-art2art');
     const dir = folder('0.61.0');
     const binary = path.join(dir, REPAIRABLE_NATIVE);
     const receipt = path.join(dir, RECEIPT_FILE);
@@ -1370,8 +1398,9 @@ async function artifactRows(faultsOnly = false) {
     fs.writeFileSync(leaseFile, JSON.stringify({ pid: process.pid, kind: 'fixture', dir }));
     try {
       const leased = cmd('rollback with a live lease in the target', dodd('rollback', ['--yes']));
-      check(leased.status !== 0 && /still in use by a Dodd session/.test(leased.out) && unchanged()
-        && fs.existsSync(leaseFile), 'a live lease prevents replacing the inactive folder', tailOf(leased));
+      check(leased.status === 1 && /still in use by a Dodd session/.test(leased.stderr) && unchanged()
+        && fs.existsSync(leaseFile) && !fs.existsSync(path.join(AV, '.install.lock')),
+        'a live lease prevents replacement and the refused command releases its install lock', tailOf(leased));
     } finally {
       fs.rmSync(leaseFile, { force: true });
     }
