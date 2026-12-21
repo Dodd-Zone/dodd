@@ -873,8 +873,10 @@ console.log('ok: CLI preview, prepare, saved review and release through the HTTP
       ['no gh login', () => null, /gh auth login/],
       ['an App token', () => 'app-token', /refused by GET user/],
       ['a user without admin', () => 'reader-token', /not an admin/],
+      ['a bot login', () => 'bot-token', /not a user login/],
     ]) {
       f.users['Bearer reader-token'] = { login: 'reader', type: 'User', admin: false };
+      f.users['Bearer bot-token'] = { login: 'helper[bot]', type: 'Bot', admin: true };
       const before = writesNow();
       f.calls.length = 0;
       await assert.rejects(release(owner), expected, why);
@@ -884,14 +886,16 @@ console.log('ok: CLI preview, prepare, saved review and release through the HTTP
     f.merge('github', 'stage');
     assert.equal(gh(await release(() => 'owner-token')).state, 'pending');
     f.merge('github', 'main');
-    f.calls.length = 0;
+    // Keep the calls of the run that opened the Release PR: they are the non-tag writes checked below.
     const result = await release(() => 'owner-token');
     assert.equal(gh(result).state, 'published', gh(result).reason);
     const post = f.calls.filter(c => c.method !== 'GET');
     const tags = post.filter(isTag);
     assert.equal(tags.length, 2, 'one tag object and one tag ref');
     assert(tags.every(c => c.auth === 'Bearer owner-token'), 'the tag step uses the owner login');
-    assert(post.filter(c => !tags.includes(c)).every(c => c.auth === 'Bearer app-token'), 'every other write uses the App token');
+    const otherWrites = post.filter(c => !tags.includes(c));
+    assert(otherWrites.some(c => c.url.endsWith('/pulls')), 'the Release PR is among the other writes');
+    assert(otherWrites.every(c => c.auth === 'Bearer app-token'), 'every other write uses the App token');
     assert(f.calls.filter(c => c.auth === 'Bearer owner-token').every(c => /^(user|repos\/[^/]+\/[^/]+)$/.test(c.url) || tags.includes(c)),
       'the owner login is used for the check and the tag only');
     assert(!f.calls.some(c => c.url === 'user' && c.auth === 'Bearer app-token'));

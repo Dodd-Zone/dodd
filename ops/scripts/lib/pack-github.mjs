@@ -22,7 +22,7 @@ const writes = (repo, method, path, body, made) => /^Dodd-Zone\/dodd-pack-[a-z0-
     (/^pulls\/\d+$/.test(path) && exact(body, 'body'))));
 
 const OWNER_LOGIN = 'release tags are created with the repository owner\'s own gh login, never the App token: ' +
-  'run `gh auth login` as the owner (a repository admin) and repeat the command';
+  'run `gh auth login` as the owner (a repository admin), or `gh auth switch` if another account is active, and repeat the command';
 const tagStep = (method, path, body) => method === 'POST' && (path === 'git/tags' || (path === 'git/refs' && body.ref.startsWith('refs/tags/')));
 
 export function github(token, writable, request = fetch, tagToken = undefined) {

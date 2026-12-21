@@ -35,7 +35,8 @@ directly and never runs code downloaded from a pack.
   packs. The identity needs no merge permission. Keep repository
   protections in place and LEAK_SCAN_DENYLIST in ordinary CI. The client
   refuses every write except, in a pack repo, branch objects, the compatibility
-  refs, its own pull requests and the pilot and `ci.yml` dispatches.
+  refs, its own pull requests, the pilot and `ci.yml` dispatches and the
+  annotated release tag.
   A workflow's own GITHUB_TOKEN can suppress downstream events. See
   [GitHub event triggering](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
   and [merge permissions and head matching](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request).
@@ -57,9 +58,10 @@ pack: `GET user` must return a user (an App token is refused there) and
 `GET repos/<pack>` must show admin on every catalog pack. If `gh` has no login
 or the login is not an admin, the command stops with exit 2 and the message
 "release tags are created with the repository owner's own gh login", and
-nothing has been written. Run `gh auth login` as the owner and repeat the same
-command. `--prepare` and preview never tag and do not need it. Do not add the
-App as a bypass actor of the tag ruleset instead.
+nothing has been written. Run `gh auth login` as the owner, or `gh auth
+switch` if another account is active, and repeat the same command. `--prepare`
+and preview never tag and do not need it. Do not add the App as a bypass actor
+of the tag ruleset instead.
 
 ## Run the batch
 
