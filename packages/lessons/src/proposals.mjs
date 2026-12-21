@@ -5,8 +5,9 @@
 // Sources (proposals-intake job, or proposals.mjs intake):
 //   - improvement-candidates blocks in interaction logs and improvement reports;
 //   - with --backfill, once: the "Jarvis/Dodd Improvements" bullets of older summaries.
-// The same idea from another session becomes a mention on the first item, so how
-// often an idea comes up is visible instead of filling the queue with duplicates.
+// A source that raises an idea it raised before (the same title, its text edited since)
+// adds nothing: the item keeps its status and wording and intake counts a mention. The
+// same idea from another source is a separate item with a possible-duplicate hint.
 //
 // Decisions (the Proposals page, proposals.mjs): a core proposal opens an issue on the
 // core repo (after the leak scan of its text: refused on a work install, a warning to
@@ -65,13 +66,51 @@ export function ideaKey(title) {
 }
 const STOP = new Set(["the", "and", "for", "with", "into", "from", "that", "this", "should", "could", "would", "add", "make", "use", "new"]);
 
-/** Add one idea, or a mention to the item that already has it. Returns "added" | "mention" | "seen". */
+/** A title with case, punctuation and spacing removed: the same title written twice is one idea. */
+const titleKey = (title) => String(title ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Items one intake run has already matched or added, so one source's drafts each claim a different item. */
+const CLAIMED = Symbol("claimed this run");
+
+/**
+ * Add one idea. Returns "added" | "mention" | "seen".
+ * An idea is known by its source and title, whatever its status and however its text was edited since:
+ * the same source and title as an existing item never creates, reopens or revises an item. The same
+ * draft is "seen"; an edited one is a "mention" (counted, nothing written: an edit is not another session).
+ * Each item answers for one draft per run: a source with two ideas under the same title keeps two items.
+ */
 function push(q, { cid, source, draft }) {
+  const claimed = (q[CLAIMED] ??= new Set());
+  const title = titleKey(draft.title);
+  const known = title ? q.items.filter((i) => !claimed.has(i) && i.source?.kind === source.kind && i.source?.path === source.path && titleKey(i.draft?.title) === title) : [];
+  if (known.length) {
+    const digest = draftDigest(draft);
+    const exact = known.find((i) => draftDigest(i.draft) === digest);
+    if (exact) exact.sourceDigest = digest; // Adopt legacy position-based items in place.
+    claimed.add(exact ?? known[0]);
+    return exact ? "seen" : "mention";
+  }
+  // Every same-title item of this source is claimed by now, so a new draft here is a twin, not a
+  // revision: keep sourceCandidate from marking an unrelated (maybe decided) idea as superseded.
+  const sameTitle = q.items.filter((i) => i.source?.kind === source.kind && i.source?.path === source.path && i.draft?.title === draft.title).at(-1);
+  const priorSupersededBy = sameTitle?.supersededBy;
   const incoming = sourceCandidate(q, { source, draft });
-  if (incoming.existing) return "seen";
+  if (incoming.item?.revises) {
+    if (sameTitle && sameTitle.supersededBy === incoming.cid) {
+      if (priorSupersededBy === undefined) delete sameTitle.supersededBy;
+      else sameTitle.supersededBy = priorSupersededBy;
+    }
+    delete incoming.item.revises;
+  }
+  if (incoming.existing) {
+    claimed.add(incoming.existing);
+    return "seen";
+  }
   const key = ideaKey(draft.title);
   const possibleDuplicates = key ? q.items.filter((i) => i.key === key).map((i) => i.cid) : [];
-  q.items.push({ ...incoming.item, key, mentions: [], ...(possibleDuplicates.length ? { possibleDuplicates } : {}) });
+  const item = { ...incoming.item, key, mentions: [], ...(possibleDuplicates.length ? { possibleDuplicates } : {}) };
+  q.items.push(item);
+  claimed.add(item);
   return "added";
 }
 
@@ -144,7 +183,12 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
       const errors = intakeProblems(parsed, "proposal");
       for (const error of errors) counts.errors.push({ path: src.rel, error });
       const date = String(parsed.frontmatter.date ?? "").slice(0, 10) || null;
-      for (const c of extractImprovements(parsed)) {
+      // Unchanged drafts claim their own items first, so a new or edited draft placed above an
+      // unchanged one under the same title never takes its item (and is never lost as a mention).
+      const improvements = extractImprovements(parsed);
+      const unchanged = new Set(q.items.filter((i) => i.source?.kind === src.kind && i.source?.path === src.rel).map((i) => draftDigest(i.draft)));
+      const isUnchanged = (c) => unchanged.has(draftDigest(c.draft));
+      for (const c of [...improvements.filter(isUnchanged), ...improvements.filter((c) => !isUnchanged(c))]) {
         const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source: { kind: src.kind, path: src.rel, session: src.session ?? null, date }, draft: c.draft });
         if (r === "added") counts.added++;
         if (r === "mention") counts.mentions++;
