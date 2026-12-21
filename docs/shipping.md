@@ -600,7 +600,8 @@ person to say where they go.
      the log never queues it again: a match with an existing item of any status
      (pending, decided or done) counts as a mention, and intake creates, reopens
      and revises nothing. The item keeps its status and its first wording. Existing
-     IDs, decisions and manually merged mentions are retained. (The lesson
+     IDs, decisions and manually merged mentions are retained. Two ideas under one
+     title in the same source stay two items (each item answers for one draft per run). (The lesson
      queue differs: an edited candidate there is a reviewable revision, admitted
      within the weekly budget, `docs/lessons.md`.)
    - Similar titles produce a possible-duplicate hint on a separate idea, rather

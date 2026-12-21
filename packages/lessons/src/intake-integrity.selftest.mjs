@@ -117,6 +117,15 @@ if (process.argv[2] === "--writer") {
     const third = runProposalsIntake(edited);
     ok(third.added === 1 && third.mentions === 3 && readProposals(edited).items.length === 4, `a retitled-by-case-or-punctuation draft is the same idea; a new title is new (${JSON.stringify(third)})`);
     ok(runProposalsIntake(edited).read === 0 && readProposals(edited).items.length === 4, "an unchanged log is not read again");
+
+    // Two different ideas under one title in the same log are two items, and stay two after both are edited.
+    const twins = workspace("proposal-twins");
+    write(twins, [], [idea("Fix the tests", "The flaky one."), idea("Fix the tests", "The slow one.")]);
+    const first = runProposalsIntake(twins);
+    ok(first.added === 2 && readProposals(twins).items.length === 2, `two ideas with one title in one source are both kept (${JSON.stringify(first)})`);
+    write(twins, [], [idea("Fix the tests", "The flaky one, edited."), idea("Fix the tests", "The slow one, edited.")]);
+    const twinsAgain = runProposalsIntake(twins);
+    ok(twinsAgain.added === 0 && twinsAgain.mentions === 2 && readProposals(twins).items.length === 2, `editing both adds nothing (${JSON.stringify(twinsAgain)})`);
     const failure = openProposalIssues("example/repo", () => ({ status: 1, stdout: "", stderr: "offline" }));
     runProposalsIntake(dup, { openIssues: failure });
     ok(readProposals(dup).items[1].openIssue && readProposals(dup).items[1].issueLookup.status === "error", "issue failure preserves last-known matching hint with stale metadata");

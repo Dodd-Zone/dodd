@@ -69,26 +69,37 @@ const STOP = new Set(["the", "and", "for", "with", "into", "from", "that", "this
 /** A title with case, punctuation and spacing removed: the same title written twice is one idea. */
 const titleKey = (title) => String(title ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+/** Items one intake run has already matched or added, so one source's drafts each claim a different item. */
+const CLAIMED = Symbol("claimed this run");
+
 /**
  * Add one idea. Returns "added" | "mention" | "seen".
  * An idea is known by its source and title, whatever its status and however its text was edited since:
  * the same source and title as an existing item never creates, reopens or revises an item. The same
  * draft is "seen"; an edited one is a "mention" (counted, nothing written: an edit is not another session).
+ * Each item answers for one draft per run: a source with two ideas under the same title keeps two items.
  */
 function push(q, { cid, source, draft }) {
+  const claimed = (q[CLAIMED] ??= new Set());
   const title = titleKey(draft.title);
-  const known = title ? q.items.filter((i) => i.source?.kind === source.kind && i.source?.path === source.path && titleKey(i.draft?.title) === title) : [];
+  const known = title ? q.items.filter((i) => !claimed.has(i) && i.source?.kind === source.kind && i.source?.path === source.path && titleKey(i.draft?.title) === title) : [];
   if (known.length) {
     const digest = draftDigest(draft);
     const exact = known.find((i) => draftDigest(i.draft) === digest);
     if (exact) exact.sourceDigest = digest; // Adopt legacy position-based items in place.
+    claimed.add(exact ?? known[0]);
     return exact ? "seen" : "mention";
   }
   const incoming = sourceCandidate(q, { source, draft });
-  if (incoming.existing) return "seen";
+  if (incoming.existing) {
+    claimed.add(incoming.existing);
+    return "seen";
+  }
   const key = ideaKey(draft.title);
   const possibleDuplicates = key ? q.items.filter((i) => i.key === key).map((i) => i.cid) : [];
-  q.items.push({ ...incoming.item, key, mentions: [], ...(possibleDuplicates.length ? { possibleDuplicates } : {}) });
+  const item = { ...incoming.item, key, mentions: [], ...(possibleDuplicates.length ? { possibleDuplicates } : {}) };
+  q.items.push(item);
+  claimed.add(item);
   return "added";
 }
 
