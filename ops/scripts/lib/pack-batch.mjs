@@ -275,7 +275,8 @@ async function publish(api, row, context, pr) {
 
 // `adopted` lists the owner's adopted packs ({ id, version, range }): they are not in the catalog, so only
 // their tested core range can show that the target would break them.
-export async function batch({ target, candidate, mode = 'preview', review, adopted = [], api, wait = async () => false }) {
+// `preflight(repos)` runs in release mode before any pack is touched: it checks the credential for the tag step.
+export async function batch({ target, candidate, mode = 'preview', review, adopted = [], api, wait = async () => false, preflight }) {
   requireThat(versionPattern.test(target) && ['preview', 'prepare', 'release'].includes(mode), 'invalid target or mode');
   oid(candidate);
   const core = (path) => api(CORE_REPO, path);
@@ -292,6 +293,7 @@ export async function batch({ target, candidate, mode = 'preview', review, adopt
   if (mode === 'release') requireThat(review?.schema === schema && review.mode === 'prepare' && review.current &&
     review.candidate === candidate && review.target === target && review.packs.length === entries.length &&
     entries.every(([id], i) => review.packs[i].id === id), 'expected the reviewed prepare report');
+  if (mode === 'release') await preflight?.(entries.map(([, p]) => owner + '/' + p.repo));
   const pins = adopted.map(a => ({ ...a, compatible: satisfiesRange(target, a.range) }));
   const context = { target, candidate, date, mode, guard, wait };
   const packs = await Promise.all(entries.map(async ([id, p], index) => {
