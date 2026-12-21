@@ -57,7 +57,14 @@ export function parseSvg(name, svg) {
   return nodes;
 }
 
+// An icon name is lower-case words joined by single dashes: it is a file name and an object key,
+// so "__proto__", a path or any other text is refused before it is used.
+const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export function renderIcons({ names, version, svgFor }) {
+  for (const name of names) {
+    if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`icon-subset.json: ${JSON.stringify(name)} is not a valid icon name (lower-case words joined by dashes)`);
+  }
   const sorted = [...names].sort();
   if (new Set(sorted).size !== sorted.length) throw new Error('icon-subset.json lists a name twice');
   const rows = sorted.map((name) => {
@@ -82,12 +89,30 @@ export function renderIcons({ names, version, svgFor }) {
   ].join('\n');
 }
 
-export function vendorIcons({ check = false, root: outRoot = root } = {}) {
-  const pkgDir = dirname(require.resolve('@tabler/icons/package.json'));
-  const { version } = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
-  const pinned = JSON.parse(readFileSync(join(outRoot, 'package.json'), 'utf8')).devDependencies['@tabler/icons'];
+/** Parsed JSON of a file; a read or parse failure names the file. */
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new Error(`${path}: ${error.message}`);
+  }
+}
+
+export function vendorIcons({ check = false, root: outRoot = root, resolvePackage = (id) => require.resolve(id) } = {}) {
+  let pkgFile;
+  try {
+    pkgFile = resolvePackage('@tabler/icons/package.json');
+  } catch (error) {
+    throw new Error(`the @tabler/icons package is not installed (run: pnpm install): ${error.message}`);
+  }
+  const pkgDir = dirname(pkgFile);
+  const { version } = readJson(pkgFile);
+  const pinned = readJson(join(outRoot, 'package.json')).devDependencies?.['@tabler/icons'];
   if (version !== pinned) throw new Error(`@tabler/icons ${version} is installed but ${pinned} is pinned`);
-  const subset = JSON.parse(readFileSync(join(outRoot, 'scripts', 'icon-subset.json'), 'utf8'));
+  const subset = readJson(join(outRoot, 'scripts', 'icon-subset.json'));
+  for (const group of ['d36', 'extra']) {
+    if (!Array.isArray(subset[group])) throw new Error(`icon-subset.json: "${group}" must be a list of icon names`);
+  }
   const svgFor = (name) => {
     const file = join(pkgDir, 'icons', 'outline', `${name}.svg`);
     if (!existsSync(file)) throw new Error(`${name}: not in @tabler/icons ${version} outline`);
