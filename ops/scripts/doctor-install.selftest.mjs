@@ -286,7 +286,8 @@ try {
     assert.match(version('current').detail, new RegExp(coreVersion.replace(/\./g, '\\.')));
     assert.equal(version('stale')?.result, 'warn', JSON.stringify(version('stale')));
     assert.match(version('stale').detail, new RegExp(`installed 0\\.16\\.0, this core ships ${coreVersion.replace(/\./g, '\\.')}`));
-    assert.ok(version('stale').detail.includes(`CLAUDE_CONFIG_DIR="${fxs.stale.claudeDir}" claude plugin update dodd@dodd --scope user`), version('stale').detail);
+    assert.ok(version('stale').detail.includes(`claude plugin update dodd@dodd --scope user with CLAUDE_CONFIG_DIR set to ${fxs.stale.claudeDir}`), version('stale').detail);
+    assert.ok(!version('stale').detail.includes('CLAUDE_CONFIG_DIR="'), 'no bash-only env prefix in the command');
     assert.equal(version('drift')?.result, 'warn', JSON.stringify(version('drift')));
     assert.match(version('drift').detail, /hooks differ/);
     assert.equal(version('unknown')?.result, 'skip', JSON.stringify(version('unknown')));

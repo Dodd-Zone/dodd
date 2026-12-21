@@ -554,9 +554,10 @@ section = 'Claude Code';
     const cmp = comparePlugin({ corePluginDir: path.join(CORE, 'plugins', 'dodd'), installPath: entry.installPath, registeredVersion: entry.version });
     const where = `${entry.scope} scope`;
     if (cmp.state === 'unknown') { skip('dodd plugin version', `${where}: cannot compare (the core's version is ${cmp.core ?? 'unreadable'}, the installed copy's is ${cmp.installed ?? 'unreadable'})`); continue; }
-    const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : `CLAUDE_CONFIG_DIR="${CLAUDE_DIR}" `;
-    const update = `${home}claude plugin update dodd@dodd --scope ${entry.scope}`;
-    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core}; hook and skill fixes in the core do not run in Claude Code until it is updated: ${update}, then restart the session`);
+    // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
+    const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
+    const update = `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
+    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); hook and skill fixes in the core do not run in Claude Code until it is updated: ${update}, then restart the session`);
     else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
     else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);
   }

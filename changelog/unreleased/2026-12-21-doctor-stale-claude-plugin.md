@@ -1,10 +1,10 @@
 ---
 type: Added
-summary: "doctor warns when the Claude Code copy of the dodd plugin is older than the core's, with the update command."
+summary: "doctor warns when the Claude Code copy of the dodd plugin differs from the core's, with the update command."
 ---
 
 ## What changed
-- `doctor.mjs` compares the `dodd@dodd` copy in Claude Code's `installed_plugins.json` (from `CLAUDE_CONFIG_DIR`, else `~/.claude`) with `plugins/dodd/.claude-plugin/plugin.json`. A different version, or the same version with different hooks (`hooks/` and `run-hook.mjs`), is a warning named `dodd plugin version` that gives `claude plugin update dodd@dodd --scope <scope>`.
+- `doctor.mjs` compares the `dodd@dodd` copy in Claude Code's `installed_plugins.json` (from `CLAUDE_CONFIG_DIR`, else `~/.claude`) with `plugins/dodd/.claude-plugin/plugin.json`. A different version (older or newer), or the same version with different hooks (`hooks/` and `run-hook.mjs`), is a warning named `dodd plugin version` that gives `claude plugin update dodd@dodd --scope <scope>` (with a non-default `CLAUDE_CONFIG_DIR` named after it, so the command works in any shell).
 - Read-only. A missing registry, a missing installed copy or an unreadable version is skipped, never a failure.
 - Why: Claude Code runs the cached copy, so a core upgrade did not take effect in sessions until the plugin was updated by hand.
 
