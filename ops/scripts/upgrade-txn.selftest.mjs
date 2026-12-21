@@ -551,12 +551,24 @@ try {
   try { report = JSON.parse(fs.readFileSync(path.join(ev, 'report.json'), 'utf8')); } catch { /* reported below */ }
   for (const id of ['a-setup', 'a-git2art', 'a-crossback', 'a-art2art', 'a-rollback', 'a-crash', 'a-cache', 'a-lock', 'a-changed', 'a-retry']) {
     const row = report?.rows?.find((x) => x.id === id);
+    if (row?.blockedBy) { console.log(`BLOCKED release artifacts ${id} by ${row.blockedBy}`); continue; }
     check(`release artifacts ${id}: ${row?.title ?? 'missing'}`, row?.ok === true, row ? JSON.stringify(row.checks.filter((c) => !c.ok).concat(row.error ? [row.error] : [])) : tail(r));
   }
   check('release artifacts: every row passed', r.status === 0 && report?.failed === 0, tail(r));
   check('update-acceptance (default out): the install was under <tmp>/dodd-scratch and is deleted at the end', !!dir && path.dirname(dir) === scratchRoot && !fs.existsSync(dir), tail(r));
   check('update-acceptance (default out): report.json and logs/ are in the evidence folder', fs.readdirSync(path.join(ev, 'logs')).length > 0, tail(r));
   check('update-acceptance (default out): the links into this checkout were removed as links, never followed', fs.existsSync(depLink));
+
+  // Deliberately omit the prerequisite releases. There must be one cause, no further writes.
+  const evBlocked = path.join(TMP, 'evidence-blocked');
+  const ids = ['a-rollback', 'a-crash', 'a-cache', 'a-changed', 'a-retry'];
+  const broken = acc(['--rows', ids.join(','), '--evidence', evBlocked]);
+  const blocked = JSON.parse(fs.readFileSync(path.join(evBlocked, 'report.json'), 'utf8'));
+  check('release artifacts: a failed rollback blocks dependent rows without running their commands',
+    broken.status === 1 && blocked.rows.map((x) => x.id).join() === ids.join() && blocked.passed === 0
+    && /needs the release pair/.test(blocked.rows[0].error)
+    && blocked.rows.slice(1).every((x) => !x.ok && x.blockedBy === 'a-rollback' && !x.commands.length && !x.checks.length)
+    && !/ENOENT|TypeError/.test(broken.stdout), tail(broken));
 
   // Quick runs of the first rows: --keep-install keeps the install (7 days) and still copies the evidence;
   // an explicit --out is the caller's and stays as it was.
