@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
-import { vendorIcons, parseSvg } from '../scripts/vendor-icons.mjs';
+import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs';
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
 import { Icon, iconSvg, iconNodes, isIconName, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml } from './index.ts';
 
@@ -23,11 +23,12 @@ const test = (name: string, fn: () => void) => {
 };
 
 // The names in the design direction's D36 icon map, written out here on purpose:
-// a name dropped from the subset must fail this test.
+// a name dropped from the subset must fail this test. Bare arrow icons are banned (owner, 2026-12-21).
+const BANNED_ARROWS = ['arrow-up', 'arrow-down', 'arrow-up-right', 'arrow-left', 'maximize'];
 const D36 = [
   'layout-dashboard', 'clipboard-search', 'folders', 'briefcase', 'books', 'activity', 'server', 'plus', 'search',
-  'message-dots', 'copy', 'x', 'maximize', 'arrow-up-right', 'chevron-right', 'chevron-down', 'grip-vertical', 'filter',
-  'dots', 'calendar', 'settings', 'lock', 'user', 'robot-face', 'messages', 'clock-play', 'player-play', 'terminal',
+  'message-dots', 'copy', 'x', 'arrows-maximize', 'external-link', 'chevron-right', 'chevron-down', 'chevron-left',
+  'trending-up', 'trending-down', 'sort-ascending', 'sort-descending', 'grip-vertical', 'filter', 'dots', 'calendar', 'settings', 'lock', 'user', 'robot-face', 'messages', 'clock-play', 'player-play', 'terminal',
   'git-compare', 'git-branch', 'package', 'refresh', 'inbox', 'arrow-bar-to-down', 'book', 'bulb', 'heartbeat', 'route',
   'target', 'checkbox', 'folder', 'reload', 'trash', 'restore', 'device-floppy', 'alert-triangle', 'world', 'file-export',
 ];
@@ -66,6 +67,19 @@ test('every D36 icon resolves to a drawing', () => {
   const subset = JSON.parse(read('scripts/icon-subset.json'));
   assert.deepEqual([...subset.d36].sort(), [...D36].sort());
   assert.equal(Object.keys(iconNodes).length, subset.d36.length + subset.extra.length);
+  assert.equal(Object.keys(iconNodes).length, 63);
+});
+
+test('no bare arrow icons: they are not in the subset, and the D36 names replace them', () => {
+  const subset = JSON.parse(read('scripts/icon-subset.json'));
+  for (const name of BANNED_ARROWS) {
+    assert.ok(![...subset.d36, ...subset.extra].includes(name), `${name} is banned`);
+    assert.ok(!isIconName(name), `${name} is still drawn`);
+  }
+  for (const name of ['arrows-maximize', 'external-link', 'chevron-left', 'trending-up', 'trending-down', 'sort-ascending', 'sort-descending', 'arrow-bar-to-down']) {
+    assert.ok(isIconName(name), `${name} missing`);
+  }
+  assert.ok(!/\b(?:arrow-up|arrow-down|arrow-up-right|arrow-left|maximize)\b/.test(read('src/icons/data.generated.ts').replace(/"arrows-maximize"/g, '')));
 });
 
 test('vendored icons: pinned version, licence kept, safe markup only', () => {
@@ -136,7 +150,7 @@ test('generated files are LF in a checkout: .gitattributes says so, and CRLF is 
   } catch {
     console.log('skip - not a git checkout: .gitattributes rule not checked');
   }
-  if (attrs) for (const f of generated) assert.ok(attrs.includes(`${f}: eol: lf`) && attrs.includes(`${f}: text: set`), `${f} is not text eol=lf`);
+  if (attrs) for (const f of generated) assert.ok(attrs.includes(`${f}: eol: lf`) && attrs.includes(`${f}: text: auto`), `${f} is not text=auto eol=lf`);
   const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-crlf-'));
   try {
     const crlf = (p: string) => readFileSync(join(root, p), 'utf8').replace(/\r?\n/g, '\r\n');
@@ -149,6 +163,26 @@ test('generated files are LF in a checkout: .gitattributes says so, and CRLF is 
     for (const f of ['package.json', 'scripts/icon-subset.json']) writeFileSync(join(tmp, f), read(f));
     assert.deepEqual(buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), ['tokens.css', 'tokens.ts']);
     assert.deepEqual(vendorIcons({ check: true, root: tmp }), ['src/icons/data.generated.ts', 'vendor/tabler/LICENSE']);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('.gitattributes: a binary file under packages/ui is left alone, a text file is normalised to LF', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-attrs-'));
+  try {
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: tmp, encoding: 'utf8' });
+    if (git('init', '-q').status !== 0) return console.log('skip - git is unavailable: binary handling not checked');
+    const rule = read('../../.gitattributes').split(/\r?\n/).find((l) => l.startsWith('packages/ui/**'));
+    assert.ok(rule, 'rule for packages/ui is missing');
+    writeFileSync(join(tmp, '.gitattributes'), `${rule}\n`);
+    mkdirSync(join(tmp, 'packages', 'ui'), { recursive: true });
+    writeFileSync(join(tmp, 'packages/ui/font.woff2'), Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x0d, 0x0a, 0x00, 0xff]));
+    writeFileSync(join(tmp, 'packages/ui/note.txt'), 'one\r\ntwo\r\n');
+    assert.equal(git('add', '.').status, 0);
+    const eol = git('ls-files', '--eol', '--', 'packages/ui').stdout;
+    assert.match(eol, /i\/-text[^\n]*packages\/ui\/font\.woff2/, 'a binary file must stay binary');
+    assert.match(eol, /i\/lf[^\n]*packages\/ui\/note\.txt/, 'a text file must be stored with LF');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -193,6 +227,60 @@ test('runtime guards: own-property lookups, supported sizes only, never an empty
     for (const label of ['', '  ']) assert.match(statusHtml(kind, { label }), new RegExp(`<span data-part="label">${STATUS_LABEL[kind]}</span>`));
   }
   assert.match(statusHtml('done', { label: ' Shipped ' }), /<span data-part="label">Shipped<\/span>/);
+});
+
+test('token source: unsafe values, unsafe keys and name collisions are refused', () => {
+  for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name']) {
+    assert.throws(() => flatten({ a: bad }), /not allowed in a CSS value/, bad);
+  }
+  assert.deepEqual(flatten({ a: 'rgba(0, 0, 0, 0.5)', b: '{a} 1px', c: { d: '0 0 4px {a}' } }), {
+    '--dodd-a': 'rgba(0, 0, 0, 0.5)', '--dodd-b': 'var(--dodd-a) 1px', '--dodd-c-d': '0 0 4px var(--dodd-a)',
+  });
+  for (const key of ['A', 'a b', 'a;b', 'a_b', '__proto__', 'a..b', '.a', 'a.', '-a', 'a--b', 'a/b', '']) {
+    const source = JSON.parse(`{ ${JSON.stringify(key)}: "1px" }`);
+    assert.throws(() => flatten(source), /may only hold a-z, 0-9/, JSON.stringify(key));
+  }
+  assert.throws(() => flatten({ g: { 'Bad Key': '1px' } }), /key "Bad Key" under g may only hold/);
+  assert.throws(() => flatten({ 'a.b': '1px', a: { b: '2px' } }), /a\.b is defined twice/);
+  assert.throws(() => flatten({ a: { b: '1px' }, 'a.b': '2px' }), /a\.b is defined twice/);
+  assert.throws(() => flatten({ 'a.b': '1px', 'a-b': '2px' }), /a\.b and a-b both become --dodd-a-b/);
+  assert.throws(() => flatten({ a: { b: '1px' }, 'a-b': '2px' }), /a\.b and a-b both become --dodd-a-b/);
+  assert.deepEqual(flatten({ 'a.b': '1px', c: { d: '2px' } }), { '--dodd-a-b': '1px', '--dodd-c-d': '2px' });
+});
+
+test('icon names: only lower-case words joined by dashes reach the generator', () => {
+  const svgFor = () => '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0" /></svg>';
+  for (const bad of ['__proto__', 'constructor ', 'Upper', 'a_b', 'a--b', '-a', 'a-', '../x', 'a/b', 'a.svg', '', 'a b', 5, null]) {
+    assert.throws(() => renderIcons({ names: ['ok', bad as never], version: '1.0.0', svgFor }), /is not a valid icon name/, String(bad));
+  }
+  assert.throws(() => renderIcons({ names: ['a', 'a'], version: '1.0.0', svgFor }), /lists a name twice/);
+  const out = renderIcons({ names: ['arrows-maximize', 'x1'], version: '1.0.0', svgFor });
+  assert.ok(out.includes('"arrows-maximize": ') && out.includes('"x1": '));
+  assert.ok(!Object.hasOwn(Object.getPrototypeOf({}), 'path'), 'the prototype stays untouched');
+});
+
+test('generator inputs: a bad JSON file or a missing package is reported by name', () => {
+  assert.throws(() => vendorIcons({ check: true, resolvePackage: () => { throw new Error('Cannot find module'); } }), /@tabler\/icons package is not installed \(run: pnpm install\)/);
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-json-'));
+  try {
+    mkdirSync(join(tmp, 'scripts'));
+    mkdirSync(join(tmp, 'src', 'tokens'), { recursive: true });
+    writeFileSync(join(tmp, 'package.json'), read('package.json'));
+    writeFileSync(join(tmp, 'scripts/icon-subset.json'), '{ "d36": [ "x", ');
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), (e: Error) => e.message.includes('icon-subset.json') && /JSON/.test(e.message));
+    writeFileSync(join(tmp, 'scripts/icon-subset.json'), JSON.stringify({ d36: 'x', extra: [] }));
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), /"d36" must be a list of icon names/);
+    writeFileSync(join(tmp, 'scripts/icon-subset.json'), JSON.stringify({ d36: ['__proto__'], extra: [] }));
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), /"__proto__" is not a valid icon name/);
+    writeFileSync(join(tmp, 'package.json'), '{ "devDependencies": ');
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), (e: Error) => e.message.includes('package.json') && /JSON/.test(e.message));
+    writeFileSync(join(tmp, 'src/tokens/tokens.json'), '{ "color": { ');
+    assert.throws(() => buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), (e: Error) => e.message.includes('tokens.json') && /JSON/.test(e.message));
+    writeFileSync(join(tmp, 'src/tokens/tokens.json'), JSON.stringify({ a: 'x; y' }));
+    assert.throws(() => buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), /a holds a character or form that is not allowed/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('run directly through a junction or symlink, the generators still run', () => {

@@ -1,3 +1,4 @@
 *.sh text eol=lf
 # packages/ui compares generated files byte for byte (check:generated, self-test): never CRLF.
-packages/ui/** text eol=lf
+# text=auto (not text) lets Git detect a binary file, such as a font or an image, and leave it alone.
+packages/ui/** text=auto eol=lf

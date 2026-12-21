@@ -35,14 +35,24 @@ The glyph is hidden from assistive technology because the visible word names the
 `tokens.ts` from it (an alias such as `"{color.emerald}"` becomes `var(--dodd-color-emerald)`).
 Never edit the outputs; the self-test fails when they differ from the source. A missing alias
 target, an alias cycle or a non-string value stops the build with a message naming the token.
-`.gitattributes` keeps the generated files LF on every checkout (they are compared byte for byte).
+A value is written into CSS, so one holding `;`, `{`, `}` or `url(` (an `{alias}` aside) is refused. A key may
+hold only `a-z`, `0-9`, `.` and `-` in words, and two tokens that end up with one `--dodd-*` name (a dotted
+key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `tokens.json` that is not valid
+JSON stops it naming the file.
+`.gitattributes` keeps the generated text files LF on every checkout (they are compared byte for byte);
+`text=auto` leaves any binary file, such as a font or an image, untouched.
 
 ## Icons: how to add one
 
 1. Add the Tabler outline name to `scripts/icon-subset.json` (`d36` for the design direction's
-   map, `extra` for other approved uses). Browse names at tabler.io/icons.
+   map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
+   joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
+   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`): the D36 map names
+   `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
+   and `sort-descending` instead (owner, 2026-12-21).
 2. Run `pnpm --filter @dodd/ui build`. `scripts/vendor-icons.mjs` copies the drawing from the
-   pinned `@tabler/icons` devDependency into `src/icons/data.generated.ts`. It refuses a missing
+   pinned `@tabler/icons` devDependency into `src/icons/data.generated.ts`. It names the package when it
+   is not installed and the file when a JSON input is malformed, and refuses a missing
    name and any file whose root `<svg>` is not the standard 24-grid outline root, or that holds
    anything but plain shapes with known, non-repeated attributes (no script, link, style or
    external reference).
@@ -61,7 +71,7 @@ like the rest of this repository).
 ## Checks
 
 ```bash
-pnpm --filter @dodd/ui selftest     # token parity, D36 icons, React = plain output, Status
+pnpm --filter @dodd/ui selftest     # token parity, D36 icons, React = plain output, Status, rejection paths
 pnpm --filter @dodd/ui typecheck
 pnpm --filter @dodd/ui check:generated   # generated files match their sources
 ```

@@ -14,15 +14,25 @@ function resolve(value) {
   return value.replace(/\{([a-z0-9.-]+)\}/g, (_, path) => `var(${PREFIX}${path.replace(/\./g, '-')})`);
 }
 
-/** Every leaf of tokens.json as { "color.canvas": "#05090A", ... } in source order; refuses a non-string leaf. */
+// A key is lower-case words joined by "." or "-": it becomes part of a CSS custom property name.
+const KEY = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+// What a value may not carry once its {aliases} are set aside: it is written into a CSS declaration.
+const UNSAFE_VALUE = /[;{}]|url\(/i;
+
+/** Every leaf of tokens.json as { "color.canvas": "#05090A", ... } in source order; refuses a non-string leaf, an unsafe key or value, and two leaves with one name. */
 function leaves(source) {
   const out = {};
   const walk = (node, path) => {
     for (const [key, value] of Object.entries(node)) {
       if (key.startsWith('$')) continue;
       const next = [...path, key];
-      if (typeof value === 'string') out[next.join('.')] = value;
-      else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, next);
+      const name = next.join('.');
+      if (!KEY.test(key)) throw new Error(`tokens.json: key ${JSON.stringify(key)} under ${path.join('.') || 'the top level'} may only hold a-z, 0-9, "." and "-" in words`);
+      if (typeof value === 'string') {
+        if (UNSAFE_VALUE.test(value.replace(/\{[a-z0-9.-]+\}/g, ''))) throw new Error(`tokens.json: ${name} holds a character or form that is not allowed in a CSS value (; { } url() or a malformed {alias})`);
+        if (Object.hasOwn(out, name)) throw new Error(`tokens.json: ${name} is defined twice (a dotted key and nested keys)`);
+        out[name] = value;
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, next);
       else throw new Error(`tokens.json: ${next.join('.')} must be a string or a group, not ${JSON.stringify(value)}`);
     }
   };
@@ -53,7 +63,15 @@ function checkAliases(raw) {
 export function flatten(source) {
   const raw = leaves(source);
   checkAliases(raw);
-  return Object.fromEntries(Object.entries(raw).map(([name, value]) => [PREFIX + name.replace(/\./g, '-'), resolve(value)]));
+  const vars = {};
+  const owner = {};
+  for (const [name, value] of Object.entries(raw)) {
+    const css = PREFIX + name.replace(/\./g, '-');
+    if (Object.hasOwn(owner, css)) throw new Error(`tokens.json: ${owner[css]} and ${name} both become ${css}`);
+    owner[css] = name;
+    vars[css] = resolve(value);
+  }
+  return vars;
 }
 
 export function renderTokens(source) {
@@ -102,7 +120,13 @@ function stripComments(node) {
 }
 
 export function buildTokens({ check = false, dir: outDir = dir } = {}) {
-  const source = JSON.parse(readFileSync(join(outDir, 'tokens.json'), 'utf8'));
+  const sourcePath = join(outDir, 'tokens.json');
+  let source;
+  try {
+    source = JSON.parse(readFileSync(sourcePath, 'utf8'));
+  } catch (error) {
+    throw new Error(`${sourcePath}: ${error.message}`);
+  }
   const { css, ts } = renderTokens(source);
   const stale = [];
   for (const [file, text] of [['tokens.css', css], ['tokens.ts', ts]]) {
