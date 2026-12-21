@@ -5,7 +5,7 @@
 // run on the former pattern must fail, which shows it can tell the two apart.
 
 import {
-  lineValueAfterKey, newlineTerminatedLines, replaceEmails, stripTrailingComment, trimSlashes, trimTrailingSeparators, trimTrailingSlashes,
+  lineValueAfterKey, newlineTerminatedLines, replaceEmails, stripTrailingComment,
 } from "./linear-text.mjs";
 import { patchFrontmatter } from "./frontmatter.mjs";
 import { parseSimpleYaml, quoteFlowKeys } from "./models.mjs";
@@ -32,9 +32,6 @@ const BREAKS = ["\n", "\r", " ", " "];
 const SITES = [
   { site: "task body trim (mcp server, decisions)", former: (s) => s.replace(/\s+$/, ""), now: (s) => s.trimEnd(), alphabet: ["a", " ", "\t", "\n", "\r", " ", "﻿", " ", "　", "b"],
     hostile: (n) => `a${" ".repeat(n)}b` },
-  { site: "trailing slashes (path trims)", former: (s) => s.replace(/\/+$/, ""), now: trimTrailingSlashes, alphabet: ["/", "/", "a", "\\", " "], hostile: (n) => `${"/".repeat(n)}a` },
-  { site: "slashes at both ends (content-index link)", former: (s) => s.replace(/^\/+|\/+$/g, ""), now: trimSlashes, alphabet: ["/", "/", "a", "\\", " "], hostile: (n) => `a${"/".repeat(n)}a` },
-  { site: "trailing separators (conversion preview)", former: (s) => s.replace(/[\\/]+$/, ""), now: trimTrailingSeparators, alphabet: ["/", "\\", "a", " "], hostile: (n) => `${"\\/".repeat(n / 2)}a` },
   { site: "frontmatter lines (patchFrontmatter)", former: (s) => s.match(/[^\n]*\n/g) ?? [], now: newlineTerminatedLines, alphabet: ["a", "b", "\n", "\r", " ", ":"], hostile: (n) => "x".repeat(n) },
   { site: "comment after a blank (session home lists)", former: (s) => s.replace(/\s+#.*$/, ""), now: stripTrailingComment, alphabet: ["a", " ", "\t", "#", "\n", "\r", " ", " ", "b"],
     hostile: (n) => `a${" ".repeat(n)}b` },

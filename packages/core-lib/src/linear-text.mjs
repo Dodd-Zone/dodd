@@ -7,29 +7,6 @@ const isLineTerminator = (c) => c === 10 || c === 13 || c === 0x2028 || c === 0x
 const WHITESPACE = /\s/;
 const isSpace = (text, i) => WHITESPACE.test(text[i]);
 
-/** text.replace(/\/+$/, "") */
-export function trimTrailingSlashes(text) {
-  let end = text.length;
-  while (end > 0 && text.charCodeAt(end - 1) === 47) end--;
-  return end === text.length ? text : text.slice(0, end);
-}
-
-/** text.replace(/^\/+|\/+$/g, "") */
-export function trimSlashes(text) {
-  let start = 0;
-  let end = text.length;
-  while (start < end && text.charCodeAt(start) === 47) start++;
-  while (end > start && text.charCodeAt(end - 1) === 47) end--;
-  return text.slice(start, end);
-}
-
-/** text.replace(/[\\/]+$/, "") */
-export function trimTrailingSeparators(text) {
-  let end = text.length;
-  while (end > 0 && (text.charCodeAt(end - 1) === 47 || text.charCodeAt(end - 1) === 92)) end--;
-  return end === text.length ? text : text.slice(0, end);
-}
-
 /** The lines of text that end in "\n", each with its "\n": text.match(/[^\n]*\n/g) ?? [] */
 export function newlineTerminatedLines(text) {
   const lines = [];
