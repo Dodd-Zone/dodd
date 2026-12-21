@@ -26,8 +26,8 @@ directly and never runs code downloaded from a pack.
   and the candidate, plus the rehearsal build job. Revisit the assertions if
   the pilot matrix changes. Keep every pack's own checks, the ordinary PR, main
   and tag scans, and Windows-only widget activation.
-* This command never tags, releases or merges. How a pack is released is
-  outside it.
+* This command never merges. Only `--release` tags, and only the annotated release
+  tag (see "Who makes the release tag").
 * Use a scoped GitHub App installation token or fine-grained PAT as `GH_TOKEN`.
   Core needs Contents read. For the pack repos grant Metadata, Contents,
   Pull requests, Checks, Commit statuses and Actions read for inspection.
@@ -35,10 +35,33 @@ directly and never runs code downloaded from a pack.
   packs. The identity needs no merge permission. Keep repository
   protections in place and LEAK_SCAN_DENYLIST in ordinary CI. The client
   refuses every write except, in a pack repo, branch objects, the compatibility
-  refs, its own pull requests and the pilot and `ci.yml` dispatches.
+  refs, its own pull requests, the pilot and `ci.yml` dispatches and the
+  annotated release tag.
   A workflow's own GITHUB_TOKEN can suppress downstream events. See
   [GitHub event triggering](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
   and [merge permissions and head matching](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request).
+
+## Who makes the release tag
+
+Each pack repo has a ruleset that lets only the repository owner create `v*`
+tags. `GH_TOKEN` (the App installation token) therefore makes every write
+except the tag: the compatibility branch and PRs, the Release PR, the dispatches.
+The annotated tag object and its `refs/tags/v<x.y.z>` ref are created with the
+owner's own `gh` login, the account that `gh auth token` gives with
+`GH_TOKEN`, `GITHUB_TOKEN` and `DODD_GH_ACCOUNTS` removed from its environment.
+The tag step is the only place that token is used besides the check below. The
+client refuses a tag write when it holds no owner token, so the App token can
+never be used for it.
+
+`--release` checks the owner login first, before it opens a PR or touches a
+pack: `GET user` must return a user (an App token is refused there) and
+`GET repos/<pack>` must show admin on every catalog pack. If `gh` has no login
+or the login is not an admin, the command stops with exit 2 and the message
+"release tags are created with the repository owner's own gh login", and
+nothing has been written. Run `gh auth login` as the owner, or `gh auth
+switch` if another account is active, and repeat the same command. `--prepare`
+and preview never tag and do not need it. Do not add the App as a bypass actor
+of the tag ruleset instead.
 
 ## Run the batch
 
@@ -100,7 +123,7 @@ node ops/scripts/pack-batch.mjs 0.64 <sha> --release ../reviewed.json > ../publi
    API guards only the head, so a squash, a rebase or a concurrent base change
    stops publication for inspection. Main's push CI and checks on the merge
    commit must pass too, though they cover the released cores only. The command
-   then creates an **annotated tag** `v<x.y.z>` on that commit, with the message
+   then creates, with the owner's login, an **annotated tag** `v<x.y.z>` on that commit, with the message
    `Dodd <pack> pack <x.y.z>`. Stage is not touched: it trails main by that
    merge until the next compatibility PR brings it back. It creates no GitHub
    Release, so a pack's release-event workflow does not run. If main moved on

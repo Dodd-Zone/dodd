@@ -21,6 +21,39 @@ export function defaultCatalog() {
   return cachedDefault;
 }
 
+/**
+ * s.replace(/(['"])?([a-zA-Z0-9_-]+)\1\s*:/g, '"$2":'): each key of a flow mapping, with or without
+ * matching quotes around it, in double quotes. A run of key characters is read once.
+ */
+export function quoteFlowKeys(s) {
+  const key = /[a-zA-Z0-9_-]/;
+  const n = s.length;
+  let out = "";
+  let last = 0;
+  let i = 0;
+  while (i < n) {
+    const quote = s[i] === '"' || s[i] === "'" ? s[i] : "";
+    let from = i + quote.length;
+    let end = from;
+    while (end < n && key.test(s[end])) end++;
+    let after = end;
+    if (end > from && (!quote || s[end] === quote)) {
+      after = quote ? end + 1 : end;
+      let colon = after;
+      while (colon < n && /\s/.test(s[colon])) colon++;
+      if (s[colon] === ":") {
+        out += `${s.slice(last, i)}"${s.slice(from, end)}":`;
+        last = i = colon + 1;
+        continue;
+      }
+    }
+    // A start inside a run that failed would fail the same way: go to its end. After a failed
+    // quote the run itself is still tried, with no quote.
+    i = !quote && end > from ? end : i + 1;
+  }
+  return out + s.slice(last);
+}
+
 function parseScalar(raw) {
   const s = raw.trim();
   if (s === "null" || s === "~") return null;
@@ -32,7 +65,7 @@ function parseScalar(raw) {
   }
   if ((s.startsWith("{") && s.endsWith("}")) || (s.startsWith("[") && s.endsWith("]"))) {
     try {
-      return JSON.parse(s.replace(/(['"])?([a-zA-Z0-9_-]+)\1\s*:/g, '"$2":'));
+      return JSON.parse(quoteFlowKeys(s));
     } catch {
       return s;
     }

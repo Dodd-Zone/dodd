@@ -443,7 +443,7 @@ export function answerAndDeliver(store: TaskStore, stateDir: string, id: string,
       const task = store.get(target);
       if (!task) return q;
       try {
-        store.update(task.id, { body: `${task.body.replace(/\s+$/, "")}${task.body.trim() ? "\n\n" : ""}${line}\n` }, task.updated);
+        store.update(task.id, { body: `${task.body.trimEnd()}${task.body.trim() ? "\n\n" : ""}${line}\n` }, task.updated);
         break;
       } catch (error) {
         // Rebuild the append from fresh notes after an unrelated task edit.

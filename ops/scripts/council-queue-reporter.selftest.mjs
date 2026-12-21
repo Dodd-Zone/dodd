@@ -44,6 +44,7 @@ fs.writeFileSync(badTokenScript, 'process.exit(1);');
 const GB = sha('c');
 const G1 = sha('d');
 const G2 = sha('f');
+const TIP = sha('e'); // the tip of refs/heads/stage (git/ref/heads/stage): the landed check compares against this SHA, never the bare name
 const PIN = (n, at = GB) => [{ context: 'dodd/council', state: 'success', description: `PASS T1 pr=${n} base=stage@${at}`, creator: { login: 'council-app[bot]', id: 5001 } }];
 // each PR's API surface for the attestation (a ci.yml change, so every group, with every heavy job green): fixtures/council-pr-world.mjs
 const w12 = prWorld({ number: 12, head: sha('1'), extraBases: [GB] });
@@ -58,6 +59,7 @@ const world = ({ canned = {}, ...extra } = {}) => ({
   ].map((c) => ({ sha: c.sha, parents: c.parents, subject: c.subject })),
   prs: { 12: w12.pr, 9: w9.pr },
   statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9) },
+  refs: { 'heads/stage': TIP },
   queue: [
     { state: 'AWAITING_CHECKS', baseCommit: { oid: GB }, headCommit: { oid: G1, committedDate: new Date(Date.now() - 12_000).toISOString() }, pullRequest: { number: 12 } },
     { state: 'QUEUED', baseCommit: { oid: G1 }, headCommit: { oid: G2, committedDate: new Date(Date.now() - 7_000).toISOString() }, pullRequest: { number: 9 } },
@@ -229,17 +231,19 @@ const bad9 = { canned: jobsOf(9, sha('2'), { 'checks-scripts': 'skipped' }) };
 put(world(bad9));
 r = run(['--repo', REPO]);
 check('baseline: a queued group whose PR is not attested still gets its failure', get().posts.find((p) => p.sha === G2)?.state === 'failure', get().posts);
-put(world({ ...bad9, compare: { [`stage...${G2}`]: 'behind' } }));
+put(world({ ...bad9, compare: { [`${TIP}...${G2}`]: 'behind' } }));
 r = run(['--repo', REPO]);
 st = get();
 check('a group commit that is already in stage (compare stage...head is behind): no failure posted on it, said landed, exit 0; the other group is judged as usual', r.status === 0 && !st.posts.some((p) => p.sha === G2) && st.posts.some((p) => p.sha === G1 && p.state === 'success') && /group fffffff \(#9\): landed/.test(r.stdout), { r, posts: st.posts });
-put(world({ ...bad9, compare: { [`stage...${G2}`]: 'identical' } }));
+put(world({ ...bad9, compare: { [`${TIP}...${G2}`]: 'identical' } }));
 r = run(['--repo', REPO]);
 check('a group commit that is the tip of stage (identical): nothing posted on it', r.status === 0 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): landed/.test(r.stdout), { r, posts: get().posts });
-put(world({ prs: { 12: w12.pr, 9: { ...w9.pr, state: 'closed' } }, compare: { [`stage...${G2}`]: 'behind' } }));
+put(world({ prs: { 12: w12.pr, 9: { ...w9.pr, state: 'closed' } }, compare: { [`${TIP}...${G2}`]: 'behind' } }));
 r = run(['--repo', REPO]);
 check('a PR merged while its group was judged (closed, so the judge says "not open"): still no failure on the landed group commit', r.status === 0 && !get().posts.some((p) => p.sha === G2), { r, posts: get().posts });
-// a group that is merely not listed any more is not proof that it landed: the failure is still posted (the 1st listing, the run's own, shows both groups)
+// a group that is merely not listed any more is not proof that it landed: the failure is still posted (the 1st listing, the run's own, shows both groups).
+// A run lists the queue once, so the 2nd queueSeq entry here and in the three revocation cases below is never read today: they guard against a
+// re-listing before the post (an earlier round of the landed check had one) coming back and taking a missing group for a landed one.
 const q = world().queue;
 put(world({ ...bad9, queue: undefined, queueSeq: [q, [q[0]]] }));
 r = run(['--repo', REPO]);
@@ -255,7 +259,7 @@ for (const [word, state] of [['FIX', 'failure'], ['HOLD', 'pending']]) {
 put(world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: succ9 } }));
 r = run(['--repo', REPO]);
 check('the same success with the verdict still a success is unchanged (nothing posted on that group)', r.status === 0 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): unchanged success/.test(r.stdout), { r, posts: get().posts });
-put(world({ ...bad9, compare: { [`stage...${G2}`]: 'behind' }, statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: succ9 } }));
+put(world({ ...bad9, compare: { [`${TIP}...${G2}`]: 'behind' }, statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: succ9 } }));
 r = run(['--repo', REPO]);
 check('a landed group that holds the app\'s success and is now judged a failure: landed, nothing posted (landedInStage, not skipReason, protects it)', r.status === 0 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): landed/.test(r.stdout), { r, posts: get().posts });
 put(world({ ...bad9, statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: [{ context: 'dodd/council', state: 'success', description: 'someone else', creator: { login: 'mallory', id: 777 } }] } }));
@@ -263,6 +267,7 @@ r = run(['--repo', REPO]);
 check('a success by anyone else than the app does not protect the commit: the app\'s failure is posted', get().posts.find((p) => p.sha === G2)?.state === 'failure', get().posts);
 // a revocation after the group's success must not wait for a run because of a lookup hiccup: the failure is posted on run 1 and the run ends 0
 const revoked = (extra = {}) => world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: [{ ...PIN(9)[0], state: 'failure' }], [G2]: succ9 }, ...extra });
+// the 2nd queueSeq entry of the next three is never read while a run lists the queue once (see above): a guard against the re-listing coming back
 const posted1 = (name, res) => check(`revocation after success, ${name}: the failure is posted on the first run, exit 0`, res.status === 0 && get().posts.some((p) => p.sha === G2 && p.state === 'failure') && /group fffffff \(#9\): posted failure/.test(res.stdout), { res, posts: get().posts });
 put(revoked({ queue: undefined, queueSeq: [q, []] }));
 posted1('a listing that is briefly empty', run(['--repo', REPO]));
@@ -271,21 +276,55 @@ posted1('a listing without a merge queue', run(['--repo', REPO]));
 put(revoked({ queue: undefined, queueSeq: [q, 'fail'] }));
 posted1('a listing that fails', run(['--repo', REPO]));
 put(revoked());
-posted1('a compare that fails (500)', run(['--repo', REPO], { STUB_FAIL: `compare/stage...${G2}` }));
+posted1('a compare that fails (500)', run(['--repo', REPO], { STUB_FAIL: `compare/${TIP}...${G2}` }));
 put(revoked());
-posted1('a compare that is a 404', run(['--repo', REPO], { STUB_404: `compare/stage...${G2}` }));
+posted1('a compare that is a 404', run(['--repo', REPO], { STUB_404: `compare/${TIP}...${G2}` }));
 // a success never needs the landed check: it is posted even when that lookup is down
 put(world());
-r = run(['--repo', REPO], { STUB_FAIL: 'compare/stage...' });
+r = run(['--repo', REPO], { STUB_FAIL: `compare/${TIP}...` });
 check('a success is posted although the landed check would fail (it is only made for a failure)', r.status === 0 && get().posts.length === 2 && get().posts.every((p) => p.state === 'success'), { r, posts: get().posts });
 put(world(bad9));
-r = run(['--repo', REPO], { STUB_FAIL: `compare/stage...${G2}` });
+r = run(['--repo', REPO], { STUB_FAIL: `compare/${TIP}...${G2}` });
 check('a failure verdict with a failing compare is posted too (exit 0)', r.status === 0 && get().posts.find((p) => p.sha === G2)?.state === 'failure', { r, posts: get().posts });
-put(world({ ...bad9, compare: { [`stage...${G2}`]: 'behind' } }));
+put(world({ ...bad9, compare: { [`${TIP}...${G2}`]: 'behind' } }));
 r = run(['--repo', REPO, '--dry-run']);
 check('--dry-run also says landed and would post nothing', r.status === 0 && /group fffffff \(#9\): landed/.test(r.stdout) && !/would-post failure/.test(r.stdout), r);
 put(world());
-check('landedInStage: ahead = false; behind and identical = true; a failing lookup throws', landedInStage(REPO, G1, env) === false && (put(world({ compare: { [`stage...${G1}`]: 'behind' } })), landedInStage(REPO, G1, env)) === true && (put(world({ compare: { [`stage...${G1}`]: 'identical' } })), landedInStage(REPO, G1, env)) === true && (put(world()), (() => { try { landedInStage(REPO, G1, { ...env, STUB_FAIL: 'compare/stage' }); return false; } catch { return true; } })()));
+check('landedInStage (against the tip SHA): ahead = false; behind and identical = true; a failing lookup throws', landedInStage(REPO, G1, env) === false && (put(world({ compare: { [`${TIP}...${G1}`]: 'behind' } })), landedInStage(REPO, G1, env)) === true && (put(world({ compare: { [`${TIP}...${G1}`]: 'identical' } })), landedInStage(REPO, G1, env)) === true && (put(world()), (() => { try { landedInStage(REPO, G1, { ...env, STUB_FAIL: `compare/${TIP}` }); return false; } catch { return true; } })()));
+
+// --- the landed check resolves refs/heads/stage to a SHA first: a tag named stage must not stand in for the branch (the bare
+// name is what such a tag could answer: compare stage...<group> says behind while the branch tip's compare says ahead)
+const shadow = { [`stage...${G2}`]: 'behind', [`stage...${G1}`]: 'behind' };
+const postsFail2 = (name, res) => check(`${name}: the failure is posted on the group commit (not landed), exit 0`, res.status === 0 && get().posts.some((p) => p.sha === G2 && p.state === 'failure') && /group fffffff \(#9\): posted failure/.test(res.stdout), { res, posts: get().posts });
+put(world({ ...bad9, compare: shadow }));
+postsFail2('a bare stage... compare says behind but the branch tip\'s does not (a tag named stage)', run(['--repo', REPO]));
+put(world({ ...bad9, compare: shadow }));
+postsFail2('refs/heads/stage cannot be resolved (500)', run(['--repo', REPO], { STUB_FAIL: 'git/ref/heads/stage' }));
+put(world({ ...bad9, compare: shadow, refs: {} }));
+postsFail2('refs/heads/stage is missing (404)', run(['--repo', REPO]));
+for (const [what, v] of [['a tag ref', { ref: 'refs/tags/stage', object: { sha: TIP, type: 'commit' } }], ['a tag object', { ref: 'refs/heads/stage', object: { sha: TIP, type: 'tag' } }], ['no SHA', { ref: 'refs/heads/stage', object: { sha: 'stage', type: 'commit' } }], ['a list', [{ ref: 'refs/heads/stage', object: { sha: TIP, type: 'commit' } }]]]) {
+  put(world({ ...bad9, compare: { ...shadow, [`${TIP}...${G2}`]: 'behind' }, refs: { 'heads/stage': v } }));
+  postsFail2(`the ref answer is ${what}, even with the tip's compare saying behind`, run(['--repo', REPO]));
+}
+put(world({ compare: shadow }));
+check('landedInStage: a bare stage... compare saying behind is not landed (the tip SHA is compared); a missing branch ref throws', landedInStage(REPO, G1, env) === false && (put(world({ compare: { [`${TIP}...${G1}`]: 'behind' } })), landedInStage(REPO, G1, env)) === true && (put(world({ compare: shadow, refs: {} })), (() => { try { landedInStage(REPO, G1, env); return false; } catch { return true; } })()));
+
+// --- a landed check that throws says why in the run record's row (short, no token), and the failure is still posted
+const ws4 = path.join(tmp, 'ws4');
+fs.mkdirSync(ws4);
+const row4 = () => JSON.parse(fs.readFileSync(path.join(ws4, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json'), 'utf8')).groups.find((g) => g.head === G2);
+put(world(bad9));
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws4, STUB_FAIL: `compare/${TIP}...${G2}` });
+check('a compare that fails: the row keeps the posted description and adds the compare error', r.status === 0 && row4()?.outcome === 'posted' && row4()?.state === 'failure' && /^merge group: .*\(landed check failed: gh api repos\/o\/r\/compare\/e{40}\.\.\.f{40}\?per_page=1 failed: HTTP 500: stub failure\)$/.test(row4()?.description) && get().posts.find((p) => p.sha === G2)?.description === row4()?.description.replace(/ \(landed check failed: .*\)$/, ''), { r, row: row4(), posts: get().posts });
+put(world({ ...bad9, refs: {} }));
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws4 });
+check('a branch ref that is missing: the row says so', r.status === 0 && row4()?.outcome === 'posted' && /\(landed check failed: gh api repos\/o\/r\/git\/ref\/heads\/stage failed: HTTP 404: Not Found\)$/.test(row4()?.description), { r, row: row4() });
+put(world({ ...bad9, refs: { 'heads/stage': { ref: 'refs/tags/stage', object: { sha: TIP, type: 'commit' } } } }));
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws4 });
+check('a branch ref that is not the branch: the row says so', r.status === 0 && /\(landed check failed: refs\/heads\/stage did not resolve to a commit\)$/.test(row4()?.description), { r, row: row4() });
+put(world({ ...bad9, canned: { ...bad9.canned, [`repos/${REPO}/git/ref/heads/stage`]: { fail: `HTTP 500: token ${TOKEN} rejected ${'x'.repeat(400)}\nsecond line` } } }));
+r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws4 });
+check('the error in the row is one short line with no token in it (and the run\'s output carries none either)', r.status === 0 && /landed check failed: /.test(row4()?.description) && !row4()?.description.includes(TOKEN) && !/ghs_/.test(row4()?.description) && !/second line/.test(row4()?.description) && row4()?.description.length <= 400 && !r.stdout.includes(TOKEN) && !r.stderr.includes(TOKEN), { r, row: row4() });
 
 // --- the wrong token: posts by another creator stop the run, once, and are not retried until the configuration changes
 const ws2 = path.join(tmp, 'ws2');
