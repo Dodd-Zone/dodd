@@ -14,8 +14,11 @@
 //   graphql (merge queue)                      state.queue = null (no queue) or the entries' nodes
 //                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }];
 //                                              state.queuePages = [[nodes], [nodes], ...] pages them (cursor "p<k>", -f after=p<k>)
+//                                              state.queueSeq = [[nodes], [nodes], ...] answers the 1st listing with the 1st, the 2nd with the 2nd, ... (the last sticks); an entry null = a queue with
+//                                              no merge queue, 'fail' = the listing fails (HTTP 500): a queue that changes between two runs' reads (a group that merges while it is judged)
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
+//   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } ("behind" or "identical": the commit is in stage)
 //   GET .../compare/<a>...<b> with --jq        state.commits = [{ sha, parents: [..], subject }], printed as the
 //                                              "sha<TAB>parents<TAB>subject" lines the gate's jq produces
 //   state.canned[<endpoint or endpoint?query>]  a fixed answer for any other GET (checked first): a value; { lines: [..] } printed one
@@ -60,6 +63,15 @@ if (endpoint === 'graphql') {
     fs.writeFileSync(file, JSON.stringify(st));
     out({ data: { repository: { mergeQueue: { entries: { pageInfo: { hasNextPage: k + 1 < st.queuePages.length, endCursor: 'p' + (k + 1) }, nodes: st.queuePages[k] ?? [] } } } } });
   }
+  if (st.queueSeq) {
+    st.counts ??= {};
+    const k = st.counts.queueSeq ?? 0;
+    st.counts.queueSeq = k + 1;
+    fs.writeFileSync(file, JSON.stringify(st));
+    const at = st.queueSeq[Math.min(k, st.queueSeq.length - 1)];
+    if (at === 'fail') { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
+    out({ data: { repository: { mergeQueue: at === null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: at } } } } });
+  }
   out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queue } } } } });
 }
 if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
@@ -89,7 +101,7 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
   st.statuses[m[1]] = [{ context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'council-app[bot]', id: Number(process.env.STUB_CREATOR_ID || 5001) } }, ...(st.statuses[m[1]] ?? [])];
   fs.writeFileSync(file, JSON.stringify(st)); out({ id: 1 });
 }
-if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
+if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40}|stage\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
   if (args.includes('--jq')) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(',')}\t${c.subject}`).join('\n') + '\n');
   out({ status: st.compare?.[m[1]] ?? 'ahead' });
 }
