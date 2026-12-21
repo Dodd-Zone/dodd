@@ -250,6 +250,51 @@ try {
   assert.ok(defaultRep.find('Antigravity', 'plugin').detail.includes(installedFx.agyHome));
   assert.equal(fs.existsSync(path.join(installedFx.home, '.gemini')), false, 'default Antigravity home was untouched');
 
+  // The installed plugin is a cached copy: an older version, or changed hooks under the same version, is a
+  // warning with the exact update command; a matching copy is ok; an unreadable version is skipped, never failed.
+  {
+    const corePlugin = path.join(core, 'plugins', 'dodd');
+    const coreVersion = JSON.parse(fs.readFileSync(path.join(corePlugin, '.claude-plugin', 'plugin.json'), 'utf8')).version;
+    const copyPlugin = (fx, name, { version, hooks = 'copy', registered } = {}) => {
+      setupPluginsBase(fx);
+      const dir = path.join(fx.claudeDir, 'plugins', 'cache', name);
+      jsonFile(path.join(dir, '.claude-plugin', 'plugin.json'), version === undefined ? { name: 'dodd' } : { name: 'dodd', version });
+      if (hooks === 'copy') {
+        fs.cpSync(path.join(corePlugin, 'hooks'), path.join(dir, 'hooks'), { recursive: true });
+        fs.copyFileSync(path.join(corePlugin, 'run-hook.mjs'), path.join(dir, 'run-hook.mjs'));
+      } else if (hooks === 'edited') {
+        fs.cpSync(path.join(corePlugin, 'hooks'), path.join(dir, 'hooks'), { recursive: true });
+        fs.appendFileSync(path.join(dir, 'hooks', 'hooks.json'), '\n');
+        fs.writeFileSync(path.join(dir, 'hooks', 'extra-hook.mjs'), '// changed without a version bump\n');
+        fs.copyFileSync(path.join(corePlugin, 'run-hook.mjs'), path.join(dir, 'run-hook.mjs'));
+      }
+      jsonFile(path.join(fx.claudeDir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': [{ scope: 'user', installPath: dir, ...(registered ? { version: registered } : {}) }] } });
+    };
+    const fxs = { current: makeFixture('plugin-current'), stale: makeFixture('plugin-stale'), drift: makeFixture('plugin-drift'), unknown: makeFixture('plugin-unknown'), none: makeFixture('plugin-none'), crlf: makeFixture('plugin-crlf') };
+    copyPlugin(fxs.current, 'dodd', { version: coreVersion });
+    copyPlugin(fxs.stale, 'dodd', { version: '0.16.0', registered: '0.16.0' });
+    copyPlugin(fxs.drift, 'dodd', { version: coreVersion, hooks: 'edited' });
+    copyPlugin(fxs.unknown, 'dodd', {});
+    copyPlugin(fxs.crlf, 'dodd', { version: coreVersion });
+    for (const file of fs.readdirSync(path.join(fxs.crlf.claudeDir, 'plugins', 'cache', 'dodd', 'hooks')).filter((n) => n.endsWith('.json'))) {
+      const p = path.join(fxs.crlf.claudeDir, 'plugins', 'cache', 'dodd', 'hooks', file);
+      fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/\r?\n/g, '\r\n'));
+    }
+    const reps = Object.fromEntries(await Promise.all(Object.entries(fxs).map(async ([k, fx]) => [k, await doctorReport(fx)])));
+    const version = (k) => claude(reps[k].find, 'dodd plugin version');
+    assert.equal(version('current')?.result, 'ok', JSON.stringify(version('current')));
+    assert.match(version('current').detail, new RegExp(coreVersion.replace(/\./g, '\\.')));
+    assert.equal(version('stale')?.result, 'warn', JSON.stringify(version('stale')));
+    assert.match(version('stale').detail, new RegExp(`installed 0\\.16\\.0, this core ships ${coreVersion.replace(/\./g, '\\.')}`));
+    assert.ok(version('stale').detail.includes(`CLAUDE_CONFIG_DIR="${fxs.stale.claudeDir}" claude plugin update dodd@dodd --scope user`), version('stale').detail);
+    assert.equal(version('drift')?.result, 'warn', JSON.stringify(version('drift')));
+    assert.match(version('drift').detail, /hooks differ/);
+    assert.equal(version('unknown')?.result, 'skip', JSON.stringify(version('unknown')));
+    assert.equal(version('none'), undefined, 'no installed copy: no version row (the installation row already says so)');
+    assert.equal(version('crlf')?.result, 'ok', 'line endings alone are not drift');
+    for (const k of Object.keys(fxs)) assert.notEqual(reps[k].find('Claude Code', 'dodd plugin version')?.result, 'fail', k);
+  }
+
   // A release artifact's Core rows: integrity against dodd-release.json instead of git. A fixture
   // tree is assembled into an artifact by the release library, then tampered with step by step.
   const art = path.join(tmp, 'artifact core');
