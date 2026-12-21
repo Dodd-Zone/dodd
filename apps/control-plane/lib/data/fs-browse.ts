@@ -67,7 +67,11 @@ function reachesNetwork(p: string, depth = 0): boolean {
         cur = next;
         continue;
       }
-      target = path.resolve(cur, fs.readlinkSync(next));
+      const raw = fs.readlinkSync(next);
+      // Judge the target as written first: resolving `\??\GLOBALROOT\...` or `//host/share` against
+      // the current folder would turn it into an ordinary-looking local path.
+      if (refusedPath(raw)) return true;
+      target = path.resolve(cur, raw);
     } catch {
       return false; // nothing here (or unreadable): there is no link further down to follow
     }

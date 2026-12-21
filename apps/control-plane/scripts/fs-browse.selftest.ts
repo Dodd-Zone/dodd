@@ -179,29 +179,34 @@ async function main() {
     delete process.env.DODD_FS_ROOTS;
   }
 
-  // A link inside a root that points at a network path is neither followed nor listed.
-  {
+  // A link inside a root that points at a network path is neither followed nor listed, whether
+  // its target is written as a UNC path or through the device namespace (`\\?\GLOBALROOT\Device\Mup`,
+  // which readlink returns as `\??\...`).
+  const netTargets = process.platform === "win32"
+    ? ["\\\\203.0.113.9\\share", "\\\\?\\GLOBALROOT\\Device\\Mup\\203.0.113.9\\s"]
+    : ["//203.0.113.9/share"];
+  for (const netTarget of netTargets) {
     const netLink = path.join(ws, "content", "net-link");
     let made = false;
     try {
-      fs.symlinkSync(process.platform === "win32" ? "\\\\203.0.113.9\\share" : "//203.0.113.9/share", netLink, "dir");
+      fs.symlinkSync(netTarget, netLink, "dir");
       made = true;
     } catch (e) {
-      console.log(`SKIP network-link checks: could not create a link here (${(e as NodeJS.ErrnoException).code})`);
+      console.log(`SKIP network-link checks for ${netTarget}: could not create a link here (${(e as NodeJS.ErrnoException).code})`);
     }
     if (made) {
       let entries: string[] = [];
       const touched = await spied((p) => p.startsWith(netLink) || network.test(p), async () => {
         const inside = await list(path.join(ws, "content"));
         entries = ((inside.body.entries ?? []) as { name: string }[]).map((x) => x.name);
-        check("a folder holding a link to a network path still lists", inside.status === 200, String(inside.status));
-        check("a path through the link is refused (403)", (await list(netLink)).status === 403);
-        check("a path below the link is refused (403)", (await list(path.join(netLink, "deeper"))).status === 403);
+        check(`a folder holding a link to a network path still lists (${netTarget})`, inside.status === 200, String(inside.status));
+        check(`a path through the link is refused (403) (${netTarget})`, (await list(netLink)).status === 403);
+        check(`a path below the link is refused (403) (${netTarget})`, (await list(path.join(netLink, "deeper"))).status === 403);
         const k = (await call({ op: "stat", paths: [netLink, path.join(netLink, "x.txt")] })).body.kinds as Record<string, string>;
-        check("stat does not look through the link", Object.values(k).every((v) => v === "outside"), JSON.stringify(k));
+        check(`stat does not look through the link (${netTarget})`, Object.values(k).every((v) => v === "outside"), JSON.stringify(k));
       });
-      check("the link to a network path is not offered as an entry", !entries.includes("net-link"), entries.join(" | "));
-      check("the link to a network path was never stat'ed, opened or listed", touched.length === 0, touched.join(" | "));
+      check(`the link to a network path is not offered as an entry (${netTarget})`, !entries.includes("net-link"), entries.join(" | "));
+      check(`the link to a network path was never stat'ed, opened or listed (${netTarget})`, touched.length === 0, touched.join(" | "));
       fs.rmSync(netLink, { recursive: true, force: true });
     }
   }
