@@ -337,6 +337,29 @@ try {
   put('apps/control-plane/.next/trace', 'runtime trace\n');
   put(`${SQLITE}.shared-12-34`, 'old binary\n');
   assert.equal(artRows().integrity.result, 'ok', 'runtime files are not extra');
+  // A normal dashboard run also leaves Next's route cache (served icon.svg) under .next/server and, beside
+  // .next, the remote-access launcher's owner records (a folder per launch, with an ignore file).
+  put('apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.body', '<svg/>\n');
+  put('apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.meta', '{}\n');
+  put('apps/control-plane/..next.dodd-owners/.gitignore', '*\n');
+  put('apps/control-plane/..next.dodd-owners/owner-1234/state.json', '{}\n');
+  fs.mkdirSync(path.join(art, 'apps/control-plane/..next.dodd-owners/owner-empty'), { recursive: true });
+  assert.equal(artRows().integrity.result, 'ok', 'route cache and owner records are not extra');
+  assert.equal(isRuntimeFile('apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.meta'), true);
+  assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners/.gitignore'), true);
+  assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners/owner-empty/'), true);
+  // Anchored: the same names elsewhere, and build output next to them, are still extra.
+  assert.equal(isRuntimeFile('node_modules/x/apps/control-plane/.next/server/route-cache/a'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/.next/server/route-cache'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/.next/server/app/route-cache/a'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners'), false);
+  assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners-x/a'), false);
+  assert.equal(isRuntimeFile('apps/other/..next.dodd-owners/a'), false);
+  put('apps/control-plane/.next/server/chunks/planted.js', 'planted\n');
+  assert.match(artRows().integrity.detail, /^1 not in the release \(apps\/control-plane\/\.next\/server\/chunks\/planted\.js\)/, 'an extra file beside the runtime paths is still flagged, alone');
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/server/chunks'), { recursive: true });
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/server/route-cache'), { recursive: true });
+  fs.rmSync(path.join(art, 'apps/control-plane/..next.dodd-owners'), { recursive: true });
   // The ignore list is anchored: the same names elsewhere, or under another part of .next, are extra.
   assert.equal(isRuntimeFile('node_modules/x/apps/control-plane/.next/cache/a.js'), false);
   assert.equal(isRuntimeFile('apps/control-plane/.next/trace/x'), false);
