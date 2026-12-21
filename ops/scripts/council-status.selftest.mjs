@@ -27,6 +27,7 @@ const check = (name, cond, detail = '') => {
 
 const H = (c) => c.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-status-selftest-'));
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // a failure, a throw or process.exit leaves nothing behind
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
 // The council app: a fake token command prints a fake installation token; the stub refuses a POST without it.
@@ -347,6 +348,5 @@ put({ ...world({ headCi: lowerLint }) });
 r = pass();
 check('a head ci.yml whose ci-summary is not if: always(): refused', REFUSED(r, /must run with exactly if: always\(\)/), r);
 
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`council-status selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

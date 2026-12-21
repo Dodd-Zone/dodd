@@ -23,11 +23,12 @@
 // that is still queued is replaced by a failure when the council has revoked a PR's PASS since, because failure
 // must win a race and nothing else re-reads the approval of a group that already holds a success). It never posts a
 // failure on a group commit that has already landed: after the status re-read it asks whether the commit is already in
-// `stage` (compare `stage...<group commit>` is behind or identical) and posts nothing when it is (a PR that merged
+// `stage` (the tip of refs/heads/stage, resolved to a SHA first so a tag named `stage` cannot stand in for the branch; compare
+// `<tip sha>...<group commit>` is behind or identical) and posts nothing when it is (a PR that merged
 // while the group was judged no longer looks open to the judge, so it is not a failure of the group); a success skips
 // that check, and a check that cannot be answered posts the failure anyway (a revocation must not wait for a retry
-// while the group can still land). A merge in the seconds between that check and the post can still leave a red status
-// on a landed commit, which nothing reads. A transient lookup failure posts nothing (the entry would be
+// while the group can still land; the run record's row says why the check failed). A merge in the seconds between
+// that check and the post can still leave a red status on a landed commit, which nothing reads. A transient lookup failure posts nothing (the entry would be
 // ejected for a hiccup) and the next run tries again, the queue waits up to its check timeout (60
 // minutes in the ruleset); a permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit; not on the
 // group's commit listing, which is always retried) is a failure verdict. After posting, the status's creator must be the configured bot id: if it is not
@@ -95,8 +96,21 @@ export function queueGroups(repo, env, branch = INTEGRATION_BRANCH) {
 export const statusFor = (verdict) => ({ state: verdict.ok ? 'success' : 'failure', description: `merge group: ${verdict.summary}`.slice(0, 140) });
 
 /**
- * Is the group commit already in the history of `stage` (the queue merged it)? `compare stage...<head>` is `behind` (the
- * commit is an ancestor of the tip) or `identical` (it is the tip). This is the only thing that proves a landed group, and it is
+ * The SHA of the tip of the branch <branch>, read from its fully qualified ref (git/ref/heads/<branch>), never from the bare
+ * name: a tag with the branch's name must not stand in for it. Throws unless the answer is exactly that branch ref pointing
+ * at a commit.
+ */
+export function branchTip(repo, branch, env) {
+  const r = ghApi(`repos/${repo}/git/ref/heads/${branch}`, { env });
+  const tip = r?.object?.sha;
+  if (r?.ref !== `refs/heads/${branch}` || r?.object?.type !== 'commit' || !SHA_RE.test(tip ?? '')) throw new Error(`refs/heads/${branch} did not resolve to a commit`);
+  return tip;
+}
+
+/**
+ * Is the group commit already in the history of `stage` (the queue merged it)? The tip of refs/heads/stage is resolved to a
+ * SHA first (branchTip), then `compare <tip>...<head>` is `behind` (the commit is an ancestor of the tip) or `identical` (it
+ * is the tip). This is the only thing that proves a landed group, and it is
  * read right before posting a failure: the group is judged from the listing at the start of the run, and a PR that merges
  * between that listing and the judge's own lookups no longer looks like a queued one (GitHub drops it from its CI run's
  * pull_requests, so lib/ci-attest.mjs finds no run for it). A group that is merely not listed any more is NOT taken for landed
@@ -104,7 +118,8 @@ export const statusFor = (verdict) => ({ state: verdict.ok ? 'success' : 'failur
  * lookup fails; the caller then posts the failure anyway.
  */
 export function landedInStage(repo, head, env) {
-  const r = ghApi(`repos/${repo}/compare/${INTEGRATION_BRANCH}...${head}?per_page=1`, { env });
+  const tip = branchTip(repo, INTEGRATION_BRANCH, env);
+  const r = ghApi(`repos/${repo}/compare/${tip}...${head}?per_page=1`, { env });
   return r?.status === 'behind' || r?.status === 'identical';
 }
 
@@ -122,6 +137,9 @@ export function skipReason(cur, botId, state, description) {
   if (cur.state === 'failure' && state === 'success') return 'decided';
   return null;
 }
+
+/** An error for the run record: its first line, any token-shaped text masked, capped at 200 characters. */
+export const shortError = (e) => String(e?.message ?? e).split('\n')[0].replace(/\b(?:gh[opsur]|github_pat)_[A-Za-z0-9_]{8,}/g, '<redacted>').replace(/\b(Bearer|token)\s+\S+/gi, '$1 <redacted>').slice(0, 200);
 
 /** A stable key of the app configuration (never the token): the fatal marker is only valid for the same one. */
 export const configKey = (cfg) => crypto.createHash('sha256').update(JSON.stringify([cfg.appId, cfg.botId, cfg.bot, cfg.tokenCmd])).digest('hex').slice(0, 16);
@@ -189,8 +207,9 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
         let landed = false;
         try {
           landed = landedInStage(repo, g.head, readEnv);
-        } catch {
-          landed = false;
+        } catch (e) {
+          landed = false; // fail closed: an unanswered check is "not landed", so the failure is posted
+          row.description = `${description} (landed check failed: ${shortError(e)})`;
         }
         if (landed) {
           row.outcome = 'landed';

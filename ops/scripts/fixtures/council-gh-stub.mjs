@@ -18,7 +18,9 @@
 //                                              no merge queue, 'fail' = the listing fails (HTTP 500): a queue that changes between two runs' reads (a group that merges while it is judged)
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
-//   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } ("behind" or "identical": the commit is in stage)
+//   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } (the bare name: what a tag named stage could answer)
+//   GET .../git/ref/heads/<name>               state.refs["heads/<name>"]: a SHA = { ref: "refs/heads/<name>", object: { sha, type: "commit" } },
+//                                              any other value is answered as it is; missing = HTTP 404
 //   GET .../compare/<a>...<b> with --jq        state.commits = [{ sha, parents: [..], subject }], printed as the
 //                                              "sha<TAB>parents<TAB>subject" lines the gate's jq produces
 //   state.canned[<endpoint or endpoint?query>]  a fixed answer for any other GET (checked first): a value; { lines: [..] } printed one
@@ -104,6 +106,11 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
 if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40}|stage\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
   if (args.includes('--jq')) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(',')}\t${c.subject}`).join('\n') + '\n');
   out({ status: st.compare?.[m[1]] ?? 'ahead' });
+}
+if ((m = /^repos\/[^/]+\/[^/]+\/git\/ref\/(heads\/[^/]+)$/.exec(endpoint))) {
+  const v = st.refs?.[m[1]];
+  if (v === undefined) { process.stderr.write('HTTP 404: Not Found\n'); process.exit(1); }
+  out(typeof v === 'string' ? { ref: `refs/${m[1]}`, object: { sha: v, type: 'commit' } } : v);
 }
 if ((m = /^apps\/([^/]+)$/.exec(endpoint))) {
   const slug = decodeURIComponent(m[1]);
