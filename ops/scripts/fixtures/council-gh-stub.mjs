@@ -14,8 +14,8 @@
 //   graphql (merge queue)                      state.queue = null (no queue) or the entries' nodes
 //                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }];
 //                                              state.queuePages = [[nodes], [nodes], ...] pages them (cursor "p<k>", -f after=p<k>)
-//                                              state.queueSeq = [[nodes], [nodes], ...] answers the 1st listing with the 1st, the 2nd with the 2nd, ... (the last sticks):
-//                                              a queue that changes between two runs' reads (a group that merges while it is judged)
+//                                              state.queueSeq = [[nodes], [nodes], ...] answers the 1st listing with the 1st, the 2nd with the 2nd, ... (the last sticks); an entry null = a queue with
+//                                              no merge queue, 'fail' = the listing fails (HTTP 500): a queue that changes between two runs' reads (a group that merges while it is judged)
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } ("behind" or "identical": the commit is in stage)
@@ -68,7 +68,9 @@ if (endpoint === 'graphql') {
     const k = st.counts.queueSeq ?? 0;
     st.counts.queueSeq = k + 1;
     fs.writeFileSync(file, JSON.stringify(st));
-    out({ data: { repository: { mergeQueue: { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queueSeq[Math.min(k, st.queueSeq.length - 1)] } } } } });
+    const at = st.queueSeq[Math.min(k, st.queueSeq.length - 1)];
+    if (at === 'fail') { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
+    out({ data: { repository: { mergeQueue: at === null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: at } } } } });
   }
   out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queue } } } } });
 }

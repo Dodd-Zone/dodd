@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { configKey, leftQueue, queueGroups, skipReason, statusFor } from './council-queue-reporter.mjs';
+import { configKey, landedInStage, queueGroups, skipReason, statusFor } from './council-queue-reporter.mjs';
 import { appEnv, councilConfig } from './lib/council.mjs';
 import { world as prWorld } from './fixtures/council-pr-world.mjs';
 
@@ -26,6 +26,7 @@ const check = (name, cond, detail = '') => {
 
 const sha = (c) => c.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-reporter-selftest-'));
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // a failure, a throw or process.exit leaves nothing behind
 const stateFile = path.join(tmp, 'state.json');
 const TOKEN = 'ghs_selftesttoken0123456789';
 const tokenScript = path.join(tmp, 'token.mjs');
@@ -223,7 +224,7 @@ const cur = (state, description, creatorId = '5001') => ({ state, description, c
 check('skipReason: identical verdict, the app\'s own failure over success is decided, its own success over a failure is not (a revoked PASS must win), others\' statuses and a missing one are not', skipReason(cur('success', 'd'), '5001', 'success', 'd') === 'unchanged' && skipReason(cur('failure', 'x'), '5001', 'success', 'y') === 'decided' && skipReason(cur('success', 'x'), '5001', 'failure', 'y') === null && skipReason(cur('failure', 'x', '777'), '5001', 'success', 'y') === null && skipReason(cur('success', 'x', '777'), '5001', 'failure', 'y') === null && skipReason(null, '5001', 'success', 'y') === null);
 
 // --- a group commit that already landed (core #104: merged through the queue, then a failure was posted on the landed commit)
-// PR 9's heavy jobs are not attested, so its group is judged a failure; that verdict must never reach a commit that left the queue
+// PR 9's heavy jobs are not attested, so its group is judged a failure; that verdict must never reach a commit that already landed
 const bad9 = { canned: jobsOf(9, sha('2'), { 'checks-scripts': 'skipped' }) };
 put(world(bad9));
 r = run(['--repo', REPO]);
@@ -238,13 +239,11 @@ check('a group commit that is the tip of stage (identical): nothing posted on it
 put(world({ prs: { 12: w12.pr, 9: { ...w9.pr, state: 'closed' } }, compare: { [`stage...${G2}`]: 'behind' } }));
 r = run(['--repo', REPO]);
 check('a PR merged while its group was judged (closed, so the judge says "not open"): still no failure on the landed group commit', r.status === 0 && !get().posts.some((p) => p.sha === G2), { r, posts: get().posts });
-// the queue changes between the listing and the post: the 1st listing (the run's own) shows both groups, every later one only group 1
-// (so it does not matter how many re-checks the run makes: group 2's is a later read)
+// a group that is merely not listed any more is not proof that it landed: the failure is still posted (the 1st listing, the run's own, shows both groups)
 const q = world().queue;
 put(world({ ...bad9, queue: undefined, queueSeq: [q, [q[0]]] }));
 r = run(['--repo', REPO]);
-st = get();
-check('the queue no longer lists the group when it is about to be posted (it merged a moment ago): nothing posted on it, said dequeued', r.status === 0 && !st.posts.some((p) => p.sha === G2) && /group fffffff \(#9\): dequeued/.test(r.stdout), { r, posts: st.posts });
+check('a group the queue no longer lists but that is not in stage: the failure is posted (only a compare behind or identical skips it)', r.status === 0 && get().posts.some((p) => p.sha === G2 && p.state === 'failure'), { r, posts: get().posts });
 // a success the app already posted on a still-queued group is replaced by a failure when the council revokes a PR's PASS afterwards: failure must win
 const succ9 = [{ context: 'dodd/council', state: 'success', description: 'merge group: council PASS on #9', creator: { login: 'council-app[bot]', id: 5001 } }];
 for (const [word, state] of [['FIX', 'failure'], ['HOLD', 'pending']]) {
@@ -258,26 +257,35 @@ r = run(['--repo', REPO]);
 check('the same success with the verdict still a success is unchanged (nothing posted on that group)', r.status === 0 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): unchanged success/.test(r.stdout), { r, posts: get().posts });
 put(world({ ...bad9, compare: { [`stage...${G2}`]: 'behind' }, statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: succ9 } }));
 r = run(['--repo', REPO]);
-check('a landed group that holds the app\'s success and is now judged a failure: landed, nothing posted (leftQueue, not skipReason, protects it)', r.status === 0 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): landed/.test(r.stdout), { r, posts: get().posts });
+check('a landed group that holds the app\'s success and is now judged a failure: landed, nothing posted (landedInStage, not skipReason, protects it)', r.status === 0 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): landed/.test(r.stdout), { r, posts: get().posts });
 put(world({ ...bad9, statuses: { [sha('1')]: PIN(12), [sha('2')]: PIN(9), [G2]: [{ context: 'dodd/council', state: 'success', description: 'someone else', creator: { login: 'mallory', id: 777 } }] } }));
 r = run(['--repo', REPO]);
 check('a success by anyone else than the app does not protect the commit: the app\'s failure is posted', get().posts.find((p) => p.sha === G2)?.state === 'failure', get().posts);
-// a success never needs the landed check: it is posted even when that lookup is down or the commit already landed
+// a revocation after the group's success must not wait for a run because of a lookup hiccup: the failure is posted on run 1 and the run ends 0
+const revoked = (extra = {}) => world({ statuses: { [sha('1')]: PIN(12), [sha('2')]: [{ ...PIN(9)[0], state: 'failure' }], [G2]: succ9 }, ...extra });
+const posted1 = (name, res) => check(`revocation after success, ${name}: the failure is posted on the first run, exit 0`, res.status === 0 && get().posts.some((p) => p.sha === G2 && p.state === 'failure') && /group fffffff \(#9\): posted failure/.test(res.stdout), { res, posts: get().posts });
+put(revoked({ queue: undefined, queueSeq: [q, []] }));
+posted1('a listing that is briefly empty', run(['--repo', REPO]));
+put(revoked({ queue: undefined, queueSeq: [q, null] }));
+posted1('a listing without a merge queue', run(['--repo', REPO]));
+put(revoked({ queue: undefined, queueSeq: [q, 'fail'] }));
+posted1('a listing that fails', run(['--repo', REPO]));
+put(revoked());
+posted1('a compare that fails (500)', run(['--repo', REPO], { STUB_FAIL: `compare/stage...${G2}` }));
+put(revoked());
+posted1('a compare that is a 404', run(['--repo', REPO], { STUB_404: `compare/stage...${G2}` }));
+// a success never needs the landed check: it is posted even when that lookup is down
 put(world());
 r = run(['--repo', REPO], { STUB_FAIL: 'compare/stage...' });
 check('a success is posted although the landed check would fail (it is only made for a failure)', r.status === 0 && get().posts.length === 2 && get().posts.every((p) => p.state === 'success'), { r, posts: get().posts });
-// a lookup that fails is not a verdict: nothing posted, retry
 put(world(bad9));
 r = run(['--repo', REPO], { STUB_FAIL: `compare/stage...${G2}` });
-check('the landed check cannot read the compare: nothing posted on that group, retry, exit 1', r.status === 1 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): retry/.test(r.stdout), { r, posts: get().posts });
-put(world(bad9));
-r = run(['--repo', REPO], { STUB_404: `compare/stage...${G2}` });
-check('a 404 on the landed check is not a verdict either: retry, nothing posted', r.status === 1 && !get().posts.some((p) => p.sha === G2) && /group fffffff \(#9\): retry/.test(r.stdout), { r, posts: get().posts });
+check('a failure verdict with a failing compare is posted too (exit 0)', r.status === 0 && get().posts.find((p) => p.sha === G2)?.state === 'failure', { r, posts: get().posts });
 put(world({ ...bad9, compare: { [`stage...${G2}`]: 'behind' } }));
 r = run(['--repo', REPO, '--dry-run']);
 check('--dry-run also says landed and would post nothing', r.status === 0 && /group fffffff \(#9\): landed/.test(r.stdout) && !/would-post failure/.test(r.stdout), r);
 put(world());
-check('leftQueue: ahead and still listed = queued (null); behind = landed; not listed = dequeued', leftQueue(REPO, G1, env) === null && (put(world({ compare: { [`stage...${G1}`]: 'behind' } })), leftQueue(REPO, G1, env)) === 'landed' && (put(world()), leftQueue(REPO, sha('9'), env)) === 'dequeued');
+check('landedInStage: ahead = false; behind and identical = true; a failing lookup throws', landedInStage(REPO, G1, env) === false && (put(world({ compare: { [`stage...${G1}`]: 'behind' } })), landedInStage(REPO, G1, env)) === true && (put(world({ compare: { [`stage...${G1}`]: 'identical' } })), landedInStage(REPO, G1, env)) === true && (put(world()), (() => { try { landedInStage(REPO, G1, { ...env, STUB_FAIL: 'compare/stage' }); return false; } catch { return true; } })()));
 
 // --- the wrong token: posts by another creator stop the run, once, and are not retried until the configuration changes
 const ws2 = path.join(tmp, 'ws2');
@@ -314,6 +322,5 @@ check('job: a node job (model none, no Claude tokens) that runs this script from
 check('job: ships disabled and is scheduled every minute (a queue check waits for it)', /^enabled: false$/m.test(cfg) && /^cron: "\*\/1 \* \* \* \*"/m.test(cfg) && /^managedBy: jobs$/m.test(cfg), cfg);
 check('the module config declares the repository, the app id, the bot id and login, the token command and the authoring app id, with no default app', ['councilRepo', 'councilAppId', 'councilAppBotId', 'councilAppBot', 'councilAppTokenCommand', 'councilAuthorAppId'].every((k) => manifest.includes(k)) && !/6228417|dodd-agent/.test(manifest), manifest);
 
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`council-queue-reporter selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

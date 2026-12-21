@@ -463,13 +463,14 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    it already posted is not posted again, and a failure the app has already posted on the group is never
    flipped back to success by a second run (the status is read again right before posting); the reverse is allowed on
    purpose, since a council FIX or HOLD posted on a PR head after the group's success revokes it and failure must win
-   while the group waits. It also posts no **failure** on a group commit that has already left the queue: after the
-   status re-read it asks whether the commit is already in `stage` (`compare stage...<group commit>` is `behind` or
-   `identical`) and whether the queue still lists the group, and reports `landed` or `dequeued` without a status when
-   not (a PR that merged between the queue listing and the judge's own lookups no longer has a CI run that lists it as
-   open, so judging it then would put a failure on a commit that landed correctly); a lookup that fails there is a
-   retry, and a success skips the check. A merge in the few seconds between the check and the post can still leave a
-   red status on a landed commit, which nothing reads. After
+   while the group waits. It also posts no **failure** on a group commit that has already landed: after the status
+   re-read it asks whether the commit is already in `stage` (`compare stage...<group commit>` is `behind` or
+   `identical`) and reports `landed` without a status when it is (a PR that merged between the queue listing and the
+   judge's own lookups no longer has a CI run that lists it as open, so judging it then would put a failure on a commit
+   that landed correctly). Only that answer skips the post: a check that cannot be answered, or a group that is merely not
+   listed any more, posts the failure anyway, since failure wins while the group waits and holding a revocation back for a
+   run could let the group land with a revoked PASS. A success skips the check. A merge in the few seconds between the
+   check and the post can still leave a red status on a landed commit, which nothing reads. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
    of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
