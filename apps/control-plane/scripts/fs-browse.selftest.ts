@@ -100,6 +100,145 @@ async function main() {
   check("stat: a missing path elsewhere is also outside (no existence oracle)", kinds[paths[4]] === "outside");
   check("stat: a file in a non-repo folder is outside", kinds[paths[5]] === "outside");
 
+  // A request must never make the host open a network or device path, and a path outside
+  // every root by its text must never reach realpath. Spy on the file system calls: a hostile
+  // path that reaches one is a failure, whatever the call would have answered.
+  const fsBrowse = await import("../lib/data/fs-browse");
+  const isNetworkOrDevicePath = (p: string): boolean => (fsBrowse as { isNetworkOrDevicePath?: (p: string) => boolean }).isNetworkOrDevicePath?.(p) ?? false;
+  for (const bad of ["\\\\203.0.113.1\\share", "\\\\203.0.113.1\\share\\x", "//203.0.113.1/share", "\\\\?\\UNC\\203.0.113.1\\share", "\\\\.\\C:\\", "\\\\?\\C:\\Windows", "\\??\\C:\\Windows", "/\\203.0.113.1\\share"]) {
+    check(`isNetworkOrDevicePath refuses ${JSON.stringify(bad)}`, isNetworkOrDevicePath(bad));
+  }
+  for (const good of [ws, "C:\\Users\\x", "/home/x", "relative/dir", "\\one", ""]) {
+    check(`isNetworkOrDevicePath keeps ${JSON.stringify(good)}`, !isNetworkOrDevicePath(good));
+  }
+  // Off Windows a leading backslash is an ordinary file name, so only forward slashes count.
+  const network = process.platform === "win32" ? /^[\\/]{2}/ : /^\/\//;
+  /** Run `body` with the calls that ask the file system about a path spied on; returns the hostile paths it touched. */
+  async function spied(isHostile: (p: string) => boolean, body: () => Promise<void>): Promise<string[]> {
+    const touched: string[] = [];
+    const realpathNative = fs.realpathSync.native;
+    const original = { statSync: fs.statSync, readdirSync: fs.readdirSync, existsSync: fs.existsSync };
+    const note = (p: unknown) => {
+      if (isHostile(String(p))) touched.push(String(p));
+    };
+    Object.assign(fs.realpathSync, { native: ((p: fs.PathLike, ...rest: unknown[]) => {
+      if (isHostile(String(p))) {
+        note(p);
+        throw Object.assign(new Error("blocked by the selftest"), { code: "ENOENT" });
+      }
+      return (realpathNative as (...a: unknown[]) => string)(p, ...rest);
+    }) as typeof fs.realpathSync.native });
+    Object.assign(fs, {
+      statSync: (p: unknown, ...rest: unknown[]) => {
+        note(p);
+        return (original.statSync as (...a: unknown[]) => unknown)(p, ...rest);
+      },
+      readdirSync: (p: unknown, ...rest: unknown[]) => {
+        note(p);
+        return (original.readdirSync as (...a: unknown[]) => unknown)(p, ...rest);
+      },
+      existsSync: (p: unknown) => {
+        note(p);
+        return (original.existsSync as (p: unknown) => boolean)(p);
+      },
+    });
+    try {
+      await body();
+    } finally {
+      Object.assign(fs.realpathSync, { native: realpathNative });
+      Object.assign(fs, original);
+    }
+    return touched;
+  }
+  {
+    const unc = ["\\\\203.0.113.1\\share", "//203.0.113.1/share/x", "\\\\?\\UNC\\203.0.113.1\\share", "\\\\.\\C:\\", path.join(ws, "..", "..", "..", "elsewhere"), path.join(outside, "private.txt")];
+    const touched = await spied((p) => network.test(p) || p.startsWith(outside), async () => {
+      for (const p of unc) {
+        const l = await list(p);
+        check(`a hostile path is refused (403/404) and never looked at: ${JSON.stringify(p)}`, l.status === 403 || l.status === 404, String(l.status));
+      }
+      const k = (await call({ op: "stat", paths: unc })).body.kinds as Record<string, string>;
+      // Off Windows a backslash is a file name, so those relative names are under the working folder.
+      const mustBeOutside = unc.filter((p) => process.platform === "win32" || !p.includes("\\"));
+      check("stat answers outside for every hostile path", mustBeOutside.every((p) => k[p] === "outside"), JSON.stringify(k));
+    });
+    check("no hostile path reached realpath, stat or readdir", touched.length === 0, touched.join(" | "));
+  }
+
+  // A network entry in DODD_FS_ROOTS is ignored: not offered, and not asked about (existsSync included).
+  {
+    const entries = ["//203.0.113.9/share2", ...(process.platform === "win32" ? ["\\\\203.0.113.9\\share", "\\\\?\\UNC\\203.0.113.9\\share3"] : [])];
+    process.env.DODD_FS_ROOTS = [...entries, outside].join(path.delimiter);
+    let offered: string[] = [];
+    const touched = await spied((p) => entries.some((e) => p === e || p.startsWith(e.replace(/[\\/]+$/, "") + path.sep)) || network.test(p), async () => {
+      for (let i = 0; i < 3; i++) offered = ((await list(ws)).body.places as { path: string }[]).map((x) => x.path);
+      await list(entries[0]);
+    });
+    check("a network DODD_FS_ROOTS entry is never stat'ed, listed or opened", touched.length === 0, touched.join(" | "));
+    check("a network DODD_FS_ROOTS entry is not offered, a local one beside it still is", offered.includes(outside) && !offered.some((x) => entries.includes(x)), offered.join(" | "));
+    delete process.env.DODD_FS_ROOTS;
+  }
+
+  // A link inside a root that points at a network path is neither followed nor listed, whether
+  // its target is written as a UNC path or through the device namespace (`\\?\GLOBALROOT\Device\Mup`,
+  // which readlink returns as `\??\...`).
+  const netTargets = process.platform === "win32"
+    ? ["\\\\203.0.113.9\\share", "\\\\?\\GLOBALROOT\\Device\\Mup\\203.0.113.9\\s"]
+    : ["//203.0.113.9/share"];
+  for (const netTarget of netTargets) {
+    const netLink = path.join(ws, "content", "net-link");
+    let made = false;
+    try {
+      fs.symlinkSync(netTarget, netLink, "dir");
+      made = true;
+    } catch (e) {
+      console.log(`SKIP network-link checks for ${netTarget}: could not create a link here (${(e as NodeJS.ErrnoException).code})`);
+    }
+    if (made) {
+      let entries: string[] = [];
+      const touched = await spied((p) => p.startsWith(netLink) || network.test(p), async () => {
+        const inside = await list(path.join(ws, "content"));
+        entries = ((inside.body.entries ?? []) as { name: string }[]).map((x) => x.name);
+        check(`a folder holding a link to a network path still lists (${netTarget})`, inside.status === 200, String(inside.status));
+        check(`a path through the link is refused (403) (${netTarget})`, (await list(netLink)).status === 403);
+        check(`a path below the link is refused (403) (${netTarget})`, (await list(path.join(netLink, "deeper"))).status === 403);
+        const k = (await call({ op: "stat", paths: [netLink, path.join(netLink, "x.txt")] })).body.kinds as Record<string, string>;
+        check(`stat does not look through the link (${netTarget})`, Object.values(k).every((v) => v === "outside"), JSON.stringify(k));
+      });
+      check(`the link to a network path is not offered as an entry (${netTarget})`, !entries.includes("net-link"), entries.join(" | "));
+      check(`the link to a network path was never stat'ed, opened or listed (${netTarget})`, touched.length === 0, touched.join(" | "));
+      fs.rmSync(netLink, { recursive: true, force: true });
+    }
+  }
+
+  // A sibling folder whose name only folds onto a root's name (the Kelvin sign for "k") is a
+  // different folder on Windows, and is not inside that root.
+  {
+    const root = path.join(base, "rootk");
+    const kelvin = path.join(base, "root\u212A");
+    mk(root);
+    let distinct = false;
+    try {
+      mk(kelvin);
+      distinct = fs.readdirSync(base).includes("root\u212A") && fs.readdirSync(base).includes("rootk");
+    } catch {
+      distinct = false;
+    }
+    if (!distinct) {
+      console.log("SKIP case-fold checks: this file system does not keep the two names apart");
+    } else {
+      fs.writeFileSync(path.join(kelvin, "secret.txt"), "x");
+      process.env.DODD_FS_ROOTS = root;
+      check("the configured root itself lists", (await list(root)).status === 200);
+      check("a Unicode case variant of the root's name is 403", (await list(kelvin)).status === 403);
+      check("... also one level down", (await list(path.join(kelvin, "secret.txt"))).status === 403);
+      const k = (await call({ op: "stat", paths: [path.join(kelvin, "secret.txt")] })).body.kinds as Record<string, string>;
+      check("stat calls the case variant outside", Object.values(k)[0] === "outside", JSON.stringify(k));
+      delete process.env.DODD_FS_ROOTS;
+    }
+  }
+
+
   // reveal stays limited to the workspace and its memory folder
   r = await call({ op: "reveal", path: path.join(outside, "private.txt") });
   check("reveal: a file elsewhere is refused", r.status === 400);

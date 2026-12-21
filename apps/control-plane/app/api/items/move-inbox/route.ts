@@ -6,13 +6,25 @@ import path from "node:path";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { NextResponse } from "next/server";
 
-import { safeResolveItem, deriveCard } from "@/lib/fs-utils";
+import { deriveCard } from "@/lib/fs-utils";
+import { CONTENT_ROOT } from "@/lib/config";
+import { inboxItemPath } from "@/lib/safe-slug";
 import { isCaptureKind, scaffoldItem, type ScaffoldResult } from "@/lib/capture";
 import { invalidateLinkCache } from "@/lib/links";
 import { processingCounts } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("items");
+
+/** The item is a regular file whose real parent is the real inbox (a link planted in the inbox cannot lead out). */
+function isInsideInbox(inboxDir: string, file: string): boolean {
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    return fs.realpathSync(path.dirname(file)) === fs.realpathSync(inboxDir);
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(req: Request) {
   let body: Record<string, unknown> = {};
@@ -31,11 +43,14 @@ export async function POST(req: Request) {
   if (!id || !toKind) return NextResponse.json({ error: "missing id / toKind" }, { status: 400 });
   if (toKind === "inbox-item") return NextResponse.json({ error: "use rename for inbox-only moves" }, { status: 400 });
   if (!isCaptureKind(toKind)) return NextResponse.json({ error: `unsupported toKind: ${toKind}` }, { status: 400 });
-  if (!/^inbox\/[^/]+\.md$/.test(id)) {
+  // The id names one Markdown file directly in content/inbox, on every platform: it is read,
+  // copied and then deleted, so it may not reach any other folder.
+  const inboxDir = path.join(CONTENT_ROOT, "inbox");
+  const srcAbs = inboxItemPath(inboxDir, id);
+  if (!srcAbs) {
     return NextResponse.json({ error: "id must be an inbox markdown item (inbox/<filename>.md)" }, { status: 400 });
   }
-  const srcAbs = safeResolveItem(id);
-  if (!srcAbs || !fs.existsSync(srcAbs)) return NextResponse.json({ error: "source not found" }, { status: 404 });
+  if (!fs.existsSync(srcAbs) || !isInsideInbox(inboxDir, srcAbs)) return NextResponse.json({ error: "source not found" }, { status: 404 });
 
   let slug = toSlug;
   if (!slug) slug = path.basename(id, ".md");

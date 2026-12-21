@@ -28,10 +28,65 @@ const MAX_ENTRIES = 2000;
 const isWin = process.platform === "win32";
 const norm = (p: string) => (isWin ? p.toLowerCase() : p);
 
+/**
+ * True for a Windows network or device path in either slash style: UNC (`\\server\share`,
+ * `//server/share`), the `\\?\` and `\\.\` device namespaces and the NT `\??\` prefix. Asking
+ * the file system about one can make the host open a network connection (an SMB login leaks
+ * credentials), so the picker never does. Textual, so it behaves the same on every platform.
+ */
+export function isNetworkOrDevicePath(p: string): boolean {
+  return /^[\\/]{2}/.test(p) || /^\\\?\?\\/.test(p);
+}
+
+/** True when the picker must refuse `p` before touching the file system: a NUL, or a network or
+ *  device path as given or as resolved. Off Windows only a leading "//" counts (a backslash is
+ *  a file name there). */
+function refusedPath(p: string): boolean {
+  if (p.includes("\0")) return true;
+  if (!isWin) return p.startsWith("//");
+  return isNetworkOrDevicePath(p) || isNetworkOrDevicePath(path.resolve(p));
+}
+
+/**
+ * True when following the links on the way to `p` would reach a network or device path (or the
+ * chain of links is too long to trust). Only `lstat` and `readlink` are used, which look at the
+ * link itself and never open its target, so asking costs no network access.
+ */
+function reachesNetwork(p: string, depth = 0): boolean {
+  if (depth > 40) return true;
+  const abs = path.resolve(p);
+  const root = path.parse(abs).root;
+  const parts = abs.slice(root.length).split(path.sep).filter(Boolean);
+  let cur = root;
+  for (let i = 0; i < parts.length; i++) {
+    const next = path.join(cur, parts[i]);
+    let target: string;
+    try {
+      const st = fs.lstatSync(next);
+      if (!st.isSymbolicLink()) {
+        cur = next;
+        continue;
+      }
+      const raw = fs.readlinkSync(next);
+      // Judge the target as written first: resolving `\??\GLOBALROOT\...` or `//host/share` against
+      // the current folder would turn it into an ordinary-looking local path.
+      if (refusedPath(raw)) return true;
+      target = path.resolve(cur, raw);
+    } catch {
+      return false; // nothing here (or unreadable): there is no link further down to follow
+    }
+    if (refusedPath(target)) return true;
+    return reachesNetwork(path.join(target, ...parts.slice(i + 1)), depth + 1);
+  }
+  return false;
+}
+
 /** The canonical form of a path: links and junctions followed. For a path that does not
- *  exist, its nearest existing ancestor is resolved and the rest appended. */
+ *  exist, its nearest existing ancestor is resolved and the rest appended. A network or
+ *  device path is returned as resolved, without asking the file system anything. */
 function canonical(p: string): string {
   const abs = path.resolve(p);
+  if (refusedPath(p) || refusedPath(abs) || reachesNetwork(abs)) return abs;
   try {
     return fs.realpathSync.native(abs);
   } catch {
@@ -40,9 +95,12 @@ function canonical(p: string): string {
   }
 }
 
-function within(real: string, root: string): boolean {
-  const a = norm(real);
-  const r = norm(root);
+/** Whether `real` is `root` or lies under it. `fold` compares without case on Windows: right for
+ *  text a person typed, wrong for real paths, where only the exact on-disk name is the folder
+ *  (a Unicode case variant such as the Kelvin sign is a different folder that folds onto it). */
+function within(real: string, root: string, fold = true): boolean {
+  const a = fold ? norm(real) : real;
+  const r = fold ? norm(root) : root;
   return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 }
 
@@ -55,10 +113,14 @@ function reposFolder(): string {
  *  the workspace's Claude memory folder, and DODD_FS_ROOTS (extra folders, separated by
  *  the platform's path delimiter). S-24: this used to be every folder on the machine. */
 export function browseRoots(): string[] {
-  const extra = (process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean);
-  const roots = [WORKSPACE_ROOT, path.dirname(WORKSPACE_ROOT), ROOT, memoryDirFor(WORKSPACE_ROOT), ...extra];
   const seen = new Set<string>();
-  return roots.map(canonical).filter((r) => !seen.has(norm(r)) && seen.add(norm(r)));
+  return configuredRoots().filter((r) => !refusedPath(r)).map(canonical).filter((r) => !seen.has(norm(r)) && seen.add(norm(r)));
+}
+
+/** The browse roots as configured, before links are followed (a network root is never browsed). */
+function configuredRoots(): string[] {
+  const extra = (process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean);
+  return [WORKSPACE_ROOT, path.dirname(WORKSPACE_ROOT), ROOT, memoryDirFor(WORKSPACE_ROOT), ...extra];
 }
 
 /**
@@ -67,13 +129,23 @@ export function browseRoots(): string[] {
  * Judged on the real path, so a link or junction cannot lead out, and ".." is resolved first.
  */
 export function isBrowsable(p: string): boolean {
-  const real = canonical(p);
-  if (browseRoots().some((r) => within(real, r))) return true;
+  // Refuse before the file system is asked anything (a network path must not be opened), then
+  // check where the path lies as written, and only then follow links: a request that is not
+  // under a root by its text never reaches realpath.
+  if (refusedPath(p)) return false;
+  const abs = path.resolve(p);
+  if (refusedPath(abs)) return false;
+  const lexicalRoots = [...configuredRoots().filter((r) => !refusedPath(r)).map((r) => path.resolve(r)), reposFolder()];
+  if (!lexicalRoots.some((r) => within(abs, r)) && !browseRoots().some((r) => within(abs, r))) return false;
+  if (reachesNetwork(abs)) return false;
+  // From here both sides are real paths (links followed, on-disk case): compare them exactly.
+  const real = canonical(abs);
+  if (browseRoots().some((r) => within(real, r, false))) return true;
   const repos = canonical(reposFolder());
-  if (norm(real) === norm(repos)) return true;
-  if (!within(real, repos)) return false;
+  if (real === repos) return true;
+  if (!within(real, repos, false)) return false;
   const top = path.join(repos, path.relative(repos, real).split(path.sep)[0]);
-  return fs.existsSync(path.join(top, ".git")) && within(real, canonical(top));
+  return fs.existsSync(path.join(top, ".git")) && within(real, canonical(top), false);
 }
 
 /** Where browsing can start: the workspace, the org folder, the repos beside it, the core. */
@@ -86,7 +158,8 @@ export function places(): FsPlace[] {
     ...(process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean).map((x) => ({ label: path.basename(x) || x, path: x })),
   ];
   const seen = new Set<string>();
-  return out.filter((p) => !seen.has(norm(p.path)) && seen.add(norm(p.path)) && fs.existsSync(p.path) && isBrowsable(p.path));
+  // isBrowsable first: a network or device entry is dropped before the file system is asked about it.
+  return out.filter((p) => !seen.has(norm(p.path)) && seen.add(norm(p.path)) && isBrowsable(p.path) && fs.existsSync(p.path));
 }
 
 export class FsBrowseError extends Error {}
@@ -116,6 +189,7 @@ export function listDir(dir: string): { path: string; parent: string | null; ent
     let kind: FsEntry["kind"] | null = d.isDirectory() ? "dir" : d.isFile() ? "file" : null;
     if (d.isSymbolicLink()) {
       try {
+        if (reachesNetwork(path.join(abs, d.name))) throw new Error("a link to a network path is not followed");
         kind = fs.statSync(path.join(abs, d.name)).isDirectory() ? "dir" : "file";
       } catch {
         kind = null; // a broken link
