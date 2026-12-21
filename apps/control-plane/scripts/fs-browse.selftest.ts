@@ -117,7 +117,9 @@ async function main() {
     const statSync = fs.statSync;
     const readdirSync = fs.readdirSync;
     const note = (p: unknown) => touched.push(String(p));
-    const hostile = (p: unknown) => /^[\\/]{2}/.test(String(p)) || String(p).startsWith(outside);
+    // Off Windows a leading backslash is an ordinary file name, so only forward slashes count.
+    const network = process.platform === "win32" ? /^[\\/]{2}/ : /^\/\//;
+    const hostile = (p: unknown) => network.test(String(p)) || String(p).startsWith(outside);
     Object.assign(fs.realpathSync, { native: ((p: fs.PathLike, ...rest: unknown[]) => {
       if (hostile(p)) {
         note(p);
@@ -142,7 +144,9 @@ async function main() {
         check(`a hostile path is refused (403/404) and never looked at: ${JSON.stringify(p)}`, l.status === 403 || l.status === 404, String(l.status));
       }
       const k = (await call({ op: "stat", paths: unc })).body.kinds as Record<string, string>;
-      check("stat answers outside for every hostile path", unc.every((p) => k[p] === "outside"), JSON.stringify(k));
+      // Off Windows a backslash is a file name, so those relative names are under the working folder.
+      const mustBeOutside = unc.filter((p) => process.platform === "win32" || !p.includes("\\"));
+      check("stat answers outside for every hostile path", mustBeOutside.every((p) => k[p] === "outside"), JSON.stringify(k));
       check("no hostile path reached realpath, stat or readdir", touched.length === 0, touched.join(" | "));
     } finally {
       Object.assign(fs.realpathSync, { native: realpathNative });
