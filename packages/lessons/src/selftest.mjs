@@ -784,6 +784,47 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("reject and task record their outcome", rejectProposal(p, cidOf("Org channel list"), "not now").status === "rejected");
   const labelled = summaryImprovements("## Dodd Improvements\n\n- **Candidate skill:** `tc-validate` — wraps the validation run\n- **Candidate skill:** `pr-review`: wraps the review steps\n");
   check("a bold label ending in a colon is not the title", labelled.length === 2 && labelled[0].title === "tc-validate" && labelled[1].title === "pr-review" && labelled[0].summary.startsWith("`tc-validate`"), JSON.stringify(labelled));
+  {
+    // Bullet lines: the same ideas as the former pattern, and no quadratic scan on a hostile line.
+    const bullets = summaryImprovements("## Dodd Improvements\n\n- **Skill A** - does a thing\n*   Plain idea; with more\n-\tTabbed idea. Next sentence\n  - indented sub bullet\n-no space\n- \n");
+    check("bullets with spaces or a tab after the marker are read, sub-bullets and bare markers are not", bullets.length === 3 && bullets[0].title === "Skill A" && bullets[1].title === "Plain idea" && bullets[2].title === "Tabbed idea", JSON.stringify(bullets));
+    // The function as it was, with the former bullet pattern, as the reference.
+    const former = (text) => {
+      const m = /^##\s+(?:Jarvis|Dodd)\s+Improvements\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(text);
+      if (!m) return [];
+      const out = [];
+      for (const line of m[1].split(/\r?\n/)) {
+        const b = /^[-*]\s+(.+)$/.exec(line);
+        if (!b) continue;
+        const t = b[1].trim();
+        let bold = /^\*\*(.+?)\*\*\s*(?:[-:—–]\s*)?(.*)$/.exec(t);
+        if (bold && /:\s*$/.test(bold[1]) && bold[2]) bold = null;
+        const plain = t.replace(/^\*\*[^*]+:\s*\*\*\s*/, "");
+        const title = (bold ? bold[1] : plain.split(/[.;—–]\s|:\s/)[0]).replace(/[`*]/g, "").trim().slice(0, 160);
+        const summary = (bold && bold[2] ? bold[2] : plain).replace(/\*\*/g, "").trim().slice(0, 600);
+        if (title && summary) out.push({ title, summary });
+      }
+      return out;
+    };
+    let s = 4242;
+    const next = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const parts = ["-", "*", " ", " ", "\t", "x", "ab", "**", ":", "—", ".", "`"];
+    let differs = "";
+    for (let n = 0; n < 5000 && !differs; n++) {
+      let text = "## Dodd Improvements\n";
+      for (let l = next() * 5 | 0; l >= 0; l--) {
+        for (let k = next() * 8 | 0; k >= 0; k--) text += parts[next() * parts.length | 0];
+        text += next() < 0.5 ? "\n" : "\r\n";
+      }
+      if (JSON.stringify(summaryImprovements(text)) !== JSON.stringify(former(text))) differs = JSON.stringify(text);
+    }
+    check("5,000 random summaries give the same ideas as before", !differs, differs);
+    const hostile = `## Dodd Improvements\n\n- ${" ".repeat(64 * 1024)}\u2028\n- ${"\t ".repeat(32 * 1024)}\u2028\n`;
+    const t0 = process.hrtime.bigint();
+    const none = summaryImprovements(hostile);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    check("two 64 KiB bullet lines of blanks ending in a line separator take under 100 ms", ms < 100 && none.length === 0, `${ms.toFixed(1)} ms`);
+  }
   check("repoFromRemote reads https and ssh remotes", repoFromRemote("https://github.com/dodd-zone/dodd.git") === "dodd-zone/dodd" && repoFromRemote("git@github.com:a/b.git") === "a/b" && repoFromRemote("C:/x/remote.git") === null);
 
   // detail, done and suggestions

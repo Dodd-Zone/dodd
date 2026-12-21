@@ -108,7 +108,7 @@ export function addComment(store: TaskStore, contentDir: string, stateDir: strin
     ...(session ? { session } : {}),
   };
   const file = fileOf(contentDir, taskId);
-  const before = existsSync(file) ? readFileSync(file, "utf8").replace(/\s*$/, "") : "";
+  const before = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
   writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify(comment)}\n`);
   recordActivity(stateDir, {
     kind: "task.comment",
