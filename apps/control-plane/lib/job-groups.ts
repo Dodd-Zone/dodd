@@ -10,6 +10,8 @@
 // a dodd.pack.yaml or package.json) belongs to that pack; everything else is the
 // core's. A pack added later becomes its own section with no code change.
 
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+
 export interface JobSource {
   /** "core", or the pack's id (its /packs/<id> segment). */
   id: string;
@@ -17,8 +19,6 @@ export interface JobSource {
   label: string;
   kind: "core" | "pack";
 }
-
-import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 
 export const CORE_SOURCE: JobSource = { id: "core", label: "Dodd core", kind: "core" };
 export const OTHER_GROUP = "Other";

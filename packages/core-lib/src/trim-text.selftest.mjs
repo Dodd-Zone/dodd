@@ -1,11 +1,11 @@
 // Selftest for the slash trims: node packages/core-lib/src/trim-text.selftest.mjs
 // Each trim gives what the former pattern gave, on random and edge text; text between the ends is
-// never changed (words are never joined); cost scales linearly while the same check fails on the
-// former pattern. A cost check is a ratio of the best of three runs at two sizes, so a busy
-// machine cannot fail it.
+// never changed (words are never joined); cost scales linearly while the same check
+// (scaling-cost.mjs, a ratio between two sizes) fails on the former pattern.
 
 import { trimSlashes, trimTrailingSeparators, trimTrailingSlashes } from "./trim-text.mjs";
 import { trimTrailingSlashes as viaPackage } from "@dodd/core-lib/trim-text";
+import { scaling } from "./scaling-cost.mjs";
 
 let pass = 0;
 let total = 0;
@@ -30,22 +30,6 @@ const SITES = [
 ];
 const ALPHABET = ["/", "/", "a", "\\", " ", "\n", "b c", "é"];
 
-const best = (fn, text) => {
-  let ms = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const t0 = process.hrtime.bigint();
-    fn(text);
-    ms = Math.min(ms, Number(process.hrtime.bigint() - t0) / 1e6);
-  }
-  return ms;
-};
-// Linear cost grows about fourfold for a fourfold text (quadratic: sixteenfold); a run under 40 ms passes.
-const linear = (fn, hostile, small, large) => {
-  const t1 = best(fn, hostile(small));
-  const t2 = best(fn, hostile(large));
-  return { ok: t2 < 40 || t2 / Math.max(t1, 0.05) < 8, t1, t2 };
-};
-
 for (const { site, former, now, hostile } of SITES) {
   let bad = "";
   let changed = 0;
@@ -58,10 +42,10 @@ for (const { site, former, now, hostile } of SITES) {
   check(`${site}: 60,000 random strings give the former result`, !bad, bad);
   check(`${site}: the random strings include texts that are cut`, changed > 3000, String(changed));
   check(`${site}: edge texts give the former result`, ["", "/", "//", "a", "a/", "/a", "//a//", "a//b//", "\\", "a\\/\\", "a / b /"].every((t) => now(t) === former(t)));
-  const a = linear(now, hostile, 1 << 16, 1 << 18);
-  check(`${site}: cost scales linearly (${a.t1.toFixed(1)} ms, ${a.t2.toFixed(1)} ms for four times the text)`, a.ok);
-  const b = linear(former, hostile, 1 << 12, 1 << 14);
-  check(`${site}: the same check fails on the former pattern (${b.t1.toFixed(1)} ms, ${b.t2.toFixed(1)} ms)`, !b.ok);
+  const a = scaling(now, hostile, 1 << 12);
+  check(`${site}: cost scales linearly (${a.text})`, a.linear);
+  const b = scaling(former, hostile, 1 << 10, 9);
+  check(`${site}: the same check fails on the former pattern (${b.text})`, !b.linear);
 }
 check("words and slashes between the ends are never changed", trimSlashes("//a//b  c///") === "a//b  c" && trimTrailingSlashes("a//b//") === "a//b" && trimTrailingSeparators("a\\\\b  c\\/") === "a\\\\b  c");
 check("the package export is the same helper", viaPackage === trimTrailingSlashes);

@@ -1,8 +1,8 @@
 // Selftest for the linear text helpers: node packages/core-lib/src/linear-text.selftest.mjs
 // Each helper stands in for a former regex at the sites named below. It must give the same result
-// on random and edge text, keep words apart, and cost time linear in the text. A cost check is a
-// scaling ratio (best of three runs at two sizes), so a busy machine cannot fail it; the same check
-// run on the former pattern must fail, which shows it can tell the two apart.
+// on random and edge text, keep words apart, and cost time linear in the text. The cost check
+// (scaling-cost.mjs) compares two sizes by ratio; the same check run on the former pattern must
+// fail, which shows it can tell the two apart.
 
 import {
   lineValueAfterKey, newlineTerminatedLines, replaceEmails, stripTrailingComment,
@@ -10,6 +10,7 @@ import {
 import { patchFrontmatter } from "./frontmatter.mjs";
 import { parseSimpleYaml, quoteFlowKeys } from "./models.mjs";
 import { shortText } from "./outcomes.mjs";
+import { scaling } from "./scaling-cost.mjs";
 
 let pass = 0;
 let total = 0;
@@ -59,31 +60,15 @@ for (const { site, former, now, alphabet, hostile } of SITES) {
   }
   check(`${site}: 60,000 random strings give the former result`, !bad, bad);
   check(`${site}: the random strings exercise a change or a match`, hits > 500, String(hits));
-  const big = hostile(1 << 16);
-  check(`${site}: the result on large hostile text is the former result`, JSON.stringify(now(hostile(2000))) === JSON.stringify(former(hostile(2000))) && now(big) !== undefined);
+  check(`${site}: the result on long hostile text is the former result`, JSON.stringify(now(hostile(2000))) === JSON.stringify(former(hostile(2000))));
 }
 
-// --- cost: a scaling ratio, best of three at each size
-const best = (fn, text) => {
-  let ms = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const t0 = process.hrtime.bigint();
-    fn(text);
-    ms = Math.min(ms, Number(process.hrtime.bigint() - t0) / 1e6);
-  }
-  return ms;
-};
-/** True when the cost grows about linearly: a fourfold text costs under 8 times as much (linear is 4, quadratic 16), or finishes within 40 ms. */
-function scalesLinearly(fn, hostile, small, large) {
-  const t1 = best(fn, hostile(small));
-  const t2 = best(fn, hostile(large));
-  return { ok: t2 < 40 || t2 / Math.max(t1, 0.05) < 8, t1, t2 };
-}
+// --- cost: the ratio between two sizes, for the helper and (which must fail) the former pattern
 for (const { site, former, now, hostile } of SITES) {
-  const a = scalesLinearly(now, hostile, 1 << 16, 1 << 18);
-  check(`${site}: cost scales linearly (${a.t1.toFixed(1)} ms, ${a.t2.toFixed(1)} ms for four times the text)`, a.ok);
-  const b = scalesLinearly(former, hostile, 1 << 12, 1 << 14);
-  check(`${site}: the same check fails on the former pattern (${b.t1.toFixed(1)} ms, ${b.t2.toFixed(1)} ms)`, !b.ok);
+  const a = scaling(now, hostile, 1 << 12);
+  check(`${site}: cost scales linearly (${a.text})`, a.linear);
+  const b = scaling(former, hostile, 1 << 10, 9);
+  check(`${site}: the same check fails on the former pattern (${b.text})`, !b.linear);
 }
 
 // --- words are never joined: only the end of a text and the comment are cut
