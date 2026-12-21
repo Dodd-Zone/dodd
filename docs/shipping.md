@@ -464,11 +464,14 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    flipped back to success by a second run (the status is read again right before posting); the reverse is allowed on
    purpose, since a council FIX or HOLD posted on a PR head after the group's success revokes it and failure must win
    while the group waits. It also posts no **failure** on a group commit that has already landed: after the status
-   re-read it asks whether the commit is already in `stage` (`compare stage...<group commit>` is `behind` or
-   `identical`) and reports `landed` without a status when it is (a PR that merged between the queue listing and the
+   re-read it asks whether the commit is already in `stage`: it resolves the fully qualified `refs/heads/stage`
+   to its tip SHA first (`git/ref/heads/stage`, so a tag named `stage` cannot stand in for the branch), then
+   `compare <tip sha>...<group commit>` must be `behind` or `identical`. It then reports
+   `landed` without a status (a PR that merged between the queue listing and the
    judge's own lookups no longer has a CI run that lists it as open, so judging it then would put a failure on a commit
    that landed correctly). Only that answer skips the post: a check that cannot be answered, or a group that is merely not
-   listed any more, posts the failure anyway, since failure wins while the group waits and holding a revocation back for a
+   listed any more, posts the failure anyway (the run record's row adds why the check failed),
+   since failure wins while the group waits and holding a revocation back for a
    run could let the group land with a revoked PASS. A success skips the check. A merge in the few seconds between the
    check and the post can still leave a red status on a landed commit, which nothing reads. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another

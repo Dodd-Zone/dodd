@@ -26,6 +26,7 @@ const check = (name, cond, detail = '') => {
 
 const H = (c) => c.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-gate-selftest-'));
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // a failure, a throw or process.exit leaves nothing behind
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile };
@@ -380,6 +381,5 @@ check('CLI: exit 2 without a head, and no --dry-run any more', run('council-gate
 check('ci.yml: there is no council-gate job, no statuses: write and no poster variable', !/^  council-gate:$/m.test(ciText) && !/statuses: write/.test(ciText) && !/COUNCIL_STATUS_POSTERS/.test(ciText) && !/council-gate\.mjs/.test(ciText.replace(/#.*$/gm, '')));
 check('ci.yml: the comment says where the council status comes from (the out-of-band reporter, pinned in the ruleset) and that the council does not enforce CI-change review', /council-queue-reporter/.test(ciText) && /does not enforce that CI changes are/.test(ciText) && !/the council always reviews it/.test(ciText));
 
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`council-gate selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
