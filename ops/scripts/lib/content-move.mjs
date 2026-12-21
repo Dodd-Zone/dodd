@@ -20,6 +20,7 @@
 // microsecond or so utimes can set (it takes seconds as a double). A rolled-back file gets
 // its exact time back where the copy from its backup keeps it (Windows), since the intakes
 // compare mtimes exactly.
+import { trimTrailingSlashes } from '../../../packages/core-lib/src/trim-text.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,7 +52,7 @@ function resolvesInside(content, rel) {
   return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r));
 }
 
-const clean = (p) => String(p).replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/^content\//, '').replace(/\/+$/, '');
+const clean = (p) => trimTrailingSlashes(String(p).replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/^content\//, ''));
 
 /** Moves as content-relative, "/"-separated paths, longest `from` first. */
 export function normalizeMoves(moves) {

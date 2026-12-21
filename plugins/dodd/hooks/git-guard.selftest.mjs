@@ -330,6 +330,7 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("outward: gh pr create with GH_TOKEN prefix, --repo and --body-file is read", texts.length === 1 && texts[0].repo === "dodd-zone/dodd" && texts[0].texts.some((t) => t.file === "C:\\w\\body.md"), JSON.stringify(texts));
   check("outward: a leaky --body-file to dodd-zone/dodd is asked about", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\body.md`)?.decision === "ask");
   check("outward: the reason names the finding, masked", /user-path/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? "") && !/alice/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? ""));
+  check("outward: a repo written with a trailing slash is still the protected one", ask(`gh pr create --repo dodd-zone/dodd/ --body-file C:\\w\\body.md`)?.decision === "ask");
   check("outward: a clean --body-file is allowed", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\clean.md`) === null);
   check("outward: inline --body with a path is asked about", ask(`gh pr edit 5 --repo dodd-zone/dodd --body "see ${P}"`)?.decision === "ask");
   check("outward: --body=<text> form", ask(`gh issue comment 3 --repo=dodd-zone/dodd --body="${P}"`)?.decision === "ask");

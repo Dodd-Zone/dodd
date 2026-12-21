@@ -58,6 +58,7 @@ bad({ platforms: ["amiga"] }, "invalid", "an unknown platform");
 bad({ contributions: [{ id: "a", type: "job" }, { id: "a", type: "page" }] }, "duplicate", "duplicate contribution ids");
 bad({ contributions: [{ id: "a", type: "widget" }] }, "invalid", "an unknown contribution type");
 bad({ contributions: [{ id: "a", type: "job", entry: "../escape.js" }] }, "unsafe-path", "an entry that leaves the pack");
+check("manifest accepts a files folder written with a trailing slash", parsePackManifest({ schema: "dodd.pack/1", id: "p", version: "1.0.0", packApi: 1, host: { core: ">=0.50.0" }, contributions: [{ id: "a", type: "job", files: ["service/"] }] }).ok);
 bad({ contributions: [{ id: "a", type: "job", entry: "C:/x.js" }] }, "unsafe-path", "a drive entry");
 bad({ contributions: [{ id: "a", type: "job", needs: ["ghost"] }] }, "unknown-dependency", "needs outside optional dependencies");
 bad({ dependencies: { required: { p: ">=1.0.0" } } }, "self-dependency", "a self dependency");

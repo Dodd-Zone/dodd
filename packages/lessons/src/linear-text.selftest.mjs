@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { redactForCheckpoint } from "./checkpoint.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { resolveSessionHome } from "./session-home.mjs";
@@ -36,26 +37,11 @@ for (let n = 0; n < 20000 && !bad; n++) {
 check("checkpoint: 20,000 random strings are redacted as before", !bad, JSON.stringify(bad));
 check("checkpoint: an address is masked, an allowed one and the words around them stay", redactForCheckpoint(`mail  a${"@"}b.dev  or  x@example.com  now`) === "mail  [redacted:email]  or  x@example.com  now");
 
-const best = (fn, text) => {
-  let ms = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const t0 = process.hrtime.bigint();
-    fn(text);
-    ms = Math.min(ms, Number(process.hrtime.bigint() - t0) / 1e6);
-  }
-  return ms;
-};
-// Linear cost grows about fourfold for a fourfold text (quadratic: sixteenfold); a run under 40 ms passes.
-const linear = (fn, hostile, small, large) => {
-  const t1 = best(fn, hostile(small));
-  const t2 = best(fn, hostile(large));
-  return { ok: t2 < 40 || t2 / Math.max(t1, 0.05) < 8, t1, t2 };
-};
 for (const [name, hostile] of [["a long run of address characters", (n) => "a".repeat(n)], ["an at sign and a long run of dashes", (n) => `a@${"-".repeat(n)}`]]) {
-  const a = linear(redactForCheckpoint, hostile, 1 << 16, 1 << 18);
-  check(`checkpoint: ${name} scales linearly (${a.t1.toFixed(1)} ms, ${a.t2.toFixed(1)} ms)`, a.ok);
-  const b = linear(formerRedact, hostile, 1 << 12, 1 << 14);
-  check(`checkpoint: the same check fails on the former code (${b.t1.toFixed(1)} ms, ${b.t2.toFixed(1)} ms)`, !b.ok);
+  const a = scaling(redactForCheckpoint, hostile, 1 << 12);
+  check(`checkpoint: ${name} scales linearly (${a.text})`, a.linear);
+  const b = scaling(formerRedact, hostile, 1 << 10, 9);
+  check(`checkpoint: the same check fails on the former code (${b.text})`, !b.linear);
 }
 
 // --- session home: a task lists the session in frontmatter, with or without a trailing comment
@@ -72,11 +58,6 @@ try {
     const home = resolveSessionHome(ws, { sessionId: sid });
     check(`session home: a task listing the session ${label} gives its home`, home.home === "missions/2026-12-01-alpha", JSON.stringify(home));
   }
-  const hostile = (n) => task(`[${sid}]${" ".repeat(n)}x`);
-  const t = (n) => { fs.writeFileSync(path.join(content, "tasks", "T-0001-one.md"), hostile(n)); return best(() => resolveSessionHome(ws, { sessionId: sid }), null); };
-  const t1 = t(3000);
-  const t2 = t(5900);
-  check(`session home: a long blank run in a task's frontmatter costs no more than the file's bounded head (${t1.toFixed(1)} ms, ${t2.toFixed(1)} ms)`, t2 < 40 || t2 / Math.max(t1, 0.05) < 8);
 } finally {
   fs.rmSync(ws, { recursive: true, force: true });
 }

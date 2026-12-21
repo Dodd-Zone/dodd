@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import YAML from "yaml";
 import { compareVersions, satisfiesRange } from "./version.mjs";
+import { trimTrailingSlashes } from "./trim-text.mjs";
 import { PACK_STATE_POLICY, isValidPackId } from "./state-layout.mjs";
 
 export const PACK_MANIFEST_SCHEMA = "dodd.pack/1";
@@ -262,7 +263,7 @@ export function parsePackManifest(input) {
         : stringList(c.files, `${p}.files`, add, /^.+$/, "a path");
       files.forEach((f, j) => {
         if (/[*?[\]{}]/.test(f)) add(`${p}.files[${j}]`, "invalid", "globs are not supported: list a file, or a folder for every file in it");
-        else if (!isSafeRelativePath(f.replace(/\/+$/, ""))) add(`${p}.files[${j}]`, "unsafe-path", "a path must be relative and stay inside the pack");
+        else if (!isSafeRelativePath(trimTrailingSlashes(f))) add(`${p}.files[${j}]`, "unsafe-path", "a path must be relative and stay inside the pack");
       });
       const needs = stringList(c.needs, `${p}.needs`, add, PACK_ID, "a pack id");
       for (const n of needs) if (!has(dependencies.optional, n)) add(`${p}.needs`, "unknown-dependency", `'${n}' is not listed under dependencies.optional`);

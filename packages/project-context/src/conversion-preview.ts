@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { trimTrailingSeparators, trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { inventoryState } from "@dodd/core-lib/state-layout";
 import {
   MACHINE_FILE, MachineRegistrySchema, normalizeProjectName as norm, ProjectManifestSchema,
@@ -20,7 +21,7 @@ const unique = <T>(values: T[]) => [...new Set(values)];
 const pathKey = (value: string) => {
   const normalized = path.normalize(value);
   const root = path.parse(normalized).root;
-  const withoutTrailing = root + normalized.slice(root.length).replace(process.platform === "win32" ? /[\\/]+$/ : /\/+$/, "");
+  const withoutTrailing = root + (process.platform === "win32" ? trimTrailingSeparators : trimTrailingSlashes)(normalized.slice(root.length));
   return process.platform === "win32" ? withoutTrailing.toLowerCase() : withoutTrailing;
 };
 const local = (field: string, project?: string): Destination => ({ file: MACHINE_FILE, field, project });

@@ -1,5 +1,6 @@
 // Shared constants and helpers for Dodd's local Streamable HTTP MCP endpoint.
 import path from "node:path";
+import { trimTrailingSlashes } from "../../../packages/core-lib/src/trim-text.mjs";
 import { DEFAULT_MCP_PORT } from '../../../packages/core-lib/src/mcp-ports.mjs';
 
 export const DEFAULT_MCP_HOST = "127.0.0.1";
@@ -14,7 +15,7 @@ function sameDir(a, b) {
 
 /** Build the Streamable HTTP MCP URL for a harness (`claude-code`, `codex`, `antigravity`). */
 export function mcpEndpointUrl({ harness, port = DEFAULT_MCP_PORT, host = DEFAULT_MCP_HOST, baseUrl } = {}) {
-  const base = (baseUrl ? String(baseUrl) : `http://${host}:${port}/mcp`).replace(/\/+$/, "");
+  const base = trimTrailingSlashes(baseUrl ? String(baseUrl) : `http://${host}:${port}/mcp`);
   return harness ? `${base}/${harness}` : base;
 }
 

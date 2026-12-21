@@ -1,7 +1,7 @@
 // Linear-time text handling for spots that used backtracking regexes on text from any writer.
 // Each function returns what the pattern named in its comment returned, found in one pass over
 // the text. linear-text.selftest.mjs keeps every former pattern as a reference, compares on
-// random and edge input, and checks that the cost stays flat on large input.
+// random and edge input, and checks that the cost scales linearly.
 
 const isLineTerminator = (c) => c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
 const WHITESPACE = /\s/;

@@ -9,6 +9,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -115,7 +116,7 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
 
   const home = resolveSessionHome(workspaceRoot, { sessionId: a.session_id, home: a.home ?? null, task: a.task ?? null });
-  if (a.home && !home.folder && home.home !== a.home.replace(/\\/g, "/").replace(/^content\//, "").replace(/\/+$/, "")) {
+  if (a.home && !home.folder && home.home !== trimTrailingSlashes(a.home.replace(/\\/g, "/").replace(/^content\//, ""))) {
     return fail("home must be missions/<mission> and exist", { home: a.home });
   }
   const contentDir = join(workspaceRoot, "content");

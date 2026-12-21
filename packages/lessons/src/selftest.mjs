@@ -28,6 +28,8 @@ import {
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { activationsFile, createBaseline } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
+import { scaling } from "../../core-lib/src/scaling-cost.mjs";
+import { parseHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
 import { listMemoryCandidates, memoryDirFor, projectKey } from "./memory.mjs";
 import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates } from "./queue.mjs";
@@ -1111,6 +1113,16 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("coverage: not ready to generate while anything is uncovered", cov.readyToGenerate === false);
   const all = migrationCoverage({ knownIssues, gotchas, lessons: [...lessons, { id: "x", sources: ["vault/learnings/known-issues/README.md (KI-001)", "vault/learnings/mcp-integration-gotchas/README.md (Atlassian API tokens are account-scoped)"] }] });
   check("coverage: ready once every row has a lesson", all.readyToGenerate === true);
+}
+
+// --- path trims: the same results, and a long run of slashes costs the same per character
+{
+  check("trim: a home with trailing slashes or backslashes and a content/ prefix is read", JSON.stringify(parseHome("content/missions/alpha///")) === JSON.stringify({ kind: "mission", home: "missions/alpha", sessions: "missions/alpha/sessions" }) && parseHome("missions\\alpha\\")?.home === "missions/alpha");
+  check("trim: a home with a slash inside the name is not a mission home", parseHome("missions/a/b/") === null && parseHome("/") === null && parseHome("") === null);
+  const lesson = (globs) => ({ triggers: { cwd: globs } });
+  check("trim: a cwd glob matches a folder, with or without trailing slashes, in any case", cwdMatches(lesson(["C:/Work/App/"]), "c:\\work\\app\\sub") && cwdMatches(lesson(["/work/x///"]), "/work/x") && !cwdMatches(lesson(["/work/x/"]), "/work/xy"));
+  const cost = scaling(([home, glob]) => { parseHome(home); cwdMatches(lesson([glob]), "/a"); }, (n) => [`missions/a${"/".repeat(n)}x`, `/a${"/".repeat(n)}`], 1 << 12);
+  check("trim: a run of slashes in a home or a glob scales linearly", cost.linear, cost.text);
 }
 
 await import("./intake-integrity.selftest.mjs");

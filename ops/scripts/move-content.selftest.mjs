@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { applyContentMove, planContentMove, rewriteText } from './lib/content-move.mjs';
+import { applyContentMove, normalizeMoves, planContentMove, rewriteText } from './lib/content-move.mjs';
 import { readQueue, runIntake } from '../../packages/lessons/src/queue.mjs';
 import { readProposals, runProposalsIntake } from '../../packages/lessons/src/proposals.mjs';
 
@@ -158,6 +158,8 @@ try {
 } finally {
   fs.rmSync(TMP, { recursive: true, force: true });
 }
+
+check('a move written with trailing slashes names the same folder', JSON.stringify(normalizeMoves([{ from: 'content/missions/a/', to: 'content/projects/b//' }])) === JSON.stringify([{ from: 'missions/a', to: 'projects/b' }]));
 
 console.log(`${passed}/${passed + failed} move-content checks passed`);
 process.exit(failed ? 1 : 0);
