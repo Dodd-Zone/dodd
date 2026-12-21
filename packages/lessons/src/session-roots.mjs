@@ -81,7 +81,29 @@ export function parseSessionPath(p) {
 export const SESSION_ID_KEYS = ["session_id", "session_ids", "claude_session", "codex_session", "antigravity_session"];
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
-const KEY_LINE_RE = new RegExp(`^(?:${SESSION_ID_KEYS.join("|")}):\\s*(.*)$`);
+/** The line terminators `.` does not match: a row holding one after its key has no inline value. */
+const LINE_END_RE = /[\r\n\u2028\u2029]/;
+
+/** The text after `<id key>:` on a row, without its leading whitespace, or null when the row
+ *  is not an id row or that text holds a line terminator. Plain string steps, so the cost is
+ *  linear in the row's length. */
+function idRowValue(row) {
+  for (const key of SESSION_ID_KEYS) {
+    if (!row.startsWith(key) || row.charCodeAt(key.length) !== 58) continue; // ":"
+    const rest = row.slice(key.length + 1).trimStart();
+    return LINE_END_RE.test(rest) ? null : rest;
+  }
+  return null;
+}
+
+/** A value without its trailing YAML comment: everything from the whitespace before the first
+ *  `#` that follows whitespace is dropped (the caller trims that whitespace). Linear. */
+function withoutComment(value) {
+  for (let at = value.indexOf("#", 1); at !== -1; at = value.indexOf("#", at + 1)) {
+    if (/\s/.test(value[at - 1])) return value.slice(0, at);
+  }
+  return value;
+}
 
 /** The session ids in a markdown file's frontmatter (pass its head: the first 2000 characters
  *  are enough), under any SESSION_ID_KEYS key: `key: <id>`, `key: [a, b]`, or a block list. */
@@ -91,9 +113,9 @@ export function sessionIdsInHead(head) {
   const lines = fm.split(/\r?\n/);
   const out = [];
   for (let i = 0; i < lines.length; i++) {
-    const m = KEY_LINE_RE.exec(lines[i]);
-    if (!m) continue;
-    const inline = m[1].replace(/\s+#.*$/, "").trim(); // a trailing YAML comment is not part of the id
+    const value = idRowValue(lines[i]);
+    if (value === null) continue;
+    const inline = withoutComment(value).trim(); // a trailing YAML comment is not part of the id
     if (inline) {
       out.push(...inline.replace(/^\[|\]$/g, "").split(",").map((v) => v.trim().replace(/^["']|["']$/g, "")));
     } else {
