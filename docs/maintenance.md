@@ -838,6 +838,12 @@ everything that commits workspace content goes through it:
   under `content/` and `profiles/`. Git ignore rules apply to untracked files.
   Tracked files remain eligible even if an ignore rule now matches them. Check
   the installed pack's publication settings before enabling the job.
+  A `--machine` run leaves two kinds of file for a later run: scratch (a `_parts/` or
+  `_tools/` folder, or a `*.tmp` file, under `content/`) and files modified in the last
+  10 minutes, so a draft still being written is not committed half done. Change the
+  wait with `--quiet-minutes N` or `COMMIT_CONTENT_QUIET_MINUTES` (`0` turns it off;
+  scratch always waits). Deletions and files named with `--paths` are never held back.
+  The run prints how many files it left; `--dry-run` lists them.
 
 ```bash
 node ops/scripts/commit-content.mjs --paths content/missions/<m>/sessions/<s> --task T-0042
