@@ -461,7 +461,12 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    fail too), and nothing on a PR head. A failed lookup posts nothing and the next run retries; a
    permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
    it already posted is not posted again, and a failure the app has already posted on the group is never
-   flipped back to success by a second run (the status is read again right before posting). After
+   flipped back to success by a second run, nor a success the app has posted turned into a failure (the status is read
+   again right before posting). It also posts nothing on a group commit that has already left the queue: right before
+   posting it asks whether the commit is already in `stage` (`compare stage...<group commit>` is `behind` or `identical`)
+   and whether the queue still lists the group, and reports `landed` or `dequeued` without a status when not (a PR that
+   merged while its group was being judged no longer looks like an open one, so judging it late would put a failure on a
+   commit that landed correctly); a lookup that fails there is a retry. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
    of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the

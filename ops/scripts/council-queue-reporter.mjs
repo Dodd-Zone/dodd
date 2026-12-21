@@ -19,7 +19,11 @@
 // bound to that PR into stage, whose base is in the history it merged onto. It posts `dodd/council`
 // success or failure on the group commit (never on a PR head), and only when the app's newest status
 // there does not already decide it (read again right before posting, so two runs at once cannot
-// flip a failure back to success). A transient lookup failure posts nothing (the entry would be
+// flip a failure back to success; and a council success of the app on a group commit is never turned into a
+// failure: a verdict the app gave on that commit stays). It never posts on a group commit that has already left
+// the queue: right before posting it asks again whether the commit is already in `stage` and whether the queue
+// still lists the group, and posts nothing when it landed (a PR merged while the group was judged is not a failure
+// of the group) or was dequeued. A transient lookup failure posts nothing (the entry would be
 // ejected for a hiccup) and the next run tries again, the queue waits up to its check timeout (60
 // minutes in the ruleset); a permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit; not on the
 // group's commit listing, which is always retried) is a failure verdict. After posting, the status's creator must be the configured bot id: if it is not
@@ -35,7 +39,7 @@ import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
 import { judgeGroup } from './council-gate.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
 const MAX_PAGES = 20;
@@ -87,14 +91,29 @@ export function queueGroups(repo, env, branch = INTEGRATION_BRANCH) {
 export const statusFor = (verdict) => ({ state: verdict.ok ? 'success' : 'failure', description: `merge group: ${verdict.summary}`.slice(0, 140) });
 
 /**
+ * Has the group commit already left the queue? Returns 'landed' (the commit is in the history of `stage`: the queue merged
+ * it), 'dequeued' (the queue no longer lists a group with this commit: it landed a moment ago, or was ejected), or null
+ * (still queued). Read fresh, right before posting: a group is judged from a listing that can be minutes old (the judge
+ * calls the API for every PR), and a PR that merged meanwhile no longer looks like a queued one. Throws when a lookup fails
+ * (the caller posts nothing and retries).
+ */
+export function leftQueue(repo, head, env) {
+  const r = ghApi(`repos/${repo}/compare/${INTEGRATION_BRANCH}...${head}?per_page=1`, { env });
+  if (r?.status === 'behind' || r?.status === 'identical') return 'landed';
+  return queueGroups(repo, env).some((g) => g.head === head) ? null : 'dequeued';
+}
+
+/**
  * Should the app post \`want\` over the newest dodd/council status \`cur\` of the group commit? Returns a reason to skip, or
  * null. The app's own failure is never overwritten by a success (a group that failed stays failed: a concurrent
- * run saw a revoked verdict first), and an identical verdict is not repeated.
+ * run saw a revoked verdict first), its own success is never overwritten by a failure (a group commit is immutable:
+ * if its PRs change, the queue builds a new group commit, so a later failure on this one can only be a lookup that
+ * went stale, for instance a PR that merged while it was judged), and an identical verdict is not repeated.
  */
 export function skipReason(cur, botId, state, description) {
   if (!cur || cur.creatorId !== botId) return null;
   if (cur.state === state && cur.description === description) return 'unchanged';
-  if (cur.state === 'failure' && state === 'success') return 'decided';
+  if ((cur.state === 'failure' && state === 'success') || (cur.state === 'success' && state === 'failure')) return 'decided';
   return null;
 }
 
@@ -110,7 +129,7 @@ export class FatalError extends Error {
 
 /**
  * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed }; outcome is
- * posted | unchanged | decided | would-post (dry run) | retry (a transient failure, nothing posted) | error.
+ * posted | unchanged | decided | landed | dequeued (nothing posted: the group commit left the queue) | would-post (dry run) | retry (a transient failure, nothing posted) | error.
  * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
  */
 export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup }) {
@@ -148,6 +167,21 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     const { state, description } = statusFor(verdict);
     row.state = state;
     row.description = description;
+    try {
+      const left = leftQueue(repo, g.head, readEnv);
+      if (left) {
+        row.outcome = left;
+        row.state = null;
+        row.description = left === 'landed' ? 'the group commit is already in stage: nothing is posted' : 'the queue no longer lists the group: nothing is posted';
+        continue;
+      }
+    } catch (e) {
+      // a lookup that fails posts nothing and the next run asks again
+      row.outcome = 'retry';
+      row.description = e.message;
+      failed = true;
+      continue;
+    }
     try {
       // read again right before posting: another run (or a revoked verdict) may have decided it meanwhile
       const skip = skipReason(councilStatusOf(repo, g.head, readEnv), cfg.botId, state, description);
