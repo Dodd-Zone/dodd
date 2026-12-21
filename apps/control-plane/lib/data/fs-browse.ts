@@ -28,10 +28,28 @@ const MAX_ENTRIES = 2000;
 const isWin = process.platform === "win32";
 const norm = (p: string) => (isWin ? p.toLowerCase() : p);
 
+/**
+ * True for a Windows network or device path in either slash style: UNC (`\\server\share`,
+ * `//server/share`), the `\\?\` and `\\.\` device namespaces and the NT `\??\` prefix. Asking
+ * the file system about one can make the host open a network connection (an SMB login leaks
+ * credentials), so the picker never does. Textual, so it behaves the same on every platform.
+ */
+export function isNetworkOrDevicePath(p: string): boolean {
+  return /^[\\/]{2}/.test(p) || /^\\\?\?\\/.test(p);
+}
+
+/** True when the picker must refuse `p` before touching the file system: a network or device
+ *  path as given or as resolved (Windows only: elsewhere a leading backslash is a file name). */
+function refusedPath(p: string): boolean {
+  return isWin && (p.includes("\0") || isNetworkOrDevicePath(p) || isNetworkOrDevicePath(path.resolve(p)));
+}
+
 /** The canonical form of a path: links and junctions followed. For a path that does not
- *  exist, its nearest existing ancestor is resolved and the rest appended. */
+ *  exist, its nearest existing ancestor is resolved and the rest appended. A network or
+ *  device path is returned as resolved, without asking the file system anything. */
 function canonical(p: string): string {
   const abs = path.resolve(p);
+  if (refusedPath(p) || refusedPath(abs)) return abs;
   try {
     return fs.realpathSync.native(abs);
   } catch {
@@ -55,10 +73,14 @@ function reposFolder(): string {
  *  the workspace's Claude memory folder, and DODD_FS_ROOTS (extra folders, separated by
  *  the platform's path delimiter). S-24: this used to be every folder on the machine. */
 export function browseRoots(): string[] {
-  const extra = (process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean);
-  const roots = [WORKSPACE_ROOT, path.dirname(WORKSPACE_ROOT), ROOT, memoryDirFor(WORKSPACE_ROOT), ...extra];
   const seen = new Set<string>();
-  return roots.map(canonical).filter((r) => !seen.has(norm(r)) && seen.add(norm(r)));
+  return configuredRoots().filter((r) => !refusedPath(r)).map(canonical).filter((r) => !seen.has(norm(r)) && seen.add(norm(r)));
+}
+
+/** The browse roots as configured, before links are followed (a network root is never browsed). */
+function configuredRoots(): string[] {
+  const extra = (process.env.DODD_FS_ROOTS ?? "").split(path.delimiter).map((x) => x.trim()).filter(Boolean);
+  return [WORKSPACE_ROOT, path.dirname(WORKSPACE_ROOT), ROOT, memoryDirFor(WORKSPACE_ROOT), ...extra];
 }
 
 /**
@@ -67,7 +89,15 @@ export function browseRoots(): string[] {
  * Judged on the real path, so a link or junction cannot lead out, and ".." is resolved first.
  */
 export function isBrowsable(p: string): boolean {
-  const real = canonical(p);
+  // Refuse before the file system is asked anything (a network path must not be opened), then
+  // check where the path lies as written, and only then follow links: a request that is not
+  // under a root by its text never reaches realpath.
+  if (refusedPath(p)) return false;
+  const abs = path.resolve(p);
+  if (refusedPath(abs)) return false;
+  const lexicalRoots = [...configuredRoots().filter((r) => !refusedPath(r)).map((r) => path.resolve(r)), reposFolder()];
+  if (!lexicalRoots.some((r) => within(abs, r)) && !browseRoots().some((r) => within(abs, r))) return false;
+  const real = canonical(abs);
   if (browseRoots().some((r) => within(real, r))) return true;
   const repos = canonical(reposFolder());
   if (norm(real) === norm(repos)) return true;

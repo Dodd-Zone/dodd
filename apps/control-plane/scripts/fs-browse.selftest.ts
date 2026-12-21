@@ -100,6 +100,56 @@ async function main() {
   check("stat: a missing path elsewhere is also outside (no existence oracle)", kinds[paths[4]] === "outside");
   check("stat: a file in a non-repo folder is outside", kinds[paths[5]] === "outside");
 
+  // A request must never make the host open a network or device path, and a path outside
+  // every root by its text must never reach realpath. Spy on the file system calls: a hostile
+  // path that reaches one is a failure, whatever the call would have answered.
+  const fsBrowse = await import("../lib/data/fs-browse");
+  const isNetworkOrDevicePath = (p: string): boolean => (fsBrowse as { isNetworkOrDevicePath?: (p: string) => boolean }).isNetworkOrDevicePath?.(p) ?? false;
+  for (const bad of ["\\\\203.0.113.1\\share", "\\\\203.0.113.1\\share\\x", "//203.0.113.1/share", "\\\\?\\UNC\\203.0.113.1\\share", "\\\\.\\C:\\", "\\\\?\\C:\\Windows", "\\??\\C:\\Windows", "/\\203.0.113.1\\share"]) {
+    check(`isNetworkOrDevicePath refuses ${JSON.stringify(bad)}`, isNetworkOrDevicePath(bad));
+  }
+  for (const good of [ws, "C:\\Users\\x", "/home/x", "relative/dir", "\\one", ""]) {
+    check(`isNetworkOrDevicePath keeps ${JSON.stringify(good)}`, !isNetworkOrDevicePath(good));
+  }
+  {
+    const touched: string[] = [];
+    const realpathNative = fs.realpathSync.native;
+    const statSync = fs.statSync;
+    const readdirSync = fs.readdirSync;
+    const note = (p: unknown) => touched.push(String(p));
+    const hostile = (p: unknown) => /^[\\/]{2}/.test(String(p)) || String(p).startsWith(outside);
+    Object.assign(fs.realpathSync, { native: ((p: fs.PathLike, ...rest: unknown[]) => {
+      if (hostile(p)) {
+        note(p);
+        throw Object.assign(new Error("blocked by the selftest"), { code: "ENOENT" });
+      }
+      return (realpathNative as (...a: unknown[]) => string)(p, ...rest);
+    }) as typeof fs.realpathSync.native });
+    Object.assign(fs, {
+      statSync: (p: unknown, ...rest: unknown[]) => {
+        if (hostile(p)) note(p);
+        return (statSync as (...a: unknown[]) => unknown)(p, ...rest);
+      },
+      readdirSync: (p: unknown, ...rest: unknown[]) => {
+        if (hostile(p)) note(p);
+        return (readdirSync as (...a: unknown[]) => unknown)(p, ...rest);
+      },
+    });
+    try {
+      const unc = ["\\\\203.0.113.1\\share", "//203.0.113.1/share/x", "\\\\?\\UNC\\203.0.113.1\\share", "\\\\.\\C:\\", path.join(ws, "..", "..", "..", "elsewhere"), path.join(outside, "private.txt")];
+      for (const p of unc) {
+        const l = await list(p);
+        check(`a hostile path is refused (403/404) and never looked at: ${JSON.stringify(p)}`, l.status === 403 || l.status === 404, String(l.status));
+      }
+      const k = (await call({ op: "stat", paths: unc })).body.kinds as Record<string, string>;
+      check("stat answers outside for every hostile path", unc.every((p) => k[p] === "outside"), JSON.stringify(k));
+      check("no hostile path reached realpath, stat or readdir", touched.length === 0, touched.join(" | "));
+    } finally {
+      Object.assign(fs.realpathSync, { native: realpathNative });
+      Object.assign(fs, { statSync, readdirSync });
+    }
+  }
+
   // reveal stays limited to the workspace and its memory folder
   r = await call({ op: "reveal", path: path.join(outside, "private.txt") });
   check("reveal: a file elsewhere is refused", r.status === 400);

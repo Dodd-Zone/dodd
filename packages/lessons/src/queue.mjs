@@ -489,11 +489,24 @@ export function acceptCandidate(ws, cid, edits = {}) {
   });
 }
 
+/**
+ * The README of lesson `id`, which must be a plain lesson id (ID_RE) naming a direct child
+ * folder of the lessons folder. Anything else (separators of either platform, "..", drive
+ * letters, a non-string) is refused before a path is built from it.
+ */
+function lessonReadme(ws, id) {
+  if (typeof id !== "string" || !ID_RE.test(id)) throw new Error("into must be a lesson id (a-z, 0-9, -)");
+  const dir = path.resolve(ws, LESSONS_DIR);
+  const file = path.join(dir, id, "README.md");
+  if (path.dirname(path.dirname(file)) !== dir) throw new Error("into must be a lesson id (a-z, 0-9, -)");
+  return file;
+}
+
 /** Merge a candidate into an existing lesson: add it as a source, re-verify the lesson. */
 export function mergeCandidate(ws, cid, into) {
   return mutateQueue(ws, (q) => {
     const item = pendingItem(q, cid);
-    const file = path.join(ws, LESSONS_DIR, into, "README.md");
+    const file = lessonReadme(ws, into);
     if (!fs.existsSync(file)) throw new Error(`no lesson "${into}"`);
     editFrontmatter(file, (doc) => {
       const cur = doc.get("sources", true);
