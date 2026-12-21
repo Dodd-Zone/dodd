@@ -5,7 +5,7 @@ summary: "The scheduled content commit leaves files still being written and scra
 
 ## What changed
 - `commit-content.mjs --machine` (the workspace automation pack's `content-commit` job) no longer commits files modified in the last 10 minutes, so an in-progress draft is committed once it settles instead of half done.
-- It never commits scratch under `content/`: `_parts/` and `_tools/` folders and `*.tmp` files. A deletion, and a file named with `--paths`, are never held back.
+- It never commits new scratch under `content/`: untracked files in `_parts/` and `_tools/` folders and untracked `*.tmp` files. A file already tracked there (committed on purpose) commits as usual. A deletion, and a file named with `--paths`, are never held back.
 - New `--quiet-minutes N` option and `COMMIT_CONTENT_QUIET_MINUTES` variable (`0` turns the wait off). The run prints how many files it left, and `--dry-run` lists them.
 - The pack needs no change: it already calls `--machine`.
 

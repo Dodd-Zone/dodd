@@ -432,6 +432,25 @@ if (want('1')) {
   const del = run(ws, ['--machine', '--no-push'], quiet);
   check('quiet: a deletion is committed at once', del.status === 0 && g(ws, 'show', '--name-status', '--format=', 'HEAD') === 'D\tcontent/missions/m1/old.md', del.out);
 }
+// A tracked file in a _tools/ or _parts/ folder (or a tracked *.tmp) is content: its edits commit as usual.
+{
+  const { ws } = setup();
+  const tools = path.join(ws, 'content', 'missions', 'm1', 'evidence', '_tools', 'render.mjs');
+  const tmp = path.join(ws, 'content', 'missions', 'm1', 'keep.tmp');
+  put(tools, 'v1\n');
+  put(tmp, 'v1\n');
+  const add = run(ws, ['--paths', 'content/missions/m1/evidence/_tools/render.mjs', 'content/missions/m1/keep.tmp', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('tracked scratch: committed on purpose with --paths', add.status === 0 && filesIn(ws).length === 2, add.out);
+  const t = new Date(Date.now() - 60 * 60 * 1000);
+  for (const f of [tools, tmp]) { put(f, 'v2\n'); fs.utimesSync(f, t, t); }
+  put(path.join(ws, 'content', 'missions', 'm1', 'evidence', '_tools', 'new.mjs'), 'x\n');
+  fs.utimesSync(path.join(ws, 'content', 'missions', 'm1', 'evidence', '_tools', 'new.mjs'), t, t);
+  const r = run(ws, ['--machine', '--no-push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('tracked scratch: an edit commits, a new file there still waits', r.status === 0 && JSON.stringify(filesIn(ws)) === JSON.stringify([
+    'content/missions/m1/evidence/_tools/render.mjs',
+    'content/missions/m1/keep.tmp',
+  ]) && /left 1 file\(s\)/.test(r.out), JSON.stringify({ files: filesIn(ws), out: r.out }));
+}
 // A file written while the run is waiting on the lock is left for the next run.
 {
   const { ws } = setup();

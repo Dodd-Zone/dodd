@@ -21,8 +21,9 @@
 //
 // Rules:
 // - The workspace is DODD_HOME. It must be the top of a git checkout on `main`.
-// - --machine never commits scratch: files under content/ in a `_parts/` or `_tools/`
-//   folder, or named `*.tmp`, and (see --quiet-minutes) files still being written.
+// - --machine never commits new scratch: untracked files under content/ in a `_parts/`
+//   or `_tools/` folder, or named `*.tmp` (a tracked file there is content and commits
+//   as usual), and (see --quiet-minutes) files still being written.
 //   Skipped files stay in the worktree for a later run. Deletions are always eligible.
 //   Files named with --paths are exempt: naming a file is the request to commit it.
 // - Never `git add -A`: only the given paths that git reports as modified, deleted
@@ -202,8 +203,9 @@ function validate(files, gone = new Set()) {
 const isDeletion = (c) => c.x === 'D' || c.y === 'D';
 
 // ---------- what changed under those paths ----------
-/** Scratch that is never content: _parts/ and _tools/ folders and *.tmp files under content/. */
-const isScratch = (file) => file.startsWith('content/') && (/(^|\/)(_parts|_tools)\//.test(file) || /\.tmp$/i.test(file));
+/** New scratch, never content: untracked files in _parts/ and _tools/ folders and *.tmp files under content/.
+ *  A tracked file there was committed on purpose (evidence tooling, say), so its edits commit as usual. */
+const isScratch = (c) => c.x === '?' && c.file.startsWith('content/') && (/(^|\/)(_parts|_tools)\//.test(c.file) || /\.tmp$/i.test(c.file));
 const underExplicit = (file) => roots.slice(0, explicit.length).some((root) => {
   const rel = path.relative(path.resolve(WS, root), path.resolve(WS, file));
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
@@ -211,7 +213,7 @@ const underExplicit = (file) => roots.slice(0, explicit.length).some((root) => {
 /** Why a --machine file waits: 'scratch', 'recent', or null. A file named with --paths and a deletion never wait. */
 function waitReason(c, now) {
   if (isDeletion(c) || underExplicit(c.file)) return null;
-  if (isScratch(c.file)) return 'scratch';
+  if (isScratch(c)) return 'scratch';
   if (QUIET_MIN > 0) {
     const stat = fs.lstatSync(path.join(WS, c.file), { throwIfNoEntry: false });
     if (stat && now - stat.mtimeMs < QUIET_MIN * 60 * 1000) return 'recent';
