@@ -67,7 +67,7 @@ export function ideaKey(title) {
 const STOP = new Set(["the", "and", "for", "with", "into", "from", "that", "this", "should", "could", "would", "add", "make", "use", "new"]);
 
 /** A title with case, punctuation and spacing removed: the same title written twice is one idea. */
-const titleKey = (title) => String(title ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const titleKey = (title) => String(title ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** Items one intake run has already matched or added, so one source's drafts each claim a different item. */
 const CLAIMED = Symbol("claimed this run");
@@ -90,7 +90,18 @@ function push(q, { cid, source, draft }) {
     claimed.add(exact ?? known[0]);
     return exact ? "seen" : "mention";
   }
+  // Every same-title item of this source is claimed by now, so a new draft here is a twin, not a
+  // revision: keep sourceCandidate from marking an unrelated (maybe decided) idea as superseded.
+  const sameTitle = q.items.filter((i) => i.source?.kind === source.kind && i.source?.path === source.path && i.draft?.title === draft.title).at(-1);
+  const priorSupersededBy = sameTitle?.supersededBy;
   const incoming = sourceCandidate(q, { source, draft });
+  if (incoming.item?.revises) {
+    if (sameTitle && sameTitle.supersededBy === incoming.cid) {
+      if (priorSupersededBy === undefined) delete sameTitle.supersededBy;
+      else sameTitle.supersededBy = priorSupersededBy;
+    }
+    delete incoming.item.revises;
+  }
   if (incoming.existing) {
     claimed.add(incoming.existing);
     return "seen";
@@ -172,7 +183,12 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
       const errors = intakeProblems(parsed, "proposal");
       for (const error of errors) counts.errors.push({ path: src.rel, error });
       const date = String(parsed.frontmatter.date ?? "").slice(0, 10) || null;
-      for (const c of extractImprovements(parsed)) {
+      // Unchanged drafts claim their own items first, so a new or edited draft placed above an
+      // unchanged one under the same title never takes its item (and is never lost as a mention).
+      const improvements = extractImprovements(parsed);
+      const unchanged = new Set(q.items.filter((i) => i.source?.kind === src.kind && i.source?.path === src.rel).map((i) => draftDigest(i.draft)));
+      const isUnchanged = (c) => unchanged.has(draftDigest(c.draft));
+      for (const c of [...improvements.filter(isUnchanged), ...improvements.filter((c) => !isUnchanged(c))]) {
         const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source: { kind: src.kind, path: src.rel, session: src.session ?? null, date }, draft: c.draft });
         if (r === "added") counts.added++;
         if (r === "mention") counts.mentions++;

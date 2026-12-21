@@ -126,6 +126,21 @@ if (process.argv[2] === "--writer") {
     write(twins, [], [idea("Fix the tests", "The flaky one, edited."), idea("Fix the tests", "The slow one, edited.")]);
     const twinsAgain = runProposalsIntake(twins);
     ok(twinsAgain.added === 0 && twinsAgain.mentions === 2 && readProposals(twins).items.length === 2, `editing both adds nothing (${JSON.stringify(twinsAgain)})`);
+    // A new idea written ABOVE an unchanged one under the same title is a new item, not a mention of the old one.
+    const above = workspace("proposal-twin-above");
+    write(above, [], [idea("Fix the tests", "The flaky one.")]);
+    runProposalsIntake(above);
+    write(above, [], [idea("Fix the tests", "The slow one."), idea("Fix the tests", "The flaky one.")]);
+    const aboveRun = runProposalsIntake(above);
+    ok(aboveRun.added === 1 && aboveRun.mentions === 0 && readProposals(above).items.map((i) => i.draft.summary).sort().join("|") === "The flaky one.|The slow one.", `a same-title idea added above an unchanged one is kept (${JSON.stringify(aboveRun)})`);
+    ok(readProposals(above).items.every((i) => !i.revises && !i.supersededBy), "a same-title twin is not labelled a revision of the other idea");
+    // The same title in another Unicode normalization form is the same idea.
+    const nfc = workspace("proposal-nfc");
+    write(nfc, [], [idea("Caf\u00e9 brief", "First.")]);
+    runProposalsIntake(nfc);
+    write(nfc, [], [idea("Cafe\u0301 brief", "Second.")]);
+    const nfcRun = runProposalsIntake(nfc);
+    ok(nfcRun.added === 0 && nfcRun.mentions === 1, `NFC and NFD titles are one idea (${JSON.stringify(nfcRun)})`);
     const failure = openProposalIssues("example/repo", () => ({ status: 1, stdout: "", stderr: "offline" }));
     runProposalsIntake(dup, { openIssues: failure });
     ok(readProposals(dup).items[1].openIssue && readProposals(dup).items[1].issueLookup.status === "error", "issue failure preserves last-known matching hint with stale metadata");
