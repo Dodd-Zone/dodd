@@ -1,10 +1,10 @@
 ---
 type: Security
-summary: "Linear-time trimming of trailing slashes in paths, links and addresses."
+summary: "Linear-time text handling for the slash trims in paths, links and addresses."
 ---
 
 ## What changed
-Trimming a trailing run of slashes with a pattern such as `/\/+$/` rescans a long run from every position. These places now trim by looking at the end of the text once, so the cost is linear in its length. The results are the same as before; only the ends are cut, and text between them is never changed:
+These places now trim slashes with linear-time text handling: they look at the ends of the text once. The results are the same as before; only the ends are cut, and text between them is never changed:
 
 - the session home named by a caller of the session log tool, and the lesson store's home and folder-glob matching;
 - the content index's link targets;
@@ -13,4 +13,4 @@ Trimming a trailing run of slashes with a pattern such as `/\/+$/` rescans a lon
 - the dashboard's path comparisons for jobs, today's plan, scans and page titles;
 - the repository name the git guard hook compares.
 
-New self-tests keep each former pattern as a reference, compare results on random and edge text, and check that cost scales linearly while the same check fails on the former pattern.
+Self-tests keep each former pattern as a reference and compare results on random and edge text. The cost checks of the linear-time self-tests (these and the ones for text handling) now share one helper: it compares two sizes by ratio, with no time limit, so the machine's speed does not decide the result.
