@@ -18,13 +18,15 @@ export interface JobSource {
   kind: "core" | "pack";
 }
 
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+
 export const CORE_SOURCE: JobSource = { id: "core", label: "Dodd core", kind: "core" };
 export const OTHER_GROUP = "Other";
 
 // No node:path: System > Jobs imports this file in the browser. Both paths are
 // absolute (from the jobs service and the pack list); compare them with one
 // separator and without case (Windows paths are case-insensitive).
-const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const norm = (p: string) => trimTrailingSlashes(p.replace(/\\/g, "/")).toLowerCase();
 const inside = (p: string, base: string) => p === base || p.startsWith(base + "/");
 
 /** The source of a job whose definition is in `defDir`: the pack whose folder holds it (the deepest one), else the core. */

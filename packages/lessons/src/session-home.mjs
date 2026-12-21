@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { listSessionFolders, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
+import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import { stateDirOf } from "./names.mjs";
 
 /** The files whose frontmatter can name the session a folder belongs to. */
@@ -74,7 +75,7 @@ export function findSessionFolder(contentDir, sessionId) {
 
 /** A home as the caller may name it: "missions/<m>". */
 export function parseHome(home) {
-  const h = String(home ?? "").replace(/\\/g, "/").replace(/^content\//, "").replace(/\/+$/, "");
+  const h = trimTrailingSlashes(String(home ?? "").replace(/\\/g, "/").replace(/^content\//, ""));
   if (/^missions\/[^/._][^/]*$/.test(h)) return { kind: "mission", home: h, sessions: `${h}/sessions` };
   return null;
 }

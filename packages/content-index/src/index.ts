@@ -2,6 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { trimSlashes } from "@dodd/core-lib/trim-text";
 import Database from "better-sqlite3";
 import { parse as parseYaml } from "yaml";
 import { WorkspaceConfigSchema } from "@dodd/job-config";
@@ -683,11 +684,7 @@ function schema(db: Database.Database, force = false): boolean {
 }
 
 function normalizedLink(raw: string): string | null {
-  let target = raw
-    .trim()
-    .split(/[|#]/, 1)[0]
-    .replaceAll("\\", "/")
-    .replace(/^\/+|\/+$/g, "");
+  let target = trimSlashes(raw.trim().split(/[|#]/, 1)[0].replaceAll("\\", "/"));
   if (!target) return null;
   if (target.startsWith("content/")) target = target.slice("content/".length);
   if (!target.toLowerCase().endsWith(".md")) target = `${target}.md`;

@@ -14,6 +14,7 @@
 //   sessions/<k>.json lesson ids already injected for one session + agent
 
 import { readData, splitFrontmatter } from "../../core-lib/src/frontmatter.mjs";
+import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -382,7 +383,7 @@ export function loadLessons(ws, { useCache = true } = {}) {
 /** Simple glob (`*` one segment, `**` any depth) matched against a path,
  *  case-insensitive, with forward slashes. */
 function globMatch(glob, p) {
-  const norm = (s) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const norm = (s) => trimTrailingSlashes(s.replace(/\\/g, "/")).toLowerCase();
   const re = norm(glob)
     .replace(/[.+^${}()|[\]]/g, "\\$&")
     .replace(/\*\*/g, "\u0000")
@@ -396,7 +397,7 @@ function globMatch(glob, p) {
 export function cwdMatches(lesson, cwd) {
   const globs = lesson.triggers.cwd;
   if (!globs.length || !cwd) return true;
-  return globs.some((g) => globMatch(g, cwd) || globMatch(`${g.replace(/\/+$/, "")}/**`, cwd));
+  return globs.some((g) => globMatch(g, cwd) || globMatch(`${trimTrailingSlashes(g)}/**`, cwd));
 }
 
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
