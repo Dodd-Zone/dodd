@@ -491,14 +491,25 @@ export function acceptCandidate(ws, cid, edits = {}) {
 
 /**
  * The README of lesson `id`, which must be a plain lesson id (ID_RE) naming a direct child
- * folder of the lessons folder. Anything else (separators of either platform, "..", drive
- * letters, a non-string) is refused before a path is built from it.
+ * folder of the lessons folder (a real one, not a link out of it). Anything else (separators
+ * of either platform, "..", drive letters, a non-string) is refused before a path is built from it.
  */
 function lessonReadme(ws, id) {
   if (typeof id !== "string" || !ID_RE.test(id)) throw new Error("into must be a lesson id (a-z, 0-9, -)");
   const dir = path.resolve(ws, LESSONS_DIR);
   const file = path.join(dir, id, "README.md");
   if (path.dirname(path.dirname(file)) !== dir) throw new Error("into must be a lesson id (a-z, 0-9, -)");
+  // A lesson folder that is a link or junction, or a README that is a link, would lead the
+  // rewrite out of the lessons folder: the real folder must sit directly in the real lessons folder.
+  try {
+    const folder = path.dirname(file);
+    if (fs.existsSync(folder) && (path.dirname(fs.realpathSync(folder)) !== fs.realpathSync(dir) || fs.lstatSync(file).isSymbolicLink())) {
+      throw new Error("into must be a lesson folder inside the lessons folder, not a link out of it");
+    }
+  } catch (error) {
+    // A missing README is mergeCandidate's "no lesson"; anything else unreadable is refused.
+    if (error.code !== "ENOENT") throw error;
+  }
   return file;
 }
 

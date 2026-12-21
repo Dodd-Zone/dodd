@@ -39,8 +39,6 @@ export function inboxItemName(id: unknown): string | null {
   if (typeof id !== "string" || !id.startsWith("inbox/")) return null;
   const name = id.slice("inbox/".length);
   if (!name.endsWith(".md") || name === ".md" || INBOX_NAME_BAD.test(name)) return null;
-  // Windows ignores trailing dots and spaces, so "x.md." or "x.md " would name "x.md".
-  if (/[. ]$/.test(name)) return null;
   return name;
 }
 

@@ -40,6 +40,36 @@ try {
   }
   assert.throws(() => mergeCandidate(ws, cid, "missing-lesson"), /no lesson/);
 
+  // A lesson folder that is a link or junction to a folder outside the lessons folder, and a
+  // README that is a link, must not lead the rewrite out of it.
+  {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-merge-outside-"));
+    try {
+      const outsideReadme = path.join(outside, "README.md");
+      fs.writeFileSync(outsideReadme, lessonText("outside"));
+      fs.mkdirSync(path.join(lessons, "link-readme"));
+      let linked = false;
+      try {
+        fs.symlinkSync(outside, path.join(lessons, "linked-lesson"), "junction");
+        fs.symlinkSync(outsideReadme, path.join(lessons, "link-readme", "README.md"), "file");
+        linked = true;
+      } catch (error) {
+        console.log(`SKIP link checks: could not create a link here (${error.code})`);
+      }
+      if (linked) {
+        const outsideBefore = fs.readFileSync(outsideReadme, "utf8");
+        for (const into of ["linked-lesson", "link-readme"]) {
+          assert.throws(() => mergeCandidate(ws, cid, into), /must be a lesson folder/, `${into} must be refused`);
+          assert.equal(fs.readFileSync(outsideReadme, "utf8"), outsideBefore, `${into}: the README outside was rewritten`);
+          assert.equal(readQueue(ws).items.find((i) => i.cid === cid).status, "pending");
+        }
+      }
+    } finally {
+      fs.rmSync(path.join(lessons, "linked-lesson"), { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  }
+
   // A real lesson id still merges and records the source.
   const result = mergeCandidate(ws, cid, "real-lesson");
   assert.equal(result.lesson, "real-lesson");
