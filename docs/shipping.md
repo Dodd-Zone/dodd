@@ -595,10 +595,14 @@ person to say where they go.
    new logs and reports into `<state>/proposals/queue.json`. Logs come from every
    mission's session folders; a report is any session folder's `report.md` or a
    job report under `content/ops-runs/`.
-   - A candidate's source and full draft determine its identity. Reordering the
-     source preserves prior reviews; changed content is a new pending revision,
-     linked to earlier same-source/title drafts without inheriting their decisions.
-     Existing IDs, decisions and manually merged mentions are retained.
+   - An idea is known by its source and title (case, punctuation and spacing ignored).
+     Reordering the source preserves prior reviews, and editing the idea's text in
+     the log never queues it again: a match with an existing item of any status
+     (pending, decided or done) counts as a mention, and intake creates, reopens
+     and revises nothing. The item keeps its status and its first wording. Existing
+     IDs, decisions and manually merged mentions are retained. (The lesson
+     queue differs: an edited candidate there is a reviewable revision, admitted
+     within the weekly budget, `docs/lessons.md`.)
    - Similar titles produce a possible-duplicate hint on a separate idea, rather
      than automatically collapsing different descriptions or a decided item.
    - Ideas that match an open issue in the core repo are marked (best effort,

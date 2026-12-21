@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expireCandidates, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
-import { openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
+import { markProposalDone, openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
 import { runGh } from "../../../ops/scripts/lib/gh.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -98,6 +98,25 @@ if (process.argv[2] === "--writer") {
     write(dup, [], ideas.toReversed());
     runProposalsIntake(dup);
     ok(readProposals(dup).items.length === 2, "proposal reorder preserves source identities");
+
+    // Editing the idea's text in the log, then running intake again, never queues it twice: not when it is
+    // still pending, and not when it was decided (done, rejected). Only a new title is a new idea.
+    const edited = workspace("proposal-edit");
+    const idea = (title, summary) => ({ title, summary, layer: "core" });
+    write(edited, [], [idea("Cache the brief", "First wording."), idea("Retire the old job", "First wording."), idea("Keep waiting", "First wording.")]);
+    runProposalsIntake(edited);
+    const byTitle = (title) => readProposals(edited).items.filter((i) => i.draft.title === title);
+    markProposalDone(edited, byTitle("Cache the brief")[0].cid, { note: "built", ref: "release" });
+    rejectProposal(edited, byTitle("Retire the old job")[0].cid, "no");
+    const before = readProposals(edited).items.map((i) => ({ cid: i.cid, status: i.status, summary: i.draft.summary }));
+    write(edited, [], [idea("Cache the brief", "Second wording."), idea("Retire the old job", "Second wording."), idea("Keep waiting", "Second wording.")]);
+    const again = runProposalsIntake(edited);
+    ok(again.added === 0 && again.mentions === 3 && again.errors.length === 0, `an edited draft adds nothing (${JSON.stringify(again)})`);
+    ok(JSON.stringify(readProposals(edited).items.map((i) => ({ cid: i.cid, status: i.status, summary: i.draft.summary }))) === JSON.stringify(before), "decided and pending items keep their status and wording");
+    write(edited, [], [idea("cache the brief!", "Third wording."), idea("Retire the old job", "Third wording."), idea("Keep waiting", "Third wording."), idea("A new idea", "Brand new.")]);
+    const third = runProposalsIntake(edited);
+    ok(third.added === 1 && third.mentions === 3 && readProposals(edited).items.length === 4, `a retitled-by-case-or-punctuation draft is the same idea; a new title is new (${JSON.stringify(third)})`);
+    ok(runProposalsIntake(edited).read === 0 && readProposals(edited).items.length === 4, "an unchanged log is not read again");
     const failure = openProposalIssues("example/repo", () => ({ status: 1, stdout: "", stderr: "offline" }));
     runProposalsIntake(dup, { openIssues: failure });
     ok(readProposals(dup).items[1].openIssue && readProposals(dup).items[1].issueLookup.status === "error", "issue failure preserves last-known matching hint with stale metadata");
