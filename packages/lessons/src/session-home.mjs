@@ -22,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { listSessionFolders, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
 import { stateDirOf } from "./names.mjs";
+import { stripTrailingComment } from "../../core-lib/src/linear-text.mjs";
 
 /** The files whose frontmatter can name the session a folder belongs to. */
 export const SESSION_FILES_WITH_ID = ["summary.md", "handoff.md", "interaction-log.md"];
@@ -89,7 +90,7 @@ function fmList(fm, key) {
   for (let i = 0; i < lines.length; i++) {
     const m = new RegExp(`^${key}:\\s*(.*)$`).exec(lines[i]);
     if (!m) continue;
-    const inline = m[1].replace(/\s+#.*$/, "").trim();
+    const inline = stripTrailingComment(m[1]).trim();
     const clean = (v) => v.trim().replace(/^["']|["']$/g, "");
     if (inline) return inline.replace(/^\[|\]$/g, "").split(",").map(clean).filter(Boolean);
     const out = [];

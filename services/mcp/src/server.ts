@@ -380,7 +380,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           if (append) {
             const cur = s.get(tid);
             if (!cur) return fail(`no task ${id}; call task_list to find it`);
-            const base = (patch.body ?? cur.body).replace(/\s+$/, "");
+            const base = (patch.body ?? cur.body).trimEnd();
             patch.body = `${base ? `${base}\n\n` : ""}${append.trim()}\n`;
           }
           if (!Object.keys(patch).length) return fail("nothing to change: pass at least one field, body or append");

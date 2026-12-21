@@ -5,6 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { lineValueAfterKey } from "@dodd/core-lib/linear-text";
 import type { Decision } from "./decisions.ts";
 import type { Task } from "./schema.ts";
 import { categoryOfTask, compareTasks, isOpen, localDate } from "./derive.ts";
@@ -93,7 +94,7 @@ export function activeMissions(contentDir: string): BriefMission[] {
     if (!existsSync(readme)) continue;
     const head = readFileSync(readme, "utf8").slice(0, 1500);
     if ((head.match(/^status:\s*["']?([\w-]+)/m)?.[1] ?? "") !== "active") continue;
-    const title = head.match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1] ?? head.match(/^#\s+(.+)$/m)?.[1] ?? e.name;
+    const title = lineValueAfterKey(head, "title", true) ?? head.match(/^#\s+(.+)$/m)?.[1] ?? e.name;
     out.push({ slug: e.name, title, mtime: statSync(readme).mtimeMs });
   }
   return out.sort((a, b) => b.mtime - a.mtime);

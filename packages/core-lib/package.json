@@ -22,6 +22,7 @@
     "./inbound-state": "./src/inbound-state.mjs",
     "./frontmatter": "./src/frontmatter.mjs",
     "./content-links": "./src/content-links.mjs",
+    "./linear-text": "./src/linear-text.mjs",
     "./locks": "./src/locks.mjs",
     "./presence": "./src/presence.mjs",
     "./notices": "./src/notices.mjs",

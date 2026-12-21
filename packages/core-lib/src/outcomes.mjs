@@ -38,6 +38,7 @@ import {
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { redactLocal } from "./redact-local.mjs";
+import { replaceEmails } from "./linear-text.mjs";
 import { folderState } from "./state-layout.mjs";
 
 export const OUTCOME_SCHEMA = "dodd.outcome/1";
@@ -76,7 +77,7 @@ const MASKS = [
   [/\bAIza[0-9A-Za-z_-]{30,}/g, "token-google"],
   [/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g, "token-openai-anthropic"],
   [/\b(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "authorization"],
-  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "email"],
+  [(s, to) => replaceEmails(s, () => to), "email"],
   // A path is a leak on its own: a drive path, a UNC path, an absolute POSIX path of two or
   // more segments, or one under ~.
   [new RegExp(`(?<![\\w\\\\/:.-])[A-Za-z]:[\\\\/]+${PATH_END}`, "g"), "path"],
@@ -128,7 +129,10 @@ export function shortText(text, max) {
     // the combining grapheme joiner, Hangul fillers) can split a token so no mask matches it; controls and odd spaces become one space.
     .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/[\u0000-\u001f\u007f-\u009f\u00a0\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
   s = s.replace(URL_USERINFO_RE, "$1[redacted:userinfo]@");
-  for (const [re, id] of MASKS) s = s.replace(re, id === "path" ? "[path]" : `[redacted:${id}]`);
+  for (const [re, id] of MASKS) {
+    const to = id === "path" ? "[path]" : `[redacted:${id}]`;
+    s = typeof re === "function" ? re(s, to) : s.replace(re, to);
+  }
   s = s.replace(KEY_VALUE_RE, (all, key, keyQuote, sep, quote, value) => (value.startsWith("[redacted") || value === "[path]" ? all : `${key}${keyQuote}${sep}${quote}[redacted]`));
   s = s.replace(BLOB_RE, "[redacted:token]");
   for (const re of denyTerms()) s = s.replace(re, "[redacted:term]");
