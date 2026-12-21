@@ -19,11 +19,14 @@
 // bound to that PR into stage, whose base is in the history it merged onto. It posts `dodd/council`
 // success or failure on the group commit (never on a PR head), and only when the app's newest status
 // there does not already decide it (read again right before posting, so two runs at once cannot
-// flip a failure back to success; and a council success of the app on a group commit is never turned into a
-// failure: a verdict the app gave on that commit stays). It never posts on a group commit that has already left
-// the queue: right before posting it asks again whether the commit is already in `stage` and whether the queue
-// still lists the group, and posts nothing when it landed (a PR merged while the group was judged is not a failure
-// of the group) or was dequeued. A transient lookup failure posts nothing (the entry would be
+// flip a failure back to success; the reverse is deliberately allowed: a success of the app on a group commit
+// that is still queued is replaced by a failure when the council has revoked a PR's PASS since, because failure
+// must win a race and nothing else re-reads the approval of a group that already holds a success). It never posts a
+// failure on a group commit that has already left the queue: after the status re-read it asks again whether the commit
+// is already in `stage` and whether the queue still lists the group, and posts nothing when it landed (a PR that merged
+// while the group was judged no longer looks open to the judge, so it is not a failure of the group) or was dequeued; a
+// success skips that check. A merge in the seconds between that check and the post can still leave a red status on a
+// landed commit, which nothing reads. A transient lookup failure posts nothing (the entry would be
 // ejected for a hiccup) and the next run tries again, the queue waits up to its check timeout (60
 // minutes in the ruleset); a permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit; not on the
 // group's commit listing, which is always retried) is a failure verdict. After posting, the status's creator must be the configured bot id: if it is not
@@ -93,9 +96,10 @@ export const statusFor = (verdict) => ({ state: verdict.ok ? 'success' : 'failur
 /**
  * Has the group commit already left the queue? Returns 'landed' (the commit is in the history of `stage`: the queue merged
  * it), 'dequeued' (the queue no longer lists a group with this commit: it landed a moment ago, or was ejected), or null
- * (still queued). Read fresh, right before posting: a group is judged from a listing that can be minutes old (the judge
- * calls the API for every PR), and a PR that merged meanwhile no longer looks like a queued one. Throws when a lookup fails
- * (the caller posts nothing and retries).
+ * (still queued). Read fresh, right before posting a failure: the group is judged from the listing at the start of the run,
+ * and a PR that merges between that listing and the judge's own lookups no longer looks like a queued one (GitHub drops it
+ * from its CI run's pull_requests, so lib/ci-attest.mjs finds no run for it). Throws when a lookup fails (the caller posts
+ * nothing and retries).
  */
 export function leftQueue(repo, head, env) {
   const r = ghApi(`repos/${repo}/compare/${INTEGRATION_BRANCH}...${head}?per_page=1`, { env });
@@ -106,14 +110,15 @@ export function leftQueue(repo, head, env) {
 /**
  * Should the app post \`want\` over the newest dodd/council status \`cur\` of the group commit? Returns a reason to skip, or
  * null. The app's own failure is never overwritten by a success (a group that failed stays failed: a concurrent
- * run saw a revoked verdict first), its own success is never overwritten by a failure (a group commit is immutable:
- * if its PRs change, the queue builds a new group commit, so a later failure on this one can only be a lookup that
- * went stale, for instance a PR that merged while it was judged), and an identical verdict is not repeated.
+ * run saw a revoked verdict first), and an identical verdict is not repeated. The reverse is allowed on purpose: the
+ * group commit is immutable but the per-PR verdict is not, so a success of the app is replaced by a failure while
+ * the group still waits in the queue (a FIX or HOLD posted on a PR head after the success revokes it); failure wins.
+ * A failure judged on a group that already landed is kept off by leftQueue, not by this rule.
  */
 export function skipReason(cur, botId, state, description) {
   if (!cur || cur.creatorId !== botId) return null;
   if (cur.state === state && cur.description === description) return 'unchanged';
-  if ((cur.state === 'failure' && state === 'success') || (cur.state === 'success' && state === 'failure')) return 'decided';
+  if (cur.state === 'failure' && state === 'success') return 'decided';
   return null;
 }
 
@@ -168,26 +173,33 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     row.state = state;
     row.description = description;
     try {
-      const left = leftQueue(repo, g.head, readEnv);
-      if (left) {
-        row.outcome = left;
-        row.state = null;
-        row.description = left === 'landed' ? 'the group commit is already in stage: nothing is posted' : 'the queue no longer lists the group: nothing is posted';
-        continue;
-      }
-    } catch (e) {
-      // a lookup that fails posts nothing and the next run asks again
-      row.outcome = 'retry';
-      row.description = e.message;
-      failed = true;
-      continue;
-    }
-    try {
       // read again right before posting: another run (or a revoked verdict) may have decided it meanwhile
       const skip = skipReason(councilStatusOf(repo, g.head, readEnv), cfg.botId, state, description);
       if (skip) {
         row.outcome = skip;
         continue;
+      }
+      // a failure is never posted on a group commit that has left the queue (it landed while the group was judged: a PR
+      // that merged no longer looks open). Checked last, so only the post itself sits between the check and the write; a
+      // merge in those few seconds can still leave a red status on a landed commit, which nothing reads (train.mjs reads PR
+      // heads). A success on a landed commit is harmless, so it skips the check (and its compare and queue listing).
+      if (state === 'failure') {
+        let left;
+        try {
+          left = leftQueue(repo, g.head, readEnv);
+        } catch (e) {
+          // a lookup that fails posts nothing and the next run asks again
+          row.outcome = 'retry';
+          row.description = e.message;
+          failed = true;
+          continue;
+        }
+        if (left) {
+          row.outcome = left;
+          row.state = null;
+          row.description = left === 'landed' ? 'the group commit is already in stage: nothing is posted' : 'the queue no longer lists the group: nothing is posted';
+          continue;
+        }
       }
       if (dryRun) {
         row.outcome = 'would-post';
