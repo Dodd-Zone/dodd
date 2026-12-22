@@ -16,6 +16,8 @@ const suites = [
   'council-gate.selftest.mjs',
   'council-queue-reporter.selftest.mjs',
   'council-carry.selftest.mjs',
+  'council-small.selftest.mjs',
+  'council-report.selftest.mjs',
   'ci-summary.selftest.mjs',
   'attach.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',

@@ -51,7 +51,7 @@ export function mergedHeads(repo, env) {
 }
 
 /** Does <sha> carry no dodd/council status at all? Throws when GitHub's page is full: an older FIX could be on the next one. */
-function noVerdict(repo, sha, env) {
+export function noVerdict(repo, sha, env) {
   const list = ghApi(`repos/${repo}/commits/${sha}/statuses?per_page=100`, { env });
   if (!Array.isArray(list)) throw new Error('unreadable list of statuses');
   if (list.some((s) => s.context === COUNCIL_CONTEXT)) return false;
@@ -134,7 +134,7 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
         return { status, ...trustedCouncilPass(status, posters, number) };
       };
       const old = passOf();
-      if (!old.ok) continue;
+      if (!old.ok || old.small) continue; // a small change is asked about again as a whole (council-small.mjs)
       row = { number, head, from: reviewed, outcome: 'refused', reason: null };
       rows.push(row);
       if (clock() > until) {

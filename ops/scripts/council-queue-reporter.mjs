@@ -38,8 +38,9 @@
 // Under the scheduler (DODD_WORKSPACE_ROOT) every run, failed ones too, writes its outcome, without any
 // token, to <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
 // After the queue, and only with a workspace, it carries a PASS over a clean merge of `stage` into an approved pull request
-// (council-carry.mjs, which has the rule): the one status this script posts on a PR head. A carry that is refused or fails
-// changes nothing for the queue and is not a failed run: that pull request waits for a review, as it did before.
+// (council-carry.mjs, which has the rule). When the machine switched it on (councilSmallChanges, off by default), it then approves
+// small changes that need no review (council-small.mjs, which has that rule). These are the only statuses this script posts on a PR head. One that
+// is refused or fails changes nothing for the queue and is not a failed run: that pull request waits for a review, as it did before.
 // Exit 0 every group judged (or no group), 1 a lookup or post failed, 2 usage or no usable council app.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -49,10 +50,13 @@ import { replaceTokens } from '../../packages/core-lib/src/token-shapes.mjs';
 import { runGh } from './lib/gh.mjs';
 import { carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
+import { smallOnce } from './council-small.mjs';
 import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
 const MAX_PAGES = 20;
+/** No small change is looked at this long after the start of a run: the job ends after two minutes. */
+const SMALL_WINDOW_MS = 45_000;
 
 const QUERY = 'query($owner:String!,$name:String!,$branch:String!,$after:String){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){entries(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{state baseCommit{oid} headCommit{oid committedDate} pullRequest{number}}}}}}';
 
@@ -162,12 +166,13 @@ export class FatalError extends Error {
 }
 
 /**
- * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed, carries }; outcome is
+ * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed, carries, small }; outcome is
  * posted | unchanged | decided | landed (a failure not posted: the group commit is already in stage) | would-post (dry run) | retry (a transient failure, nothing posted) | error.
- * `carryDir` (the bare repository council-carry.mjs may use; none = no carrying) adds `carries`, its rows.
+ * `carryDir` (the bare repository council-carry.mjs may use; none = no carrying) adds `carries`, its rows, and with cfg.smallChanges `small`, the rows of council-small.mjs.
  * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
  */
-export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce }) {
+export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce }) {
+  const start = now();
   const readEnv = appEnv(env, cfg);
   verifyBot(cfg, readEnv);
   const posters = trustedPosters(env, cfg);
@@ -262,7 +267,16 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     }
     for (const c of carries) if (c.reason) c.reason = shortError(c.reason);
   }
-  return { groups: out, failed, carries };
+  let smallRows = [];
+  if (carryDir && cfg.smallChanges) {
+    try {
+      smallRows = small({ repo, env: readEnv, cfg, dir: path.dirname(carryDir), dryRun, until: start + SMALL_WINDOW_MS });
+    } catch (e) {
+      smallRows = [{ number: null, head: null, outcome: 'retry', reason: e.message }];
+    }
+    for (const s of smallRows) if (s.reason) s.reason = shortError(s.reason);
+  }
+  return { groups: out, failed, carries, small: smallRows };
 }
 
 const recordPath = (root) => path.join(root, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json');
@@ -271,7 +285,7 @@ const recordPath = (root) => path.join(root, '.dodd', 'cache', 'council-queue-re
 export function writeLastRun(root, repo, res, at = new Date()) {
   const file = recordPath(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ at: at.toISOString(), repo, failed: !!res.failed, error: res.error ?? null, fatal: res.fatal ?? null, groups: res.groups ?? [], carries: res.carries ?? [] }, null, 2) + '\n');
+  fs.writeFileSync(file, JSON.stringify({ at: at.toISOString(), repo, failed: !!res.failed, error: res.error ?? null, fatal: res.fatal ?? null, groups: res.groups ?? [], carries: res.carries ?? [], small: res.small ?? [] }, null, 2) + '\n');
   return file;
 }
 
@@ -344,6 +358,9 @@ if (isMainModule(import.meta.url)) {
   }
   for (const c of res.carries) {
     console.log(`council-queue-reporter: ${c.number ? `#${c.number} at ${c.head.slice(0, 7)}, approved at ${c.from.slice(0, 7)}` : 'approvals to carry'}: ${c.outcome}${c.reason ? `: ${c.reason}` : ''}`);
+  }
+  for (const s of res.small) {
+    console.log(`council-queue-reporter: ${s.number ? `#${s.number} at ${s.head.slice(0, 7)}` : 'small changes'}: ${s.outcome}${s.reason ? `: ${s.reason}` : ''}`);
   }
   process.exit(res.failed ? 1 : 0);
 }
