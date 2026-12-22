@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRootFrom } from "@dodd/core-lib";
 import { discoverModules } from "@dodd/job-config";
+import { NIGHTS, atMoment, inZone } from "../../core-lib/src/night-clock.mjs";
 import { buildClaudeInvocation } from "./build-args.ts";
 import { spawnCapture, parseClaudeJson, interpretSpawnResult } from "./run.ts";
 import { acquireLock, releaseLock, isHeld, readLock, clearStaleLock } from "./lock.ts";
@@ -393,6 +394,12 @@ if (process.platform === "win32") {
   }
 }
 rmSync(smokeDir, { recursive: true, force: true });
+
+// A job's prompt gets the local day when the caller passes no date.
+for (const night of NIGHTS) {
+  const inv = inZone(night.zone, () => atMoment(night.at, () => buildClaudeInvocation(daily, { repoRoot })));
+  check(`build-args: the default date is the local day (${night.zone})`, inv.args.join(" ").includes(`Today's date is ${night.day} `));
+}
 
 console.log(`\n${pass}/${total} claude-runner checks passed`);
 process.exit(pass === total ? 0 : 1);
