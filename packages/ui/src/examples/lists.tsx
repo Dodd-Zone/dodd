@@ -89,6 +89,7 @@ const toolbars: Example[] = [
   full('Register toolbar', 'in use', <Register />),
   full('Register toolbar', 'in use, narrow', <div className="ex-phone"><Register /></div>),
   full('Register toolbar', 'with choosing', <Register choose />),
+  full('Register toolbar', 'without a search', <Register search={undefined} />),
   full('Register toolbar', 'choosing several', (
     <RegisterToolbar label="Filter review" search={search} selection={{ count: 2, onCancel: noop, children: <><TextField aria-label="Reason" placeholder="Reason (sent to the agents)" className="ex-reason" /><Button variant="destructive">Reject 2</Button></> }} />
   )),
@@ -122,6 +123,6 @@ export const listExamples: readonly Example[] = [
   empty('filtered', { text: 'No tasks match these filters' }, 'Clear filters'),
   empty('nothing yet', { text: 'No reports yet' }),
   empty('long and unbroken', { text: 'reconcile_every_partner_settlement_before_the_freeze_of_the_ledger_at_the_end_of_the_quarter_and_send_the_report has no records in this project, and nothing was filed under it before' }, 'Show the records of every project'),
-  skeleton('rows', { label: 'Loading tasks' }), skeleton('task', { label: 'Loading tasks', layout: 'task', rows: 3 }), skeleton('project', { label: 'Loading projects', layout: 'project', rows: 2, note: true }), skeleton('mission', { label: 'Loading missions', layout: 'mission', rows: 2 }),
-  full('Loading skeleton', 'task, narrow', <div className="ex-phone"><Skeleton label="Loading tasks" layout="task" rows={2} /></div>),
+  skeleton('rows', { label: 'Loading tasks' }), skeleton('task', { label: 'Loading tasks', layout: 'task', rows: 3 }), skeleton('project', { label: 'Loading projects', layout: 'project', rows: 2, note: true }), skeleton('agenda', { label: 'Loading the agenda', layout: 'agenda', rows: 2 }), skeleton('mission', { label: 'Loading missions', layout: 'mission', rows: 2 }),
+  ...(['task', 'project', 'agenda', 'mission'] as const).map((layout) => full('Loading skeleton', `${layout}, narrow`, <div className="ex-phone"><Skeleton label="Loading" layout={layout} rows={2} note={layout === 'project'} /></div>)),
 ];

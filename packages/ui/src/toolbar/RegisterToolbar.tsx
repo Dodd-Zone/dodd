@@ -1,9 +1,9 @@
 'use client';
-import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Field } from '../field/Field.tsx';
+import { refuseSecondPress } from '../second-press.ts';
 import { countOf, NO_TEXT, textOr } from '../text.ts';
-import { usePressGuard } from '../use-press-guard.ts';
 
 /** More filters than this do not fit one line, and nobody uses them. */
 export const MOST_FILTERS = 3;
@@ -73,15 +73,12 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
   const selecting = Boolean(selection);
   const folds = filters.length > 0 || Boolean(sort);
 
-  // The bar and the tools take each other's place under the pointer: the second press of a double click is meant for neither.
-  const [chose, setChose] = useState(false);
-  if (selecting && !chose) setChose(true);
-  const early = [usePressGuard(selecting), usePressGuard(chose && !selecting)];
-  const refuseEarly = (e: MouseEvent) => {
-    if (!early.some((tooSoon) => tooSoon(e))) return;
-    e.preventDefault();
-    e.stopPropagation();
-  };
+  // The bar and the tools take each other's place, and what stood beside "Clear" moves there: a second press at that spot is meant for neither.
+  const press = useRef<MouseEvent>(null);
+  const clears = Boolean(onClear);
+  useLayoutEffect(() => {
+    if (press.current) refuseSecondPress(press.current);
+  }, [selecting, clears]);
 
   /** Focus is in the toolbar. React reports no blur for an element it removes or hides, so this still says so when it is gone. */
   const held = useRef(false);
@@ -92,7 +89,7 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
     const now = document.activeElement;
     const lost = !now || now === document.body || (root.current?.contains(now) && !isShown(now));
     if (!held.current || !lost) return;
-    const next = selecting ? bar.current : [done ? select.current : null, toggle.current, ...Array.from(root.current?.querySelectorAll<HTMLElement>('input, button') ?? [])].find(isShown);
+    const next = selecting ? bar.current : [done ? select.current : null, toggle.current, ...Array.from(root.current?.querySelectorAll<HTMLElement>('input, select, button') ?? [])].find(isShown);
     next?.focus({ preventScroll: true });
   });
 
@@ -108,7 +105,7 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
       aria-label={textOr(label, 'Filters')}
       className={className ? `dodd-toolbar ${className}` : 'dodd-toolbar'}
       data-variant={variant}
-      onClickCapture={refuseEarly}
+      onClickCapture={(e) => { press.current = e.nativeEvent; }}
       onFocus={() => { held.current = true; }}
       onBlur={(e: FocusEvent<HTMLElement>) => { held.current = e.currentTarget.contains(e.relatedTarget); }}
     >

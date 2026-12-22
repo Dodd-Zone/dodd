@@ -283,7 +283,8 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
   Focus moves to the bar and back to "Select". The checkboxes go in the `lead` of the rows.
 - `state="end"` says "That's everything" and takes the focus of the button. A list with one page needs no Show more.
 - An empty state is for a read that worked and found nothing; one that failed is an alert. When its button brings rows back, the host gives focus to the search.
-- Give a skeleton the `layout` of its list: the rows then come in the same columns. Rows with a second line need `note`.
+- The second press of a double click on Clear, Select, Cancel or Show more is refused where it would hit what stands there now, for half a second and only at that place.
+- Give a skeleton the `layout` of its list: the rows then come in the same columns, and with a preset's name its cards are as high as that preset's usual ones. Rows with a second line need `note`.
 
 `src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
 `apps/control-plane/e2e/specs/` the browser tests.

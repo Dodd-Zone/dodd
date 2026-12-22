@@ -5,6 +5,11 @@ import { check, rgb, style } from "../lib/examples.mjs";
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height }; });
 const focused = (page) => page.evaluate(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.textContent; });
+/** The page's time and that of its presses stand still, so a slow machine can't change the gap between two presses. */
+const standStill = async (page) => { await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000); };
+const middle = async (locator) => { await locator.scrollIntoViewIfNeeded(); const b = await box(locator); return [b.x + b.width / 2, b.y + b.height / 2]; };
+const under = (page, at, selector) => page.evaluate(([x, y, s]) => document.elementFromPoint(x, y).closest(s)?.textContent, [...at, selector]);
+const again = async (page) => { await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); };
 const live = (bar) => bar.locator("[data-part=live]").textContent();
 
 describe("Lists", { concurrency: true }, () => {
@@ -93,11 +98,80 @@ describe("Lists", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["cancelled", "create"]);
   });
 
+  check("a double click on Clear does not press Select, which takes its place", async ({ page, ex }) => {
+    const bar = ex("register-toolbar", "with-choosing").locator(".dodd-toolbar");
+    await standStill(page);
+    let at;
+    for (const gap of [0, 150, 300, 480]) {
+      await bar.getByRole("combobox", { name: "Owner" }).selectOption("agent");
+      at = await middle(bar.getByRole("button", { name: "Clear", exact: true }));
+      await page.mouse.click(...at);
+      assert.equal(await under(page, at, "button"), "Select");
+      await page.clock.runFor(gap);
+      await again(page);
+      assert.deepEqual([await bar.locator("[data-part=selection]").count(), await live(bar)], [0, "3 of 3 shown"], `${gap} ms`);
+      await page.clock.runFor(600);
+    }
+    await page.mouse.click(...at);
+    assert.equal(await live(bar), "0 selected", "a press of its own counts");
+  });
+
+  check("a double tap on Clear does not open what comes under the finger", async ({ page, ex }) => {
+    const place = ex("register-toolbar", "in-use");
+    const bar = place.locator(".dodd-toolbar");
+    await standStill(page);
+    await bar.getByRole("button", { name: /^Filters/ }).click();
+    await bar.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" }).click();
+    const at = await middle(bar.getByRole("button", { name: "Clear", exact: true }));
+    await page.clock.runFor(600);
+    await page.touchscreen.tap(...at);
+    assert.equal(await live(bar), "3 of 3 shown");
+    assert.ok(await under(page, at, ".dodd-row"), "a row is there now");
+    await page.clock.runFor(150);
+    await page.touchscreen.tap(...at);
+    assert.equal(await page.evaluate(() => location.hash), "");
+    await page.clock.runFor(600);
+    await page.touchscreen.tap(...at);
+    assert.match(await page.evaluate(() => location.hash), /^#/, "a tap of its own opens it");
+  }, { view: "phone" });
+
+  check("a double click on Show more does not open the row that takes its place; a press on a new row does", async ({ page, ex, events }) => {
+    const place = ex("show-more", "three-pages");
+    const hash = () => page.evaluate(() => location.hash);
+    await standStill(page);
+    const at = await middle(place.locator(".dodd-show-more button"));
+    await page.mouse.click(...at);
+    await page.clock.runFor(220);
+    await place.getByRole("link", { name: "Answer 4" }).waitFor();
+    assert.equal(await under(page, at, ".dodd-row"), "Answer 3");
+    await again(page);
+    assert.deepEqual([await hash(), await events()], ["", ["more"]]);
+    await place.getByRole("link", { name: "Answer 4" }).click();
+    assert.equal(await hash(), "#answer-4", "at once, elsewhere");
+    await page.clock.runFor(300);
+    await page.mouse.click(...at);
+    assert.equal(await hash(), "#answer-3", "later, at the same place");
+  });
+
+  check("the toolbar takes a press as soon as the page is there", async ({ page, ex }) => {
+    await page.evaluate(() => Object.defineProperty(Event.prototype, "timeStamp", { get: () => 100 })); // ms after the page began
+    const toggle = ex("register-toolbar", "in-use").getByRole("button", { name: /^Filters/ });
+    await toggle.click();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  }, { view: "phone" });
+
+  check("toolbar without a search: the focus of Clear goes to the first filter, a native select", async ({ page, ex }) => {
+    const bar = ex("register-toolbar", "without-a-search").locator(".dodd-toolbar");
+    await bar.getByRole("combobox", { name: "Owner" }).selectOption("agent");
+    await bar.getByRole("button", { name: "Clear", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    assert.deepEqual([await live(bar), await focused(page)], ["3 of 3 shown", "Owner"]);
+  });
+
   check("show more: focus stays on the button while it loads and goes to the end with the last page", async ({ page, ex, events }) => {
     const place = ex("show-more", "three-pages");
     const button = place.locator(".dodd-show-more button");
-    await page.clock.install(); // the page stands still, so a slow machine can't end the loading between two presses
-    await page.clock.pauseAt(Date.now() + 60_000);
+    await standStill(page);
     await button.focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter"); // refused while loading
@@ -111,14 +185,25 @@ describe("Lists", { concurrency: true }, () => {
     assert.deepEqual([await focused(page), await events()], ["That's everything", ["more", "more"]]);
   });
 
-  check("skeleton: as high and in the same columns as the rows that come, wide and narrow", async ({ ex }) => {
+  // A record of each preset with a title of one line and what most of them have.
+  const USUAL = { task: 1, project: 0, agenda: 0, mission: 1 };
+  for (const [width, context] of [[1920, {}], [832, { viewport: { width: 832, height: 1080 } }], [360, { view: "phone" }]]) {
+    check(`skeleton at ${width}px: every preset is as high as its rows, also in a narrow place`, async ({ ex }) => {
+      for (const [preset, nth] of Object.entries(USUAL)) {
+        for (const name of width === 832 && preset === "task" ? [`${preset}-narrow`] : [preset, `${preset}-narrow`]) { // at 832px every title of the task rows has two lines
+          const [soon, real] = [await box(ex("loading-skeleton", name).locator(".dodd-row").first()), await box(ex("row-preset", name).locator(".dodd-row").nth(nth))];
+          assert.ok(soon.width === real.width && Math.abs(soon.height - real.height) <= 2, `${name}: ${soon.height}px for ${real.height}px`);
+        }
+      }
+    }, context);
+  }
+
+  check("skeleton: in the same columns as the rows that come", async ({ ex }) => {
     const shape = (list, part) => list.locator(".dodd-row").first().evaluate((row, p) => { const r = (p ? row.querySelector(`[data-part=${p}]`) : row).getBoundingClientRect(); return [Math.round(r.x), Math.round(p ? r.width : r.height)]; }, part);
     const [soon, real] = [ex("loading-skeleton", "task"), ex("row-preset", "task")];
     assert.deepEqual(await shape(soon), await shape(real));
     assert.deepEqual(await shape(soon, "key"), await shape(real, "key"));
     assert.equal((await shape(soon, "main"))[0], (await shape(real, "main"))[0]);
-    const [card, realCard] = [await box(ex("loading-skeleton", "task-narrow").locator(".dodd-row").first()), await box(ex("row-preset", "task-narrow").locator(".dodd-row").nth(1))];
-    assert.ok(card.width === realCard.width && Math.abs(card.height - realCard.height) <= 12, JSON.stringify([card, realCard]));
     assert.equal(await style(soon.locator("[data-part=bar]").first(), "backgroundColor"), rgb("raised"));
   });
 

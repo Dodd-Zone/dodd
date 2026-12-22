@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { slot, toReact } from '../react.ts';
+import { refuseSecondPress } from '../second-press.ts';
 import { LOADING, moreWords, showMoreTree, type ShowMoreOptions } from './tree.ts';
 
 export interface ShowMoreProps extends ShowMoreOptions {
@@ -21,7 +22,7 @@ export function ShowMore({ onMore, ...options }: ShowMoreProps): ReactElement {
     if (!document.activeElement || document.activeElement === document.body) end.current?.focus({ preventScroll: true });
   }, [state]);
   const button = (
-    <Button busy={state === 'loading'} busyLabel={LOADING} onClick={onMore} onFocus={() => { held.current = true; }} onBlur={() => { held.current = false; }}>
+    <Button busy={state === 'loading'} busyLabel={LOADING} onClick={(e) => { refuseSecondPress(e.nativeEvent); onMore(); }} onFocus={() => { held.current = true; }} onBlur={() => { held.current = false; }}>
       {moreWords(count)}
     </Button>
   );

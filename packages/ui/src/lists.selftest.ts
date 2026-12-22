@@ -80,6 +80,9 @@ test('Loading skeleton: the slots of the layout it stands for, a safe number of 
   const slots = (layout: RowPreset) => [...new Set([...html({ layout, rows: 1 }).matchAll(/data-part="(lead|key|main|progress|meta|status)"/g)].map((m) => m[1]))].join(' ');
   assert.deepEqual((['task', 'agenda', 'project', 'mission'] as const).map(slots), ['key main meta status', 'lead key main meta status', 'key main meta status', 'key main progress meta status']);
   for (const name of Object.keys(ROW_LAYOUTS) as RowPreset[]) assert.equal(html({ layout: name, rows: 1 }).match(/data-part="cell"/g)?.length, ROW_LAYOUTS[name].cells.length);
+  // On a card: a tag and links make their line higher, and what most records don't have is not drawn.
+  const holds = (layout: RowPreset) => [...html({ layout, rows: 1 }).matchAll(/data-part="cell"(?: data-holds="(\w+)")?/g)].map((m) => m[1] ?? 'text').join(' ');
+  assert.deepEqual((['task', 'agenda', 'project', 'mission'] as const).map(holds), ['text text tag', 'text', 'link link link link text', 'nothing text nothing']);
   const many = (rows: unknown) => html({ rows: rows as number }).match(/<li/g)?.length;
   assert.deepEqual([undefined, 1, 0, -5, 900, 1.5, NaN, '3'].map(many), [4, 1, 1, 1, 20, 4, 4, 4]);
   assert.match(html(), /^<div class="dodd-skeleton" role="status"><span data-part="name">Loading tasks<\/span><div aria-hidden="true"><ul/);
