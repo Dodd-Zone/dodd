@@ -1,0 +1,120 @@
+/* Combobox: a text field that finds the options, with what is chosen in it. Needs tokens.css, focus.css, text-field.css (the frame),
+   select.css (the list) and button.css. Knobs: --combobox-gap (between the chips). Parts: frame, chip, chosen, remove, control, spoken;
+   the list has those of Select, and in a sheet also search. */
+.dodd-combobox {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dodd-combobox > [data-part='frame'] {
+  --_gap: var(--combobox-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
+  --_inset: calc(var(--dodd-space-md) - var(--dodd-border-width));
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--_gap);
+  height: auto;
+  min-height: var(--_height);
+  /* Room for the icon at the end, also beside a second line of chips. */
+  padding: 0 calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)) 0 var(--_inset);
+  cursor: text;
+}
+.dodd-combobox:dir(rtl) > [data-part='frame'] { padding: 0 var(--_inset) 0 calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)); }
+.dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { padding-block: calc(var(--dodd-space-xs) + var(--dodd-border-width)); }
+
+.dodd-combobox > [data-part='frame'] > svg {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--_inset);
+  margin-block: auto;
+  color: var(--dodd-color-text-secondary);
+}
+.dodd-combobox > [data-part='frame']:has(> [aria-expanded='true']) { border-color: var(--dodd-color-emerald); }
+.dodd-combobox > [data-part='frame']:has(> [aria-expanded='true']) > svg { transform: rotate(180deg); }
+
+.dodd-combobox [data-part='control'] {
+  /* The frame draws the ring for its input. */
+  --dodd-focus-width: 0px;
+  flex: 1 1 calc(2 * var(--dodd-space-xxl));
+  box-sizing: border-box;
+  min-width: 0;
+  /* As high as the frame with its edge, so that the target is the whole height. */
+  height: var(--_height);
+  margin: calc(-1 * var(--dodd-border-width)) 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.dodd-combobox [data-part='chip'] ~ [data-part='control'] { height: var(--dodd-space-xl); }
+.dodd-combobox [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
+.dodd-combobox > [data-part='frame']:has(> [data-part='control'][aria-expanded='false']:focus-visible) {
+  outline: var(--dodd-focus-width) solid var(--dodd-focus-color);
+  outline-offset: var(--dodd-focus-offset);
+}
+
+.dodd-combobox [data-part='chip'] {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--dodd-space-xl);
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-raised);
+  color: var(--dodd-color-text-secondary);
+}
+.dodd-combobox [data-part='chosen'] {
+  min-width: 0;
+  padding-inline-start: var(--dodd-space-sm);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  overflow-wrap: anywhere;
+}
+.dodd-combobox [data-part='remove'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--dodd-space-xl);
+  height: var(--dodd-space-xl);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .dodd-combobox [data-part='remove']:hover:not(:disabled) { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+}
+
+.dodd-combobox > [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dodd-combobox > [data-part='frame']:has(> :disabled) { border-color: var(--dodd-color-separator); background: var(--dodd-color-canvas); color: var(--dodd-color-text-muted); cursor: not-allowed; }
+.dodd-combobox [data-part='frame'] > :disabled,
+.dodd-combobox [data-part='remove']:disabled { cursor: not-allowed; }
+.dodd-combobox > [data-part='frame']:has(> :disabled) > svg { color: var(--dodd-color-text-muted); }
+
+/* 44px targets; the height of a line of chips too. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { padding-block: 0; }
+  .dodd-combobox [data-part='chip'] ~ [data-part='control'],
+  .dodd-combobox [data-part='chip'] { height: auto; min-height: var(--dodd-size-control-phone); }
+  .dodd-combobox [data-part='remove'] { width: var(--dodd-size-control-phone); height: var(--dodd-size-control-phone); }
+}
+
+@media (forced-colors: active) {
+  .dodd-combobox > [data-part='frame']:has(> [data-part='control']:focus-visible) { outline-color: Highlight; }
+  .dodd-combobox > [data-part='frame']:has(> :disabled) { border-color: GrayText; color: GrayText; }
+  .dodd-combobox [data-part='chip'] { border: var(--dodd-border-width) solid CanvasText; }
+}
