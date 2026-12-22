@@ -39,7 +39,7 @@ const FAST_READ_BYTES = 65536;
 const FAR_READ_BYTES = 262144;
 const {
   parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, finishList,
-  startedBy, wantedBy, withoutT3Note, ranIn,
+  startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 
 const opts = parseArgs(process.argv.slice(2));
@@ -238,7 +238,7 @@ const firstMessage = (userMessages) => userMessages.find((m) => !m.isMeta);
 function pickLabel({ renameLabel, summaryLabel, userMessages }) {
   for (const given of [renameLabel, summaryLabel]) {
     const name = given && withoutT3Note(given);
-    if (name) return name.slice(0, 240);
+    if (name) return titleOf(name);
   }
   userMessages = userMessages.map((m) => ({ ...m, content: withoutT3Note(m.content) })).filter((m) => m.content);
 
@@ -247,12 +247,12 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
   const goodCandidates = genuineCandidates.filter(m => !isBadLabelCandidate(m.content));
   if (goodCandidates.length) {
     goodCandidates.sort((a, b) => b.content.length - a.content.length);
-    return goodCandidates[0].content.slice(0, 240);
+    return titleOf(goodCandidates[0].content);
   }
 
   // Fallbacks
-  if (genuineCandidates.length) return genuineCandidates[0].content.slice(0, 240);
-  if (userMessages.length) return userMessages[0].content.slice(0, 240);
+  if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
+  if (userMessages.length) return titleOf(userMessages[0].content);
   return '(empty session)';
 }
 

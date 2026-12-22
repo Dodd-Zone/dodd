@@ -4,6 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { StringDecoder } = require('string_decoder');
 const { replaceTokens } = require('../../../packages/core-lib/src/token-shapes.mjs');
 
 /** The readers' common flags (see claude-sessions.cjs for what each does). */
@@ -47,14 +48,15 @@ function parseDuration(s) {
 // in a new session starts with a handover that names it, in one of T3 Code's
 // forms (with its history, without it, or shortened for many handovers). A
 // handover of any other thread does not say who started it, so it stays "me".
-const AGENT_NOTE = /^\[T3 Code: (?:the agent in T3 thread |scheduled task |this message came through T3 Code's tools)/;
+const NOTE_STARTS = ['[T3 Code: the agent in T3 thread "', '[T3 Code: scheduled task "', "[T3 Code: this message came through T3 Code's tools"];
 const CHILD_HANDOVER = /^Context handoff \([^)]*\)(?::?\s*(?:Provider context handoff\.\s*Thread:|From thread|Thread:)\s*|\.\s*\d+ handoff records;[^{]*\{threadId:")thread:delegated-task:/;
-const T3_NOTE = /^\s*\[T3 Code:(?:"[^"]*"|[^\]"])*\]\s*/;
+// A thread's or a schedule's name can hold quotes and brackets, so the note ends after the words behind it.
+const T3_NOTE = /^\s*\[T3 Code: (?:(?:the agent in T3 thread|scheduled task) ".*?" sent this |this message came through T3 Code's tools)[^\]]*\]\s*/;
 
 /** "agent" or "me", from the first message of a session (without the blocks a harness adds). */
 function startedBy(firstMessage) {
   const text = firstMessage || '';
-  return AGENT_NOTE.test(text) || CHILD_HANDOVER.test(text) ? 'agent' : 'me';
+  return NOTE_STARTS.some((start) => text.startsWith(start)) || CHILD_HANDOVER.test(text) ? 'agent' : 'me';
 }
 
 /** Whether --by asks for a session: "me", "agents", or everything ("all" and no --by). */
@@ -63,10 +65,17 @@ function wantedBy(who, by) {
   return by === 'agents' ? who === 'agent' : who !== 'agent';
 }
 
-/** A message as a title: without T3 Code's note. Nothing is left of a note that was cut off. */
+/** A message without T3 Code's note. Nothing is left of a note that was cut off; any other text in brackets stays. */
 function withoutT3Note(text) {
   const rest = text.replace(T3_NOTE, '');
-  return /^\s*\[T3 Code:/.test(rest) ? '' : rest;
+  const lead = rest.trim().replace(/(?:…|\.{3})$/, '');
+  const cut = NOTE_STARTS.some((start) => lead.startsWith(start) || (lead.startsWith('[T3 Code:') && start.startsWith(lead)));
+  return cut ? '' : rest;
+}
+
+/** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
+function titleOf(text) {
+  return maskSecrets(text).slice(0, 240);
 }
 
 // Where a session ran, from what the harness writes about itself: Claude Code's
@@ -272,6 +281,25 @@ function readHead(filePath, bytes) {
   }
 }
 
+/** The lines of a file after its first `skip` lines (split as in readHead), read piece by piece while they are asked for. */
+function* linesAfter(filePath, skip) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(1 << 20);
+    const decoder = new StringDecoder('utf8');
+    let rest = '';
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+      const lines = decoder.write(buf.subarray(0, n)).split('\n');
+      lines[0] = rest + lines[0];
+      rest = lines.pop();
+      for (const line of lines) if (skip-- <= 0) yield line;
+    }
+    if (rest && skip <= 0) yield rest;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * List mode for a reader: sort, scope, hide junk, cap, and drop the deep-only
  * fields. Deep-search rows are ranked by relevance, the plain list by mtime.
@@ -309,6 +337,7 @@ module.exports = {
   startedBy,
   wantedBy,
   withoutT3Note,
+  titleOf,
   ranIn,
   passesScope,
   maskSecrets,
@@ -323,5 +352,6 @@ module.exports = {
   processInChunks,
   linesOf,
   readHead,
+  linesAfter,
   finishList,
 };
