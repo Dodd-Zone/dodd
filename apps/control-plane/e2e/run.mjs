@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
+import { pick } from "./lib/names.mjs";
 import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -66,17 +67,14 @@ const PRIORITY_SPECS = [
   "14-empty.spec.mjs",
 ];
 const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
-const allSpecs = fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs"));
-const only = values.only?.split(",").map((s) => s.trim());
-// Each name must match: a typing mistake in one of them would leave its specs out of a run that ends green.
-const unknown = only?.filter((s) => !s || !allSpecs.some((f) => f.includes(s))) ?? [];
-if (unknown.length) {
-  console.error(`e2e: no spec file matches ${unknown.map((s) => JSON.stringify(s)).join(", ")}`);
+let specs;
+try {
+  specs = pick(fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs")), values.only)
+    .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
+} catch (e) {
+  console.error(`e2e: ${e.message}`);
   process.exit(2);
 }
-const specs = allSpecs
-  .filter((f) => !only || only.some((s) => f.includes(s)))
-  .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 const root = path.join(fs.realpathSync.native(os.tmpdir()), "dodd-e2e");
 if (values.examples && !values["serve-only"]) throw new Error("--examples requires --serve-only");
 fs.mkdirSync(root, { recursive: true });
