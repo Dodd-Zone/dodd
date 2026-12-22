@@ -283,6 +283,9 @@ owner's zone, worked out from stored times:
 - Every change of status sets `done_at` anew: a task changed from done to dropped counts as open in between.
 - A task or waiting item without a readable opening time was there all along.
 - A waiting source that drops items once they are closed (`dropsClosed`) under-counts the past days.
+- Where a store keeps only the last change of a closed item, the counter takes the earliest closing it knows of, so
+  a past day may miss an item. A question's first answer comes from the activity log; an idea that became a task
+  closed when the task was made; one that became an issue and was later marked done counts on no past day.
 - Whether a job was switched on in the past isn't stored: today's switch is used.
 - A run that was skipped after a failure hides the failure, as in System > Jobs.
 
@@ -308,10 +311,13 @@ task settings can't tell another closed status that means "not done" from one th
 opened (`created`) and closed (`done_at`, else `updated`) per day.
 
 **`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
-the Review list can decide, plus what was closed where the store keeps both times; lesson changes, activation and
-Inbound keep nothing closed, so waiting always has `pastPartial: true`. The waiting items are read again only when a
-file they come from changes. It never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting
-partial. A job definition that doesn't load makes failing jobs partial.
+the Review list can decide, plus what was closed where the store keeps both times (an expired lesson candidate waited
+until it expired and is not a decision); lesson changes, activation and Inbound keep nothing closed, so waiting always
+has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
+seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. Like the
+Review page, the first read after a lesson change can rewrite the lesson index; the request writes nothing else. It
+never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting partial. A job definition that
+doesn't load makes failing jobs partial.
 
 ## The brain dump (inbox)
 

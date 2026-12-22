@@ -1128,7 +1128,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
        let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined;
-       try { const u = getUpdate({ project: p.key, proposalId: record.id }); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; } catch { /* unavailable */ }
+       try { const u = getUpdate({ project: p.key, proposalId: record.id }); status = u.status as UpdateSummary["status"]; appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; } catch { /* unavailable */ }
        const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
        const recordPath = "files" in record ? record.files[0].path : record.path;
        updates.push({ id: record.id, sourceId, path: recordPath, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt });
@@ -1177,7 +1177,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
-      const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; else receipt = u.receipt?.status; review = reviewOf(u); };
+      const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; if ("files" in u) receipt = u.receipt?.status; review = reviewOf(u); };
       try { read(quick()); } catch { try { read(complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
       if (status === "unavailable" && !wasApplied(record)) undecided.unavailable++;
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;

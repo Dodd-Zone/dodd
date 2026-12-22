@@ -1,15 +1,16 @@
 import "server-only";
 
-// The reads behind the shared counter (@dodd/tasks/counts) and GET /api/counts. It only reads. A source that
-// can't be read is named by a fixed sentence (a store's own error may hold a path), never read as empty.
+// The reads behind the shared counter (@dodd/tasks/counts) and GET /api/counts. It writes nothing of its own. A
+// source that can't be read is named by a fixed sentence (a store's own error may hold a path), never read as empty.
 //
-// Every page will ask for this, so what is slow is kept until a file it came from changes, with no timer, as in
-// lib/review-reader.ts: the waiting items. Tasks are read through the store, which reads a file again only when
-// its dates change, and the job runs are one query. Inbound is never waited for: what its caches hold counts.
+// Every page will ask for this, so what is slow is kept until a file it came from changes, and at most 30 seconds,
+// with no timer, as in lib/review-reader.ts: the waiting items. Tasks are read through the store, which reads a file
+// again only when its dates change, and the job runs are one query. Inbound is never waited for: what its caches
+// hold counts.
 
 import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { projectResolver, readDecisions, type Task } from "@dodd/tasks";
+import { basename, join } from "node:path";
+import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readProposals, readQueue } from "@dodd/lessons";
 import { effectiveJob, isJobEnabled } from "@dodd/jobs";
@@ -18,15 +19,20 @@ import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { getJobsService } from "@/lib/jobs";
-import { buildReviewIndex, createReviewCache, type ReviewInput } from "@/lib/review-index";
+import { buildReviewIndex, createReviewCache, isOpen, type ReviewInput } from "@/lib/review-index";
 import { readReviewInput, reviewStamp } from "@/lib/review-reader";
+
+const DAY_MS = 86_400_000;
 
 /** Every number the owner sees, as of `now`. */
 export async function loadCounts(now = new Date()): Promise<Counts> {
   const tasks = readTasks();
-  const waiting = await cachedWaiting();
+  const waiting = await cachedWaiting(now.getTime());
   return buildCounts({ now, zone: workspaceTimeZone(), ...tasks, waiting: waiting.source, jobs: readJobs(now) });
 }
+
+/** The time before which nothing counted can have ended: the days shown, and two more. */
+const windowStart = (now: Date) => new Date(now.getTime() - (COUNT_DAYS + 2) * DAY_MS).toISOString();
 
 function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
   try {
@@ -40,10 +46,9 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
 function readJobs(now: Date): CountsInput["jobs"] {
   try {
     const service = getJobsService();
-    // Two days more than the counter shows: a run that started before them may have ended inside.
-    const since = new Date(now.getTime() - (COUNT_DAYS + 2) * 86_400_000).toISOString();
     const runs = new Map<string, CountJob["runs"][number][]>();
-    for (const r of service.store.runsForCounts(since)) {
+    // A run that started before the window may have ended inside it.
+    for (const r of service.store.runsForCounts(windowStart(now))) {
       const list = runs.get(r.jobName) ?? [];
       list.push(r);
       runs.set(r.jobName, list);
@@ -61,10 +66,18 @@ function readJobs(now: Date): CountsInput["jobs"] {
 
 // ---- waiting
 
+/** `failed`: a whole source couldn't be read, so the next call reads again. */
 interface Waiting { source: CountsInput["waiting"]; failed: boolean }
+
+/** Not every write shows in the stamp (another file of a skill or an app, a new project.yaml), so a result is read
+ *  again after this long. Checked when somebody asks: there is no timer. */
+const MAX_AGE_MS = 30_000;
+/** What the lesson hooks write all day in their folder. Nothing that waits is read from it. */
+const HOOK_STATE = new Set(["fired.jsonl", "sessions"]);
 
 let updateSources: string[] = [];
 let lastFailed = false;
+let askedAt = 0, readAt = 0;
 
 const mtime = (file: string) => {
   try {
@@ -81,12 +94,14 @@ const entries = (dir: string) => {
   }
 };
 
-/** What the waiting items are read from: the Review lists' own stamp, the folders of the other stores (a store
- *  replaces a file to write it, which changes its folder's date), and what Inbound's caches hold. */
+/** What the waiting items are read from: the Review lists' own stamp, the task files, the folders of the other stores
+ *  (a store replaces a file to write it, which changes its folder's date), and what Inbound's caches hold. */
 function waitingStamp() {
   const review = reviewStamp(WORKSPACE_ROOT, { sources: updateSources });
-  const folders = ["decisions", "lessons", "proposals", "cache"].map((d) => join(STATE_ROOT, d));
-  const times = [mtime(join(CONTENT_ROOT, "tasks")), mtime(join(WORKSPACE_ROOT, "dodd.config.yaml")), ...folders.flatMap((d) => [mtime(d), ...entries(d).map(mtime)])];
+  const tasks = join(CONTENT_ROOT, "tasks");
+  const folders = ["decisions", "lessons", "proposals"].map((d) => join(STATE_ROOT, d));
+  const stored = folders.flatMap(entries).filter((f) => !HOOK_STATE.has(basename(f)));
+  const times = [tasks, ...entries(tasks), join(WORKSPACE_ROOT, "dodd.config.yaml"), ...folders, ...stored].map(mtime);
   let inbound = "";
   try {
     inbound = JSON.stringify(inboundCachedDecisions());
@@ -95,40 +110,48 @@ function waitingStamp() {
 }
 
 const cache = createReviewCache<Promise<Waiting>>({
-  compute: () => readWaiting().then((w) => ((lastFailed = w.failed), w)),
+  compute: () => {
+    readAt = askedAt;
+    lastFailed = false;
+    return readWaiting(new Date(readAt)).then((w) => ((lastFailed = w.failed), w));
+  },
   stamp: waitingStamp,
 });
 
-/** A read that failed is not kept: the next call reads again. */
-function cachedWaiting(): Promise<Waiting> {
-  return cache.get(lastFailed);
+function cachedWaiting(now: number): Promise<Waiting> {
+  askedAt = now;
+  return cache.get(lastFailed || Math.abs(now - readAt) >= MAX_AGE_MS);
 }
 
-async function readWaiting(): Promise<Waiting> {
+async function readWaiting(now: Date): Promise<Waiting> {
   const unread: CountsUnread[] = [];
   try {
+    let failed = false;
     // Read once for both: the queue lists what waits, and only this read still has the applied updates.
     const shared = readReviewInput(WORKSPACE_ROOT);
     updateSources = buildReviewIndex(shared).sources;
-    const queue = await loadReviewQueue({ inbound: "cached", shared });
+    const queue = await loadReviewQueue({ inbound: "cached", shared, storeFailed: () => { failed = true; } });
     const open = queue.items.filter((i) => i.decidable).map((i): CountWaiting => ({ kind: i.kind, project: i.project, opened: i.waitingSince }));
     unread.push(...queue.unread.filter((u) => u.source !== "roadmap"));
-    const closed = closedWaiting(shared, unread);
+    const closed = closedWaiting(shared, now, unread);
     // Lesson changes, activation and Inbound keep nothing of what is closed.
-    return { source: { items: [...open, ...closed], unread, dropsClosed: true }, failed: false };
+    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, failed: failed || shared.failed || closed.failed };
   } catch {
     return { source: { items: null, unread: [{ source: "waiting", reason: "What waits for you can't be read." }] }, failed: true };
   }
 }
 
-/** What waited and was closed, from the stores that keep both times. */
-function closedWaiting(shared: ReviewInput, unread: CountsUnread[]): CountWaiting[] {
+/** What waited and was closed, from the stores that keep both times. Where a store keeps only the last change, the
+ *  closing is the earliest time that is known: a past day may miss an item, but doesn't count it for longer. */
+function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): { items: CountWaiting[]; failed: boolean } {
   const out: CountWaiting[] = [];
+  let failed = false;
   const read = (source: string, reason: string, run: () => void) => {
     try {
       run();
     } catch {
       unread.push({ source, reason });
+      failed = true;
     }
   };
   let tasks: Task[] = [];
@@ -137,30 +160,56 @@ function closedWaiting(shared: ReviewInput, unread: CountsUnread[]): CountWaitin
     const store = taskStore(), settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
-  } catch { /* named with the tasks: a question then has no project */ }
+  } catch { failed = true; /* named with the tasks: a question then has no project */ }
 
   read("question", "Past questions can't be read.", () => {
-    for (const q of readDecisions(STATE_ROOT).decisions) {
-      const closed = q.answer?.at ?? q.withdrawn?.at;
-      if (!closed) continue;
-      // The task bound when it was asked (null: none then), else the one its ref names.
-      const ref = q.task_id === undefined ? q.asked_by.ref : q.task_id;
+    const closed = readDecisions(STATE_ROOT).decisions.filter((q) => q.answer?.at ?? q.withdrawn?.at);
+    const first = firstAnswers(closed, now);
+    for (const q of closed) {
+      const last = (q.answer?.at ?? q.withdrawn?.at)!, logged = first.get(q.id);
+      // The task bound when it was asked (null: none then), else the one its answer went to, else the one its ref names.
+      const ref = q.task_id !== undefined ? q.task_id : q.answer?.task_id !== undefined ? q.answer.task_id : q.asked_by.ref;
       const task = q.asked_by.kind === "task" ? tasks.find((t) => t.id === ref || t.key === ref) : undefined;
-      out.push({ kind: "question", project: projectKey(task?.project), opened: q.created, closed, decided: Boolean(q.answer) && !q.withdrawn });
+      out.push({ kind: "question", project: projectKey(task?.project), opened: q.created, closed: logged && logged < last ? logged : last, decided: Boolean(q.answer) && !q.withdrawn });
     }
   });
   read("candidate", "Past lesson candidates can't be read.", () => {
     for (const c of readQueue(WORKSPACE_ROOT).items) {
-      if (c.decidedAt) out.push({ kind: "candidate", project: null, opened: c.admittedAt ?? c.reopenedAt ?? c.created, closed: c.decidedAt, decided: true });
+      // An expired one waited until it expired, unless it was only held back and never offered.
+      const closed = c.decidedAt ?? (c.status === "expired" && c.expiredFrom !== "deferred" ? c.expiredAt : undefined);
+      if (closed) out.push({ kind: "candidate", project: null, opened: c.admittedAt ?? c.reopenedAt ?? c.created, closed, decided: Boolean(c.decidedAt) });
     }
   });
   read("proposal", "Past ideas can't be read.", () => {
     for (const p of readProposals(WORKSPACE_ROOT).items) {
-      if (p.status !== "pending" && p.decided) out.push({ kind: "proposal", project: null, opened: p.created, closed: p.decided, decided: true });
+      if (p.status === "pending" || !p.decided) continue;
+      let closed = p.decided;
+      // "Done" after an issue or a task sets `decided` anew. A task was made when the idea left the queue; for an
+      // issue no time is kept, so that one counts on no past day.
+      if (p.outcome?.was) {
+        const made = p.outcome.was === "task" ? tasks.find((t) => t.id === p.outcome!.prev || t.id === p.outcome!.ref)?.created : undefined;
+        closed = made && Date.parse(made) < Date.parse(p.decided) ? made : p.created;
+      }
+      out.push({ kind: "proposal", project: null, opened: p.created, closed, decided: true });
     }
   });
   for (const u of shared.updates) {
-    if (u.status === "applied" && u.appliedAt) out.push({ kind: "update", project: projectKey(u.project) ?? u.project, opened: u.createdAt, closed: u.appliedAt, decided: true });
+    // A set of files that was applied and changed since was decided too.
+    if (u.appliedAt && !isOpen(u)) out.push({ kind: "update", project: projectKey(u.project) ?? u.project, opened: u.createdAt, closed: u.appliedAt, decided: true });
   }
-  return out;
+  return { items: out, failed };
+}
+
+/** When each question was first answered, from the activity log: the question itself keeps only its last answer.
+ *  Only one whose last change is inside the counted days can matter. */
+function firstAnswers(closed: Decision[], now: Date): Map<string, string> {
+  const since = windowStart(now), first = new Map<string, string>();
+  const recent = closed.filter((q) => (q.answer?.at ?? q.withdrawn!.at) >= since);
+  if (!recent.length) return first;
+  const from = recent.reduce((earliest, q) => (q.created < earliest ? q.created : earliest), since);
+  // Newest first, so the earliest of a question is the one that stays.
+  for (const e of readActivity(STATE_ROOT, { since: from, kinds: ["decision.answered"] })) {
+    if (e.ref) first.set(e.ref, e.at);
+  }
+  return first;
 }
