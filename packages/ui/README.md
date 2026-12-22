@@ -26,6 +26,8 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
 | `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
 | `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
+| `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
+| `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -35,6 +37,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -48,7 +51,7 @@ The glyph is hidden from assistive technology because the visible word names the
 `label` keeps the default word, so a status never has an empty name.
 
 A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
-design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned), `map` adds
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
 
@@ -100,7 +103,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 | **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
 | **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
-| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
+| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`, `of` for "5 of 8"), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
 | **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
 
 - The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
@@ -179,7 +182,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   its last 10 stay; a right-to-left name is cut at its edge instead. The full path is the accessible name, the tooltip and what is copied.
   Control, direction and zero-width characters are shown by their code, such as `[U+202E]`; what is copied stays exact. A blank path is
   drawn as "No path".
-- Menu, Copy button, Path and Inline confirm keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
+- Menu, Copy button, Path, Inline confirm, Checkbox and Switch keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
@@ -235,6 +238,103 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
 
 `src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.
+
+## Rows and lists
+
+The same contract. Every list of records is a **RowList** of **Row**s: one row for every kind, and a preset only fills its slots.
+
+```tsx
+<GroupHeader label="ATLAS" mono count={9} level={2} progress={{ total: 13, done: 4 }}>
+  <RowList label="Tasks of ATLAS" layout="task">
+    {tasks.map((t) => <TaskRow key={t.id} recordKey={t.id} title={t.title} href={t.href} owner={t.owner} due={t.due} priority={t.priority} status={t.status} now={now} timeZone={zone} as={Link} />)}
+  </RowList>
+</GroupHeader>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions` |
+| **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`) | `--row-padding`, `--row-gap` | none |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `quiet`), `as` | none | `fact` |
+| **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
+| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
+| **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
+
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
+| **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
+| **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
+
+- The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
+  form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
+- `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
+- The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
+  empty entry in `meta` where a record has no value. A longer value makes its column wider; past 240px it wraps.
+- In a list narrower than 750px, which is what a 1024px window leaves beside the open menu, each row is a card. That depends on the list, not on the window: beside a
+  panel it happens on a wide screen too. Rows of a `wide` layout (project, mission) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
+- A title has two lines at most (`--row-title-lines`); all of it is in the page for a screen reader, and the panel shows it.
+- `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
+- A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
+- Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
+- Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
+- Leave out `due` for a finished task: a date that has passed is shown as overdue.
+- A count of a project is a link to its list; a zero is text, and one that can't be read is "–".
+- A fold is a `<details>`: it works without a script (one opened before the script was ready stays open and tells the host), and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
+  inside, focus goes to its header. The header is one control, so `detail` holds no link or button.
+- Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
+- The toolbar holds no values: the controls in it are the host's, and so are `active`, the counts and the address. Pass `onClear` only while there is something to clear, and
+  give the Search field no `results`: the toolbar announces the count.
+- In a place at most 750px wide the filters fold behind "Filters · 2". There a filter shows its `chips` under its `label`; one without them keeps its `control`. The count is not
+  on screen there, but still announced.
+- `onSelect` adds "Select". While the host passes a `selection`, "2 selected", what it holds and Cancel take the place of the tools, which stay in the page with what was typed in them.
+  Focus moves to the bar and back to "Select". The checkboxes go in the `lead` of the rows.
+- `state="end"` says "That's everything" and takes the focus of the button. A list with one page needs no Show more.
+- An empty state is for a read that worked and found nothing; one that failed is an alert. When its button brings rows back, the host gives focus to the search.
+- The second press of a double click on Clear, Select, Cancel or Show more is refused where it would hit what stands there now, for half a second and only at that place.
+- Give a skeleton the `layout` of its list: the rows then come in the same columns, and with a preset's name its cards are as high as that preset's usual ones. Rows with a second line need `note`.
+
+`src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
+`apps/control-plane/e2e/specs/` the browser tests.
+
+## Feedback and forms
+
+The same contract. What went wrong stays on the page until it is dealt with; only a success goes away by itself.
+
+```tsx
+const { toasts, show, dismiss } = useToasts();
+<Toasts toasts={toasts} onDismiss={dismiss} />
+<form onChange={() => setState('dirty')}>
+  <FormSection title="Identity"><Field label="Name"><TextField name="name" /></Field></FormSection>
+</form>
+<SaveBar state={state} change="1 unsaved change: name" onSave={save} onDiscard={reset} onReview={compare} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Toasts** (React only) | `toasts` (`id`, `text`, `tone`: `success` or `error`, one `action`), `onDismiss`, `label`; `useToasts()` keeps the list | `--toast-bottom`, `--toast-layer` | `list`, `toast`, `glyph`, `text`, `spoken` |
+| **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
+| **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
+| **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `time`, `actions` |
+
+- One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
+  `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
+- A success goes after 6 seconds, with an action after 10, but never while the pointer or focus is on one. An error stays until it is closed.
+- An inline alert stands above the rows of a **partial** read; the host keeps showing them. Name what is missing in `sources`; without them the alert says that it is not known.
+- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away: pass `focusAfter`, such as a ref to
+  the list with `tabIndex={-1}`, or focus is lost with the button. `takeFocus` is for an error in the place of a whole page.
+- **Freshness line** takes the time of the last refresh that worked, so leave it as it is when one fails, and say that in an alert. The host moves `now` on. A time that can't be read is
+  "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
+- A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
+- **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
+  until it is saved; it is cut after three lines.
+- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away.
+- Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
+- The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, so that a field reached with Tab is not under it.
+- Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move: the second press of a double-click never lands on another button.
+
+`src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 
 ## Tokens
 

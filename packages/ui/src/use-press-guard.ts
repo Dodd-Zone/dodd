@@ -8,9 +8,10 @@ const SETTLE_MS = 500;
  * to be meant for it, such as the second press of a double-click on the button it replaced. Keys always count.
  * The time runs from the moment the control appeared. A refused press does not start it again, so someone who keeps
  * tapping gets through.
+ * Where controls change places more than once, pass a text that changes with them.
  */
-export function usePressGuard(shown: boolean): (e: MouseEvent) => boolean {
-  const since = useRef(0);
+export function usePressGuard(shown: boolean | string): (e: MouseEvent) => boolean {
+  const since = useRef(-Infinity); // not 0, which is when the page began
   useLayoutEffect(() => {
     if (shown) since.current = performance.now();
   }, [shown]);

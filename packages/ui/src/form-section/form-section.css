@@ -1,0 +1,39 @@
+/* Form section: a box of fields that belong together, and rows of short fields in it. Needs tokens.css, and field.css for its fields.
+   Knobs: --form-section-padding, --form-section-gap, --form-section-column (the least width of a field in a row). Parts: head, title, note. */
+.dodd-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-section-gap, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--form-section-padding, var(--dodd-space-xl));
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text);
+}
+
+.dodd-form-section > [data-part='head'] { display: grid; gap: var(--dodd-space-xs); min-width: 0; overflow-wrap: anywhere; }
+.dodd-form-section > [data-part='head'] > [data-part='title'] {
+  min-width: 0;
+  margin: 0;
+  font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
+}
+.dodd-form-section > [data-part='head'] > [data-part='note'] {
+  min-width: 0;
+  margin: 0;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--form-section-column, 200px)), 1fr));
+  align-items: start;
+  gap: var(--form-section-gap, calc(var(--dodd-space-lg) + var(--dodd-space-xs))) var(--dodd-space-lg);
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .dodd-form-section { padding: var(--form-section-padding, var(--dodd-space-lg)); }
+}
