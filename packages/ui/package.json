@@ -114,7 +114,11 @@
     "./choice-chips.css": "./src/choice-chips/choice-chips.css",
     "./switch": "./src/switch/Switch.tsx",
     "./switch.css": "./src/switch/switch.css",
-    "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
+    "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE",
+    "./examples.css": null,
+    "./*/html": "./src/*/html.ts",
+    "./*.css": "./src/*/*.css",
+    "./*": "./src/*/index.ts"
   },
   "scripts": {
     "build": "node scripts/build-tokens.mjs && node scripts/vendor-icons.mjs",

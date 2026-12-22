@@ -1,10 +1,11 @@
 // Hermetic self-test: tokens, contrast, focus, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, sep } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
@@ -26,6 +27,9 @@ const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node
 console.error = (...args: unknown[]) => assert.fail(`console.error: ${args.map(String).join(' ')}`);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
+const packageRequire = createRequire(import.meta.url);
+/** The file a user of the package gets for `@dodd/ui/<entry>`, from the package folder. Throws when there is none. */
+const entry = (name: string) => relative(root, packageRequire.resolve(`@dodd/ui/${name}`)).split(sep).join('/');
 let passed = 0;
 const test = (name: string, fn: () => void) => {
   fn();
@@ -237,7 +241,27 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
   // Nothing styles plain :focus, removes an outline or draws the ring as a shadow.
   assert.equal(css.match(/:focus(?!-visible)|outline:\s*(?:none|0)|box-shadow|#[0-9a-f]{3,8}\b/i), null);
   for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
-  assert.equal(JSON.parse(read('package.json')).exports['./focus.css'], './src/focus/focus.css');
+  assert.equal(entry('focus.css'), 'src/focus/focus.css');
+});
+
+test('package entries: the listed ones keep their files, a new component needs no line, nothing internal is reachable', () => {
+  const listed: Record<string, string | null> = JSON.parse(read('package.json')).exports;
+  const names = Object.keys(listed).filter((name) => name !== '.' && !name.includes('*') && listed[name] !== null);
+  for (const name of names) assert.equal(`./${entry(name.slice(2))}`, listed[name], name);
+  // The patterns reach <name>/index.ts, <name>/html.ts and <name>/<name>.css. A file they reach that has no line
+  // is only right in a component folder with an index.ts, and then under that component's name.
+  const targets = new Set(Object.values(listed));
+  const files = readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).map((f) => f.split(sep).join('/'));
+  for (const f of files) {
+    const name = f.slice(0, f.lastIndexOf('/'));
+    const as = f === `${name}/index.ts` ? name : f === `${name}/html.ts` ? `${name}/html` : f === `${name}/${name}.css` ? `${name}.css` : null;
+    if (!name || !as || targets.has(`./src/${f}`) || listed[`./${as}`] === null) continue;
+    assert.ok(!name.includes('/') && files.includes(`${name}/index.ts`), `${f} is reachable as @dodd/ui/${as}`);
+    assert.equal(entry(as), `src/${f}`);
+  }
+  for (const name of ['use-press-guard', 'use-press-guard.ts', 'key/tree', 'key/tree.ts', 'time/words', 'examples', 'examples.css', 'examples/actions', 'src/key/tree.ts', 'package.json', 'scripts/build-tokens.mjs']) {
+    assert.throws(() => entry(name), `@dodd/ui/${name} is reachable`);
+  }
 });
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
@@ -272,7 +296,7 @@ test('component CSS: colours from tokens only, every knob and part named in the 
     }
     for (const [, part] of rules.matchAll(/data-part='([a-z-]+)'/g)) assert.ok(header.slice(header.indexOf('Parts:')).includes(part), `${name}: part ${part} is not documented`);
     assert.ok(!/outline:\s*(?:none|0)/.test(rules), `${name}: removes the focus ring`);
-    assert.equal(JSON.parse(read('package.json')).exports[`./${name}.css`], `./src/${name}/${name}.css`);
+    assert.equal(entry(`${name}.css`), `src/${name}/${name}.css`);
   }
 });
 
