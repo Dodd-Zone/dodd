@@ -20,7 +20,7 @@ function whatWaits(waiting: string[]): string {
 
 export function VersionAlerts({ install, waiting, update, check }: { install: NonNullable<VersionsPage["install"]>; waiting: string[]; update: Update; check: ReturnType<typeof useReleaseCheck> }) {
   const failed = check.run?.status === "failed" && !check.running;
-  const job = <TextLink as={Link} href={CHECK_JOB} label="Open the job" />;
+  const job = <TextLink as={Link} href={CHECK_JOB} kind="filter" label="Open the job" />;
   return (
     <>
       {install.staging ? <InlineAlert tone="info" text="This is the staging dashboard: the development copy of the core on a copy of the workspace. Updates are for the real one: release from the development clone, then update there." /> : null}
@@ -43,7 +43,7 @@ export function VersionAlerts({ install, waiting, update, check }: { install: No
       {failed ? <InlineAlert tone="error" text="The last run of the release check failed." sources={check.run?.error ? [{ name: "Release check", reason: check.run.error }] : undefined} action={job} /> : null}
       {check.stuck ? <InlineAlert tone="warning" text="A release check started and never finished. The dashboard may have stopped during it." action={job} /> : null}
       {check.note ? <InlineAlert tone="warning" text={check.note} /> : null}
-      {check.paused ? <InlineAlert tone="info" text="Scheduled jobs are paused, so releases are not checked every day. Check for releases still works." action={<TextLink as={Link} href="/system" label="Open Jobs" />} /> : null}
+      {check.paused ? <InlineAlert tone="info" text="Scheduled jobs are paused, so releases are not checked every day. Check for releases still works." action={<TextLink as={Link} href="/system" kind="filter" label="Open Jobs" />} /> : null}
     </>
   );
 }

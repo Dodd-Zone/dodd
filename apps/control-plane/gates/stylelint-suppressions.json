@@ -50,7 +50,7 @@
   },
   "apps/control-plane/app/styles/library-health.css": {
     "selector-disallowed-list": {
-      "count": 72
+      "count": 41
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -78,12 +78,12 @@
   },
   "apps/control-plane/app/styles/packs.css": {
     "selector-disallowed-list": {
-      "count": 49
+      "count": 44
     }
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 12
+      "count": 11
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -155,7 +155,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 223
+      "count": 163
     }
   },
   "apps/control-plane/app/styles/tasks.css": {

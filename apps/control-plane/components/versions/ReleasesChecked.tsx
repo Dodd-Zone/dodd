@@ -9,7 +9,7 @@ import type { VersionsPage } from "@/lib/pages/versions";
 /** "Releases checked 2h ago", for the line beside the page's title. */
 export function ReleasesChecked({ view }: { view: Loading<VersionsPage> }) {
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const last = useLastView<VersionsPage>(view, { rows: [], about: {}, core: [], install: null, checkedAt: null });
+  const last = useLastView<VersionsPage>(view, { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null });
   if (!last?.install) return "\u00a0";
   return last.checkedAt ? <>Releases checked <Time value={last.checkedAt} now={last.asOf} timeZone={timeZone} format="ago" exact={false} /></> : "Releases not checked yet";
 }

@@ -49,7 +49,7 @@ async function stop(page, on = {}) {
     const answer = on[name];
     if (answer === undefined) return route.abort();
     const body = typeof answer === "function" ? await answer(request) : answer;
-    return route.fulfill({ status: body.status ?? 200, json: body.json ?? body });
+    return route.fulfill({ status: body.http ?? 200, json: body.json ?? body });
   });
   return calls;
 }
@@ -124,7 +124,7 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
     assert.deepEqual([at.pathname, Object.fromEntries(at.searchParams)], ["/system", Object.fromEntries(new URL(url(to)).searchParams)], from);
   }
   await go(url("&pack=core"));
-  await panel(page).getByText("Full check").waitFor();
+  await panel(page).getByRole("heading", { name: "Full check" }).waitFor();
   await go(url("&pack=maps"));
   await panel(page).getByText(/needs|requires/i).first().waitFor();
   await go(url("&pack=never-there"));
@@ -204,6 +204,28 @@ flow("versions.states", desktop, async ({ page, go }) => {
   }
 });
 
+flow("versions.unreadable", desktop, async ({ page, go }) => {
+  await stop(page);
+  const file = path.join(ws, "dodd.config.yaml");
+  const good = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, "moduleRoots: 5\n");
+  try {
+    await go(url());
+    const said = alert(page, "Some of this page could not be read: dodd.config.yaml");
+    await said.waitFor();
+    assert.equal(await page.getByText("No pack is installed").count(), 0, "packs that are not known are not said to be none");
+    await said.getByText("Details").click();
+    await said.getByText("The settings of this workspace are not valid, so its packs are not loaded.").waitFor();
+    assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
+    fs.writeFileSync(file, good);
+    await said.getByRole("button", { name: "Retry" }).press("Enter");
+    await row(page, "worktrees").waitFor();
+    await said.waitFor({ state: "detached" });
+  } finally {
+    fs.writeFileSync(file, good);
+  }
+});
+
 flow("versions.update", desktop, async ({ page, go }) => {
   let plan = PLAN;
   let status = null;
@@ -254,7 +276,7 @@ flow("versions.running", desktop, async ({ page, go }) => {
 });
 
 flow("versions.restart", desktop, async ({ page, go }) => {
-  let answer = { status: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } };
+  let answer = { http: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } };
   const calls = await stop(page, { "GET /api/install/update": { status: { state: "restarted", at: new Date(Date.now() + 60_000).toISOString() } }, "POST /api/install/update": () => answer });
   await go(url());
   const yes = async () => {
@@ -289,7 +311,7 @@ flow("versions.switch", desktop, async ({ page, go }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   assert.match(await panel(page).innerText(), /Turned off; its settings/, "what was said stays when the width changes");
 
-  answer = { status: 500, json: { error: "The registry of this PC is locked." } };
+  answer = { http: 500, json: { error: "The registry of this PC is locked." } };
   await page.setViewportSize({ width: 1440, height: 900 });
   await it.press("Space");
   await page.getByText("The registry of this PC is locked.").first().waitFor();

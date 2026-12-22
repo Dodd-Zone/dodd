@@ -55,7 +55,7 @@ export function writeVersions(ws) {
     pack(ws, "notes", "1.0.0"),
     pack(ws, "worktrees", "2.1.0"),
   ];
-  put(path.join(ws, "dodd.config.yaml"), `workspace: { timezone: Europe/Berlin }\nmoduleRoots:\n${roots.join("")}`);
+  put(path.join(ws, "dodd.config.yaml"), `moduleRoots:\n${roots.join("")}`);
   put(state(ws, "machine.yaml"), "version: 1\npackOverrides:\n  notes: { enabled: false }\n");
   writeCheck(ws);
 }

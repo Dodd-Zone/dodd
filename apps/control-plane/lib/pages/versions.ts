@@ -2,6 +2,7 @@
 // what stands under the rows. Read from this PC only; the release check, a job, is what asks for new releases.
 // Pinned by scripts/versions.selftest.ts.
 
+import { loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadedPacks, type PackAboutData } from "@/lib/data/pack-about";
 import { getInstallStatus, type InstallStatus } from "@/lib/data/install";
@@ -32,6 +33,8 @@ export interface VersionsPage {
     /** Packs that the shared list names and this PC does not have. */
     absent: { pack: string; message: string }[];
   } | null;
+  /** False: the workspace's settings, which name the packs, could not be read. */
+  packsRead: boolean;
   checkedAt: string | null;
 }
 
@@ -49,7 +52,7 @@ function coreFacts(s: InstallStatus): Detail[] {
   ];
 }
 
-export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, core: [], install: null, checkedAt: null } as VersionsPage, async () => {
+export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null } as VersionsPage, async () => {
   const partial: PageError[] = [];
   const read = async <T,>(name: string, use: string, work: () => T | Promise<T>, blank: T): Promise<T> => {
     try {
@@ -63,6 +66,9 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
   const states = await read<PackStateRow[]>("Pack states", "Which packs are on is not known, so none can be switched here. Check .dodd/machine.yaml, then retry.", () => packStates(ROOT, WORKSPACE_ROOT), []);
   const { packs, about, facts } = await read("Pack contents", "Pages and jobs of the packs are missing.", loadedPacks, { packs: [], about: () => ({}), facts: {} });
   if (partial.length === 3) throw new Error(partial[0]!.reason);
+  // Settings that are not valid name no pack, and that must not look like "no pack is installed".
+  const settings = loadWorkspaceConfig(WORKSPACE_ROOT).error;
+  if (settings) partial.push({ name: "dodd.config.yaml", reason: `The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry. The system says: ${bare(settings.replace(/\n\s*/g, " "))}` });
   if (s?.migrationsError) partial.push({ name: "Migrations", reason: `Which migrations wait is not known. The system says: ${bare(s.migrationsError)}` });
 
   const now = Date.now();
@@ -87,6 +93,7 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
       history: historyRows(s, now),
       absent: s.packNotes,
     },
+    packsRead: !settings,
     checkedAt: s?.lastCheck?.checkedAt ?? null,
     counts: { waiting: s ? rows.filter((r) => r.newer).length : null },
     partial,

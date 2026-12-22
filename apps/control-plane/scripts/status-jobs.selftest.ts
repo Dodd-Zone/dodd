@@ -95,7 +95,7 @@ check("versions layout: a release folder detached at its tag is ok", () => {
 });
 check("versions layout: on a branch, or detached off its tag, warns", () => {
   assert.deepEqual(versionHealth({ ...folder, branch: "main" }, NOW).reasons, ["a release folder on branch main, not detached at its tag"]);
-  assert.deepEqual(versionHealth({ ...folder, atTag: null }, NOW).reasons, ["not at a release tag: prod takes only releases"]);
+  assert.deepEqual(versionHealth({ ...folder, atTag: null }, NOW).reasons, ["not at a release tag"]);
   assert.equal(versionHealth({ ...folder, uncommitted: 2 }, NOW).tone, "warn");
 });
 check("versions layout: a pack is found by its repo name in the release check and a CLI receipt", () => {

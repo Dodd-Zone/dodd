@@ -31,10 +31,10 @@ const Folds = ({ rows, clock }: { rows: FoldRow[]; clock: RowClock }) => rows.ma
   </Disclosure>
 ));
 
-export function VersionSections({ page: { install, rows }, clock }: { page: VersionsPage; clock: RowClock }) {
+export function VersionSections({ page: { install, rows, packsRead }, clock }: { page: VersionsPage; clock: RowClock }) {
   return (
     <div className="dodd-versions">
-      {rows.length === 1 ? <p>No pack is installed. Packs add pages, jobs and connections. A pack&apos;s own instructions say how to install it.</p> : null}
+      {packsRead && rows.length === 1 ? <p>No pack is installed. Packs add pages, jobs and connections. A pack&apos;s own instructions say how to install it.</p> : null}
       {install ? (
         <>
           {install.migrated !== null || install.migrations.length ? (
@@ -55,7 +55,7 @@ export function VersionSections({ page: { install, rows }, clock }: { page: Vers
           <Section title="Waiting for a release">
             {install.unreleased.length ? <Folds rows={install.unreleased} clock={clock} /> : <p>{install.noneUnreleased}</p>}
           </Section>
-          <Section title="Update history" action={<TextLink as={Link} href="/system?job=release-check" label="View the release check job" />}>
+          <Section title="Update history" action={<TextLink as={Link} href="/system?job=release-check" kind="more" label="View the release check job" />}>
             <Folds rows={install.history} clock={clock} />
           </Section>
           {install.absent.length ? (

@@ -23,7 +23,7 @@ import { useUpdate } from "./use-update";
 import { VersionAlerts } from "./VersionAlerts";
 import { VersionSections } from "./VersionSections";
 
-const BLANK: VersionsPage = { rows: [], about: {}, core: [], install: null, checkedAt: null };
+const BLANK: VersionsPage = { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null };
 
 /** A row as it stands after the last press of its switch, until the page that is read again says the same. */
 function afterSwitch(row: VersionRow, press: SwitchPress | undefined): VersionRow {

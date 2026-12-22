@@ -81,7 +81,7 @@ export function versionHealth(f: VersionFacts, now: number = Date.now()): Versio
     else if (now - at > CHECK_STALE_MS) warn.push(`releases last checked ${Math.floor((now - at) / 86_400_000)} days ago`);
   }
   if (!f.staging) {
-    if (!f.atTag) warn.push("not at a release tag: prod takes only releases");
+    if (!f.atTag) warn.push("not at a release tag");
     if (f.layout === "versions") {
       if (f.branch) warn.push(`a release folder on branch ${f.branch}, not detached at its tag`);
     } else if (f.branch !== undefined && f.branch !== "main") warn.push(`on branch ${f.branch ?? "(detached)"}, not main`);
