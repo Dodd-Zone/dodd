@@ -26,8 +26,12 @@
 /* The title takes the width it needs; the line beside it gives way first. */
 .topbar [data-part='heading'] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--dodd-space-lg); }
 @media (min-width: 761px) {
-  /* Beside a line the title takes at most this much, so that a long one can't push the line out. */
-  .topbar [data-part='heading']:has(p) { grid-template-columns: fit-content(70%) minmax(0, 1fr); }
+  /* Title and line both need no more than their text. Where they don't fit, the title has 70% of the bar and the line the rest; what one of
+     them leaves goes to the other. The pixel keeps them on one line when the widths are rounded. */
+  .topbar [data-part='heading']:has(p) { display: flex; flex-wrap: wrap; }
+  .topbar [data-part='heading']:has(p) > .dodd-trail { flex: 0 0 100%; }
+  .topbar [data-part='heading']:has(p) > h1 { flex: 1 1 70%; max-width: max-content; min-width: 0; }
+  .topbar [data-part='heading']:has(p) > p { flex: 1 1 calc(30% - var(--dodd-space-lg) - 1px); max-width: max-content; min-width: 0; }
 }
 .topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }

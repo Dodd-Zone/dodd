@@ -65,6 +65,13 @@ flow("page-kit.more", desktop, async ({ page, ctx, base, go }) => {
   await openedRow(page);
   await page.goBack();
   await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2], [name, true], "Back finds the row where it was"));
+  // The same after the record was read again: Next then forgets the list, so the one of loading.tsx comes before the real one.
+  await row.press("Enter");
+  await openedRow(page);
+  await Promise.all([page.waitForResponse((r) => r.url().includes("_rsc=") && r.url().includes("/T-")), page.getByRole("button", { name: "Read again" }).click()]);
+  await page.getByText("Read 2 times").waitFor();
+  await page.goBack();
+  await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await count(page)], [name, true, "100 of 120"], "Back after a refresh finds it, too"));
   // With the key: this button stands where "Show 50 more" was, and a press there within half a second counts as a double click.
   await page.getByRole("button", { name: "Show 20 more" }).press("Enter");
   await says(page, "120 of 120");
@@ -196,9 +203,14 @@ flow("page-kit.phone", { kinds: ["phone"] }, async ({ page, go }) => {
 flow("page-kit.top-bar", { kinds: ["tablet"] }, async ({ page, go }) => {
   await go(URL_);
   // A long title leaves room for the line beside it, and tabs that don't fit fade.
+  const parts = () => page.evaluate(() => ["[data-part='heading']", "h1", "p"].map((s) => { const r = document.querySelector(`.topbar ${s}`).getBoundingClientRect(); return { width: r.width, top: r.top, end: r.right }; }));
   await page.evaluate(() => { document.querySelector(".topbar h1").textContent = "A record with a very long name ".repeat(6); });
-  const line = await page.locator(".topbar p").evaluate((e) => e.getBoundingClientRect().width);
-  assert.ok(line >= 60, `the line beside the title is ${line}px`);
+  const [bar, , line] = await parts();
+  assert.ok(line.width > bar.width * 0.2 && line.top < bar.top + 30, `the line beside the title: ${JSON.stringify([bar, line])}`);
+  // A short line leaves the rest to the title.
+  await page.evaluate(() => { document.querySelector(".topbar p").textContent = "2 open"; });
+  const [whole, title, short] = await parts();
+  assert.ok(title.width > whole.width * 0.7 && Math.abs(short.end - whole.end) <= 2, JSON.stringify([whole, title, short]));
   await go("/library/health");
   const tabs = page.locator(".canvas > .dodd-tabs");
   await tabs.evaluate((e) => { e.style.width = "300px"; });

@@ -8,9 +8,9 @@ import type { Loading } from "@/components/page/use-page-view";
 import type { ExampleTask } from "./example-data";
 
 const STATUS = { open: "Open", todo: "To do", doing: "Doing", waiting: "Waiting", done: "Done" };
-const fields = (rows: ExampleTask[]) => ({
+const fields = (view?: { rows: ExampleTask[] }) => ({
   q: search<ExampleTask>("Search tasks", (t) => [t.id, t.title, t.project]),
-  project: choose<ExampleTask>("Project", [...new Set(rows.map((t) => t.project))].sort(), (t) => t.project, "No project"),
+  project: choose<ExampleTask>("Project", [...new Set(view?.rows.map((t) => t.project))].sort(), (t) => t.project, "No project"),
   owner: pick<ExampleTask>("Owner", { me: "Me", agent: "Agent" }, (t) => t.owner),
   status: pick<ExampleTask>("Status", STATUS, (t) => (t.status === "done" ? "done" : ["open", t.status]), "open"),
   sort: order<ExampleTask>({

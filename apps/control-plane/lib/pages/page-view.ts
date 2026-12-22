@@ -4,7 +4,9 @@
 // no try/catch and a failure can't look like an empty page.
 //
 // A page does not wait for its loader. It hands the promise on (<ListPage view={loadX()}>), so its title, tabs and toolbar are
-// sent first. Pinned by scripts/page-kit.selftest.ts and scripts/page-reads.selftest.ts.
+// sent first. For the same reason notFound() and redirect() have no effect in the loader of such a page: the answer is on its way.
+// The page decides that itself, before it hands the loader on; only a page that awaits its loader can leave it to the loader.
+// Pinned by scripts/page-kit.selftest.ts and scripts/page-reads.selftest.ts.
 
 import { cache } from "react";
 import { unstable_rethrow } from "next/navigation";
@@ -53,7 +55,7 @@ export function pageLoader<T extends object, P extends (string | number | undefi
     try {
       return { ...facts(), ...(await read(...params)) };
     } catch (err) {
-      unstable_rethrow(err); // notFound() and redirect() are Next's own
+      unstable_rethrow(err); // notFound() and redirect(), for a page that awaits its loader
       const reason = err instanceof Error ? err.message : String(err);
       log.error(`${name} could not be read`, { reason });
       return { ...blank, ...facts(), error: { name, reason } };

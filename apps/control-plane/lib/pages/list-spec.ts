@@ -38,7 +38,7 @@ export const pick = <R>(label: string, options: Record<string, string>, of: List
   options: [{ value: ALL, label: "All" }, ...Object.entries(options).map(([value, name]) => ({ value, label: name }))],
 });
 
-/** Values that come from the data, such as project keys, or All. A link may name several of them. `none` is a row without one. */
+/** Values that come from the data, such as project keys, or All. A link may name several of them. `none` names the choice for the rows that have none (the value NONE). */
 export const choose = <R>(label: string, values: readonly string[], of: ListField<R>["of"], none = "None"): ListField<R> => ({
   kind: "filter", label, of, param: many(values),
   options: [{ value: "", label: "All" }, ...values.map((value) => ({ value, label: value === NONE ? none : value }))],

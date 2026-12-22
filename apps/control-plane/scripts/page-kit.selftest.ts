@@ -45,7 +45,7 @@ test("a loader never throws, and a failed read is not an empty one", async () =>
   assert.deepEqual([bad.rows, bad.error], [[], { name: "items", reason: "no such folder" }]);
   assert.ok(Date.parse(bad.asOf) > 0);
   const gone = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
-  await assert.rejects(pageLoader("items", {}, () => { throw gone; })(), "notFound() is Next's own");
+  await assert.rejects(pageLoader("items", {}, () => { throw gone; })(), "notFound() reaches a page that awaits its loader");
 });
 
 test("a loader that reads without giving way starts once the page had its turns", async () => {
@@ -73,7 +73,7 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const draw = (over: Partial<PageView<{ rows: Item[] }>>, query = "", more = {}) => {
     const view = { rows: ITEMS, partial: [], counts: {}, asOf: "2026-12-22T10:00:00Z", ...over };
-    const list = h(ListPage<Item>, { view, noun: ["item", "items"], layout: { status: 80 }, fields: FIELDS, row: (r) => h(Row, { key: r.title, title: r.title, href: "/x" }), ...more });
+    const list = h(ListPage<{ rows: Item[] }>, { view, noun: ["item", "items"], layout: { status: 80 }, fields: FIELDS, row: (r) => h(Row, { key: r.title, title: r.title, href: "/x" }), ...more });
     const html = renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, list)));
     return { rows: html.match(/class="dodd-row"/g)?.length ?? 0, count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1], html };
   };

@@ -31,7 +31,7 @@ export function useListFocus(pageSize: number, ready: boolean) {
     const key = placeKey();
     const kept = key && sessionStorage.getItem(key);
     if (!kept) return;
-    sessionStorage.removeItem(key);
+    // It stays in the storage until a list has gone back to it: the copy that loading.tsx draws comes first and never has rows.
     back.current = JSON.parse(kept) as Place;
     setLimit(back.current.limit);
   }, []);
@@ -40,6 +40,7 @@ export function useListFocus(pageSize: number, ready: boolean) {
     const place = back.current;
     if (place && ready && limit >= place.limit) {
       back.current = null;
+      sessionStorage.removeItem(placeKey() ?? "");
       rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
       scrollers().forEach((el, i) => { if (el) el.scrollTop = place.tops[i] ?? 0; });
     }

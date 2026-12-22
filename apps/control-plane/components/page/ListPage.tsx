@@ -26,14 +26,17 @@ export interface RowClock {
   timeZone: string;
 }
 
-export interface ListPageProps<R> {
+type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
+
+/** `V`: what the page's loader returns: its rows, and whatever else its choices come from. */
+export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** `loadX()`, not awaited. */
-  view: Loading<{ rows: R[] }>;
+  view: Loading<V>;
   /** One record and several: ["roadmap", "roadmaps"]. */
   noun: readonly [one: string, many: string];
   layout: RowListProps["layout"];
-  /** A function where the choices come from the rows, such as the projects. Until those are read it gets none. */
-  fields: ListFields<R> | ((rows: R[]) => ListFields<R>);
+  /** A function where the choices come from the data, such as the projects of the rows. It gets nothing until that is read. */
+  fields: ListFields<R> | ((view: V | undefined) => ListFields<R>);
   /** A Row with a `key`. */
   row: (row: R, clock: RowClock) => ReactElement;
   /** Fields held at a value, for the same list inside a project: no control, not in the address, and "of M" counts inside it. */
@@ -42,7 +45,7 @@ export interface ListPageProps<R> {
   groups?: { of: (row: R) => string; head: (id: string, rows: R[]) => Omit<GroupHeaderProps, "children"> };
   /** An event stream that says when to read again. */
   events?: string;
-  /** For a list without records. Default: "No roadmaps yet". */
+  /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
   none?: string;
   pageSize?: number;
   /** The rows without content of the first load: about as many as come, and `note` if they have a second line. */
@@ -53,24 +56,25 @@ export interface ListPageProps<R> {
   panel?: ReactNode;
 }
 
-export function ListPage<R>({ view: given, noun: [one, many], layout, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<R>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
+  type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const arrived = usePageView(given, { rows: [] as R[] });
+  const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
   // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
   const [view, setView] = useState(arrived);
   const [good, setGood] = useState(arrived?.error ? null : arrived);
   if (arrived && arrived !== view) setView(arrived);
   if (arrived && !arrived.error && arrived !== good) setGood(arrived);
 
-  const fields = typeof of === "function" ? of(good?.rows ?? []) : of;
+  const fields = typeof of === "function" ? of(good ?? undefined) : of;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
   const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
-  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(view));
+  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good));
   const search = useRef<HTMLInputElement>(null);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
   const open = Object.fromEntries(free);
-  const scope = matching(fields, fixed, good?.rows ?? []);
+  const scope = matching<R>(fields, fixed, good?.rows ?? []);
   const found = matching(open, values, scope);
   const grouped = new Map<string, R[]>();
   for (const r of found) {
