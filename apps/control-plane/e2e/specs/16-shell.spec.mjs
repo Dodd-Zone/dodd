@@ -38,15 +38,16 @@ const ROUTES = [
   ["/system?tab=activity&days=30&area=task", "/activity?days=30&area=task", "Activity", "activity", "feed"],
   ["/system", "/system", "System", "system", "jobs"],
   ["/pulse?job=notes-digest", "/system?tab=jobs&job=notes-digest", "System", "system", "jobs"],
-  ["/status", "/status", "System", "system", "status"],
-  ["/packs", "/packs", "System", "system", "packs"],
+  ["/system?tab=versions", "/system?tab=versions", "System", "system", "versions"],
+  ["/status", "/system?tab=versions", "System", "system", "versions"],
+  ["/packs", "/system?tab=versions", "System", "system", "versions"],
+  ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "System", "system", "versions"],
   // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
   ["/tasks/T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
   ["/review/question/Q-1", "/?question=Q-1", "Today", "today", ""],
   ["/review/feedback/f-1", "/review", "Review", "review", ""],
-  ["/system?tab=versions", "/status?tab=versions", "System", "system", "status"],
   ["/system?tab=providers", "/system?tab=providers", "System", "system", "jobs"],
 ];
 const KEYS = [["1", "/"], ["2", "/review"], ["3", "/projects"], ["4", "/tasks"], ["5", "/library"], ["6", "/sessions"], ["7", "/system"]];
@@ -149,7 +150,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
 
     // Number keys 1-7 open the destinations, without boxes drawn.
     for (const [key, to] of KEYS) {
-      await go("/status");
+      await go("/system?tab=versions");
       await page.locator("body").click({ position: { x: 700, y: 600 } }).catch(() => {});
       await page.keyboard.press(key);
       await page.waitForURL((u) => u.pathname === to, { timeout: 15_000 });
@@ -226,7 +227,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     sections: [...d.querySelectorAll("h3")].map((h) => h.textContent.trim()),
     foot: d.querySelector(".phone-more-foot").textContent,
   }));
-  for (const h of ["/projects", "/library/lessons", "/activity", "/status", "/packs", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
+  for (const h of ["/projects", "/library/lessons", "/activity", "/system?tab=versions", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
   assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its tabs, not More");
   assert.deepEqual(more.sections, ["Projects", "Knowledge", "Activity", "System", "Installed packs", "Work"]);
   assert.match(more.foot, /Fixture Owner · Owner/);

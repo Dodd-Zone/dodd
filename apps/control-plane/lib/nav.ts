@@ -7,7 +7,7 @@
 //   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
 //   Knowledge  Library, Lessons, Proposals, Next steps, Project context, Health
 //   Activity   Sessions, Feed
-//   System     Jobs, Dodd status, Packs
+//   System     Jobs, Versions and updates
 // The rail follows the address (D55): /missions/<slug> marks Work, whatever
 // project the mission belongs to. Every page keeps its address; one that moves
 // has a row in lib/redirects.mjs. A destination opens its first tab (Work opens
@@ -69,7 +69,7 @@ const DESTINATIONS: PageDef[] = [
   { id: "work", href: "/tasks", label: "Work", icon: "task", group: "work" },
   { id: "knowledge", href: "/library", label: "Knowledge", icon: "book", group: "knowledge" },
   { id: "activity", href: "/sessions", label: "Activity", icon: "pulse", group: "activity" },
-  { id: "system", href: "/system", label: "System", icon: "server", group: "system" },
+  { id: "system", href: "/system", label: "System", icon: "server", group: "system", also: ["/packs"] }, // a pack's own pages
 ];
 
 /** Pages inside a destination that every workspace has. */
@@ -83,11 +83,10 @@ export const CORE_PAGES: PageDef[] = [
   { id: "health", href: "/library/health", label: "Health", icon: "success", group: "knowledge" },
   // Activity: the feed of what changed (/system?tab=activity until v0.53).
   { id: "feed", href: "/activity", label: "Feed", icon: "list", group: "activity" },
-  // System: the scheduled jobs (/pulse until v0.50) and the installed packs.
+  // System: the scheduled jobs (/pulse until v0.50), and the core and the packs.
   { id: "jobs", href: "/system", label: "Jobs", icon: "job", group: "system", also: ["/pulse"] },
-  { id: "packs", href: "/packs", label: "Packs", icon: "layers", group: "system" },
-  // Replaces Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
-  { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions", ready: false },
+  // Was Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
+  { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions" },
   { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers", ready: false },
   { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback", ready: false },
 ];
@@ -100,21 +99,19 @@ export const WORKSPACE_PAGES: PageDef[] = [
   { id: "inbox", href: "/inbox", label: "Inbox", icon: "inbox", group: "work" },
   { id: "inbound", href: "/inbound", label: "Inbound", icon: "inbox", group: "work" },
   { id: "sessions", href: "/sessions", label: "Sessions", icon: "terminal", group: "activity" },
-  /** This install: the core and pack versions, Update now, migrations. */
-  { id: "status", href: "/status", label: "Dodd status", icon: "layers", group: "system" },
 ];
 
 /** Workspace pages that are always shown: their destination opens them. */
 const ALWAYS = new Set(["library", "sessions"]);
 
 /** Tab order inside each destination (the frames' order); pages not listed follow in display.pages order. */
-const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "status", "packs", "versions", "providers", "feedback"];
+const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "versions", "providers", "feedback"];
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
  *  investigations: a page that was removed.
- *  overview, pulse: the destinations Today and System now. */
-const RETIRED = new Set(["investigations", "overview", "pulse", "today", "missions", "projects", "system"]);
+ *  overview, pulse: the destinations Today and System now. status: Versions and updates, which every workspace has. */
+const RETIRED = new Set(["investigations", "overview", "pulse", "today", "missions", "projects", "system", "status"]);
 
 export interface ResolvedNav {
   /** The rail: destinations in order, each with its pages. */
