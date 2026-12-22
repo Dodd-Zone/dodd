@@ -83,17 +83,24 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | **SearchField** (also `searchFieldHtml`) | `label`, `placeholder`, `results` (a count), and every prop of the `<input>` | `--search-gap`, `--input-height` | `control`, `results`, `clear`, `button`, `tip` |
 | **Checkbox**, **CheckboxGroup**, **RadioGroup** (`choice.css`) | Checkbox: `label` and every prop of the `<input>`. RadioGroup: as Choice chips | `--choice-gap` | `box`, `control`, `label` |
 | **ChoiceChips** | `options` (`value`, `label`, `disabled`), `value` or `defaultValue`, `onValueChange`, `name`, `disabled` | `--chips-gap`, `--chips-height` | `box`, `control`, `label` |
-| **Switch** | `label`, `busy` with `busyLabel`, `error`, `disabledReason`, and every other prop of the `<input>` | `--switch-gap` | `target`, `control`, `state`, `on`, `off`, `busy`, `error`, `reason` |
+| **Switch** | `label`, `disabledReason`, with `checked` also `busy`, `busyLabel` and `error`, and every other prop of the `<input>` | `--switch-gap` | `target`, `control`, `state`, `on`, `off`, `busy`, `error`, `reason` |
 
 - Every input is a native one: `name`, form submit, `ref`, `value` and `defaultValue` (`checked` and `defaultChecked`) work as in React.
   Radio group and Choice chips take a `value` of `null` for "nothing chosen"; without a `name` they post nothing.
-- An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws.
+- Two groups with the same `name` in one form are one group to the browser: choosing in one clears the other.
+- After a form reset, a controlled Switch, Checkbox or Radio group shows its first state until the host renders again: reset the host's state too.
+- An uncontrolled group keeps its choice while other options come and go. When the chosen option itself goes, nothing is chosen; when the option
+  of `defaultValue` comes back, it is chosen again. A choice that has to outlive its option belongs to the host (`value`).
+- An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws;
+  a name that is passed but blank gives "Unnamed field".
 - `group` on a Field is for a RadioGroup, ChoiceChips or CheckboxGroup. A Checkbox has its own label.
 - An error has one live region, in the Field or in the Switch, so it is announced once. Keep the same words while it stays the same error.
 - **Search field:** Escape empties it and is then handled (`defaultPrevented`); in an empty field it goes on to the dialog around it. In the
   plain form the host's script does the filtering and clears the input when the `button` part is pressed; showing and hiding the button is CSS.
-- **Switch:** it shows what is true now. The host sets `busy` while it saves, then the new `checked`, or `error`. An uncontrolled switch
-  moves at once and goes back when an `error` comes. There is no plain `disabled`; a blank reason from data becomes "Cannot be changed here".
+- A dialog around any input must check `isComposing` on Escape: that Escape ends an input method's word, and no input handles it.
+- **Switch:** with `checked` it shows the host's state, also after an error. The host sets `busy` while it saves, then the new `checked`, or
+  `error` with the old one. Without `checked` it is a plain input of a form, and the types refuse `busy` and `error`. There is no plain
+  `disabled`; a blank reason from data becomes "Cannot be changed here".
 - Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
 
 `src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.

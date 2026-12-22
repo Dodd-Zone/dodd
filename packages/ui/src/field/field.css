@@ -15,7 +15,8 @@
 }
 
 .dodd-field > [data-part='label'] {
-  align-self: flex-start;
+  /* At the start of its own direction, where the help and the error start. Not wider than its text: a press beside it does nothing. */
+  align-self: self-start;
   max-width: 100%;
   color: var(--dodd-color-text);
   font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);

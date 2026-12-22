@@ -2,6 +2,7 @@
 import type { ComponentPropsWithRef, KeyboardEvent, MouseEvent, ReactElement } from 'react';
 import { useField } from '../field/Field.tsx';
 import { toReact } from '../react.ts';
+import { textOf, textOr } from '../text.ts';
 import { useTooltip } from '../tooltip/Tooltip.tsx';
 import { searchFieldTree, type SearchFieldOptions } from './tree.ts';
 
@@ -16,7 +17,7 @@ function clear(input: HTMLInputElement): void {
 
 /** Search field: `label` (or a Field) names it, every other prop goes to the `<input>`. Style it with `search-field.css`, `text-field.css` and `tooltip.css`. */
 export function SearchField({ label, placeholder, results, className, onKeyDown, ...rest }: SearchFieldProps): ReactElement {
-  const names = useField('SearchField', { ...rest, 'aria-label': rest['aria-label'] ?? (label === undefined ? undefined : label.trim() || 'Search') });
+  const names = useField('SearchField', { ...rest, 'aria-label': textOf(rest['aria-label']) || (label === undefined ? rest['aria-label'] : textOr(label, 'Search')) });
   const { root, tip } = useTooltip();
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(e);

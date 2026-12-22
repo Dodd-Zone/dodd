@@ -5,6 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { inputExamples } from './examples/inputs.tsx';
 import { Checkbox, CheckboxGroup, ChoiceChips, Field, RadioGroup, SearchField, searchFieldHtml, Switch, Textarea, TextField, type SwitchProps } from './index.ts';
 import { resultWords } from './search-field/tree.ts';
+import { textOf, textOr } from './text.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -20,21 +21,23 @@ const described = (html: string, tag: RegExp) => (attr(html, tag, 'aria-describe
 
 type FieldOptions = Omit<ComponentProps<typeof Field>, 'children'>;
 const inField = (options: FieldOptions, child: ReactElement) => render(h(Field, { ...options, children: child }));
-const OPTIONS = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
-
-test('examples: every plain form is byte for byte the React output, React reports nothing, and no name is used twice', () => {
+/** What React reports while `run` renders. */
+const reported = (run: () => void): unknown[][] => {
   const said: unknown[][] = [];
   const { error } = console;
   console.error = (...args) => { said.push(args); };
-  try {
+  try { run(); } finally { console.error = error; }
+  return said;
+};
+const OPTIONS = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
+
+test('examples: every plain form is byte for byte the React output, React reports nothing, and no name is used twice', () => {
+  assert.deepEqual(reported(() => {
     for (const e of inputExamples) {
       const html = render(e.node);
       if (e.html !== undefined) assert.equal(e.html, html, `${e.component} · ${e.name}`);
     }
-  } finally {
-    console.error = error;
-  }
-  assert.deepEqual(said, []);
+  }), []);
   assert.deepEqual(new Set(inputExamples.filter((e) => e.html).map((e) => e.component)), new Set(['Search field']));
   const names = inputExamples.map((e) => `${e.component} ${e.name}`);
   assert.equal(new Set(names).size, names.length);
@@ -95,6 +98,29 @@ test('a control that nothing names, or in the wrong kind of Field, is refused', 
   assert.throws(() => inField({ label: 'x' }, h(Checkbox, { label: 'x' })), /Checkbox: has its own label/);
 });
 
+test('a name from data that is blank does not throw: the label takes over, or the control says that it has no name', () => {
+  const name = (node: ReactElement, tag = /<input[^>]*>/) => attr(render(node), tag, 'aria-label');
+  const group = /<div[^>]*role="(?:radio)?group"[^>]*>/;
+  for (const blank of ['', '  ', null as never]) {
+    const none = { 'aria-label': blank };
+    assert.equal(name(h(TextField, none)), 'Unnamed field');
+    assert.equal(name(h(Textarea, none), /<textarea[^>]*>/), 'Unnamed field');
+    assert.equal(name(h(SearchField, none)), 'Unnamed field');
+    assert.equal(name(h(Switch, none)), 'Unnamed field');
+    assert.equal(name(h(RadioGroup, { ...none, options: OPTIONS }), group), 'Unnamed field');
+    assert.equal(name(h(CheckboxGroup, { ...none, children: null }), group), 'Unnamed field');
+    assert.equal(name(h(SearchField, { ...none, label: 'Search tasks' })), 'Search tasks');
+    assert.equal(name(h(Switch, { ...none, label: 'Nightly' })), 'Nightly');
+    assert.equal(name(h(SearchField, { label: blank })), 'Search');
+    assert.equal(name(h(Switch, { label: blank })), 'Unnamed switch');
+    assert.equal(name(h(TextField, { ...none, id: 'title' })), undefined, 'a label of the host may point to the id');
+    const inside = inField({ label: 'Owner', group: true }, h(RadioGroup, { ...none, options: OPTIONS }));
+    assert.equal(byId(inside, attr(inside, group, 'aria-labelledby')!), 'Owner');
+  }
+  assert.deepEqual([NaN, Infinity, {}, null, ' '].map((v) => textOr(v, 'none')), Array(5).fill('none'));
+  assert.deepEqual([textOf(0), textOf(' a ')], ['0', 'a']);
+});
+
 test('Search field: names, result words, and one form for both hosts', () => {
   assert.deepEqual([0, 1, 12].map(resultWords), ['No results', '1 result', '12 results']);
   for (const bad of [undefined, null, NaN, -1, 1.5, Infinity, '12', {}]) assert.equal(resultWords(bad), '', String(bad));
@@ -110,7 +136,13 @@ test('options from data: a blank label shows the value, and nothing in a value t
   assert.deepEqual(labels([{ value: 'draft', label: ' ' }, { value: '', label: '' }, { value: 'x', label: undefined as never }, { value: null as never, label: null as never }, { value: 'x', label: 'constructor' }]), ['draft', 'Unnamed', 'x', 'Unnamed', 'constructor']);
   assert.match(render(h(Checkbox, { label: ' ' })), />Unnamed<\/span>/);
   assert.match(render(h(Switch, { label: '' })), /aria-label="Unnamed switch"/);
-  assert.ok(!render(h(ChoiceChips, { 'aria-label': 'x', options: OPTIONS, value: 'gone' })).includes('checked'), 'an unknown value chooses nothing');
+  const checked = (props: object, options: object[]) => [...render(h(ChoiceChips, { 'aria-label': 'x', options: options as never, ...props })).matchAll(/<input[^>]*>/g)].map(([tag]) => tag.includes(' checked='));
+  assert.deepEqual(checked({ value: 'gone' }, OPTIONS), [false, false], 'an unknown value chooses nothing');
+  const odd = [{ label: 'No value' }, { value: null, label: 'Null' }, { value: 'b', label: 'B' }];
+  for (const none of [{}, { value: null }, { defaultValue: null }]) assert.deepEqual(checked(none, odd), [false, false, false], `nothing is chosen: ${JSON.stringify(none)}`);
+  assert.deepEqual(checked({ value: 'b' }, odd), [false, false, true]);
+  assert.deepEqual(checked({ defaultValue: '' }, [{ value: '', label: 'Any' }, ...OPTIONS]), [true, false, false], 'an empty value can be chosen');
+  assert.deepEqual(reported(() => checked({}, [...OPTIONS, ...OPTIONS, ...odd])), [], 'the same value twice is no trouble for React');
 });
 
 test('options: a name posts the value; without one the buttons are one group that belongs to no form', () => {
@@ -138,14 +170,19 @@ test('Switch: idle, busy, failed and disabled, each with its words', () => {
   const failed = toggle({ checked: false, error: 'Could not turn on; reverted' });
   assert.match(failed, /data-state="error".*role="alert"/);
   assert.deepEqual(described(failed, input), ['Could not turn on; reverted']);
-  const off = toggle({ disabledReason: 'Managed by workspace policy', busy: true });
+  const off = toggle({ disabledReason: 'Managed by workspace policy', checked: false, busy: true });
   assert.match(off, /data-state="disabled"/);
   assert.deepEqual(described(off, input), ['Managed by workspace policy']);
   assert.ok(!off.includes(' disabled='), 'it keeps keyboard focus');
   assert.deepEqual(described(toggle({ disabledReason: ' ' }), input), ['Cannot be changed here'], 'a blank reason still disables it, and says something');
-  assert.match(toggle({ error: ' ' }), /data-state="idle"/);
-  const inside = inField({ label: 'Nightly', help: 'At 03:00' }, h(Switch, { error: 'Failed' }));
+  assert.match(toggle({ checked: false, error: ' ' }), /data-state="idle"/);
+  const inside = inField({ label: 'Nightly', help: 'At 03:00' }, h(Switch, { checked: false, error: 'Failed' }));
   assert.deepEqual(described(inside, input), ['At 03:00', 'Failed']);
+  // The type checker is the test here: without `checked` nobody could say what is true after an error.
+  // @ts-expect-error -- error needs `checked`
+  toggle({ defaultChecked: true, error: 'Failed' });
+  // @ts-expect-error -- busy needs `checked`
+  toggle({ busy: true });
 });
 
 console.log(`${passed} input tests passed`);

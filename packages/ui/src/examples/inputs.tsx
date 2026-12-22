@@ -50,7 +50,7 @@ function SavingSwitch(): ReactElement {
   const [error, setError] = useState<string>();
   const end = (failed: boolean) => {
     setBusy(false);
-    if (failed) setError('Could not turn on; reverted');
+    if (failed) setError(`Could not turn ${on ? 'off' : 'on'}; reverted`);
     else setOn((v) => !v);
   };
   return (
@@ -62,14 +62,38 @@ function SavingSwitch(): ReactElement {
   );
 }
 
-/** Uncontrolled: only the error comes from the host. */
+/** Turns at once and saves behind it: when that fails, the host puts back what is saved. */
 function RevertingSwitch(): ReactElement {
+  const [saved, setSaved] = useState(true);
+  const [on, setOn] = useState(true);
   const [error, setError] = useState<string>();
   return (
     <div className="ex-stack">
-      <Switch label="Weekly digest" name="digest" defaultChecked error={error} onChange={() => setError(undefined)} />
-      <Button onClick={() => setError('Could not turn off; reverted')}>Fail</Button>
+      <Switch label="Weekly digest" checked={on} error={error} onChange={(e) => { setOn(e.target.checked); setError(undefined); }} />
+      <Button onClick={() => setSaved(on)}>Saved</Button>
+      <Button onClick={() => { setOn(saved); setError('Not saved; reverted'); }}>Failed</Button>
     </div>
+  );
+}
+
+const posted = (form: HTMLFormElement): string => {
+  const all: string[] = [];
+  new FormData(form).forEach((v, k) => all.push(`${k}=${String(v)}`));
+  return all.join('&');
+};
+
+/** An uncontrolled group whose options come and go, as they do when a list is loaded again. */
+function ChangingOptions(): ReactElement {
+  const [options, setOptions] = useState(OWNER);
+  return (
+    <form className="ex-stack" aria-label="Changing options" onSubmit={(e) => { e.preventDefault(); emit(posted(e.currentTarget)); }}>
+      <Field label="Owner" group><RadioGroup name="owner" options={options} onValueChange={(v) => emit(`changed:${v}`)} /></Field>
+      <div className="ex-cluster">
+        <Button onClick={() => setOptions([{ value: 'nobody', label: 'Nobody' }, ...options])}>Add first</Button>
+        <Button onClick={() => setOptions(options.slice(1))}>Remove first</Button>
+        <Button type="submit">Post</Button>
+      </div>
+    </form>
   );
 }
 
@@ -78,9 +102,7 @@ function NativeForm(): ReactElement {
   const title = useRef<HTMLInputElement>(null);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const posted: string[] = [];
-    new FormData(e.currentTarget).forEach((v, k) => posted.push(`${k}=${String(v)}`));
-    emit(posted.join('&'));
+    emit(posted(e.currentTarget));
   };
   return (
     <form className="ex-input ex-stack" aria-label="New task" onSubmit={submit}>
@@ -94,7 +116,7 @@ function NativeForm(): ReactElement {
         <CheckboxGroup><Checkbox name="attach" value="log" label="Log" defaultChecked /><Checkbox name="attach" value="picture" label="Picture" /></CheckboxGroup>
       </Field>
       <Field label="Notify me"><Switch name="notify" value="yes" defaultChecked /></Field>
-      <div className="ex-row"><Button type="submit" variant="primary">Create</Button><Button type="reset">Reset</Button><Button onClick={() => title.current?.focus()}>Edit title</Button></div>
+      <div className="ex-cluster"><Button type="submit" variant="primary">Create</Button><Button type="reset">Reset</Button><Button onClick={() => title.current?.focus()}>Edit title</Button></div>
     </form>
   );
 }
@@ -126,6 +148,7 @@ const searches: Example[] = [
   search('typing', { label: 'Search tasks', value: 'loan', results: 12 }),
   search('one result', { label: 'Search tasks', value: 'loan', results: 1 }),
   search('no results', { label: 'Search tasks', placeholder: 'Search tasks, keys, notes…', value: 'zebra', results: 0 }),
+  search('right to left', { label: 'Search tasks', value: 'דוח שבועי על תשלומים שנכשלו ועל כל סביבות העבודה המחוברות אליהם', results: 3 }),
   search('long text', { label: 'Search every task, mission and roadmap in this workspace', value: LONG, results: 1204 }),
   { component: 'Search field', name: 'filters as you type', node: <TaskSearch /> },
 ];
@@ -136,12 +159,13 @@ const choices: Example[] = [
   { name: 'checkbox group with an error', node: <Field label="Before you apply" help="Both are needed." error="Confirm both to go on." group><CheckboxGroup><Checkbox label="I reviewed this revision" defaultChecked /><Checkbox label="The files are saved" /></CheckboxGroup></Field> },
   { name: 'radio group with an error', node: <Field label="Visibility" error="Choose who can see it." required group><RadioGroup options={[{ value: 'team', label: 'Team' }, { value: 'private', label: 'Only me' }]} /></Field> },
   { name: 'disabled radio group', node: <RadioGroup aria-label="Visibility" disabled value="team" options={[{ value: 'team', label: 'Team' }, { value: 'private', label: 'Only me' }]} /> },
+  { name: 'options that change', node: <ChangingOptions /> },
   { name: 'long text', node: box(<Checkbox label={LONG} />) },
   { name: 'blank and right-to-left labels', node: <RadioGroup aria-label="Labels from data" options={[{ value: 'draft', label: ' ' }, { value: '', label: '' }, { value: 'rtl', label: 'דוח שבועי (טיוטה)' }]} /> },
 ].map((e) => ({ component: 'Checkbox and Radio', ...e }));
 
 const chips: Example[] = [
-  { name: 'group', node: <div className="ex-row"><Field label="Owner" group><ChoiceChips options={OWNER} defaultValue="all" onValueChange={(v) => emit(`owner:${v}`)} /></Field><Field label="Due" group><ChoiceChips options={DUE} defaultValue="open" /></Field></div> },
+  { name: 'group', node: <div className="ex-cluster"><Field label="Owner" group><ChoiceChips options={OWNER} defaultValue="all" onValueChange={(v) => emit(`owner:${v}`)} /></Field><Field label="Due" group><ChoiceChips options={DUE} defaultValue="open" /></Field></div> },
   { name: 'controlled by a host that says no', node: <Field label="Owner" group><ChoiceChips options={OWNER} value="all" onValueChange={(v) => emit(`asked:${v}`)} /></Field> },
   { name: 'disabled', node: <Field label="Due" group><ChoiceChips options={[{ value: 'open', label: 'Open' }, { value: 'overdue', label: 'Overdue', disabled: true }]} value={null} onValueChange={noop} /></Field> },
   { name: 'all disabled', node: <Field label="Due" group><ChoiceChips disabled options={DUE} defaultValue="open" /></Field> },
@@ -157,7 +181,8 @@ const switches: Example[] = [
   { name: 'disabled while on', node: <Switch label="Nightly report" defaultChecked disabledReason="Managed by workspace policy" /> },
   { name: 'in a field', node: <Field label="Run every night" help="Uses the time zone of the workspace."><Switch defaultChecked /></Field> },
   { name: 'saves when pressed', node: <SavingSwitch /> },
-  { name: 'uncontrolled, goes back on an error', node: <RevertingSwitch /> },
+  { name: 'turns at once, goes back on an error', node: <RevertingSwitch /> },
+  { name: 'refused in a form', node: <form className="ex-stack" aria-label="Refused" onChange={() => emit('form changed')}><Switch label="Saving" checked={false} busy /><Switch label="Locked" disabledReason="Managed by workspace policy" /><Switch label="Free" /></form> },
   { name: 'long text', node: box(<Switch label="Nightly report" checked={false} error={`Could not turn on; reverted. ${LONG}.`} onChange={noop} />) },
 ].map((e) => ({ component: 'Switch', ...e }));
 

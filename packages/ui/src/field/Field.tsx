@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useId, type AriaAttributes, type ReactElement, type ReactNode } from 'react';
+import { textOf } from '../text.ts';
 
 interface FieldInfo {
   id: string;
@@ -63,13 +64,15 @@ export const ids = (...all: (string | undefined | false)[]): string | undefined 
 
 /**
  * The id, name, help and error of a control, from the Field around it and from its own props. Spread the result after
- * the other props. `kind` is `group` for a control made of several inputs. A control that nothing names is refused.
+ * the other props. `kind` is `group` for a control made of several inputs. A control that nothing names is refused; a
+ * name that is passed but blank, as data can be, is not.
  */
 export function useField(component: string, own: ControlNames, kind: 'control' | 'group' = 'control'): ControlNames {
   const field = useContext(FieldContext);
+  const label = textOf(own['aria-label']) || undefined;
   if (!field) {
-    if (!own['aria-label'] && !own['aria-labelledby'] && !own.id) throw new Error(`${component}: needs a Field around it, or an aria-label`);
-    return own;
+    if (own['aria-label'] === undefined && own['aria-labelledby'] === undefined && own.id === undefined) throw new Error(`${component}: needs a Field around it, or an aria-label`);
+    return { ...own, 'aria-label': label ?? (own['aria-labelledby'] || own.id ? undefined : 'Unnamed field') };
   }
   if (field.group !== (kind === 'group')) {
     throw new Error(kind === 'group' ? `${component}: the Field around it needs \`group\`` : `${component}: a Field with \`group\` is for a RadioGroup, ChoiceChips or CheckboxGroup`);
@@ -77,7 +80,8 @@ export function useField(component: string, own: ControlNames, kind: 'control' |
   return {
     ...own,
     id: field.id,
-    'aria-labelledby': own['aria-labelledby'] ?? (kind === 'group' && !own['aria-label'] ? field.labelId : undefined),
+    'aria-label': label,
+    'aria-labelledby': own['aria-labelledby'] ?? (kind === 'group' && !label ? field.labelId : undefined),
     'aria-describedby': ids(own['aria-describedby'], field.helpId, field.errorId),
     'aria-invalid': own['aria-invalid'] ?? (field.errorId ? true : undefined),
     'aria-required': own['aria-required'] ?? (field.required || undefined),

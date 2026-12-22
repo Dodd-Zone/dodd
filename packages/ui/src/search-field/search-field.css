@@ -3,6 +3,7 @@
 .dodd-search.dodd-input {
   --_gap: var(--search-gap, var(--dodd-space-sm));
   --_inset: calc(var(--dodd-space-md) - var(--dodd-border-width));
+  --_icon: calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap));
   position: relative;
   display: flex;
   align-items: stretch;
@@ -28,8 +29,8 @@
   min-width: 0;
   /* As high as the frame with its edge, so that the target is the whole height. */
   margin: calc(-1 * var(--dodd-border-width)) 0;
-  padding: 0;
-  padding-inline: calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)) var(--_inset);
+  /* Room for the icon, on the frame's side: the input's own start follows the text in it. */
+  padding: 0 var(--_inset) 0 var(--_icon);
   border: 0;
   border-radius: inherit;
   background: none;
@@ -38,6 +39,7 @@
   text-overflow: ellipsis;
   appearance: none;
 }
+.dodd-search:dir(rtl) > [data-part='control'] { padding: 0 var(--_icon) 0 var(--_inset); }
 .dodd-search > [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
 .dodd-search > [data-part='control']::-webkit-search-cancel-button { display: none; }
 

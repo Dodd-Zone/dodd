@@ -93,6 +93,13 @@ describe("Field", { concurrency: true }, () => {
     assert.equal(await input.getAttribute("aria-invalid"), null);
   });
 
+  check("a right-to-left label starts at the edge where its help starts, and is only as wide as its text", async ({ ex }) => {
+    const example = ex("field", "right-to-left");
+    const [label, help] = await Promise.all(["label", "help"].map((part) => example.locator(`.dodd-field > [data-part="${part}"]`).boundingBox()));
+    assert.ok(Math.abs(label.x + label.width - help.x - help.width) < 1, `label ends at ${label.x + label.width}, help at ${help.x + help.width}`);
+    assert.ok(label.width < help.width - 40);
+  });
+
   check("a native form posts every input, a refused or unnamed one adds nothing, and reset brings the first values back", async ({ page, ex, events }) => {
     const form = ex("field", "native-form");
     const submit = form.getByRole("button", { name: "Create" });
@@ -189,6 +196,19 @@ describe("Search field", { concurrency: true }, () => {
     assert.ok(await focused(input), "focus does not fall back to the page when the button goes");
   });
 
+  check("the text never runs under the icon, whichever way the text or the page reads", async ({ page, ex }) => {
+    for (const example of ["right-to-left", "long-text"]) {
+      for (const dir of ["ltr", "rtl"]) {
+        await page.evaluate((d) => { document.documentElement.dir = d; }, dir);
+        const frame = ex("search-field", example).locator(".dodd-search");
+        const [icon, input] = [await frame.locator("> svg").boundingBox(), await frame.getByRole("searchbox").boundingBox()];
+        const [left, right] = [await style(frame.getByRole("searchbox"), "paddingLeft"), await style(frame.getByRole("searchbox"), "paddingRight")].map(parseFloat);
+        const gap = dir === "ltr" ? input.x + left - (icon.x + icon.width) : icon.x - (input.x + input.width - right);
+        assert.ok(gap >= 4, `${example} on a ${dir} page: ${gap}px between icon and text`);
+      }
+    }
+  });
+
   check("the plain form shows the clear button only when there is something to clear", async ({ ex }) => {
     assert.ok(await ex("plain", "search-field-typing").getByRole("button", { name: "Clear search" }).isVisible());
     assert.equal(await ex("plain", "search-field-empty").getByRole("button").count(), 0);
@@ -221,6 +241,21 @@ describe("Checkbox and Radio", { concurrency: true }, () => {
     assert.ok(await focused(radio("Last")) && await radio("Last").isChecked());
     await page.keyboard.press("Tab");
     assert.equal(await example.evaluate((el) => el.contains(document.activeElement)), false);
+  });
+
+  check("a choice stays with its option when options are added and removed around it", async ({ ex, events }) => {
+    const example = ex("checkbox-and-radio", "options-that-change");
+    const press = (name) => example.getByRole("button", { name, exact: true }).click();
+    await example.getByRole("radio", { name: "Me", exact: true }).check();
+    for (const step of ["Add first", "Remove first", "Remove first"]) {
+      await press(step);
+      assert.ok(await example.getByRole("radio", { name: "Me", exact: true }).isChecked(), step);
+      await press("Post");
+    }
+    await press("Remove first");
+    assert.equal(await example.getByRole("radio", { checked: true }).count(), 0, "no other option takes over when the chosen one goes");
+    await press("Post");
+    assert.deepEqual(await events(), ["changed:me", "owner=me", "owner=me", "owner=me", ""]);
   });
 
   check("an error colours what is not chosen yet, and describes each checkbox", async ({ page, ex }) => {
@@ -306,17 +341,43 @@ describe("Switch", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["switch:true", "switch:true"], "the press after a refused one is not lost");
   });
 
-  check("an uncontrolled switch goes back by itself when the host reports an error", async ({ ex }) => {
-    const example = ex("switch", "uncontrolled-goes-back-on-an-error");
+  check("after an error it shows the host's state: the same error twice, two quick presses, an error after a success", async ({ ex }) => {
+    const example = ex("switch", "turns-at-once-goes-back-on-an-error");
     const control = example.getByRole("switch");
-    const fail = example.getByRole("button", { name: "Fail" });
-    for (let i = 0; i < 2; i++) {
+    const press = (name) => example.getByRole("button", { name, exact: true }).click();
+    const shows = async (on, what) => {
+      assert.equal(await control.isChecked(), on, what);
+      assert.ok(await example.getByText(on ? "On" : "Off", { exact: true }).isVisible(), what);
+    };
+    for (const what of ["an error", "the same error again"]) {
       await control.click();
-      assert.ok(!(await control.isChecked()));
-      await fail.click();
-      assert.ok(await control.isChecked());
+      await shows(false, "it turns at once");
+      await press("Failed");
+      await shows(true, what);
       await example.getByRole("alert").waitFor();
     }
+    await press("Failed");
+    await shows(true, "the same error with no press between");
+    await control.dblclick();
+    await press("Failed");
+    await shows(true, "an error after two quick presses");
+    await control.click();
+    await press("Saved");
+    await press("Failed");
+    await shows(false, "an error after a success");
+  });
+
+  check("a form around it hears only of a press that was taken", async ({ ex, events }) => {
+    const example = ex("switch", "refused-in-a-form");
+    for (const name of ["Saving", "Locked"]) {
+      const control = example.getByRole("switch", { name, exact: true });
+      await control.click({ force: true });
+      await control.press("Space");
+      assert.ok(!(await control.isChecked()), name);
+    }
+    assert.deepEqual(await events(), []);
+    await example.getByRole("switch", { name: "Free", exact: true }).click();
+    assert.deepEqual(await events(), ["form changed"]);
   });
 
   check("a disabled switch takes focus, gives its reason and refuses, without swallowing the state", async ({ page, ex, events }) => {
