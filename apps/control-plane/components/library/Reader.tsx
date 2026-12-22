@@ -16,6 +16,7 @@ import { KindChip, StatusBadge } from "@/components/ui/Chips";
 import { LinkPreview } from "@/components/library/LinkPreview";
 import { MetaPanel, type ReaderExtras } from "@/components/library/MetaPanel";
 import { InboxEditor } from "@/components/library/InboxEditor";
+import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
 import { SafeMarkdown } from "@/components/ui/SafeMarkdown";
 import { markReportRead, moveMission } from "@/lib/api-client";
 import { plainText } from "@/lib/format/display";
@@ -40,15 +41,17 @@ interface ReaderProps {
   onOpen: (id: string) => void;
   // open the capture modal preset to a broken wiki-link name
   onCaptureBroken: (slug: string) => void;
-  // mutations re-fetch the page
+  // the list changed and this document is gone from here (deleted, moved): re-read the list only
   onMutated: () => void;
-  // re-read this item in place (its links changed) without a loading state
-  onReload?: () => void;
+  // this document changed: read it again in place, and the list
+  onReload: () => void;
+  // the mission's status was saved
+  onStatusChanged: (id: string) => void;
   // the id in the address (?item=), named when nothing is found there
   requested?: string | null;
 }
 
-export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, onMutated, onReload, requested }: ReaderProps) {
+export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, onMutated, onReload, onStatusChanged, requested }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -163,7 +166,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
     if (!item) return;
     try {
       await markReportRead(item.id, !reviewed);
-      onMutated();
+      onReload();
     } catch (err) {
       void showNotice((err as Error).message, { title: "Could not change the read state" });
     }
@@ -179,8 +182,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
     if (!ok) return;
     try {
       const result = await moveMission(item.slug, status, toStatus);
-      onMutated();
-      onOpen(result.newId);
+      onStatusChanged(result.newId);
     } catch (err) {
       void showNotice((err as Error).message, { title: "Move failed" });
     }
@@ -258,10 +260,10 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
             id={render.relPath}
             backlinks={extras?.backlinks ?? []}
             onCancel={() => setEditing(false)}
-            onLinked={() => (onReload ?? onMutated)()}
+            onLinked={onReload}
             onSaved={(newId) => {
               setEditing(false);
-              if (newId === render.relPath) (onReload ?? onMutated)();
+              if (newId === render.relPath) onReload();
               else {
                 onMutated();
                 onOpen(newId);
@@ -308,11 +310,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
                 )}
               </article>
             ) : (
-              <article
-                ref={bodyRef}
-                className="markdown"
-                dangerouslySetInnerHTML={{ __html: render.html }}
-              />
+              <RenderedMarkdown bodyRef={bodyRef} className="markdown" html={render.html} />
             )}
             <Extras kind={kind} extras={extras} onOpen={onOpen} />
           </div>

@@ -1,5 +1,6 @@
-/* Copy button: an icon that becomes "Copied" or "Copy failed". Needs tokens.css, focus.css and tooltip.css.
-   Knobs: --copy-size. Parts: control, label, result, tip, live. */
+/* Copy button: its icon becomes a check or a cross, with "Copied" or "Copy failed" in a box under it, so nothing beside it moves.
+   Needs tokens.css, focus.css and tooltip.css. Knobs: --copy-size. Parts: control, label, words, glyph, result, tip, live.
+   It also looks for the `actions` of a row and the `header` of a code block, where the button stands at the right end. */
 .dodd-copy {
   --_size: var(--copy-size, var(--dodd-size-control));
   position: relative;
@@ -16,7 +17,7 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: var(--_size);
+  width: var(--_size);
   height: var(--_size);
   margin: 0;
   padding: 0;
@@ -34,7 +35,40 @@
   .dodd-copy > [data-part='control']:hover { background: var(--dodd-color-hover); color: var(--dodd-color-text); }
 }
 
-/* Shared with Path. */
+/* With words beside the icon. */
+.dodd-copy[data-words] > [data-part='control'] {
+  gap: var(--dodd-space-sm);
+  width: auto;
+  padding: 0 var(--dodd-space-md);
+  border-color: var(--dodd-color-separator);
+  background: var(--dodd-color-surface);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-copy[data-words] > [data-part='control'] > :is([data-part='label'], [data-part='words']) { order: 1; }
+
+/* The words take the place of the tooltip. They cover what is under them for a moment and let every press through. */
+.dodd-copy > [data-part='control'] > [data-part='glyph'] { display: inline-flex; }
+.dodd-copy > [data-part='result'] { pointer-events: none; white-space: nowrap; }
+.dodd-copy[data-state='copied'] > :is([data-part='control'], [data-part='result']) { color: var(--dodd-color-emerald); }
+.dodd-copy[data-state='failed'] > :is([data-part='control'], [data-part='result']) { color: var(--dodd-color-coral); }
+
+/* The plain form has no script that places them in the window. */
+.dodd-copy:not([data-js]) > [data-part='result'] {
+  position: absolute;
+  inset: calc(100% + var(--dodd-space-sm)) auto auto 0;
+  z-index: 2; /* over the controls of its row that come later */
+  display: block;
+}
+
+/* It starts at the button's left edge. Where the button stands at the right end of its place it ends at the right edge, or the window would cut it. */
+:is(.dodd-copy[data-align='end'], .dodd-row > [data-part='actions'] .dodd-copy, .dodd-code > [data-part='header'] > .dodd-copy):not([data-js]) > [data-part='result'] {
+  inset: calc(100% + var(--dodd-space-sm)) 0 auto auto;
+}
+
+/* A row is a layer of its own, and so may its list be: what comes next would lie over the words. The one that says them is lifted. */
+:is(.dodd-row, .dodd-rows):has(.dodd-copy:not([data-js]) > [data-part='result']) { position: relative; z-index: 1; }
+
+/* Path says it in its own line; path.css places it. */
 .dodd-copy-result {
   display: inline-flex;
   flex: none;

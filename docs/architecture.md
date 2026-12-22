@@ -229,7 +229,13 @@ reader per agent with the same flags and output: `claude-sessions.cjs` for
 Claude Code's under `~/.claude/projects/`, `codex-sessions.cjs` for Codex's
 under `~/.codex/sessions/`. What they share (search, secret masking, the
 timeline cap) is `sessions-shared.cjs`; the agents are listed in
-`lib/session-agents.ts`. They only read.
+`lib/session-agents.ts`. They only read. Each Claude Code and Codex row says who
+started the session (`startedBy`: `agent` when T3 Code says that its first message
+came from another thread, a schedule or T3 Code's tools and not from a person
+typing, when it continues a delegated thread, or when Codex recorded a subagent;
+otherwise `me`) and where it ran (`ranIn`: `t3`, `terminal`, `desktop`, `other`, or
+null when the file does not say). Antigravity's files say neither. `--by me|agents|all`, in
+`GET /api/sessions` `by=`, keeps one kind; without it everything is listed.
 
 ## Data on disk
 
@@ -240,7 +246,7 @@ Everything lives in the workspace. The paths below are relative to it.
 | Path | What |
 | --- | --- |
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
-| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. |
+| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. Its project: [tasks-and-mcp.md](tasks-and-mcp.md), "The project of a roadmap". |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
 | `projects/{work,personal}/<slug>/` | Project pages. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |
@@ -364,6 +370,8 @@ short list of attribute-free tags (`details`, `summary`, `kbd`, `b`, `i` and
 similar).
 - Links are limited to http(s), mailto, anchors and relative paths.
 - Images may also use `data:image/png|jpeg|gif|webp`.
+- A picture from another website loads only after a click ([dashboard.md](dashboard.md),
+  "Pictures from other websites").
 - Transcripts, brain-dump notes and comments are rendered as React elements,
   never as HTML.
 

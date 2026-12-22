@@ -16,6 +16,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flipLink, prepareVersion, readState, samePath, writeState } from './lib/versions.mjs';
+import { freePort as pickPort } from './lib/free-port.mjs';
 import { readRecord } from './lib/migrations.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -114,13 +115,7 @@ function initRepo(dir) {
   git(dir, 'config', 'commit.gpgsign', 'false');
 }
 const manifest = (version, extra = {}) => JSON.stringify({ schema: 'dodd.pack/1', id: 'fixture-pack', version, packApi: 1, host: { core: '>=1.0.0 <2.0.0' }, contributions: [], ...extra });
-const freePort = async () => {
-  const s = net.createServer();
-  await new Promise((resolve) => s.listen(0, '127.0.0.1', resolve));
-  const port = s.address().port;
-  await new Promise((resolve) => s.close(resolve));
-  return String(port);
-};
+const freePort = async () => String(await pickPort());
 const isListening = (port) => new Promise((resolve) => { const c = net.connect(Number(port), '127.0.0.1'); c.once('connect', () => { c.destroy(); resolve(true); }); c.once('error', () => resolve(false)); });
 const journals = (ws) => {
   const dir = path.join(ws, '.dodd', 'updates', 'txn');

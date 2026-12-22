@@ -43,8 +43,8 @@ or tunnel must forward a loopback Host; a remote-access pack's gateway rewrites 
 JSON), built by `lib/csp.ts`: `script-src 'self'` with a per-request nonce and
 `'strict-dynamic'` (Next stamps the nonce on its own scripts; the root layout is
 dynamic, so every page is rendered per request), `connect-src 'self'`,
-`style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob: https:` (rendered
-Markdown may embed remote images), `object-src 'none'`, `base-uri`, `form-action` and
+`style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob: https:` (a picture from
+another website, once you have pressed its button), `object-src 'none'`, `base-uri`, `form-action` and
 `frame-ancestors 'none'`. An injected `<script>`, an `onclick=` attribute or a
 `javascript:` link has no nonce and is refused by the browser; this is the second
 layer behind the Markdown sanitiser. `DODD_CSP` picks the mode: `report-only` (the
@@ -57,6 +57,18 @@ relative addresses in `href` and `src` (images also allow `data:image/png|jpeg|g
 The address is judged after decoding HTML entities and dropping whitespace and
 control characters, so `javascript&colon;x` and `java<tab>script:x` become `#`;
 `&` is escaped in the attribute (`lib/marked-safe.ts`, `render-safety.selftest.ts`).
+
+**Pictures from other websites.** Rendered Markdown (a document in the Library, a roadmap's notes, a
+project source) asks no other website for a picture until you press its button. In the picture's place
+stands a box with its description, "From example.com" and **Load picture**; a picture inside a line of
+text is a small button with its description, and one inside a link gets its button beside the link.
+Pressing it, by pointer or keyboard, loads that one picture and moves the focus to it. Nothing is
+remembered: after a reload it asks again. When a picture fails the box says "Picture could not be
+loaded" and keeps the button. Pictures from the workspace, built-in `data:` pictures and addresses on
+the dashboard's own host (as the browser knows it, so also through a tunnel) load as usual. With
+`DODD_CSP=enforce` only `https:` pictures can load, as `img-src` says; an `http:` one reports that it
+could not be loaded. The code is `lib/outside-pictures.ts`, used through
+`components/ui/RenderedMarkdown.tsx`, the only component that puts rendered Markdown into a page.
 
 ## Layout
 
@@ -194,7 +206,8 @@ The look is Carbon, the v0.50 design system.
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). The Inspector does the same where it
+  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
   open or focus is in a text field) and returns focus to the row. The Sessions detail is the
   shared Inspector too.
@@ -1215,6 +1228,22 @@ the lesson words). Nothing is applied from the list. A source that could not be 
 in full, or a listing cut at 500 or at the engine's read limit, is named above the
 list, so an empty list is never taken for "nothing waiting".
 
+`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
+yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
+from sessions and Inbound requests in one list, oldest first, an item without a date last.
+Each item says what is asked, who asked, its project and what the main choice does, and
+carries the calls that decide it: routes that exist, bound to the digest, revision or answer
+state it shows, so a choice about an old state is refused. `count` is the items that can be
+decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
+(`ownerActions`) and the paused notices are given beside the list and never counted.
+`unread` names what had to be left out, and `partial` then says that the count is "at
+least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose file was moved or whose project was
+renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+what one read takes. A roadmap that can't be read in full is named without `partial`, because
+owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here. Reading the list decides and writes nothing.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the
@@ -1379,13 +1408,27 @@ shared with the acceptance runner.
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
-| `--only <s>` | Only the spec files whose name contains `<s>` (`--only system`). |
+| `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
 
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
+
+**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
+file, and keeps the pictures they take for 7 days:
+
+```bash
+gh workflow run browser-specs.yml --ref <branch> -f specs=outside-pictures,08-settings
+gh run download <run> -n browser-specs -D <folder>
+```
+
+Most specs save a picture only when they fail. A spec saves one with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
+`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no
+test of a pull request: only `ci` tests everything. But it does count on its commit. While it runs, and for good when it
+failed, `evidence.mjs check` refuses that commit, and so does the council's PASS. So try things out on a branch with a
+commit of its own, and look at the names twice before you start it on a pull request's last commit.
 
 For screenshots run `node apps/control-plane/e2e/run.mjs --serve-only --examples`
 from the checkout. Use the printed `ro` address for populated pages and `empty`
@@ -1396,7 +1439,8 @@ and the sample app before serving. If generation fails, stop and start a fresh
 run. Never infer the newest run from a PID or wildcard, reuse another run's
 root, or clear state after a directory change. Ctrl-C lets the runner clean
 up its own copy. To test the generator alone, run
-`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`.
+`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`; CI runs it with the other
+self-tests of the dashboard.
 
 **The workspaces.** `full` has 3 projects and 16 tasks, owner questions (two with long answer
 options, one copied from a real phone screenshot), 15 inbox notes, missions and roadmaps, lessons
@@ -1444,6 +1488,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
+| 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1640,6 +1685,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |

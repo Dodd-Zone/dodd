@@ -7,6 +7,7 @@ import {
   CountBadge, elapsed, iconSvg, keyHtml, OwnerMark, RiskMark, STATUS_KINDS, STATUS_TONES, statusHtml, statusOf, tagHtml, TAG_KINDS, timeHtml, timeWords,
   TIME_FORMATS, WorkingNow, type CountBadgeProps, type TimeFormat, type TimeInput,
 } from './index.ts';
+import { textInMarkup as text } from './markup-text.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -14,7 +15,6 @@ const test = (name: string, fn: () => void) => {
   passed += 1;
   console.log(`ok - ${name}`);
 };
-const text = (html: string) => html.replace(/<[^>]*>/g, '');
 
 test('examples: every plain form is byte for byte the React output, and no name is used twice', () => {
   const plain = new Set(['Status', 'Key', 'Tag', 'Time']);
@@ -30,11 +30,11 @@ test('examples: every plain form is byte for byte the React output, and no name 
 
 test('Status: every state on the component list, drawn with the eight glyphs, a Tabler lock or a question mark', () => {
   const drawing = (html: string) => /<svg.*<\/svg>/.exec(html)?.[0];
-  const states = { done: 'Done', healthy: 'Healthy', waiting: 'Waiting', attention: 'Needs attention', late: 'Late', failed: 'Failed', blocked: 'Blocked', running: 'Running', off: 'Off', protected: 'Protected', unknown: 'Unknown' } as const;
+  const states = { done: 'Done', healthy: 'Healthy', active: 'Active', waiting: 'Waiting', attention: 'Needs attention', late: 'Late', failed: 'Failed', blocked: 'Blocked', running: 'Running', off: 'Off', protected: 'Protected', unknown: 'Unknown' } as const;
   for (const [kind, word] of Object.entries(states)) assert.match(statusHtml(kind as keyof typeof states), new RegExp(`data-kind="${kind}".*<span data-part="label">${word}</span>`), kind);
   const eight = new Set(STATUS_KINDS.map((k) => drawing(statusHtml(k))));
   assert.equal(eight.size, 8);
-  for (const [tone, glyph] of [['healthy', 'done'], ['attention', 'late'], ['off', 'skipped']] as const) assert.equal(drawing(statusHtml(tone)), drawing(statusHtml(glyph)), tone);
+  for (const [tone, glyph] of [['healthy', 'done'], ['active', 'running'], ['attention', 'late'], ['off', 'skipped']] as const) assert.equal(drawing(statusHtml(tone)), drawing(statusHtml(glyph)), tone);
   assert.equal(drawing(statusHtml('protected')), iconSvg('lock'));
   assert.match(statusHtml('unknown'), /<span data-part="glyph" aria-hidden="true">\?<\/span>/);
   assert.ok(!statusHtml('attention').includes(iconSvg('alert-triangle')), 'attention is the circle, not the triangle');
@@ -43,7 +43,7 @@ test('Status: every state on the component list, drawn with the eight glyphs, a 
 test('statusOf: the words of the design, a map for one place, neutral for the rest, and never an error on data', () => {
   const kinds = {
     done: ['Applied', 'Approved', 'Answered', 'Kept', 'Sent as an issue', 'Done'], failed: ['Rejected', 'failed'], off: ['Withdrawn'],
-    healthy: ['On', 'Active'], todo: ['Open', 'To do'], attention: ['Returned', 'needs attention'],
+    healthy: ['On'], active: ['Active'], todo: ['Open', 'To do'], attention: ['Returned', 'needs attention'],
   };
   for (const [kind, words] of Object.entries(kinds)) for (const word of words) assert.deepEqual(statusOf(word), { kind, label: word });
   assert.deepEqual(statusOf('  SENT  as an\nissue '), { kind: 'done', label: 'SENT  as an\nissue' });

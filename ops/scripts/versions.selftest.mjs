@@ -23,6 +23,7 @@ import { artifactRepoState, packRepos } from './lib/releases.mjs';
 import { CORE_REPO, assembleArtifact, createLink, sha256File } from './lib/release-artifact.mjs';
 import { REPAIRABLE_NATIVE } from './lib/doctor-artifact.mjs';
 import { yamlLib } from './lib/migrations.mjs';
+import { freePort } from './lib/free-port.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '..', '..');
@@ -67,7 +68,6 @@ const running = (image) => {
   const rows = (r.stdout || '').split(/\r?\n/).filter((l) => l.startsWith('"'));
   return rows.length ? rows.join('; ') : 'none';
 };
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-versions-')));
 const ORG = path.join(tmp, 'org');

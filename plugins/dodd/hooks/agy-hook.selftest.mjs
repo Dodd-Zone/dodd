@@ -199,6 +199,12 @@ try {
   });
   check("PreToolUse blocks mutating git in protected checkout via git-guard", rGit.status === 0 && rGit.out?.decision === "deny" && /worktree|protected/i.test(rGit.out?.reason ?? ""), rGit.out);
 
+  // One address of the protected repo and another machine's: the same answer as from the other harnesses' hooks.
+  for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true], ["https:///GitHub.com/dodd-zone/dodd", true], ["github-backup:mirrors/dodd-zone/dodd.git", false]].entries()) {
+    const push = runHook("pre-tool-use", { conversationId: SESSION, cwd: ws, toolCall: { id: "tc-1", name: "run_command", args: { CommandLine: `git push ${address} HEAD:main` } }, hookEventName: "PreToolUse" });
+    check(`PreToolUse: the git guard reads the address of a push (${i + 1} of 3)`, push.status === 0 && (push.out?.decision === "deny") === stopped, push.out);
+  }
+
   // 5. PreToolUse: guard lesson on edit_file
   const rGuard = runHook("pre-tool-use", {
     conversationId: SESSION,

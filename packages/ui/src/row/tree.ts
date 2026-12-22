@@ -29,7 +29,7 @@ export interface RowOptions<N = Plain> {
   meta?: readonly N[];
   /** A word from data, or a kind with its label. `null` is a status that is missing: "Unknown". */
   status?: string | { kind: StatusName; label?: string } | null;
-  /** Controls at the end. Each is a target of its own, beside the link and not in it. */
+  /** Controls at the end. Each is a target of its own, beside the link and not in it. Everything here but a plain text keeps its presses from the row. */
   actions?: N;
   /** The panel of this record is open. */
   selected?: boolean;
@@ -56,6 +56,8 @@ export interface RowLayout {
   statusFirst?: boolean;
   /** Too much for one line in a list narrower than 960px: the metadata stands under the title there. */
   wide?: boolean;
+  /** The progress stands under the title, with its number below the bar, and may be as long as the title's column. */
+  progressUnder?: boolean;
 }
 
 /** The layouts of the presets. */
@@ -64,6 +66,7 @@ export const ROW_LAYOUTS = {
   agenda: { lead: 96, key: 96, cells: [72], status: 96 },
   project: { key: 64, cells: [{ width: 64, end: true }, { width: 72, end: true }, { width: 80, end: true }, { width: 80, end: true }, { width: 88, end: true }], status: 120, statusFirst: true, wide: true },
   mission: { key: 64, progress: 168, figure: 68, cells: [128, { width: 88, end: true }, { width: 64, end: true }], status: 80, wide: true },
+  roadmap: { key: 88, figure: 64, cells: [80, 176, { width: 88, end: true }], status: 104, statusFirst: true, wide: true, progressUnder: true },
 } as const satisfies Record<string, RowLayout>;
 export type RowPreset = keyof typeof ROW_LAYOUTS;
 
@@ -83,7 +86,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
   if (meta && meta.length > MOST_CELLS) throw new Error(`a row has at most ${MOST_CELLS} metadata entries, not ${meta.length}`);
   const link = isSafeHref(href) && href !== '';
   const broken = textOf(fault);
-  const part = (name: string, content: Plain): El => el('span', [['data-part', name]], inside(content));
+  const part = (name: string, content: Plain, ...more: Attrs): El => el('span', [['data-part', name], ...more], inside(content));
   const state = status === undefined ? undefined : typeof status === 'object' && status !== null ? status : statusOf(status);
   const name = el('span', [['data-part', 'name'], ['dir', 'auto']], textOr(title, 'Untitled'));
   return el(
@@ -93,7 +96,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
       ...flag('data-link', link), ...flag('data-selected', selected), ...flag('data-read-only', readOnly), ...flag('data-fault', broken),
     ],
     [
-      ...(lead === undefined ? [] : [part('lead', lead)]),
+      ...(inside(lead).length ? [part('lead', lead)] : []),
       ...(recordKey === undefined ? [] : [part('key', keyTree({ value: recordKey }))]),
       el('span', [['data-part', 'main']], [
         el(link ? 'a' : 'span', [
@@ -111,16 +114,21 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
             ...(meta?.length ? [el('span', [['data-part', 'meta']], meta.map((cell) => part('cell', cell)))] : []),
             ...(state ? [part('status', statusTree(state.kind, { label: state.label }))] : []),
           ]),
-      ...(actions === undefined ? [] : [part('actions', actions)]),
+      ...(inside(actions).length ? [part('actions', actions, ...flag('data-own', typeof actions === 'object'))] : []),
     ],
   );
 }
 
+/** A layout by the name of its preset, or as it is given. */
+export function layoutOf(layout: RowPreset | RowLayout): RowLayout {
+  const given = typeof layout === 'string' ? (Object.hasOwn(ROW_LAYOUTS, layout) ? ROW_LAYOUTS[layout] : undefined) : layout;
+  if (!given) throw new Error(`unknown row layout: ${String(layout)}`);
+  return given;
+}
+
 /** The list around the rows; it holds the columns they share. */
 export function rowListTree({ label, layout = {}, className }: RowListOptions, rows: readonly El[]): El {
-  const given: RowLayout | undefined = typeof layout === 'string' ? (Object.hasOwn(ROW_LAYOUTS, layout) ? ROW_LAYOUTS[layout] : undefined) : layout;
-  if (!given) throw new Error(`unknown row layout: ${String(layout)}`);
-  const { lead, key, progress, figure, cells = [], status, statusFirst, wide } = given;
+  const { lead, key, progress, figure, cells = [], status, statusFirst, wide, progressUnder } = layoutOf(layout);
   const columns = cells.map((column) => (typeof column === 'number' ? { width: column, end: false } : column));
   const widths: [string, number | undefined][] = [['--key-width', key], ['--_lead', lead], ['--_progress', progress], ['--progress-figure-width', figure], ['--_status', status], ...columns.map((c, i): [string, number] => [`--_c${i + 1}`, c.width])];
   const style = widths.flatMap(([name, width]) => {
@@ -131,7 +139,7 @@ export function rowListTree({ label, layout = {}, className }: RowListOptions, r
   columns.forEach((c, i) => { if (c.end) style.push(`--_j${i + 1}:end`); });
   return el('ul', [
     ['class', className ? `dodd-rows ${className}` : 'dodd-rows'], ['role', 'list'], ['aria-label', textOr(label, 'Records')],
-    ...flag('data-status-first', statusFirst), ...flag('data-wide', wide), ...(style.length ? [['style', style.join(';')] as const] : []),
+    ...flag('data-status-first', statusFirst), ...flag('data-wide', wide), ...flag('data-progress-under', progressUnder), ...(style.length ? [['style', style.join(';')] as const] : []),
   ], rows);
 }
 

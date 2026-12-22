@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: what a pending lesson card is built from (lib/data/lessons.ts). A new or changed lesson shows the
 // `sources:` of its current file, the text its digest covers; a removal shows the last approved lesson's; a
 // delivery words for "live now" and "after approval" never say "Not delivered" while

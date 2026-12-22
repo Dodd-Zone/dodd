@@ -130,6 +130,12 @@ export function elapsed(from: TimeInput['value'], now: TimeInput['now']): string
   return minutes > 0 ? hours(minutes, 0) : undefined;
 }
 
+/** Whole minutes since a moment; 0 for one just ahead, as two clocks never quite agree. Undefined for a plain date, further ahead, or when either can't be read. */
+export function minutesSince(value: TimeInput['value'], now: TimeInput['now']): number | undefined {
+  const [then, end] = [instant(value), instant(now)];
+  return then === undefined || end === undefined || then - end > SKEW ? undefined : Math.max(0, Math.floor((end - then) / MINUTE));
+}
+
 /** The words for a time, or undefined when the value, `now` or the zone cannot be read, or when `ago` or `waited` lies ahead. */
 export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInput): TimeWords | undefined {
   if (!TIME_FORMATS.includes(format)) throw new Error(`unknown time format: ${String(format)}`);
