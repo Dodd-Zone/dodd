@@ -257,7 +257,7 @@ describe("Side panel", { concurrency: true }, () => {
     const footer = panel.locator("> [data-part=footer]");
     const toast = live.locator("[data-part=toast]");
     // The room is measured once the page has been drawn.
-    const above = (what) => page.waitForFunction(([f, t]) => {
+    const above = async (what) => page.waitForFunction(([f, t]) => {
       const [bar, message] = [f, t].map((e) => e.getBoundingClientRect());
       return Math.abs(bar.bottom - innerHeight) <= 1 && message.bottom <= bar.y - 15 && message.bottom > bar.y - 40;
     }, [await footer.elementHandle(), await toast.elementHandle()], { timeout: 5_000 }).catch(async () => assert.fail(`${what} ${JSON.stringify([await box(footer), await box(toast)])}`));

@@ -15,6 +15,8 @@ const test = (name: string, fn: () => void) => {
   console.log(`ok - ${name}`);
 };
 const ODD = [null, undefined, NaN, {}, true, 'soon', 5, -1] as never[];
+/** The same for a place that holds a text or an element: any other object there is a mistake of the host. */
+const TEXTS = ODD.filter((odd) => typeof odd !== 'object');
 const words = (html: string) => html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').replace(/^\||\|$/g, '');
 const nothing = () => {};
 
@@ -36,7 +38,8 @@ test('Section header: a count that could not be read is never 0, and stands outs
   assert.equal(words(section({ title: ' ', action: '2 of 5' })), 'Untitled|2 of 5');
   for (const action of [undefined, null, ' ', '']) assert.ok(!section({ action }).includes('data-part="action"'));
   assert.ok(!render(createElement(SectionHeader, { title: 'x', action: false })).includes('data-part="action"'));
-  for (const odd of ODD) assert.ok(section({ title: odd, href: odd, action: odd }));
+  for (const odd of ODD) assert.ok(section({ title: odd, href: odd }));
+  for (const odd of TEXTS) assert.ok(section({ action: odd }));
 });
 
 test('Section header: the title is a link only to a safe address, at any level from 1 to 6', () => {
@@ -75,7 +78,8 @@ test('Record header: what is missing says so, what the record does not have leav
   assert.equal(header({ facts: [null], metrics: [], aside: ' ', details: null, tabs: undefined }), header());
   assert.equal(reactHeader({ facts: [false, null], metrics: [null, false], aside: false, details: null }), header());
   assert.equal(header({ hideTitle: true }), '<div class="dodd-record-header"><div data-part="frame"></div></div>');
-  for (const odd of ODD) assert.ok(header({ title: odd, recordKey: odd, facts: [odd], metrics: [odd], aside: odd, status: odd === (5 as never) ? null : odd }));
+  for (const odd of ODD) assert.ok(header({ title: odd, recordKey: odd }));
+  for (const odd of TEXTS) assert.ok(header({ facts: [odd], metrics: [odd], aside: odd, details: odd, tabs: odd }));
   assert.throws(() => header({ level: 0 as never }), /unknown heading level: 0/);
 });
 

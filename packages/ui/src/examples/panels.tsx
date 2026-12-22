@@ -109,7 +109,7 @@ function LiveTitle(): ReactElement {
 }
 const MISSION = { recordKey: 'ATLAS', title: 'Payouts reliability', status: 'Active', facts: ['Started 2 Dec', 'last activity 12 min ago'] };
 const headers: Example[] = [
-  record('project', { recordKey: 'ATLAS', title: 'Payments platform', level: 1, status: 'Needs attention', facts: ['Last activity 12 min ago'], aside: <div className="ex-line"><Path path="/srv/atlas/atlas-api" /><Path path="/srv/atlas/atlas-web" /></div>, metrics: cards, tabs: pages }),
+  record('project', { recordKey: 'ATLAS', title: 'Payments platform', status: 'Needs attention', facts: ['Last activity 12 min ago'], aside: <div className="ex-line"><Path path="/srv/atlas/atlas-api" /><Path path="/srv/atlas/atlas-web" /></div>, metrics: cards, tabs: pages }),
   { component: 'Record header', name: 'mission', frame: 'ex-full', node: <RecordHeader {...MISSION} metrics={cards} />, html: recordHeaderHtml({ ...MISSION, metrics: METRICS.map(metricTree) }) },
   { component: 'Record header', name: 'task', frame: 'ex-full', node: <div className="ex-phone"><RecordHeader recordKey="ATLAS-142" status="Doing" title="Verify webhook retry backoff limits" facts={[<Tag key="p" label="P1" />, 'in 3 days']} /></div>, html: `<div class="ex-phone">${recordHeaderHtml({ recordKey: 'ATLAS-142', status: 'Doing', title: 'Verify webhook retry backoff limits', facts: [tagTree({ label: 'P1' }), 'in 3 days'] })}</div>` },
   { component: 'Record header', name: 'with progress', frame: 'ex-full', node: <RecordHeader title="Payments 2027" details={<Progress label="Checkpoints" total={9} done={4} figure="of" showLabel />} />, html: recordHeaderHtml({ title: 'Payments 2027', details: progressTree({ label: 'Checkpoints', total: 9, done: 4, figure: 'of', showLabel: true }) }) },
@@ -129,7 +129,7 @@ const FILES = ['services/payments/retry.ts', 'tests/payments/retry.test.ts'];
 const comment = (who: string, when: string, text: string, key: number | string = when) => <li key={key}><span className="ex-by">{who} · {when}</span><span>{text}</span></li>;
 const task = (
   <>
-    <PanelSection title="Notes and brief" action={<TextLink href="#edit" label="Edit" kind="page" />}><p className="ex-sentence">Confirm that the backoff stops growing at 15 minutes, and that the last attempt is logged before the payload goes to dead-letter storage.</p></PanelSection>
+    <PanelSection title="Notes and brief" action={<Button variant="quiet">Edit</Button>}><p className="ex-sentence">Confirm that the backoff stops growing at 15 minutes, and that the last attempt is logged before the payload goes to dead-letter storage.</p></PanelSection>
     <PanelSection title="Checklist" action="2 of 5">{CHECKS.map((label, i) => <Checkbox key={label} label={label} defaultChecked={i < 2} />)}</PanelSection>
     <PanelSection title="References" count={2}>{FILES.map((path) => <Path key={path} path={path} />)}</PanelSection>
     <PanelSection title="Comments" count={2}>
@@ -156,7 +156,7 @@ const phone = (name: string, content: ReactNode): Example => ({
   component: 'Side panel', name, frame: 'ex-full',
   node: (
     <div className="ex-app dodd-focus" tabIndex={0} role="group" aria-label={`Phone, ${name}`}>
-      <div className="ex-top"><TextLink href="#back" label="Back" kind="page" /><strong>Review</strong></div>
+      <div className="ex-top"><Button variant="quiet" icon="chevron-left">Back</Button><strong>Review</strong></div>
       {content}
       <div className="ex-tabbar"><span>Overview</span><span>Review</span><span>Work</span></div>
     </div>
@@ -196,10 +196,10 @@ function BesideAList(): ReactElement {
           state={read.state} retrying={read.retrying} onRetry={() => { emit('retry'); setRead((before) => ({ ...before, retrying: true })); }} sources={[{ name: 'tasks/ATLAS-142.md', reason: 'timed out after 10 s' }]}
           onRename={(title) => { emit(`rename ${title}`); setRead((before) => ({ ...before, title })); }}
           footer={read.footer === false ? undefined : (
-            <InlineConfirm
+            <div className="ex-end"><InlineConfirm
               question="Move to trash?" confirmLabel="Move" tone="destructive" layout="stacked" record={shown.id} open={asks} onOpenChange={setAsks} trigger={<Button variant="destructive">Delete</Button>}
               onConfirm={() => { emit(`delete ${shown.id}`); setRows(rows.filter((row) => row !== shown)); setOpen(null); setAsks(false); }}
-            />
+            /></div>
           )}
         >
           <PanelSection title="Comment">{read.field === false ? null : <Textarea aria-label="Comment" rows={2} />}<Button>Send</Button></PanelSection>
