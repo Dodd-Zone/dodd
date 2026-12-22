@@ -115,6 +115,10 @@ try {
   const p1 = readPresence(stA, S1);
   check("session-start writes the presence file with repo, branch, worktree, harness, instance", r.status === 0 && p1?.branch === "feat/x" && p1?.repo === "Dodd-Zone/dodd" && p1?.harness === "claude-code" && p1?.instance === "alpha" && p1?.lastEvent === "start", { p1, r });
   check("no sibling line when alone", !JSON.stringify(r.out ?? "").includes("also on"), JSON.stringify(r.out));
+  const wsCrlf = mkWs("crlf");
+  fs.writeFileSync(path.join(wsCrlf, "dodd.config.yaml"), "# mine\r\ninstance:\r\n  kind: personal\r\n  name: beta.pc\r\njobs:\r\n  name: other\r\n");
+  hook(wsCrlf, "session-start", { session_id: S1, cwd: wsCrlf, source: "resume", ...SECRET });
+  check("the instance name is found on the last line of its block in a config with Windows line endings", readPresence(path.join(wsCrlf, ".dodd"), S1)?.instance === "beta.pc", readPresence(path.join(wsCrlf, ".dodd"), S1));
   r = hook(wsA, "session-start", { session_id: S2, cwd: repo, source: "startup", ...SECRET });
   const ctx = r.out?.hookSpecificOutput?.additionalContext ?? "";
   check("a second session on the same repo (another checkout of it) is told who else is there", /also on Dodd-Zone\/dodd now: aaaaaaaa feat\/x/.test(ctx), ctx || JSON.stringify(r));

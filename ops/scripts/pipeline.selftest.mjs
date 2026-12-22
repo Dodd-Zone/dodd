@@ -438,6 +438,15 @@ try {
   check('all staging shortcuts select the staging workspace and leave the production port alone',
     Object.keys(launch).length === 4 && Object.values(launch).every(text => text.includes('--ws') && !text.includes('38472')));
   check('a workspace is staging by its marker or its config', !isStagingWorkspace(ws) && (fs.mkdirSync(path.join(st, '.dodd'), { recursive: true }), fs.writeFileSync(path.join(st, MARKER), '{}'), isStagingWorkspace(st)));
+  const asConfig = (text) => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'staging-config-'));
+    fs.writeFileSync(path.join(dir, 'dodd.config.yaml'), text);
+    return isStagingWorkspace(dir);
+  };
+  check('the staging mark counts anywhere in the instance block, with either line ending, and only there', ['\n', '\r\n'].every((eol) => {
+    const block = (...lines) => ['instance:', ...lines, 'jobs:', '  staging: true', ''].join(eol);
+    return asConfig(block('  staging: true', '  name: a')) && asConfig(block('  name: a', '  staging: true', '  kind: b')) && asConfig(block('  name: a', '  kind: b', '  staging: true')) && !asConfig(block('  name: a')) && !asConfig(block('  staging: false'));
+  }));
 
   // What a refresh carries over: the keep list's files, and staging-only top-level files to .staging-dropped/.
   fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n');
@@ -1177,6 +1186,10 @@ try {
     const beforeCheck = fs.readFileSync(cliFile, 'utf8');
     const historyCount = history().length;
     const checked = invoke('--check', '--json');
+    fs.writeFileSync(path.join(receiptWs, 'dodd.config.yaml'), 'instance:\r\n  kind: work\r\n  name: home-pc\r\n');
+    const named = invoke('--check').stdout;
+    fs.rmSync(path.join(receiptWs, 'dodd.config.yaml'));
+    check('upgrade.mjs --check names the instance of a config with Windows line endings', named.includes('(instance home-pc)'), named.slice(0, 300));
     check('CLI --check remains receipt-read-only', checked.status === 0 && JSON.parse(checked.stdout).upToDate === true && fs.readFileSync(cliFile, 'utf8') === beforeCheck && history().length === historyCount, checked.stderr.slice(0, 200));
     // The Node floor: a Node below 24 warns on stderr (--json stays clean) and the upgrade goes on.
     const asOld = path.join(TMP, 'as-node-22.mjs');
