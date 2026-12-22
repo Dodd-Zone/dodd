@@ -11,6 +11,8 @@ import { pathHtml, pathTree, type PathOptions } from '../path/tree.ts';
 import { toReact } from '../react.ts';
 import { textLinkHtml, type TextLinkOptions } from '../text-link/tree.ts';
 import { TextLink } from '../text-link/TextLink.tsx';
+import type { LinkButtonOptions } from '../link-button/tree.ts';
+import { LinkButton } from '../link-button/LinkButton.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
 
 export interface Example {
@@ -71,6 +73,40 @@ const links: Example[] = [
   link('refused address', { href: 'javascript:alert(1)', label: 'Not a safe address' }),
   link('long text', { href: '#long', label: 'The weekly report of every project with its open, overdue and finished work', kind: 'more' }),
 ];
+
+// No `html`: the plain forms would sit between the plain text links and paths, which a Path test steps across with Tab.
+// The self-test compares the two forms of a link button itself.
+const linkButton = (name: string, options: LinkButtonOptions): Example => ({ component: 'Link button', name, node: <LinkButton {...options} /> });
+
+const LONG_LINK = 'Open the roadmap with every milestone, owner and open question of the ATLAS and NOVA projects';
+
+links.push(
+  linkButton('primary', { href: '#roadmap', label: 'Open the roadmap', variant: 'primary' }),
+  linkButton('secondary', { href: '#open', label: 'Open' }),
+  linkButton('quiet', { href: '#reports', label: 'All reports', variant: 'quiet' }),
+  linkButton('size 44px everywhere', { href: '#phone', label: 'Open', size: 'phone' }),
+  linkButton('icon and text', { href: '#missions', label: 'Open missions', icon: 'target' }),
+  linkButton('external', { href: 'https://example.com/atlas', label: 'Repository', external: true }),
+  linkButton('external, longer name', { href: 'https://example.com/nova', label: 'Open', name: 'Open the NOVA board', external: true }),
+  linkButton('refused address', { href: 'javascript:alert(1)', label: 'Not a safe address' }),
+  linkButton('long label', { href: '#long-label', label: LONG_LINK }),
+);
+
+// A Button and a LinkButton with the same words, variant and size: the two boxes must be the same.
+const pairs: Array<[name: string, words: string, options: Pick<LinkButtonOptions, 'variant' | 'size' | 'icon'>]> = [
+  ['primary', 'Open', { variant: 'primary' }],
+  ['secondary', 'Open', {}],
+  ['quiet', 'Open', { variant: 'quiet' }],
+  ['44px', 'Open', { size: 'phone' }],
+  ['icon', 'Open missions', { icon: 'target' }],
+  ['long label', LONG_LINK, {}],
+];
+links.push(...pairs.map(([name, words, options]) => ({
+  component: 'Link button',
+  name: `beside a button · ${name}`,
+  frame: 'ex-full',
+  node: <div className="ex-line"><Button {...options}>{words}</Button><LinkButton {...options} href="#beside" label={words} /></div>,
+})));
 
 const tooltips: Example[] = [
   { component: 'Tooltip', name: 'on a control', node: <Tooltip text="Close panel"><button type="button" className="ex-plain dodd-focus">Close panel</button></Tooltip> },

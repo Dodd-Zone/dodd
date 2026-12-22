@@ -3,6 +3,7 @@ import { useField } from '../field/Field.tsx';
 import { ownPresses, useMergedRef } from '../host-events.ts';
 import { Icon } from '../icons/Icon.tsx';
 import { textOf, textOr } from '../text.ts';
+import { LOADING, useNames } from './options.ts';
 import { useChosen } from './use-chosen.tsx';
 import { useOptionList, type ListProps } from './use-option-list.tsx';
 
@@ -23,9 +24,12 @@ interface SelectButtonProps extends SelectBaseProps {
   /** The values after an option was pressed; the same ones when that changes nothing. */
   after: (values: string[], pressed: string) => string[];
   onChosen: (values: string[]) => void;
-  /** What the button says after its `label`; nothing when nothing is chosen. */
-  says: (values: string[], label: string | undefined) => ReactNode;
+  /** What the button says after its `label`, from the names of what is chosen; nothing when nothing is chosen. */
+  says: (names: string[], label: string | undefined, values: string[]) => ReactNode;
 }
+
+/** Names after each other, and "Loading…" once. */
+export const inLine = (names: string[]): string => names.filter((n, i) => n !== LOADING || names.indexOf(n) === i).join(', ');
 
 /** The button of a Select and of a Multi-select, with its list. */
 export function SelectButton(props: SelectButtonProps): ReactElement {
@@ -48,7 +52,7 @@ export function SelectButton(props: SelectButtonProps): ReactElement {
       onChosen(next);
     },
   });
-  const said = says(values, named);
+  const said = says(useNames(options, loading)(values), named, values);
   return (
     <span ref={root} className={className ? `dodd-select ${className}` : 'dodd-select'} {...ownPresses} onBlur={list.onBlur}>
       <button
