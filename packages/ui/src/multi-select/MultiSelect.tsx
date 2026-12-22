@@ -1,7 +1,7 @@
 'use client';
 import type { ReactElement } from 'react';
-import { namesOf, valueOf } from '../select/options.ts';
-import { SelectButton, type SelectBaseProps } from '../select/SelectButton.tsx';
+import { valueOf } from '../select/options.ts';
+import { inLine, SelectButton, type SelectBaseProps } from '../select/SelectButton.tsx';
 
 export interface MultiSelectProps extends SelectBaseProps {
   /** Controlled: the chosen values. */
@@ -22,16 +22,15 @@ export function MultiSelect({ value, defaultValue, onValueChange, ...rest }: Mul
       defaultValue={defaultValue}
       after={(values, pressed) => (values.includes(pressed) ? values.filter((v) => v !== pressed) : [...values, pressed])}
       onChosen={(next) => onValueChange?.(next)}
-      says={(values, label) => {
-        const names = namesOf(values, rest.options);
+      says={(names, label, values) => {
         if (!names.length) return null;
-        if (label === undefined) return <span data-part="value" dir="auto">{names.join(', ')}</span>;
+        if (label === undefined) return <span data-part="value" dir="auto">{inLine(names)}</span>;
         const all = rest.options.length > 0 && rest.options.every((o) => values.includes(valueOf(o)));
         return (
           <>
             <span data-part="between" aria-hidden="true">{all ? ' · All ' : ' · '}</span>
             <span data-part="count" aria-hidden="true">{names.length}</span>
-            <span data-part="spoken">{all ? `All ${names.length} chosen` : `${names.length} chosen: ${names.join(', ')}`}</span>
+            <span data-part="spoken">{all ? `All ${names.length} chosen` : `${names.length} chosen: ${inLine(names)}`}</span>
           </>
         );
       }}

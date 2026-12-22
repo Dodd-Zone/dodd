@@ -22,9 +22,11 @@ export function place(popup: HTMLElement, anchor: Element, { side = 'bottom', al
   popup.style.top = `${Math.max(EDGE, Math.min(top, height - EDGE - p.height))}px`;
 }
 
-/** Shows a popup in the top layer and calls `move` now and whenever the page scrolls or resizes, or a phone's keyboard comes. Returns the way to hide it. */
+/** Shows a popup in the top layer, a `<dialog>` as a modal one, and calls `move` now and whenever the page scrolls or resizes, or a phone's keyboard comes. Returns the way to hide it. */
 function show(popup: HTMLElement, move: () => void): () => void {
-  popup.showPopover();
+  const dialog = popup instanceof HTMLDialogElement ? popup : null;
+  if (dialog) dialog.showModal();
+  else popup.showPopover();
   move();
   const onScroll = (e: Event) => {
     if (!popup.contains(e.target as Node)) move(); // not for a list that scrolls inside it
@@ -39,7 +41,8 @@ function show(popup: HTMLElement, move: () => void): () => void {
     window.removeEventListener('resize', move);
     seen?.removeEventListener('resize', move);
     seen?.removeEventListener('scroll', move);
-    if (popup.isConnected) popup.hidePopover();
+    if (dialog) dialog.close();
+    else if (popup.isConnected) popup.hidePopover();
   };
 }
 
@@ -80,20 +83,29 @@ export function showListAt(popup: HTMLElement, anchor: Element): () => void {
     if (list) list.scrollTop = scrolled;
   });
   grown.observe(popup, { childList: true, characterData: true, subtree: true });
+  // Chips that go on a second line make the control higher. Where the list is does not change that, so this is no loop.
+  const wrapped = new ResizeObserver(move);
+  wrapped.observe(anchor);
   return () => {
     grown.disconnect();
+    wrapped.disconnect();
     hide();
   };
 }
 
-/** Shows a sheet over all that can be seen of the page, which is less while a phone's keyboard is there. */
-export function showSheet(popup: HTMLElement): () => void {
+/** Shows a sheet over all that can be seen of the page, which is less while a phone's keyboard is there. What somebody types in stays in view when it comes. */
+export function showSheet(popup: HTMLDialogElement): () => void {
+  let before = 0;
   popup.style.cssText = '';
   return show(popup, () => {
     const seen = window.visualViewport;
     // A page that is zoomed in shows less of itself too, and there the sheet stays as it is.
     const covered = seen && Math.abs(seen.scale - 1) < 0.01;
     popup.style.top = `${covered ? seen.offsetTop : 0}px`;
-    popup.style.height = `${covered ? seen.height : window.innerHeight}px`;
+    const height = covered ? seen.height : window.innerHeight;
+    popup.style.height = `${height}px`;
+    const typedIn = document.activeElement;
+    if (height < before && typedIn && popup.contains(typedIn)) typedIn.scrollIntoView({ block: 'nearest' });
+    before = height;
   });
 }
