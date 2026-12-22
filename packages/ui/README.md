@@ -253,7 +253,8 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 
 - The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
-  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only links and buttons are.
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
+  form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
 - `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
   empty entry in `meta` where a record has no value. A longer value makes its column wider; past 240px it wraps.
@@ -261,12 +262,12 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
   panel it happens on a wide screen too. Rows of a `wide` layout (project, mission) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
 - A title has two lines at most (`--row-title-lines`); all of it is in the page for a screen reader, and the panel shows it.
 - `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
-- A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then. The `actions` stay.
+- A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
 - Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
 - Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
 - A count of a project is a link to its list; a zero is text, and one that can't be read is "–".
-- A fold is a `<details>`: it works without a script, and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
+- A fold is a `<details>`: it works without a script (one opened before the script was ready stays open and tells the host), and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
   inside, focus goes to its header. The header is one control, so `detail` holds no link or button.
 - Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
 

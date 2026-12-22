@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { OwnerMark, type OwnerMarkProps } from '../owner-mark/OwnerMark.tsx';
 import type { ProgressOptions } from '../progress/tree.ts';
 import { Tag } from '../tag/Tag.tsx';
-import { NO_TEXT } from '../text.ts';
+import { countOf, NO_TEXT } from '../text.ts';
 import { Time } from '../time/Time.tsx';
 import type { TimeInput } from '../time/words.ts';
 import { WorkingNow, type WorkingNowProps } from '../working-now/WorkingNow.tsx';
@@ -61,7 +61,7 @@ export interface ProjectRowProps extends Preset {
 /** Project row: what is open, overdue, due today and to decide, each with its own link, then the last activity and the status. */
 export function ProjectRow({ description, open, overdue, dueToday, decisions, lastActivity, now, timeZone, ...row }: ProjectRowProps): ReactElement {
   const fact = ({ count, href }: RowCount, words: (n: number | undefined) => string, warns = false) => {
-    const n = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+    const n = countOf(count);
     // Nothing is behind a zero, so it is text and no tab stop.
     return <RowFact text={`${n ?? NO_TEXT} ${words(n)}`} href={n === 0 ? null : href} tone={n === 0 ? 'quiet' : warns && n ? 'attention' : 'normal'} as={row.as} />;
   };
@@ -96,7 +96,7 @@ export function MissionRow({ progress, session, lastActivity, waiting, now, time
       meta={[
         session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} /> : null,
         time(lastActivity, 'ago', { now, timeZone }),
-        waiting && waiting.count !== 0 ? <RowFact text={`${Number.isSafeInteger(waiting.count) ? waiting.count : NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} /> : null,
+        waiting && waiting.count !== 0 ? <RowFact text={`${countOf(waiting.count) ?? NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} /> : null,
       ]}
     />
   );

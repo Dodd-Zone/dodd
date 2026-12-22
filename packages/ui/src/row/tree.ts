@@ -29,7 +29,7 @@ export interface RowOptions<N = Plain> {
   meta?: readonly N[];
   /** A word from data, or a kind with its label. `null` is a status that is missing: "Unknown". */
   status?: string | { kind: StatusName; label?: string } | null;
-  /** Controls at the end. Each is a target of its own, beside the link and not in it. */
+  /** Controls at the end. Each is a target of its own, beside the link and not in it. Everything here but a plain text keeps its presses from the row. */
   actions?: N;
   /** The panel of this record is open. */
   selected?: boolean;
@@ -83,7 +83,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
   if (meta && meta.length > MOST_CELLS) throw new Error(`a row has at most ${MOST_CELLS} metadata entries, not ${meta.length}`);
   const link = isSafeHref(href) && href !== '';
   const broken = textOf(fault);
-  const part = (name: string, content: Plain): El => el('span', [['data-part', name]], inside(content));
+  const part = (name: string, content: Plain, ...more: Attrs): El => el('span', [['data-part', name], ...more], inside(content));
   const state = status === undefined ? undefined : typeof status === 'object' && status !== null ? status : statusOf(status);
   const name = el('span', [['data-part', 'name'], ['dir', 'auto']], textOr(title, 'Untitled'));
   return el(
@@ -93,7 +93,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
       ...flag('data-link', link), ...flag('data-selected', selected), ...flag('data-read-only', readOnly), ...flag('data-fault', broken),
     ],
     [
-      ...(lead === undefined ? [] : [part('lead', lead)]),
+      ...(inside(lead).length ? [part('lead', lead)] : []),
       ...(recordKey === undefined ? [] : [part('key', keyTree({ value: recordKey }))]),
       el('span', [['data-part', 'main']], [
         el(link ? 'a' : 'span', [
@@ -111,7 +111,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
             ...(meta?.length ? [el('span', [['data-part', 'meta']], meta.map((cell) => part('cell', cell)))] : []),
             ...(state ? [part('status', statusTree(state.kind, { label: state.label }))] : []),
           ]),
-      ...(actions === undefined ? [] : [part('actions', actions)]),
+      ...(inside(actions).length ? [part('actions', actions, ...flag('data-own', typeof actions === 'object'))] : []),
     ],
   );
 }
