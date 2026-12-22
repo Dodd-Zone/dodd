@@ -15,7 +15,7 @@ export function ViewTabs({ views, current, onSelect }: { views: ViewTab[]; curre
   const press = (id: string) => (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault(); // what is read already is drawn the other way, without asking the server
-    onSelect(id);
+    if (id !== current) onSelect(id); // the view that is open keeps its grouping
   };
   return (
     <nav aria-label="View" className="dodd-view-tabs">

@@ -196,6 +196,10 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await page.getByRole("menuitem", { name: "Group by owner" }).click();
   await eventually(() => assert.equal(query(page), "?group=owner"));
   assert.deepEqual(await headers(page), ["Me · 12", "Agent · 12"]);
+  await page.getByRole("navigation", { name: "View" }).getByRole("link", { name: "List" }).click();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(query(page), "?group=owner", "a press on the view that is open changes nothing");
+  assert.deepEqual(await headers(page), ["Me · 12", "Agent · 12"]);
   await go(url("?status=all&group=status"));
   assert.deepEqual(await expectCount(page), [50, 61]);
   assert.deepEqual(await headers(page), ["To do · 17", "Doing · 4", "Blocked · 1", "Waiting · 2", "Done · 36"], "a header counts all of its tasks, also those not drawn yet");
