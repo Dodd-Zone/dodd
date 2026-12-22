@@ -45,9 +45,10 @@ const PENDING_GIVE_UP_MS = 15_000;
 // body one line below rendered "8 unread reports / 24 active missions".
 //
 // They are now resolved once on the server (lib/data/server.ts,
-// getShellSignals) and handed down as props, so the strip and the body
-// are reading the same values by construction. Refresh is a
-// router.refresh(), which re-runs the server render.
+// getShellSignals) and handed down as a promise, so the strip and the body
+// are reading the same values by construction and the page does not wait for
+// them. Refresh is a router.refresh(), which re-runs the server render; the
+// old numbers stay until the new ones arrive.
 //
 // null means the source FAILED and must render differently from zero.
 export interface ShellSignals {
@@ -68,21 +69,43 @@ export interface PackNavGroup {
   pages: { id: string; label: string; href: string }[];
 }
 
+/** Every count unknown: what a failed read shows, and what draws no badge before the first answer. */
+const NO_SIGNALS: ShellSignals = { unreadReports: null, activeMissions: null, inboundItems: null, releasesWaiting: null, reviewItems: null, reviewPartial: false };
+
+/** The counts once they have arrived (null before the first answer). After a refresh the old ones stay until the new ones are here. */
+function useArrived(incoming: Promise<ShellSignals | null>): ShellSignals | null {
+  const [arrived, setArrived] = useState<ShellSignals | null>(null);
+  useEffect(() => {
+    let stale = false;
+    const show = (signals: ShellSignals | null) => {
+      if (!stale) setArrived(signals ?? NO_SIGNALS);
+    };
+    // Both arguments to then(): a promise sent by the server is only a thenable.
+    incoming.then(show, () => show(null));
+    return () => {
+      stale = true;
+    };
+  }, [incoming]);
+  return arrived;
+}
+
 function ShellInner({
   children,
-  signals,
+  signals: incoming,
   nav,
   packs,
   owner,
   collapsed: startCollapsed,
 }: {
   children: React.ReactNode;
-  signals: ShellSignals;
+  signals: Promise<ShellSignals | null>;
   nav: NavDestination[];
   packs: PackNavGroup[];
   owner: RailOwner;
   collapsed: boolean;
 }) {
+  const arrived = useArrived(incoming);
+  const signals = arrived ?? NO_SIGNALS;
   const [collapsed, setCollapsed] = useState(startCollapsed);
   const pathname = usePathname();
   const query = useSearchParams().toString();
@@ -153,8 +176,8 @@ function ShellInner({
       window.removeEventListener(NAVIGATING_EVENT, onNavigating);
     };
   }, [nav]);
-  // What waits for a decision, in the menu and on the phone's tab: hidden at 0, "–" when the count failed.
-  const waiting = { review: { count: signals.reviewItems, partial: signals.reviewPartial } };
+  // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.
+  const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};
   // Live counts of pages (their tabs, More): Inbound = actionable feed size, Versions and updates = releases
   // waiting to be installed. Hidden when null (source failed) or 0.
   const badges: Record<string, number | null> = { inbound: signals.inboundItems, versions: signals.releasesWaiting };
@@ -218,13 +241,13 @@ function ShellInner({
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
-        <DestinationTabs nav={nav} address={here} badges={badges} />
+        <DestinationTabs nav={nav} address={here} badges={badges} awaiting={arrived ? undefined : "inbound"} />
         {/* ============== PAGES ============== */}
         <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
-      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={signals} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
+      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={arrived} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
 
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />
@@ -248,7 +271,7 @@ export function Shell({
   collapsed,
 }: {
   children: React.ReactNode;
-  signals: ShellSignals;
+  signals: Promise<ShellSignals | null>;
   acronyms: string[];
   contentView: ContentView;
   contentError: string | null;

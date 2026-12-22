@@ -28,6 +28,10 @@ test('Metric: says in words how it moved and whether that is good', () => {
   assert.equal(spoken(2, 'up'), 'up 2 since yesterday, better');
   assert.equal(spoken(-3, 'up'), 'down 3 since yesterday, worse');
   assert.equal(spoken(2, 'down'), 'up 2 since yesterday, worse');
+  for (const tone of ['neutral', 'amber', 'emerald', 'blue', 'coral'] as const) {
+    const verdict = (by: number, better?: 'up' | 'down') => /data-part="trend"(?: data-verdict="(\w+)")?/.exec(metric({ tone, better, change: { by, since: 'since yesterday' } }))![1];
+    assert.deepEqual([verdict(2, 'up'), verdict(-2, 'up'), verdict(-2, 'down'), verdict(2, 'down'), verdict(2), verdict(0, 'up')], ['better', 'worse', 'better', 'worse', undefined, undefined], tone);
+  }
   assert.equal(spoken(-3, 'down'), 'down 3 since yesterday, better');
   assert.equal(spoken(0, 'down'), 'no change since yesterday');
   assert.equal(spoken(2), 'up 2 since yesterday', 'no verdict when the host gave none');

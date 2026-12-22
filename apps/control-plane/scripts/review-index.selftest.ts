@@ -503,7 +503,7 @@ check("the count is wired from the server signals to the rail badge, partial or 
   assert.match(read("lib/data/server.ts"), /reviewBadge\(\)/);
   assert.match(read("lib/data/server.ts"), /reviewItems: count, reviewPartial: partial/);
   const shell = read("components/shell/Shell.tsx");
-  assert.ok(shell.includes("const waiting = { review: { count: signals.reviewItems, partial: signals.reviewPartial } };"), "the count and the partial flag, once");
+  assert.ok(shell.includes("const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};"), "the count and the partial flag, once, and nothing before they arrive");
   const railNav = shell.match(/<RailNav\b[\s\S]*?\/>/)?.[0] ?? "";
   assert.ok(railNav.includes("counts={waiting}"), "the rail gets both");
   const phoneTabs = shell.match(/<PhoneTabs\b[\s\S]*?\/>/)?.[0] ?? "";
