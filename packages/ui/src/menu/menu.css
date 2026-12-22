@@ -1,0 +1,64 @@
+/* Menu: a list of actions in the top layer. Needs tokens.css, focus.css, button.css and tooltip.css.
+   Knobs: --menu-min-width, --menu-item-height. Parts: list, item, label. */
+.dodd-menu {
+  --_item: var(--menu-item-height, var(--dodd-size-control));
+  position: relative;
+  display: inline-flex;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-menu { --_item: var(--menu-item-height, var(--dodd-size-control-phone)); }
+}
+
+.dodd-menu > [data-part='list'] {
+  /* The ring inside the item: the list clips what sticks out. */
+  --dodd-focus-offset: -2px;
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  min-width: var(--menu-min-width, 180px);
+  max-width: calc(100vw - 2 * var(--dodd-space-sm));
+  max-height: calc(100vh - 2 * var(--dodd-space-sm));
+  margin: 0;
+  padding: var(--dodd-space-xs);
+  overflow-y: auto;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-raised);
+}
+
+.dodd-menu > [data-part='list']:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dodd-space-xs) / 2);
+}
+
+.dodd-menu [data-part='item'] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--_item);
+  margin: 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-sm);
+  border: 0;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.dodd-menu [data-part='item'] > svg { flex: none; }
+.dodd-menu [data-part='item'] > [data-part='label'] { min-width: 0; overflow-wrap: anywhere; }
+
+/* The pointer moves focus, so one item is marked at a time. */
+.dodd-menu [data-part='item']:focus { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+.dodd-menu [data-part='item'][data-tone='destructive'] { color: var(--dodd-color-coral); }
+
+@media (forced-colors: active) {
+  .dodd-menu [data-part='item']:focus { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

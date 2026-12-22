@@ -8,12 +8,11 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseLog, resolveSessionHome, sessionIdsInHead, validateLog } from "@dodd/lessons";
+import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
 import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
@@ -36,12 +35,87 @@ function fail(message: string, extra: Record<string, unknown> = {}): CallToolRes
   return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: message, ...extra }, null, 2) }] };
 }
 
-/** Put `session_id: <id>` into the frontmatter when no id key is there; a text without
- *  frontmatter gets one. Returns the new text. */
+/** Put the caller's id into the frontmatter when the line reader every walker uses does not see
+ *  it there; a text without frontmatter gets one, also when it opens with a rule that nothing closes.
+ *  A key that is already there is not repeated, which would break the YAML: with both keys taken the
+ *  text comes back as it is, and the caller has to check. Returns the new text. */
 export function withSessionId(text: string, sessionId: string): string {
-  if (sessionIdsInHead(text.slice(0, 2000)).length) return text;
-  if (/^---\r?\n/.test(text)) return text.replace(/^---\r?\n/, (m) => `${m}session_id: ${sessionId}\n`);
-  return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
+  if (sessionIdsInHead(text).includes(sessionId)) return text;
+  if (!/^---\r?\n[\s\S]*?\r?\n---/.test(text)) return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
+  const taken = parseFrontmatter(text) ?? {};
+  const row = !("session_id" in taken) ? `session_id: ${sessionId}` : !("session_ids" in taken) ? `session_ids: [${sessionId}]` : null;
+  return row ? text.replace(/^---\r?\n/, (m) => `${m}${row}\n`) : text;
+}
+
+/** The first part of `rel` (content-relative) that does not lead where it says, or null: a link,
+ *  which could send the log outside content/ or into another mission, or (on Windows) a short name
+ *  or a stream suffix in place of the folder's name. Parts that do not exist yet are fine: they are
+ *  created as plain folders. `contentDir` itself may be a link. */
+function linkedPart(contentDir: string, rel: string): { path: string; link: boolean } | null {
+  const parts = rel.split("/");
+  let dir = realpathSync.native(contentDir);
+  for (let i = 0; i < parts.length; i++) {
+    const at = join(dir, parts[i]);
+    const stat = lstatSync(at, { throwIfNoEntry: false });
+    if (!stat) return null;
+    let real: string | null = null;
+    try { real = realpathSync.native(at); } catch { /* a link to nothing */ }
+    // Compared as paths, so on Windows another letter case is not a link.
+    if (real === null || relative(at, real)) return { path: `content/${parts.slice(0, i + 1).join("/")}`, link: stat.isSymbolicLink() };
+    dir = at;
+  }
+  return null;
+}
+
+const lines = (t: string) => t.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+
+const ANY_ID_KEY = new RegExp(SESSION_ID_KEYS.join("|"));
+
+/** For frontmatter that does not parse as YAML: are its plain `key: <id>` rows all that can name a
+ *  session? No other row holds an id key (indented, quoted, `key :`), and nothing hangs below a
+ *  plain one (list rows, a continued value): only the next key or the end follows it. */
+function onlyPlainRowsName(block: string): boolean {
+  const rows = block.split("\n").filter((row) => !/^\s*(#|$)/.test(row));
+  return rows.every((row, i) => SESSION_ID_KEYS.some((key) => row.startsWith(`${key}:`))
+    ? i + 1 === rows.length || /^[A-Za-z_][\w-]*:(\s|$)/.test(rows[i + 1])
+    : !ANY_ID_KEY.test(row));
+}
+
+/** The session ids a log's frontmatter names, and whether every one could be read. Read both ways:
+ *  the line reader every walker uses, and as YAML, which also takes a list written without indent,
+ *  over several lines or with comments. Where the YAML is broken, the list counts as read in full
+ *  only when plain `key: <id>` rows are all that can name a session. */
+function namedSessions(text: string): { ids: string[]; complete: boolean; frontmatter: boolean } {
+  const data = parseFrontmatter(text);
+  const block = data ? undefined : /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text)?.[1];
+  const rows = data
+    ? SESSION_ID_KEYS.flatMap((key) => [data[key] ?? []].flat()).map(String)
+    : (block ?? "").split("\n")
+        .flatMap((row) => SESSION_ID_KEYS.filter((key) => row.startsWith(`${key}:`)).map((key) => row.slice(key.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2")));
+  const ids = [...new Set([...sessionIdsInHead(text), ...rows.filter(isSessionId)])];
+  const nothingElse = data !== null || (block !== undefined && onlyPlainRowsName(block));
+  return { ids, complete: ids.length > 0 && rows.every(isSessionId) && nothingElse, frontmatter: data !== null };
+}
+
+/** Why the summary or handoff at `file` must not be replaced with `text`, or null. One file can
+ *  cover several sessions, so a new text has to name every session the old one names. When the old
+ *  one's sessions cannot all be read, it can be anyone's: the new text also has to hold all of its
+ *  body, or the whole old text when its frontmatter cannot be told from its body. That is looked for
+ *  in the text as it was `sent` too: a `session_id` row added inside it takes nothing away. */
+function wouldDrop(file: string, text: string, sent: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
+  const old = lines(readFileSync(file, "utf8"));
+  const next = lines(text);
+  const has = namedSessions(old);
+  const named = new Set(namedSessions(next).ids);
+  const missing = has.ids.filter((id) => id !== sessionId && !named.has(id));
+  if (missing.length) {
+    return { why: "covers sessions your text does not name. Read it, carry over its content, list those sessions and your own in `session_ids: [<id>, <id>]` in the frontmatter, and write again", extra: { missing_sessions: missing } };
+  }
+  if (has.complete) return null;
+  const kept = (has.frontmatter ? old.replace(/^---\n[\s\S]*?\n---/, "") : old).trim();
+  return next.includes(kept) || lines(sent).includes(kept)
+    ? null
+    : { why: `does not say in a readable way which sessions it covers, so it can be any session's log. Read it and write again with ${has.frontmatter ? "everything below its frontmatter kept unchanged in your text" : "new frontmatter first, naming your session and any it mentions in `session_ids: [<id>, <id>]`, and below that its whole text, the first lines included, unchanged"}. If this tool refuses that text (too long, or it looks like a credential), the file has to be edited by hand`, extra: {} };
 }
 
 export interface SessionLogArgs {
@@ -76,9 +150,13 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   const keyValues = findings.filter((f) => f.kind === "key-value").map((f) => `line ${f.line}: a credential-named key with a value; check it is not a real one`);
 
   // The session id in the frontmatter must be this session's.
-  const ids = sessionIdsInHead(a.content.slice(0, 2000));
+  const { ids } = namedSessions(lines(a.content));
   if (ids.length && !ids.includes(a.session_id)) return fail(`the frontmatter names another session (${ids[0].slice(0, 8)}…), not ${a.session_id.slice(0, 8)}…`);
   const text = withSessionId(a.content, a.session_id);
+  // The folder lookup reads ids line by line: a log it cannot find the caller in would lose its session.
+  if (!sessionIdsInHead(text).includes(a.session_id)) {
+    return fail(`your session id cannot be found in the frontmatter the way logs are looked up: put \`session_id: ${a.session_id}\` on a row of its own, and any other sessions in \`session_ids: [<id>, <id>]\``);
+  }
 
   // Schema: a lean summary (schema: 3) and a full interaction log (schema: 2) are validated.
   const warnings: string[] = [...keyValues];
@@ -116,8 +194,11 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
 
   const home = resolveSessionHome(workspaceRoot, { sessionId: a.session_id, home: a.home ?? null, task: a.task ?? null });
-  if (a.home && !home.folder && home.home !== trimTrailingSlashes(a.home.replace(/\\/g, "/").replace(/^content\//, ""))) {
+  if (a.home && !parseHome(a.home)) {
     return fail("home must be missions/<mission> and exist", { home: a.home });
+  }
+  if (home.elsewhere) {
+    return fail("this session is already logged in another mission. Without home the log goes to that folder and replaces the file of this kind there: read that file first and carry over its content (a summary or handoff that names other sessions must keep naming them)", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
   }
   const contentDir = join(workspaceRoot, "content");
   // The general mission is created on first use; any other home must exist.
@@ -129,6 +210,17 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
   const folderAbs = join(contentDir, ...folderRel.split("/"));
   const fileAbs = join(folderAbs, kind.file);
+  const fileRel = `${folderRel}/${kind.file}`;
+  const refuseLink = () => {
+    const link = linkedPart(contentDir, fileRel);
+    if (!link) return null;
+    if (!link.link) return fail("the home is not named as the folder is on disk (a short name or a stream suffix, say): use the name as it is listed; nothing was written", { name: link.path });
+    if (link.path === `content/${fileRel}`) return fail("the log's path goes through a link; nothing was written. Replace the linked file with a real one", { link: link.path });
+    const recorded = home.folder ? ". The folder that records this session is behind it" : "";
+    return fail(`the log's path goes through a link; nothing was written${recorded}. Name a mission without a link as \`home\`, or replace the link with a real folder`, { link: link.path });
+  };
+  const linked = refuseLink();
+  if (linked) return linked;
 
   let replaced = false;
   if (existsSync(fileAbs)) {
@@ -136,6 +228,10 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
     if (a.kind === "interaction-log") {
       const old = sessionIdsInHead(readFileSync(fileAbs, "utf8").slice(0, 2000));
       if (old.length && !old.includes(a.session_id)) return fail(`${kind.file} there belongs to another session`);
+    }
+    if (a.kind === "summary" || a.kind === "handoff") {
+      const drop = wouldDrop(fileAbs, text, a.content, a.session_id);
+      if (drop) return fail(`content/${fileRel} ${drop.why}; nothing was changed`, { file: `content/${fileRel}`, ...drop.extra });
     }
   }
   const result = {
@@ -150,6 +246,8 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   };
   if (a.dry_run) return ok({ dry_run: true, ...result });
   mkdirSync(folderAbs, { recursive: true });
+  const linkedSince = refuseLink(); // a folder swapped for a link since the first check
+  if (linkedSince) return linkedSince;
   if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);
   writeFileAtomic(fileAbs, text);
   return ok(result);
@@ -197,9 +295,10 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
       description:
         "Write this session's log into the Dodd workspace from any working folder (a worktree, Codex, Antigravity): " +
         "kind summary (the lean log: summary.md with schema: 3), handoff, checkpoint, interaction-log or learnings (the full log, on request). " +
-        "The folder is found for you: the one that already records this session, else the home you name (missions/<m>), " +
+        "The folder is found for you: in the home you name (missions/<m>), else the one that already records this session, " +
         "else the session's task (its links), else its parent session's home, else content/missions/general/sessions/ (the general mission, created when missing). " +
         "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
+        "A summary or handoff that names other sessions is replaced only by a text that names them all: read it, carry over its content and list them in session_ids. " +
         "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
         "Summary and handoff frontmatter can include harness, provider_instance and next (date, action, optional evidence paths) for session_find. " +
         "Nothing is committed: run commit-content.mjs on the returned folder.",
@@ -207,7 +306,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         session_id: z.string().describe("This session's id: CLAUDE_CODE_SESSION_ID, the Codex thread id, or the Antigravity conversation id."),
         kind: z.enum(["summary", "handoff", "checkpoint", "interaction-log", "learnings"]),
         content: z.string().describe("The whole file, frontmatter included."),
-        home: z.string().optional().describe("missions/<mission>, when the session has no folder yet."),
+        home: z.string().optional().describe("missions/<mission>, when the session has no folder yet. Refused when the session already has a folder in another mission."),
         slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
         task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),

@@ -13,7 +13,7 @@
 | A Jira description from markdown | `node ops/scripts/jira-markdown.mjs <file.md> [--out f] [--drop-code]`: removes backticks from link labels, rewrites table cells that start with `0.`/`1.`, shortens SHAs, and exits 1 over the ~31K budget. Jira's import loses those otherwise; re-fetch the issue afterwards to check the round trip. |
 | Token use per session | `node ops/scripts/session-usage.mjs --ws <workspace> [--days 14] [--session <id>] [--json]`: API calls, input, cache-write, cache-read and output tokens per session from Claude Code's transcripts, a weighted total (cache read 0.1, output 5, input 1), and what the Stop-hook continuations cost. Subagent transcripts are not counted. |
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
-| Installed Claude plugin | Claude Code runs a cached copy of the `dodd` plugin, so a core upgrade fixes no hook until `claude plugin update dodd@dodd --scope <scope>` refreshes it. `doctor.mjs` reads `installed_plugins.json` in `CLAUDE_CONFIG_DIR` (else `~/.claude`) and warns, as `dodd plugin version`, when the installed version differs from `plugins/dodd/.claude-plugin/plugin.json`, or the version matches but the hooks (`hooks/` and `run-hook.mjs`) do not; the warning carries the update command. It never writes, and skips the check when no version can be read. |
+| Installed Claude plugin | Claude Code keeps a cached copy of the `dodd` plugin. Its skills, agents, hook list (`hooks.json`) and `run-hook.mjs` come from that copy, so a core upgrade changes them only after `claude plugin update dodd@dodd --scope <scope>`. The hook code itself runs from the core ([Where the hooks run](lessons.md#where-the-hooks-run)). `doctor.mjs` reads `installed_plugins.json` in `CLAUDE_CONFIG_DIR` (else `~/.claude`) and warns, as `dodd plugin version`, when the installed version differs from `plugins/dodd/.claude-plugin/plugin.json`, or the version matches but the hooks (`hooks/` and `run-hook.mjs`) do not; the warning carries the update command. It never writes, and skips the check when no version can be read. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
 | Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
@@ -45,7 +45,7 @@ pnpm --filter @dodd/project-context selftest
 pnpm --filter @dodd/mcp selftest
 pnpm --filter @dodd/lessons selftest
 pnpm --filter @dodd/activation selftest     # approved skill, check and app revisions (docs/activation.md)
-pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status (packages/ui/README.md)
+pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status, the action, status, label and number components (packages/ui/README.md)
 node ops/scripts/migrations.selftest.mjs
 node packages/core-lib/src/inbound-contract.selftest.mjs   # Inbound row and decision identity, cache ownership, saved links, outward target recheck (synthetic)
 node packages/core-lib/src/outward-action.selftest.mjs   # outward action: account and repository rechecked right before the write (fake gh, fake write)
@@ -195,8 +195,11 @@ It checks:
   the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
   other changed native binary (sharp's, for example), or better-sqlite3's with the
   build's own ABI, is a changed file and fails. What the running dashboard writes into
-  the folder (`.next/cache/`, `.next/trace`, `.next/server/route-cache/`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
+  the folder (`.next/cache/`, `.next/trace`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
   `ensure-native` leaves beside the binary it replaced) is not counted as a change.
+  A file in `.next/server/route-cache/` passes only as a copy of a prerendered file the
+  release ships in `.next/server/app/`: the same bytes for a `.body`, the same status and
+  headers for a `.meta`. Any other file there is reported as not in the release.
   Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
   exist;
@@ -285,6 +288,16 @@ the core's release comes from depends on how it was installed:
   core's update needs Node and the platform's tools to stop the dashboard
   (PowerShell on Windows), not pnpm or git.
 - **A clone:** the newest release tag fetched from `origin`, then `pnpm install`.
+
+**What blocks an update (Windows).** Before anything stops, the updater looks for programs
+that run from the core or pack folders, and refuses while one does (`blockers` in `dodd update
+--check`; "Close these first" on the Status page). The dashboard and what its launcher started,
+a pack's own service included, do not count. The launcher is found by going up from the program
+on the dashboard's port to the highest `node`, `pnpm` or `cmd` parent whose command line names
+the core, a pack, the workspace or `start.bat`; what an agent or a terminal above it started
+separately still blocks, unless its own command line names one of them. When all that blocks is
+an agent's Stop-hook verify (`wt hook-stop`, `wt hook-verify`), the updater looks again for up to
+about 20 seconds and says that it waited. On macOS and Linux the updater does not check this.
 
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**

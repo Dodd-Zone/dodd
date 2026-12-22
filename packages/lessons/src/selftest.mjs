@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
   CAPS,
   HEADER,
@@ -29,7 +30,7 @@ import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { activationsFile, createBaseline } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
-import { parseHome } from "./session-home.mjs";
+import { findSessionFolder, parseHome, resolveSessionHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
 import { listMemoryCandidates, memoryDirFor, projectKey } from "./memory.mjs";
 import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates } from "./queue.mjs";
@@ -107,10 +108,8 @@ function writeLesson(ws, id, over = {}, raw) {
 }
 // Hook runs never see a real workspace: DODD_HOME and its legacy alias are blanked,
 // so the hook resolves only the temp workspace given as cwd.
-const HOOK_ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS_SELFCHECK: "" };
-// The hook's own switches are the test's to set: an owner's profile may turn the tool hook off.
-delete HOOK_ENV.DODD_LESSONS_TOOL;
-delete HOOK_ENV.DODD_LESSONS;
+// The hooks' own switches are the test's to set: an owner's profile or a harness may turn some off.
+const HOOK_ENV = selftestEnv(process.env, { DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS_SELFCHECK: "" });
 /** `mode` is one argument or a list of them (["tool", "--guards-only"]). */
 function runHook(mode, input, env = {}) {
   approveAll(findWorkspace(input?.cwd, {}));
@@ -554,6 +553,16 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("secrets: text with nothing to find keeps its exact bytes", redactSecrets("caf\u00e9 \uff21 \u200b ok") === "caf\u00e9 \uff21 \u200b ok");
   check("secrets: ordinary prose with scheme words is not a finding", findSecrets("Basic usage of Bearer tokens in the guide").length === 0);
   check("secrets: redaction keeps the key, drops the value", redactSecrets(`token: s3cr3tvalue99 and ${ghTok}`) === "token: [redacted] and [redacted:token-github]");
+  const { APP_TOKEN, around, besideToken, cuts, unmasked } = await import("../../core-lib/src/fixtures/app-token.mjs");
+  const { redactForCheckpoint } = await import("./checkpoint.mjs");
+  for (const [name, mask] of [["redaction", redactSecrets], ["the checkpoint", redactForCheckpoint], ["an error signature", signature]]) {
+    const bad = unmasked(mask);
+    check(`secrets: ${name} leaves no piece of a GitHub app token, in any place or at any cut`, bad.length === 0, bad[0]);
+  }
+  check("secrets: a GitHub app token is found by rule and line in any place and at any cut from ten characters after eyJ", [...around(APP_TOKEN).map(([, t]) => t), ...cuts(APP_TOKEN, 10)].every((t) => findSecrets(`ok\n${t}`).some((f) => f.rule === "token-github" && f.line === 2)));
+  const beside = besideToken(APP_TOKEN).filter(([, t]) => redactSecrets(t).includes("hunter")).map(([n]) => n);
+  check("secrets: a value joined to a masked token goes with it", beside.length === 0, beside);
+  check("secrets: a value that is already masked is left alone and is not a finding", ["password: [redacted]", "token=[redacted:token-github].", "(secret: [redacted:token-jwt])", "the password is [redacted]."].every((t) => redactSecrets(t) === t && !findSecrets(t).length));
   check("signature: a shell failure keeps the line after Exit code, collapses paths and numbers", signature("Exit code 1\nError: cannot open C:\\Users\\x\\file.txt line 42") === "Exit code N: Error: cannot open <path> line N");
 
   const tu = (id, name, input) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
@@ -1123,6 +1132,31 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("trim: a cwd glob matches a folder, with or without trailing slashes, in any case", cwdMatches(lesson(["C:/Work/App/"]), "c:\\work\\app\\sub") && cwdMatches(lesson(["/work/x///"]), "/work/x") && !cwdMatches(lesson(["/work/x/"]), "/work/xy"));
   const cost = scaling(([home, glob]) => { parseHome(home); cwdMatches(lesson([glob]), "/a"); }, (n) => [`missions/a${"/".repeat(n)}x`, `/a${"/".repeat(n)}`], 1 << 12);
   check("trim: a run of slashes in a home or a glob scales linearly", cost.linear, cost.text);
+}
+
+// ---- session home: folders behind a link, and the mission's name as it is on disk
+{
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-home-"));
+  const content = path.join(ws, "content");
+  const sid = "cccc0001-0000-1111-2222-333344445555";
+  const record = (...dir) => {
+    fs.mkdirSync(path.join(...dir), { recursive: true });
+    fs.writeFileSync(path.join(...dir, "summary.md"), `---\nsession_id: ${sid}\n---\n`);
+  };
+  const outside = path.join(ws, "outside");
+  record(outside, "old");
+  fs.mkdirSync(path.join(content, "missions", "alias"), { recursive: true });
+  fs.symlinkSync(outside, path.join(content, "missions", "alias", "sessions"), "junction");
+  fs.mkdirSync(path.join(content, "missions", "remote"), { recursive: true });
+  check("session home: a folder behind a link is found when there is no other", findSessionFolder(content, sid)?.rel === "missions/alias/sessions/old" && findSessionFolder(content, sid, { noLinks: true }) === null);
+  check("session home: a folder behind a link does not stand against a named home", resolveSessionHome(ws, { sessionId: sid, home: "missions/remote" }).elsewhere === undefined);
+  record(content, "missions", "remote", "sessions", "real");
+  check("session home: a real folder wins over one behind a link that sorts first", findSessionFolder(content, sid)?.rel === "missions/remote/sessions/real" && resolveSessionHome(ws, { sessionId: sid }).folder?.rel === "missions/remote/sessions/real");
+  if (fs.existsSync(path.join(content, "missions", "REMOTE"))) {
+    const cased = resolveSessionHome(ws, { sessionId: sid, home: "missions/Remote" });
+    check("session home: another letter case takes the mission's name on disk and finds its folder", cased.home === "missions/remote" && cased.folder?.rel === "missions/remote/sessions/real" && !cased.elsewhere, JSON.stringify(cased));
+  }
+  fs.rmSync(ws, { recursive: true, force: true });
 }
 
 await import("./intake-integrity.selftest.mjs");

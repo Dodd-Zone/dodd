@@ -47,7 +47,8 @@ jobs:
     enabled: true          # the only on/off switch for a job
   daily-briefing:
     enabled: false
-    cron: "30 9 * * 1-5"   # schedule override, five fields, in the job's timezone
+    cron: "30 9 * * 1-5"   # schedule override, five fields
+    timezone: Europe/London # the zone that schedule is read in
     category: Briefings    # the kind of work, a tag and filter on System > Jobs (display.category)
     group: Morning         # the section System > Jobs files it under here (display.group, else its module)
     note: costs ~$3 a run  # why it is set this way here, shown on System > Jobs
@@ -113,10 +114,23 @@ request.
 **`jobs.<name>.cron`**: a schedule override, replacing the definition's
 `frequency`/`time`/`cron`.
 - Five fields, validated by both cron libraries the scheduler uses.
-- The "Change" schedule editor on System > Jobs writes it.
+- **Always write `timezone` with it** (below): the time you mean plus the name of its zone. Never convert
+  the time yourself. A `cron` without `timezone` is read in the definition's zone, which is UTC for
+  every job the core ships.
+- The "Change" schedule editor on System > Jobs writes both, and "Use the default" removes both.
 - The running scheduler picks it up within 30 seconds.
-- A change never starts a run: if the new schedule makes a past fire look
-  missed, that fire is recorded as skipped.
+- A change on the dashboard never starts a run: if the new schedule makes a past fire look
+  missed, that fire is recorded as skipped. An edit in the file, of `cron` or `timezone`, does not do
+  this: if the new time has already passed that day, the job can still run for it.
+
+**`jobs.<name>.timezone`**: the zone the job's schedule is read in, as an IANA name
+(`Europe/London`, `Asia/Tokyo`), instead of the definition's.
+- It works without `cron` too: the definition's schedule then runs at that hour in this zone.
+- The job's own date (`{{date}}`, the date in its report's path) follows it.
+- Clock changes are handled by the zone: 09:00 stays 09:00 in summer and in winter. A job set inside the hour that
+  is skipped in spring does not run that day; one inside the hour that comes twice in autumn can run twice.
+- A name that doesn't exist takes the job off the schedule, and its row says why. An offset such as `UTC+4` is not
+  a name: write the place, `Asia/Dubai`.
 
 **`scheduler.paused`**: `true` stops every scheduled fire.
 - Each skipped fire is recorded with the reason.
@@ -203,7 +217,7 @@ key, for example `job:` for `jobs:`):
 
 - every Claude job is treated as off;
 - node jobs keep their definition defaults;
-- cron overrides and `scheduler.paused` are ignored;
+- cron and time zone overrides and `scheduler.paused` are ignored;
 - System > Jobs shows the error.
 
 A dashboard *started* while the file is broken also cannot read `moduleRoots`, so
@@ -341,6 +355,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_NO_BROWSER` | `dodd.mjs open`, `lessons.mjs approve` | off | `1` prints the dashboard URL instead of opening it: no browser, no port probe, and no dashboard start, a pack's launch adapter included. `ci-local.mjs`, `ci-parallel-selftests.mjs` and the self-tests that reach the opener set it, so a test run never opens a tab or starts a dashboard. Agent shells do not set it; the lessons tool guard asks before an agent runs `lessons.mjs approve` without `--print` or `dodd.mjs open` without `--plan`. |
 | `DODD_SELFTEST_TIMEOUT_MS` | the `ops/scripts/ci-parallel-*.mjs` runners | `900000` (15 min) | Time limit for each suite a parallel runner starts. A suite still running at the limit has its process tree killed and fails, named in the output, even if it printed "passed". The slowest suite takes about 260 s on a loaded PC. |
 | `DODD_SELFTEST_CONCURRENCY` | the `ops/scripts/ci-parallel-*.mjs` runners | the CPU count, at least 4, at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners) | How many suites a parallel runner runs at once. Lower it on a busy PC when a local `release.mjs --prepare` or `ci-local.mjs` replay is starved. |
+| other `DODD_*` and `JARVIS_*` variables | the `ops/scripts/ci-parallel-*.mjs` runners, `run-scripts.mjs` | dropped | A suite never sees the switches of the session that starts it (`DODD_LESSONS_TOOL=0`, say), so they cannot change its result. Only the variables that steer self-tests are passed on (`selftestEnv`, `packages/core-lib/src/test-env.mjs`). |
 | `DODD_PACK_ROUTES_DEV` | `apps/control-plane/scripts/pack-routes.selftest.mjs` | off | `1` always serves the pack routes with `next dev`. Otherwise the test reuses the production build in `.next` only when it is newer than every tracked file (CI builds first), and falls back to `next dev` when it is not. |
 | `DODD_ALLOW_REMOTE_WRITES` | dashboard | off | `1` turns off both API write checks (Host and Origin). Reads still need a trusted Host. Only for a deliberate LAN setup. |
 | `DODD_GH_OWNER` | dashboard | `modules.github.config.owner` | GitHub owner for the Inbound searches. |

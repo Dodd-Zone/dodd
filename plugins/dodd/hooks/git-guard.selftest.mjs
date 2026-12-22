@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { decide, findGitInvocations, isMutating, outwardDecision, outwardTexts, pathFlavor, protectedBranches, protectedCheckouts, pushReleaseTags, pushTargets, repoOfUrl, tokenize } from "./git-guard-lib.mjs";
 import { combinePreToolUse } from "./lessons-hook.mjs";
 import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
+import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "git-guard.mjs");
 const COMBINED_HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "lessons-hook.mjs");
@@ -28,6 +29,9 @@ function check(name, cond, detail = "") {
 // ---------------------------------------------------------------------------
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-git-guard-")));
+// Neither the caller's DODD_* switches nor the user's git config (aliases, url rewrites) may change a result.
+fs.writeFileSync(path.join(tmp, "gitconfig"), "");
+Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(tmp, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" });
 const mk = (...p) => {
   const d = path.join(tmp, ...p);
   fs.mkdirSync(d, { recursive: true });
@@ -73,7 +77,7 @@ function run(command, { cwd = ws, tool = "Bash", env = {}, raw } = {}) {
   const r = spawnSync(process.execPath, [HOOK], {
     input,
     encoding: "utf8",
-    env: { ...process.env, DODD_HOME: ws, JARVIS_HOME: "", DODD_PROTECTED_PATHS: "", DODD_GIT_GUARD: "", ...env },
+    env: selftestEnv(process.env, { DODD_HOME: ws, ...env }),
     timeout: 15000,
   });
   let out = null;
@@ -436,7 +440,7 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
     const r = spawnSync(process.execPath, [COMBINED_HOOK, "tool"], {
       input,
       encoding: "utf8",
-      env: { ...process.env, DODD_HOME: ws, DODD_PROTECTED_PATHS: "", DODD_GIT_GUARD: "", DODD_OUTWARD_GUARD: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", LEAK_SCAN_IDENTITY: "0", ...env },
+      env: selftestEnv(process.env, { DODD_HOME: ws, DODD_PRESENCE: "0", DODD_NOTICES: "0", LEAK_SCAN_IDENTITY: "0", ...env }),
       timeout: 15000,
     });
     let out = null;

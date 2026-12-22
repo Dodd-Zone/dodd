@@ -1,0 +1,30 @@
+/* The examples page only: not part of the library. */
+body { margin: 0; background: var(--dodd-color-canvas); color: var(--dodd-color-text); font: 400 14px / 21px var(--dodd-font-sans); }
+main { max-width: 1680px; margin: 0 auto; padding: var(--dodd-space-xxl) clamp(16px, 4vw, 48px); }
+h1 { margin: 0; font: 600 20px / 28px var(--dodd-font-display); }
+h2 { margin: 0 0 var(--dodd-space-xl); font: 600 15px / 22px var(--dodd-font-display); }
+section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-color-separator); }
+.ex-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--dodd-space-xl) var(--dodd-space-xxl); }
+.ex { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; max-width: 100%; }
+.ex-name { color: var(--dodd-color-text-muted); font: 500 12px / 16px var(--dodd-font-mono); }
+.ex-node { min-width: 0; max-width: 100%; }
+.ex-sentence { margin: 0; color: var(--dodd-color-text-secondary); }
+.ex-end { display: flex; justify-content: flex-end; }
+.ex:has(.ex-end), .ex:has(.ex-end) > .ex-node { width: 100%; }
+.ex-plain { min-width: 44px; min-height: 44px; border: 1px solid var(--dodd-color-outline); border-radius: 6px; background: none; color: inherit; font: inherit; }
+.ex-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); }
+.ex-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--dodd-space-xl); width: min(1680px, 100vw - 32px); max-width: 100%; }
+@media (max-width: 760px) { .ex-cards { grid-template-columns: 1fr 1fr; gap: var(--dodd-space-md); } }
+.ex-bar { width: 520px; max-width: 100%; }
+.ex:has(.ex-bar, .ex-cards, .ex-rows), .ex:has(.ex-bar, .ex-cards, .ex-rows) > .ex-node { max-width: 100%; }
+.ex-rows { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
+.ex-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md) var(--dodd-space-xl); }
+.ex-rows .dodd-progress { width: 200px; }
+.ex-row-link { display: inline-flex; align-items: center; min-width: 120px; min-height: 44px; color: inherit; text-decoration: none; }
+.ex-wide, .ex-wide > .ex-node { width: min(1000px, 100%); }
+.ex-narrow > .ex-node { max-width: min(280px, 100%); }
+.ex-tall { min-height: 200px; }
+.ex-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 48px; padding: 8px 0; box-sizing: border-box; border-block: 1px solid var(--dodd-color-separator); font-weight: 500; }
+.ex code { color: var(--dodd-color-text-secondary); font: 500 12px / 16px var(--dodd-font-mono); overflow-wrap: anywhere; }
+.ex-field { display: inline-flex; align-items: center; gap: 12px; max-width: 100%; box-sizing: border-box; padding-inline-start: 12px; border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); }
+.ex-panel { box-sizing: border-box; width: 480px; max-width: 100%; padding: 16px; border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); }

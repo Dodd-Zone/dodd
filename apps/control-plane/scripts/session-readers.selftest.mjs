@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { unmasked } from "../../../packages/core-lib/src/fixtures/app-token.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-readers-"));
@@ -219,6 +221,15 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   const hit = run("claude-sessions.cjs", ["--filter", "rollback"], CL).json || [];
   check("claude search finds a term in a short conversation", hit.length === 1 && hit[0].sessionId === SHORT, hit.map((s) => s.sessionId));
   fs.rmSync(path.join(proj, `${SHORT}.jsonl`));
+}
+
+{
+  const { maskSecrets, buildSnippet } = createRequire(import.meta.url)("./sessions-shared.cjs");
+  for (const [name, mask] of [["mask", maskSecrets], ["search snippet", (t) => buildSnippet(t, [t.slice(0, 3).toLowerCase()]) ?? ""]]) {
+    const bad = unmasked(mask);
+    check(`${name}: no piece of a GitHub token or JWT is left, in any place or at any cut`, bad.length === 0, bad[0]);
+  }
+  check("mask: the first part of a JWT alone is masked, an ordinary name is not", maskSecrets("a eyJfake12345 b highs_52_week.min.js") === "a ••• b highs_52_week.min.js", maskSecrets("a eyJfake12345 b highs_52_week.min.js"));
 }
 
 // ---- Antigravity ----

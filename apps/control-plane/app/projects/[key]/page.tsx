@@ -1,14 +1,15 @@
 // A project (/projects/<KEY>?tab=): the native overview with its widgets, the Settings tab,
 // a mounted report, or the trusted app. `?tab=overview` is always the native overview with no
 // project markup; any tab that cannot be shown names its reason. An unknown key is a 404.
-// Reading changes nothing under content/ or durable state (a feed's cache under .dodd/cache
-// is rebuildable); saving is the Settings form's PUT to /api/projects/<KEY>.
+// Reading changes nothing under content/ or .dodd/: widgets show a feed's cached value, and only
+// their Refresh button (POST /api/projects/<KEY>/feeds) fetches it again. Saving is the Settings
+// form's PUT to /api/projects/<KEY>.
 
 import fs from "node:fs";
 import path from "node:path";
 import { notFound } from "next/navigation";
 import { approvedApp, viewCapabilities } from "@dodd/project-context/project-views";
-import { readWidget, refreshFeed } from "@dodd/project-context/project-feeds";
+import { readWidget } from "@dodd/project-context/project-feeds";
 import { ProjectAccess } from "@/components/projects/ProjectAccess";
 import { ProjectAppStrip } from "@/components/projects/ProjectAppStrip";
 import { ProjectDocument } from "@/components/projects/ProjectDocument";
@@ -18,12 +19,15 @@ import { ProjectSettings } from "@/components/projects/ProjectSettings";
 import { ProjectWidgets, type WidgetCard } from "@/components/projects/ProjectWidgets";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
+import { RefreshControl } from "@/components/ui/RefreshControl";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadProjects } from "@/lib/data/projects";
+import { ago } from "@/lib/format/display";
 import { resolveBranding } from "@/lib/project-branding";
 import { appReason, kitOverride, projectMounts } from "@/lib/project-documents";
 import { settingsValues } from "@/lib/project-settings";
 import { projectLabel } from "@/lib/projects-model";
+import { widgetFeeds } from "@/lib/project-widgets";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
@@ -90,11 +94,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   } else {
     const widgets: WidgetCard[] = [];
     for (const w of record?.manifest.ui?.widgets ?? []) {
-      const feed = (w.source as { feed?: unknown } | null)?.feed;
-      if (typeof feed === "string") await refreshFeed(WORKSPACE_ROOT, key, feed);
-      widgets.push({ id: w.id, label: w.label, state: readWidget(WORKSPACE_ROOT, key, { id: w.id, label: w.label, source: w.source }) });
+      const state = readWidget(WORKSPACE_ROOT, key, { id: w.id, label: w.label, source: w.source }, { keepCache: true });
+      widgets.push({ id: w.id, label: w.label, state, ...(state.state === "ok" && state.fetchedAt ? { age: ago(state.fetchedAt) } : {}) });
     }
-    body = <><ProjectWidgets widgets={widgets} /><ProjectOverview project={project} /></>;
+    // The oldest cached feed value dates the line beside Refresh.
+    const fetched = widgets.flatMap((w) => (w.state.state === "ok" && w.state.fetchedAt ? [w.state.fetchedAt] : [])).sort();
+    const refresh = widgetFeeds(record?.manifest.ui?.widgets).length ? (
+      <RefreshControl summary={fetched.length ? `Feed values fetched ${ago(fetched[0])}` : "No feed value cached"} url={`/api/projects/${key}/feeds`} label="Refresh feed values" />
+    ) : null;
+    body = <><ProjectWidgets widgets={widgets} />{refresh}<ProjectOverview project={project} /></>;
   }
   return (
     <ProjectFrame project={project} tab={tab} branding={branding} notice={notice} extraTabs={extraTabs} switcher={read.model.projects.map((p) => ({ key: p.key, label: projectLabel(p) }))}>

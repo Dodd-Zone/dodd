@@ -1,5 +1,11 @@
+// POST /api/roadmaps/pr-status { slug, force? }: ask gh for the state of a roadmap's pull
+// requests and cache it. Only the page's Refresh button calls it; opening a page never does.
+// `force` also asks about states checked less than 5 minutes ago; a merged one is final.
+// 200 { updated, total, failed, left, note?, error? }: `left` is how many a press did not reach
+// (`note` says so), `error` why gh could not be asked.
+
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
@@ -8,19 +14,25 @@ import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { getRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { bumpContentGeneration } from "@/lib/content-watch";
+import { type CachedPr, PR_URL_RE, prCacheFile, readPrCacheFile, roadmapPrUrls } from "@/lib/roadmap-pr";
 
 const execFileAsync = promisify(execFile);
-const PR_URL_RE = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)/i;
 const TTL_MS = 5 * 60_000;
+const BATCH = 25;
+/** When each address was last asked for, answered or not: one that always fails goes to the back of the line. */
+const triedAt = new Map<string, number>();
+/** The run a roadmap already has: a second press or tab waits for it instead of starting more gh processes. */
+const running = new Map<string, Promise<Record<string, unknown>>>();
 
-interface CachedPr {
-  state: string;
-  draft?: boolean;
-  checkedAt: string;
+/** `gh <args>`, or the Node script DODD_GH_BIN names (tests). */
+function gh(args: string[]) {
+  const env = withoutMcpBridgeCredentials(process.env);
+  const fake = env.DODD_GH_BIN;
+  return execFileAsync(fake ? process.execPath : "gh", fake ? [fake, ...args] : args, { timeout: 5000, env, windowsHide: true });
 }
 
 export async function POST(req: Request) {
-  let body: { slug?: unknown } = {};
+  let body: { slug?: unknown; force?: unknown } = {};
   try {
     body = ((await req.json()) ?? {}) as typeof body;
   } catch {
@@ -30,72 +42,66 @@ export async function POST(req: Request) {
   const roadmap = slug ? getRoadmap(CONTENT_ROOT, STATE_ROOT, slug) : null;
   if (!roadmap) return NextResponse.json({ error: "Roadmap not found" }, { status: 404 });
 
-  const prUrls = new Set<string>();
-  for (const s of roadmap.streams) {
-    for (const p of s.phases) {
-      for (const it of p.items) {
-        for (const u of it.links ?? []) {
-          if (PR_URL_RE.test(u)) prUrls.add(u);
-        }
-      }
-    }
-  }
+  const key = `${slug}\n${body.force === true}`;
+  const run = running.get(key) ?? refresh(roadmapPrUrls(roadmap), body.force === true).finally(() => running.delete(key));
+  running.set(key, run);
+  return NextResponse.json(await run);
+}
 
-  const cacheFile = path.join(STATE_ROOT, "cache", "roadmap-prs.json");
-  let cache: Record<string, CachedPr> = {};
-  if (existsSync(cacheFile)) {
-    try {
-      cache = JSON.parse(readFileSync(cacheFile, "utf8")) as Record<string, CachedPr>;
-    } catch {
-      cache = {};
-    }
-  }
-
+async function refresh(prUrls: string[], force: boolean): Promise<Record<string, unknown>> {
+  const cache = readPrCacheFile(STATE_ROOT);
   const now = Date.now();
-  const toFetch = [...prUrls].filter((u) => {
-    const hit = cache[u.toLowerCase()];
-    if (!hit) return true;
-    if (hit.state === "merged") return false;
-    const age = now - Date.parse(hit.checkedAt);
-    return !Number.isFinite(age) || age > TTL_MS;
-  }).slice(0, 25);
-
-  if (!toFetch.length) return NextResponse.json({ updated: 0, total: prUrls.size });
+  const checkedAt = (u: string) => Date.parse(cache[u.toLowerCase()]?.checkedAt ?? "") || 0;
+  const lastAsked = (u: string) => Math.max(checkedAt(u), triedAt.get(u.toLowerCase()) ?? 0);
+  // Never asked and longest ago first, so repeated presses reach every one of a long roadmap.
+  const due = prUrls
+    .filter((u) => {
+      const hit = cache[u.toLowerCase()];
+      if (!hit) return true;
+      if (hit.state === "merged") return false;
+      return force || now - checkedAt(u) > TTL_MS;
+    })
+    .sort((a, b) => lastAsked(a) - lastAsked(b));
+  const toFetch = due.slice(0, BATCH);
+  const left = due.slice(BATCH).filter((u) => now - lastAsked(u) > TTL_MS).length;
+  const fresh: Record<string, CachedPr> = {};
 
   let updated = 0;
+  let failed = 0;
+  let missing = false;
   const queue = [...toFetch];
   const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
-    while (queue.length) {
+    while (queue.length && !missing) {
       const url = queue.shift()!;
-      const m = PR_URL_RE.exec(url);
-      if (!m) continue;
+      const m = PR_URL_RE.exec(url)!;
+      triedAt.set(url.toLowerCase(), Date.now());
       try {
-        const { stdout } = await execFileAsync(
-          "gh",
-          ["pr", "view", m[2], "--repo", m[1], "--json", "state,isDraft"],
-          { timeout: 5000, env: withoutMcpBridgeCredentials(process.env) },
-        );
+        const { stdout } = await gh(["pr", "view", m[2], "--repo", m[1], "--json", "state,isDraft"]);
         const parsed = JSON.parse(stdout) as { state?: string; isDraft?: boolean };
-        if (parsed.state) {
-          cache[url.toLowerCase()] = {
-            state: parsed.state.toLowerCase(),
-            draft: parsed.isDraft === true,
-            checkedAt: new Date().toISOString(),
-          };
-          updated += 1;
-        }
-      } catch {
-        /* gh missing, offline, or private repo inaccessible: skip silently */
+        if (!parsed.state) throw new Error("no state");
+        fresh[url.toLowerCase()] = { state: parsed.state.toLowerCase(), draft: parsed.isDraft === true, checkedAt: new Date().toISOString() };
+        updated += 1;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") missing = true;
+        failed += 1;
       }
     }
   });
   await Promise.all(workers);
 
   if (updated > 0) {
-    mkdirSync(path.dirname(cacheFile), { recursive: true });
-    writeFileAtomic(cacheFile, JSON.stringify(cache, null, 2) + "\n");
+    const file = prCacheFile(STATE_ROOT);
+    mkdirSync(path.dirname(file), { recursive: true });
+    // Read again: another roadmap's Refresh may have written since this one began.
+    writeFileAtomic(file, JSON.stringify({ ...readPrCacheFile(STATE_ROOT), ...fresh }, null, 2) + "\n");
     bumpContentGeneration();
   }
 
-  return NextResponse.json({ updated, total: prUrls.size });
+  const error = missing
+    ? "GitHub CLI (gh) is not installed, so nothing could be checked."
+    : failed
+      ? `gh could not check ${failed} of ${toFetch.length} pull requests: offline, signed out or without access.`
+      : undefined;
+  const note = left && !missing ? `Asked about ${toFetch.length} pull requests, ${left} left: press Refresh again.` : undefined;
+  return { updated, total: prUrls.length, failed: missing ? toFetch.length - updated : failed, left, ...(note ? { note } : {}), ...(error ? { error } : {}) };
 }

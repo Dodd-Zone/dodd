@@ -30,7 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
-import { REPAIRABLE_NATIVE, isRuntimeFile } from './doctor-artifact.mjs';
+import { REPAIRABLE_NATIVE, isRuntimeExtra } from './doctor-artifact.mjs';
 import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
 import { pruneTombstones, readLock, releaseLock, retrying, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 
@@ -414,8 +414,8 @@ const treeProblems = (v, { links = true, natives = null } = {}) => [
 function inspectInstalled(dir, manifest, manifestSha256, receipt) {
   const repaired = receipt?.repaired?.[REPAIRABLE_NATIVE] ? { [REPAIRABLE_NATIVE]: receipt.repaired[REPAIRABLE_NATIVE] } : {};
   const v = verifyTree(dir, manifest, { manifestSha256, repaired });
-  v.extra = v.extra.filter((f) => !isRuntimeFile(f, manifest.native ?? []));
-  v.extraDirs = v.extraDirs.filter((d) => !isRuntimeFile(`${d}/`, manifest.native ?? []));
+  v.extra = v.extra.filter((f) => !isRuntimeExtra(dir, manifest, f));
+  v.extraDirs = v.extraDirs.filter((d) => !isRuntimeExtra(dir, manifest, `${d}/`));
   const problems = treeProblems(v, { natives: { dir, repaired } });
   // This is a candidate for replacement only. Never probe, pin or reuse the changed file.
   const empty = receipt.repaired && typeof receipt.repaired === 'object' && !Array.isArray(receipt.repaired)

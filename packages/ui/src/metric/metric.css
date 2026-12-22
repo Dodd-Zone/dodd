@@ -1,0 +1,108 @@
+/* Metric: a number, how it moved and where to see what is counted, as one link. Needs tokens.css, focus.css and sparkline.css.
+   Knobs: --metric-padding. Parts: label, figure, value, trend, since, spoken (for assistive technology), state, note. */
+.dodd-metric {
+  --_tone: var(--dodd-color-text);
+  position: relative;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.dodd-metric[data-tone='amber'] { --_tone: var(--dodd-color-amber); }
+.dodd-metric[data-tone='emerald'] { --_tone: var(--dodd-color-emerald); }
+.dodd-metric[data-tone='blue'] { --_tone: var(--dodd-color-blue); }
+.dodd-metric[data-tone='coral'] { --_tone: var(--dodd-color-coral); }
+.dodd-metric[data-state='stale'] { --_tone: var(--dodd-color-text-secondary); }
+.dodd-metric:is([data-state='unavailable'], [data-state='loading']) { --_tone: var(--dodd-color-text-muted); }
+
+.dodd-metric[data-layout='card'] {
+  --sparkline-width: 84px;
+  --sparkline-height: 32px;
+  display: grid;
+  grid-template: 'label spark' auto 'figure spark' auto 'note spark' auto / minmax(0, 1fr) auto;
+  gap: calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2) var(--dodd-space-lg);
+  align-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 96px;
+  padding: var(--metric-padding, var(--dodd-space-md) var(--dodd-space-lg));
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+
+.dodd-metric[data-layout='card'] > .dodd-sparkline { grid-area: spark; }
+.dodd-metric > [data-part='label'] { grid-area: label; overflow-wrap: break-word; }
+.dodd-metric > [data-part='note'] { grid-area: note; color: var(--dodd-color-text-muted); overflow-wrap: break-word; }
+
+.dodd-metric > [data-part='figure'] {
+  grid-area: figure;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  gap: 0 var(--dodd-space-sm);
+  min-height: var(--dodd-type-big-number-line);
+}
+
+.dodd-metric [data-part='value'] {
+  color: var(--_tone);
+  font: var(--dodd-type-big-number-weight) var(--dodd-type-big-number-size) / var(--dodd-type-big-number-line) var(--dodd-type-big-number-family);
+  font-variant-numeric: inherit;
+  overflow-wrap: anywhere;
+}
+
+.dodd-metric [data-part='trend'] { display: inline-flex; gap: var(--dodd-space-xs); color: var(--_tone); }
+.dodd-metric[data-tone='neutral'] [data-part='trend'] { color: var(--dodd-color-text-secondary); }
+.dodd-metric [data-part='trend'] > svg { flex: none; }
+/* The words, not the icon, stand on the line of the number. */
+.dodd-metric [data-part='trend'] > span { align-self: baseline; }
+.dodd-metric [data-part='state'] { color: var(--dodd-color-text-muted); }
+.dodd-metric[data-state='stale'] [data-part='state'] { color: var(--dodd-color-amber); }
+
+.dodd-metric [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A plain linked count: one line of text. */
+.dodd-metric[data-layout='line'] { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); max-width: 100%; }
+.dodd-metric[data-layout='line'] > [data-part='figure'] { min-height: 0; }
+.dodd-metric[data-layout='line'] > [data-part='label'] {
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+}
+
+.dodd-metric[data-layout='line'] [data-part='value'] {
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: inherit;
+}
+
+.dodd-metric[data-layout='line'] :is([data-part='state'], [data-part='note'])::before { content: '· '; }
+
+@media (hover: hover) {
+  .dodd-metric[data-layout='card'][href]:hover { background: var(--dodd-color-raised); }
+  .dodd-metric[data-layout='line'][href]:hover > [data-part='label'] { text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+}
+
+/* Two cards side by side: the line under the number, and only the number of the change. */
+@media (max-width: 760px) {
+  .dodd-metric[data-layout='card'] {
+    --sparkline-width: 100%;
+    grid-template: 'label' auto 'figure' auto 'spark' auto 'note' auto / minmax(0, 1fr);
+    align-content: start;
+    padding: var(--metric-padding, var(--dodd-space-md));
+  }
+
+  .dodd-metric [data-part='since'] { display: none; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-metric[data-layout='line'] { align-content: center; min-height: var(--dodd-size-control-phone); }
+}

@@ -5,9 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { TOKEN_RULES } from '../../../packages/core-lib/src/token-shapes.mjs';
 import { parseVersionDir, rootOf } from './versions.mjs';
 
 // ---------- generic rules (no org names) ----------
+// scanText reads a rule by its `find` when it has one, else by its pattern. Every rule keeps a global
+// RegExp `re`: a pack builds its own scan from `re.source` and `re.flags`.
 export const GENERIC = [
   {
     id: 'email',
@@ -16,8 +19,7 @@ export const GENERIC = [
     // SSH remote hosts (git@github.com:owner/repo) are not anyone's address.
     ok: (m) => /@(example\.(com|org|net)|users\.noreply\.github\.com)$/i.test(m) || /^(noreply|no-reply)@anthropic\.com$/i.test(m) || /^[^@]+@(\d+\.)+\d+$/.test(m) || /^git@(github\.com|gitlab\.com|bitbucket\.org)$/i.test(m),
   },
-  { id: 'token-jwt', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, secret: true },
-  { id: 'token-github', re: /\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b/g, secret: true },
+  ...TOKEN_RULES.map((r) => ({ ...r, secret: true })), // token-jwt, token-github
   { id: 'token-slack', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, secret: true },
   { id: 'token-aws', re: /\bAKIA[0-9A-Z]{16}\b/g, secret: true },
   { id: 'private-key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g, secret: true },
@@ -230,18 +232,25 @@ export function scanText(text, rules, { skip = () => false, env = process.env } 
   const lines = text.split(/\r?\n/);
   for (const rule of rules) {
     if (skip(rule.id)) continue;
+    const report = (m, i) => {
+      if (rule.ok && rule.ok(m[0], m)) return;
+      const shown = rule.secret
+        ? `${m[0].slice(0, 4)}…(${m[0].length} chars)`
+        : rule.id === 'denylist' && env.LEAK_SCAN_SHOW !== '1'
+          ? '(denylisted term)'
+          : rule.shown ?? (rule.mask ? rule.mask(m[0], m) : m[0].slice(0, 80));
+      out.push({ line: i + 1, rule: rule.id, shown });
+    };
     lines.forEach((line, i) => {
+      if (rule.find) {
+        for (const { start, end } of rule.find(line)) report([line.slice(start, end)], i);
+        return;
+      }
       rule.re.lastIndex = 0;
       let m;
       while ((m = rule.re.exec(line))) {
         if (m[0].length === 0) rule.re.lastIndex++;
-        if (rule.ok && rule.ok(m[0], m)) continue;
-        const shown = rule.secret
-          ? `${m[0].slice(0, 4)}…(${m[0].length} chars)`
-          : rule.id === 'denylist' && env.LEAK_SCAN_SHOW !== '1'
-            ? '(denylisted term)'
-            : rule.shown ?? (rule.mask ? rule.mask(m[0], m) : m[0].slice(0, 80));
-        out.push({ line: i + 1, rule: rule.id, shown });
+        report(m, i);
       }
     });
   }

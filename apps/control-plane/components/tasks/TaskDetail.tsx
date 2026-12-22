@@ -605,7 +605,7 @@ export function TaskDetail({
     <button type="button" className="abtn abtn--primary" onMouseDown={(e) => e.preventDefault()} onClick={() => void finishEditing()} title="Back to read mode (saves unsaved notes)">
       Done
     </button>
-  ) : (
+  ) : task.broken ? null : ( // a broken file is repaired by hand; every edit here would be refused
     <button type="button" ref={editButtonRef} className="abtn" onClick={() => { pin(); setEditing(true); }} title="Edit this task">
       <Icon name="edit" size={14} /> Edit
     </button>
@@ -906,7 +906,7 @@ export function TaskDetail({
         <dt>Created</dt>
         <dd>{task.created ? shortDateTime(new Date(task.created), zone) : "unknown"}</dd>
         <dt>Updated</dt>
-        <dd>{task.updated ? shortDateTime(new Date(task.updated), zone) : "unknown"}</dd>
+        <dd>{task.updated && !task.broken ? shortDateTime(new Date(task.updated), zone) : "unknown"}</dd>
         {task.done_at ? (
           <>
             <dt>Closed</dt>

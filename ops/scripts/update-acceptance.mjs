@@ -1206,6 +1206,8 @@ async function artifactRows(faultsOnly = false) {
       fs.cpSync(SRC, tree, { recursive: true, filter: (p) => path.basename(p) !== '.git' });
       // A foreign ABI on 0.61.0. The fixture installer must see only the shipped bytes.
       let abi = process.versions.modules;
+      put(tree, 'apps/control-plane/.next/server/app/icon.svg.body', 'runtime');
+      put(tree, 'apps/control-plane/.next/server/app/icon.svg.meta', '{"status":200,"headers":{}}');
       if (v === '0.61.0') {
         abi = String(Number(abi) - 1);
         put(tree, REPAIRABLE_NATIVE, 'build');
@@ -1242,9 +1244,14 @@ async function artifactRows(faultsOnly = false) {
     const r = cmd('rollback', versionsCli(['rollback', '--yes']));
     check(r.status === 0 && at('0.60.0') && st().kind === 'git' && st().current === '0.60.0', 'back on git 0.60.0, state.json kind git', tailOf(r));
     // It ran as the current release before the rollback: what a running dashboard writes is in it.
-    for (const f of ['apps/control-plane/.next/trace', 'apps/control-plane/.next/cache/fetch-cache/x']) put(folder('0.61.0'), f, 'runtime');
+    const copy = `apps/control-plane/.next/server/route-cache/APP_ROUTE/${'0a'.repeat(32)}/$/icon.svg`;
+    for (const f of ['apps/control-plane/.next/trace', 'apps/control-plane/.next/cache/fetch-cache/x', 'apps/control-plane/..next.dodd-owners/owner-1/state.json', `${copy}.body`]) put(folder('0.61.0'), f, 'runtime');
+    put(folder('0.61.0'), `${copy}.meta`, '{"status":404,"headers":{}}');
+    const no = cmd('forward, a changed route cache entry', apply('0.61.0', ['--dist', 'artifact']));
+    check(no.status !== 0 && at('0.60.0') && /icon\.svg\.meta not in the release/.test(no.out), 'a route cache entry that differs from the shipped file: the folder is not reused', tailOf(no));
+    put(folder('0.61.0'), `${copy}.meta`, '{"status":200,"headers":{},"routeCacheLastModified":1700000000000}');
     const f = cmd('forward', apply('0.61.0', ['--dist', 'artifact']));
-    check(f.status === 0 && at('0.61.0') && st().kind === 'artifact' && /already installed, and it verifies/.test(f.out), 'forward again: the artifact folder that ran (.next/cache, .next/trace) is reused', tailOf(f));
+    check(f.status === 0 && at('0.61.0') && st().kind === 'artifact' && /already installed, and it verifies/.test(f.out), 'forward again: the artifact folder that ran (.next/cache, .next/trace, route cache, owner records) is reused', tailOf(f));
   });
 
   await row('a-art2art', 'artifact 0.61.0 -> artifact 0.61.1 from the artifact core itself', async () => {

@@ -659,6 +659,18 @@ documented [statusline JSON input](https://code.claude.com/docs/en/statusline#av
 from the terminal writer. The [Desktop usage ring](https://code.claude.com/docs/en/desktop#check-usage)
 has no documented machine-readable interface in the Desktop guide.
 
+With no existing statusline to wrap, the writer prints one short line: model,
+folder, context used, then each limit window with the time left until it resets:
+
+```text
+Opus 5.5 ~/work ctx:20% 5h:42% (1h 20m) 7d:63% (3d 4h)
+```
+
+A window without a usable reset time shows the percentage alone. A window whose
+reset time has passed is left out until Claude Code sends new figures, and so is
+a window it does not send. The time left is computed each time Claude Code runs
+the script, so it can lag while a session is idle.
+
 ## 8. Optional: local external MCP bridge
 
 The prod dashboard can supervise one loopback-only bridge to an external Streamable HTTP MCP server. It is disabled by default and staging never launches it. Supply these values through the dashboard's process environment:

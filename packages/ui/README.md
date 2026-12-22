@@ -3,9 +3,9 @@
 The Dodd component library: one package that the dashboard (React) and the View Kit (plain
 elements for sandboxed project reports and apps) both build from, so they share tokens, CSS and
 `data-part` names. Its home is this package so neither host owns the components (decisions D31 and
-D32 in the redesign plan). This first
-slice is the foundation only: design tokens, a vendored Tabler icon subset and the eight status
-glyphs with a `Status` component. Components land here as they are approved. Examples and tests
+D32 in the redesign plan). It holds the
+design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, the status, label
+and number components, and the action components. More land here as they are approved. Examples and tests
 use made-up data only: the repository is public.
 
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
@@ -21,13 +21,144 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/icons/react` | `<Icon name="search" size={16} />`: size 16 or 20 (anything else throws), 1.5 px stroke at both, `currentColor`, hidden from assistive technology unless `label` has text. Names are Tabler names; semantic aliases (such as `review`) may be added later. |
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
+| `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
+| `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
+| `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
+| `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
+| `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
+| `@dodd/ui/tooltip`, `@dodd/ui/tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
+| `@dodd/ui/copy`, `@dodd/ui/copy/html`, `@dodd/ui/copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
+| `@dodd/ui/path`, `@dodd/ui/path/html`, `@dodd/ui/path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
+| `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
+| `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
+
+In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
+An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
+ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on the control.
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
-`waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
-attention, off, protected, unknown) will map custom labels onto these glyphs; it is not part of
-this package yet. The glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons.
+`waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check),
+`attention` (the circle with an exclamation, never a triangle), `off` (the dashed circle), `protected` (Tabler's lock) and
+`unknown` (a question mark). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
 The glyph is hidden from assistive technology because the visible word names the status; a blank
 `label` keeps the default word, so a status never has an empty name.
+
+A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned), `map` adds
+or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
+It never throws; `Status` itself refuses a `kind` that does not exist.
+
+## Status and labels
+
+The same contract as the action components below. A prop with a fixed set of values refuses any other one. Text, numbers and times
+from data never throw: one that is missing or unreadable is "–" or says that it is unknown.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
+| **Key** | `value` (missing: "–") | `--key-width` | none |
+| **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
+| **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
+| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as` | `--working-now-gap` | `glyph`, `label` |
+| **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
+| **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
+
+- A count badge is only for things that need the owner. Zero draws nothing; a count that could not be read is "–", never 0.
+- The coral of a badge does not say "failed" to everybody. Put that word, or "waiting", in the text near the badge.
+- **Working now** takes the whole record of a session. Without a `finishedAt` it is active; when the start is missing, unreadable, ahead of now or
+  after the end, it says "Session state unknown".
+- `--key-width` and `--tag-width`, set on a list, give its leading keys or tags one width so the titles line up. A longer one still grows.
+- **Time** takes a plain date (`2026-12-24`, the same day in every zone) or a moment (a `Date`, epoch milliseconds, or an ISO string with
+  its offset, `+04:00` or `+0400`). A string with a clock time and no offset is unreadable, because it would mean another moment on another machine. The
+  host passes `now` and `timeZone`, so the server and the browser say the same. A value, `now` or zone that can't be read shows "–", named "Time unknown".
+
+| `format` | Says |
+| --- | --- |
+| `relative` | "just now", "12 min ago", "3h ago", "yesterday", "5 days ago", "3 weeks ago", "in 18 min", "tomorrow", "in 3 days" |
+| `ago` | Like `relative`, for what has happened. Up to five minutes ahead is "just now", because two clocks never quite agree; further ahead is unknown |
+| `due` | "Today", "Tomorrow", "in 3 days", and in amber "3 days overdue", or "2h overdue" when a clock time has passed |
+| `agenda` | "Today", "Tomorrow" in amber, "Thu 24 Dec", "3 days overdue" in amber |
+| `date` | "24 Dec", with the year outside the current one |
+| `clock` | "today 03:00", "tomorrow 03:00", "28 Dec 08:00", and "in 18 min" for less than an hour ahead |
+| `waited` | "waited 2 days", "waited 5h"; more than five minutes ahead is unknown |
+
+- Under 24 hours a time is counted in hours, after that in calendar days of `timeZone`.
+- The text is a control: hover, keyboard focus, a press and a tap show the exact time, which is also in its accessible name. Inside a link or
+  a button set `exact={false}`; there is no control either where the text already is the exact time.
+- `timeWords` and `elapsed` give the same words as text, for a sentence.
+
+## Numbers
+
+All five are in React and in plain HTML. None of them is a tab stop of its own: only a Metric, and a Progress bar with an `href`, is one link.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
+| **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
+| **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
+| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
+| **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
+
+- The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
+- With `better`, a metric calls its change better or worse. Those words are for a screen reader only, as on the approved sheet; on screen, "lower is better"
+  leads the note where that is so.
+- A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards. A line shows the change and
+  the note, but never draws the history.
+- A number that is missing or can't be read is "–" and "unavailable", never 0, and has no change or line beside it. `stale` (the time it was last read, as for Time)
+  greys the number and says so, also when that time can't be read.
+- A sparkline names its lowest, highest and latest number, how old the latest is, and how many days have no number. Such a day is a gap, and a day alone a dot. Without data and while loading, the box keeps its size.
+- A value widget draws its value in the `ok` state only, so a revoked value is not in the page any more. An `asOf` that can't be read is "as of an unknown time".
+- A progress bar always shows its number, because the empty part of the bar is faint on purpose. Percentages are rounded down. A count left out is 0; one
+  that is not a whole number, or parts that exceed the total, make the bar unavailable.
+- Steps marks no stage as done unless `current` is a whole number from -1 to the number of stages.
+
+## Action components
+
+Each one follows the same contract: colours from tokens only, documented knobs (CSS variables a host may
+set), stable `data-part` names, values in and events out. Addresses, data and permissions come from the
+host. On a phone (at most 760px wide, or a coarse pointer) every target is at least 44px high.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
+| **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
+| **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `result`, `tip`, `live` |
+| **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
+| **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
+| **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
+
+- An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
+- A text button that repeats in rows can carry a longer name, such as `aria-label="Run now, night-reconcile"` on "Run now". It must contain
+  the visible text, or the button throws; while `busyLabel` shows, that is the name.
+- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
+  disabled button stays focusable (`aria-disabled`) and refuses the press.
+- `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
+- A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
+- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
+  A blank `label` gives way to the address.
+- `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
+- Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
+  "Copied" and "Copy failed" are shown and announced; a clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
+  script handles the press; the tooltip works without one.
+- Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
+  whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and
+  its last 10 stay; a right-to-left name is cut at its edge instead. The full path is the accessible name, the tooltip and what is copied.
+  Control, direction and zero-width characters are shown by their code, such as `[U+202E]`; what is copied stays exact. A blank path is
+  drawn as "No path".
+- Menu, Copy button, Path and Inline confirm keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
+  plain form the host's own script does that.
+- A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
+  When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
+- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
+  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
+
+`src/examples/actions.tsx`, `status.tsx` and `numbers.tsx` have one example per variant and state. The self-tests, the browser tests
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`) and the examples page use the same list;
+`src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
+`pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
 ## Tokens
 
@@ -35,19 +166,36 @@ The glyph is hidden from assistive technology because the visible word names the
 `tokens.ts` from it (an alias such as `"{color.emerald}"` becomes `var(--dodd-color-emerald)`).
 Never edit the outputs; the self-test fails when they differ from the source. A missing alias
 target, an alias cycle or a non-string value stops the build with a message naming the token.
-A value is written into CSS, so one holding `;`, `{`, `}` or `url(` (an `{alias}` aside) is refused. A key may
+A value is written into CSS, so a blank one, or one holding `;`, `{`, `}`, `<`, `>`, `!`, `\`, `/*`, `url(`, `var(`
+(name another token as an `{alias}`), a control character, unbalanced parentheses or brackets, or a quote
+outside a `"Family Name"` is refused. A key may
 hold only `a-z`, `0-9`, `.` and `-` in words, and two tokens that end up with one `--dodd-*` name (a dotted
 key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `tokens.json` that is not valid
 JSON stops it naming the file.
 `.gitattributes` keeps the generated text files LF on every checkout (they are compared byte for byte);
 `text=auto` leaves any binary file, such as a font or an image, untouched.
 
+### Surfaces, outline and tints
+
+| Token (`--dodd-color-…`) | Use |
+| --- | --- |
+| `emerald-hover` | An emerald fill under the pointer (the primary button). Not a text colour. |
+| `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
+| `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
+
+The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
+`hover` and `selected`, and on every tint, and fails under 4.5:1. Every colour a glyph, mark, line or bar is drawn in must reach 3:1 there. The exceptions are the empty part of a
+progress bar and the dash between two steps, both in `separator`: the number, or the order of the list, says the same in text.
+
 ## Icons: how to add one
 
 1. Add the Tabler outline name to `scripts/icon-subset.json` (`d36` for the design direction's
    map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
    joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
-   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`): the D36 map names
+   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`) and no `maximize`:
+   the script refuses a name with the word `arrow`, `arrows` or `maximize` anywhere (`circle-arrow-up`) that is not on the allow list in
+   `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
    `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
    and `sort-descending` instead (owner, 2026-12-21).
 2. Run `pnpm --filter @dodd/ui build`. `scripts/vendor-icons.mjs` copies the drawing from the
@@ -71,7 +219,7 @@ like the rest of this repository).
 ## Checks
 
 ```bash
-pnpm --filter @dodd/ui selftest     # token parity, D36 icons, React = plain output, Status, rejection paths
+pnpm --filter @dodd/ui selftest     # token parity, contrast, focus style, D36 icons, React = plain output, components, rejection paths
 pnpm --filter @dodd/ui typecheck
 pnpm --filter @dodd/ui check:generated   # generated files match their sources
 ```

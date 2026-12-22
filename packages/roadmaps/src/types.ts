@@ -1,6 +1,7 @@
 import type { WaitingTally } from "./waiting.ts";
 
-export type RoadmapItemStatus = "done" | "doing" | "waiting" | "blocked" | "todo";
+/** `dropped`: decided against. It is neither done nor open, and no count treats it as progress. */
+export type RoadmapItemStatus = "done" | "doing" | "waiting" | "blocked" | "todo" | "dropped";
 
 export type RoadmapKind = "program" | "phased-migration" | "release-train" | "milestone-timeline";
 
@@ -83,6 +84,9 @@ export interface StatusCounts {
   waiting: number;
   blocked: number;
   todo: number;
+  /** Dropped steps. Not part of `total` or `pct`. */
+  dropped: number;
+  /** Every step that is not dropped. */
   total: number;
   pct: number;
 }
@@ -125,7 +129,7 @@ export interface RoadmapBlocker {
   /** The task's status id or the step's effective status. */
   status?: string;
   /** Closed (a task in the closed category) or done (a step). An unknown, invalid, ambiguous or
-   *  self-naming ref is never resolved. */
+   *  self-naming ref is never resolved, and neither is one that was dropped: the step may still need it. */
   resolved: boolean;
   /** Why the ref cannot resolve: it names nothing, is not a reference, names this step itself, or
    *  matches more than one task or step. */
@@ -141,6 +145,8 @@ export interface ResolvedRoadmapItem extends RoadmapStreamItem {
    *  whose blockers all closed reports `todo` as its effective status. */
   ready?: boolean;
   drift?: string;
+  /** Done, but its note has no `Proof:` part (hasProof). Never set on a query row, which has no note. */
+  unproven?: boolean;
   linkedTask?: LinkedTaskSnapshot;
   liveWorker?: LiveWorkerSnapshot;
   linkStates?: Record<string, PrStatusSnapshot>;
@@ -204,10 +210,17 @@ export interface ResolvedRoadmap {
   sections: RoadmapCustomSection[];
   streams: ResolvedRoadmapStream[];
   waitingOnOwner: RoadmapWaitingItem[];
+  /** Owner actions whose task is closed. They no longer count as waiting: remove each one, or point it at an open
+   *  task when the owner still has something to do. */
+  staleOwnerActions: RoadmapWaitingItem[];
   counts: StatusCounts;
   driftCount: number;
   /** Steps that are ready across every stream. */
   readyCount: number;
+  /** Steps that are done without proof (ResolvedRoadmapItem.unproven). */
+  unprovenCount: number;
+  /** Set on an active roadmap where nothing has moved for STALLED_MS: when it last did. */
+  stalledSince?: string;
   mtime: number;
   error?: string;
 }
@@ -229,6 +242,9 @@ export interface RoadmapSummary {
   waitingDecisionIds?: string[];
   driftCount: number;
   readyCount: number;
+  unprovenCount: number;
+  /** Set on an active roadmap where nothing has moved for STALLED_MS: when it last did. */
+  stalledSince?: string;
   counts: StatusCounts;
   mtime: number;
   error?: string;
@@ -236,7 +252,7 @@ export interface RoadmapSummary {
 
 export interface RoadmapHealthProblem {
   slug: string;
-  kind: "error" | "missing-task" | "stale-stream";
+  kind: "error" | "missing-task" | "stale-stream" | "stale-action";
   message: string;
   streamId?: string;
   taskId?: string;
