@@ -223,8 +223,24 @@ try {
         try { st.update(bad.id, { title: "Overwrite" }); } catch (e) { error = e; }
         check(`a file that is ${what} is broken and is not written over`, Boolean(st.get(bad.id)?.broken) && error instanceof TaskValidationError && readFileSync(file, "utf8") === text);
       }
-      writeFileSync(file, "Just notes.\n");
-      check("a file with no frontmatter at all is still a task", st.get(bad.id)?.broken === undefined && st.get(bad.id)?.body === "Just notes.\n");
+      // A blank line first: no reader of a task file looks for the frontmatter below it, so the fields are lost.
+      for (const [what, text] of [
+        ["frontmatter below a blank line", `\n${good}`], ["frontmatter below CRLF blank lines", `\r\n \t\r\n${good.replace(/\r?\n/g, "\r\n")}`],
+        ["a byte order mark, a blank line and frontmatter", `\uFEFF\n${good}`], ["a Git conflict below a blank line", "\n<<<<<<< HEAD\n---\ntitle: A\n---\n=======\n"],
+        ["cut off below a blank line", "\n---\nid: T-0001\ntitle: Cut\nstatus: to"],
+      ]) {
+        writeFileSync(file, text);
+        let error: unknown;
+        try { st.update(bad.id, { title: "Overwrite" }); } catch (e) { error = e; }
+        check(`a file with ${what} is broken and is not written over`, Boolean(st.get(bad.id)?.broken) && error instanceof TaskValidationError && readFileSync(file, "utf8") === text);
+      }
+      for (const [what, text] of [
+        ["no frontmatter at all", "Just notes.\n"], ["a blank line and then notes", "\nJust notes.\n"],
+        ["a blank line and then a diff header", "\n--- a/notes.txt\n+++ b/notes.txt\n"], ["a blank line and then a longer rule", "\n----\nNotes.\n"],
+      ]) {
+        writeFileSync(file, text);
+        check(`a file with ${what} is still a task`, st.get(bad.id)?.broken === undefined && st.get(bad.id)?.body === text);
+      }
 
       // It leads every list, and the brief names it: what it was due is lost, so the overdue count alone would look fine.
       const brief = buildBrief({ tasks: st.list(), decisions: [], missions: [], jobs: [], paused: false, untracked: { count: 0, labels: [] }, needsYou: [], source: "files only", maxChars: 700 });

@@ -540,7 +540,7 @@ export function openProposalIssues(repo: string | null, runGh: (args: string[]) 
 export function repoFromRemote(url: string | null | undefined): string | null;
 
 // ---- secrets (secrets.mjs): credential shapes for text written into the workspace or machine state
-export const SECRET_RULES: { id: string; re: RegExp }[];
+export const SECRET_RULES: { id: string; re: RegExp; find?: (text: string) => { id: string; start: number; end: number }[] }[];
 export const KEY_VALUE_RE: RegExp;
 export function findSecrets(text: string): { rule: string; line: number; kind: "secret" | "key-value" }[];
 export function redactSecrets(text: string): string;
@@ -591,7 +591,7 @@ export function aggregateFacts(
 // ---- session home (session-home.mjs): where a session's log goes; shared by session_log_write and the checkpoint hook
 export const SESSION_FILES_WITH_ID: string[];
 export function checkpointFile(ws: string, sessionId: string): string;
-export function findSessionFolder(contentDir: string, sessionId: string, opts?: { home?: string | null }): import("./session-roots.js").SessionFolder | null;
+export function findSessionFolder(contentDir: string, sessionId: string, opts?: { home?: string | null; noLinks?: boolean }): import("./session-roots.js").SessionFolder | null;
 export const GENERAL_MISSION: string;
 export const GENERAL_MISSION_README: string;
 export function parseHome(home: string): { kind: "mission"; home: string; sessions: string } | null;

@@ -45,6 +45,18 @@ export function isStatusKind(kind: unknown): kind is StatusKind {
   return (STATUS_KINDS as readonly unknown[]).includes(kind);
 }
 
+/** The drawing alone, for a component that shows its own word beside it. */
+export function glyphTree(kind: StatusKind): El {
+  return el(
+    'svg',
+    [
+      ['width', '16'], ['height', '16'], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['stroke', 'currentColor'],
+      ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['focusable', 'false'],
+    ],
+    SHAPES[kind].map(([tag, attrs]) => el(tag, attrs)),
+  );
+}
+
 export interface StatusOptions {
   /** Replaces the default word, e.g. a project's own label for the kind. Empty or blank text keeps the default word: a status never has an empty name. */
   label?: string;
@@ -57,18 +69,9 @@ export interface StatusOptions {
  */
 export function statusTree(kind: StatusKind, { label, className }: StatusOptions = {}): El {
   if (!isStatusKind(kind)) throw new Error(`unknown status: ${String(kind)}`);
-  const shapes = SHAPES[kind];
   const word = label?.trim() || STATUS_LABEL[kind];
-  const svg = el(
-    'svg',
-    [
-      ['width', '16'], ['height', '16'], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['stroke', 'currentColor'],
-      ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['focusable', 'false'],
-    ],
-    shapes.map(([tag, attrs]) => el(tag, attrs)),
-  );
   return el('span', [['class', className ? `dodd-status ${className}` : 'dodd-status'], ['data-kind', kind]], [
-    el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [svg]),
+    el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [glyphTree(kind)]),
     el('span', [['data-part', 'label']], word),
   ]);
 }

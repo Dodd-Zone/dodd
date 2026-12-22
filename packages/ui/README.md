@@ -3,9 +3,9 @@
 The Dodd component library: one package that the dashboard (React) and the View Kit (plain
 elements for sandboxed project reports and apps) both build from, so they share tokens, CSS and
 `data-part` names. Its home is this package so neither host owns the components (decisions D31 and
-D32 in the redesign plan). This first
-slice is the foundation only: design tokens, a vendored Tabler icon subset and the eight status
-glyphs with a `Status` component. Components land here as they are approved. Examples and tests
+D32 in the redesign plan). It holds the
+design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, and the
+action components. More land here as they are approved. Examples and tests
 use made-up data only: the repository is public.
 
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
@@ -22,8 +22,17 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
+| `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
+| `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
+| `@dodd/ui/tooltip`, `@dodd/ui/tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
+| `@dodd/ui/copy`, `@dodd/ui/copy/html`, `@dodd/ui/copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
+| `@dodd/ui/path`, `@dodd/ui/path/html`, `@dodd/ui/path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
+| `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
+| `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
+An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
+ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on the control.
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
@@ -32,14 +41,63 @@ this package yet. The glyphs are Dodd's own drawings (`src/status/glyphs.ts`), n
 The glyph is hidden from assistive technology because the visible word names the status; a blank
 `label` keeps the default word, so a status never has an empty name.
 
+## Action components
+
+Each one follows the same contract: colours from tokens only, documented knobs (CSS variables a host may
+set), stable `data-part` names, values in and events out. Addresses, data and permissions come from the
+host. On a phone (at most 760px wide, or a coarse pointer) every target is at least 44px high.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
+| **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
+| **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `result`, `tip`, `live` |
+| **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
+| **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
+| **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
+
+- An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
+- A text button that repeats in rows can carry a longer name, such as `aria-label="Run now, night-reconcile"` on "Run now". It must contain
+  the visible text, or the button throws; while `busyLabel` shows, that is the name.
+- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
+  disabled button stays focusable (`aria-disabled`) and refuses the press.
+- `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
+- A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
+- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
+  A blank `label` gives way to the address.
+- `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
+- Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
+  "Copied" and "Copy failed" are shown and announced; a clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
+  script handles the press; the tooltip works without one.
+- Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
+  whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and
+  its last 10 stay; a right-to-left name is cut at its edge instead. The full path is the accessible name, the tooltip and what is copied.
+  Control, direction and zero-width characters are shown by their code, such as `[U+202E]`; what is copied stays exact. A blank path is
+  drawn as "No path".
+- Menu, Copy button, Path and Inline confirm keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
+  plain form the host's own script does that.
+- A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
+  When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
+- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
+  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
+
+`src/examples/actions.tsx` has one example per variant and state. The self-test, the browser tests
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`) and the examples page use the same list; `src/examples/cases.tsx` holds the small
+hosts of the browser tests, at `#cases` on that page:
+`pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
+
 ## Tokens
 
 `src/tokens/tokens.json` is the only source. `scripts/build-tokens.mjs` writes `tokens.css` and
 `tokens.ts` from it (an alias such as `"{color.emerald}"` becomes `var(--dodd-color-emerald)`).
 Never edit the outputs; the self-test fails when they differ from the source. A missing alias
 target, an alias cycle or a non-string value stops the build with a message naming the token.
-A value is written into CSS, so one holding `;`, `{`, `}`, `\`, `/*`, `url(`, a control character,
-unbalanced parentheses or a quote outside a `"Family Name"` (an `{alias}` aside) is refused. A key may
+A value is written into CSS, so a blank one, or one holding `;`, `{`, `}`, `<`, `>`, `!`, `\`, `/*`, `url(`, `var(`
+(name another token as an `{alias}`), a control character, unbalanced parentheses or brackets, or a quote
+outside a `"Family Name"` is refused. A key may
 hold only `a-z`, `0-9`, `.` and `-` in words, and two tokens that end up with one `--dodd-*` name (a dotted
 key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `tokens.json` that is not valid
 JSON stops it naming the file.
@@ -50,6 +108,7 @@ JSON stops it naming the file.
 
 | Token (`--dodd-color-…`) | Use |
 | --- | --- |
+| `emerald-hover` | An emerald fill under the pointer (the primary button). Not a text colour. |
 | `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
 | `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
 | `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
@@ -63,7 +122,7 @@ The self-test computes contrast for every text colour on `canvas`, `sidebar`, `s
    map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
    joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
    No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`) and no `maximize`:
-   the script refuses `maximize` and any `arrow-…` or `arrows-…` name that is not on the allow list in
+   the script refuses a name with the word `arrow`, `arrows` or `maximize` anywhere (`circle-arrow-up`) that is not on the allow list in
    `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
    `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
    and `sort-descending` instead (owner, 2026-12-21).
@@ -88,7 +147,7 @@ like the rest of this repository).
 ## Checks
 
 ```bash
-pnpm --filter @dodd/ui selftest     # token parity, contrast, focus style, D36 icons, React = plain output, Status, rejection paths
+pnpm --filter @dodd/ui selftest     # token parity, contrast, focus style, D36 icons, React = plain output, components, rejection paths
 pnpm --filter @dodd/ui typecheck
 pnpm --filter @dodd/ui check:generated   # generated files match their sources
 ```

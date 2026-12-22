@@ -1,17 +1,28 @@
-import { createElement, type ReactElement } from 'react';
+import { createElement, type ElementType, type ReactElement } from 'react';
 import type { El } from './markup.ts';
 
-/** An attribute name as a React prop: `class` and the SVG presentation names change; aria-*, data-* stay. */
+/** An attribute name as a React prop: `class`, `tabindex` and the SVG presentation names change; aria-*, data-* stay. */
 export function reactName(name: string): string {
   if (name === 'class') return 'className';
+  if (name === 'tabindex') return 'tabIndex';
   if (name.startsWith('aria-') || name.startsWith('data-')) return name;
   return name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-export function toReact(node: El, key?: number): ReactElement {
-  const props: Record<string, string | number> = {};
+export interface ReactOptions {
+  /** Props React adds and the plain form has no use for (handlers, refs), by `data-part`; `root` is the outer element. */
+  parts?: Readonly<Record<string, object>>;
+  /** Renders the outer element with this component instead of its tag, e.g. a router's link. */
+  as?: ElementType;
+}
+
+export function toReact(node: El, options: ReactOptions = {}, key?: number): ReactElement {
+  const props: Record<string, unknown> = {};
   if (key !== undefined) props.key = key;
   for (const [k, v] of node.attrs) props[reactName(k)] = v;
-  const kids = typeof node.children === 'string' ? node.children : node.children?.map((c, i) => toReact(c, i));
-  return createElement(node.tag, props, kids);
+  const { parts } = options;
+  const part = key === undefined ? 'root' : props['data-part'];
+  if (parts && typeof part === 'string' && Object.hasOwn(parts, part)) Object.assign(props, parts[part]);
+  const kids = typeof node.children === 'string' ? node.children : node.children?.map((c, i) => toReact(c, { parts }, i));
+  return createElement(options.as ?? node.tag, props, kids);
 }

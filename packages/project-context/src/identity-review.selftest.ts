@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { stringify } from "yaml";
 import { ProjectManifestSchema, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { openTaskStore, TaskSettingsConflictError } from "@dodd/tasks";
+import { mayReport, showPath } from "./conversion-inputs.ts";
 import { createProjectContextService, ProjectContextError } from "./index.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-identity-review-")));
@@ -213,6 +214,19 @@ try {
     assert.throws(() => tasks.create({ title: "Conflicting key", project: "APP" }), invalid);
     assert.throws(() => tasks.create({ title: "Alias of conflicting key", project: "engineering" }), invalid);
     assert.throws(() => tasks.update(unfiled.id, { project: "engineering" }), invalid);
+  });
+
+  check("a value that holds a token is withheld, and ordinary names are not", () => {
+    const prefix = ["gh", "s_", "1234567", "_ey", "J"].join("");
+    const token = [prefix, "fakeHeader-1.ey", "JfakePayload_2.fakeSignature-3"].join("");
+    const places = ["", "a/", "'", "https://x-access:", "https://git.example.org/a?v=", "https://git.example.org/a?v%3D", "first\\n"];
+    for (const before of places) for (let cut = prefix.length; cut <= token.length; cut++) {
+      assert.equal(showPath(`${before}${token.slice(0, cut)}`), "<withheld>", `${before} cut at ${cut}`);
+    }
+    const former = /\beyJ[\w-]+\.[\w-]+\./i;
+    for (const value of ["eyJa.b.", "EYJa.b.c", "x-eyja.b.", "a.eyJ-.-.", "xeyJa.b.", "eyJ.b.", "eyJa..", "eyJa.b", "eyjafjord.example", "atlas", "acme/web.app.docs"]) {
+      assert.equal(mayReport(value), !former.test(value), value);
+    }
   });
 
   console.log(`Project identity review fixtures passed (${passed} checks).`);

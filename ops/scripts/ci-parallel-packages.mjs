@@ -34,6 +34,7 @@ const DIRECT = [
   '../../packages/core-lib/src/outcomes.selftest.mjs',
   '../../packages/core-lib/src/content-links.selftest.mjs',
   '../../packages/core-lib/src/linear-text.selftest.mjs',
+  '../../packages/core-lib/src/token-shapes.selftest.mjs',
 ];
 
 /** Expand one package's `scripts.selftest` string into runnable pool entries. */

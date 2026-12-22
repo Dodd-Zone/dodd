@@ -1,0 +1,102 @@
+/* Button: four variants, text and icon or an icon alone. Needs tokens.css, focus.css and tooltip.css.
+   Knobs: --button-height, --button-padding, --button-gap. Parts: control, content, label, busy, reason, tip.
+   Colours are not knobs. The transparent border shows the button's edge under forced colours. */
+.dodd-button {
+  --_height: var(--button-height, var(--dodd-size-control));
+  --_padding: var(--button-padding, var(--dodd-space-md));
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dodd-space-sm);
+  max-width: 100%;
+}
+
+.dodd-button[data-size='phone'] {
+  --_height: var(--button-height, var(--dodd-size-control-phone));
+  --_padding: var(--button-padding, var(--dodd-space-lg));
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-button { --_height: var(--button-height, var(--dodd-size-control-phone)); }
+}
+
+.dodd-button > [data-part='control'] {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--_height);
+  max-width: 100%;
+  min-height: var(--_height);
+  margin: 0;
+  padding: var(--dodd-space-xs) calc(var(--_padding) - var(--dodd-border-width));
+  border: var(--dodd-border-width) solid transparent;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  cursor: pointer;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing), color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+
+.dodd-button[data-content='icon'] > [data-part='control'] { padding: 0; }
+
+/* Both labels share one cell, so the button is as wide as the wider one, busy or not. */
+.dodd-button [data-part='content'],
+.dodd-button [data-part='busy'] {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: var(--button-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
+  min-width: 0;
+}
+
+.dodd-button [data-part='busy'] { gap: var(--dodd-space-sm); }
+.dodd-button [data-part='label'] { min-width: 0; overflow-wrap: anywhere; }
+.dodd-button svg { flex: none; }
+.dodd-button:not([data-state='busy']) [data-part='busy'] { visibility: hidden; }
+/* Not visibility: without a busy label the hidden content still names the button. */
+.dodd-button[data-state='busy'] [data-part='content'] { opacity: 0; }
+
+.dodd-button[data-variant='primary'] > [data-part='control'] { background: var(--dodd-color-emerald); color: var(--dodd-color-on-emerald); }
+.dodd-button[data-variant='secondary'] > [data-part='control'] { background: var(--dodd-color-raised); }
+.dodd-button:where([data-variant='secondary'])[data-content='icon'] > [data-part='control'],
+.dodd-button[data-variant='quiet'] > [data-part='control'] { color: var(--dodd-color-text-secondary); }
+.dodd-button[data-variant='quiet'][data-state='idle'] > [data-part='control']:focus-visible { color: var(--dodd-color-text); }
+.dodd-button[data-variant='destructive'] > [data-part='control'] { color: var(--dodd-color-coral); }
+
+@media (hover: hover) {
+  .dodd-button[data-state='idle'][data-variant='primary'] > [data-part='control']:hover { background: var(--dodd-color-emerald-hover); }
+  .dodd-button[data-state='idle'][data-variant='secondary'] > [data-part='control']:hover { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+  .dodd-button[data-state='idle'][data-variant='quiet'] > [data-part='control']:hover { background: var(--dodd-color-raised); color: var(--dodd-color-text); }
+  .dodd-button[data-state='idle'][data-variant='destructive'] > [data-part='control']:hover { background: var(--dodd-color-raised); }
+}
+
+.dodd-button[data-state='busy'] > [data-part='control'] { cursor: progress; }
+.dodd-button[data-state='disabled'] > [data-part='control'] { color: var(--dodd-color-text-muted); cursor: not-allowed; }
+.dodd-button[data-state='disabled'][data-variant='primary'] > [data-part='control'],
+.dodd-button[data-state='disabled'][data-variant='secondary'] > [data-part='control'] { background: var(--dodd-color-surface); }
+.dodd-button[data-state='disabled'][data-variant='primary'] > [data-part='control'] { border-color: var(--dodd-color-separator); }
+
+.dodd-button > [data-part='reason'] {
+  padding: var(--dodd-space-xs) var(--dodd-space-sm);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-raised);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+/* Four base steps a turn; the motion tokens are 0 for visitors who ask for less motion, so it stands still. */
+.dodd-spinner {
+  flex: none;
+  animation: dodd-spin calc(4 * var(--dodd-motion-base)) linear infinite;
+}
+
+@keyframes dodd-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (forced-colors: active) {
+  .dodd-button[data-state='disabled'] > [data-part='control'] { border-color: GrayText; color: GrayText; }
+}

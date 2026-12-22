@@ -1,0 +1,53 @@
+/* Text link. Needs tokens.css and focus.css. Knobs: --link-gap (before the icon). Parts: label, count.
+   Links stay inline, so a long one wraps with its sentence. */
+.dodd-link {
+  border-radius: var(--dodd-radius-sm);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  text-decoration: none;
+  text-underline-offset: var(--dodd-space-xs);
+  overflow-wrap: anywhere;
+  transition: color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+
+.dodd-link > svg {
+  margin-inline-start: var(--link-gap, var(--dodd-space-xs));
+  vertical-align: text-bottom;
+}
+
+.dodd-link[data-kind='inline'] { color: var(--dodd-color-emerald); font: inherit; }
+.dodd-link[data-kind='inline'],
+.dodd-link[data-kind='external'] > [data-part='label'] { text-decoration-line: underline; text-underline-offset: var(--dodd-space-xs); }
+.dodd-link[data-kind='page'],
+.dodd-link[data-kind='more'] { color: var(--dodd-color-text-secondary); }
+.dodd-link[data-kind='page'] { font-weight: var(--dodd-type-row-title-weight); }
+
+.dodd-link > [data-part='count'] {
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+}
+
+/* An address that was refused: text, not a link. */
+.dodd-link:not([href]) { color: inherit; text-decoration: none; }
+.dodd-link:not([href]) > [data-part='label'] { text-decoration: none; }
+
+@media (hover: hover) {
+  .dodd-link[data-kind='page'][href]:hover,
+  .dodd-link[data-kind='more'][href]:hover { color: var(--dodd-color-text); }
+  .dodd-link[data-kind='inline'][href]:hover,
+  .dodd-link[data-kind='external'][href]:hover > [data-part='label'] { text-decoration-thickness: var(--dodd-border-selected-bar); }
+  .dodd-link[data-kind='filter'][href]:hover > [data-part='label'] { text-decoration: underline; }
+}
+
+/* Links that stand alone are targets of their own; one in a sentence keeps its line height. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-link[data-kind='page'],
+  .dodd-link[data-kind='filter'],
+  .dodd-link[data-kind='more'] {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: var(--dodd-size-control-phone);
+    min-height: var(--dodd-size-control-phone);
+    padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-body-line)) / 2);
+  }
+}

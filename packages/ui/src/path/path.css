@@ -1,0 +1,96 @@
+/* Path: the end of a path on one line. Needs tokens.css, focus.css, tooltip.css and copy.css.
+   Knobs: --path-height, --path-padding, --path-max-width. Parts: control, full, text, lead, head, tail, missing,
+   icon, result, tip, live, none. */
+.dodd-path {
+  --_height: var(--path-height, var(--dodd-size-control));
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: var(--path-max-width, 100%);
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-path { --_height: var(--path-height, var(--dodd-size-control-phone)); }
+}
+
+.dodd-path > [data-part='control'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--_height);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  text-align: start;
+}
+
+.dodd-path > button[data-part='control'] {
+  min-width: var(--_height);
+  padding: 0 var(--path-padding, var(--dodd-space-sm));
+  cursor: pointer;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing), color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+
+.dodd-path [data-part='full'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: pre;
+}
+
+.dodd-path [data-part='text'] {
+  display: inline-flex;
+  min-width: 0;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* One line, spaces as written. The start of the name gives way first, then the folders; the end of the name stays. */
+.dodd-path :is([data-part='lead'], [data-part='head'], [data-part='tail']) { white-space: pre; }
+.dodd-path :is([data-part='lead'], [data-part='head']) { overflow: hidden; text-overflow: ellipsis; }
+.dodd-path [data-part='lead'] { flex: 0 1 auto; min-width: 2ch; }
+.dodd-path [data-part='head'] { flex: 0 1 auto; min-width: 4ch; }
+.dodd-path [data-part='tail'] { flex: none; }
+/* Beside a long name the folders keep their width until only 4 + 10 characters are left for it. */
+.dodd-path [data-part='lead']:has(+ [data-part='head']) { flex-shrink: 0; max-width: calc(100% - 14ch); }
+
+.dodd-path [data-part='missing'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dodd-space-xs);
+  color: var(--dodd-color-amber);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-path > [data-part='none'] {
+  align-self: center;
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-path[data-missing] [data-part='text'] { color: var(--dodd-color-text-muted); }
+
+/* The icon keeps its place while it is hidden, so the line does not move; a finger cannot hover, so it shows there. */
+.dodd-path [data-part='icon'] { display: inline-flex; flex: none; color: var(--dodd-color-text-secondary); opacity: 0; }
+.dodd-path > [data-part='control']:focus-visible [data-part='text'] { color: var(--dodd-color-text); }
+.dodd-path > button:focus-visible [data-part='icon'] { opacity: 1; }
+
+@media (hover: hover) {
+  .dodd-path > button:hover { background: var(--dodd-color-hover); }
+  .dodd-path > button:hover [data-part='text'] { color: var(--dodd-color-text); }
+  .dodd-path > button:hover [data-part='icon'] { opacity: 1; }
+}
+
+@media (hover: none) {
+  .dodd-path [data-part='icon'] { opacity: 1; }
+}

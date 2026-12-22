@@ -42,6 +42,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { replaceTokens } from '../../packages/core-lib/src/token-shapes.mjs';
 import { runGh } from './lib/gh.mjs';
 import { judgeGroup } from './council-gate.mjs';
 import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
@@ -138,8 +139,13 @@ export function skipReason(cur, botId, state, description) {
   return null;
 }
 
+// The word after "Bearer" or "token", except in a JSON parse error, which names one character (Unexpected token '<', ...).
+const NAMED_VALUE = /\b(Unexpected token\s+(?:'.{1,2}'|\S)(?=,?(?:\s|$)))|\b(Bearer|token)\s+\S+/gi;
+
 /** An error for the run record: its first line, any token-shaped text masked, capped at 200 characters. */
-export const shortError = (e) => String(e?.message ?? e).split('\n')[0].replace(/\b(?:gh[opsur]|github_pat)_[A-Za-z0-9_]{8,}/g, '<redacted>').replace(/\b(Bearer|token)\s+\S+/gi, '$1 <redacted>').slice(0, 200);
+export const shortError = (e) => replaceTokens(String(e?.message ?? e).split('\n')[0], () => '<redacted>', { loose: true })
+  .replace(NAMED_VALUE, (all, parseError, word) => parseError ?? `${word} <redacted>`)
+  .slice(0, 200);
 
 /** A stable key of the app configuration (never the token): the fatal marker is only valid for the same one. */
 export const configKey = (cfg) => crypto.createHash('sha256').update(JSON.stringify([cfg.appId, cfg.botId, cfg.bot, cfg.tokenCmd])).digest('hex').slice(0, 16);

@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A roadmap update never lands on the wrong step, and a Codex session never gets Claude's resume command."
+summary: "A number shared by two steps no longer updates the wrong one, and a Codex session no longer gets Claude's resume command."
 ---
 
 ## What changed

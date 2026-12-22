@@ -139,8 +139,15 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
       assert.ok(await inSheet(), `${url}: Shift+Tab ${i + 1} left the sheet`);
     }
   }
+  // Close goes back to the page before (D17), so make that the record's own list, not the last sheet above.
+  await go("/sessions");
+  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
+  await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
   await page.keyboard.press("Escape");
-  await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert"));
+  await eventually(async () => {
+    assert.equal(new URL(page.url()).search, "", "closing the sheet did not return to the list");
+    assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert");
+  });
   // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
   await go("/tasks?view=list&task=T-0003");
   await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
