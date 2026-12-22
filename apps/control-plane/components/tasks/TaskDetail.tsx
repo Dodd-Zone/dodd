@@ -23,7 +23,10 @@
 // no register, so they pass overlay (always the sheet) and keep ?task= in their
 // address (lib/use-detail-param.ts), as Tasks does.
 
-import { useCallback, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BlurInput } from "@/components/tasks/panel/BlurInput";
+import { readDraft, sameNotes, writeDraft } from "@/components/tasks/writes/task-draft";
+import { toggleChecklist } from "@/components/tasks/writes/task-checklist";
 import { ApiError, deleteTask, getTask, getTaskSessions, launchCommand, patchTask, type ProjectChoice, type Task, type TaskPatch, type TaskPriorityDef, type TaskStatusDef, type TaskSessionInfo } from "@/lib/tasks-client";
 import { briefOf, categoryOfTask, checklistOf } from "@dodd/tasks/derive";
 import { Select } from "@/components/primitives/Select";
@@ -48,146 +51,8 @@ import { sessionAgent } from "@/lib/session-agents";
 import { shortDateTime } from "@/lib/format/fixed-date";
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 
-
-function draftKey(id: string) {
-  return `dodd.task-draft.${id}`;
-}
-/** An unsent notes draft kept in this browser: its text and the saved notes it was typed over (null: unknown, an older draft). */
-type Draft = { text: string; base: string | null };
-function readDraft(id: string): Draft | null {
-  try {
-    const raw = localStorage.getItem(draftKey(id));
-    if (raw === null) return null;
-    try {
-      const d = JSON.parse(raw) as { v?: unknown; text?: unknown; base?: unknown } | null;
-      if (d && typeof d === "object" && d.v === 1 && typeof d.text === "string") return { text: d.text, base: typeof d.base === "string" ? d.base : null };
-    } catch {
-      /* not JSON */
-    }
-    return { text: raw, base: null }; // a plain-text draft from before the base was stored
-  } catch {
-    return null;
-  }
-}
-function writeDraft(id: string, draft: Draft | null) {
-  try {
-    if (draft === null) localStorage.removeItem(draftKey(id));
-    else localStorage.setItem(draftKey(id), JSON.stringify({ v: 1, ...draft }));
-  } catch {
-    /* storage unavailable: the textarea still holds the text */
-  }
-}
-
-/** Notes as the file stores them: a reply to a notes save carries them as sent, every read without the
- *  leading newline and with one trailing newline. Compare notes only in this form. */
-function storedNotes(text: string): string {
-  const rest = text.replace(/\r\n/g, "\n").replace(/^\n/, "");
-  return rest && !rest.endsWith("\n") ? `${rest}\n` : rest;
-}
-const sameNotes = (a: string, b: string) => storedNotes(a) === storedNotes(b);
-
-/**
- * A text field saved on blur. It stays mounted while other fields save, so typing in it is never reset by
- * another field's save. Untouched (no edit since it got focus, compared in the saved form `normalize`
- * gives) it follows the saved value even while focused, and leaving it saves nothing, so it can never
- * write an old value over a newer one. An edit is saved on blur; once that save succeeds the field shows
- * the saved value. A failed or refused edit stays in the field until it saves or Escape puts back the
- * saved value; leaving the field again retries it. `onCommit` returns the save, or nothing to refuse.
- */
-function BlurInput({ value, normalize = (v: string) => v, onCommit, onRevert, onGone, onDraft, inputRef, onKeyDown, ...rest }: {
-  value: string;
-  normalize?: (v: string) => string;
-  onCommit: (v: string) => Promise<boolean> | void;
-  /** The field shows the saved value again (Escape, or left untouched). */
-  onRevert?: () => void;
-  /** The field left the form (a status that hides it, Done): whatever it held is gone. */
-  onGone?: () => void;
-  onDraft?: (v: string) => void;
-  inputRef?: Ref<HTMLInputElement>;
-} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue" | "onChange" | "onBlur" | "onFocus">) {
-  const [draft, setDraftState] = useState(value);
-  const draftRef = useRef(value);
-  const setDraft = (v: string) => {
-    draftRef.current = v;
-    setDraftState(v);
-  };
-  const [saved, setSaved] = useState(0);
-  // The saved value when focus came in (null: not focused), and whether the text is an edit that did not save.
-  const focusValue = useRef<string | null>(null);
-  const failed = useRef(false);
-  const gone = useRef(onGone);
-  gone.current = onGone;
-  useEffect(() => () => gone.current?.(), []);
-  useEffect(() => {
-    const at = focusValue.current;
-    const typed = normalize(draftRef.current);
-    if (at === null) {
-      if (!failed.current) setDraft(value);
-    } else if (typed === at || typed === value) {
-      focusValue.current = value;
-      setDraft(value);
-    }
-  }, [value, saved]); // eslint-disable-line react-hooks/exhaustive-deps -- normalize is a pure helper
-  return (
-    <input
-      {...rest}
-      ref={inputRef}
-      value={draft}
-      onFocus={() => (focusValue.current = value)}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        onDraft?.(e.target.value);
-      }}
-      onBlur={(e) => {
-        const at = focusValue.current;
-        focusValue.current = null;
-        const v = e.target.value;
-        if (normalize(v) === at && !failed.current) {
-          setDraft(value);
-          return onRevert?.();
-        }
-        const run = onCommit(v);
-        if (!run) failed.current = normalize(v) !== value;
-        else
-          void run.then((ok) => {
-            failed.current = !ok;
-            if (ok) setSaved((n) => n + 1);
-          });
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && (draft !== value || failed.current)) {
-          e.preventDefault();
-          failed.current = false;
-          setDraft(value);
-          if (focusValue.current !== null) focusValue.current = value;
-          onRevert?.();
-          return;
-        }
-        onKeyDown?.(e);
-      }}
-    />
-  );
-}
-
 /** A status category as the kit's tag tone (StatusTag). */
 const TONE: Record<string, TagTone> = { open: "todo", active: "doing", waiting: "waiting", blocked: "blocked", closed: "done" };
-
-/** Flip the n-th checklist item in a body. */
-function toggleChecklist(body: string, index: number): string {
-  let n = -1;
-  let fenced = false;
-  return body
-    .split("\n")
-    .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      if (fenced) return line;
-      const m = line.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/);
-      if (!m) return line;
-      n += 1;
-      return n === index ? `${m[1]}${m[2] === " " ? "x" : " "}${m[3]}` : line;
-    })
-    .join("\n");
-}
 
 export function TaskDetail({
   id,
