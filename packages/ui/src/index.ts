@@ -50,6 +50,15 @@ export { InlineAlert, type InlineAlertProps } from './inline-alert/InlineAlert.t
 export { inlineAlertHtml, ALERT_TONES, type AlertSource, type AlertTone, type InlineAlertOptions } from './inline-alert/tree.ts';
 export { Freshness } from './freshness/Freshness.tsx';
 export { freshnessHtml, type FreshnessOptions } from './freshness/tree.ts';
+export { SidePanel, PanelSection, PANEL_STATES, type PanelSectionProps, type PanelState, type SidePanelProps } from './side-panel/SidePanel.tsx';
+export { usePanelForm, PANEL_FORMS, type PanelForm } from './side-panel/use-panel-form.ts';
+export { refuseSecondPress } from './second-press.ts';
+export { RecordHeader, type RecordHeaderProps } from './record-header/RecordHeader.tsx';
+export { recordHeaderHtml, type RecordHeaderOptions } from './record-header/tree.ts';
+export { LocalTabs, TabList, TabPanel, type LocalTabsProps, type TabPanelProps } from './local-tabs/LocalTabs.tsx';
+export { localTabsHtml, type LocalTab, type LocalTabsHtmlOptions, type TabListOptions } from './local-tabs/tree.ts';
+export { SectionHeader, type SectionHeaderProps } from './section-header/SectionHeader.tsx';
+export { sectionHeaderHtml, type HeadingLevel, type SectionHeaderOptions } from './section-header/tree.ts';
 export { FormRow, FormSection, type FormSectionProps } from './form-section/FormSection.tsx';
 export { SaveBar, SAVE_STATES, type SaveBarProps, type SaveState } from './save-bar/SaveBar.tsx';
 export { Document, type DocumentProps } from './document/Document.tsx';
@@ -58,7 +67,6 @@ export { outsideAddress, pictureHtml, PICTURE_STATES, type OutsidePictureOptions
 export { watchDocument } from './document/watch.ts';
 export { CodeBlock, type CodeBlockProps } from './code-block/CodeBlock.tsx';
 export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
-export { refuseSecondPress } from './second-press.ts';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
