@@ -314,7 +314,8 @@ opened (`created`) and closed (`done_at`, else `updated`) per day.
 the Review list can decide, plus what was closed where the store keeps both times (an expired lesson candidate waited
 until it expired and is not a decision); lesson changes, activation and Inbound keep nothing closed, so waiting always
 has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
-seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. Like the
+seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read
+is done in short pieces, so other requests are answered meanwhile, and requests that arrive during it share it. Like the
 Review page, the first read after a lesson change can rewrite the lesson index; the request writes nothing else. It
 never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting partial. A job definition that
 doesn't load makes failing jobs partial.

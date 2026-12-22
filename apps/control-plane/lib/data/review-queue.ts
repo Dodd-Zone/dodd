@@ -28,8 +28,9 @@ const INBOUND_WAIT_MS = 8_000;
 
 /** Everything that waits for the owner. `inbound: "cached"` never waits for the feed; `shared` is a caller's own
  *  read of the Review input, so it isn't read twice; `storeFailed` is told when a whole store couldn't be read
- *  (not one damaged record), so a caller doesn't keep the result. */
-export async function loadReviewQueue(options: { inbound?: "cached"; shared?: ReturnType<typeof readReviewInput>; storeFailed?: () => void } = {}): Promise<ReviewQueue> {
+ *  (not one damaged record), so a caller doesn't keep the result; `itemsOnly` leaves out what is never counted:
+ *  the roadmaps' owner actions and the notices of a paused approval, which are slow to read. */
+export async function loadReviewQueue(options: { inbound?: "cached"; shared?: ReturnType<typeof readReviewInput>; storeFailed?: () => void; itemsOnly?: boolean } = {}): Promise<ReviewQueue> {
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   let ownerActions: ReviewOwnerAction[] = [];
   /** One store, or one record of it. What fails is named, and the others are still read. */
@@ -81,7 +82,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
   for (const update of shared.updates) records.push({ kind: "update", record: { update, project: projectKey(update.project) ?? update.project } });
   for (const review of shared.lessons?.approvals ?? []) records.push({ kind: "lesson", record: { review, changedAt: changedAt(path.join(WORKSPACE_ROOT, LESSONS_DIR, review.id, "README.md")) } });
   const paused = shared.lessons?.paused ?? 0;
-  if (paused) {
+  if (paused && !options.itemsOnly) {
     read("lesson", "The set of lessons to approve can't be read.", () => {
       const expected = Object.fromEntries(lessonSet(WORKSPACE_ROOT).approve.map((l) => [l.id, l.digest]));
       notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }));
@@ -91,7 +92,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
-  } else if (act) {
+  } else if (act && !options.itemsOnly) {
     read("activation", "The set of skills, checks and apps to approve can't be read.", () => {
       const expected = Object.fromEntries(activationSet(WORKSPACE_ROOT).approve.map((g) => [g.group, g.digest]));
       notices.push(pausedNotice("activation", act.status === "corrupt", "/api/activation", { action: "approve-current", expected, confirmed: true, replaceDamaged: act.status === "corrupt" }));
@@ -104,7 +105,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
     for (const item of pending) records.push({ kind: "proposal", record: { item, repo: target, askedBy: sourceOf(item.source) } });
   }, options.storeFailed);
 
-  read("roadmap", "The roadmaps can't be read.", () => {
+  if (!options.itemsOnly) read("roadmap", "The roadmaps can't be read.", () => {
     const taskId = (ref: string) => tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase())?.id ?? null;
     const r = roadmapOwnerActions(loadRoadmaps(), loadRoadmap, taskId);
     ownerActions = r.ownerActions;

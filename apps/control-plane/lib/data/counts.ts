@@ -4,9 +4,9 @@ import "server-only";
 // source that can't be read is named by a fixed sentence (a store's own error may hold a path), never read as empty.
 //
 // Every page will ask for this, so what is slow is kept until a file it came from changes, and at most 30 seconds,
-// with no timer, as in lib/review-reader.ts: the waiting items. Tasks are read through the store, which reads a file
-// again only when its dates change, and the job runs are one query. Inbound is never waited for: what its caches
-// hold counts.
+// with no timer: the waiting items. Reading them again gives the turn back between its sources, and the longest (the
+// knowledge updates) between its pieces. Tasks are read through the store, which reads a file again only when its
+// dates change, and the job runs are one query. Inbound is never waited for: what its caches hold counts.
 
 import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -14,19 +14,23 @@ import { projectResolver, readActivity, readDecisions, type Decision, type Task 
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readProposals, readQueue } from "@dodd/lessons";
 import { effectiveJob, isJobEnabled } from "@dodd/jobs";
+import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { getJobsService } from "@/lib/jobs";
-import { buildReviewIndex, createReviewCache, isOpen, type ReviewInput } from "@/lib/review-index";
-import { readReviewInput, reviewStamp } from "@/lib/review-reader";
+import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
+import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
 
 const DAY_MS = 86_400_000;
+/** Lets other requests and the scheduler run before the next piece of work. */
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Every number the owner sees, as of `now`. */
 export async function loadCounts(now = new Date()): Promise<Counts> {
   const tasks = readTasks();
+  await turn();
   const waiting = await cachedWaiting(now.getTime());
   return buildCounts({ now, zone: workspaceTimeZone(), ...tasks, waiting: waiting.source, jobs: readJobs(now) });
 }
@@ -72,12 +76,16 @@ interface Waiting { source: CountsInput["waiting"]; failed: boolean }
 /** Not every write shows in the stamp (another file of a skill or an app, a new project.yaml), so a result is read
  *  again after this long. Checked when somebody asks: there is no timer. */
 const MAX_AGE_MS = 30_000;
+/** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
+const SETTLE_MS = 2_000;
 /** What the lesson hooks write all day in their folder. Nothing that waits is read from it. */
 const HOOK_STATE = new Set(["fired.jsonl", "sessions"]);
 
-let updateSources: string[] = [];
-let lastFailed = false;
-let askedAt = 0, readAt = 0;
+/** One read, going or done. `files` are the update sources it met, `dates` theirs: they are known only after it. */
+interface Kept { run: Promise<Waiting>; at: number; key: string; trusted: boolean; pending: boolean; failed: boolean; files: string[]; dates: string }
+let kept: Kept | null = null;
+/** For the frontmatter discovery inside the update listing: a file with the same date and size isn't read again. */
+const heads: NonNullable<Parameters<ProjectContextService["listAllUpdatesAsync"]>[0]>["heads"] = new Map();
 
 const mtime = (file: string) => {
   try {
@@ -97,7 +105,7 @@ const entries = (dir: string) => {
 /** What the waiting items are read from: the Review lists' own stamp, the task files, the folders of the other stores
  *  (a store replaces a file to write it, which changes its folder's date), and what Inbound's caches hold. */
 function waitingStamp() {
-  const review = reviewStamp(WORKSPACE_ROOT, { sources: updateSources });
+  const review = reviewStamp(WORKSPACE_ROOT);
   const tasks = join(CONTENT_ROOT, "tasks");
   const folders = ["decisions", "lessons", "proposals"].map((d) => join(STATE_ROOT, d));
   const stored = folders.flatMap(entries).filter((f) => !HOOK_STATE.has(basename(f)));
@@ -109,31 +117,52 @@ function waitingStamp() {
   return { key: `${review.key}|${times.join(",")}|${inbound}`, newest: Math.max(review.newest, ...times) };
 }
 
-const cache = createReviewCache<Promise<Waiting>>({
-  compute: () => {
-    readAt = askedAt;
-    lastFailed = false;
-    return readWaiting(new Date(readAt)).then((w) => ((lastFailed = w.failed), w));
-  },
-  stamp: waitingStamp,
-});
+const dates = (files: string[]) => files.map((f) => mtime(join(CONTENT_ROOT, f)));
 
+/** The read that is going, or the last one while no file it came from looks changed: never one older than 30
+ *  seconds, and a done one never with a source that failed. */
 function cachedWaiting(now: number): Promise<Waiting> {
-  askedAt = now;
-  return cache.get(lastFailed || Math.abs(now - readAt) >= MAX_AGE_MS);
+  const { key, newest } = waitingStamp(), last = kept;
+  if (last && last.key === key && Math.abs(now - last.at) < MAX_AGE_MS
+    && (last.pending || (last.trusted && !last.failed && dates(last.files).join() === last.dates))) return last.run;
+  const next = { at: now, key, trusted: newest < Date.now() - SETTLE_MS, pending: true, failed: false, files: [], dates: "" } as Omit<Kept, "run"> as Kept;
+  next.run = readWaiting(new Date(now), next).then((w) => {
+    next.pending = false;
+    next.failed = w.failed;
+    return w;
+  });
+  kept = next;
+  return next.run;
 }
 
-async function readWaiting(now: Date): Promise<Waiting> {
+/** The knowledge updates, listed in short pieces, as the reader takes them. What fails is thrown to it, which names it. */
+async function listUpdates(): Promise<Pick<ProjectContextService, "listAllUpdates">> {
+  try {
+    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads });
+    return { listAllUpdates: () => listed };
+  } catch (error) {
+    return { listAllUpdates: () => { throw error; } };
+  }
+}
+
+async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
   const unread: CountsUnread[] = [];
+  const started = Date.now();
   try {
     let failed = false;
     // Read once for both: the queue lists what waits, and only this read still has the applied updates.
-    const shared = readReviewInput(WORKSPACE_ROOT);
-    updateSources = buildReviewIndex(shared).sources;
-    const queue = await loadReviewQueue({ inbound: "cached", shared, storeFailed: () => { failed = true; } });
+    const shared = readReviewInput(WORKSPACE_ROOT, await listUpdates());
+    into.files = buildReviewIndex(shared).sources;
+    const times = dates(into.files);
+    into.dates = times.join();
+    if (Math.max(0, ...times) >= started - SETTLE_MS) into.trusted = false;
+    await turn();
+    const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; } });
     const open = queue.items.filter((i) => i.decidable).map((i): CountWaiting => ({ kind: i.kind, project: i.project, opened: i.waitingSince }));
-    unread.push(...queue.unread.filter((u) => u.source !== "roadmap"));
+    unread.push(...queue.unread);
+    await turn();
     const closed = closedWaiting(shared, now, unread);
+    await turn();
     // Lesson changes, activation and Inbound keep nothing of what is closed.
     return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, failed: failed || shared.failed || closed.failed };
   } catch {
