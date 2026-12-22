@@ -5,6 +5,10 @@ import postcss from 'postcss';
 const LENGTH = /^-?(\d*\.)?\d+([a-z]+|%)?$|^(thin|medium|thick)$|^calc\(|^var\(--[\w-]*(width|space|-bar)[\w-]*\)$/;
 const STYLE = /^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/;
 const isZero = (value) => /^0(\.0+)?([a-z]+|%)?$/.test(value);
+/** A length that cannot be a colour. A var() can be either, so its place in the shadow decides. */
+const isMeasure = (value) => /^-?(\d*\.)?\d+([a-z]+)?$|^calc\(/.test(value);
+/** As wide as a separator. */
+const isThin = (value) => /^(1px|thin|var\(--dodd-border-width\))$/.test(value);
 
 /** Split on a separator that is not inside brackets. */
 function split(value, separator) {
@@ -19,9 +23,28 @@ function split(value, separator) {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
+/** The colour the rule's other declarations give its left border; the later one wins. */
+function leftColour(siblings) {
+  let colour = 'currentcolor';
+  for (const { prop, value } of siblings) {
+    const tokens = split(value, /\s/);
+    if (prop === 'border' || prop === 'border-left' || prop === 'border-inline-start') {
+      colour = tokens.find((token) => !LENGTH.test(token) && !STYLE.test(token)) ?? colour;
+    }
+    // top right bottom left: the fourth value, or the second when there is no fourth.
+    if (prop === 'border-color') colour = tokens[3] ?? tokens[1] ?? tokens[0];
+  }
+  return colour;
+}
+
 /** The left bars one declaration draws, as { width, colour }; width is null when it only sets a colour. */
-function bars(prop, value) {
+function bars(prop, value, siblings) {
   if (prop === 'border-left-color' || prop === 'border-inline-start-color') return [{ width: null, colour: value }];
+  if (prop === 'border-left-width' || prop === 'border-inline-start-width') {
+    // A left colour in the same rule is reported by itself.
+    if (isZero(value) || isThin(value) || siblings.some((other) => /^border-(left|inline-start)-color$/.test(other.prop))) return [];
+    return [{ width: value, colour: leftColour(siblings) }];
+  }
   if (prop === 'border-left' || prop === 'border-inline-start') {
     const tokens = split(value, /\s/);
     const width = tokens.find((token) => LENGTH.test(token)) ?? 'medium';
@@ -33,12 +56,17 @@ function bars(prop, value) {
   return split(value, /,/).flatMap((layer) => {
     const tokens = split(layer, /\s/);
     if (!tokens.includes('inset')) return [];
-    const lengths = tokens.filter((token) => /^-?(\d*\.)?\d+([a-z]+)?$/.test(token));
-    const [x, ...rest] = lengths;
+    const parts = tokens.filter((token) => token !== 'inset');
+    // The colour ends the layer, or starts it; everything else is x, y, blur and spread.
+    const colourAt = !isMeasure(parts.at(-1) ?? '0') ? parts.length - 1 : !isMeasure(parts[0]) && !LENGTH.test(parts[0]) ? 0 : -1;
+    const [x, ...rest] = parts.filter((_, at) => at !== colourAt);
     if (x === undefined || isZero(x) || x.startsWith('-') || !rest.every(isZero)) return [];
-    return [{ width: x, colour: tokens.find((token) => token !== 'inset' && !lengths.includes(token)) ?? 'currentcolor' }];
+    return [{ width: x, colour: parts[colourAt] ?? 'currentcolor' }];
   });
 }
+
+/** A selector as the markers are matched: what `:not(...)` excludes does not count, and quotes are alike. */
+const bare = (selector) => selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replaceAll("'", '"');
 
 const selects = (selector, rules) =>
   !/:(hover|focus)/.test(selector) &&
@@ -49,8 +77,9 @@ export function colouredEdges(css, file, rules) {
   const problems = [];
   let allowed = 0;
   postcss.parse(css, { from: file }).walkDecls((decl) => {
-    const selectors = decl.parent?.selectors ?? [];
-    for (const { width, colour } of bars(decl.prop.toLowerCase(), decl.value)) {
+    const selectors = (decl.parent?.selectors ?? []).map(bare);
+    const siblings = (decl.parent?.nodes ?? []).filter((node) => node.type === 'decl');
+    for (const { width, colour } of bars(decl.prop.toLowerCase(), decl.value, siblings)) {
       if (rules.neutral.includes(colour)) continue;
       const onSelected = selectors.length > 0 && selectors.every((selector) => selects(selector, rules));
       if (onSelected && rules.allowedWidth.includes(width) && rules.allowedColours.includes(colour)) {

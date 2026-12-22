@@ -1,11 +1,13 @@
-// The ratchet (gates/README.md): compared with the merge base, a suppression count, a known-bugs.json
-// entry and a gate rule may only shrink. It fails when it cannot find the base; it never passes unread.
+// The ratchet (gates/README.md): compared with the merge base, each rule's suppressed total, the
+// known-bugs.json entries and the gate rules may only shrink. It fails when it cannot find the base.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const GATES = 'apps/control-plane/gates';
 const KNOWN_BUGS = 'apps/control-plane/e2e/known-bugs.json';
+/** Growth that is right (a revert, a new ban): { rule, count, reason } entries. Only new ones count. */
+const ALLOWED = `${GATES}/allowed-growth.json`;
 
 /** Policy lists that may only gain entries (what is covered or banned) and only lose them (what is exempt). */
 export const POLICY_GROWS = [
@@ -20,7 +22,10 @@ export const POLICY_SHRINKS = [
 const SUPPRESSIONS = { stylelint: 'stylelint.gates.mjs', eslint: 'eslint.gates.mjs', edges: 'edges.mjs' };
 
 function gitIn(cwd) {
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+  // A fetch must fail, not wait for a login.
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 120_000 }).trim();
   const tryGit = (...args) => {
     try {
       return git(...args);
@@ -51,7 +56,7 @@ export function resolveBase({ cwd, env = process.env }) {
     tryGit('fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/stage:refs/remotes/origin/stage');
     const sha = tryGit('merge-base', 'HEAD', ref);
     if (sha) return { sha, how: `merge base with ${ref}` };
-    throw new Error(`no merge base of HEAD and ${ref}; set DODD_GATES_BASE to the commit to compare with`);
+    throw new Error(`no merge base of HEAD and ${ref}; run "gates" with DODD_GATES_BASE set to the commit to compare with`);
   };
 
   if (env.DODD_GATES_BASE) return required(env.DODD_GATES_BASE, 'DODD_GATES_BASE');
@@ -97,6 +102,17 @@ export function loosened(base, head) {
   return failures;
 }
 
+/** The entries of `head` that `base` does not already have, so each allows its growth once. */
+export function newAllowances(base, head) {
+  const key = (entry) => JSON.stringify([entry?.rule, entry?.count, entry?.reason]);
+  const seen = base.map(key);
+  return head.filter((entry) => {
+    const at = seen.indexOf(key(entry));
+    if (at >= 0) seen.splice(at, 1);
+    return at < 0;
+  });
+}
+
 /**
  * Compare the checkout at `cwd` with `base`. `lint` is this checkout's gate: the base's bad fixtures must
  * still fail at least as often with it, so a rule cannot be weakened in code without saying so here.
@@ -128,16 +144,36 @@ export async function ratchet({ cwd, base, lint }) {
       return [to, from];
     }),
   );
+  const allowances = fs.existsSync(path.join(cwd, ALLOWED)) ? newAllowances(jsonAtBase(ALLOWED) ?? [], read(ALLOWED)) : [];
+  const extra = {};
+  for (const entry of allowances) {
+    const { rule, count, reason } = entry ?? {};
+    if (typeof rule !== 'string' || !Number.isInteger(count) || count < 1 || typeof reason !== 'string' || !reason.trim()) {
+      failures.push(`${ALLOWED}: ${JSON.stringify(entry)}: needs "rule", a positive whole "count" and a "reason"`);
+      continue;
+    }
+    extra[rule] = (extra[rule] ?? 0) + count;
+    notes.push(`allowed growth: ${rule} +${count}: ${reason}`);
+  }
   for (const [tool, gate] of Object.entries(SUPPRESSIONS)) {
     const file = `${GATES}/${tool}-suppressions.json`;
     if (atBase(`${GATES}/${gate}`) === null) continue;
     const was = jsonAtBase(file) ?? {};
-    for (const [linted, rules] of Object.entries(read(file))) {
-      const before = was[linted] ?? was[renamed.get(linted)] ?? {};
-      for (const [rule, { count }] of Object.entries(rules)) {
-        const allowed = before[rule]?.count ?? 0;
-        if (count > allowed) failures.push(`${file}: ${linted}: ${rule}: ${allowed} at the base, ${count} now; suppressions may only shrink`);
+    const now = read(file);
+    for (const rule of new Set(Object.values(now).flatMap(Object.keys))) {
+      const total = (counts) => Object.values(counts).reduce((sum, rules) => sum + (rules[rule]?.count ?? 0), 0);
+      // The files that hold more than they did, for the message: their count may come from another file.
+      const grown = Object.keys(now)
+        .map((linted) => ({ linted, from: (was[linted] ?? was[renamed.get(linted)])?.[rule]?.count ?? 0, to: now[linted][rule]?.count ?? 0 }))
+        .filter(({ from, to }) => to > from);
+      const growth = total(now) - total(was);
+      if (growth > (extra[rule] ?? 0)) {
+        const where = grown.map(({ linted, from, to }) => `${linted} ${from} -> ${to}`).join(', ');
+        failures.push(`${file}: ${rule}: ${total(was)} at the base, ${total(now)} now over all files; suppressions may only shrink. Grown: ${where}`);
+        continue;
       }
+      const moved = grown.reduce((sum, { from, to }) => sum + to - from, 0) - Math.max(growth, 0);
+      if (moved > 0) notes.push(`${moved} ${rule} moved into ${grown.map(({ linted }) => linted).join(', ')}, review`);
     }
   }
 

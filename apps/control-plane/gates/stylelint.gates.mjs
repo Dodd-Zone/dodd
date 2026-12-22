@@ -22,7 +22,8 @@ export default {
     'color-named': 'never',
     'function-disallowed-list': css.colourFunctions,
     'no-unknown-custom-properties': true,
-    'selector-disallowed-list': [legacySelector],
+    // splitList: every selector of a list counts, so adding one to a list that already has one is new.
+    'selector-disallowed-list': [[legacySelector], { splitList: true }],
   },
   overrides: [
     {

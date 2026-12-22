@@ -4,3 +4,7 @@
 .dodd-d { border-left: 0; border-inline-start: none; }
 .dodd-e { border-left: 2px solid var(--border-strong); }
 .dodd-f { border-left: var(--dodd-border-width) solid var(--border); }
+.dodd-g[data-selected='true']:not(:disabled) { box-shadow: inset var(--dodd-border-selected-bar) 0 0 var(--accent); }
+.dodd-h:not(.selected) { border-left: 2px solid var(--line); }
+.dodd-i { border: 1px solid var(--line); border-left-width: 2px; }
+.dodd-j { border-left-width: var(--dodd-border-width); }

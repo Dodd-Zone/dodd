@@ -4,6 +4,7 @@
 .dodd-z { background: rgb(0 0 0 / 50%); }
 .dodd-u { color: var(--no-such-token); }
 .tk-new { display: block; }
+.dodd-t, .tk-one, .tk-two { display: block; }
 .dodd-v .btn { display: block; }
 /* stylelint-disable-next-line color-no-hex */
 .dodd-w { color: #000; }

@@ -6,23 +6,24 @@
       "color-named": 1,
       "function-disallowed-list": 1,
       "no-unknown-custom-properties": 1,
-      "selector-disallowed-list": 2
+      "selector-disallowed-list": 4
     }
   },
   "bad-edges.css": {
     "as": "apps/control-plane/app/styles/gate-fixture.css",
-    "rules": { "coloured-edge": 7 }
+    "rules": { "coloured-edge": 12 }
   },
   "bad.tsx": {
     "as": "apps/control-plane/components/tasks/GateFixture.tsx",
     "rules": {
-      "dodd/raw-button": 1,
+      "dodd/raw-button": 2,
       "dodd/raw-input": 1,
       "dodd/raw-select": 1,
       "dodd/raw-textarea": 1,
-      "dodd/legacy-class": 2,
-      "dodd/raw-colour": 2,
-      "no-restricted-imports": 2
+      "dodd/legacy-class": 3,
+      "dodd/raw-colour": 4,
+      "no-restricted-imports": 3,
+      "dodd/old-inspector": 1
     }
   }
 }

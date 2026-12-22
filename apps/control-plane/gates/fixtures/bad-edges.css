@@ -6,3 +6,8 @@
 .dodd-f[data-selected] { border-left: 2px solid var(--danger); }
 .dodd-g { border-left-color: var(--ok); }
 .dodd-h { border-inline-start: thick solid; }
+.dodd-i { box-shadow: inset var(--dodd-border-selected-bar) 0 0 var(--danger); }
+.dodd-j:not([data-selected]) { box-shadow: inset 2px 0 0 var(--accent); }
+.dodd-k:not(.selected) { border-left: 2px solid var(--accent); }
+.dodd-l { border: 1px solid var(--line); border-left-width: 3px; border-color: var(--danger); }
+.dodd-m { box-shadow: inset calc(var(--dodd-border-width) * 3) 0 0 var(--warn); }
