@@ -244,7 +244,8 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     const good = read(TRUST);
     const records = readTrust(ws).records;
     const day = dayOf(records.get('notes').trustedAt);
-    const notesLine = `Community: acme/dodd-pack-notes, trusted on ${day}`;
+    const unchecked = 'Where this copy is from is not checked, because it has no Git origin of its own that Dodd can read';
+    const notesLine = `Community: acme/dodd-pack-notes, trusted on ${day}. ${unchecked}`;
     // Doctor asks for a dashboard on a port that nothing uses, and reads no user files of this machine.
     const port = await new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => resolve(p)); }); });
     const home = path.join(base, 'home');
@@ -265,19 +266,55 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     const s = await run('status');
     check('packs status shows trusted repositories apart from Dodd-Zone packs, installed or not', s.code === 0 && s.out === `Lock: dodd.packs.lock.json (dodd.packs.lock/2, 2 pin(s))
   fx-two 1.0.0  active; pinned 1.0.0 (release); release of dodd-zone/dodd-pack-fx-two
-Community packs, from repositories you trust:
+Community packs, each with the repository you trust for it:
   notes 1.0.0  active; pinned 1.0.0 (adopted); not a verified release (not-a-checkout); ${notesLine}
   two: Community: acme/dodd-pack-two, trusted on ${day}; not installed here`, s.all);
     const json = await view();
-    check('its JSON has the repository and the day on the pack, and none on a Dodd-Zone pack', JSON.stringify(json.packs.map((p) => [p.id, p.community])) === JSON.stringify([['fx-two', null], ['notes', { repository: 'acme/dodd-pack-notes', trustedOn: day }]]), JSON.stringify(json.packs));
+    check('its JSON has the repository and the day on the pack, and none on a Dodd-Zone pack', JSON.stringify(json.packs.map((p) => [p.id, p.community])) === JSON.stringify([['fx-two', null], ['notes', { repository: 'acme/dodd-pack-notes', trustedOn: day, from: 'unknown' }]]), JSON.stringify(json.packs));
     const d = doctor();
     check('doctor adds it to the pack, and has a row for one that is not installed', d('pack notes') === `ok: active. ${notesLine}` && d('pack fx-two') === 'ok: active' && d('pack two') === `info: Community: acme/dodd-pack-two, trusted on ${day}; not installed here` && d('pack trust') === null, [d('pack notes'), d('pack fx-two'), d('pack two'), d('pack trust')].join('\n'));
     check("the dashboard's data for the Packs page is the same view", dashboard() === JSON.stringify(json.trust) && json.trust.packs.length === 2, dashboard());
 
     writeTrust(ws, new Map([...records, ['fx-two', { ...records.get('two'), repository: 'acme/dodd-pack-other', repositoryId: 5 }]]));
     const claimed = await run('status');
+    fs.renameSync(LOCK, `${LOCK}.aside`);
+    const alone = await view();
+    check('the lock file is not what decides it: without one a verified Dodd-Zone release stays one, everywhere', alone.packs[0].community === null && alone.trust.packs.find((t) => t.id === 'fx-two').copies[0].from === 'dodd-zone'
+      && doctor()('pack fx-two') === 'ok: active' && dashboard() === JSON.stringify(alone.trust), JSON.stringify(alone));
+    fs.renameSync(`${LOCK}.aside`, LOCK);
     check('a record never turns a Dodd-Zone release into a community pack', claimed.out.includes('release of dodd-zone/dodd-pack-fx-two\nCommunity') && claimed.out.includes("fx-two: acme/dodd-pack-other is trusted for this id, but here it is a Dodd-Zone pack's, so the record is not used")
       && (await view()).packs[0].community === null && doctor()('pack fx-two') === 'ok: active' && dashboard() === JSON.stringify((await view()).trust), claimed.out);
+    fs.renameSync(path.join(org, 'packages', 'dodd-pack-fx-two'), path.join(base, 'aside'));
+    check('so does one that only the lock names', (await run('status')).out.includes("fx-two: acme/dodd-pack-other is trusted for this id, but here it is a Dodd-Zone pack's"));
+    fs.renameSync(path.join(base, 'aside'), path.join(org, 'packages', 'dodd-pack-fx-two'));
+
+    // A copy whose own Git origin says where it is from, and a pack without a contract manifest.
+    {
+      const setup = read(path.join(ws, 'dodd.config.yaml'));
+      const copy = path.join(org, 'packages', 'dodd-pack-two');
+      fs.renameSync(LOCK, `${LOCK}.aside`);
+      put(ws, 'dodd.config.yaml', `${setup}  - ../packages/dodd-pack-two/modules\n  - ../packages/old/modules\n`);
+      const two = path.join(base, 'origins', 'dodd-pack-two.git');
+      installRelease(two, copy, { url: 'https://github.com/acme/dodd-pack-two.git' });
+      put(path.join(org, 'packages', 'old'), 'modules/old/dodd.module.yaml', 'name: old\n');
+      put(path.join(org, 'packages', 'old'), 'package.json', '{"name":"old","version":"1.0.0"}');
+      writeTrust(ws, new Map([...records, ['old', { ...records.get('two'), repository: 'acme/old', repositoryId: 6 }]]));
+      const line = `Community: acme/dodd-pack-two, trusted on ${day}`;
+      const shown = async () => { const [s2, v, d2, w] = [await run('status'), await view(), doctor(), dashboard()]; return { text: s2.out, row: v.packs.find((p) => p.id === 'two'), trust: v.trust.packs.find((t) => t.id === 'two'), doctor: d2, all: `${s2.all}\n${d2('pack two')}\n${w}`, same: w === JSON.stringify(v.trust) }; };
+      const block = (text) => text.split('Community packs')[1];
+      const from = await shown();
+      check('a copy whose origin is the trusted repository is a community pack', from.same && from.row.community?.from === 'repository' && from.trust.text === line && block(from.text).split('\n').some((l) => l.startsWith('  two 1.0.0  ') && l.endsWith(`; ${line}`)) && from.doctor('pack two').endsWith(`. ${line}`) && !from.doctor('pack two').includes('not checked'), from.all);
+      git(copy, 'remote', 'set-url', 'origin', `https://me:${PASSWORD}${AT}github.com/other/notes-elsewhere.git`);
+      const other = await shown();
+      const why = 'This copy is from another place (github.com/other/notes-elsewhere), not from acme/dodd-pack-two, which you trust for this id';
+      check('a copy from another place is not one: it says so in status, doctor and the dashboard\'s data', other.same && other.row.community === null && other.trust.copies[0].from === 'elsewhere' && other.trust.copies[0].text === why
+        && other.text.split('Community packs')[0].includes(`; ${why}\n`) && block(other.text).includes(`  two: ${line}; the copy that is installed here is from another place`) && other.doctor('pack two').endsWith(`. ${why}`) && !other.all.includes(PASSWORD), other.all);
+      check('a trusted pack without a contract manifest has its row in doctor', other.doctor('pack old') === `ok: active, without a contract manifest. Community: acme/old, trusted on ${day}. ${unchecked}`, String(other.doctor('pack old')));
+      fs.rmSync(path.join(org, 'packages', 'old'), { recursive: true });
+      fs.rmSync(copy, { recursive: true, force: true, maxRetries: 5 });
+      put(ws, 'dodd.config.yaml', setup);
+      fs.renameSync(`${LOCK}.aside`, LOCK);
+    }
 
     fs.writeFileSync(TRUST, good.replace('"acme/dodd-pack-notes"', `"https://me:${TOKEN}${AT}github.com/acme/dodd-pack-notes"`));
     const why = `${TRUST_FILE_NAME} is broken, so no repository in it is trusted: packs.notes.repository: must be <owner>/<repo>, not an address`;

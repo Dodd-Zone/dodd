@@ -893,18 +893,18 @@ section = 'Packs';
       // Repositories outside Dodd-Zone the owner trusts (dodd.packs.trust.json). A broken file trusts none; nothing stops for it.
       const trust = trustView(WS, found.packs);
       if (trust.problem) warn('pack trust', trust.problem);
-      const community = new Map(trust.packs.filter((t) => t.used).map((t) => [t.id, `. ${t.text}`]));
-      for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held)) {
+      const copies = new Map(trust.packs.flatMap((t) => t.copies).filter((c) => c.from !== 'dodd-zone').map((c) => [c.dir, `. ${c.text}`]));
+      for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held || copies.has(x.dir))) {
         const label = `pack ${p.id}`;
         const why = p.reason?.message ? `: ${p.reason.message}` : '';
-        const from = community.get(p.id) ?? '';
+        const from = copies.get(p.dir) ?? '';
         // Held only because the lock does not pin these bytes: the preview shows the fix.
         const relock = LOCK_REASONS.includes(p.reason?.code) ? '; dodd packs lock --preview shows what a new pin would be' : '';
-        if (!p.held) ok(label, `active${from}`);
+        if (!p.held) ok(label, `active${p.kind === 'contract' ? '' : ', without a contract manifest'}${from}`);
         else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}${from}`);
         else warn(label, `held (${p.state})${why}${relock}${from}`);
       }
-      for (const t of trust.packs.filter((x) => !x.installed || !x.used)) info(`pack ${t.id}`, `${t.text}${t.installed ? '' : '; not installed here'}`);
+      for (const t of trust.packs.filter((x) => x.copies.every((c) => c.from === 'dodd-zone'))) info(`pack ${t.id}`, t.text);
       for (const c of found.commands.filter((x) => x.reason?.code === 'entry-missing')) {
         warn(`pack ${c.pack} command ${c.name}`, `pack '${c.pack}' is not built: run its build step`);
       }

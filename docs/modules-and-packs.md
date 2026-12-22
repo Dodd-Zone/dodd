@@ -597,6 +597,7 @@ Its lock entry stays `origin: adopted`, so an older core runs it too.
    - the repository with GitHub's numeric ID, and whether it is private;
    - the pack's id, label, description and author;
    - the newest release that this core can run, with its commit;
+   - a copy of this pack that is installed already, and where its Git origin says it is from;
    - what the pack adds (jobs, services, pages, agent tools, startup code) and asks for (secrets,
      capabilities, your tasks, other packs), as the pack declares it;
    - the licence, the changelog, whether GitHub attested the release, and how many npm packages it needs.
@@ -608,11 +609,21 @@ Its lock entry stays `origin: adopted`, so an older core runs it too.
    next Dodd start.
 
 Run `trust` again whenever you like. It says that nothing changed, or shows what is new, such as
-more releases, and ends with a new plan.
+more releases, and ends with a new plan. A release tag that the repository no longer has is shown as
+gone. That is no refusal: authors withdraw a bad release this way, and nothing else is offered under
+that version. Dodd keeps the commit it saw, and refuses the version if it comes back as another commit.
 
 **Where you see it.** `dodd packs status` lists these packs under "Community packs", and doctor adds
-the same line to the pack's row: `Community: <owner>/<repo>, trusted on <date>`. The line says which
-repository you trust for that pack id. It doesn't prove that the copy on this machine came from there.
+the same line to the pack's row: `Community: <owner>/<repo>, trusted on <date>`. Dodd reads the Git
+origin of each installed copy and tells three cases apart:
+
+| The copy's origin | What you see |
+| --- | --- |
+| The repository you trust | `Community: <owner>/<repo>, trusted on <date>` |
+| Another place | `This copy is from another place (<where>), not from <owner>/<repo>, which you trust for this id`. The copy is listed with the other packs. |
+| None that Dodd can read, such as a copied folder | The first line, and that where the copy is from is not checked. |
+
+The origin is what the copy says about itself. Dodd doesn't compare its files with the repository here.
 
 **Private repositories** use the sign-in you already have: Git's for the files, and `gh auth login` or
 `GH_TOKEN` for GitHub's answers. If your machine reaches GitHub through an SSH alias, add
@@ -652,16 +663,24 @@ address could hold a token.
 | `dodd-zone-repository` | The repository is a Dodd-Zone one, which only Dodd's code can trust. |
 | `repository-replaced` | GitHub's numeric ID is not the recorded one: the repository was deleted and made again, or someone else has the name now. |
 | `repository-moved` | The repository has another name on GitHub now. With the new name the record is updated, because the numeric ID stays the same. |
-| `release-changed` | A release tag points to another commit than Dodd saw before. |
-| `attestation-lost`, `attestation-not-checked` | Earlier releases were attested by GitHub, and this one is not, or this machine can't check it (install `gh` and sign in). |
-| `install-scripts` | The pack, or a package it needs, runs a script during installation. Such a script would run before you say yes, so Dodd never runs one. |
+| `release-changed` | A release tag points to another commit than Dodd saw before, or to no commit. |
+| `attestation-lost`, `attestation-not-checked` | Earlier releases were attested by GitHub, and this one is not, or it could not be checked: `gh` is missing or not signed in, or GitHub did not answer. |
+| `install-scripts` | The pack says that it, or a package it needs, runs a script or a hook file during installation. Such a script would run before you say yes, so Dodd never runs one. |
 | `packages-not-locked` | The pack needs npm packages that its own `pnpm-lock.yaml` does not pin by hash. |
 | `no-release`, `no-compatible-release` | No tag `v<version>` is on the default branch, or no release runs on this core. |
 | `url-credentials`, `url-mismatch` | The `--url` has sign-in data in it, or is another repository. |
-| `trust-invalid` | The trust file has a mistake. |
+| `release-unreadable` | A file is not what it seems: its name is another one on Windows or macOS, it is a link that leads out of the release or to a folder, or it is too large or has the wrong form to read. |
+| `release-too-large` | The release has more than 5,000 files or 64 MB. |
+| `repository-unreadable` | Dodd could not read the repository for a reason it has no name for. The text says what failed. |
+| `trust-invalid` | The trust file has a mistake. If the mistake is an id that a Dodd-Zone pack took later, `dodd packs untrust <id>` repairs it. |
+| `trust-too-large` | With this repository's releases the trust file would be larger than 1 MB, which Dodd does not read. |
 | `plan-changed`, `write-running` | Something changed since you looked, or another write is running. |
 
 A release that fails one of the checks in the table under "Release provenance" is refused with that code.
+
+**What Dodd can't see.** It reads what a pack declares. A package that needs an install script without
+saying so is not found here, because a lock file of pnpm 9 or later doesn't mark it. What the code does
+when it runs isn't checked either.
 
 While it reads, Dodd runs, installs and imports nothing from the repository. Git fetches it into a scratch
 folder, its files are written without your Git filters and hooks, and the folder is removed at the end.

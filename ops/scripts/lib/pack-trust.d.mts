@@ -9,11 +9,21 @@ export interface TrustedPack {
   trustedBy: string | null;
   /** Whether GitHub attested the newest release the owner confirmed. */
   attested: boolean;
-  /** Whether a pack with this id is installed here. It need not have come from the repository. */
-  installed: boolean;
-  /** False when the installed pack with this id is a Dodd-Zone release, which no trust record can change. */
-  used: boolean;
-  /** The line every surface shows: "Community: <owner>/<repo>, trusted on <day>". */
+  /** The copies of this pack installed here. */
+  copies: TrustedCopy[];
+  /** The record's own line. Each copy has a more exact one. */
+  text: string;
+}
+export interface TrustedCopy {
+  dir: string;
+  /**
+   * What the copy's own Git origin says: this repository, another place, or nothing Dodd can read (`unknown`: show
+   * that it is not checked). `dodd-zone` is a Dodd-Zone pack, which no trust record can change.
+   */
+  from: "repository" | "elsewhere" | "unknown" | "dodd-zone";
+  /** The origin, without sign-in data, when it can be read. */
+  where: string | null;
+  /** The sentence every surface shows for this copy. */
   text: string;
 }
 export interface TrustView {
@@ -23,5 +33,5 @@ export interface TrustView {
   problem: string | null;
   packs: TrustedPack[];
 }
-/** `packs` are the packs installed here; `release` marks a verified Dodd-Zone release (one the lock pins as such counts by itself). */
-export function trustView(workspaceRoot: string, packs: { id: string; release?: boolean }[]): TrustView;
+/** `packs` are the pack folders installed here. */
+export function trustView(workspaceRoot: string, packs: { id: string; dir: string }[]): TrustView;
