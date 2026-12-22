@@ -180,6 +180,21 @@ void (async () => {
   await page();
   assert.ok(tasks <= 2, "and the next one at most once");
 
+  // "Mark read" and "Mark unread": the next list and the next search show it at once. The file watcher
+  // can't have reported the write yet, so the save itself has to say that something changed.
+  put("content/ops-runs/daily/2026-12/2026-12-01-daily.md", "---\ntitle: Daily quillfeather\ndate: 2026-12-01\nreviewed: false\n---\n\n# Daily quillfeather\n");
+  const { itemsList, searchItems } = await import("../lib/scan");
+  const mark = await import("../app/api/reports/read/route");
+  const id = "daily/2026-12/2026-12-01-daily.md"; // a report's own id starts below ops-runs/
+  const seen = () => [searchItems("quillfeather")[0]?.item, itemsList().find((i) => i.id === `ops-runs/${id}`)].map((i) => i?.reviewed);
+  await new Promise((resolve) => setTimeout(resolve, 50)); // the new file's own event is over
+  assert.deepEqual(seen(), [false, false]);
+  for (const reviewed of [true, false]) {
+    const answer = await mark.POST(new Request("http://localhost/api/reports/read", { method: "POST", body: JSON.stringify({ id, reviewed }) }));
+    assert.equal(answer.status, 200);
+    assert.deepEqual(seen(), [reviewed, reviewed], `marked ${reviewed ? "read" : "unread"}`);
+  }
+
   feed.close();
   console.log("page-reads selftest: ok");
   process.exit(0);

@@ -239,10 +239,19 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   const names = ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
   await go("/tasks");
   assert.equal(await width(), 208);
+  // The button stands at the edge it moves, in line with the end of the divider; in the narrow menu in its middle.
+  const place = () => rail.evaluate((e) => {
+    const [button, line] = [e.querySelector("[data-part='footer'] button"), e.querySelector("[data-part='owner']")].map((x) => x.getBoundingClientRect());
+    return { end: Math.round(line.right - button.right), middle: Math.round((button.left + button.right) / 2 - e.clientWidth / 2), focused: document.activeElement?.closest("[data-part='footer']") !== null };
+  });
+  assert.equal((await place()).end, 0);
   await rail.getByRole("button", { name: "Collapse sidebar" }).click();
   await eventually(async () => assert.equal(await width(), 64));
   const canvas = await page.locator(".canvas").evaluate((e) => e.getBoundingClientRect().left);
   assert.equal(canvas, 64, "the page takes the room");
+  const narrow = await place();
+  assert.ok(Math.abs(narrow.middle) <= 1, `in the middle of the narrow menu, not ${narrow.middle}px beside it`);
+  assert.ok(narrow.focused, "the focus stays on the button");
   for (const name of names) await rail.getByRole("link", { name: new RegExp(`^${name}`) }).waitFor();
 
   const work = rail.locator('[data-page="work"]');

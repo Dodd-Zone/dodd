@@ -259,6 +259,54 @@ priorities:                       # highest first
 A comment can carry the session id (a UUID) it came from. An add takes the same write lock as a task edit, so two at
 the same moment are both kept; when the lock stays taken, the add is refused as busy (HTTP 409) and nothing is written.
 
+## Shared counts
+
+`buildCounts()` (`@dodd/tasks/counts`) is the one counter for waiting, overdue, due today, open and failing jobs,
+in total and per project. It takes plain lists (tasks, waiting items with opening and closing times, job runs) and
+the owner's time zone, and reads nothing itself. No page uses it yet.
+
+**Each number** has `now`, `yesterday` and `days` (14 values, oldest first, today last). `now` is the current state,
+so it matches the Tasks list with the same filter. A day before today is the state at the end of that day in the
+owner's zone, worked out from stored times:
+
+| Number | From |
+|---|---|
+| open | `created`, until `done_at` of a closed task, else its `updated` |
+| overdue, due today | open on that day, with `due` before it or on it |
+| waiting | each item's opening and closing time |
+| failing jobs | the latest run that had ended by the end of that day failed |
+
+**What the stored times can't tell**, so the counter assumes:
+
+- A due date and a project are today's, on every day: edits and moves aren't recorded.
+- A reopened task counts as open all along. A deleted task and a removed job are gone from the past too.
+- Every change of status sets `done_at` anew: a task changed from done to dropped counts as open in between.
+- A task or waiting item without a readable opening time was there all along.
+- A waiting source that drops items once they are closed (`dropsClosed`) under-counts the past days.
+- Whether a job was switched on in the past isn't stored: today's switch is used.
+- A run that was skipped after a failure hides the failure, as in System > Jobs.
+
+`pastPartial: true` on a number says that its days before today rest on such an assumption, so a page shows no
+"since yesterday". It is set for waiting when an item has no opening time or the source drops closed items.
+
+**Job runs.** For each job, load every run that ended in the 14 days and the last real run (not one refused by the
+run lock) before them. If earlier runs exist that aren't loaded, set `older: true`.
+
+**Reading in part.** A source read in part gives numbers with `partial: true` ("at least"); one that can't be read
+at all gives `null`, never 0, also for `decided` and `detail.dueToday`. Both are named in `unread`. A task file that
+can't be read counts as open, as on the Tasks page, and makes the numbers partial. A job of which only refused runs
+are loaded, with older ones missing, makes failing jobs partial. Past days that runs not loaded would decide are
+`null`.
+
+**Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
+known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that
+name the project: answered questions, and lesson and knowledge update decisions.
+
+**Besides the history**, `detail.perDay` has two lines of their own: `due`, the tasks due on each day, finished ones
+included, and `failedRuns`, the runs that ended failed on each day. `due` leaves out only the status `dropped`: the
+task settings can't tell another closed status that means "not done" from one that means done. `flow` is the tasks
+opened (`created`) and closed (`done_at`, else `updated`) per day.
+
 ## The brain dump (inbox)
 
 Notes go to `content/inbox/<YYYY-MM-DD>-<slug>.md`, with frontmatter `title`,
@@ -896,6 +944,30 @@ A step is `todo`, `doing`, `waiting`, `blocked`, `done` or `dropped`. **Dropped*
 ### Roadmap steps that become ready
 
 A step in `content/roadmaps/<slug>/streams/*.yaml` (or `roadmap.yaml`) can list what it waits for in `blocked_by` and `depends_on`. An entry names a task (`T-0042` or its key `CSA-12`, any case) or another step (its `id` or `step` number, in the same stream first, then any stream; `<stream>:<step>` names a step in a given stream; an entry with a colon is first a step id as written, such as `qa:signoff`). A step linked to the task an entry names, such as a query stream's row for that task, counts as that task. An unquoted number such as `1.2` or `1.10` is read as the text written, in step ids as well as in these lists. A step's own `task:` takes an id or a key the same way. Reading the roadmap resolves each entry: a task is resolved when it is closed and was not dropped, a step when it is done (a linked task that is done makes it done). Something that was dropped stays unresolved, with that as the `reason`: whether the step can go on without it is a decision, made by removing the entry. A step that was stored as `blocked` (or `todo`) with at least one entry, all of them resolved, reports `ready: true`, and a stored `blocked` step then reports `todo` as its effective status. Nothing is written to the stream file: it is derived on every read, so it follows the task the moment it closes, and a step that is started or finished is never reported ready. An entry stays unresolved, with a `reason` the roadmap page shows, when it matches no task or step, is not text or a number (a mapping or a list), names the step itself or the step's own task, matches both a task and a step, matches a step id as written and a different `<stream>:<step>`, or matches more than one step (write it as `<stream>:<step>`): a typo, a duplicate id or a misread value never releases a step. A roadmap whose blocked steps are released stays active rather than going back to draft. `roadmap_get` and `roadmap_list` return `ready`, `blockers` and `readyCount`; the roadmap page marks the step Ready and lists what was waited on; the brief's roadmap line counts ready steps, from the dashboard and in the files-only `dodd_brief` alike.
+
+### The project of a roadmap, and stream files that can't be read
+
+A roadmap says which project it belongs to with `project:` in `roadmap.yaml`, or else in the frontmatter of its `README.md`, like `title` and `status`:
+
+```yaml
+title: Release 2
+project: META   # a project's key, name or alias
+```
+
+Without that line, a roadmap belongs to the one project that all its missions share: the `project:` of each mission's `README.md`, for the missions under `missions:` and the `mission:` of each stream. `roadmap_list`, `roadmap_get` and the store return the project's key as `project`. The field is absent when the missions name several projects, one of them names none or can't be read, or there is no mission: Dodd does not guess. A mission path that leaves `content/`, also through a link, is not read. A `project:` line that names no registered project leaves the field absent, does not fall back to the missions, and is listed in Library > Health; the roadmap itself shows as before. When `roadmap.yaml` can't be parsed, only the README's line counts. When a stream or the README can't be read, or a list of missions holds something other than text, the missions don't count either: what is missing could name another project.
+
+`roadmap_list` also returns `streamErrors` when a stream can't be read: one `{ stream, file, reason }` for each, with `file` relative to the roadmap's folder (absent for a stream written in `roadmap.yaml` itself).
+
+### Closing a roadmap by hand
+
+A roadmap is complete when nothing is left but done and dropped steps. To close one that still has open steps, write both lines in `roadmap.yaml` or in the README's frontmatter (the yaml wins, as for the other fields):
+
+```yaml
+status: complete
+closed: 2026-12-19   # the day it was closed, YYYY-MM-DD
+```
+
+`status: complete` without a `closed` date, or with one that is not a date, changes nothing: the steps decide, so a forgotten word never hides open work. `closed` alone changes nothing either. The open steps stay on the roadmap's page and in its counts. Like every complete roadmap it is never stalled, and its owner actions and open questions stay on its own row and page but leave the counts across roadmaps and the brief. An older Dodd ignores `closed` and reads such a roadmap by its steps.
 
 ### Content index limits and measurements
 

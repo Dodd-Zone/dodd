@@ -5,12 +5,12 @@
 // specs in e2e/specs with Node's test runner in headless Chrome or Edge, each flow at 390x844 (touch)
 // and 1440x900.
 //
-//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <substr>] [--serve-only] [--keep]
+//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <names>] [--serve-only] [--keep]
 //     [--out <dir>] [--browser <exe>] [--concurrency <n>]
-//   pnpm --filter @dodd/control-plane e2e [-- --skip-build --only system]
+//   pnpm --filter @dodd/control-plane e2e [--skip-build --only system]
 //
 // --skip-build   reuse .next-e2e from an earlier run (it is kept after a run for that)
-// --only <s>     only the spec files whose name contains <s>
+// --only <s>     only the spec files whose name contains <s>, or one of several with commas between them (system,ui-rows)
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots
 // --keep         keep the workspaces and all output (a failing run always keeps its screenshots)
@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
+import { pick } from "./lib/names.mjs";
 import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,7 @@ const LONG = "e2e-workspace-with-a-deliberately-long-folder-name-for-path-wrappi
 
 const { values } = parseArgs({
   options: {
-    "skip-build": { type: "boolean", default: false }, only: { type: "string" }, "serve-only": { type: "boolean", default: false },
+    "skip-build": { type: "boolean", default: false }, only: { type: "string", multiple: true }, "serve-only": { type: "boolean", default: false },
     examples: { type: "boolean", default: false },
     keep: { type: "boolean", default: false }, out: { type: "string" }, browser: { type: "string" },
     // Spec files at once: up to six on a laptop with pooled servers and browsers, fewer on small runners.
@@ -66,11 +67,12 @@ const PRIORITY_SPECS = [
   "14-empty.spec.mjs",
 ];
 const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
-const specs = fs.readdirSync(path.join(HERE, "specs"))
-  .filter((f) => f.endsWith(".spec.mjs") && (!values.only || f.includes(values.only)))
-  .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
-if (!specs.length) {
-  console.error(`e2e: no spec file matches "${values.only}"`);
+let specs;
+try {
+  specs = pick(fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs")), values.only?.join(","))
+    .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
+} catch (e) {
+  console.error(`e2e: ${e.message}`);
   process.exit(2);
 }
 const root = path.join(fs.realpathSync.native(os.tmpdir()), "dodd-e2e");
