@@ -135,6 +135,20 @@ void (async () => {
   assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 13, "each pull request was asked for once");
   assert.equal(cached().length, 13, "both roadmaps' states are kept");
 
+  // "Mark read" and "Mark unread": the next list and the next search show it at once. The file watcher
+  // can't have reported the write yet, so the save itself has to say that something changed.
+  put("content/ops-runs/daily/2026-12/2026-12-01-daily.md", "---\ntitle: Daily quillfeather\ndate: 2026-12-01\nreviewed: false\n---\n\n# Daily quillfeather\n");
+  const { itemsList, searchItems } = await import("../lib/scan");
+  const mark = await import("../app/api/reports/read/route");
+  const id = "ops-runs/daily/2026-12/2026-12-01-daily.md";
+  const seen = () => [searchItems("quillfeather")[0]?.item, itemsList().find((i) => i.id === id)].map((i) => i?.reviewed);
+  await new Promise((resolve) => setTimeout(resolve, 50)); // the new file's own event is over
+  assert.deepEqual(seen(), [false, false]);
+  for (const reviewed of [true, false]) {
+    await mark.POST(new Request("http://localhost/api/reports/read", { method: "POST", body: JSON.stringify({ id, reviewed }) }));
+    assert.deepEqual(seen(), [reviewed, reviewed], `marked ${reviewed ? "read" : "unread"}`);
+  }
+
   feed.close();
   console.log("page-reads selftest: ok");
   process.exit(0);
