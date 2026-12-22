@@ -271,7 +271,8 @@ again. It prints where its log is when it begins, and its outcome when it ends: 
 state (updated, up to date, rolled back, failed), what moved from which version to
 which, the core folder now in use, the log, and how to roll back. The same outcome is
 in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
-the restarted dashboard runs in a minimised window that closes when it stops. Its
+the restarted dashboard runs in a minimised window that closes when it stops, or without a
+window when it ran in the background before (`dodd logs` shows its output then). Its
 startup output goes to `<workspace>/.dodd/updates/<time>-restart-<n>.log`, one file per
 attempt (`-restart-previous-<n>.log` for the start after a rollback), on every platform; the
 outcome names the last one. The file keeps the dashboard's output for as long as it runs;

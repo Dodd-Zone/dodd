@@ -39,6 +39,7 @@ test('Metric: says in words how it moved and whether that is good', () => {
   assert.match(points, /<span>2 points<\/span>/);
   assert.equal(spoken(0.1 + 0.2), 'up 0.3 since yesterday', 'no noise of the arithmetic');
   assert.equal(part(metric({ change: { by: 0, amount: '0 points', since: 'since yesterday' } }), 'spoken'), 'no change since yesterday');
+  for (const amount of ['0 points', '0.0%']) assert.equal(part(metric({ change: { by: 0.2, amount, since: 'since yesterday' }, better: 'up' }), 'spoken'), 'no change since yesterday', 'rounded to nothing');
   for (const bad of [{ better: 'lower' }, { better: null }, { tone: 'muted' }, { tone: 'red' }, { layout: 'grid' }]) assert.throws(() => metric(bad as never), new RegExp(`unknown metric ${Object.keys(bad)[0]}: ${Object.values(bad)[0]}`));
 });
 

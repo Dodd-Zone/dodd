@@ -32,17 +32,21 @@ export interface RunDotsProps {
 
 /** Run dots: the last runs of a job, one dot each. Style it with `run-dots.css`. */
 export function RunDots({ runs, label, dense = false, loading = false, className }: RunDotsProps): ReactElement {
+  const name = textOf(label);
+  const named = (text: string) => (name ? `${name}, ${text[0].toLowerCase()}${text.slice(1)}` : text);
   const root = { className: className ? `dodd-run-dots ${className}` : 'dodd-run-dots', 'data-dense': dense ? '' : undefined };
   const known = !loading && Array.isArray(runs);
-  if (!known || runs.length === 0) return <span {...root}><span data-part="empty">{loading ? 'Loading…' : known ? 'No runs yet' : 'Runs unavailable'}</span></span>;
+  if (!known || runs.length === 0) {
+    const text = loading ? 'Loading…' : known ? 'No runs yet' : 'Runs unavailable';
+    return <span {...root} {...(name ? { role: 'img', 'aria-label': named(text) } : undefined)}><span data-part="empty">{text}</span></span>;
+  }
   // Array.from also visits the holes of a sparse array.
   const states = Array.from(runs as readonly unknown[], (run) => RUN_STATES.find((state) => state === run) ?? 'unknown');
   const many = states.length === 1 ? '1 run' : `${states.length} runs`;
   const counts = RUN_STATES.map((state) => [states.filter((s) => s === state).length, state] as const).filter(([n]) => n > 0);
-  const text = dense ? `${many}: ${counts.map((c) => c.join(' ')).join(', ')}` : `Last ${many.replace(/^1 /, '')}: ${states.join(', ')}`;
-  const name = textOf(label);
+  const text = dense ? `${many}: ${counts.map((c) => c.join(' ')).join(', ')}` : `Last ${many.replace(/^1 /, '')}${states.length === 1 ? '' : ', oldest first'}: ${states.join(', ')}`;
   return (
-    <span {...root} role="img" aria-label={name ? `${name}, ${text[0].toLowerCase()}${text.slice(1)}` : text}>
+    <span {...root} role="img" aria-label={named(text)}>
       {states.map((state, i) => <svg key={i} data-part="dot" data-state={state} viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">{SHAPES[state]}</svg>)}
     </span>
   );
