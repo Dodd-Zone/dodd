@@ -259,7 +259,8 @@ The same contract. A **Field** gives one input its label, help and error; the in
   Enter chooses, Space too except in a Combobox, letters find an option by its key or label, Tab goes on without choosing.
 - Escape closes the list and is then handled (`defaultPrevented`): a panel or dialog that listens for it must look at that. The next one is theirs.
 - It opens on a click, not on the press before it, so a second click that something else refused does not open it.
-- With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `required` is only said, not checked.
+- With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `form` names one that is not around it.
+  The `required` of a Field is only said; on a Combobox itself the browser checks it too, also with `multiple`.
 - `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside.
 
 `src/examples/selects.tsx` has the examples, `src/selects.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-selects.spec.mjs` the browser tests.

@@ -320,6 +320,51 @@ describe("Combobox", { concurrency: true }, () => {
     assert.deepEqual([await example.getByRole("option").count(), await active(control)], [5, "Billing"]);
   });
 
+  check("a press on its icon selects the text too, so typing takes its place", async ({ page, ex, events }) => {
+    const example = ex("combobox", "chosen");
+    await example.locator("[data-part=frame] > svg").click({ force: true });
+    await page.keyboard.type("nova");
+    await keys(page, "Enter");
+    assert.deepEqual([await example.getByRole("combobox").inputValue(), await events()], ["NOVA Billing", ["project:nova"]]);
+  });
+
+  check("options that come late near the lower edge: the list goes above, and stays there while it gets shorter", async ({ page, ex }) => {
+    const example = ex("combobox", "loading-then-loaded");
+    const control = example.getByRole("combobox");
+    const [frame, list] = [example.locator("[data-part=frame]"), example.locator("[data-part=box]")];
+    await frame.evaluate((e) => window.scrollTo(0, e.getBoundingClientRect().bottom + scrollY - innerHeight + 60));
+    await control.focus();
+    await keys(page, "ArrowDown");
+    const at = async () => { const [f, l] = [await box(frame), await box(list)]; return { above: Math.abs(f.y - l.bottom - 4) < 1, below: Math.abs(l.y - f.bottom - 4) < 1, inside: l.y >= 0 && l.bottom <= 1080 }; };
+    assert.deepEqual(await at(), { above: false, below: true, inside: true });
+    await example.getByRole("button", { name: "Loaded" }).evaluate((e) => e.click());
+    assert.deepEqual([await at(), await example.getByRole("option").count()], [{ above: true, below: false, inside: true }, 4]);
+    await page.keyboard.type("bil");
+    assert.deepEqual([await at(), await example.getByRole("option").count()], [{ above: true, below: false, inside: true }, 1]);
+  });
+
+  check("required with several is met by a choice; a form elsewhere gets the values and its reset counts", async ({ page, ex, events }) => {
+    const example = ex("combobox", "required-for-a-form-elsewhere");
+    const control = example.getByRole("combobox", { name: "Watchers (required)" });
+    const [create, reset] = ["Create", "Reset"].map((name) => example.getByRole("button", { name }));
+    await create.click();
+    assert.deepEqual([await events(), await focused(control)], [[], true], "not sent, and the browser says where");
+    await control.fill("nova");
+    await keys(page, "Enter", "Escape");
+    await create.click();
+    assert.deepEqual([await events(), await control.getAttribute("aria-required")], [["watch=nova&priority=p2"], "true"]);
+    await reset.click();
+    await create.click();
+    assert.deepEqual([(await events()).length, await example.locator("[data-part=chip]").count()], [1, 0]);
+  });
+
+  check("in a disabled fieldset neither the field nor its icon opens the list", async ({ page, ex }) => {
+    const example = ex("combobox", "in-a-disabled-fieldset");
+    const b = await (async () => { await example.scrollIntoViewIfNeeded(); return box(example.locator("[data-part=frame]")); })();
+    for (const x of [b.x + 40, b.right - 16]) await page.mouse.click(x, b.y + b.height / 2);
+    assert.deepEqual([await example.getByRole("listbox").count(), await expanded(example.getByRole("combobox"))], [0, "false"]);
+  });
+
   check("200 options: typing leaves the few that match", async ({ page, ex, events }) => {
     const example = ex("combobox", "200-options");
     const control = example.getByRole("combobox");
@@ -368,6 +413,17 @@ describe("on a phone", { concurrency: true }, () => {
     assert.deepEqual([await active(search), await example.getByRole("option").count()], ["Search", 1]);
     await keys(page, "Enter");
     assert.deepEqual([await search.count(), await focused(control), await control.inputValue(), await events()], [0, true, "ORBIT Search", ["project:orbit"]]);
+  }, { view: "phone" });
+
+  check("a chosen combobox is searched at once: what is typed takes the place of the chosen text", async ({ page, ex, events }) => {
+    const example = ex("combobox", "chosen");
+    await example.locator("[data-part=control]").click();
+    const search = example.locator("[data-part=search]");
+    assert.equal(await search.inputValue(), "ATLAS Payments");
+    await page.keyboard.type("nova");
+    assert.deepEqual([await search.inputValue(), await active(search)], ["nova", "Billing"]);
+    await keys(page, "Enter");
+    assert.deepEqual(await events(), ["project:nova"]);
   }, { view: "phone" });
 
   check("the host closes the sheet while its field has the focus: it goes to the control", async ({ page, ex }) => {

@@ -70,3 +70,4 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .ex-nav > a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-bottom: 2px solid transparent; color: var(--dodd-color-text-secondary); font-weight: 500; text-decoration: none; }
 .ex-nav > a[aria-current] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+.ex-plain { margin: 0; padding: 0; border: 0; }
