@@ -41,6 +41,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 .dodd-page .dodd-toolbar :is([data-part='wide'], [data-part='middle']) { display: contents; }
 @container (max-width: 600px) { .dodd-page .dodd-toolbar [data-part='wide'] { display: none; } }
 @container (max-width: 400px) { .dodd-page .dodd-toolbar [data-part='middle'] { display: none; } }
+/* As high as the buttons beside them, so the rows stay where they are when an open record takes the room of the chips. */
+.dodd-page .dodd-toolbar [data-part='end'] { --chips-height: var(--input-height); }
 /* All of it on one line at 1280px: the search gives way. */
 @container (min-width: 751px) and (max-width: 1100px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 100px; } }
 
@@ -65,7 +67,7 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
   /* The rows are cards there, each in a frame of its own. */
-  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom: 0; }
+  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom-color: transparent; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
   /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a

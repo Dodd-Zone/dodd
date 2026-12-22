@@ -333,7 +333,7 @@ flow("tasks.many", desktop, async ({ page, go, t }) => {
     t.diagnostic(`461 tasks, first rows after ${times.join(", ")} ms`);
     assert.ok(Math.min(...times) < 1500, `first rows after ${times} ms`);
     const before = Date.now();
-    await search(page).fill("task 12 of many");
+    await search(page).fill("T-1396");
     await eventually(async () => assert.equal(await count(page), "1 of 461"));
     t.diagnostic(`a search over them: ${Date.now() - before} ms`);
   } finally {

@@ -29,11 +29,17 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     if (drawn) all()[at]?.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
-  // The panel of the record before gives the focus back as it goes, so the row that was stepped to takes it after that.
+  // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
+  // to takes it after that, unless another step came first.
   const stepped = useRef<string>(null);
   useEffect(() => {
-    if (drawn && stepped.current === id) all()[at]?.focus({ preventScroll: true });
-    stepped.current = null;
+    if (!drawn || stepped.current !== id) return;
+    const row = all()[at];
+    setTimeout(() => {
+      if (stepped.current !== id) return;
+      stepped.current = null;
+      row?.focus({ preventScroll: true });
+    }, 0);
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
 
   const press = (e: KeyboardEvent) => {
