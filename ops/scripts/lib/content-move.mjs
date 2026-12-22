@@ -90,16 +90,40 @@ function walk(dir, base, out) {
 
 // ------------------------------------------------------------------ text rewriting
 
-function rewriteTarget(target, oldRel, newRel, moves) {
+/** `path`, which a move computed, written as `file` was: a name that was there keeps its spelling, a new one
+ *  is encoded so that it reads back as itself. */
+function spellAs(path, file, angle) {
+  let decodes = true;
+  try { decodeURIComponent(file); } catch { decodes = false; }
+  const plain = (s) => (decodes ? decodeURIComponent(s) : s);
+  const spelled = new Map(file.split('/').map((s) => [plain(s), s]));
+  const round = !angle && path.split('(').length !== path.split(')').length;
+  return path.split('/').map((name) => {
+    if (spelled.has(name)) return spelled.get(name);
+    let out = decodes ? name.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\?/g, '%3F') : name;
+    if (!angle || /%20/.test(file)) out = out.replace(/ /g, '%20');
+    if (round || /%2[89]/i.test(file)) out = out.replace(/\(/g, '%28').replace(/\)/g, '%29');
+    return out;
+  }).join('/');
+}
+
+// A link that isn't updated shows up in Knowledge > Health; a damaged text shows up nowhere. When in doubt, a
+// move leaves the text as it is.
+function rewriteTarget(target, oldRel, newRel, moves, { angle }, exists) {
+  // In <…>, quotes, "=" or "://" are a tag or a citation far more often than a file.
+  if (angle && /["=]|:\/\//.test(target)) return target;
   const link = relativeMarkdownTarget(target, oldRel);
   if (!link) return target;
   const { file, tail, resolved } = link;
+  // Words in <…> are a link only when they name something that is there.
+  if (angle && /[\s']/.test(target) && !exists?.(resolved)) return target;
   const moved = mapPath(resolved, moves);
   if (oldRel === newRel && moved === null) return target;
   let rel = posix.relative(posix.dirname(newRel), moved ?? resolved) || '.';
+  if (rel === (posix.relative(posix.dirname(oldRel), resolved) || '.')) return target;
+  rel = spellAs(rel, file, angle);
   if (file.endsWith('/') && !rel.endsWith('/')) rel += '/';
   if (file.startsWith('./') && !rel.startsWith('.')) rel = `./${rel}`;
-  if (/%20/.test(file)) rel = rel.replace(/ /g, '%20');
   return rel + tail;
 }
 
@@ -117,12 +141,13 @@ function pathRegex(moves) {
 
 /**
  * Rewrite one file's text for the moves. `oldRel` is where the file was, `newRel` where
- * it is after the moves (the same when it did not move). Returns { text, n }.
+ * it is after the moves (the same when it did not move). `exists(rel)` says whether a
+ * content-relative path is there before the moves. Returns { text, n }.
  */
-export function rewriteText(text, oldRel, newRel, moves, re = pathRegex(moves)) {
+export function rewriteText(text, oldRel, newRel, moves, re = pathRegex(moves), exists = null) {
   let n = 0;
-  const target = (t) => {
-    const next = rewriteTarget(t, oldRel, newRel, moves);
+  const target = (t, form) => {
+    const next = rewriteTarget(t, oldRel, newRel, moves, form, exists);
     if (next !== t) n++;
     return next;
   };
@@ -207,12 +232,13 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     for (const o of moves) if (o !== m && (m.from.startsWith(`${o.from}/`) || m.to === o.to)) errors.push(`${m.from} and ${o.from} overlap: move them separately`);
   }
   const re = pathRegex(refs);
+  const exists = (rel) => fs.existsSync(path.join(content, ...rel.split('/')));
   const files = [];
   const steps = new Map();
   for (const oldRel of walk(content, '', [])) {
     const newRel = mapPath(oldRel, moves) ?? oldRel;
     const text = fs.readFileSync(path.join(content, ...oldRel.split('/')), 'utf8');
-    let { text: next, n } = rewriteText(text, oldRel, newRel, refs, re);
+    let { text: next, n } = rewriteText(text, oldRel, newRel, refs, re, exists);
     if (oldRel.startsWith('tasks/') && Object.keys(projectRenames).length) {
       next = next.replace(/^(project:\s*)(['"]?)([^'"\r\n]+)\2(\s*)$/m, (line, a, q, v, sp) => (projectRenames[v.trim()] ? (n++, `${a}${projectRenames[v.trim()]}${sp}`) : line));
     }

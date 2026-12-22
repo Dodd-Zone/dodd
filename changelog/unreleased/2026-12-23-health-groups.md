@@ -11,4 +11,5 @@ passing only when everything it depends on was read.
 
 Markdown link reading also knows brackets in pairs, `<…>` with spaces (in references too) and titles in `'…'` or
 `(…)`. Moving a mission or a project now rewrites such links whole, and the knowledge index finds them for files that
-change from now on.
+change from now on. A move now leaves a target that does not change as it was written, keeps encoded names
+encoded and leaves doubtful text alone (a tag or a citation in angle marks, an address after an empty line).

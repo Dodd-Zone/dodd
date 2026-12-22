@@ -53,13 +53,17 @@ function slowInline(text) {
   }
   return found;
 }
-const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
+const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
 const slowTargets = (text) => [...slowInline(text).map((h) => text.slice(h.t, h.e)), ...[...text.matchAll(REFERENCE)].map((m) => m[3] ?? m[6]).filter(Boolean)];
 const slowRewrite = (text, rewrite) => {
   let out = "", last = 0;
-  for (const { t, e } of slowInline(text)) { out += text.slice(last, t) + rewrite(text.slice(t, e)); last = e; }
+  for (const { t, e } of slowInline(text)) {
+    if ((text[t - 1] === "<" || text[t] === "<") && !(text[t - 1] === "<" && text[e] === ">")) continue;
+    out += text.slice(last, t) + rewrite(text.slice(t, e));
+    last = e;
+  }
   return (out + text.slice(last)).replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2) =>
-    (lt ? (angle ? open + lt + rewrite(angle) + gt : all) : open + lt2 + rewrite(target) + gt2));
+    (lt ? (angle ? open + lt + rewrite(angle) + gt : all) : lt2 && !gt2 ? all : open + lt2 + rewrite(target) + gt2));
 };
 const tag = (t) => `<${t}>`;
 const same = (text, targets = slowTargets, rewritten = slowRewrite) =>
@@ -81,6 +85,8 @@ check("brackets in pairs belong to the address", targets("[a](paren(1).md) [b](a
 check("angle marks hold spaces and brackets, also in a reference", targets("[a](<y z.md>) [b](<c (1).md> 't')\n[r]: <with space.md>\n[s]: <plain.md> \"t\"") === "y z.md|c (1).md|with space.md|plain.md");
 check("empty angle marks name nothing", targets("[a](<>)\n[r]: <>") === "");
 check("rewrite keeps the brackets, angle marks and title", rewriteMarkdownTargets("[a](x.md \"t\") [b](<y z.md>)\n[r]: z.md\n[s]: <a b.md>", (t) => `N/${t}`) === "[a](N/x.md \"t\") [b](<N/y z.md>)\n[r]: N/z.md\n[s]: <N/a b.md>");
+check("a definition's address may stand on the next line, never after an empty one", targets("[r]:\n  a.md\n[s]:\r\n b.md\n[t]:\n\n<c.md>") === "a.md|b.md", targets("[r]:\n  a.md\n[s]:\r\n b.md\n[t]:\n\n<c.md>"));
+check("a rewrite says which targets stand in angle marks and leaves one after an open \"<\" alone", rewriteMarkdownTargets("[a](<b.md>) [c](d.md)\n[e]: <f.md>\n[g]: <h <i>>", (t, { angle }) => (angle ? "A" : "P")) === "[a](<A>) [c](P)\n[e]: <A>\n[g]: <h <i>>");
 check("relativeMarkdownTarget still resolves a local target", relativeMarkdownTarget("b/c.md#h", "a/x.md")?.resolved === "a/b/c.md" && relativeMarkdownTarget("https://x.y/z", "a/x.md") === undefined);
 
 // --- random text over the characters that matter
@@ -99,8 +105,8 @@ const random = (label, alphabet, compare, has) => {
   check(`the random strings for the ${label} contain links to compare`, withLinks > 3000, String(withLinks));
 };
 random("matches and rewrites of the rules", ALPHABET, (text) => same(text), slowTargets);
-// A "(" inside an address is where pairs now count.
-const inAddress = /\]\([^)>\s]*\(/;
+// A "(" inside an address is where pairs now count; an empty line now ends a definition.
+const inAddress = /\]\([^)>\s]*\(|\]:\s*\n\s*\n/;
 random("former matches and rewrites where the rules didn't change", ALPHABET.filter((c) => !["(", "'", "<"].includes(c)), (text) => inAddress.test(text) || same(text, formerTargets, formerRewrite), formerTargets);
 
 // --- wiki links: the same matches as the former pattern

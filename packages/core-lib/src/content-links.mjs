@@ -5,7 +5,8 @@ import path from 'node:path';
 // them). Each target run and each tail is looked at once, so the cost is linear in the text.
 // A target is `<…>` (spaces and brackets allowed), or plain with its brackets in pairs; a title is
 // "…", '…' or (…). content-links.selftest.mjs checks this against a slow reading of the same rules.
-const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
+// A definition's address stands on its line or the next one, never after an empty line.
+const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
 
 /** Yield { t, e, end } for each inline link: the target is text.slice(t, e), the match ends at end. */
 function* inlineLinks(text) {
@@ -160,17 +161,22 @@ export function* markdownTargets(text) {
   for (const match of text.matchAll(REFERENCE)) if (match[3] ?? match[6]) yield match[3] ?? match[6];
 }
 
+/** `rewrite(target, { angle })` gives the new target; `angle`: it stands in <…>. A target after a "<" that
+ *  nothing closes is left alone. */
 export function rewriteMarkdownTargets(text, rewrite) {
   let out = '';
   let last = 0;
   for (const { t, e } of inlineLinks(text)) {
-    out += text.slice(last, t) + rewrite(text.slice(t, e));
+    const angle = text[t - 1] === '<' && text[e] === '>';
+    if (!angle && (text[t - 1] === '<' || text[t] === '<')) continue;
+    out += text.slice(last, t) + rewrite(text.slice(t, e), { angle });
     last = e;
   }
   return (out + text.slice(last))
     .replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2) => {
-      if (lt) return angle ? open + lt + rewrite(angle) + gt : all;
-      return open + lt2 + rewrite(target) + gt2;
+      if (lt) return angle ? open + lt + rewrite(angle, { angle: true }) + gt : all;
+      if (lt2 && !gt2) return all;
+      return open + lt2 + rewrite(target, { angle: false }) + gt2;
     });
 }
 
