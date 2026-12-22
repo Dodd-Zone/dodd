@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { PulseView } from "@/components/pulse/PulseView";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
-import { systemTabRedirect } from "@/lib/legacy-system-tabs";
+import { systemTabRedirect } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";

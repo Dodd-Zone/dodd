@@ -46,8 +46,7 @@ async function check(name: string, fn: () => void | Promise<void>) {
 void (async () => {
   try {
     const pulse = (await import("../app/pulse/page")).default as unknown as Page;
-    const { legacyHealthTarget } = await import("../lib/legacy-health-tabs");
-    const { systemTabRedirect } = await import("../lib/legacy-system-tabs");
+    const { healthTabRedirect, renamedQuery, systemTabRedirect } = await import("../lib/old-addresses");
     const { scopeHref } = await import("@dodd/tasks/selectors");
     const { inboundLink } = await import("@dodd/core-lib/inbound-contract");
 
@@ -64,13 +63,35 @@ void (async () => {
       assert.equal(systemTabRedirect({ tab: "jobs", job: "x" }), null, "/pulse's target stays on Jobs");
     });
     await check("the Library Health tabs that became pages still redirect", () => {
-      assert.equal(legacyHealthTarget("next"), "/library/next");
-      assert.equal(legacyHealthTarget("knowledge"), "/library/health#health-knowledge");
-      assert.equal(legacyHealthTarget("install"), "/status");
-      assert.equal(legacyHealthTarget(["next", "knowledge"]), "/library/next", "a repeated ?tab= uses the first");
-      assert.equal(legacyHealthTarget("constructor"), null, "an inherited property name is not a tab");
-      assert.equal(legacyHealthTarget("unknown"), null, "an unknown tab stays on Health");
-      assert.equal(legacyHealthTarget(undefined), null);
+      assert.equal(healthTabRedirect("next"), "/library/next");
+      assert.equal(healthTabRedirect("knowledge"), "/library/health#health-knowledge");
+      assert.equal(healthTabRedirect("install"), "/status");
+      assert.equal(healthTabRedirect(["next", "knowledge"]), "/library/next", "a repeated ?tab= uses the first");
+      assert.equal(healthTabRedirect("constructor"), null, "an inherited property name is not a tab");
+      assert.equal(healthTabRedirect("unknown"), null, "an unknown tab stays on Health");
+      assert.equal(healthTabRedirect(undefined), null);
+    });
+    await check("a rebuilt page's old parameters have their new names, once", () => {
+      const rows: [Parameters<typeof renamedQuery>[0], string, string | null][] = [
+        ["/sessions", "id=s-1&view=untracked", "session=claude-code%3As-1"],
+        ["/sessions", "session=codex:s-1&project=ATLAS", null],
+        ["/activity", "days=30&area=decision", "since=30d&type=review"],
+        ["/activity", "since=24h&type=task", null],
+        ["/inbound", "tab=github&filter=review", "filter=review&source=github"],
+        ["/library/lessons", "tab=recurring&suggested=1", "status=recurring"],
+        ["/library/lessons", "tab=lessons&lesson=x", "lesson=x"],
+        ["/system", "tab=jobs&job=x", "job=x"],
+        ["/system", "tab=versions&pack=notes", null],
+        ["/system", "jstate=attention&jrunner=claude&jq=a+b&jcat=x", "status=failing&runner=agent&q=a+b"],
+        ["/system", "jstate=elsewhere&status=off", "status=off"],
+        ["/projects/[key]", "tab=configuration", "tab=settings"],
+        ["/projects/[key]", "tab=weekly&task=T-1", null],
+        ["/activity", "area=constructor", "type=constructor"],
+      ];
+      for (const [page, from, to] of rows) {
+        assert.equal(renamedQuery(page, from), to, `${page}?${from}`);
+        if (to) assert.equal(renamedQuery(page, to), null, `${page}?${to} is renamed again`);
+      }
     });
     await check("a count's link opens the filter it counted", () => {
       assert.equal(scopeHref("open"), "/tasks?view=list&scope=open");

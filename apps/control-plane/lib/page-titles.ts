@@ -58,6 +58,12 @@ export const ERROR_TITLES = {
 
 export type TitleQuery = Record<string, string | string[] | undefined>;
 
+/** The pages that are a `?tab=` of an address: today's and the redesign's (lib/nav.ts). The first tab has the address's own title. */
+const TAB_TITLES: Record<string, Record<string, string>> = {
+  "/review": { history: "Review · History" },
+  "/system": { versions: "System · Versions and updates", providers: "System · Providers", feedback: "System · Feedback" },
+};
+
 const TASK_VIEWS: Record<string, string> = { today: "", week: "Week", board: "Board", list: "List" };
 
 /** The longest a record's name or an id taken from the address may be in a title. */
@@ -77,13 +83,23 @@ function itemName(id: string): string {
   return name || id;
 }
 
-/** The record a page has open through its query, if the page has one: `[param, how it is named]`. */
-const OPEN_RECORD: Record<string, [string, (v: string) => string]> = {
-  "/": ["task", (v) => v],
-  "/tasks": ["task", (v) => v],
-  "/missions": ["mission", (v) => v],
-  "/library": ["item", itemName],
-  "/sessions": ["id", (v) => `Session ${v.slice(0, 8)}`],
+/** A record named with its kind: "lesson:quote-paths" is quote-paths, "codex:<id>" the id. */
+const bareId = (v: string) => v.slice(v.indexOf(":") + 1) || v;
+const asIs = (v: string) => v;
+const session = (v: string) => `Session ${bareId(v).slice(0, 8)}`;
+
+/** The records a page can have open through its query: `[param, how it is named]`, today's name first, then the redesign's. */
+const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
+  "/": [["task", asIs]],
+  "/tasks": [["task", asIs]],
+  "/missions": [["mission", asIs]],
+  "/inbox": [["note", asIs]],
+  "/inbound": [["record", asIs]],
+  "/review": [["item", bareId]],
+  "/library": [["item", itemName]],
+  "/library/lessons": [["lesson", asIs]],
+  "/sessions": [["id", session], ["session", session]],
+  "/system": [["job", asIs]],
 };
 
 /**
@@ -104,6 +120,11 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
   if (base === undefined) {
     if (seg[0] === "projects" && seg.length === 2) base = `${seg[1]} · Projects`;
     else if (seg[0] === "roadmaps" && seg.length === 2) base = `${seg[1]} · Roadmaps`;
+    // The redesign's record pages; until each exists its address opens today's page (lib/redirects.mjs).
+    else if (seg[0] === "tasks" && seg.length === 2) base = `${seg[1]} · Tasks`;
+    else if (seg[0] === "missions" && seg.length === 2) base = `${seg[1]} · Missions`;
+    else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · Library`;
+    else if (seg[0] === "review" && seg.length > 2) base = `${clip(seg.slice(2).join("/"))} · Review`;
     else if (seg[0] === "sessions" && seg.length === 2) base = `Activity · ${sessionAgent(seg[1])?.label ?? seg[1]} sessions`;
     else if (seg[0] === "packs" && seg.length === 2) base = `${seg[1]} · Packs`;
     else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
@@ -114,10 +135,11 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
     const view = Object.hasOwn(TASK_VIEWS, asked) ? TASK_VIEWS[asked] : "";
     if (view) base = `Tasks · ${view}`;
   }
+  const tab = one(query, "tab");
+  if (TAB_TITLES[clean] && Object.hasOwn(TAB_TITLES[clean], tab)) base = TAB_TITLES[clean][tab];
   // Sessions has a page per agent (/sessions/codex), all opening a record through ?id=.
-  const open = OPEN_RECORD[seg[0] === "sessions" ? "/sessions" : clean];
-  const record = open ? one(query, open[0]) : "";
-  return record ? `${clip(open![1](record))} · ${base}` : base;
+  const open = OPEN_RECORD[seg[0] === "sessions" ? "/sessions" : clean]?.find(([param]) => one(query, param));
+  return open ? `${clip(open[1](one(query, open[0])))} · ${base}` : base;
 }
 
 /** Next metadata for the page at `path`; pass the page's query where a view or record changes the title. */

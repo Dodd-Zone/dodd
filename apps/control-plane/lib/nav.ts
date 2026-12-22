@@ -1,17 +1,22 @@
 // The rail, the destination tabs and the phone tabs: which pages they show,
 // grouped how, in what order.
 //
-// Carbon navigation (v0.53 shell, frames 0149/0150, owner decisions Q82 and
-// Q90): the rail is six destinations, always in this order, with number keys
-// 1-6: Today, Work, Review, Knowledge, Activity, System. Four of them hold
-// pages, drawn as tabs under the top bar rather than in the rail:
-//   Work       Projects, Tasks, Missions, Roadmaps, Inbox, Inbound
+// The rail is seven destinations, always in this order (D17), with number keys
+// 1-7: Today, Review, Projects, Work, Knowledge, Activity, System. Four of them
+// hold pages, drawn as tabs under the top bar rather than in the rail:
+//   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
 //   Knowledge  Library, Lessons, Proposals, Next steps, Project context, Health
 //   Activity   Sessions, Feed
 //   System     Jobs, Dodd status, Packs
-// Every page keeps its address (/tasks, /library/lessons, /status ...); the
-// destination is only where it is drawn. A destination opens its first tab
-// (Work opens Tasks, or Missions when Tasks is hidden).
+// The rail follows the address (D55): /missions/<slug> marks Work, whatever
+// project the mission belongs to. Every page keeps its address; one that moves
+// has a row in lib/redirects.mjs. A destination opens its first tab (Work opens
+// Tasks, or Missions when Tasks is hidden).
+//
+// Every page of the redesign is listed already. One that does not exist yet has
+// `ready: false` and shows nowhere. The slice that builds it removes that word,
+// and the slice that deletes an old page removes its line; nothing else here
+// changes (scripts/nav.selftest.ts checks that every shown page has a file).
 //
 // The workspace still picks which of its pages appear, with dodd.config.yaml
 // display.pages (ids from WORKSPACE_PAGES): a page left out is only hidden
@@ -26,7 +31,7 @@
 
 import type { IconName } from "@/components/ui/Icon";
 
-export type DestinationId = "today" | "work" | "review" | "knowledge" | "activity" | "system";
+export type DestinationId = "today" | "review" | "projects" | "work" | "knowledge" | "activity" | "system";
 
 export interface PageDef {
   id: string;
@@ -35,8 +40,12 @@ export interface PageDef {
   icon: IconName;
   /** The destination this entry is, or belongs to. */
   group: DestinationId;
-  /** Other first path segments this entry also covers. */
+  /** Other addresses this entry also covers, with the paths under them. */
   also?: string[];
+  /** The page is this `?tab=` of its address. */
+  tab?: string;
+  /** false: the page is not built yet, so nothing shows or links to it. */
+  ready?: false;
   /** Only this exact path, not the paths under it (Library's /library, beside /library/lessons). */
   exact?: boolean;
 }
@@ -47,15 +56,17 @@ export interface NavPage extends PageDef {
 }
 
 export interface NavDestination extends NavPage {
-  /** The pages inside this destination, in tab order (none for Today and Review). */
+  /** The pages inside this destination, in tab order (none for Today, Review and Projects). */
   children: NavPage[];
 }
 
 /** The destinations, in rail order. One with pages opens its first page. */
 const DESTINATIONS: PageDef[] = [
   { id: "today", href: "/", label: "Today", icon: "today", group: "today" },
-  { id: "work", href: "/tasks", label: "Work", icon: "task", group: "work" },
   { id: "review", href: "/review", label: "Review", icon: "decision", group: "review" },
+  // The project directory and each project's page.
+  { id: "projects", href: "/projects", label: "Projects", icon: "folder", group: "projects" },
+  { id: "work", href: "/tasks", label: "Work", icon: "task", group: "work" },
   { id: "knowledge", href: "/library", label: "Knowledge", icon: "book", group: "knowledge" },
   { id: "activity", href: "/sessions", label: "Activity", icon: "pulse", group: "activity" },
   { id: "system", href: "/system", label: "System", icon: "server", group: "system" },
@@ -64,8 +75,6 @@ const DESTINATIONS: PageDef[] = [
 /** Pages inside a destination that every workspace has. */
 export const CORE_PAGES: PageDef[] = [
   { id: "missions", href: "/missions", label: "Missions", icon: "map", group: "work" },
-  // The project directory and each project's page (v0.52 G2).
-  { id: "projects", href: "/projects", label: "Projects", icon: "folder", group: "work" },
   // Knowledge: the Library's sections, each its own address under /library.
   { id: "lessons", href: "/library/lessons", label: "Lessons", icon: "bulb", group: "knowledge" },
   { id: "proposals", href: "/library/proposals", label: "Proposals", icon: "edit", group: "knowledge" },
@@ -75,14 +84,18 @@ export const CORE_PAGES: PageDef[] = [
   // Activity: the feed of what changed (/system?tab=activity until v0.53).
   { id: "feed", href: "/activity", label: "Feed", icon: "list", group: "activity" },
   // System: the scheduled jobs (/pulse until v0.50) and the installed packs.
-  { id: "jobs", href: "/system", label: "Jobs", icon: "job", group: "system", also: ["pulse"] },
+  { id: "jobs", href: "/system", label: "Jobs", icon: "job", group: "system", also: ["/pulse"] },
   { id: "packs", href: "/packs", label: "Packs", icon: "layers", group: "system" },
+  // Replaces Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
+  { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions", ready: false },
+  { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers", ready: false },
+  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback", ready: false },
 ];
 
 /** The workspace's pages; display.pages picks them. */
 export const WORKSPACE_PAGES: PageDef[] = [
   { id: "tasks", href: "/tasks", label: "Tasks", icon: "task", group: "work" },
-  { id: "library", href: "/library", label: "Library", icon: "book", group: "knowledge", exact: true },
+  { id: "library", href: "/library", label: "Library", icon: "book", group: "knowledge", exact: true, also: ["/library/item"] },
   { id: "roadmaps", href: "/roadmaps", label: "Roadmaps", icon: "pipeline", group: "work" },
   { id: "inbox", href: "/inbox", label: "Inbox", icon: "inbox", group: "work" },
   { id: "inbound", href: "/inbound", label: "Inbound", icon: "inbox", group: "work" },
@@ -95,7 +108,7 @@ export const WORKSPACE_PAGES: PageDef[] = [
 const ALWAYS = new Set(["library", "sessions"]);
 
 /** Tab order inside each destination (the frames' order); pages not listed follow in display.pages order. */
-const ORDER = ["projects", "tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "status", "packs"];
+const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "status", "packs", "versions", "providers", "feedback"];
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
@@ -127,7 +140,7 @@ export function resolveNav(configured?: string[] | null): ResolvedNav {
   const rank = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length + ids.indexOf(id));
   const destinations: NavDestination[] = DESTINATIONS.map((d, i) => {
     const children = [...CORE_PAGES, ...shown]
-      .filter((p) => p.group === d.id)
+      .filter((p) => p.group === d.id && p.ready !== false)
       .sort((a, b) => rank(a.id) - rank(b.id))
       .map((p) => ({ ...p, num: "" }));
     // Work opens Tasks, else Missions; the others open their own page (also their first tab).
@@ -141,13 +154,15 @@ export function resolveNav(configured?: string[] | null): ResolvedNav {
   };
 }
 
-/** How closely an entry matches a pathname: 0 for not at all, else the length of what matched (longest wins). */
-function matchLength(p: PageDef, pathname: string): number {
+/** How closely an entry matches an address (a pathname, with its query where a `?tab=` page matters): 0 for not at all, else the length of what matched (longest wins). */
+function matchLength(p: PageDef, address: string): number {
+  const [pathname, query] = address.split("?");
   if (p.href === "/") return pathname === "/" ? 1 : 0;
+  if (p.tab) return p.href.split("?")[0] === pathname && new URLSearchParams(query).get("tab") === p.tab ? p.href.length : 0;
   if (pathname === p.href) return p.href.length;
   if (!p.exact && pathname.startsWith(`${p.href}/`)) return p.href.length;
-  const seg = pathname.split("/")[1];
-  return p.also?.includes(seg) ? 1 : 0;
+  const also = p.also?.find((a) => pathname === a || pathname.startsWith(`${a}/`));
+  return also ? also.length : 0;
 }
 
 /** The entry a pathname belongs to among `pages` ("" when none): the longest match. */
@@ -207,7 +222,7 @@ export interface MoreSection {
 /** The phone More list (frame 0186), one section per destination that is not
  *  a phone tab, in rail order: its pages, or itself when it has none. Today,
  *  Review and Work are tabs and have no section (Work's pages are its chip
- *  row). The shell adds the installed packs and Work's Task settings. */
+ *  row); Projects has no tab on a phone, so it leads the list. The shell adds the installed packs and Work's Task settings. */
 export function moreSections(destinations: NavDestination[]): MoreSection[] {
   const tabbed = new Set(phoneTabs(destinations).filter((t) => t.kind === "page").map((t) => t.id));
   const out: MoreSection[] = [];
@@ -219,8 +234,8 @@ export function moreSections(destinations: NavDestination[]): MoreSection[] {
   return out;
 }
 
-/** The destination a number key selects ("1" Today ... "6" System, in rail order), or null:
- *  only destinations have keys, so 7-9 and every other key select nothing. */
+/** The destination a number key selects ("1" Today ... "7" System, in rail order), or null:
+ *  only destinations have keys, so 8, 9 and every other key select nothing. */
 export function destinationForKey(destinations: NavDestination[], key: string): NavDestination | null {
   if (!/^[1-9]$/.test(key)) return null;
   return destinations.find((d) => d.num === key) ?? null;

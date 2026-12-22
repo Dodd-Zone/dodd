@@ -1,6 +1,6 @@
 "use client";
 
-// The persistent Dodd shell (v0.53, frames 0149/0150): the 208px rail of six
+// The persistent Dodd shell (v0.53, frames 0149/0150): the 208px rail of seven
 // destinations on the left; the canvas with the 56px top bar (the page's
 // title and context line, search, Quick capture), the destination's tab row,
 // then the page. On a phone the rail gives way to the tab bar (PhoneTabs) and
@@ -166,7 +166,7 @@ function ShellInner({
         return;
       }
       if (modal) return;
-      // n and 1-6 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
+      // n and 1-7 are single-key shortcuts: off in a field, with a modifier, and when the owner turned them off.
       if (!singleKeyAllowed(e)) return;
       if (e.key === "n") {
         e.preventDefault();

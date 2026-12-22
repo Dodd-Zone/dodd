@@ -1,0 +1,111 @@
+// Old queries on addresses that stay: /tasks?scope=overdue, /system?tab=activity. The page calls these itself,
+// because only it knows which query it reads today; an address that moves as a whole is a row in lib/redirects.mjs.
+// Pure. Today's Health and System pages use healthTabRedirect and systemTabRedirect. tasksRedirect and
+// renamedQuery hold the redesign's names (page-specs, "Address"): a page calls them from the slice that rebuilds it.
+// Pinned by scripts/old-urls.selftest.ts and scripts/detail-param.selftest.ts.
+
+import type { WorkScope } from "@dodd/tasks/selectors";
+
+/**
+ * What each old `scope=` says in the new address. Section 2.1 names open, overdue
+ * and ready; the rest are the other work scopes that links use today, with the
+ * built-in status ids. "planned" has no filter of its own and shows the open tasks.
+ */
+export const SCOPE_REDIRECTS: Record<WorkScope, Partial<Record<"due" | "owner" | "status", string>>> = {
+  open: {},
+  overdue: { due: "overdue" },
+  ready: { owner: "agent", status: "todo" },
+  "overdue-ready": { due: "overdue", owner: "agent", status: "todo" },
+  "overdue-workable": { due: "overdue" },
+  "due-today": { due: "today" },
+  "due-week": { due: "week" },
+  "in-progress": { status: "doing" },
+  waiting: { status: "waiting" },
+  blocked: { status: "blocked" },
+  planned: {},
+};
+
+/** The new address for an old Tasks query, or null when it needs no change. Other parameters are kept. */
+export function tasksRedirect(query: string | URLSearchParams): string | null {
+  const q = new URLSearchParams(query);
+  const before = q.toString();
+  const view = q.get("view");
+  const scope = q.get("scope") ?? "";
+  const show = q.get("show");
+  const unfiled = q.get("unfiled");
+  for (const name of ["scope", "show", "unfiled"]) q.delete(name);
+
+  // show=: the list's finished or everything. A scope decides it instead, as on today's page.
+  if (show === "done" || show === "all") q.set("status", show);
+  if (Object.hasOwn(SCOPE_REDIRECTS, scope)) {
+    q.delete("status");
+    for (const [name, value] of Object.entries(SCOPE_REDIRECTS[scope as WorkScope])) q.set(name, value);
+  }
+  // view=: Today and Week become due filters on the list, which is the default.
+  if (view === "today" || view === "week" || view === "list") q.delete("view");
+  if ((view === "today" || view === "week") && !q.has("due")) q.set("due", view);
+  if (unfiled === "1") q.set("project", "none");
+  if (q.get("owner") === "ai") q.set("owner", "agent");
+
+  const after = q.toString();
+  if (after === before) return null;
+  return after ? `/tasks?${after}` : "/tasks";
+}
+
+type Params = Record<string, string | string[] | undefined>;
+
+const HEALTH_TABS: Record<string, string> = { next: "/library/next", knowledge: "/library/health#health-knowledge", install: "/status" };
+
+/** Where an old Library Health tab lives now, or null when `tab` is not one of them (the page stays on Health). */
+export function healthTabRedirect(tab: string | string[] | undefined): string | null {
+  const first = Array.isArray(tab) ? tab[0] : tab;
+  return first && Object.hasOwn(HEALTH_TABS, first) ? HEALTH_TABS[first] : null;
+}
+
+/** /system?tab=activity (v0.50 to v0.52) is Activity > Feed (Q90), with the feed's own ?days= and ?area=; null stays on Jobs. */
+export function systemTabRedirect(sp: Params): string | null {
+  if (sp.tab !== "activity") return null;
+  const q = new URLSearchParams();
+  for (const k of ["days", "area"]) {
+    const v = sp[k];
+    if (typeof v === "string") q.set(k, v);
+  }
+  return q.size ? `/activity?${q}` : "/activity";
+}
+
+/** What an old parameter becomes: another name, with its values mapped (null: a value that is dropped). `null` drops the parameter. */
+type Rename = { to: string; values?: Record<string, string | null>; prefix?: string } | null;
+
+const RENAMES = {
+  "/sessions": { id: { to: "session", prefix: "claude-code:" }, view: null },
+  "/activity": { days: { to: "since", values: { "1": "24h", "7": "7d", "30": "30d", "90": "90d" } }, area: { to: "type", values: { decision: "review" } } },
+  "/inbound": { tab: { to: "source" } },
+  "/library/lessons": { tab: { to: "status", values: { lessons: null, recurring: "recurring" } }, suggested: null },
+  "/system": {
+    tab: { to: "tab", values: { jobs: null } },
+    jstate: { to: "status", values: { attention: "failing", elsewhere: null } },
+    jrunner: { to: "runner", values: { claude: "agent", node: "script" } },
+    jq: { to: "q" },
+    jcat: null,
+    jgroup: null,
+  },
+  "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } } },
+} satisfies Record<string, Record<string, Rename>>;
+
+export type RenamedPage = keyof typeof RENAMES;
+
+/** The query a rebuilt page reads for an old one, or null when it needs no change. Parameters without a new name are kept; a new name already there wins. */
+export function renamedQuery(page: RenamedPage, query: string | URLSearchParams): string | null {
+  const old = new URLSearchParams(query);
+  const rules: Record<string, Rename> = RENAMES[page];
+  const q = new URLSearchParams();
+  for (const [name, value] of old) if (!Object.hasOwn(rules, name)) q.append(name, value);
+  for (const [name, rule] of Object.entries(rules)) {
+    const value = old.get(name);
+    if (!rule || value === null || q.has(rule.to)) continue;
+    const mapped = rule.values && Object.hasOwn(rule.values, value) ? rule.values[value] : value;
+    if (mapped !== null) q.set(rule.to, `${rule.prefix ?? ""}${mapped}`);
+  }
+  const same = (a: URLSearchParams) => [...a].map((e) => e.join("=")).sort().join("&");
+  return same(q) === same(old) ? null : q.toString();
+}
