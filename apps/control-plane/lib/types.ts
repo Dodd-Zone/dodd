@@ -519,6 +519,17 @@ export interface SessionDetail {
   turnCount?: number;
   /** The conversation in order: first 60 and last 540 entries, with a gap marker between. */
   messages?: SessionMessage[];
+  // Only for a session asked for by its address (lib/session-list.ts), "<where>:<id>":
+  where?: "claude-code" | "codex" | "t3" | "job";
+  startedBy?: "me" | "agent";
+  /** Links that exist, as in the list. */
+  project?: string | null;
+  task?: string | null;
+  mission?: string | null;
+  /** The folder of the session log that names the session, content-relative. */
+  log?: string | null;
+  /** A subagent's: the address of the session that started it. */
+  parent?: string | null;
   [key: string]: unknown;
 }
 

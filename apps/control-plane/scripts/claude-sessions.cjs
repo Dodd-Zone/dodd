@@ -23,6 +23,9 @@
 //   --all                  include junk sessions (default: hidden)
 //   --by me|agents|all     who started the session (default: everything). A T3 thread or
 //                          schedule marks its first message; see startedBy in sessions-shared.cjs
+//   --tree                 for the list over all agents (lib/data/session-list.ts): every session,
+//                          without a limit, each with its subagents and its file, as
+//                          { rows, unreadable }. With --detail also a subagent opens (agent-<id>).
 //
 // Common:
 //   --limit <n>            max results (default 50)
@@ -38,7 +41,7 @@ const FAST_READ_BYTES = 65536;
 // A long handover can push the first message past the fast read.
 const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, readTail, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, ranIn,
 } = require('./sessions-shared.cjs');
 const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
@@ -256,6 +259,98 @@ function listProjectFiles() {
   return files;
 }
 
+/** The project folders, or the end of this run when there is no reading them. */
+function projectFolders() {
+  try {
+    return fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(PROJECTS_DIR, d.name));
+  } catch (e) {
+    process.stderr.write(`Cannot read ${PROJECTS_DIR}: ${e.message}\n`);
+    process.exit(1);
+  }
+}
+
+/** The files of a session's subagents: agent-<id>.jsonl in any folder below <session>/subagents, next to the session's own file. */
+function subagentFiles(sessionFolder, blocked = () => {}) {
+  const out = [];
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') blocked(); return; }
+    for (const e of entries) {
+      // model-calls holds the requests of a workflow, not agents.
+      if (e.isDirectory() && e.name !== 'model-calls' && depth < 4) walk(path.join(dir, e.name), depth + 1);
+      else if (e.isFile() && /^agent-.+\.jsonl$/.test(e.name)) out.push(path.join(dir, e.name));
+    }
+  };
+  walk(path.join(sessionFolder, 'subagents'), 0);
+  return out;
+}
+
+/** What Claude Code wrote beside a subagent's file (its task in a few words, whether it ended), or {}. */
+function subagentMeta(file) {
+  try { return JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) || {}; } catch { return {}; }
+}
+
+/** One subagent of --tree, or null for a file without a record. */
+function readSubagent(file) {
+  let stat;
+  try { stat = fs.statSync(file); } catch { return null; }
+  const meta = subagentMeta(file);
+  let startedAt = null, asked = '', records = 0;
+  for (const line of readHead(file, FAST_READ_BYTES) || []) {
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    records++;
+    if (!startedAt && obj.timestamp) startedAt = obj.timestamp;
+    if (!asked && obj.type === 'user' && obj.message && !obj.isMeta) asked = flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+    if (startedAt && asked) break;
+  }
+  if (!records) return null;
+  const last = readTail(file, stat.size).find((o) => o.type === 'user' || o.type === 'assistant');
+  // Claude Code marks an agent that ended. How: its last reply is an error, or a finished turn.
+  let outcome = null;
+  if (meta.finished === true && last) {
+    if (last.isApiErrorMessage) outcome = 'failed';
+    else if (last.type === 'assistant' && last.message && last.message.stop_reason === 'end_turn') outcome = 'done';
+  }
+  return {
+    id: path.basename(file, '.jsonl'),
+    title: subagentTitle(meta, asked),
+    startedAt,
+    lastAt: (last && last.timestamp) || stat.mtime.toISOString(),
+    outcome,
+    file, bytes: stat.size, mtimeMs: stat.mtimeMs,
+  };
+}
+
+const subagentTitle = (meta, asked) => (withoutT3Note(String(meta.description || '')) || withoutT3Note(asked) || String(meta.agentType || '') || '(empty session)').slice(0, 240);
+
+function readTree() {
+  let blocked = 0;
+  const block = () => { blocked++; };
+  const rows = [];
+  for (const folder of projectFolders()) {
+    let entries;
+    try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { block(); continue; }
+    for (const e of entries) {
+      // An older Claude Code kept subagents beside the sessions, without a way to tell whose they are.
+      if (!e.isFile() || !e.name.endsWith('.jsonl') || e.name.startsWith('agent-')) continue;
+      const file = path.join(folder, e.name);
+      const row = readSessionFast(file);
+      if (!row) {
+        if (unreadable(file)) block();
+        continue;
+      }
+      // The file's name is the session's id. A resumed session can begin with records of the one before it.
+      const id = path.basename(e.name, '.jsonl');
+      const children = subagentFiles(path.join(folder, id), block).map((f) => readSubagent(f) || (unreadable(f) ? block() : null)).filter(Boolean);
+      // A command alone is no conversation, unless agents worked on it.
+      if (row.isJunk && !children.length) continue;
+      try { rows.push(treeRow(row, id, file, children)); } catch { /* gone in the meantime */ }
+    }
+  }
+  return { rows, unreadable: blocked };
+}
+
 function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
@@ -301,7 +396,7 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   const first = firstMessage(userMessages);
   // Who started it needs the first message. The plain list hides a session
   // without one in the fast read, as it always did.
-  if (!first && (opts.by || opts.includeJunk) && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
+  if (!first && (opts.by || opts.includeJunk || opts.tree) && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
   if (!sessionId) return null;
 
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
@@ -326,7 +421,8 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   };
 }
 
-async function readSessionDeep(filePath, { timeline = false, terms = null, by = null } = {}) {
+/** `child`: the file of a subagent, whose lines are all sidechain lines. */
+async function readSessionDeep(filePath, { timeline = false, terms = null, by = null, child = false } = {}) {
   const search = terms && terms.length ? newSearch(terms) : null;
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
@@ -407,7 +503,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
       }
       // Timeline (and the turn count) only for --detail: a --filter search
       // reads every transcript and needs neither.
-      if (timeline && obj.isSidechain !== true) {
+      if (timeline && (child || obj.isSidechain !== true)) {
         if (obj.isCompactSummary) {
           messages.push({ role: 'compact', timestamp: obj.timestamp || null });
           turn = null;
@@ -448,7 +544,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
           else if (b && b.type === 'tool_use') searchChunk(search, 'tool input', JSON.stringify(b.input || {}));
         }
       }
-      if (timeline && obj.isSidechain !== true && Array.isArray(content)) {
+      if (timeline && (child || obj.isSidechain !== true) && Array.isArray(content)) {
         for (const c of content) {
           if (!c) continue;
           const isText = c.type === 'text' && typeof c.text === 'string' && c.text.trim();
@@ -556,19 +652,41 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   };
 }
 
+/** The file of a subagent by its id, in all sessions. */
+function findSubagent(id) {
+  for (const folder of projectFolders()) {
+    let entries;
+    try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const found = e.isDirectory() && subagentFiles(path.join(folder, e.name)).find((f) => path.basename(f, '.jsonl') === id);
+      if (found) return { file: found, parent: e.name };
+    }
+  }
+  return null;
+}
+
 (async () => {
+  if (opts.tree && !detailId) {
+    process.stdout.write(JSON.stringify(readTree()) + '\n');
+    return;
+  }
   const files = listProjectFiles();
 
   if (detailId) {
-    const match = files.find(f => path.basename(f, '.jsonl') === detailId);
+    const sub = opts.tree && detailId.startsWith('agent-') ? findSubagent(detailId) : null;
+    const match = sub ? sub.file : files.find(f => path.basename(f, '.jsonl') === detailId);
     if (!match) {
       process.stderr.write(`Session ${detailId} not found under ${PROJECTS_DIR}\n`);
       process.exit(2);
     }
-    const detail = await readSessionDeep(match, { timeline: true });
+    const detail = await readSessionDeep(match, { timeline: true, child: !!sub });
     if (!detail) {
       process.stderr.write(`Failed to read session ${detailId}\n`);
       process.exit(2);
+    }
+    if (opts.tree) {
+      Object.assign(detail, { sessionId: detailId, parent: sub ? sub.parent : null });
+      if (sub) Object.assign(detail, { startedBy: 'agent', label: subagentTitle(subagentMeta(match), (firstMessage(detail.userMessages) || { content: '' }).content) });
     }
     const topics = extractTopics(detail.userMessages);
     const messages = detail.userMessages.map(m => {

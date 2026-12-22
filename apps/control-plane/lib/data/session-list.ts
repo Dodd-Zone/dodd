@@ -1,0 +1,184 @@
+import "server-only";
+
+// The one list over the sessions of Claude Code, Codex, T3 and the jobs
+// (GET /api/sessions/list). The readers in scripts/ find the sessions and their
+// subagents, the workspace says what they belong to, and the search index
+// (lib/data/session-index.ts) knows their words and lengths. The list works
+// without the index: then nothing can be searched, and `search.reason` says why.
+// The rows are chosen and ordered in lib/session-list.ts.
+
+import path from "node:path";
+import { loadTaskSettings, projectResolver, type SessionRef } from "@dodd/tasks";
+import { CONTENT_ROOT, SESSIONS_INDEX_SCRIPT, STATE_ROOT } from "@/lib/config";
+import { runsBySessionId } from "@/lib/jobs";
+import { itemsList } from "@/lib/scan";
+import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
+import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree } from "@/lib/data/sessions";
+import { sessionTracking, taskStore } from "@/lib/data/tasks";
+import { buildSessionList, NO_INDEX, sessionWhere, type FoundSession, type IndexFacts, type SessionList, type SessionListQuery } from "@/lib/session-list";
+import type { SessionOrigin } from "@/lib/session-origin";
+import { excerptOf, matchQuery, searchTerms } from "@/lib/session-search";
+
+// Reading every session's beginning takes about two seconds on a machine with
+// some 1500 of them, in child processes. Moments later the list is the same.
+const FRESH_MS = 10_000;
+/** While somebody types, a list this old is good enough: it is read again beside the answer. */
+const TYPING_MS = 120_000;
+
+// By the homes they were read from: a dashboard switched to its workspace's own sessions keeps none of the others.
+let last: { key: string; at: number; trees: SessionTree[] } | null = null;
+const reading = new Map<string, Promise<SessionTree[]>>();
+
+async function trees(typing: boolean): Promise<SessionTree[]> {
+  const homes = sessionTreeHomes();
+  const key = JSON.stringify(homes);
+  const read = () => {
+    const now = reading.get(key) ?? sessionTrees(homes)
+      .then((found) => {
+        last = { key, at: Date.now(), trees: found };
+        return found;
+      })
+      .finally(() => reading.delete(key));
+    reading.set(key, now);
+    return now;
+  };
+  const age = last?.key === key ? Date.now() - last.at : Infinity;
+  if (last && age < FRESH_MS) return last.trees;
+  if (last && typing && age < TYPING_MS) {
+    read().catch(() => { /* the next question reads again, and says what is wrong */ });
+    return last.trees;
+  }
+  return read();
+}
+
+/** For the self-test: read the folders again with the next question. */
+export function forgetSessions(): void {
+  last = null;
+}
+
+/** What a session belongs to, from links that exist: the task that lists it, the mission whose log names it, and the project of either. */
+export interface SessionLinks {
+  project: string | null;
+  task: string | null;
+  mission: string | null;
+  /** The folder of the session log that names it, content-relative. */
+  log: string | null;
+}
+
+function linkReader(): (sessionId: string) => SessionLinks {
+  const tasks = new Map(taskStore().list().map((t) => [t.id, t]));
+  const tracking = sessionTracking([...tasks.values()]);
+  const projectOf = projectResolver(loadTaskSettings(CONTENT_ROOT));
+  const missionProject = new Map(itemsList().filter((i) => i.kind === "mission").map((i) => i as typeof i & { slug?: string; project?: string }).map((i) => [i.slug, i.project]));
+  return (sessionId) => {
+    const own = tracking.tasks.get(sessionId) ?? [];
+    // Several tasks can list a session: an open one says more than a closed one.
+    const ref: SessionRef | undefined = own.find((r) => tasks.get(r.id)?.category !== "closed") ?? own[0];
+    const log = tracking.missions.get(sessionId)?.[0];
+    const project = (ref && tasks.get(ref.id)?.project) || (log && missionProject.get(log.id));
+    return { project: projectOf(project || undefined) ?? null, task: ref?.id ?? null, mission: log?.id ?? null, log: log?.path ?? null };
+  };
+}
+
+const TOOL_WHERE = { claude: "claude-code", codex: "codex" } as const;
+
+/** A session or a subagent by its id: what the reader's --detail says, with where it ran and what it belongs to.
+ *  The `where` of an old address may be another one now, so the id alone decides. */
+export async function loadSessionDetail(id: string) {
+  const tool = sessionToolOf(id);
+  if (!tool) throw new SessionNotFoundError("Session not found.");
+  const raw = await sessionDetail(id, ["--detail", id, "--tree"], tool);
+  const data = (tool === "claude" ? withTracking(withRuns(raw)) : raw) as Record<string, unknown> & SessionOrigin;
+  const job = !!data.job;
+  return {
+    ...data,
+    where: sessionWhere(tool, data.ranIn, job),
+    startedBy: job ? "agent" as const : data.startedBy,
+    ...linkReader()(id),
+    parent: typeof data.parent === "string" ? `${TOOL_WHERE[tool]}:${data.parent}` : null,
+  };
+}
+
+/** The sources that could not be read, each once, in words without a path. */
+function unread(all: SessionTree[]): SessionList["sources"] {
+  const out: SessionList["sources"] = [];
+  for (const tool of ["claude", "codex"] as const) {
+    const mine = all.filter((t) => t.tool === tool);
+    const failed = mine.filter((t) => t.failed).length;
+    const parts = mine.reduce((n, t) => n + t.unreadable, 0);
+    const reasons = [
+      failed && (mine.length === 1 ? "Its folder can't be read." : `${failed} of its ${mine.length} folders can't be read.`),
+      parts && `${parts} ${parts === 1 ? "file or folder" : "files or folders"} can't be read.`,
+    ].filter(Boolean);
+    if (reasons.length) out.push({ where: TOOL_WHERE[tool], reason: reasons.join(" ") });
+  }
+  return out;
+}
+
+export async function loadSessionList(query: SessionListQuery): Promise<SessionList> {
+  const all = await trees(!!query.q);
+  const sources = unread(all);
+  let runs: ReturnType<typeof runsBySessionId> | null = null;
+  try {
+    runs = runsBySessionId();
+  } catch {
+    sources.push({ where: "job", reason: "The history of the job runs can't be read, so some runs are listed under their tool." });
+  }
+
+  const linksOf = linkReader();
+  const found = new Map<string, FoundSession>();
+  const files: IndexFile[] = [];
+  const seen = new Set<string>();
+  const offer = ({ tool, home, failed }: SessionTree, id: string, child: boolean, f: { file: string; bytes: number; mtimeMs: number }) => {
+    const key = `${tool}:${id}`;
+    // A home that is away right now is not offered: its files would count as deleted.
+    if (!seen.has(key) && !failed) files.push({ key, tool, home, child, file: f.file, bytes: f.bytes, mtimeMs: f.mtimeMs });
+    seen.add(key);
+    return key;
+  };
+  for (const tree of all) {
+    const { tool } = tree;
+    for (const r of tree.rows) {
+      // The same session in two folders (a link, a copy) is one session: the first folder's.
+      if (found.has(`${tool}:${r.sessionId}`)) continue;
+      const job = !!r.job || !!runs?.has(r.sessionId);
+      const { log: _log, ...links } = linksOf(r.sessionId);
+      found.set(`${tool}:${r.sessionId}`, {
+        key: offer(tree, r.sessionId, false, r),
+        sessionId: r.sessionId,
+        where: sessionWhere(tool, r.ranIn, job),
+        tool,
+        title: r.label,
+        // Nobody typed a scheduled run's prompt.
+        startedBy: job ? "agent" : r.startedBy,
+        startedAt: r.startTime,
+        lastAt: r.mtime,
+        ...links,
+        children: r.children.map((c) => ({ key: offer(tree, c.id, true, c), id: c.id, title: c.title, startedAt: c.startedAt, lastAt: c.lastAt, outcome: c.outcome })),
+      });
+    }
+  }
+  files.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  const index = sessionIndex(path.join(STATE_ROOT, "cache", "sessions-index"), SESSIONS_INDEX_SCRIPT);
+  const terms = searchTerms(query.q ?? "");
+  const page = (facts: IndexFacts) => buildSessionList([...found.values()], query, facts, Date.now());
+  const answer = index.read((view) => {
+    const known = view.sessions();
+    const hits = terms.length ? view.hits(matchQuery(terms)) : new Map<string, { matches: number; newest: number }>();
+    return {
+      known,
+      list: page({
+        done: (key) => known.get(key)?.done === true,
+        activeMs: (key) => known.get(key)?.activeMs ?? null,
+        matches: (key) => hits.get(key)?.matches,
+        excerpt: (key) => (hits.has(key) ? excerptOf(view.text(hits.get(key)!.newest), terms) : null),
+      }),
+    };
+  });
+  index.update(files, all.filter((t) => t.failed || t.unreadable).map((t) => t.home), answer?.known ?? null);
+
+  const { searched, of, ...list } = answer?.list ?? page(NO_INDEX);
+  const reason = index.reason() ?? (terms.length ? null : "Type a letter or a number to search for.");
+  return { ...list, sources, search: query.q ? { searched, of, building: index.building(), reason } : null };
+}

@@ -93,6 +93,8 @@ const CASES: [string, () => Promise<void>][] = [
       claude(3, "errorword", { isApiErrorMessage: true }),
       { type: "queue-operation", timestamp: minute(3), content: "queueword" },
       claude(4, "The heron is painted."),
+      // Two signs that end a line for JavaScript and not for JSON.
+      me(5, "One more\u2028bittern\u2029please"),
     ]));
     const b = put("codexsaid", lines([
       { type: "session_meta", timestamp: minute(0), payload: { id: "x", base_instructions: { text: "baseword" } } },
@@ -117,7 +119,7 @@ const CASES: [string, () => Promise<void>][] = [
     const dir = newDir();
     await built(dir, [a, b, c, d]);
     const all = dump(dir);
-    assert.deepEqual(all["claude:said"].texts, ["Please paint the heron", "The heron is painted."]);
+    assert.deepEqual(all["claude:said"].texts, ["Please paint the heron", "The heron is painted.", "One more\u2028bittern\u2029please"]);
     assert.deepEqual(all["codex:codexsaid"].texts, ["Please paint the stork", "The stork is painted."]);
     assert.deepEqual(all["claude:agent-1"].texts, ["Count the feathers", "There are ninety feathers"]);
     assert.deepEqual(all["codex:copied"].texts, ["Look at the nest"]);
@@ -128,6 +130,8 @@ const CASES: [string, () => Promise<void>][] = [
       assert.ok(!holds(dir, word), `${word} is not in the index files`);
     }
     assert.deepEqual(find(dir, "paint"), { said: 2, codexsaid: 2 });
+    assert.ok(source.includes("\u2028bittern\u2029"), "the two signs stand unescaped in the file");
+    assert.deepEqual(find(dir, "bittern please"), { said: 1 });
   }],
 
   ["the time spent leaves pauses over 30 minutes out", async () => {

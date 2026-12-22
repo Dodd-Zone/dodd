@@ -8,7 +8,7 @@ const { maskSecrets } = require('../lib/mask-secrets.mjs');
 
 /** The readers' common flags (see claude-sessions.cjs for what each does). */
 function parseArgs(argv) {
-  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, concurrency: 16 };
+  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, tree: false, concurrency: 16 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--limit' && argv[i + 1]) {
       o.limit = parseInt(argv[++i], 10) || 50;
@@ -24,6 +24,8 @@ function parseArgs(argv) {
       o.by = argv[++i];
     } else if (argv[i] === '--all') {
       o.includeJunk = true;
+    } else if (argv[i] === '--tree') {
+      o.tree = true;
     } else if (argv[i] === '--concurrency' && argv[i + 1]) {
       o.concurrency = parseInt(argv[++i], 10) || 16;
     }
@@ -254,6 +256,48 @@ function readHead(filePath, bytes) {
   }
 }
 
+/** The records in the last 64 KB of a file, newest first. A torn or cut line is left out. */
+function readTail(filePath, size) {
+  const bytes = Math.min(size, 65536);
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(bytes);
+    fs.readSync(fd, buf, 0, bytes, size - bytes);
+    const out = [];
+    for (const line of buf.toString('utf8').split('\n').reverse()) {
+      try {
+        const obj = JSON.parse(line);
+        if (obj && typeof obj === 'object') out.push(obj);
+      } catch { /* cut */ }
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
+}
+
+/** The file is there and this process may not read it. */
+function unreadable(filePath) {
+  try {
+    fs.closeSync(fs.openSync(filePath, 'r'));
+    return false;
+  } catch (e) {
+    return e.code !== 'ENOENT';
+  }
+}
+
+/** One session of --tree: what the list over all agents needs of it, with its subagents, oldest first. */
+function treeRow(row, id, file, children) {
+  const { size: bytes, mtimeMs } = fs.statSync(file);
+  return {
+    sessionId: id, label: row.label, job: row.job, startedBy: row.startedBy, ranIn: row.ranIn, startTime: row.startTime, mtime: row.mtime,
+    file, bytes, mtimeMs, children: children.sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || '')),
+  };
+}
+
 /**
  * List mode for a reader: sort, scope, hide junk, cap, and drop the deep-only
  * fields. Deep-search rows are ranked by relevance, the plain list by mtime.
@@ -305,5 +349,8 @@ module.exports = {
   processInChunks,
   linesOf,
   readHead,
+  readTail,
+  unreadable,
+  treeRow,
   finishList,
 };

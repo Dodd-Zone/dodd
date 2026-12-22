@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { makeLogger } from "@/lib/logger";
 import { SESSIONS_SCRIPT } from "@/lib/config";
 import { cachedSessionList, sessionDetail, SessionNotFoundError, withRuns, withTracking } from "@/lib/data/sessions";
+import { loadSessionDetail } from "@/lib/data/session-list";
 import { DEFAULT_AGENT, sessionAgent } from "@/lib/session-agents";
+import { parseSessionAddress } from "@/lib/session-list";
 import { isSessionBy, type SessionBy } from "@/lib/session-origin";
 
 // /api/sessions — an agent's session transcripts (?agent=claude, the default,
@@ -12,6 +14,8 @@ import { isSessionBy, type SessionBy } from "@/lib/session-origin";
 // (?detail=<id>) modes.
 // ?by=me|agents|all keeps the sessions the owner started, or those a T3 thread or
 // schedule started (startedBy on each row). Without it everything is listed.
+// ?detail=<where>:<id>, an address of the list over all agents (./list), opens the
+// session or subagent whatever `agent` says, with what it belongs to.
 // The reader and its cache live in lib/data/sessions.ts.
 
 const log = makeLogger("sessions");
@@ -63,6 +67,12 @@ export async function GET(req: Request) {
     // Detail mode — no caching, always fresh.
     if (query.detail) {
       const t0 = Date.now();
+      const address = parseSessionAddress(query.detail);
+      if (address) {
+        const data = await loadSessionDetail(address.id);
+        log.info("detail", { where: address.where, id: address.id, ms: Date.now() - t0 });
+        return NextResponse.json(data);
+      }
       const raw = await sessionDetail(String(query.detail), buildArgs(query, { allowDetail: true }), agent);
       const data = tracked ? withTracking(withRuns(raw)) : raw;
       log.info("detail", { agent, id: query.detail, ms: Date.now() - t0 });
