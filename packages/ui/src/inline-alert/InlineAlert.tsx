@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type R
 import { Button } from '../button/Button.tsx';
 import { Disclosure } from '../disclosure/Disclosure.tsx';
 import { slot, toReact } from '../react.ts';
+import { refuseSecondPress } from '../second-press.ts';
 import { usePressGuard } from '../use-press-guard.ts';
 import { alertWords, inlineAlertTree, sourcesFold, type InlineAlertOptions } from './tree.ts';
 
@@ -36,7 +37,7 @@ export function InlineAlert({ onRetry, retrying = false, takeFocus = false, focu
   }, [focusAfter]);
 
   const fold = sourcesFold(sources);
-  const retry = onRetry ? <Button busy={retrying} busyLabel="Retrying…" onClick={(e) => { if (!tooSoon(e)) onRetry(); }}>Retry</Button> : null;
+  const retry = onRetry ? <Button busy={retrying} busyLabel="Retrying…" onClick={(e) => { if (tooSoon(e)) return; refuseSecondPress(e.nativeEvent); onRetry(); }}>Retry</Button> : null;
   const tree = inlineAlertTree({ ...options, text, sources, action: action || retry ? slot('action') : undefined }, { words: slot('words'), fold: fold && slot('fold') });
   return toReact(tree, {
     parts: { root: { ref: root, ...(takeFocus ? { tabIndex: -1 } : undefined) } },
