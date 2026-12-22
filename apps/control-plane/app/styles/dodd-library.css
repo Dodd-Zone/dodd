@@ -2,6 +2,10 @@
 .dodd-library-type { display: inline-flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); }
 .dodd-library-type > [data-part='unread'] { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dodd-color-emerald); }
 
+.dodd-page[data-list='documents'] .dodd-page-links > a { white-space: pre; }
+/* On a phone the links stand in two columns, so they take the same room before and after their numbers are there. */
+@media (max-width: 760px) { .dodd-page[data-list='documents'] .dodd-page-links { display: grid; grid-template-columns: 1fr 1fr; } }
+
 /* A document is there to be read: its panel takes what the list does not need, up to the width of frame 0058. */
 @media (min-width: 1241px) {
   .dodd-page[data-list='documents'][data-panel] { grid-template-columns: minmax(0, 1fr) clamp(520px, 100% - 860px, 840px); }

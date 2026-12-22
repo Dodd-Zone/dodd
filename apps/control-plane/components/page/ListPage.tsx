@@ -64,6 +64,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   groups?: ListGroups<R> | ((view: V) => ListGroups<R> | undefined);
   /** An event stream that says when to read again. */
   events?: string;
+  /** Links to parts of the list, above everything else. They stand there from the first drawing on, so that nothing moves: until the rows are read there is no `view`. */
+  ready?: (view: V | undefined) => ReactNode;
   /** What else the page has to say above its rows: an InlineAlert, or several. */
   notes?: (view: V) => ReactNode;
   /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
@@ -83,7 +85,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -175,6 +177,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             ))}
           </div>
         ) : null}
+        {ready?.(good ?? undefined)}
         {view?.error ? (
           <InlineAlert key="error" tone="error" text={good ? `${Many} can't be read now. These are the ones from before.` : `${Many} can't be read`} sources={[view.error]} {...alert} />
         ) : null}

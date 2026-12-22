@@ -29,16 +29,18 @@ export function recordHref(param: string, id: string): string {
 export function useHeldRecord(param: string, id: string | null): string | null {
   const [held, setHeld] = useState(id);
   const asking = useRef(false);
+  const holds = id !== held && held !== null && noteDraft(held) !== null;
+  // While it is drawn, not after: the panel and the rows change together, and focus stays on the row the keys moved to.
+  if (id !== held && !holds) setHeld(id);
   useLayoutEffect(() => {
-    if (id === held || asking.current) return;
-    if (!held || !noteDraft(held)) return setHeld(id);
+    if (!holds || asking.current) return;
     asking.current = true;
-    void mayDiscard(held).then((yes) => {
+    void mayDiscard(held!).then((yes) => {
       asking.current = false;
       const now = inAddress(param);
       if (yes) setHeld(now);
-      else if (now !== held) window.history[now ? "replaceState" : "pushState"](null, "", recordHref(param, held));
+      else if (now !== held) window.history[now ? "replaceState" : "pushState"](null, "", recordHref(param, held!));
     });
-  }, [param, id, held]);
-  return held;
+  }, [param, id, held, holds]);
+  return holds ? held : id;
 }

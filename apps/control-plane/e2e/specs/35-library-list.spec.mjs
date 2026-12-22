@@ -71,11 +71,9 @@ flow("library.typed", desktop, async ({ page, go }) => {
     await search(page).fill("payout");
     await row(page, "A note to type in").waitFor({ state: "detached" });
     await kept("after a search that hides its row");
-    await page.getByRole("button", { name: /^Type/ }).click();
-    await page.getByRole("option", { name: "Mission", exact: true }).click();
+    await page.getByRole("link", { name: /^Active missions/ }).click();
     await eventually(() => assert.match(query(page), /type=mission/));
     await kept("after a filter");
-    await search(page).fill("");
     for (const width of [1241, 1240, 1000, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await kept(`at ${width}px`);
@@ -174,21 +172,18 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   } else {
     await expectAccessible(page);
     assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the open row is marked");
-    // Beside the list the document moves along with the keys.
-    await page.keyboard.press("j");
-    await panel(page).getByRole("heading", { name: "Content health 13" }).waitFor();
-    await page.keyboard.press("k");
-    await panel(page).getByRole("heading", { name: "Content health 14" }).waitFor();
+    // Beside the list the document moves along with the keys, there and back.
+    await go(url("?type=report"));
+    await row(page, first).click();
+    for (const [key, title] of [["j", "Content health 13"], ["j", "Content health 12"], ["k", "Content health 13"], ["k", first]]) {
+      await page.keyboard.press(key);
+      await panel(page).getByRole("heading", { name: title, exact: true }).waitFor();
+      await eventually(async () => assert.equal(await focused(page), title, "focus goes along"));
+    }
   }
   await page.goBack();
-  if (!phone) {
-    await go(url());
-    await row(page, first).click();
-    await panel(page).waitFor();
-    await page.goBack();
-  }
   await panel(page).waitFor({ state: "detached" });
-  assert.equal(page.url(), url());
+  assert.equal(page.url(), url(phone ? "" : "?type=report"));
   await eventually(async () => assert.equal(await focused(page), first, "Back returns to the row"));
 });
 
@@ -304,11 +299,11 @@ flow("library.mark-all-read", desktop, async ({ page, go }) => {
     await go(url("?q=2026-12-1&type=report&project=ATLAS"));
     await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 13", "Content health 11"]));
     await press("Mark all read");
-    await page.getByText("Mark 2 reports read? Only the ones in this list.").waitFor();
+    await page.getByText("Mark 2 reports read?", { exact: true }).waitFor();
     await press("Cancel");
     assert.deepEqual(before, Array.from({ length: REPORTS }, (_, i) => header(i + 1)), "nothing is written before the answer");
     await press("Mark all read");
-    await afterWrite(page, dashboard.base, () => press("Mark read"));
+    await afterWrite(page, dashboard.base, () => page.getByRole("button", { name: "Mark read", exact: true }).press("Enter"));
     await eventually(async () => assert.equal(await rows(page).getByRole("img", { name: "Unread" }).count(), 0));
     assert.deepEqual(before.map((was, i) => [i + 1, was, header(i + 1)]).filter(([, was, now]) => was !== now).map(([i]) => i), [11, 13], "only the two that were shown");
     await page.getByRole("link", { name: `Unread reports · ${UNREAD - 2}` }).waitFor();

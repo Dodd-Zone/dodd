@@ -23,8 +23,8 @@ import { useTextHits } from "./use-text-hits";
 /** Another address of this page, without a step for Back and without a read of the page. */
 const goTo = (href: string) => window.history.replaceState(null, "", href);
 
-/** The ready-made filters, each with as many documents as it shows. The open document stays. */
-function Ready({ view }: { view: PageView<LibraryPage> }) {
+/** The ready-made filters, each with as many documents as it shows; the numbers come with the rows. The open document stays. */
+function Ready({ view }: { view?: PageView<LibraryPage> }) {
   const item = useSearchParams().get("item");
   const link = (label: string, filters: Record<string, string>, count?: number | null) => {
     const href = `/library?${new URLSearchParams({ ...filters, ...(item ? { item } : {}) })}`;
@@ -37,8 +37,8 @@ function Ready({ view }: { view: PageView<LibraryPage> }) {
   };
   return (
     <p className="dodd-page-links">
-      {link("Unread reports", { type: "report", status: "unread" }, view.counts.unread)}
-      {view.active ? link("Active missions", { type: "mission", status: view.active }, view.counts.active) : null}
+      {link("Unread reports", { type: "report", status: "unread" }, view?.counts.unread)}
+      {!view || view.active ? link("Active missions", { type: "mission", ...(view?.active ? { status: view.active } : {}) }, view?.counts.active) : null}
       {link("Last 7 days", { updated: "7d" })}
     </p>
   );
@@ -66,7 +66,7 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
   return (
     <InlineConfirm
       trigger={<Button disabledReason={ids.length ? undefined : "No unread report in this list"}>Mark all read</Button>}
-      question={`Mark ${counted(ids.length, "report")} read? Only the ones in this list${more > 0 ? `; ${more} more are under Show more` : ""}.`}
+      question={`Mark ${counted(ids.length, "report")} read?${more > 0 ? ` ${more} more are under Show more.` : ""}`}
       confirmLabel="Mark read" busy={busy} busyLabel="Marking…" onConfirm={() => void mark()}
     />
   );
@@ -114,9 +114,9 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
       events="/api/library/events"
       record={{ id, of: (d) => d.id, open }}
       toolbar={(shown, found) => ({ action: <MarkAllRead shown={shown} found={found} onChanged={readAll} /> })}
+      ready={(read) => <Ready view={read as PageView<LibraryPage> | undefined} />}
       notes={(read) => (
         <>
-          <Ready view={read as PageView<LibraryPage>} />
           {lost !== null ? (
             <InlineAlert
               tone="info" text="That view no longer exists; showing everything"
