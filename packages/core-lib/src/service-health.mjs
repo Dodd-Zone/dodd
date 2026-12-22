@@ -23,6 +23,7 @@ import path from "node:path";
 import { coreDist } from "./core-dist.mjs";
 import { publicSchedulerState } from "./embedded-scheduler.mjs";
 import { describeSchedulerLease, pidAlive, readJson, schedulerLeaseFile } from "./scheduler-lease.mjs";
+import { trimTrailingSeparators } from "./trim-text.mjs";
 
 export const HEALTH_SCHEMA = "dodd.health/1";
 /** A supervisor status file older than this (or from a dead supervisor) is ignored. */
@@ -67,7 +68,7 @@ export async function probeMcp(port, workspace, { timeoutMs = MCP_PROBE_TIMEOUT_
     if (!res.ok) return { live: false, state: "down", reason: "http-error" };
     const b = await res.json().catch(() => null);
     if (!(b?.ok === true && b?.service === "dodd-mcp")) return { live: false, state: "down", reason: "not-dodd-mcp" };
-    const norm = (p) => (p ? path.resolve(String(p)).replace(/[\\/]+$/, "").toLowerCase() : "");
+    const norm = (p) => (p ? trimTrailingSeparators(path.resolve(String(p))).toLowerCase() : "");
     if (norm(b.workspace) !== norm(workspace)) return { live: false, state: "foreign", reason: "another-workspace" };
     return {
       live: true,
