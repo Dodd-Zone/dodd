@@ -52,7 +52,7 @@ test("the Projects list", async () => {
 
   const strays = draw("", { labels: [{ label: "OLD", open: 3 }, { label: "side project", open: 1 }] }).html;
   assert.match(strays, /4 tasks use project labels that are not projects: OLD, side project</);
-  for (const link of ["/tasks?project=OLD", "/tasks?project=side%20project"]) assert.ok(strays.includes(`href="${link}"`), link);
+  for (const link of ["OLD", "side+project"]) assert.ok(strays.includes(`href="/tasks?view=list&amp;scope=open&amp;project=${link}"`), link);
   assert.match(draw("", { labels: [{ label: "OLD", open: 1 }] }).html, /1 task uses a project label that is not a project: OLD</);
   assert.match(draw("", { labels: ["A", "B", "C", "D"].map((label) => ({ label, open: 1 })) }).html, /4 tasks use [^<]*: A, B, C and 1 more<[\s\S]*4 sources/);
   assert.match(draw("", { partial: [{ name: "KITE", reason: "content/projects/kite/project.yaml is not valid", item: true }] }).html, /1 project could not be read: KITE</);

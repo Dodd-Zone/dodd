@@ -27,10 +27,10 @@ export function writeProjects(ws) {
   const now = Date.now();
   const day = (at) => new Date(at).toLocaleDateString("sv");
   let last = 0;
-  const task = (project, changed, { due, status = "todo" } = {}) => {
+  const task = (project, changed, { due, scheduled, status = "todo" } = {}) => {
     const id = `T-${String(++last).padStart(4, "0")}`;
     const at = new Date(changed).toISOString();
-    put(path.join(ws, "content", "tasks", `${id}-task.md`), `---\nid: ${id}\ntitle: Task ${last}${project ? ` of ${project}` : ""}\nstatus: ${status}\nowner: me\n${project ? `project: ${project}\n` : ""}${due ? `due: "${due}"\n` : ""}created: "${at}"\nupdated: "${at}"\n---\n`);
+    put(path.join(ws, "content", "tasks", `${id}-task.md`), `---\nid: ${id}\ntitle: Task ${last}${project ? ` of ${project}` : ""}\nstatus: ${status}\nowner: me\n${project ? `project: ${project}\n` : ""}${due ? `due: "${due}"\n` : ""}${scheduled ? `scheduled: "${scheduled}"\n` : ""}created: "${at}"\nupdated: "${at}"\n---\n`);
     return id;
   };
   put(path.join(ws, "dodd.config.yaml"), "moduleRoots: []\n");
@@ -44,7 +44,8 @@ export function writeProjects(ws) {
       put(path.join(ws, ".dodd", "decisions", `${id}.json`), JSON.stringify({ id, question: `Which way for ${key}, part ${i + 1}?`, options: ["This one", "That one"], allow_other: true, asked_by: { kind: "task", ref: ids[i] }, task_id: ids[i], created: new Date(now - HOUR).toISOString() }));
     }
   }
-  for (let i = 0; i < 6; i++) task(undefined, now - i * DAY);
+  // One is planned for later: it counts, and the list behind the count has to show it.
+  for (let i = 0; i < 6; i++) task(undefined, now - i * DAY, { scheduled: i === 5 ? day(now + 9 * DAY) : undefined });
 }
 
 /** Tasks under names that are not a project; returns the function that takes them away. */

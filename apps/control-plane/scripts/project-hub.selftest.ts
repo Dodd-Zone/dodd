@@ -146,6 +146,8 @@ void (async () => {
     assert.equal(projectState({ status: "active", overdue: 0, dueToday: 0, decisions: 0, lastActivity: at("2026-12-13T23:50:00Z") }, today, "Asia/Tokyo"), "On track", "the day is the workspace's");
     assert.equal(state({}), "Quiet");
     assert.deepEqual([state({ status: "paused", overdue: 3 }), state({ status: "archived", decisions: 1 })], ["Paused", "Archived"]);
+    assert.deepEqual([state({ tasksUnread: true, dueToday: 1 }), state({ tasksUnread: true, overdue: 1 })], ["Unknown", "Needs attention"]);
+    assert.deepEqual([state({ activityUnread: true }), state({ activityUnread: true, dueToday: 1 })], ["Unknown", "On track"]);
     const weight = (decisions: number | null, overdue: number, dueToday: number) => projectWeight({ status: "active", decisions, overdue, dueToday, lastActivity: null });
     assert.deepEqual([weight(1, 0, 0), weight(0, 1, 0), weight(0, 0, 1), weight(2, 3, 4), weight(null, 1, 0)], [3, 2, 1, 16, 2]);
   });
@@ -160,6 +162,40 @@ void (async () => {
     assert.ok(view.rows.every((p) => p.decisions === null && ["Needs attention", "Unknown", "Paused"].includes(p.state)), JSON.stringify(view.rows.map((p) => p.state)));
     assert.equal(view.counts.attention, null);
     assert.ok(view.partial.some((p) => p.name === "Decisions"));
+  });
+
+  await check("a task file that can't be read is named, is no task without a project, and its project is not called quiet", async () => {
+    put("content/projects/solo/project.yaml", "version: 1\nkey: SOLO\nname: Solo\n");
+    const file = "content/tasks/T-0901-late.md";
+    const task = (labels: string) => `---\nid: T-0901\nkey: SOLO-1\ntitle: Late\nstatus: todo\nowner: me\nproject: SOLO\ndue: "2020-01-01"\nlabels: ${labels}\n---\n`;
+    const solo = async () => {
+      const view = await loadProjectsPage();
+      const { open, overdue, state } = view.rows.find((p) => p.key === "SOLO")!;
+      return { view, is: [open, overdue, state] };
+    };
+    put(file, task("[a]"));
+    const good = await solo();
+    assert.deepEqual(good.is, [1, 1, "Needs attention"]);
+    put(file, task("[a"));
+    const { view, is } = await solo();
+    assert.deepEqual(is, [0, 0, "Unknown"]);
+    assert.equal(view.counts.unfiled, good.view.counts.unfiled);
+    assert.equal(view.counts.attention, null, "one more may need attention");
+    const named = view.partial.find((p) => p.name === "Task T-0901");
+    assert.ok(named?.reason.startsWith(`${file} can't be read: `) && named.reason.endsWith("Correct the file, then retry."), JSON.stringify(view.partial));
+    assert.equal(view.partial.length, good.view.partial.length + 1);
+    fs.rmSync(path.join(root, file));
+    fs.rmSync(path.join(root, "content/projects/solo"), { recursive: true });
+  });
+
+  await check("with task settings that can't be used, no label is called unknown, and the alert says what that does to the numbers", async () => {
+    const file = path.join(root, "content/tasks/settings.yaml");
+    const was = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, "projects: [\n");
+    const view = await loadProjectsPage();
+    fs.writeFileSync(file, was);
+    assert.deepEqual(view.labels, []);
+    assert.match(view.partial.find((p) => p.name === "Task settings")!.reason, /^content\/tasks\/settings\.yaml can't be used: .*numbers can be too high/);
   });
 
   await check("U8: a project's detail, and no detail for an unknown key", () => {

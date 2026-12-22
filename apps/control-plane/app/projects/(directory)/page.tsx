@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Suspense } from "react";
+import { scopeHref } from "@dodd/tasks/selectors";
 import { ProjectsList } from "@/components/projects/ProjectsList";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { loadProjectsPage } from "@/lib/pages/projects";
@@ -16,7 +17,7 @@ async function Counts() {
   if (error || projects === null) return null;
   const all = `${counted(projects, "project")}${attention ? ` · ${attention} ${attention === 1 ? "needs" : "need"} attention` : ""}`;
   if (!unfiled) return all;
-  return <><span data-part="wide">{all} · </span><Link href="/tasks?unfiled=1">{counted(unfiled, "task")} without a project</Link></>;
+  return <><span data-part="wide">{all} · </span><Link href={scopeHref("open", { unfiled: true })}>{counted(unfiled, "task")} without a project</Link></>;
 }
 
 export default function ProjectsPage() {

@@ -28,6 +28,8 @@ after(() => {
 const url = (query = "") => `${dashboard.base}/projects${query}`;
 /** With the key: a click right after the button appeared is taken for the second half of a double click. */
 const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
+/** The list behind a number has as many tasks as the number says. */
+const expectTasks = (page, n) => eventually(async () => assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), n));
 const line = (page) => page.locator(".topbar p");
 
 flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
@@ -78,7 +80,19 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(box.height >= 44, `the link is ${box.height}px high`);
     await page.touchscreen.tap(box.x + box.width / 2, box.y + 4);
   } else await loose.click();
-  await page.waitForURL("**/tasks?unfiled=1");
+  await page.waitForURL("**/tasks?**unfiled=1");
+  await expectTasks(page, 6);
+  // More of them than the first view of Tasks shows.
+  const clean = writeLabels(ws, Array(12).fill("OLD"));
+  try {
+    await go(url());
+    await page.getByText("12 tasks use a project label that is not a project: OLD").waitFor();
+    await page.getByRole("link", { name: "Open OLD" }).click();
+    await page.waitForURL("**/tasks?**project=OLD");
+    await expectTasks(page, 12);
+  } finally {
+    clean();
+  }
 });
 
 flow("projects.widths", desktop, async ({ page, go }) => {

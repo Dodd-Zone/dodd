@@ -17,19 +17,24 @@ export interface ProjectWork {
   decisions: number | null;
   /** The last change of its tasks, missions and sessions, in ms. */
   lastActivity: number | null;
+  /** A task file of this project can't be read: the task may be overdue. */
+  tasksUnread?: boolean;
+  /** Missions and sessions can't be read: the last change may be later. */
+  activityUnread?: boolean;
 }
 export type ProjectState = "Needs attention" | "On track" | "Quiet" | "Paused" | "Archived" | "Unknown";
 
 /**
  * A project needs attention while a decision waits for you or a task is overdue, is on track while a task is due today or something
- * changed today or yesterday, and is quiet otherwise. While the decisions can't be read, only an overdue task is certain.
+ * changed today or yesterday, and is quiet otherwise. "Unknown" is a project where something that can't be read could change that.
  */
-export function projectState({ status, overdue, dueToday, decisions, lastActivity }: ProjectWork, today: string, timeZone: string): ProjectState {
+export function projectState({ status, overdue, dueToday, decisions, lastActivity, tasksUnread, activityUnread }: ProjectWork, today: string, timeZone: string): ProjectState {
   if (status === "paused") return "Paused";
   if (status === "archived") return "Archived";
   if (overdue || decisions) return "Needs attention";
-  if (decisions === null) return "Unknown";
-  return dueToday || (lastActivity && dateInZone(lastActivity, timeZone) >= addDays(today, -1)) ? "On track" : "Quiet";
+  if (decisions === null || tasksUnread) return "Unknown";
+  if (dueToday || (lastActivity && dateInZone(lastActivity, timeZone) >= addDays(today, -1))) return "On track";
+  return activityUnread ? "Unknown" : "Quiet";
 }
 
 /** What comes first: a decision counts most, then an overdue task, then one that is due today. Equal ones stand by their last change. */
@@ -52,26 +57,28 @@ export interface ProjectsPage {
 export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } as ProjectsPage, async () => {
   const read = await loadProjects();
   if (!read.ok) throw new Error(read.error);
-  const { projects, invalid, unassigned, otherLabels } = read.model;
+  const { projects, invalid, unassigned, otherLabels, unreadable } = read.model;
   const { questions, items, settings } = read.unread;
   const [today, timeZone] = [workspaceToday(), workspaceTimeZone()];
   const rows = projects.map(({ key, name, purpose, status, open, late: overdue, dueToday, questions: waiting, lastActivity }): ListedProject => {
-    const work = { status, overdue, dueToday, decisions: questions ? null : waiting, lastActivity };
+    const work = { status, overdue, dueToday, decisions: questions ? null : waiting, lastActivity, tasksUnread: unreadable.some((t) => t.project === key), activityUnread: Boolean(items) };
     return { key, name, purpose, open, ...work, state: projectState(work, today, timeZone), weight: projectWeight(work) };
   });
   return {
     rows,
-    labels: otherLabels,
+    // Without the settings, a project that only they name would be called no project.
+    labels: settings ? [] : otherLabels,
     counts: {
       projects: rows.length,
-      attention: questions ? null : rows.filter((r) => r.state === "Needs attention").length,
+      attention: questions || unreadable.length ? null : rows.filter((r) => r.state === "Needs attention").length,
       unfiled: unassigned,
     },
     partial: [
       ...invalid.map(({ file, key, open }) => ({ name: key, reason: `${file} is not a valid project file. ${open ? `${counted(open, "open task")} of this project ${open === 1 ? "is" : "are"} not in the list. ` : ""}Correct the file, then retry.`, item: true })),
+      ...unreadable.map(({ id, path, why }) => ({ name: `Task ${id}`, reason: `${path} can't be read: ${why}. The task is in none of the numbers. Correct the file, then retry.` })),
       ...(questions ? [{ name: "Decisions", reason: questions }] : []),
       ...(items ? [{ name: "Missions and sessions", reason: `${items}. The last activity is that of the tasks only.` }] : []),
-      ...(settings ? [{ name: "content/tasks/settings.yaml", reason: settings }] : []),
+      ...(settings ? [{ name: "Task settings", reason: `content/tasks/settings.yaml can't be used: ${settings.split("\n")[0]!.replace(/[.:]$/, "")}. Projects that only this file names are missing, and numbers can be too high: a status of your own for finished tasks counts as open.` }] : []),
     ],
   };
 });

@@ -83,7 +83,9 @@ export interface ProjectsModel {
   invalid: { file: string; key: string; open: number }[];
   /** Open tasks with no project. */
   unassigned: number;
-  /** Open tasks whose stored project label no project claims (the store keeps a free-text label as it is). With the projects' own, `unassigned` and `invalid` they are every open task. */
+  /** Task files that can't be read, in no other number here. `project`: the project of their key, if that can still be read. */
+  unreadable: { id: string; path: string; why: string; project: string | null }[];
+  /** Open tasks whose stored project label no project claims (the store keeps a free-text label as it is). With the projects' own, `unassigned` and `invalid` they are every open task that can be read. */
   otherLabels: { label: string; open: number }[];
 }
 
@@ -105,7 +107,9 @@ export interface ProjectInput {
 const MAX_LINES = 12;
 
 export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (key: string) => ProjectDetail | null } {
-  const { tasks, projectOf, today } = input;
+  const { projectOf, today } = input;
+  // The store stands in for a file it can't read with an open task that has no project: nothing true could be counted from it.
+  const tasks = input.tasks.filter((t) => !t.broken);
   const line = (t: Task): ProjectTaskLine => ({
     id: t.id, key: t.key ?? t.id, title: t.title, status: t.status, statusLabel: input.statusLabels[t.status] ?? t.status,
     ...(t.due ? { due: t.due } : {}), late: isOverdue(t, today), updated: t.updated,
@@ -183,6 +187,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     otherLabels: [...strays].map(([label, open]) => ({ label, open })).sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)),
     invalid: invalid.map(({ file, key, open }) => ({ file, key, open })),
     unassigned: tasks.filter((t) => !projectOf(t.project) && isOpen(t)).length,
+    unreadable: input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOf(t.key?.replace(/-\d+$/, "")) }] : [])),
     detail(key) {
       if (!keys.includes(key)) return null;
       const mine = byProject.get(key) ?? [];

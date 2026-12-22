@@ -4,6 +4,7 @@
 // Pinned by scripts/projects-list.selftest.ts and e2e/specs/29-projects-list.spec.mjs.
 
 import Link from "next/link";
+import { scopeHref } from "@dodd/tasks/selectors";
 import { InlineAlert, ProjectRow, TextLink } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
@@ -32,7 +33,7 @@ function OtherLabels({ labels }: Pick<ProjectsPage, "labels">) {
       tone="warning"
       text={`${counted(tasks, "task")} ${tasks === 1 ? "uses" : "use"} ${labels.length === 1 ? "a project label that is not a project" : "project labels that are not projects"}: ${firstNames(labels.map((l) => l.label), LINKED)}`}
       sources={labels.length > LINKED ? labels.map(({ label, open }) => ({ name: label, reason: counted(open, "open task") })) : undefined}
-      action={labels.slice(0, LINKED).map(({ label }) => <TextLink key={label} as={Link} href={`/tasks?project=${encodeURIComponent(label)}`} kind="filter" label={`Open ${label}`} />)}
+      action={labels.slice(0, LINKED).map(({ label }) => <TextLink key={label} as={Link} href={scopeHref("open", { project: label })} kind="filter" label={`Open ${label}`} />)}
     />
   );
 }
