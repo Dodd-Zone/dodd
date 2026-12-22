@@ -969,7 +969,8 @@ node ops/scripts/leak-scan.mjs --require-denylist
 ```
 
 It checks tracked files for emails, tokens, personal paths and denylisted org
-terms. Matches of denylisted terms are masked unless `LEAK_SCAN_SHOW=1`. A real
+terms. Before a push, `--push` reads the commits and the branch name instead
+([shipping.md](shipping.md), "The scan before a push"). Matches of denylisted terms are masked unless `LEAK_SCAN_SHOW=1`. A real
 value in the core moves to module config, `identity`, `.env` or a pack.
 
 The denylist is private and lives in the owner's layout (a pack's `leak-denylist.txt`, or
