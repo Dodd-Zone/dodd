@@ -42,6 +42,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   const root = useRef<HTMLDivElement>(null);
   const zone = useWorkspaceZone() ?? "UTC";
   const query = useSearchParams();
+  // The kit gets what arrived and not the promise: only one component can wait for the same one.
   const arrived = usePageView<FeedPage>(given, { rows: [], projects: [], read: "", more: false });
   const [view, setView] = useState(arrived?.error ? null : arrived);
   if (arrived && !arrived.error && arrived !== view) setView(arrived);
@@ -78,7 +79,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   return (
     <div ref={root} className="dodd-page feed" aria-busy={reading}>
       <ListPage<FeedPage>
-        view={given}
+        view={arrived ?? undefined}
         noun={["event", "events"]}
         layout={FEED_LAYOUT}
         fields={fields}
@@ -96,7 +97,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         )}
       />
       {narrowed && !view?.rows.length ? (
-        <Button onClick={(e) => {
+        <Button className="feed-clear" onClick={(e) => {
           refuseSecondPress(e.nativeEvent);
           write(CLEAR);
           root.current?.querySelector<HTMLElement>("input[type='search']")?.focus();

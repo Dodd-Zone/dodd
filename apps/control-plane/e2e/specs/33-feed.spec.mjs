@@ -1,0 +1,325 @@
+// The Feed on the page kit (what every list does is spec 27), over a workspace of its own whose log grows here.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { count, expectAccessible, expectKeyboard, expectWidths, focused, links, openedRow, openList, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-feed-")));
+const desktop = { server: "empty", kinds: ["desktop"] };
+const HOMES = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"];
+/** A workspace and its dashboard, with a clock so many hours east of UTC. */
+async function serve(name, east) {
+  const ws = path.join(root, name);
+  const homes = Object.fromEntries(HOMES.map((h) => [h, path.join(root, "homes", name, h)]));
+  for (const dir of [ws, ...Object.values(homes)]) fs.mkdirSync(dir, { recursive: true });
+  const made = spawnSync(process.execPath, ["--import", "tsx", path.join(app, "e2e", "fixtures", "feed.ts"), ws, homes.CLAUDE_CONFIG_DIR, String(east * 60)], { cwd: app, encoding: "utf8", windowsHide: true });
+  assert.equal(made.status, 0, made.stderr);
+  // In "Etc/GMT-3" the clock is three hours ahead of UTC.
+  const TZ = `Etc/GMT${east > 0 ? "-" : "+"}${Math.abs(east)}`;
+  return { ws, ...(await startDashboard({ app, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { TZ, DODD_WIDGET: "0", ...homes } }) })) };
+}
+let main;
+// There it is between 14:00 and 15:00, or from 21:00 UTC on 10 hours earlier: the day has begun, and does not end during the test.
+const NOON = 14 - new Date().getUTCHours();
+before(async () => { main = await serve("main", NOON < -12 ? NOON + 12 : NOON); });
+after(() => {
+  main?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const url = (query = "") => `${main.base}/activity${query}`;
+const query = (page) => decodeURIComponent(new URL(page.url()).search);
+const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
+const search = (page) => page.getByRole("searchbox", { name: "Search the feed" });
+const total = (page, n) => eventually(async () => assert.equal(await rows(page).count(), n));
+const row = (page, words) => rows(page).filter({ hasText: words }).first();
+const topOf = async (locator) => Math.round((await locator.boundingBox()).y);
+const logOf = (ws) => path.join(ws, ".dodd", "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`);
+let added = 0;
+const add = (title, ws = main.ws) => fs.appendFileSync(logOf(ws), `${JSON.stringify({ at: new Date().toISOString(), kind: "inbox.captured", ref: `inbox/new-${++added}.md`, title, detail: "capture", actor: "claude", via: "mcp" })}\n`);
+/** Takes back what a test added to the log: tests share it. */
+const restoring = async (body, file = logOf(main.ws)) => {
+  const was = fs.readFileSync(file);
+  try { await body(); } finally { fs.writeFileSync(file, was); }
+};
+const tick = async (page, filter, ...names) => {
+  await page.getByRole("combobox", { name: new RegExp(`^${filter}`) }).click();
+  for (const name of names) await page.getByRole("option", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+};
+
+flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  await openList(page, go, url());
+  await total(page, 50);
+  assert.equal(await count(page), "50", "there are more: no number for all of them");
+  const shift = await page.evaluate(() => globalThis.shift);
+  assert.ok(shift < 0.05, `layout shift ${shift}`);
+
+  // One sentence for each kind, and its record.
+  const EVENTS = [
+    ["11:48", "Task", 'ATLAS-139 "Duplicate refund on retry" closed', "Agent", "/tasks?task=T-0001"],
+    ["11:02", "Review", 'Answered "Ship the NOVA rate table before or after the freeze?": After', "Me", "/review?tab=history&item=question%3AQ-nova0001"],
+    ["09:12", "Session", '"Retry payouts after bank timeout" started', "Agent", "/sessions?id=c1a0de00-0000-4000-8000-000000000001"],
+    ["08:40", "Release", "core 0.61.0 installed", "", "/system?tab=versions"],
+    ["07:00", "Job", "daily-brief ran", "Job", "/system?job=daily-brief&run="],
+    ["03:00", "Job", "ledger-check failed: The report folder can't be read", "Job", "/system?job=ledger-check&run="],
+    ["02:00", "Job", "backup-nightly ran", "Job", "/system?job=backup-nightly&run="],
+    ["18:30", "Roadmap", 'Step "Retry payouts" moved to done', "Agent", "/roadmaps/payments-2027#stream-core"],
+    ["16:10", "Inbox", 'Note captured "Talking points for the NOVA checkout review"', "Me", "/inbox?note=inbox%2Fnova-review.md"],
+    ["15:05", "Mission", '"Refund flow cleanup" moved to active', "Agent", "/missions/2026-12-01-refund-flow"],
+    ["14:05", "Review", 'Approved lesson "Confirm webhook signatures"', "Me", "/review?tab=history&item=lesson%3Aconfirm-webhook-signatures"],
+    ["11:20", "Task", 'NOVA-88 "Rate table for the new year" changed: due date', "Me", "/tasks?task=T-0002"],
+  ];
+  for (const [i, [time, type, words, who, href]] of EVENTS.entries()) {
+    const said = await rows(page).nth(i).evaluate((e) => ["time", ".dodd-tag", "[data-part='name']", "[data-part='cell']"].map((s) => e.querySelector(s).textContent.replace(/\s+/g, " ").trim()));
+    assert.deepEqual(said, [time, type, words, who]);
+    assert.ok((await links(page).nth(i).getAttribute("href")).startsWith(href), words);
+  }
+  const gone = row(page, "Old retry flag");
+  assert.deepEqual([await gone.locator("a").count(), await text(gone)], [0, '09:30 Task ORBIT-12 "Old retry flag" moved to the trash Command line']);
+  assert.equal(await rows(page).locator("a, button").count(), 49, "one row is one link");
+  const heads = await page.locator(".feed").getByRole("heading", { level: 2 }).allTextContents();
+  assert.deepEqual(heads.slice(0, 2), ["Today", "Yesterday"]);
+  assert.match(heads[2], /^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/);
+  await expectAccessible(page);
+  if (!phone) return expectKeyboard(page);
+
+  // Two lines: time, type and who, then the sentence. All of it opens the record.
+  const at = await rows(page).first().evaluate((e) => ["time", ".dodd-tag", "[data-part='cell']", "[data-part='name']"].map((s) => { const r = e.querySelector(s).getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+  assert.ok(Math.abs(at[0] - at[1]) < 3 && Math.abs(at[1] - at[2]) < 3 && at[3] > at[0] + 10, JSON.stringify(at));
+  // The link's box is its words; what it covers is the row, as the press on its corner shows.
+  await expectTargets(page, { scope: ".feed", allow: ".dodd-row" });
+  assert.ok(Math.min(...await rows(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))) >= 44);
+  const box = await rows(page).first().boundingBox();
+  await page.touchscreen.tap(box.x + box.width - 6, box.y + 6);
+  await openedRow(page);
+  assert.equal(new URL(page.url()).pathname, "/tasks");
+});
+
+flow("feed.records", desktop, async ({ page, go }) => {
+  // What each kind of row opens, as the page shows it. Review does not list lessons or questions in its history yet.
+  for (const [words, address, there] of [
+    ["closed", "/tasks?task=T-0001", "Duplicate refund on retry"],
+    ["Retry payouts after", "/sessions?id=c1a0de00-0000-4000-8000-000000000001", "Retry payouts after bank timeout"],
+    ["installed", "/status?tab=versions", "Core"],
+    ["ledger-check", "/system?job=ledger-check&run=", "1 run: 1 failed"],
+    ["Step", "/roadmaps/payments-2027#stream-core", "Core"],
+    ["Talking points", "/inbox?note=inbox/nova-review.md", "Talking points for the NOVA checkout review"],
+    ["Refund flow", "/missions?mission=2026-12-01-refund-flow", "Refund flow cleanup"],
+  ]) {
+    await go(url());
+    await row(page, words).locator("a").click();
+    await openedRow(page);
+    await eventually(() => assert.ok(decodeURIComponent(page.url().slice(main.base.length)).startsWith(address), `${words}: ${page.url()}`));
+    await page.locator("main").getByText(there).first().waitFor();
+  }
+});
+
+flow("feed.address", desktop, async ({ page, go }) => {
+  const reads = [];
+  page.on("request", (r) => { if (r.url().includes("_rsc=") && new URL(r.url()).pathname === "/activity") reads.push(r.url()); });
+  await go(url());
+  await search(page).pressSequentially("nova", { delay: 60 });
+  await total(page, 43);
+  assert.equal(reads.length, 1, "it reads once, when typing pauses");
+  assert.deepEqual([query(page), await search(page).inputValue(), await focused(page)], ["?q=nova", "nova", "Search the feed"]);
+
+  await tick(page, "Type", "Review", "Inbox");
+  await total(page, 2);
+  assert.equal(query(page), "?q=nova&type=review,inbox");
+  assert.equal(await count(page), "2");
+  await page.getByRole("combobox", { name: /^Type/ }).getByText("2", { exact: true }).waitFor();
+  await page.reload();
+  await total(page, 2);
+  assert.equal(await search(page).inputValue(), "nova", "a reload shows the same");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await total(page, 50);
+  assert.deepEqual([query(page), await search(page).inputValue()], ["", ""]);
+
+  await tick(page, "Project", "No project");
+  await eventually(async () => assert.deepEqual([query(page), (await rows(page).allInnerTexts()).some((t) => t.includes("ATLAS-139"))], ["?project=none", false]));
+  await go(url("?project=ORBIT&who=agent"));
+  await total(page, 3);
+
+  // Show more in place, and Back to one of several rows with the same record.
+  await go(url());
+  await page.getByRole("button", { name: "Show more" }).click();
+  await total(page, 100);
+  assert.equal(query(page), "?limit=100");
+  const link = links(page).nth(80);
+  await link.scrollIntoViewIfNeeded();
+  const was = [await link.getAttribute("data-event"), await page.locator(".page-container").evaluate((e) => e.scrollTop)];
+  await link.click();
+  await openedRow(page);
+  await page.goBack();
+  await eventually(async () => assert.deepEqual(await page.evaluate(() => [document.activeElement.dataset.event, document.querySelector(".page-container").scrollTop]), was));
+  await total(page, 100);
+  // With the key: a press where the button was counts as the second one of a double click for half a second.
+  await page.getByRole("button", { name: "Show more" }).press("Enter");
+  await page.getByText("That's everything").waitFor();
+  const all = await rows(page).count();
+  assert.equal(await count(page), `${all} of ${all}`, "now the number of all is known");
+
+  // Old addresses.
+  for (const [old, now] of [["/activity?days=1", "?since=24h"], ["/activity?days=30&area=decision", "?since=30d&type=review"], ["/system?tab=activity&days=7&area=task", "?since=7d&type=task"], ["/system?tab=activity", ""]]) {
+    await go(`${main.base}${old}`);
+    await eventually(() => assert.deepEqual([new URL(page.url()).pathname, query(page)], ["/activity", now]));
+  }
+});
+
+flow("feed.range", desktop, async ({ page, go }) => {
+  await go(url("?since=24h"));
+  await page.getByText("Since yesterday", { exact: true }).waitFor();
+  assert.ok((await rows(page).count()) < 13);
+  await go(url("?since=7d&type=task"));
+  await page.getByText("The last 7 days", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Clear: The last 7 days" }).click();
+  await total(page, 50);
+  assert.deepEqual([query(page), await page.getByText("The last 7 days").count()], ["?type=task", 0]);
+});
+
+flow("feed.new-events", { server: "empty" }, async ({ page, phone, go }) => {
+  await restoring(async () => {
+    const follows = page.waitForResponse((r) => r.url().endsWith("/api/feed/events"));
+    await go(url());
+    await follows;
+    const scroller = page.locator(phone ? ".app" : ".page-container");
+    const arrives = async (words) => { add(words); await row(page, words).waitFor({ state: "attached" }); };
+    // At the very top, where the browser itself would let the rows move down.
+    const held = row(page, "daily-brief");
+    if (!phone) {
+      await held.hover();
+      const was = await topOf(held);
+      await arrives("While the pointer is on a row");
+      assert.equal(await topOf(held), was, "the row under the pointer");
+      assert.equal(await held.evaluate((e) => e.matches(":hover")), true);
+      await page.mouse.move(5, 5);
+    }
+    await scroller.evaluate((e) => { e.scrollTop = 0; });
+    await held.locator("a").evaluate((e) => e.focus({ preventScroll: true }));
+    const [name, top] = [await focused(page), await topOf(held)];
+    await arrives("While a row has the focus");
+    assert.deepEqual([await focused(page), await topOf(held)], [name, top], "the row with the focus");
+    // Further down, with neither: what is read stays.
+    await held.locator("a").evaluate((e) => e.blur());
+    await scroller.evaluate((e) => { e.scrollTop = 1200; });
+    const read = rows(page).nth(24);
+    const id = await read.locator("a").getAttribute("data-event");
+    const same = page.locator(".dodd-row", { has: page.locator(`[data-event="${id}"]`) });
+    const y = await topOf(same);
+    await arrives("While somebody reads");
+    assert.equal(await topOf(same), y, "the rows in view");
+    // At the top and with nobody on a row, the new one is simply there.
+    await scroller.evaluate((e) => { e.scrollTop = 0; });
+    await arrives("And one more");
+    assert.match(await text(rows(page).first()), /And one more/);
+  });
+  // A list that does not fill the page can't be scrolled.
+  await restoring(async () => {
+    await go(url("?q=points"));
+    await total(page, 1);
+    const only = rows(page).first();
+    await only.locator("a").focus();
+    const was = await topOf(only);
+    add("More points");
+    await total(page, 2);
+    assert.equal(await topOf(rows(page).nth(1)), was);
+  });
+});
+
+flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
+  await go(url("?q=nothing-has-this"));
+  await page.getByText("No events match these filters").waitFor();
+  assert.equal(await count(page), "0");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await total(page, 50);
+  assert.deepEqual([query(page), await focused(page)], ["", "Search the feed"]);
+
+  // "Me" is known only since the log says how a line came in.
+  await go(url("?who=me&type=mission"));
+  const since = new Date(Date.now() - 5 * 86_400_000 + (NOON < -12 ? NOON + 12 : NOON) * 3600_000);
+  const day = `${since.getUTCDate()} ${since.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}`;
+  await page.getByText(new RegExp(`^Dodd records who did something since ${day}( \\d{4})?\\.$`)).waitFor();
+
+  // A source that can't be read is named, and the others stay.
+  const receipt = path.join(main.ws, ".dodd", "updates", "history", "b.json");
+  fs.writeFileSync(receipt, "{");
+  try {
+    await go(url());
+    const alert = page.locator(".feed").getByRole("status").filter({ hasText: "could not be read" }).first();
+    await alert.waitFor();
+    assert.match(await alert.textContent(), /Some of this page could not be read: Releases/);
+    await total(page, 50);
+    if (phone) await expectAccessible(page);
+  } finally {
+    fs.rmSync(receipt);
+  }
+  await page.getByText("could not be read").first().waitFor({ state: "detached" }); // the page follows that folder
+
+  // No network: what was read stays, also when something else is chosen.
+  await go(url());
+  await total(page, 50);
+  await page.context().setOffline(true);
+  await search(page).fill("nova");
+  await page.getByText("The dashboard does not answer").waitFor();
+  await total(page, 50);
+  assert.equal(await search(page).inputValue(), "nova");
+  await page.context().setOffline(false);
+  await page.getByRole("button", { name: "Retry" }).press("Enter"); // an alert refuses the pointer at first: it may have come under it
+  await total(page, 43);
+  assert.equal(await page.getByText("The dashboard does not answer").count(), 0);
+});
+
+flow("feed.first-load", desktop, async ({ page }) => {
+  // The page is sent before the feed is read: the toolbar works and the rows have their place.
+  const html = new TextDecoder();
+  let sent = "";
+  for await (const part of (await fetch(url())).body) {
+    sent += html.decode(part, { stream: true });
+    if (sent.includes("Loading events")) break;
+  }
+  assert.ok(sent.includes("Search the feed") && !sent.includes("Duplicate refund"));
+  await page.goto(url("?type=job"), { waitUntil: "commit" });
+  await total(page, 3);
+});
+
+flow("feed.widths", { ...desktop, timeout: 180_000 }, async ({ page, go }) => {
+  await go(url("?since=30d&type=task,job"));
+  await expectWidths(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await expectNotClipped(page);
+});
+
+// A clock on which it is already tomorrow, or still yesterday: the days are its own.
+flow("feed.zone", desktop, async ({ page, go }) => {
+  const hour = new Date().getUTCHours();
+  const east = hour >= 11 ? 14 : -12;
+  const other = await serve("zone", east);
+  try {
+    const add2 = (at, title) => fs.appendFileSync(path.join(other.ws, ".dodd", "activity", `${at.toISOString().slice(0, 7)}.jsonl`), `${JSON.stringify({ at: at.toISOString(), kind: "inbox.captured", ref: "inbox/x.md", title })}\n`);
+    const local = Math.floor((Date.now() + east * 3600_000) / 86_400_000) * 86_400_000 - east * 3600_000;
+    assert.notEqual(new Date(Date.now() + east * 3600_000).getUTCDate(), new Date().getUTCDate(), "the date differs from UTC");
+    add2(new Date(local + 60_000), "Just after midnight");
+    add2(new Date(local - 60_000), "Just before midnight");
+    await go(`${other.base}/activity?q=midnight`);
+    await total(page, 2);
+    const groups = await page.locator(".feed details").allInnerTexts();
+    assert.deepEqual(groups.map((g) => g.replace(/\s+/g, " ").trim()), ['Today 00:01 Inbox Note captured "Just after midnight"', 'Yesterday 23:59 Inbox Note captured "Just before midnight"']);
+  } finally {
+    other.stop();
+  }
+});

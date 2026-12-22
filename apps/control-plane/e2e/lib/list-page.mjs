@@ -49,7 +49,7 @@ export async function expectWidths(page, widths = WIDTHS) {
 }
 
 /** The record is on the screen in place of the list. Its address comes earlier, and Back during that time is another case. */
-export const openedRow = (page) => page.locator(".dodd-page").waitFor({ state: "detached" });
+export const openedRow = (page) => page.locator(".dodd-page").first().waitFor({ state: "detached" });
 
 /** With the keys only: from the search through the filters to a row, into it, and Back to the same row. */
 export async function expectKeyboard(page) {

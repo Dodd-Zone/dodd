@@ -16,6 +16,8 @@
 
 /* The place of a reader is kept by components/activity/use-feed-place.ts. */
 .feed [data-part='rows'] { overflow-anchor: none; }
+/* Under the kit's empty text, which has no place for it. */
+.feed-clear { display: flex; margin: var(--dodd-space-md) auto 0; }
 /* "Type: All" is a choice, too. */
 .feed .dodd-select > [data-none] [data-part='value'] { color: var(--dodd-color-text); }
 
