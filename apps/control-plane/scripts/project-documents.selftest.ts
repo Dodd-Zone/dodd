@@ -1,3 +1,4 @@
+// @selftest react-server
 // Project documents and the bridge route (gh-contract 4.3, tests V2-V7, U3, U4), through the
 // real route handlers on a temp workspace: mounts refuse links and paths outside the
 // project; a report's own scripts match no hash; the policy is in the response headers with
