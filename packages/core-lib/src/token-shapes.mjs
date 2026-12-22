@@ -17,8 +17,9 @@
 // matched is still found, and the cost is linear.
 
 // A token starts at a word boundary, or right after an escape whose last character is a letter or
-// digit, where there is none: a terminal code ([32m, [K; its escape character may be raw, written out
-// or already stripped; 60 characters hold a 24-bit text and background colour), a written-out \n, \r, \t or \u0022, or a percent-encoded character (%3D).
+// digit, where there is none: a written-out \n, \r, \t or \u0022, a percent-encoded character (%3D), or
+// a terminal code ([32m, [K), whose escape character may be raw, written out or already stripped. The
+// 60 characters of a code hold a 24-bit text and background colour.
 const ESCAPE = String.raw`(?<=\[[0-9;:]{0,60}[mK]|\\(?:[nrt]|u[0-9A-Fa-f]{4})|%[0-9A-Fa-f]{2})`;
 const START = String.raw`(?:\b|${ESCAPE})`;
 
