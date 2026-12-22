@@ -24,7 +24,7 @@ export interface MetricOptions {
     /** "since yesterday". */
     since: string;
   };
-  /** Which way is good. The change is then called better or worse, and `down` also shows "lower is better". */
+  /** Which way is good. A change for the better is emerald, any other one grey; `down` also shows "lower is better". */
   better?: (typeof FIXED.better)[number];
   note?: string | null;
   /** One number a day, oldest first. `loading` while it is read: a card then keeps the room of the line. */
@@ -66,14 +66,14 @@ export function metricTree({ label, value, href, tone = 'neutral', change, bette
     const amount = textOf(moved.amount) || String(Number(Math.abs(moved.by).toPrecision(12)));
     // Rounded down to nothing ("0 points"): then it is no change, and neither better nor worse.
     const by = /\d/.test(amount) && !/[1-9]/.test(amount) ? 0 : moved.by;
-    const verdict = by === 0 || !better ? '' : by > 0 === (better === 'up') ? ', better' : ', worse';
+    const verdict = by === 0 || !better ? '' : by > 0 === (better === 'up') ? 'better' : 'worse';
     trend.push(
-      el('span', [['data-part', 'trend'], ['aria-hidden', 'true']], [
+      el('span', [['data-part', 'trend'], ...(verdict ? [['data-verdict', verdict] as const] : []), ['aria-hidden', 'true']], [
         ...(by === 0 ? [] : [iconTree(by > 0 ? 'trending-up' : 'trending-down')]),
         el('span', [], by === 0 ? 'no change' : amount),
         el('span', [['data-part', 'since']], since),
       ]),
-      el('span', [['data-part', 'spoken']], `${by === 0 ? 'no change' : `${by > 0 ? 'up' : 'down'} ${amount}`} ${since}${verdict}`),
+      el('span', [['data-part', 'spoken']], `${by === 0 ? 'no change' : `${by > 0 ? 'up' : 'down'} ${amount}`} ${since}${verdict && `, ${verdict}`}`),
     );
   }
   const below = [better === 'down' ? 'lower is better' : '', textOf(note)].filter(Boolean).join(' · ');

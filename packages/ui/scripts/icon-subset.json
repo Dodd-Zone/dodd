@@ -10,6 +10,6 @@
     "alert-triangle", "world", "file-export"
   ],
   "extra": [
-    "command", "clock", "file-text", "calendar-time", "file-diff", "plug", "list", "layout-kanban", "message", "file", "check"
+    "command", "clock", "file-text", "calendar-time", "file-diff", "plug", "list", "layout-kanban", "message", "file", "check", "photo-off"
   ]
 }

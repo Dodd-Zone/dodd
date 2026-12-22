@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { toReact } from '../react.ts';
+import { refuseSecondPress } from '../second-press.ts';
 import { glyphTree } from '../status/glyphs.ts';
 import { textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
@@ -54,6 +55,7 @@ function Card({ toast: { id, tone = 'success', text, action }, onDismiss, tooSoo
   }, [id, text, failed, stays]);
   const press = (then?: () => void) => (e: MouseEvent) => {
     if (tooSoon(e)) return;
+    refuseSecondPress(e.nativeEvent);
     then?.();
     onDismiss(id);
   };
@@ -114,7 +116,9 @@ export function useToasts() {
   const last = useRef(0);
   const show = useCallback((toast: Omit<ToastItem, 'id'>): number => {
     const id = (last.current += 1);
-    setToasts((all) => [...all, { ...toast, id }]);
+    // The same failure again takes the place of the first one, and is announced again. One with an action stays: it may be about another record.
+    const same = (t: ToastItem) => !toast.action && !t.action && t.text === toast.text && (t.tone ?? 'success') === (toast.tone ?? 'success');
+    setToasts((all) => [...all.filter((t) => !same(t)), { ...toast, id }]);
     return id;
   }, []);
   const dismiss = useCallback((id: ToastItem['id']) => setToasts((all) => all.filter((t) => t.id !== id)), []);
