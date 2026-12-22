@@ -699,6 +699,11 @@ export function pushRepos(url) {
   return [repoOfUrl(url), repoAtEnd(url)].filter(Boolean);
 }
 
+/** The repo of a checkout for the guard's questions, from its origin's address; null for a local folder and another host. */
+export function repoOfOrigin(address) {
+  return /^[a-z]:[\\/]/i.test(address) ? null : (pushRepos(address)[0] ?? null);
+}
+
 /** `git push` options that take a separate value. */
 const PUSH_WITH_VALUE = new Set(["--repo", "-o", "--push-option", "--receive-pack", "--exec"]);
 
