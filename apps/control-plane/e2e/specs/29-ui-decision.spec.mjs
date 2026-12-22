@@ -166,3 +166,159 @@ describe("Properties line", { concurrency: true }, () => {
     }, { view });
   }
 });
+
+const review = (ex) => {
+  const live = ex("decision-bar", "review-live");
+  const bar = live.locator(".dodd-decision");
+  return { live, bar, title: live.getByRole("heading", { level: 2 }), tick: bar.getByRole("checkbox", { name: "I reviewed this revision" }), note: bar.getByRole("textbox", { name: "Note" }), button: (name) => bar.getByRole("button", { name, exact: true }) };
+};
+const decided = (page, next) => page.evaluate((n) => globalThis.doddDecision(n), next);
+const says = (bar, words) => bar.locator("[role=status]").filter({ hasText: words }).waitFor();
+
+describe("Decision bar", { concurrency: true }, () => {
+  check("a choice waits for what it needs, a double click decides once, and the result stands before the next item opens", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { bar, title, tick, note, button } = review(ex);
+    await settled(page);
+    assert.equal(await button("Approve").getAttribute("aria-disabled"), "true");
+    await button("Approve").click();
+    assert.deepEqual(await events(), []);
+    assert.match(await bar.textContent(), /Delivered to every session.*First tick “I reviewed this revision”/);
+    await tick.check();
+    await note.fill("Good example");
+    await settled(page);
+    await button("Approve").dblclick();
+    assert.deepEqual(await events(), ["approve r4 reviewed Good example"]);
+    await says(bar, "Applying decision…");
+    await hasFocus(bar, "the bar, when its button is gone");
+    await decided(page, { state: "applied", message: "Applied: now delivered" });
+    await says(bar, "Applied: now delivered");
+    await page.clock.runFor(1500);
+    assert.equal((await events()).length, 1, "the next item waits until the words were heard");
+    assert.equal(await title.textContent(), "verify-before-claiming");
+    await page.clock.runFor(1000);
+    assert.deepEqual((await events()).slice(1), ["by itself"]);
+    await hasFocus(title, "the heading of the next item");
+    assert.equal(await title.textContent(), "confirm-webhook-signatures");
+    assert.deepEqual([await tick.isChecked(), await note.inputValue()], [false, ""], "nothing goes over to it");
+    // Next opens it at once, and only once.
+    await tick.check();
+    await settled(page);
+    await button("Approve").click();
+    await decided(page, { state: "applied" });
+    await settled(page);
+    await button("Next · 1 waiting").dblclick();
+    await page.clock.runFor(5000);
+    assert.deepEqual((await events()).slice(2), ["approve r1 reviewed", "next"]);
+    assert.equal(await title.textContent(), "prefer-idempotency-keys");
+    await tick.check();
+    await button("Approve").click();
+    await decided(page, { state: "applied" });
+    await says(bar, "Queue clear · nothing waits for you");
+    await bar.getByRole("link", { name: "Back to Overview" }).waitFor();
+  });
+
+  check("a new revision takes the ticks and the choices away, says so, and keeps what was typed", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { bar, tick, note, button } = review(ex);
+    await settled(page);
+    await tick.check();
+    await note.fill("Half a thought");
+    await decided(page, { revision: "r5" });
+    await says(bar, "An agent updated this change; review the new revision");
+    assert.equal(await button("Approve").count(), 0);
+    await hasFocus(bar, "the bar");
+    await settled(page);
+    await button("Review r5").click();
+    assert.deepEqual([await tick.isChecked(), await note.inputValue(), await events()], [false, "Half a thought", ["review r5"]]);
+    await tick.check();
+    await settled(page);
+    await button("Approve").click();
+    assert.equal((await events()).at(-1), "approve r5 reviewed Half a thought");
+    // While it is being decided the page may already have the next revision: the answer to this decision comes first.
+    await decided(page, { revision: "r6" });
+    await says(bar, "Applying decision…");
+    await decided(page, { state: "failed", message: "It has changed" });
+    await says(bar, "An agent updated this change");
+    await settled(page);
+    await button("Review r6").click();
+    assert.equal(await bar.getByRole("alert").count(), 0, "that failure was of the revision before");
+    assert.equal(await button("Approve").getAttribute("aria-disabled"), "true");
+  });
+
+  check("failed keeps everything and can be tried again; without an answer nothing is offered twice", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { bar, tick, note, button } = review(ex);
+    await settled(page);
+    await tick.check();
+    await note.fill("Good example");
+    await button("Approve").click();
+    await decided(page, { state: "failed", message: "Could not apply this decision: the store is busy" });
+    await bar.getByRole("alert").filter({ hasText: "the store is busy" }).waitFor();
+    assert.deepEqual([await tick.isChecked(), await note.inputValue()], [true, "Good example"]);
+    await settled(page);
+    await button("Retry").dblclick();
+    assert.deepEqual(await events(), Array(2).fill("approve r4 reviewed Good example"));
+    await hasFocus(bar, "the bar");
+    await decided(page, { state: "uncertain" });
+    await says(bar, "No answer came");
+    assert.equal(await bar.locator("[data-part=choices]").count(), 0);
+    await settled(page);
+    await button("Check again").click();
+    await decided(page, { state: "already" });
+    await says(bar, "Already applied. Nothing was written again");
+    assert.equal((await events()).at(-1), "check");
+  });
+
+  check("a question comes in the place of the choices; Escape gives them back and does not close the panel", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { bar, button } = review(ex);
+    await settled(page);
+    await button("Decline").dblclick();
+    await hasFocus(button("Cancel"), "the safe answer");
+    assert.deepEqual([await bar.getAttribute("data-state"), await button("Approve").count(), await events()], ["confirming", 0, []]);
+    await page.keyboard.press("Escape");
+    await hasFocus(button("Decline"), "the choice");
+    assert.deepEqual([await button("Approve").count(), await events()], [1, []]);
+    await page.keyboard.press("Enter");
+    await hasFocus(button("Cancel"), "the safe answer again");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await settled(page);
+    await button("Decline").dblclick();
+    assert.deepEqual(await events(), ["decline r4"]);
+  });
+
+  check("another answer is sent with its own text", async ({ page, ex, events }) => {
+    await standStill(page);
+    const bar = ex("decision-bar", "question");
+    await settled(page);
+    assert.equal(await bar.getByRole("button", { name: "Other answer" }).getAttribute("aria-disabled"), "true");
+    await bar.getByRole("textbox", { name: "Another answer" }).fill("  Only for Bank B ");
+    await bar.getByRole("button", { name: "Other answer" }).click();
+    const [sent] = await events();
+    assert.deepEqual(JSON.parse(sent.slice(sent.indexOf("{"))), { choice: "other", checks: [], note: "", text: "Only for Bank B" });
+    const [one, two] = [await box(bar.getByRole("button", { name: "Retry at once" })), await box(bar.getByRole("button", { name: "Next business day" }))];
+    assert.ok(Math.abs(one.y - two.y) < 1 && Math.abs(one.width - two.width) < 1, JSON.stringify([one, two]));
+  });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`${view}: the bar and the confirmation stay inside, buttons are large enough, no accessibility violation`, async ({ page }) => {
+      const wrong = await page.evaluate((phone) => [...document.querySelectorAll('[data-component="decision-bar"] .dodd-decision, [data-component="applied-confirmation"] .dodd-applied')].flatMap((node) => {
+        const r = node.getBoundingClientRect();
+        const name = node.closest("[data-example]").dataset.example;
+        return [...node.querySelectorAll("*")].filter((e) => e.getClientRects().length && !e.closest("[data-part=spoken], [data-empty], [data-state=none], svg, .dodd-tip")).flatMap((e) => {
+          const b = e.getBoundingClientRect();
+          const least = phone ? 43.5 : 23.5;
+          return b.right > r.right + 0.5 || b.x < r.x - 0.5 || (e.matches("button") && (b.height < least || b.width < least)) ? [`${name}: ${e.outerHTML.slice(0, 90)} ${b.width}x${b.height}`] : [];
+        });
+      }), view === "phone");
+      assert.deepEqual(wrong, []);
+      for (const component of ["decision-bar", "applied-confirmation"]) assert.deepEqual(await violations(page, `[data-component="${component}"]`), []);
+    }, { view });
+  }
+
+  check("the check is drawn once, and simply stands there for who asks for less motion", async ({ page, ex }) => {
+    assert.equal(await style(ex("applied-confirmation", "applied").locator("[data-part=glyph]"), "animationDuration"), "0s");
+  }, { reducedMotion: "reduce" });
+});

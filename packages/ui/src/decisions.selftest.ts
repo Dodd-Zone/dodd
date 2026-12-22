@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { decisionExamples } from './examples/decisions.tsx';
-import { PropertiesLine, PropertyChip, PROPERTY_STATES, type PropertyChipProps } from './index.ts';
+import { AppliedConfirmation, DecisionBar, DECISION_STATES, PropertiesLine, PropertyChip, PROPERTY_STATES, type AppliedConfirmationProps, type DecisionBarProps, type DecisionChoice, type PropertyChipProps } from './index.ts';
 import { textInMarkup } from './markup-text.ts';
 
 let passed = 0;
@@ -62,8 +62,51 @@ test('Properties line: a named group', () => {
   assert.match(render(createElement(PropertiesLine, { children: 'x' })), /^<div role="group" aria-label="Properties" tabindex="-1" class="dodd-properties dodd-focus">x<\/div>$/);
 });
 
+const LESSON: DecisionChoice[] = [{ id: 'approve', label: 'Approve', effect: 'Delivered to every session', tone: 'primary', needs: ['read'] }, { id: 'decline', label: 'Decline', effect: 'It is dropped' }];
+const bar = (props: Partial<DecisionBarProps> = {}) => render(createElement(DecisionBar, { choices: LESSON, checks: [{ id: 'read', label: 'I read it' }], onDecide: () => {}, ...props }));
+
+test('Decision bar: each choice says what it does and what it still needs', () => {
+  const html = bar();
+  assert.match(html, /^<div role="group" aria-label="Decision" tabindex="-1" data-state="open" class="dodd-decision dodd-focus">/);
+  assert.equal((html.match(/aria-describedby="[^"]+-approve [^"]+"/g) ?? []).length, 1, 'the effect and the reason describe the button');
+  assert.ok(html.includes('First tick “I read it”') && html.includes('Delivered to every session') && html.includes('It is dropped'));
+  assert.equal((html.match(/aria-disabled="true"/g) ?? []).length, 1, 'Decline needs nothing');
+  assert.ok(bar({ choices: [{ ...LESSON[0], blocked: 'Needs core 0.66' }] }).includes('Needs core 0.66'));
+  assert.ok(bar({ choices: [{ ...LESSON[1], needsNote: true }], note: { label: 'Why' } }).includes('First fill in “Why”'));
+  assert.throws(() => bar({ choices: [{ ...LESSON[0], needs: ['seen'] }] }), /approve needs seen, which is not one of the checks/);
+});
+
+test('Decision bar: choices are offered only while nothing is decided', () => {
+  const offered = DECISION_STATES.filter((state) => bar({ state }).includes('data-part="choices"'));
+  assert.deepEqual(offered, ['open', 'failed']);
+  assert.equal(textInMarkup(bar({ state: 'busy', revisionLabel: 'r4' })), 'Applying decision…r4');
+  assert.equal(textInMarkup(bar({ state: 'applied', message: 'Now delivered', after: { waiting: 2, onNext: () => {} } })), 'Now deliveredNext · 2 waiting');
+  assert.equal(textInMarkup(bar({ state: 'already' })), 'Already applied. Nothing was written again');
+  assert.equal(textInMarkup(bar({ state: 'uncertain', onCheck: () => {} })), 'No answer came, so it is not known whether this was appliedCheck again');
+  assert.ok(bar({ state: 'failed', message: ' ' }).includes('Could not apply this decision'));
+  assert.ok(!bar({ state: 'failed' }).includes('Retry'), 'nothing was decided here yet');
+  assert.throws(() => bar({ state: 'done' as never }), /unknown state done/);
+});
+
+test('Decision bar: odd data does not throw, and no choice is without words', () => {
+  for (const odd of ODD) {
+    const html = bar({ choices: [{ id: 'x', label: odd, effect: odd, blocked: odd }], checks: undefined, message: odd, revisionLabel: odd });
+    assert.ok(html.includes('Unnamed choice') && html.includes('What this does is not known'));
+    assert.ok(textInMarkup(bar({ state: 'applied', message: odd })).length > 3);
+  }
+});
+
+const applied = (props: Partial<AppliedConfirmationProps> = {}) => render(createElement(AppliedConfirmation, { text: 'Saved', ...props }));
+test('Applied confirmation: its place for words is there before the words; a queue that could not be counted is not clear', () => {
+  assert.equal(applied({ text: null }), '<div class="dodd-applied" data-state="none"><div data-part="words" role="status"></div></div>');
+  assert.equal(textInMarkup(applied({ text: null, waiting: 0, action: 'Back' })), '');
+  assert.equal(textInMarkup(applied({ waiting: 0, action: 'Back' })), 'SavedQueue clear · nothing waits for youBack');
+  for (const waiting of [null, NaN, -1, {}, undefined] as never[]) assert.equal(textInMarkup(applied({ waiting, onNext: () => {} })), 'Saved');
+  assert.match(applied({ text: '', already: true }), /data-state="already"/);
+});
+
 test('styles: each rule names the way to its own part', () => {
-  for (const name of ['properties/properties']) {
+  for (const name of ['properties/properties', 'decision-bar/decision-bar', 'applied-confirmation/applied-confirmation']) {
     const css = readFileSync(new URL(`./${name}.css`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.deepEqual(css.match(/[\w)\]*]\s+[\w.-]*\[data-part[^{,]*/g), null, name);
   }

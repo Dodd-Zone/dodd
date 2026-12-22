@@ -427,6 +427,37 @@ React only. What a record is, in small boxes. A chip is text until the host pass
 - In a line, the question or the error of a chip stands under all chips. Alone it stands beside it.
 - Pass `record` for a chip in a Side panel: nothing that was asked about one record is answered for the next.
 
+## Decision bar and Applied confirmation
+
+React only. The choices for one record, for the `footer` of a Side panel or the end of a page. The bar knows no kind of record and writes nothing.
+
+```tsx
+<DecisionBar
+  record={item.id} revision={item.revision} revisionLabel="r4" state={state} message={message}
+  choices={[
+    { id: 'approve', label: 'Approve', effect: 'Delivered to every session', tone: 'primary', needs: ['reviewed'] },
+    { id: 'decline', label: 'Decline', effect: 'The change is dropped', confirm: 'Decline this change? It is dropped.' },
+  ]}
+  checks={[{ id: 'reviewed', label: 'I reviewed this revision' }]} note={{ label: 'Note' }}
+  onDecide={send} onCheck={lookUp} after={{ waiting: 3, onNext: openNext, onAnnounced: openNext }}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
+| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
+
+- `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
+- States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, with Retry) and
+  `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
+- When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
+- Give every choice an `effect`. What it still needs stands under its button, in words.
+- `onAnnounced` comes 2 seconds after the words, and not after a press on Next. Open the next item in it, not in `onDecide`.
+- Applied confirmation alone: keep it mounted with `text={null}`, or the words are not announced. A count that is not known is no "Queue clear".
+
+`src/examples/decisions.tsx` has the examples of these four, `src/decisions.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-decision.spec.mjs` the browser tests.
+
 ## Tokens
 
 `src/tokens/tokens.json` is the only source. `scripts/build-tokens.mjs` writes `tokens.css` and

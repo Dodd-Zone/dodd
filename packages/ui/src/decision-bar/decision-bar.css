@@ -1,0 +1,55 @@
+/* Decision bar: the choices for one record. Needs tokens.css, focus.css, applied-confirmation.css, choice.css, text-field.css, confirm.css,
+   inline-alert.css, disclosure.css, button.css and tooltip.css. Knobs: --decision-gap, --decision-note-height.
+   Parts: line, status, glyph, revision, needs, choices, choice, effect. Its own width decides how it stands. */
+.dodd-decision {
+  --_gap: var(--decision-gap, var(--dodd-space-md));
+  --alert-padding: var(--dodd-space-md);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--_gap);
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-decision > [data-part='line'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm) var(--dodd-space-lg); min-width: 0; min-height: var(--dodd-size-control); }
+.dodd-decision > [data-part='line'][data-empty] { position: absolute; min-height: 0; }
+.dodd-decision > [data-part='line'] > [data-part='status'] { display: flex; flex: 1 1 200px; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; overflow-wrap: anywhere; }
+.dodd-decision > [data-part='line'][data-empty] > [data-part='status'] { flex: none; }
+.dodd-decision > [data-part='line'] > [data-part='status'] > [data-part='glyph'] { display: inline-flex; flex: none; align-items: center; height: var(--dodd-type-meta-line); }
+.dodd-decision:is([data-state='stale'], [data-state='uncertain']) > [data-part='line'] > [data-part='status'] { color: var(--dodd-color-amber); }
+.dodd-decision[data-state='busy'] > [data-part='line'] > [data-part='status'] > [data-part='glyph'] { color: var(--dodd-color-emerald); }
+.dodd-decision > [data-part='line'] > [data-part='revision'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+.dodd-decision > [data-part='needs'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-lg); min-width: 0; }
+/* As high as what is typed, up to a point; a browser that can't do that scrolls inside one line. */
+.dodd-decision > [data-part='needs'] > textarea,
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > textarea { flex: 1 1 200px; width: auto; max-height: var(--decision-note-height, 120px); field-sizing: content; }
+
+/* Narrow: one under the other, each button as wide as the bar, its effect under it. */
+.dodd-decision > [data-part='choices'] { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--_gap); }
+.dodd-decision > [data-part='choices'] > [data-part='choice'] { display: flex; flex-direction: column; gap: var(--dodd-space-xs); min-width: 0; }
+.dodd-decision > [data-part='choices'] > [data-part='choice'][hidden] { display: none; }
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > [data-part='effect'] { order: 1; overflow-wrap: anywhere; text-align: center; }
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > .dodd-button,
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > .dodd-confirm[data-state='idle'],
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > .dodd-confirm[data-state='idle'] > .dodd-button { display: flex; align-items: stretch; }
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > .dodd-confirm[data-state='idle'] > .dodd-button { flex: 1; }
+.dodd-decision > [data-part='choices'] > [data-part='choice'] > textarea { flex: none; }
+
+@container (width >= 440px) {
+  /* The effect is read before its button. */
+  .dodd-decision > [data-part='choices'] { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--_gap) var(--dodd-space-lg); }
+  .dodd-decision > [data-part='choices'] > [data-part='choice'] > [data-part='effect'] { order: -1; align-self: end; text-align: start; }
+  /* All buttons of a row begin on one line, whatever stands above and below them. */
+  .dodd-decision > [data-part='choices'] > [data-part='choice']:not([data-wide], [data-tone='quiet'], [hidden]) { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: var(--dodd-space-sm); }
+  .dodd-decision > [data-part='choices'] > [data-part='choice']:is([data-wide], [data-tone='quiet']) { grid-column: 1 / -1; }
+  /* With a text of its own: the text, and the button at its end. */
+  .dodd-decision > [data-part='choices'] > [data-part='choice']:has(> textarea):not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--dodd-space-sm); }
+  .dodd-decision > [data-part='choices'] > [data-part='choice']:has(> textarea) > [data-part='effect'] { grid-column: 1 / -1; }
+  .dodd-decision > [data-part='choices'] > [data-part='choice']:has(> textarea) > textarea { width: 100%; }
+  /* What is seldom chosen: its effect and a quiet button on one line at the end. */
+  .dodd-decision > [data-part='choices'] > [data-part='choice'][data-tone='quiet']:not(:has(> textarea), [hidden]) { gap: var(--dodd-space-sm) var(--dodd-space-md); flex-flow: row wrap; align-items: center; justify-content: flex-end; padding-top: var(--dodd-space-sm); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+}

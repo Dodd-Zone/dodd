@@ -57,6 +57,8 @@ export { RecordHeader, type RecordHeaderProps } from './record-header/RecordHead
 export { recordHeaderHtml, type RecordHeaderOptions } from './record-header/tree.ts';
 export { LocalTabs, TabList, TabPanel, type LocalTabsProps, type TabPanelProps } from './local-tabs/LocalTabs.tsx';
 export { localTabsHtml, type LocalTab, type LocalTabsHtmlOptions, type TabListOptions } from './local-tabs/tree.ts';
+export { AppliedConfirmation, type AppliedConfirmationProps } from './applied-confirmation/AppliedConfirmation.tsx';
+export { DecisionBar, DECISION_STATES, type Decision, type DecisionBarProps, type DecisionChoice, type DecisionState } from './decision-bar/DecisionBar.tsx';
 export { PropertiesLine, type PropertiesLineProps } from './properties/PropertiesLine.tsx';
 export { PropertyChip, PROPERTY_STATES, type PropertyChipProps, type PropertyOption, type PropertyState } from './properties/PropertyChip.tsx';
 export { SectionHeader, type SectionHeaderProps } from './section-header/SectionHeader.tsx';
