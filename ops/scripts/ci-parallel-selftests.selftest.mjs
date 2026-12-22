@@ -16,6 +16,7 @@ import { DEFAULT_SUITE_TIMEOUT_MS, main, runSuites, suiteConcurrency, suiteTimeo
 import { partEntries, runBatch } from './lib/parallel-runner.mjs';
 import { buildPackageSuites, expandPackageSelftest } from './ci-parallel-packages.mjs';
 import { isPidAlive } from './pack-services.mjs';
+import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -40,6 +41,27 @@ try {
     suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '3' }) === 3 &&
     suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '0' }) === suiteConcurrency({}) &&
     suiteConcurrency({ DODD_SELFTEST_CONCURRENCY: '1.5' }) === suiteConcurrency({}));
+
+  // A session's DODD_* switches never reach a suite: not from the pool, not from run-scripts.mjs.
+  const probe = put('probe.mjs', "import fs from 'node:fs';\nfs.writeFileSync(process.argv[2] ?? process.env.PROBE_OUT, JSON.stringify(Object.keys(process.env).filter((k) => /^(DODD|JARVIS)_/i.test(k)).sort()));\n");
+  const switches = { DODD_HOME: TMP, DODD_LESSONS_TOOL: '0', DODD_PRESENCE: '0', JARVIS_HOME: TMP, DODD_SELFTEST_TIMEOUT_MS: '60000' };
+  const kept = selftestEnv({ ...switches, PATH: 'p', dodd_lessons: '0' }, { DODD_HOME: 'fixture' });
+  check('selftestEnv drops DODD_* and JARVIS_* switches in any letter case, keeps the test settings and the rest, and adds the extras',
+    JSON.stringify(kept) === JSON.stringify({ DODD_SELFTEST_TIMEOUT_MS: '60000', PATH: 'p', DODD_HOME: 'fixture' }), JSON.stringify(kept));
+  const savedEnv = Object.fromEntries(Object.keys(switches).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, switches);
+  try {
+    const seen = path.join(TMP, 'probe-pool.json');
+    await runSuites([{ name: 'probe', args: [probe, seen], env: { DODD_FIXTURE: '1' } }], { baseDir: TMP, stdio: 'ignore', log: () => {}, error: () => {} });
+    check("the pool starts a suite without the caller's switches, with the entry's own variables",
+      fs.readFileSync(seen, 'utf8') === JSON.stringify(['DODD_FIXTURE', 'DODD_NO_BROWSER', 'DODD_SELFTEST_TIMEOUT_MS']), fs.readFileSync(seen, 'utf8'));
+    const seenByScripts = path.join(TMP, 'probe-scripts.json');
+    const rs = spawnSync(process.execPath, [path.join(HERE, 'run-scripts.mjs'), 'probe.mjs'], { cwd: TMP, encoding: 'utf8', env: { ...process.env, PROBE_OUT: seenByScripts } });
+    check("run-scripts.mjs starts a script without the caller's switches",
+      rs.status === 0 && fs.readFileSync(seenByScripts, 'utf8') === JSON.stringify(['DODD_NO_BROWSER', 'DODD_SELFTEST_TIMEOUT_MS']), rs.stdout + rs.stderr);
+  } finally {
+    for (const [k, v] of Object.entries(savedEnv)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 
   const ok = put('ok.mjs', "console.log('ok suite passed');\n");
   const bad = put('bad.mjs', "console.log('bad suite failed');\nprocess.exit(3);\n");
