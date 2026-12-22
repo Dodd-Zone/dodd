@@ -412,8 +412,8 @@ written. A dashboard started without `--background` prints in its own window ins
 
 When the dashboard crashes, the stock launcher restarts it up to five times and then ends; a
 launch adapter ends by its own rules. The background process ends with the launcher, and the log
-says so. `dodd update` restarts the dashboard its own way, not in the background: run
-`dodd start --background --restart` afterwards. A background start does not come back after a
+says so. **Update now**, a restart from the dashboard and `dodd update` start a dashboard that ran
+in the background in the background again. A background start does not come back after a
 reboot or a sign-out.
 
 **What it survives.** The end of the command, of the terminal it was typed in, and a kill of the
