@@ -127,6 +127,7 @@ describe("Schedule editor and its host", { concurrency: true }, () => {
     await often(example).focus();
     await keys(page, "ArrowDown");
     await example.getByRole("option", { name }).click();
+    await later(page); // the next press on the same option is no second half of a double click
   };
 
   check("closed it names the clock of another place", async ({ ex }) => {
@@ -166,6 +167,7 @@ describe("Schedule editor and its host", { concurrency: true }, () => {
   });
 
   check("an expression is still there after a look at the choices", async ({ page, ex }) => {
+    await standStill(page);
     const example = ex("schedule-editor", "an-expression-without-words");
     await example.getByRole("button", { name: /^Edit/ }).click();
     const field = example.getByRole("textbox", { name: "Cron expression" });
