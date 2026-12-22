@@ -76,6 +76,7 @@ describe("Select", { concurrency: true }, () => {
   });
 
   check("the list: 4px under its button and as wide, the colours of the sheet, a press elsewhere closes it", async ({ page, ex, events }) => {
+    await standStill(page);
     const example = ex("select", "closed");
     const control = example.getByRole("combobox");
     await control.hover();
@@ -92,7 +93,7 @@ describe("Select", { concurrency: true }, () => {
     assert.deepEqual([await style(one, "backgroundColor"), await style(one, "outlineStyle"), await active(control)], [rgb("selected"), "none", "P1"], "what is pointed at is the active one");
     await one.click();
     assert.deepEqual([await line(control), await expanded(control), await focused(control), await events()], ["P1", "false", true, ["priority:p1"]]);
-    await page.waitForTimeout(600); // longer than a double click takes
+    await page.clock.runFor(600); // longer than a double click takes
     await control.click();
     const other = ex("text-field-and-textarea", "filled").getByRole("textbox").first();
     await other.click();
@@ -331,6 +332,7 @@ describe("Combobox", { concurrency: true }, () => {
 
 describe("on a phone", { concurrency: true }, () => {
   check("a sheet at the lower edge: 44px rows, focus back to the button after a choice, Done, Close and a press beside it", async ({ page, ex, events }) => {
+    await standStill(page);
     const example = ex("select", "closed");
     const control = example.getByRole("combobox");
     const sheet = example.locator("[data-part=box]");
@@ -342,11 +344,11 @@ describe("on a phone", { concurrency: true }, () => {
     for (const o of await example.getByRole("option").all()) assert.ok((await box(o)).height >= 44);
     await example.getByRole("option", { name: "P3" }).click();
     assert.deepEqual([await sheet.count(), await focused(control), await line(control), await events()], [0, true, "P3", ["priority:p3"]]);
-    await page.waitForTimeout(600); // longer than a double tap takes
+    await page.clock.runFor(600); // longer than a double tap takes
     await control.click();
     await page.mouse.click(180, 40);
     assert.deepEqual([await sheet.count(), await focused(control)], [0, true], "a press beside it closes it and hits nothing else");
-    await page.waitForTimeout(600);
+    await page.clock.runFor(600);
     const several = ex("multi-select", "none");
     await several.getByRole("combobox").click();
     await several.getByRole("option", { name: "Job" }).click();
@@ -384,15 +386,14 @@ describe("on a phone", { concurrency: true }, () => {
     for (const [component, name] of [["select", "200-options"], ["select", "long-text"], ["combobox", "long-text"]]) {
       const example = ex(component, name);
       const control = example.locator("[data-part=control]");
-      await control.scrollIntoViewIfNeeded();
-      await control.click();
+      await control.focus();
+      await keys(page, "ArrowDown");
       const s = await box(example.locator("[data-part=box]"));
       assert.ok(s.y >= 780 * 0.14 && s.bottom <= 781 && s.width === 360, `${component} ${name} ${JSON.stringify(s)}`);
       const list = example.getByRole("listbox");
       assert.ok(await list.evaluate((e) => e.scrollWidth <= e.clientWidth), name);
       assert.deepEqual(await violations(page), []);
       await keys(page, "Escape");
-      await page.waitForTimeout(600);
     }
   }, { view: "phone" });
 
