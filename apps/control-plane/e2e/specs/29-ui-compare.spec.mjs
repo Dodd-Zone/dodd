@@ -6,7 +6,8 @@ import { check, rgb, style } from "../lib/examples.mjs";
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
-const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible").map((x) => x.dataset.part ?? x.className));
+/** What holds more than its width shows. The words that only a screen reader reads are a pixel wide on purpose. */
+const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.dataset.part !== "spoken" && x.scrollWidth > x.clientWidth + 1 && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible").map((x) => x.dataset.part ?? x.className));
 const line = (ex, text) => ex.locator("[data-part=line]", { hasText: text });
 
 describe("Compare files", { concurrency: true }, () => {
@@ -136,9 +137,12 @@ describe("Compare files", { concurrency: true }, () => {
     console.log(`# 5000 lines, ms from press to picture: ${took.map(Math.round).join(", ")}`);
     assert.ok(took.every((ms) => ms < 2_000), took.join());
     await it.getByText("Too much has changed to compare line by line").waitFor();
+    // The browser lays out the 200 lines in sight and the last 200, which have their real height so that a jump to the end arrives there.
+    const drawn = await it.locator("[data-part=line]").evaluateAll((all) => all.map((e) => e.checkVisibility({ contentVisibilityAuto: true })));
+    assert.deepEqual([drawn.length, drawn[0], drawn[3_000], drawn.at(-1)], [6_000, true, false, true]);
+    assert.ok(drawn.filter(Boolean).length <= 600, `${drawn.filter(Boolean).length} of 6000 lines are laid out`);
     const last = it.locator("[data-part=line]").last();
     const seen = () => last.evaluate((e) => e.checkVisibility({ contentVisibilityAuto: true }));
-    assert.equal(await seen(), false);
     const more = it.getByRole("button", { name: "Show the last 4000 lines" });
     await more.focus();
     await page.keyboard.press("Enter");
@@ -155,8 +159,21 @@ describe("Compare files", { concurrency: true }, () => {
     assert.ok(near((await box(it.locator(".dodd-compare"))).height, 367));
     assert.equal(await lines.getAttribute("tabindex"), "0");
     await lines.focus();
+    // The browser takes the end from the moment of the press: a size that still changes while it scrolls there would leave it short.
+    const state = (e) => ({ top: e.scrollTop, height: e.clientHeight, full: e.scrollHeight, focused: e === document.activeElement });
+    const size = await lines.evaluate(async (e) => {
+      let [last, same] = ["", 0];
+      while (same < 10) {
+        const now = [e.clientHeight, e.scrollHeight, scrollY].join();
+        same = now === last ? same + 1 : 0;
+        last = now;
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      return last;
+    });
     await page.keyboard.press("End");
-    await page.waitForFunction((e) => e.scrollTop > 0 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2, await lines.elementHandle());
+    await page.waitForFunction((e) => e.scrollTop > 0 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2, await lines.elementHandle())
+      .catch(async (e) => assert.fail(`${e.message} Before the press: ${size}. Now: ${JSON.stringify(await lines.evaluate(state))}`));
     // Where all of it shows there is nothing to stop at.
     assert.equal(await ex("compare-files", "unified").getByRole("group", { name: /^Lines of/ }).getAttribute("tabindex"), null);
   });
