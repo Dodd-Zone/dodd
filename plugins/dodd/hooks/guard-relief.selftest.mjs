@@ -303,14 +303,16 @@ try {
   silent("a glob on file names", "Bash", bash("rm -f dist/*.map"));
   silent("git grep -O with a plain pager", "Bash", bash("git grep -Oless foo"));
 
-  // ---- Commands that only write text or read files (Q82) -------------------------------------------
+  // ---- Commands that only read files or name something in a text (Q82) ------------------------------
   // Reading the grant's source file; running it asks.
   const RUN = "node --import tsx src/pack-grant-cli";
+  const HERE = `W=${W}; cd $W;`;
+  const diff = `${HERE} git diff HEAD -- src/pack-grant-cli.ts src/pack-grant-cli.selftest.ts | head -20`;
   for (const [name, command] of [
-    ["a diff of the grant source", `W=${W}; cd $W; git diff HEAD -- src/pack-grant-cli.ts src/pack-grant-cli.selftest.ts | head -20`],
+    ["a diff of the grant source", diff],
     ["a search for the grant source", 'grep -rn "pack-grant-cli" --include=*.ts . | grep -v node_modules | head'],
     ["reading pack-grant.mjs from another folder", `G="git -C ${W}"; $G show HEAD:ops/scripts/pack-grant.mjs | cut -c1-80 | head -20`],
-    ["lines of the grant source", "cat ops/scripts/pack-grant.mjs; sed -n 1,12p src/pack-grant-cli.ts"],
+    ["lines of the grant source", `${HERE} cat ops/scripts/pack-grant.mjs; sed -n 1,12p src/pack-grant-cli.ts`],
   ]) silent(name, "Bash", bash(command));
   for (const [name, command] of [
     ["running the grant source, even for its help", `${RUN}.ts --help > "$TEMP/help.txt" 2>&1; echo "exit=$?"`],
@@ -320,6 +322,12 @@ try {
     ["the grant source with a yes", `${RUN}.ts tool acme read --yes 2>&1 | head -3`],
     ["the grant source with a confirm from a variable", `A=--confirm; ${RUN}.ts tool acme read $A abc123`],
     ["the grant code read into a program", "cat ops/scripts/pack-grant.mjs | node -"],
+    ["a step beside the read that is no read", `${HERE} hash -r; cat src/pack-grant-cli.ts`],
+    ["a read with a variable set before it", `${HERE} LC_ALL=C cat src/pack-grant-cli.ts`],
+    ["a filter with one more option", `${HERE} sed -n 1,12p -s src/pack-grant-cli.ts`],
+    ["a read with an option that writes", `${HERE} git diff --output=a.txt -- src/pack-grant-cli.ts`],
+    ["the same option, shortened", `${HERE} git diff --outp=a.txt -- src/pack-grant-cli.ts`],
+    ["a sort that writes", `${HERE} cat src/pack-grant-cli.ts | sort --o=a.txt`],
   ]) asks(name, "Bash", bash(command));
   // A wildcard counts as the .dodd folder only when it can spell it.
   silent("a wildcard in another dot-folder's name", "Bash", bash("rm -rf .cache*/lessons"));
@@ -330,16 +338,23 @@ try {
   const note = `cat > ${T}/note.md <<'EOF'\nStart it with \`dodd start\`, then \`dodd open\`.\nEOF`;
   const script = "node - <<'EOF'\nreplace('README.md', 'dodd open', 'dodd start');\nEOF";
   silent("dodd open in a note", "Bash", bash(`${note}\ngit commit -q -F ${T}/note.md`));
-  silent("dodd open in a script that edits text", "Bash", bash(`${script}\ngit diff --stat`));
+  silent("dodd open in a script that edits text", "Bash", bash(`${script}\ngit diff --stat | grep -vE "^\\s+at "`));
   for (const [name, command] of [
     ["dodd open after the note", `${note}\ndodd open`],
     ["dodd open before the note", `node ops/scripts/dodd.mjs open; ${note}`],
     ["dodd open after the script", `${script}\nnode ops/scripts/dodd.mjs open`],
     ["dodd open in a text for a shell", "bash <<'EOF'\ndodd open\nEOF"],
     ["dodd open in a script that is run", `cat > ${T}/a.sh <<'EOF'\ndodd open\nEOF\nbash ${T}/a.sh`],
+    ["dodd open in a text beside a package script", `${note}\nnpm run notes`],
+    ["dodd open in a text beside a program given by a variable", `${note}\n$TOOL ${T}/note.md`],
+    ["dodd open in a text with an unquoted end word", note.replace("'EOF'", "EOF")],
+    ["dodd open after an empty text", `cat > ${T}/note.md <<'EOF'\nEOF\ndodd open\nEOF`],
   ]) asks(name, "Bash", bash(command));
   for (const harness of ["codex", "antigravity"]) {
-    silent(`${harness}: a note, a read and a wildcard`, "Bash", bash(`${note}\nrm -rf .cache*/lessons`), { env: { DODD_HARNESS: harness } });
+    // Their hooks name every shell Bash, PowerShell too: only the wildcard is read there.
+    silent(`${harness}: a wildcard in another dot-folder's name`, "Bash", bash("rm -rf .cache*/lessons"), { env: { DODD_HARNESS: harness } });
+    asks(`${harness}: dodd open in a note`, "Bash", bash(note), { env: { DODD_HARNESS: harness } });
+    asks(`${harness}: a read of the grant source`, "Bash", bash(diff), { env: { DODD_HARNESS: harness } });
     asks(`${harness}: dodd open after the note`, "Bash", bash(`${note}\ndodd open`), { env: { DODD_HARNESS: harness } });
   }
   silent("relief still holds for a literal temp path", "Bash", bash(`rm -rf ${T}/.dodd/lessons`));

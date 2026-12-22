@@ -224,39 +224,9 @@ try {
     check("arguments that can't be written as text still ask", /pack trust record/.test(out), out);
   }
 
-  // Text that a here-document only saves into an ordinary file does not ask (Q82).
-  const real = fs.realpathSync.native(root).replace(/\\/g, "/");
-  const notes = `${real}/notes`;
-  const TEXT = "Pin it with `dodd packs lock --write`; see dodd.packs.lock.json and dodd.packs.trust.json.";
-  const save = (file, text = TEXT, end = "'EOF'") => `cat > ${file} <<${end}\n${text}\nEOF`;
-  const saved = `mkdir -p ${notes} && ${save(`${notes}/plan.md`)}\ngit status --short | head -3`;
-  for (const [name, command] of [
-    ["a note", saved],
-    ["a long note", save(`${notes}/plan.md`, `${TEXT}\n`.repeat(100))],
-    ["a note in the workspace's content", `cd ${real}/ws; ${save("content/plan.md")}\nls`],
-    ["a note in a folder named before", `S=${notes} && ${save("$S/plan.md")}\ngrep -c "^#" $S/other.md`],
-    ["two notes", `${save(`${notes}/a.md`)}\n${save(`${notes}/b.md`)}`],
-    ["a note with a plain variable", save(`${notes}/plan.md`, "$TITLE\n- dodd.packs.lock.json", "EOF")],
-    ["a script that nothing runs", `${save(`${notes}/probe.mjs`, "read('dodd.packs.lock.json');")}\necho ok`],
-    ["a note beside another script", `E="node ${real}/tools/edit.mjs"\n$E README.md "core (0.1)"\n${save(`${notes}/plan.md`)}`],
-  ]) {
-    const r = decide("Bash", { command });
-    check(`saving ${name} does not ask`, r.decision === undefined, JSON.stringify(r));
-  }
-  for (const [name, command] of [
-    ["the command after the note", `${saved}\ndodd packs lock --write ${PLAN}`],
-    ["the command before the note", `dodd packs lock --write ${PLAN}\n${saved}`],
-    ["the lock beside the note", `${saved}\nrm dodd.packs.lock.json`],
-    ["a saved text that is run", `${save(`${notes}/a.sh`)}\nbash ${notes}/a.sh`],
-    ["a saved text that is moved", `${save(`${notes}/a.sh`)}\nmv ${notes}/a.sh ${notes}/b.sh`],
-    ["a text for a shell", `bash <<'EOF'\ndodd packs lock --write ${PLAN}\nEOF`],
-    ["a note and a text for a shell", `${saved}\nbash <<'EOF'\ndodd packs lock --write ${PLAN}\nEOF`],
-    ["a command inside the text", save(`${notes}/plan.md`, `$(dodd packs lock --write ${PLAN})`, "EOF")],
-    ["a folder that is not known", save("$X/plan.md")],
-    ["a dot folder", save(`${notes}/.x/plan.md`)],
-    ["the lock as the file", save("dodd.packs.lock.json", "{}")],
-  ]) check(`asks for the lock: ${name}`, /pack lock/.test(decide("Bash", { command }).reason), command);
-  check("Codex lets a saved note through", decide("Bash", { command: saved }, false, CODEX).decision === undefined);
+  // A protected name in a text that a here-document saves asks, as everywhere else.
+  check("asks for the lock: a note that a here-document saves", /pack lock/.test(decide("Bash", { command: "cat > notes/plan.md <<'EOF'\nPin it with `dodd packs lock --write`.\nEOF" }).reason));
+
   const codex = decide("Bash", { command: TRUST }, false, CODEX);
   check("Codex blocks it with the same text", codex.decision === "deny" && /pack trust record/.test(codex.reason) && codex.reason.includes("Codex hooks cannot ask"), JSON.stringify(codex));
 

@@ -480,9 +480,9 @@ const BROWSER_LAUNCHERS = new Set(["start-process", "saps", "start", "xdg-open",
 /**
  * Split a command into its simple commands at ; && || | and new lines outside quotes,
  * so `grep -E "a|b"` stays one command. With unbalanced quotes (`echo it's; rm x`)
- * it splits everywhere, so nothing hides behind a stray quote. `pipes` false keeps a pipeline in one piece.
+ * it splits everywhere, so nothing hides behind a stray quote.
  */
-function segmentsOf(text, pipes = true) {
+function segmentsOf(text) {
   const t = String(text);
   const out = [];
   let cur = "";
@@ -499,7 +499,7 @@ function segmentsOf(text, pipes = true) {
     }
     if (c === '"' || c === "'") quote = c;
     const two = t.slice(i, i + 2);
-    if (two === "||" || two === "&&" || c === ";" || (pipes && c === "|") || c === "\n") {
+    if (two === "||" || two === "&&" || c === ";" || c === "|" || c === "\n") {
       out.push(cur);
       cur = "";
       if (two === "||" || two === "&&") i++;
@@ -787,10 +787,10 @@ function fileProgramRelief(command, powershell, cwd, live, env = process.env) {
  * then `pack-grant`) with exactly one `--ws <folder>` that is disposable (see fileProgramRelief) and no
  * `--core`. A preview and `list` don't ask. Returns the reason, or "".
  */
-function grantCommandReason(command, skeleton, powershell, live) {
+function grantCommandReason(command, skeleton, powershell, live, bash) {
   if (!GRANT_NAME_RE.test(skeleton.replace(/[\\'"`^$]/g, ""))) return "";
   const segments = literalSegments(command, powershell);
-  if (!segments) return !powershell && onlyReadsGrantCode(command) ? "" : GRANT_REASON;
+  if (!segments) return bash && onlyReadsGrantCode(command) ? "" : GRANT_REASON;
   const all = segments.flat().map((w) => w.toLowerCase());
   if (!all.some((w) => w.includes("yes") || w.includes("confirm"))) return "";
   if (segments.length !== 1) return GRANT_REASON;
@@ -806,17 +806,15 @@ function grantCommandReason(command, skeleton, powershell, live) {
 }
 
 /**
- * Commands that only write text or read files (owner decision Q82). Each helper below knows a few exact Bash
- * shapes and says no to everything else, so a command that can't be read with certainty asks as before. They look
- * at a command (without its here-document texts) of at most LAST_MAX characters.
+ * Commands that only read files or name something in a text (owner decision Q82). Each helper below knows a few
+ * exact Bash shapes and says no to everything else, so a command that can't be read with certainty asks as before.
  */
 /** An escaped character, a quoted string or a comment, found from the left as Bash reads them. */
 const SHELL_TOKEN_RE = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|(?<![^\s;&|()])#[^\n]*/g;
-/** The command with its quoted strings as `_` and its comments as `#`; a string with a substitution stays (with `variables` false: one with a variable too). */
-const withoutStrings = (text, variables = true) => text.replace(SHELL_TOKEN_RE, (t) => {
-  const live = variables ? /`|\$\(|\$\{(?!\w+\})/ : /[`$]/;
+/** The command with its quoted strings as `_` and its comments as `#`; a string with a substitution stays. */
+const withoutStrings = (text) => text.replace(SHELL_TOKEN_RE, (t) => {
   if (t[0] === "#") return "#";
-  return t[0] === "'" || (t[0] === '"' && !live.test(t.replace(/\\[\s\S]|\$\?/g, ""))) ? "_" : t;
+  return t[0] === "'" || (t[0] === '"' && !/`|\$\(|\$\{(?!\w+\})/.test(t.replace(/\\[\s\S]/g, ""))) ? "_" : t;
 });
 /** The command with the variables filled in that its first steps set to a plain value (`S=C:/notes; ...`; the date stays a variable), or null. */
 function withPlainVariables(command) {
@@ -836,96 +834,28 @@ function withPlainVariables(command) {
   return text.length > LAST_MAX ? null : text;
 }
 
-/** The two here-documents that are read: `cat > file <<'END'` (or `>>`) and `node - <<'END'`, at the end of a line. */
-const HEREDOC_RE = /(?:^|;|&&)[ \t]*(?:cat[ \t]*>{1,2}[ \t]*("[^"'\\<]*"|[^\s"'\\;&|<>()]+)|node[ \t]+-)[ \t]*<<[ \t]*(['"]?)([A-Za-z_]\w*)\2$/;
-/**
- * The here-documents of a command: { rest, docs: [{ file, body, end }] }, where `rest` is the command without their texts
- * and a NUL stands where each one began. Null when one has another form, no end, a second line that looks like its
- * end, or a text in which Bash would expand more than a plain variable.
- */
-function hereDocuments(command) {
-  if (command.includes("\0")) return null;
-  const docs = [];
-  let rest = "";
-  let at = 0;
-  for (let open; (open = command.indexOf("<<", at)) >= 0; ) {
-    const from = Math.max(at, command.lastIndexOf("\n", open) + 1);
-    const line = command.indexOf("\n", open);
-    const m = line < 0 ? null : HEREDOC_RE.exec(command.slice(from, line));
-    if (!m || from + m.index + m[0].indexOf("<<") !== open) return null;
-    const end = `\n${m[3]}`;
-    let stop = command.indexOf(end, line);
-    while (stop >= 0 && !["\n", undefined].includes(command[stop + end.length])) stop = command.indexOf(end, stop + 1);
-    if (stop < 0) return null;
-    const body = command.slice(line, stop);
-    if (!m[2] && (/\\\r?\n/.test(`${body}\n`) || /`|\$[({[]/.test(body.replace(/\\[\\$`]/g, "")))) return null;
-    docs.push({ file: Boolean(m[1]), body, end: m[3] });
-    rest += `${command.slice(at, open)}\0`;
-    at = stop + end.length;
-  }
-  rest += command.slice(at);
-  if (!docs.length || rest.length > LAST_MAX) return null;
-  // Each one began where Bash reads commands: outside quotes, comments, substitutions and a continued line.
-  const before = withoutStrings(rest.slice(0, rest.lastIndexOf("\0") + 1));
-  if (before.split("\0").length <= docs.length || /["'`\\]|\$_|\$\{(?!\w+\})/.test(before)) return null;
-  const ends = new Set(docs.map((d) => d.end));
-  return rest.split("\n").some((l) => ends.has(l.trim())) ? null : { rest, docs };
-}
-/** Words that may run a saved text, or read their commands from one. */
-const RUNS_TEXT_RE = /\b(?:(?:ba|z|da|k|c|fi|pw)?sh|powershell|cmd|wsl|source|eval|exec|xargs|chmod|alias)\b|(?:^|[\s;&|(])\.\s|\(\s*\)/i;
-/** Does `dodd open` stand only in the text of here-documents that no shell runs? */
-function opensOnlyInText({ rest, docs }) {
-  if (RUNS_TEXT_RE.test(rest.replace(/[\\'"]/g, "")) || docs.some((d) => d.body.startsWith("\n#!"))) return false;
-  return !opensBrowser([rest, ...docs.map((d) => d.body.replace(/\bdodd(\.mjs)?\s+open\b/g, "dodd"))].join("\n"));
-}
-
-/** Options with which a reader runs a program or writes a file, and an assignment before it. */
-const READER_RUNS_RE = /^\s*\w+=|--(?:pre\b|comp|open|out|ext-)|(?:^|\s)-[A-Za-z]*[Oo]/;
-/** What may stand beside a saved text: readers, mkdir, and Node on another script. */
-const BESIDE_TEXT_RE = /^(?:(?:mkdir|ls|cat|head|tail|grep|wc|echo)(?=\s|$)|git (?:diff|log|show|status|switch)(?=\s|$)|sed -n '?\d+(?:,\d+)?p'?\s|(?:timeout \d+ )?node (?!-)[\w./:-]+\.m?js(?=\s|$)|node -p "require\('[\w./:-]+\.json'\)\.version"$)/;
-/** A literal path of a command that runs in `base` (null: unknown), or null. */
-function literalPath(word, base) {
-  const p = process.platform === "win32" ? word.replace(/^\/([A-Za-z])(?=\/)/, "$1:") : word;
-  if (!/^(?:[A-Za-z]:)?[\w./+-]+$/.test(p)) return null;
-  return isAbsolutePath(p) ? path.resolve(p) : base && !p.startsWith("/") ? path.resolve(base, p) : null;
-}
-/** A file for text: in a temp, `.wt` or `.scratch` folder or the workspace's content/, and there not in a dot or hooks folder. */
-function ordinaryFile(file, ws) {
-  const target = realTarget(file);
-  const roots = within(target, realTarget(ws)) ? [path.join(ws, "content")] : [os.tmpdir(), /^.*[\\/]\.(?:wt|scratch)(?=[\\/])/.exec(file)?.[0]];
-  return roots.filter(Boolean).map(realTarget).some((root) => target !== root && within(target, root)
-    && !path.relative(root, target).split(path.sep).some((name) => /^\.|^hooks(?:\.|$)|^dodd\.packs\.|~/i.test(name)));
-}
-/** Do all here-documents only save text into ordinary files, and does nothing else in the command run, source, move or name them? */
-function onlySavesText({ rest, docs }, ws) {
-  const text = docs.every((d) => d.file) ? withPlainVariables(rest) : null;
-  if (text === null) return false;
-  // Outside quotes: literal words and `; && | > ( )`. No wildcard, variable, escape, comment or substitution.
-  const words = withoutStrings(text, false).replace(/&&|[12]?>&[12]|\$\?|\$TE?MP(?=\/[\w.-]+(?:[\s;)]|$))/g, "_");
-  if (!/^[\w\s./:=+,%@;|>()\0-]*$/.test(words) || words.includes("||")) return false;
-  const files = [];
-  const folders = [];
-  let others = "";
-  let base = null;
-  let inner = false; // after a `(`, a cd may count only up to its `)`
-  for (const part of segmentsOf(text)) {
-    inner ||= withoutStrings(part).includes("(");
-    const s = part.replace(/^[\s(]+/, "").trimEnd().replace(/\)$/, "");
-    const [, save, cd] = /^(?:cat\s*>{1,2}\s*"?([\w./:+-]+)"?\s*\0|cd\s+"?([\w./:+-]+)"?)$/.exec(s) ?? [];
-    if (/\.(?:\/|$)/.test(save ?? cd ?? "")) return false; // `..`, and a dot that Windows drops
-    if (save) files.push(inner ? null : literalPath(save, base));
-    else if (cd) folders.push((base = inner ? null : literalPath(cd, null)));
-    else if (s && (!BESIDE_TEXT_RE.test(s) || READER_RUNS_RE.test(s))) return false;
-    else if (!s.startsWith("mkdir")) folders.push(...s.split(/[\s"'=,]+/).map((w) => literalPath(w, base)));
-    if (cd && !base) return false;
-    if (!save) others += `${s.replace(/["']/g, "").toLowerCase()}\n`;
-  }
-  return files.every((f) => f && ordinaryFile(f, ws) && !others.includes(path.basename(f).toLowerCase()) && !folders.some((d) => d && foldCase(d) === foldCase(path.dirname(f))));
+/** A here-document with a quoted end word that is saved (`cat > file <<'END'`, or `>>`) or handed to Node (`node - <<'END'`): its start, then its text. */
+const TEXT_RE = /(?<![^\n;&])([ \t]*(?:cat[ \t]*>{1,2}[ \t]*(?:"[^"\n]*"|[^\s"'\\;&|<>()]+)|node[ \t]+-)[ \t]*<<[ \t]*(['"])([A-Za-z_]\w*)\2)(?=\n)([\s\S]*?)\n\3(?=\n|$)/g;
+/** Words that may run a saved text, or read their commands from one, and a program given by its path or a variable. */
+const RUNS_TEXT_RE = /\b(?:(?:ba|z|da|k|c|fi|pw)?sh|powershell|cmd|bat|ps1|wsl|source|eval|exec|xargs|chmod|alias|npm|npx|pnpm|yarn|make|start)\b|(?:^|[\n;&|])\s*(?:[.~$/]|[A-Za-z]:)/i;
+/** Does `dodd open` stand only in the text of such here-documents, in a command that names no shell? */
+function opensOnlyInText(command) {
+  const starts = command.split("<<").length - 1;
+  if (!starts || starts > 20) return false;
+  const texts = [];
+  const rest = command.replace(TEXT_RE, (all, start, quote, end, text) => {
+    texts.push(text);
+    return start;
+  });
+  // Every here-document is one of these, and none begins inside a quoted string, a comment, a substitution or a continued line.
+  if (texts.length !== starts || rest.split("<<").length - 1 !== starts || /["'`\\#(]/.test(rest.replace(/'[^'\n]*'|"(?:[^"\n\\`]|\\.)*"/g, "_"))) return false;
+  if (RUNS_TEXT_RE.test(rest.replace(/["']/g, "")) || texts.some((text) => text.startsWith("\n#!"))) return false;
+  return !opensBrowser([rest, ...texts.map((text) => text.replace(/\bdodd(\.mjs)?\s+open\b/g, "dodd"))].join("\n"));
 }
 
 const ACTIVATION_FOLDER_RE = /\bpackages[\\/]+activation\b/i;
 /** Words with which a command may do more to the activation package than read its package.json. */
-const MORE_THAN_NAMED_RE = /approve|restore|\bsrc\b|(?<![\w-])index|write|append|copy|unlink|rename|truncate|exec|spawn|eval|delete|\b(?:rm|mv|cp|ln|dd|tee)|readdir|glob/i;
+const MORE_THAN_NAMED_RE = /approve|restore|\bsrc\b|(?<![\w-])index|write|append|copy|unlink|rename|truncate|exec|spawn|eval|delete|\b(?:rm|mv|cp|ln|dd|tee)|readdir|glob|move|link|open|export/i;
 /** Is the folder packages/activation only named: in a list of packages or as its package.json, beside no word of MORE_THAN_NAMED_RE? */
 function onlyNamesActivation(command) {
   if (command.length > LAST_MAX || MORE_THAN_NAMED_RE.test(command.replace(/["'\\]/g, ""))) return false;
@@ -942,26 +872,22 @@ function onlyNamesActivation(command) {
     !new RegExp(String.raw`\$\{?${name}\b`).test(rest.replace(new RegExp(String.raw`require\('\./\$${name}/package\.json'\)|\$${name}:`, "g"), "_")));
 }
 
-/** Filters that a read may be piped into. */
-const FILTER_RE = /^(?:(?:cut|tr)(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?=\s|$)|awk(?: -F\S)? '\{print \$\d+\}'$)/;
+/** Options with which a reader runs a program or writes a file, also shortened, and an assignment before it. */
+const READER_RUNS_RE = /^\s*\w+=|--(?:pre\b|com|co?\b|op|ou|o\b|ext)|(?:^|\s)-[A-Za-z]*[Oo]/;
+/** Filters of a read. sed only prints lines by number or replaces text, with nothing but file names after it. */
+const FILTER_RE = /^(?:(?:cut|tr)(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?: [\w./:][\w./:-]*| 2>\/dev\/null)*$|awk(?: -F\S)? '\{print \$\d+\}'$)/;
+/** What may stand beside a read: a folder change, and a switch set to a number. */
+const READ_STEP_RE = /^(?:cd "?[\w./:-]+"?|export [A-Z_]+=\d+)?$/;
 /** Does the command only read the grant code, with no yes or confirm and no other way to the grant? Running it asks. */
 function onlyReadsGrantCode(command) {
   const text = command.includes("<<") ? null : withPlainVariables(command);
   const plain = (s) => s.replace(/[\\'"`^$]/g, "");
   if (text === null || [command, text].some((t) => /yes|confirm/i.test(plain(t))) || /["']/.test(text.replace(SHELL_TOKEN_RE, ""))) return false;
   const named = (s) => GRANT_NAME_RE.test(plain(s));
-  const reads = (s) => ((!/^(?:sed|find)\b|^\S*[\\/]/.test(s) && readOnlySegment(s)) || FILTER_RE.test(s))
-    && !READER_RUNS_RE.test(s) && !/[`&(<>\\|#\n]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")));
-  return segmentsOf(text, false).every((pipeline) => {
-    const parts = segmentsOf(pipeline).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git "));
-    const first = parts.findIndex(named);
-    return parts.every((s, i) => {
-      if (named(s)) return reads(s) && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"));
-      if (reads(s) || !s) return true;
-      // Anything else comes before the read and is literal enough not to find the file by itself.
-      return (first < 0 || i < first) && !/[*?[{$`~<]/.test(s.replace(/\$\?|\$\(wc -[lc] < [\w./-]+\)/g, "")) && !/[\\|#]/.test(withoutStrings(s));
-    });
-  });
+  return segmentsOf(text).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git ")).every((s) => READ_STEP_RE.test(s)
+    || (((!/^(?:sed|find)\b|^\S*[\\/]/.test(s) && readOnlySegment(s)) || FILTER_RE.test(s)) && !READER_RUNS_RE.test(s)
+      && !/[`&(<>\\|#\n]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")))
+      && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"))));
 }
 
 /** Every string in a tool input, at any depth (MCP arguments nest paths in lists and objects). */
@@ -1001,11 +927,11 @@ function approvalGuard(input, ws, cwd, env = process.env) {
   const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
   if (SHELL_TOOLS.test(tool)) {
     let full = toolInputText(input.tool_input);
-    const texts = tool === "Bash" && full.includes("<<") ? hereDocuments(full) : null;
-    // Text that is only saved is taken out, and a folder that is only named gets another name: the rest is judged as any command.
-    if (texts && onlySavesText(texts, ws)) full = texts.rest.replaceAll("\0", "");
-    if (opensBrowser(full) && !(texts && opensOnlyInText(texts))) return BROWSER_REASON;
-    if (tool === "Bash" && ACTIVATION_FOLDER_RE.test(full) && onlyNamesActivation(full)) full = full.replace(new RegExp(ACTIVATION_FOLDER_RE, "gi"), "packages/named");
+    // Q82 holds for Bash in Claude Code: the other adapters call every shell Bash, on Windows PowerShell too.
+    const bash = tool === "Bash" && (env.DODD_HARNESS || "claude-code") === "claude-code";
+    if (opensBrowser(full) && !(bash && opensOnlyInText(full))) return BROWSER_REASON;
+    // A folder that is only named gets another name: the rest is judged as any command.
+    if (bash && ACTIVATION_FOLDER_RE.test(full) && onlyNamesActivation(full)) full = full.replace(new RegExp(ACTIVATION_FOLDER_RE, "gi"), "packages/named");
     // $( ), backticks, here-docs, xargs and pipes into a shell or a delete hide what
     // runs: naming the state anywhere in such a command asks. Commit and PR messages
     // (their `"$(cat <<'EOF' ...)"` form too) are prose and left out; other heredocs stay.
@@ -1039,7 +965,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     const whole = joined(text) === text ? segments : [...segments, ...segmentsOf(joined(text)).map(unquote)];
     if (whole.some((s) => SHELL_LOCK_RES[1].test(s) && !readOnlySegment(s))) return LOCK_REASON;
     const trust = (SHELL_INDIRECT_RE.test(runs) && [runs, joined(runs)].some((s) => namesTrust(unquote(s)))) || whole.some((s) => namesTrust(s) && !readOnlySegment(s));
-    const grant = grantCommandReason(full, text, powershell, ws);
+    const grant = grantCommandReason(full, text, powershell, ws, bash);
     if (grant) return grant;
     if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
       if (tool !== "Bash" || !literalRouteSearch(full)) return APPROVE_ROUTE_RE.test(skeleton) ? ROUTE_REASON : ACTIVATION_ROUTE_REASON;
