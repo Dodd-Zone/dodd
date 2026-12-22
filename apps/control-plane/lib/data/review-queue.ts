@@ -26,17 +26,21 @@ import { buildReviewQueue, roadmapOwnerActions, type InboundRecord, type ReviewA
 /** How long the list waits for the Inbound feed: a provider that hangs can't hold the page longer than this. */
 const INBOUND_WAIT_MS = 8_000;
 
-/** Everything that waits for the owner. `inbound: "cached"` never waits for the feed; `tasks` is a caller's own list,
- *  so it isn't read twice; `onSource` is told the content path an item was found in, by item id. */
-export async function loadReviewQueue(options: { inbound?: "cached"; tasks?: Task[]; onSource?: (id: string, file: string) => void } = {}): Promise<ReviewQueue> {
+/** Everything that waits for the owner. `inbound: "cached"` never waits for the feed; `shared` is a caller's own
+ *  read of the Review input, so it isn't read twice; `storeFailed` is told when a whole store couldn't be read
+ *  (not one damaged record), so a caller doesn't keep the result; `itemsOnly` leaves out what is never counted:
+ *  the roadmaps' owner actions and the notices of a paused approval, which are slow to read; `onSource` is told the
+ *  content path an item was found in, by item id. */
+export async function loadReviewQueue(options: { inbound?: "cached"; shared?: ReturnType<typeof readReviewInput>; storeFailed?: () => void; itemsOnly?: boolean; onSource?: (id: string, file: string) => void } = {}): Promise<ReviewQueue> {
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   let ownerActions: ReviewOwnerAction[] = [];
   /** One store, or one record of it. What fails is named, and the others are still read. */
-  const read = (source: ReviewUnread["source"], reason: string, run: () => void) => {
+  const read = (source: ReviewUnread["source"], reason: string, run: () => void, failed?: () => void) => {
     try {
       run();
     } catch {
       unread.push({ source, reason });
+      failed?.();
     }
   };
 
@@ -47,8 +51,8 @@ export async function loadReviewQueue(options: { inbound?: "cached"; tasks?: Tas
     const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     // projectResolver gives back a label it doesn't know; here that is no project.
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
-    tasks = options.tasks ?? store.list();
-  } catch { /* a question then has no project and shows its plain ref */ }
+    tasks = store.list();
+  } catch { options.storeFailed?.(); /* a question then has no project and shows its plain ref */ }
 
   read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT, { open: true });
@@ -60,9 +64,9 @@ export async function loadReviewQueue(options: { inbound?: "cached"; tasks?: Tas
       });
     }
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
-  });
+  }, options.storeFailed);
 
-  const shared = readReviewInput(WORKSPACE_ROOT);
+  const shared = options.shared ?? readReviewInput(WORKSPACE_ROOT);
   unread.push(...shared.unread);
   read("candidate", "The lesson candidates can't be read.", () => {
     const lessonsOn = shared.lessons?.on ?? false; // unknown: promise no approval
@@ -75,26 +79,26 @@ export async function loadReviewQueue(options: { inbound?: "cached"; tasks?: Tas
     });
     for (const item of items) if (item.status === "pending") add(item, false);
     for (const item of heldOrder(items)) add(item, true);
-  });
+  }, options.storeFailed);
 
   for (const update of shared.updates) records.push({ kind: "update", record: { update, project: projectKey(update.project) ?? update.project } });
   for (const review of shared.lessons?.approvals ?? []) records.push({ kind: "lesson", record: { review, changedAt: changedAt(path.join(WORKSPACE_ROOT, LESSONS_DIR, review.id, "README.md")) } });
   const paused = shared.lessons?.paused ?? 0;
-  if (paused) {
+  if (paused && !options.itemsOnly) {
     read("lesson", "The set of lessons to approve can't be read.", () => {
       const expected = Object.fromEntries(lessonSet(WORKSPACE_ROOT).approve.map((l) => [l.id, l.digest]));
       notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }));
-    });
+    }, options.storeFailed);
   }
   const act = shared.activation;
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
-  } else if (act) {
+  } else if (act && !options.itemsOnly) {
     read("activation", "The set of skills, checks and apps to approve can't be read.", () => {
       const expected = Object.fromEntries(activationSet(WORKSPACE_ROOT).approve.map((g) => [g.group, g.digest]));
       notices.push(pausedNotice("activation", act.status === "corrupt", "/api/activation", { action: "approve-current", expected, confirmed: true, replaceDamaged: act.status === "corrupt" }));
-    });
+    }, options.storeFailed);
   }
 
   read("proposal", "The ideas from sessions can't be read.", () => {
@@ -104,16 +108,16 @@ export async function loadReviewQueue(options: { inbound?: "cached"; tasks?: Tas
       options.onSource?.(`proposal:${item.cid}`, item.source.path);
       records.push({ kind: "proposal", record: { item, repo: target, askedBy: sourceOf(item.source) } });
     }
-  });
+  }, options.storeFailed);
 
-  read("roadmap", "The roadmaps can't be read.", () => {
+  if (!options.itemsOnly) read("roadmap", "The roadmaps can't be read.", () => {
     const taskId = (ref: string) => tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase())?.id ?? null;
     const r = roadmapOwnerActions(loadRoadmaps(), loadRoadmap, taskId);
     ownerActions = r.ownerActions;
     unread.push(...r.unread);
   });
 
-  const inbound = options.inbound === "cached" ? cachedInbound() : await inboundRequests();
+  const inbound = options.inbound === "cached" ? cachedInbound(options.storeFailed) : await inboundRequests();
   records.push(...inbound.records.map((record) => ({ kind: "inbound" as const, record })));
   unread.push(...inbound.unread);
 
@@ -221,13 +225,14 @@ function cachedRecords(cached: ReturnType<typeof inboundCachedDecisions>): Inbou
 }
 
 /** For a caller that never waits for the feed: a tab that isn't loaded yet, or failed, is named. */
-function cachedInbound(): { records: InboundRecord[]; unread: ReviewUnread[] } {
+function cachedInbound(failed?: () => void): { records: InboundRecord[]; unread: ReviewUnread[] } {
   try {
     const cached = inboundCachedDecisions();
     // Each entry is "<label>: <why>", and the why may hold a path.
     const unread = cached.unchecked.map((u) => ({ source: "inbound" as const, reason: `${u.split(": ")[0]} ${u.endsWith(": not loaded yet") ? "isn't loaded yet" : "can't be read"}.` }));
     return { records: cachedRecords(cached), unread };
   } catch {
+    failed?.();
     return { records: [], unread: [{ source: "inbound", reason: "Inbound's cache can't be read." }] };
   }
 }
