@@ -101,3 +101,25 @@ export function MissionRow({ progress, session, lastActivity, waiting, now, time
     />
   );
 }
+
+export interface RoadmapRowProps extends Preset {
+  /** Its steps. */
+  progress: MissionRowProps['progress'];
+  /** Missing or unreadable: "–", never 0. */
+  streams: number | null | undefined;
+  /** The one thing that is wrong with it: "Drifting: 3 steps late". A blank one is none. */
+  warning?: string | null;
+  lastActivity?: Moment;
+}
+
+/** Roadmap row: its steps under the title, how many streams, at most one warning, the last activity and the status. */
+export function RoadmapRow({ progress, streams, warning, lastActivity, now, timeZone, ...row }: RoadmapRowProps): ReactElement {
+  const n = countOf(streams);
+  return (
+    <Row
+      {...row}
+      progress={{ ...progress, label: 'Steps', figure: 'of' }}
+      meta={[`${n ?? NO_TEXT} ${n === 1 ? 'stream' : 'streams'}`, <RowFact text={warning} tone="warning" />, time(lastActivity, 'ago', { now, timeZone })]}
+    />
+  );
+}

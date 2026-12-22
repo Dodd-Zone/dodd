@@ -1,5 +1,5 @@
 /* Progress bar: a 4px bar in parts, with the number beside it. Needs tokens.css and focus.css.
-   Knobs: --progress-label-width (one width in a list, so the bars line up), --progress-figure-width.
+   Knobs: --progress-label-width (one width in a list, so the bars line up), --progress-figure-width, --progress-figure-align.
    Parts: label, bar, segment, figure, spoken (for assistive technology), legend, entry. */
 .dodd-progress {
   position: relative;
@@ -44,7 +44,7 @@
   min-width: var(--progress-figure-width, 0);
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
   font-variant-numeric: inherit;
-  text-align: end;
+  text-align: var(--progress-figure-align, end);
 }
 
 .dodd-progress > [data-part='spoken'] {
