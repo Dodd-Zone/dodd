@@ -76,23 +76,6 @@ export function planRuns(
   return out;
 }
 
-/** True when a "catchup" item is no missed fire: the due time stored for the job has not come yet, and nothing ran for
- * the passed one. Its schedule was changed, or it was switched on, or the clocks went back and its hour came twice.
- * A missed fire leaves its due time in the past. A failed or refused run is an attempt. A run that was still going when
- * the next fire came also moves the due time on, and that fire was missed. */
-export function isNotYetDue(
-  store: Pick<RunStore, "getJobState" | "isAttemptedForPeriod" | "recentRuns">,
-  item: PlanItem,
-  now: Date,
-): boolean {
-  if (item.reason !== "catchup" || !item.prevFire) return false;
-  const due = store.getJobState(item.job)?.nextDueAt;
-  if (due == null || Date.parse(due) <= now.getTime() || store.isAttemptedForPeriod(item.job, item.prevFire)) return false;
-  const passed = Date.parse(item.prevFire);
-  const [last] = store.recentRuns(item.job, 1);
-  return !(last && Date.parse(last.startedAt) < passed && (!last.endedAt || Date.parse(last.endedAt) > passed));
-}
-
 /** The start of the reason a seed records for the fire that had already passed. */
 export const SEED_REASON = "seeded on first start";
 

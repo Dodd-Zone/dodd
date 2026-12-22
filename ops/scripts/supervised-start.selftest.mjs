@@ -449,8 +449,7 @@ try {
 
       // Boot 1 seeds the never-seen jobs forward (no run) and records the fire that had passed as skipped, so the
       // next start finds nothing to catch up. Boot 2 below finds a genuine missed slot: after boot 1 the jobs' time moves
-      // to the hour after, so the last fire is newer than the recorded skip, and that fire is the due time, as when the
-      // machine was off for it. (With a due time still to come it would only be a changed schedule, which runs nothing.)
+      // to the hour after, so the last fire is newer than the recorded skip.
       let sup = supervise({ workspace: ws, roles: roles() });
       await sup.start();
       check("boot 1: the scheduler seeds and settles", !!(await bootDone(sup.status().roles.scheduler.pid)) && markers("start").length === 0);
@@ -460,10 +459,6 @@ try {
         const file = path.join(ws, "modules", "fx-slow", "jobs", name, "config.yaml");
         fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(`time: "${hour}:00"`, `time: "${hourLater}:00"`));
       }
-      const stateDb = new sqlite.DatabaseSync(path.join(ws, ".dodd", "jobs", "run-state.db"));
-      const missedAt = new Date(Math.floor(Date.now() / 3_600_000 - 1) * 3_600_000).toISOString();
-      check("the due times are moved to the fire that was missed", stateDb.prepare("UPDATE jobs_state SET next_due_at = ? WHERE job_name IN (?, ?, ?)").run(missedAt, ...FIXTURE_JOBS).changes === 3);
-      stateDb.close();
 
       // B1 with the real scheduler: a launcher whose web never becomes ready falls back
       // without starting the scheduler, so the due catch-up runs are neither begun nor
