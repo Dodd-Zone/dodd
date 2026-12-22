@@ -304,7 +304,7 @@ async function stock() {
   const up = tree(ws), first = facts();
   check('stock: the supervised dashboard runs under the runner', up?.rows.some((x) => x.pid === first.pid));
   r = await run('start', ...at);
-  check('stock: a second start says it runs and starts nothing', r.status === 0 && /already runs/.test(r.output) && facts().pid === first.pid, r);
+  check('stock: a second start says it runs and starts nothing', r.status === 0 && /already runs/.test(r.output) && !/\(pid/.test(r.output) && facts().pid === first.pid, r);
   await until(() => /fixture dashboard up/.test(logText(ws)));
   r = await run('logs', '--component', 'dashboard');
   check('stock: --component dashboard prints the role log', r.status === 0 && /fixture dashboard up/.test(r.output) && !r.output.includes(envValue), r);

@@ -95,7 +95,7 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
   while (found.state === 'starting' && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
   switch (found.state) {
     case 'free': return null;
-    case 'running': say(`Dodd already runs for this workspace: ${url(port)} (pid ${found.pid}). Nothing was started. To restart it: dodd start --restart`); return 0;
+    case 'running': say(`Dodd already runs for this workspace: ${url(port)}. Nothing was started. To restart it: dodd start --restart`); return 0;
     case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}`); return 2;
     case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}`); return 2;
     case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>`); return 2;
