@@ -41,7 +41,7 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--dodd-space-sm);
+  gap: var(--dodd-space-xs) var(--dodd-space-sm);
   padding-inline-start: var(--dodd-space-sm);
 }
 .dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='title'] {
@@ -70,4 +70,5 @@
   padding: var(--dodd-space-xs) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
   overflow: hidden auto;
   overscroll-behavior-y: contain;
+  scroll-padding-block: var(--dodd-space-sm);
 }
