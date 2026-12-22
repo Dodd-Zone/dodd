@@ -229,6 +229,7 @@ export function PhoneTabs({
               <span data-part="caption">
                 <span data-part="label">{t.label}</span>
                 {count ? <CountBadge count={count.count} partial={count.partial} max={99} label="waiting for a decision" /> : null}
+                {t.id === "review" && !counts ? <span data-part="count-room" aria-hidden="true" /> : null}
               </span>
             </>
           );

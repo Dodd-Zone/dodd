@@ -129,7 +129,7 @@ const arrived = (page) => eventually(async () => {
 const hydrated = (page, timeout) => page.waitForFunction(() => Object.keys(document.querySelector(".dodd-rail") ?? {}).some((key) => key.startsWith("__reactProps")), null, { timeout });
 
 const boxes = (page) => page.evaluate(() => Object.fromEntries(
-  [["rail", ".dodd-rail [data-part='entry']"], ["phone", ".dodd-phone-tabs > *"], ["tabs", ".canvas > .dodd-tabs a"], ["main", "main"]].map(([name, selector]) => [
+  [["rail", ".dodd-rail [data-part='entry']"], ["phone", ".dodd-phone-tabs > *"], ["words", ".dodd-phone-tabs [data-part='label']"], ["tabs", ".canvas > .dodd-tabs a"], ["main", "main"]].map(([name, selector]) => [
     name,
     [...document.querySelectorAll(selector)].map((el) => {
       const r = el.getBoundingClientRect();
@@ -199,7 +199,7 @@ for (const kind of ["desktop", "phone"]) {
       assert.deepEqual(values, first, "the same numbers as at the first load");
       const late = await boxes(page);
       // With a one-digit Inbound count nothing moves at all: its tab held the width.
-      for (const name of ["rail", "phone", "tabs", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
+      for (const name of ["rail", "phone", "words", "tabs", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
       assert.deepEqual(problems, [], "no console error and no hydration warning");
     } finally {
       await close();
