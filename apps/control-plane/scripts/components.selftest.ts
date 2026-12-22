@@ -244,6 +244,16 @@ check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner 
   assert.match(m, /<svg class="dodd-mark" width="24"/);
   assert.match(m, /role="img" aria-label="D\. Chen, Instance: atlas-studio">DC</);
   assert.match(m, /aria-expanded="false"/);
+  // Three digits would cover the icon at 64px; the name keeps the number.
+  const many = { review: { count: 120, partial: false } };
+  assert.match(rail({ collapsed: true, counts: many }), />99\+<\/span><span data-part="name">120 waiting for a decision</);
+  assert.match(rail({ counts: many }), />120<\/span><span data-part="name">120 waiting for a decision</);
+});
+
+check("The styles of the owner's line in the phone's More exist", () => {
+  const css = readFileSync(new URL("../app/styles/shell.css", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../components/shell/PhoneTabs.tsx", import.meta.url), "utf8");
+  for (const name of ["dodd-more-owner", "dodd-more-dot"]) assert.ok(source.includes(`"${name}"`) && css.includes(`.${name} {`), name);
 });
 
 check("RailNav: the current destination is the page (Today, Review) or holds it (the others)", () => {

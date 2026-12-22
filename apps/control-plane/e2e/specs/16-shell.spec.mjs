@@ -201,6 +201,8 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.equal(await tip.textContent(), "Work");
   const [t, w] = [await tip.boundingBox(), await work.boundingBox()];
   assert.ok(t.x >= w.x + w.width, "the name stands beside the entry, not over the next one");
+  await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 8 });
+  assert.ok(await tip.isVisible(), "the pointer can cross onto the name");
 
   const html = await (await page.request.get(page.url())).text();
   assert.match(html, /class="dodd-rail" data-state="collapsed"/, "the first HTML has the width already");

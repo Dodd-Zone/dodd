@@ -183,6 +183,8 @@ button.phone-more-row { width: 100%; border: 0; background: transparent; text-al
   display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 12px 16px 4px;
   border-top: 1px solid var(--line); color: var(--fg-2); font: 400 12px/16px var(--font-mono);
 }
+.dodd-more-owner { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent); overflow-wrap: anywhere; }
+.dodd-more-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
 /* Phone: no rail. The top bar is the page header (title, context line, Back
    on a detail page), scrolling with the page; the destination's pages are one

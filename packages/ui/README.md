@@ -59,7 +59,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
+| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `max` (99 draws 120 as "99+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
 | **Key** | `value` (missing: "–") | `--key-width` | none |
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
