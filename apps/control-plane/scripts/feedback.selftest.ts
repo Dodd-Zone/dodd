@@ -1,3 +1,4 @@
+// @selftest react-server
 // The feedback routes and their store (app/api/feedback, packages/tasks/src/feedback.ts), on a made-up
 // workspace. The agent's tool is in services/mcp/src/feedback.selftest.ts.
 

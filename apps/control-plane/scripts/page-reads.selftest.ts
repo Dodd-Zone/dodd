@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test (T-0312): what a roadmap or project page reads and what its Refresh route does.
 // The pages in a browser (no request but GET, no changed file) are e2e/specs/20-page-reads.spec.mjs.
 // Run: node --conditions=react-server --import tsx scripts/page-reads.selftest.ts
