@@ -15,10 +15,11 @@
 // The record is in the address (?task=, ?mission=, ?note=; `param`), through
 // lib/use-detail-param.ts: a link, a reload and Back agree with the screen.
 // The first-row default is never written to the address. Up/Down (and
-// Home/End) on a row move the selection beside the list (the address is
-// replaced, not pushed); on a sheet or phone width they move focus, and Enter
-// opens. Escape or ✕ closes; closed on a desktop, the list takes the full
-// width until a row is chosen again.
+// Home/End) on a row move the selection beside the list (pushed when the
+// address names no record yet, replaced between records, so one Back closes
+// it); on a sheet or phone width they move focus, and Enter opens. Escape or
+// ✕ closes; closed on a desktop, the list takes the full width until a row is
+// chosen again.
 //
 // ---- Usage (a page step adopting it) ----
 //
@@ -67,8 +68,8 @@
 // record the list does not have is replaced without the parameter.
 //
 // Use `shallow` wherever the page's server render does not read the record:
-// without it every arrow press beside the list is a router.replace, a server
-// render per row. Escape beside the list is heard on the whole document (as
+// without it every arrow press beside the list is a router navigation, a
+// server render per row. Escape beside the list is heard on the whole document (as
 // in v1): a page popover or menu that closes on Escape must call
 // preventDefault, or the inspector closes with it. It reads the address with
 // useSearchParams, so a statically rendered page wraps it in <Suspense>.
@@ -210,17 +211,6 @@ export function RegisterSplit({ param, shallow = false, ...rest }: RegisterSplit
     [detail],
   );
 
-  // Moving with the keys beside the list replaces the address: one Back still leaves the page.
-  const move = useCallback(
-    (id: string) => {
-      setDismissed(false);
-      const to = href(id);
-      if (shallow) window.history.replaceState(null, "", to);
-      else router.replace(to, { scroll: false });
-    },
-    [href, router, shallow],
-  );
-
   const close = useCallback(() => {
     if (mode === "split") setDismissed(true);
     if (detail.value) detail.close();
@@ -236,7 +226,7 @@ export function RegisterSplit({ param, shallow = false, ...rest }: RegisterSplit
     else router.replace(to, { scroll: false });
   }, [stale, param, shallow, router]);
 
-  return <RegisterSplitView {...rest} mode={mode} selection={selection} href={href} onSelect={select} onMove={move} onClose={close} />;
+  return <RegisterSplitView {...rest} mode={mode} selection={selection} href={href} onSelect={select} onMove={select} onClose={close} />;
 }
 
 /** The split without the router: what RegisterSplit renders, given its state. Exported for the selftest. */

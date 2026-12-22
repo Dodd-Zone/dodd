@@ -11,6 +11,7 @@
 // holds: danger when something broke, accent when a decision or action waits,
 // none when it is only FYI.
 
+import { localDay } from "@dodd/tasks/derive";
 import type { AttentionAction } from "@/lib/attention-actions";
 import type { AttentionItem } from "@/lib/data/attention";
 import type { PlanTask } from "@/lib/data/today-plan";
@@ -76,7 +77,7 @@ export interface SideInput {
 
 const short = (iso: string | undefined, today: string): string | undefined => {
   if (!iso) return undefined;
-  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${localDay(iso)}T00:00:00Z`)) / 86_400_000);
   if (!Number.isFinite(days) || days < 0) return undefined;
   if (days === 0) return "today";
   if (days < 30) return `${days}d`;
@@ -111,7 +112,11 @@ export function buildSide(input: SideInput): SideTab[] {
   const fyi: SideRow[] = [];
 
   for (const a of input.attention) {
-    if (a.source === "tasks") continue; // the plan owns tasks
+    if (a.source === "tasks") {
+      // The plan owns tasks; a broken file has no date or status left to be planned by.
+      if (a.id.endsWith(":broken")) broken.push(rowOf(a, today, "warn", "warning", { always: true }));
+      continue;
+    }
     if (a.source === "question") {
       decide.push(rowOf(a, today, "accent", "info", { always: true, sub: a.reason.replace(/^asked by (T-\d+)/, "asked by task $1"), task: /^asked by (T-\d+)/.exec(a.reason)?.[1] }));
     } else if (a.source === "jobs") {

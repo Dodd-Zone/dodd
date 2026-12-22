@@ -86,6 +86,14 @@ void (async () => {
     assert.deepEqual(lib.countCheckpoints(undefined), { done: 0, total: 0 });
   });
 
+  check("a dropped checkpoint is neither done nor open, and is not in the total", () => {
+    const [first, ...rest] = by.get(A)!;
+    const list = [{ ...first, status: "dropped" as const }, ...rest];
+    assert.equal(lib.countCheckpoints(list).total, lib.countCheckpoints(by.get(A)).total - 1);
+    assert.equal(lib.countCheckpoints(list).done + lib.unresolved(list).length, list.length - 1);
+    assert.ok(!lib.unresolved(list).includes(list[0]) && !lib.dependencyPath(list).includes(list[0]));
+  });
+
   check("the dependency path is the open steps with an unresolved blocker", () => {
     assert.deepEqual(lib.dependencyPath(by.get(A)!).map((c) => c.title), ["Rollback dry-run", "Evidence retention"]);
   });
@@ -145,6 +153,14 @@ void (async () => {
     const q = inspectorParts(lib.inspectMission("quiet", lib.withCheckpoints(data, done), done, 0), "/missions");
     const m = renderToStaticMarkup(h(Fragment, null, q.children));
     assert.match(m, /<b>Ready:<\/b> all 2 checkpoints are done\. Completing the mission is still your decision/);
+  });
+
+  check("completion preview: nothing is ready when every checkpoint was dropped", () => {
+    const gone = lib.checkpointsBySlug([roadmap("r", [stream("s", "missions/quiet", [item("a", "dropped"), item("b", "dropped")])])]);
+    const q = inspectorParts(lib.inspectMission("quiet", lib.withCheckpoints(data, gone), gone, 0), "/missions");
+    const m = renderToStaticMarkup(h(Fragment, null, q.children));
+    assert.match(m, /<b>Nothing to finish:<\/b> every checkpoint was dropped/);
+    assert.doesNotMatch(m, /<b>Ready:|data-ready/);
   });
 
   check("open tasks and Needs-you flags are listed with their links", () => {
