@@ -534,7 +534,7 @@ try {
   const before = readFileSync(join(lw, kept), "utf8");
   for (const kind of ["summary", "handoff"] as const) {
     r = res(writeSessionLog(lw, { session_id: sid, kind, content: lean("\nanother text\n"), home: "missions/remote" }));
-    check(`a ${kind} for another home than the session's folder is refused, naming the folder`, r.err && r.v.session_folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd", JSON.stringify(r.v));
+    check(`a ${kind} for another home than the session's folder is refused, naming the folder and saying to carry over its content`, r.err && r.v.session_folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd" && /carry over its content/.test(r.v.error), JSON.stringify(r.v));
   }
   check("the refused writes changed nothing in either mission", readFileSync(join(lw, kept), "utf8") === before && !existsSync(join(lc, "missions", "remote", "sessions")));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(), home: "not-a-home" }));
@@ -622,6 +622,11 @@ try {
   r = res(writeSessionLog(lw, { session_id: aliased, kind: "handoff", content: lean() }));
   check("a real session folder wins over an alias that sorts first", !r.err && r.v.folder === "content/missions/remote/sessions/2026-11-19-aliased", JSON.stringify(r.v));
   rmSync(join(lc, "missions", "alias"), { recursive: true });
+
+  // A link in place of the log file itself: another mission would not help, so say what does.
+  linkTo(outside, "missions", "remote", "sessions", "2026-11-19-behind", "learnings.md");
+  r = res(writeSessionLog(lw, { session_id: behind, kind: "learnings", content: "# L\n" }));
+  check("a linked log file is refused, saying to replace it", r.err && r.v.link === "content/missions/remote/sessions/2026-11-19-behind/learnings.md" && /linked file/.test(r.v.error), JSON.stringify(r.v));
 
   // Another letter case names the same mission where the file system says so.
   if (existsSync(join(lc, "missions", "REMOTE"))) {
