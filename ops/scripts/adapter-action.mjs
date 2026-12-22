@@ -4,15 +4,27 @@ import { runNode } from './lib/action-runtime.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { installPath } from './lib/versions.mjs';
 
 /** Why a start was refused, for the person at the terminal. stdout keeps the state word alone. */
 const REFUSALS = {
   busy: 'its workspace or port is already in use. Stop the Dodd that runs (dodd stop) or free the port',
-  'receipt-missing': 'there is no verified dashboard build yet. Build it (dodd update, or the launch adapter\'s build)',
-  'receipt-stale': 'the recorded dashboard build does not match the installed files. Build it again (dodd update, or the launch adapter\'s build)',
+  'receipt-missing': 'there is no verified dashboard build yet',
+  'receipt-stale': 'the recorded dashboard build does not match the installed files',
   'config-error': 'the launch adapter could not accept this setup. Fix what it names',
 };
+/**
+ * What helps when the build is missing or old, with the command on a line of its own. A launcher that names a
+ * build script (`buildEntry`, what `prepare` runs) is built with it. For any other, only its own `check` knows,
+ * and asked at the terminal it says so with the real paths; the copy of its words below has them masked.
+ */
+function buildAdvice({ entry, buildEntry, ws, core, port }) {
+  const context = `--ws "${path.resolve(ws)}" --core "${path.resolve(core)}" --port ${port}`;
+  return buildEntry
+    ? `Build it with the command on the next line, then start again.\n  node "${buildEntry}" ${context}`
+    : `The launch adapter names no build script: the command on the next line says how to build it. Build it, then start again.\n  node "${entry}" check ${context}`;
+}
 /** The adapter's own words, without secrets and control codes: the updater keeps them in its log. */
 async function ownWords(stderr, ws, env) {
   const lines = [];
@@ -25,13 +37,17 @@ async function ownWords(stderr, ws, env) {
   } catch { return ''; }
   return lines.join('\n').trim().slice(0, 4000);
 }
-async function sayRefusal(state, check, ws, env) {
-  const why = check.error?.code === 'ENOBUFS' ? 'the launch adapter\'s check printed too much (16 MB at most). Look at its setup'
-    : check.error || check.signal ? 'the launch adapter\'s check did not finish within 15 seconds. Wait a moment'
-    : state === 'ready' ? `the launch adapter's check said ready but ended with code ${check.status}. Look at its setup`
-      : REFUSALS[state];
-  console.error(`Dodd was not started: ${why}, then start again.`);
-  const own = await ownWords(check.stderr, ws, env);
+async function sayRefusal(state, check, launcher, env) {
+  const failed = check.error?.code === 'ENOBUFS' ? 'printed too much (16 MB at most). Look at its setup'
+    : check.error?.code === 'ETIMEDOUT' ? 'did not finish within 15 seconds. Wait a moment'
+    : check.error ? `could not be run (${check.error.code}). Look at its setup`
+    : check.signal ? `was ended by ${check.signal}. Look at its setup`
+    : state === 'ready' ? `said ready but ended with code ${check.status}. Look at its setup` : null;
+  const why = failed ? `the launch adapter's check ${failed}, then start again.`
+    : state === 'receipt-missing' || state === 'receipt-stale' ? `${REFUSALS[state]}. ${buildAdvice(launcher)}`
+      : `${REFUSALS[state]}, then start again.`;
+  console.error(`Dodd was not started: ${why}`);
+  const own = await ownWords(check.stderr, launcher.ws, env);
   if (own) console.error(own);
 }
 
@@ -50,7 +66,7 @@ export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws
     }
     if (result !== 'ready' || check.status !== 0 || verb !== 'start') {
       console.log(result);
-      if (verb === 'start') await sayRefusal(result, check, ws, env);
+      if (verb === 'start') await sayRefusal(result, check, { entry, buildEntry, ws, core, port }, env);
       return check.status || (result === 'ready' && !check.error && !check.signal ? 0 : 1);
     }
   }
