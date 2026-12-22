@@ -36,7 +36,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
-| `@dodd/ui/sheet`, `/sheet.css`, `/use-close-request` | What a phone opens over the page, and Back for what is open. See "Sheets, and Back on a phone". |
+| `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
@@ -52,7 +52,7 @@ The glyph is hidden from assistive technology because the visible word names the
 `label` keeps the default word, so a status never has an empty name.
 
 A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
-design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Complete, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Complete, Success, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
 
@@ -66,7 +66,7 @@ A component lives in its own folder, `src/<name>/`, and needs no line in `packag
 | `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
 | `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
 
-Every other file stays internal, unless you give it a line in `package.json`. The components that have a line there keep it,
+Every other file is internal: it is not meant to be imported from outside, unless you give it a line in `package.json`. The components that have a line there keep it,
 and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
 self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
 `scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
@@ -172,7 +172,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
-| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `glyph`, `result`, `tip`, `live` |
+| **Copy button** | `value`, `label` (its name and tooltip), `words`, `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
 | **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
@@ -209,6 +209,20 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
 `src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
+
+### Link button
+
+`<LinkButton href="/roadmap" label="Open the roadmap" />` (`@dodd/ui/link-button`) and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
+somewhere and must look like a button. It is a real `<a>` with the classes and parts of `Button`, styled by `button.css`; there is no CSS of its own.
+
+| Props | Knobs | Parts |
+| --- | --- | --- |
+| `href`, `label`, `variant` (`secondary`, the default; `primary`; `quiet`; no `destructive`), `size` as `Button`, `icon`, `external`, `name`, `className`, `as` for the host's router link; the rest goes to the `<a>` | As **Button** | `control`, `content`, `label` |
+
+- There is no busy state and no `disabledReason`: a link that can't be used isn't drawn.
+- It takes the addresses a text link takes. Any other one leaves an `<a>` without `href` that looks disabled and can't be followed.
+- `external` opens a new tab, adds the `external-link` icon and says "opens in a new tab" in the name.
+- `name` is a longer accessible name. It must contain the label, or the component throws. A blank `label` gives way to the address, which is then the name.
 
 ## Inputs
 
@@ -262,7 +276,7 @@ The same contract. A **Field** gives one input its label, help and error; the in
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said` |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
 | **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
@@ -293,21 +307,50 @@ The same contract. A **Field** gives one input its label, help and error; the in
 Back closes what lies over the page, one thing at a time, and stays on the page. Nothing is added to the history, so a router hears nothing.
 
 ```tsx
-{open ? <Sheet title="Add a note" start={field} onClose={() => setOpen(false)}>…</Sheet> : null}
+import { useRef, useState } from 'react';
+import { Button, Field, Sheet, TextField } from '@dodd/ui';
+import '@dodd/ui/tokens.css';
+import '@dodd/ui/focus.css';
+import '@dodd/ui/button.css';
+import '@dodd/ui/field.css';
+import '@dodd/ui/text-field.css';
+import '@dodd/ui/sheet.css';
 
-useCloseRequest(open, () => setOpen(false)); // in a panel, which is no dialog
+export function AddNote({ onSave }: { onSave: (note: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const save = () => { onSave(field.current?.value ?? ''); setOpen(false); };
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Add a note</Button>
+      {open ? (
+        <Sheet title="Add a note" start={field} onClose={() => setOpen(false)} actions={<Button variant="primary" onClick={save}>Save</Button>}>
+          <Field label="Note"><TextField ref={field} /></Field>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
 ```
+
+A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => setOpen(false))`.
 
 | | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `actions` (other buttons), `start` (a ref: what has the focus first), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions` |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
-  alone when nobody pressed anything since the last time, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
+  alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
+- **You decide by the window's width:** a Sheet is one at every width, 1920px too. `usePhone()` is true at 760px and less; where it is false, show the same content in a `<dialog>` or a box of your own.
+  Select, MultiSelect and Combobox do that by themselves.
+- **Without `sheet.css`** a sheet is a bare box at the top of the page and a long list runs out of the window. A Select needs that file too and shows it only on a phone, so look there once.
+- Title and buttons stay in view, the content scrolls. Presses in it do not reach a clickable row around it. A keyboard that comes does not cover the field somebody types in.
 - A Sheet is open while it is rendered. `onClose` gets the press on its button or beside it; without one it was Escape or Back. The focus goes back to
   where it was. To move it somewhere else in the same step, first call `close()` on the Sheet's ref: until then the page takes no focus.
 - `useCloseRequest` is about Back. Handle Escape as before and call `preventDefault`, then it does not count twice.
-- A host may keep something open, for example for unsaved text. It is asked once, and again only after the next press, so nobody is caught in it.
+- A host may keep something open, for example for unsaved text. It hears of the first Back after each press, and what is typed stays. Of several in
+  a row it hears until the browser no longer lets it refuse, which is the browser's decision (often at the second one); from then on Back leaves the page until the next press. So nobody is caught in it.
+- Do not open a panel and a list or menu in it in the same step, such as with `defaultOpen`: the browser may count both as one, and one Back closes both. Open the inner one at the next press.
 - It rests on `CloseWatcher`. A browser without it leaves the page on Back, as before, and everything else works.
 - To test it, use `escapeIsBack` in `apps/control-plane/e2e/lib/device.mjs`: `page.goBack` is not Back on a phone.
 
@@ -383,10 +426,11 @@ const { toasts, show, dismiss } = useToasts();
 ```
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
-to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again.
+to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again, and Save and Discard are back; its next save goes over the version that was compared.
+The comparison stands in a modal dialog, so that nobody goes on typing behind it.
 
 ```tsx
-export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: () => void }) {
+export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: (mine: string) => Promise<{ stored: string; chosen: string } | null> }) {
   const [name, setName] = useState('Payments platform');
   const [state, setState] = useState<SaveState>('clean');
   const edits = useRef(0);
@@ -404,6 +448,14 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
     // What was typed in the meantime is not saved yet.
     setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
   };
+  // The comparison ends with what is stored now and what the reader chose, or with nothing when it was only closed.
+  const review = async () => {
+    const end = await compare(name).catch(() => null);
+    if (!end) return;
+    stored.current = end.stored;
+    setName(end.chosen);
+    setState(end.chosen === end.stored ? 'clean' : 'dirty');
+  };
   useEffect(() => {
     if (state !== 'saved') return;
     const timer = setTimeout(() => setState('clean'), 4000);
@@ -417,7 +469,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
           <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={compare} />
+      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={review} />
     </>
   );
 }
@@ -574,11 +626,24 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
 
 ## Reading
 
-```tsx
-import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
+One function of the host turns Markdown into HTML, and only that one calls `asCleanHtml`. Pages call the function and never `asCleanHtml`, or each of them would vouch for its own HTML.
 
-<Document html={asCleanHtml(renderedAndCleaned)} fields={frontmatter} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
+```tsx
+import { asCleanHtml, type CleanHtml } from '@dodd/ui';
+
+export function renderMarkdown(markdown: string): CleanHtml {
+  return asCleanHtml(render(markdown)); // your renderer: it writes the author's own HTML as text
+}
+```
+
+```tsx
+import { CodeBlock, CompareFiles, Document, Log } from '@dodd/ui';
+
+const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value }));
+<Document html={renderMarkdown(text)} fields={fields} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
+<Log label="Log of maintenance-review" text={log} whole={false} status="Failed" />
+<CompareFiles files={[{ path: 'knowledge/limits.md', before: approved, after: proposed, stale: base !== current }]} />
 ```
 
 | Component | Props | Knobs | Parts |
@@ -586,6 +651,8 @@ import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
 | **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
+| **Log** (React only) | `label`, `text`, `whole`, `note`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
+| **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `reason`, `onRetry`, `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold`, `words`, `reason`, `retry` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
   nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
@@ -600,11 +667,33 @@ import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
 - The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
 - Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
 - Each paragraph, heading and cell starts on the side of its own language. The bullets of a list follow the page, unless the renderer gives the list a `dir`.
+- `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
+  HTML says that the document is empty.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
 
+- **Compare files** works out the differences itself, from the text before and the text after. `null` before is a new file, `null` after a removed one, and anything else that is no text is a file that
+  could not be read. For a part of a file pass that part and its `firstLine`.
+- `files` is `undefined` only while the files are fetched for the first time; `null`, or a `reason` without files, says that they could not be read. The same holds for the `text` of a Log. **While a host
+  fetches again it keeps passing what it had**, or the reader loses the place and what was opened.
+- The header counts the files that are out of date, because on a phone the list shows only a few. A file says when it is out of date (`stale`: it has changed since), cut off (`cut`), renamed, the same, empty or not comparable (`fault`, such as a picture). It stays the host's to stop an approval then.
+- Lines wrap: one who approves a change sees all of it without scrolling sideways. Characters that can't be seen show as their code, and so do unusual spaces on a changed line. A change of line ends alone is said in words. The sign and the number are not selected with the text.
+- Long stretches without a change are folded behind a button. Files of 5000 lines are drawn at once; what is beyond 6000 lines waits behind a button. More than 3000 changed lines are not matched
+  one by one, and the component says so. `diffLines` gives the same lines and counts to a host.
+- With `--compare-max-height` the lines scroll inside. Five of them always have room: with long warnings the whole pane scrolls.
+- Below 640px the list stands above the lines, and the layout is always unified.
+- **Log** offers "Copy whole log" only when the host says that `text` is the whole log (`whole`). Otherwise it says that this is only the end, and has nothing to copy: an end alone would pass for all of it.
+  `note` replaces that sentence: say there where the whole log is.
+  While `text` is `undefined` it is being fetched; `null` is a log that is gone or could not be read, with the host's `reason` and a way to try again.
+- With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. Then the line at the top stays where it is, also when the host cuts off the first lines.
+  Another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
+- A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
+- `CopyButton` has `words`: `true` shows its label beside the icon ("Copy path"), a text shows a short form of it, as the "Copy" of a Code block. Use it wherever there is room, because a phone has no
+  tooltip.
+
 `src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
+Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`.
 
 ## Tokens
 

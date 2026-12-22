@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 
-/** What a browser calls when somebody wants to close the topmost thing: Back on Android, or an Escape that no code handled. */
+/** What a browser calls when somebody wants to close the topmost thing: Back on Android, or an Escape that no code handled. `cancel` comes first. */
 interface Watcher {
+  oncancel: ((e: Event) => void) | null;
   onclose: (() => void) | null;
   destroy: () => void;
 }
@@ -25,8 +26,14 @@ export function useCloseRequest(open: boolean, onRequest: () => void): void {
     const watch = () => {
       rest();
       watcher = new CloseWatcher();
+      // The host decides, and what it keeps open keeps its watcher. A new one could share its Back with a list that the same press opens.
+      watcher.oncancel = (e) => {
+        if (!e.cancelable) return;
+        e.preventDefault();
+        now.current();
+      };
       watcher.onclose = () => {
-        // It works once. If the host keeps this open, it asks again after the next press, so a second Back in a row leaves the page.
+        // The browser lets nobody refuse for ever, and this time it did not ask. If the host still keeps this open, the next press starts it anew.
         for (const press of PRESSES) document.addEventListener(press, watch, true);
         now.current();
       };

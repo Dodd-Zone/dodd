@@ -19,12 +19,12 @@
     "@dodd/job-config": "workspace:*",
     "@dodd/tasks": "workspace:*",
     "@dodd/run-state": "workspace:*",
-    "cron-parser": "^4.9.0",
+    "cron-parser": "^5.10.7",
     "node-cron": "^4.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2"
   }
 }

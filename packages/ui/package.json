@@ -144,9 +144,6 @@
     "./choice-chips.css": "./src/choice-chips/choice-chips.css",
     "./switch": "./src/switch/Switch.tsx",
     "./switch.css": "./src/switch/switch.css",
-    "./sheet": "./src/sheet/Sheet.tsx",
-    "./sheet.css": "./src/sheet/sheet.css",
-    "./use-close-request": "./src/use-close-request.ts",
     "./select": "./src/select/Select.tsx",
     "./select.css": "./src/select/select.css",
     "./multi-select": "./src/multi-select/MultiSelect.tsx",
@@ -175,7 +172,7 @@
     "@types/react-dom": "^19.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2"
   }
 }

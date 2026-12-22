@@ -309,6 +309,18 @@ describe("Combobox", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["projects:atlas,orbit,delta", "projects:orbit,delta", "projects:orbit"]);
   });
 
+  check("chips that go on a second line move the open list, not under it", async ({ page, ex }) => {
+    const example = ex("combobox", "multi");
+    const frame = example.locator("[data-part=frame]");
+    await example.getByRole("combobox").click();
+    const before = (await box(frame)).height;
+    for (const name of ["NOVA", "DELTA"]) await example.getByRole("option", { name }).click();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    const [control, list] = [await box(frame), await box(example.locator(".dodd-options"))];
+    assert.ok(control.height > before, "the chips take two lines");
+    assert.ok(list.y >= control.bottom || list.bottom <= control.y, `the control ends at ${control.bottom}, the list starts at ${list.y}`);
+  });
+
   check("options that come while it is open: said while they load, and the active one stays the same", async ({ page, ex }) => {
     const example = ex("combobox", "loading-then-loaded");
     const control = example.getByRole("combobox");
