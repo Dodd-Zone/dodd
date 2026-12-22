@@ -396,11 +396,12 @@ import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
 - A picture says that it loads, for at most 30 seconds. One that fails says so and can be tried again. The website does not learn the address of the page (`no-referrer`).
 - The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
 - Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
+- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list follow the page, unless the renderer gives the list a `dir`.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
 
-`src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-reading.spec.mjs` the browser tests.
+`src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
 
 ## Tokens
 

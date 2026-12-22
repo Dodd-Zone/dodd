@@ -83,7 +83,7 @@ const documents: Example[] = [
 
 const picture = (name: string, options: Partial<OutsidePictureOptions>): Example => {
   const all: OutsidePictureOptions = { address: CHART, description: 'Retry delay chart', place: 'box', ...options };
-  return { component: 'Picture from another website', name, frame: 'ex-form', node: toReact(pictureTree(all)), html: pictureHtml(all) };
+  return { component: 'Picture from another website', name, frame: 'ex-read', node: toReact(pictureTree(all)), html: pictureHtml(all) };
 };
 const pictures: Example[] = [
   picture('not loaded', {}),
@@ -101,7 +101,7 @@ const RETRY = `export function nextDelayMs(attempt: number): number {
   return Math.min(raw, 900_000);
 }
 `;
-const code = (name: string, options: CodeBlockOptions): Example => ({ component: 'Code block', name, frame: 'ex-form', node: <CodeBlock {...options} />, html: codeBlockHtml(options) });
+const code = (name: string, options: CodeBlockOptions): Example => ({ component: 'Code block', name, frame: 'ex-read', node: <CodeBlock {...options} />, html: codeBlockHtml(options) });
 const codes: Example[] = [
   code('with its path', { code: RETRY, name: 'services/payments/retry.ts' }),
   code('one line', { code: 'dodd doctor --ws .' }),
@@ -109,7 +109,7 @@ const codes: Example[] = [
   code('without numbers', { code: RETRY, name: 'retry.ts', numbers: false }),
   code('empty', { code: '', name: 'notes.txt' }),
   code('could not be read', { code: null, name: 'services/payments/retry.ts' }),
-  { component: 'Code block', name: 'live', frame: 'ex-form', node: <CodeBlock code={RETRY} name="retry.ts" write={(value) => emit(`copied ${JSON.stringify(value)}`)} /> },
+  { component: 'Code block', name: 'live', frame: 'ex-read', node: <CodeBlock code={RETRY} name="retry.ts" write={(value) => emit(`copied ${JSON.stringify(value)}`)} /> },
 ];
 
 export const readingExamples: readonly Example[] = [...documents, ...pictures, ...codes];

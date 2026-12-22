@@ -93,7 +93,7 @@ describe("Reading", { concurrency: true }, () => {
     await again.waitFor();
     assert.deepEqual([await holder.getByRole("status").textContent(), await focused(again)], ["Couldn't load the picture", true]);
     assert.equal(await style(holder.locator("[data-part=state]"), "color"), rgb("coral"));
-    assert.equal(await holder.locator("[data-part=state] svg").count(), 1, "by a drawing too");
+    assert.deepEqual([await holder.locator("[data-part=state] svg").count(), await holder.locator("[data-part=site]").isVisible()], [1, false], "by a drawing too, in the place of the website");
     answers["/gone.png"] = "never";
     await page.keyboard.press("Enter");
     await holder.getByRole("button", { name: "Loading picture…" }).waitFor();
@@ -136,9 +136,9 @@ describe("Reading", { concurrency: true }, () => {
     assert.ok(near((await box(doc.locator("table"))).width, 758), "a table fills the text");
     await doc.getByRole("link", { name: "content/missions/2026-12-17-atlas/README.md" }).waitFor();
     const fold = plain("document", "with-details-and-its-source");
-    assert.equal(await fold.getByText("ATLAS").isVisible(), false);
-    await fold.getByText("Details").click();
-    await fold.getByText("ATLAS").waitFor();
+    assert.equal(await fold.getByText("ATLAS", { exact: true }).isVisible(), false);
+    await fold.getByText("Details", { exact: true }).click();
+    await fold.getByText("ATLAS", { exact: true }).waitFor();
   });
 
   check("document: right-to-left text starts at the right", async ({ ex }) => {

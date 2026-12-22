@@ -55,6 +55,7 @@
 .dodd-document > [data-part='text'] :is(ul, ol) { padding-inline-start: calc(var(--dodd-space-sm) + var(--dodd-space-md)); }
 .dodd-document > [data-part='text'] li > :is(ul, ol, p) { margin-block: 0; }
 .dodd-document > [data-part='text'] :is(li + li, li > * + :is(ul, ol, p), li > :is(ul, ol)) { margin-top: var(--dodd-space-sm); }
+.dodd-document > [data-part='text'] li:has(> input[type='checkbox']) { list-style: none; }
 .dodd-document > [data-part='text'] li input { margin: 0 var(--dodd-space-xs) 0 0; vertical-align: middle; accent-color: var(--dodd-color-emerald); }
 
 .dodd-document > [data-part='text'] blockquote { margin-inline: 0; padding-inline-start: var(--dodd-space-lg); border-inline-start: var(--dodd-border-selected-bar) solid var(--dodd-color-separator); }
@@ -73,7 +74,8 @@
 .dodd-document > [data-part='text'] pre { padding: var(--dodd-space-lg); background: var(--dodd-color-sidebar); tab-size: 4; }
 .dodd-document > [data-part='text'] pre,
 .dodd-document > [data-part='text'] pre code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / calc(var(--dodd-type-mono-line) * 1.5) var(--dodd-type-mono-family); overflow-wrap: normal; }
-.dodd-document > [data-part='text'] table { width: 100%; border-collapse: collapse; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.dodd-document > [data-part='text'] table { width: 100%; border-collapse: collapse; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; }
+.dodd-document > [data-part='text'] :is(table, table code) { overflow-wrap: normal; }
 .dodd-document > [data-part='text'] :is(th, td) { box-sizing: border-box; height: calc(var(--dodd-size-control) + var(--dodd-space-xs)); padding: var(--dodd-space-sm) var(--dodd-space-md); }
 .dodd-document > [data-part='text'] :is(th, td):not([align]) { text-align: start; }
 .dodd-document > [data-part='text'] th { background: var(--dodd-color-sidebar); font-weight: inherit; }
@@ -83,13 +85,12 @@
 .dodd-document > [data-part='text'] :is(a, pre, [data-part='table']):focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
 
 /* A picture from another website, before it is asked for. */
-.dodd-picture { max-width: 100%; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
+.dodd-picture { box-sizing: border-box; max-width: 100%; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
 .dodd-picture[data-place='box'] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--dodd-space-sm) var(--dodd-space-md);
-  box-sizing: border-box;
   padding: var(--dodd-space-md);
   border: var(--dodd-border-width) solid var(--dodd-color-separator);
   border-radius: var(--dodd-radius-sm);
@@ -101,17 +102,17 @@
 /* On `raised` a secondary button would have no edge. */
 .dodd-picture > .dodd-button[data-variant] > [data-part='control'] { border-color: var(--dodd-color-separator); background: var(--dodd-color-surface); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); text-align: start; }
 
-.dodd-picture > [data-part='state'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); color: var(--dodd-color-coral); }
-.dodd-picture > [data-part='state']:empty { display: none; }
-.dodd-picture[data-place='box'] > [data-part='state'] { flex: 1 0 100%; }
+.dodd-picture [data-part='state'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); color: var(--dodd-color-coral); }
+/* In a box it takes the place of the website, which the name of the button still says. */
+.dodd-picture [data-part='state']:empty,
+.dodd-picture[data-state='failed'] [data-part='site'] { display: none; }
 .dodd-picture[data-state='failed'] > [data-part='glyph'] { color: var(--dodd-color-coral); }
 /* The button shows it already. */
 .dodd-picture[data-state='loading'] { position: relative; }
-.dodd-picture[data-state='loading'] > [data-part='state'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dodd-picture[data-state='loading'] [data-part='state'] { position: absolute; inset-block-end: 0; inset-inline-start: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.dodd-picture[data-place='line'] > .dodd-button { vertical-align: middle; }
-.dodd-picture[data-place='line'] > [data-part='state'] { margin-inline-start: var(--dodd-space-sm); vertical-align: middle; }
-:is(a, .dodd-picture) + .dodd-picture[data-place='line'] { margin-inline-start: var(--dodd-space-sm); }
+.dodd-picture[data-place='line'] { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-sm); vertical-align: middle; }
+:is(a, .dodd-picture) + .dodd-picture[data-place='line'] { padding-inline-start: var(--dodd-space-sm); }
 .dodd-picture-image { max-width: 100%; height: auto; }
 
 @media (min-width: 761px) and (pointer: fine) {
