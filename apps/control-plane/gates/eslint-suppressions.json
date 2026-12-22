@@ -590,14 +590,6 @@
       "count": 18
     }
   },
-  "apps/control-plane/components/projects/ProjectRegister.tsx": {
-    "dodd/legacy-class": {
-      "count": 18
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/projects/ProjectSettings.tsx": {
     "dodd/legacy-class": {
       "count": 10
@@ -628,14 +620,6 @@
   "apps/control-plane/components/projects/ProjectWidgets.tsx": {
     "dodd/legacy-class": {
       "count": 5
-    }
-  },
-  "apps/control-plane/components/projects/ProjectsView.tsx": {
-    "dodd/legacy-class": {
-      "count": 13
-    },
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "apps/control-plane/components/pulse/JobDetail.tsx": {

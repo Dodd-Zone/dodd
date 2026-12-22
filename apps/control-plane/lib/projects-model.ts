@@ -6,9 +6,9 @@
 // carry it as a row with no manifest (`source: "tasks"`, a legacy row). A manifest that does not
 // validate is listed apart as `invalid`, so one broken file never hides the others.
 
-import type { InvalidProjectManifest, ManifestRecord } from "@dodd/core-lib/project-identity";
+import { normalizeProjectName, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import type { ProjectKeyOf, Task, TaskProject } from "@dodd/tasks";
-import { compareTasks, isOpen, isOverdue, localDate, localDay } from "@dodd/tasks/derive";
+import { compareTasks, isDueToday, isOpen, isOverdue, localDate, localDay } from "@dodd/tasks/derive";
 
 export type ProjectStatus = "active" | "paused" | "archived";
 
@@ -61,7 +61,10 @@ export interface ProjectCard {
   open: number;
   closed: number;
   late: number;
+  dueToday: number;
   questions: number;
+  /** The last change of its tasks, missions and sessions, in ms. */
+  lastActivity: number | null;
   missions: ProjectMission[];
 }
 
@@ -76,12 +79,13 @@ export interface ProjectDetail extends ProjectCard {
 
 export interface ProjectsModel {
   projects: ProjectCard[];
-  /** Manifests that did not validate, named by file. */
-  invalid: { file: string }[];
-  unassigned: { open: number; tasks: ProjectTaskLine[] };
-  /** Every open task, the number the Tasks page shows: the projects' open tasks, the unassigned ones and the others below. */
-  openTotal: number;
-  /** Open tasks whose stored project label no listed project claims (the store keeps a free-text label as it is): counted here, never dropped. */
+  /** Manifests that did not validate: the file, the key it gives (or its folder), and the open tasks under its names that no listed project has. */
+  invalid: { file: string; key: string; open: number }[];
+  /** Open tasks with no project. */
+  unassigned: number;
+  /** Task files that can't be read, in no other number here. `project`: the project of their key, if that can still be read. */
+  unreadable: { id: string; path: string; why: string; project: string | null }[];
+  /** Open tasks whose stored project label no project claims (the store keeps a free-text label as it is). With the projects' own, `unassigned` and `invalid` they are every open task that can be read. */
   otherLabels: { label: string; open: number }[];
 }
 
@@ -103,7 +107,9 @@ export interface ProjectInput {
 const MAX_LINES = 12;
 
 export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (key: string) => ProjectDetail | null } {
-  const { tasks, projectOf, today } = input;
+  const { projectOf, today } = input;
+  // The store stands in for a file it can't read with an open task that has no project: nothing true could be counted from it.
+  const tasks = input.tasks.filter((t) => !t.broken);
   const line = (t: Task): ProjectTaskLine => ({
     id: t.id, key: t.key ?? t.id, title: t.title, status: t.status, statusLabel: input.statusLabels[t.status] ?? t.status,
     ...(t.due ? { due: t.due } : {}), late: isOverdue(t, today), updated: t.updated,
@@ -145,7 +151,9 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
       open: mine.filter(isOpen).length,
       closed: mine.filter((t) => !isOpen(t)).length,
       late: mine.filter((t) => isOverdue(t, today)).length,
+      dueToday: mine.filter((t) => isDueToday(t, today)).length,
       questions: questionsOf(key).length,
+      lastActivity: recentWork(key)[0]?.when || null,
       missions: missionsOf(key),
     };
   };
@@ -164,19 +172,22 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
   };
 
   const projects = keys.map(card).sort((a, b) => Number(a.status === "archived") - Number(b.status === "archived") || a.name.localeCompare(b.name));
-  const loose = tasks.filter((t) => !projectOf(t.project) && isOpen(t)).sort(compareTasks);
   const listed = new Set(keys);
+  const invalid = input.invalid.map(({ file, ...i }) => ({ file, key: i.keys[0] ?? file.split("/").at(-2)!, open: 0, names: new Set([...i.keys, ...i.names, ...i.aliases].map(normalizeProjectName)) }));
   const strays = new Map<string, number>();
   for (const t of tasks) {
     const key = projectOf(t.project);
-    if (key && !listed.has(key) && isOpen(t)) strays.set(key, (strays.get(key) ?? 0) + 1);
+    if (!key || listed.has(key) || !isOpen(t)) continue;
+    const broken = invalid.find((i) => i.names.has(normalizeProjectName(key)));
+    if (broken) broken.open += 1;
+    else strays.set(key, (strays.get(key) ?? 0) + 1);
   }
   return {
     projects,
-    openTotal: tasks.filter(isOpen).length,
     otherLabels: [...strays].map(([label, open]) => ({ label, open })).sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)),
-    invalid: input.invalid.map(({ file }) => ({ file })),
-    unassigned: { open: loose.length, tasks: loose.slice(0, 5).map(line) },
+    invalid: invalid.map(({ file, key, open }) => ({ file, key, open })),
+    unassigned: tasks.filter((t) => !projectOf(t.project) && isOpen(t)).length,
+    unreadable: input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOf(t.key?.replace(/-\d+$/, "")) }] : [])),
     detail(key) {
       if (!keys.includes(key)) return null;
       const mine = byProject.get(key) ?? [];

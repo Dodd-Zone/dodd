@@ -430,15 +430,20 @@ project filter. The page is built to work with a handful of missions and with fi
 
 ### Projects `/projects`, `/projects/<KEY>`
 
-Projects is a destination of its own. `/projects` is a register: one row (a card on a
-phone) per project with its status tag, repositories, workspace, open and overdue tasks and the
-decisions waiting on you; Details opens the Inspector (above 1240px the first project is open at
-first, so the split is never empty), which shows the project's open tasks, what waits on you in
-Review and its missions, and the project's name opens its page. Above 1240px the inspector is at most as tall as
-the visible page, so its body scrolls and **Open project** stays on screen. A project is listed
-when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it (a
-legacy row: listed as "Tasks only"). A manifest that does not validate is named above the list and
-the others still load. Below the register, the open tasks that belong to no project.
+Projects is a destination of its own. `/projects` lists the projects on the page kit: one row per project with its key,
+name and purpose, its open, overdue and due-today tasks, the decisions waiting on you, its last change (the latest of
+its tasks, missions and sessions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
+that project; one that can't be read is a dash. **Needs attention**: a decision waits for you or a task is overdue.
+**On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
+archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
+decision counts 3, an overdue task 2 and one due today 1; equal projects stand by their last change. `q`, `status`
+(Active first) and `sort` are in the address.
+
+A project is listed when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it.
+The line in the top bar counts the open tasks without a project and links to them. A task file that can't be read is
+named above the list and is in none of the numbers. Above the rows are the labels on
+open tasks that are no project, each with a link to its tasks, and the project files that do not validate, with the
+file and the open tasks that wait on it.
 
 `/projects/<KEY>` is the native overview (frames `0118`, `0133`): the project's missions (a
 mission's `project:` names it), the open questions about its tasks, its tasks and "Recent work": the tasks,
@@ -1471,6 +1476,8 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
 | 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
 | 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
+| 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
+| 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays

@@ -5,7 +5,7 @@ import { expectNotClipped } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 
 flow("projects.hub", { parallel: true }, async ({ page, go }) => {
-  await go("/projects");
+  await go("/projects?status=all");
   const hubs = await page.locator("main a[href^='/projects/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
   assert.deepEqual(hubs.sort(), ["/projects/ATLAS", "/projects/LEDGER", "/projects/ORBIT"], "the register lists the three fixture projects");
   await expectNotClipped(page, { scope: "main" });
