@@ -111,7 +111,7 @@ const MISSION = { recordKey: 'ATLAS', title: 'Payouts reliability', status: 'Act
 const headers: Example[] = [
   record('project', { recordKey: 'ATLAS', title: 'Payments platform', level: 1, status: 'Needs attention', facts: ['Last activity 12 min ago'], aside: <div className="ex-line"><Path path="/srv/atlas/atlas-api" /><Path path="/srv/atlas/atlas-web" /></div>, metrics: cards, tabs: pages }),
   { component: 'Record header', name: 'mission', frame: 'ex-full', node: <RecordHeader {...MISSION} metrics={cards} />, html: recordHeaderHtml({ ...MISSION, metrics: METRICS.map(metricTree) }) },
-  { component: 'Record header', name: 'task', frame: 'ex-full', node: <div className="ex-phone"><RecordHeader recordKey="ATLAS-142" status="Doing" title="Verify webhook retry backoff limits" facts={[<Tag key="p">P1</Tag>, 'in 3 days']} /></div>, html: `<div class="ex-phone">${recordHeaderHtml({ recordKey: 'ATLAS-142', status: 'Doing', title: 'Verify webhook retry backoff limits', facts: [tagTree({ label: 'P1' }), 'in 3 days'] })}</div>` },
+  { component: 'Record header', name: 'task', frame: 'ex-full', node: <div className="ex-phone"><RecordHeader recordKey="ATLAS-142" status="Doing" title="Verify webhook retry backoff limits" facts={[<Tag key="p" label="P1" />, 'in 3 days']} /></div>, html: `<div class="ex-phone">${recordHeaderHtml({ recordKey: 'ATLAS-142', status: 'Doing', title: 'Verify webhook retry backoff limits', facts: [tagTree({ label: 'P1' }), 'in 3 days'] })}</div>` },
   { component: 'Record header', name: 'with progress', frame: 'ex-full', node: <RecordHeader title="Payments 2027" details={<Progress label="Checkpoints" total={9} done={4} figure="of" showLabel />} />, html: recordHeaderHtml({ title: 'Payments 2027', details: progressTree({ label: 'Checkpoints', total: 9, done: 4, figure: 'of', showLabel: true }) }) },
   record('document', { title: 'Retry policy for partner banks', facts: ['Report', 'updated 21 Dec'], aside: <Button icon="external-link">Open the file</Button> }),
   record('title shown elsewhere', { ...MISSION, hideTitle: true }),
@@ -231,7 +231,7 @@ const NAVIGATION = (
   <LocalTabs id="panel-tabs" tabs={REVISION} value="summary">
     <SidePanel
       record="q12" form="panel" takeFocus={false} status={undefined} title="Should failed payouts retry at once or on the next business day?" fullPage="#full" onClose={nothing}
-      facts={[<Tag key="kind">Question</Tag>, <TextLink key="by" href="#142" label="Asked by ATLAS-142" />, 'waited 5h']} tabs={<TabList label="Views of the question" />} footer={decision}
+      facts={[<Tag key="kind" label="Question" />, <TextLink key="by" href="#142" label="Asked by ATLAS-142" />, 'waited 5h']} tabs={<TabList label="Views of the question" />} footer={decision}
     >
       <TabPanel tab="summary">
         <PanelSection title="What is asked"><p className="ex-sentence">Should failed payouts retry at once or on the next business day?</p></PanelSection>

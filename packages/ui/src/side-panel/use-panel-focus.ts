@@ -69,7 +69,7 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       const panel = root.current!;
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !onClose) return;
       if (!nowhere() && !panel.contains(active) && !(form === 'panel' && list?.current?.contains(active))) return;
-      if ([...document.querySelectorAll(OTHER_DIALOG)].some((other) => other !== panel && !other.contains(panel))) return;
+      if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => other !== panel && !other.contains(panel))) return;
       e.preventDefault();
       // What was typed must not go with one press: the first one only leaves the field.
       if (panel.contains(active) && active!.matches(FIELD)) target.current?.focus({ preventScroll: true });
