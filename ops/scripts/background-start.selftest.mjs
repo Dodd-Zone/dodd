@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `dodd start --background`, `dodd logs` and what `dodd stop` and a second `dodd start` do with it.
+// `dodd start --background`, `dodd logs`, `dodd status` and what `dodd stop` and a second `dodd start` do with it.
 //   node ops/scripts/background-start.selftest.mjs [--only unit|adapter|stock]
 //
 // The real entry point on disposable workspaces and free ports outside 38472-38476, with no browser and no
@@ -18,6 +18,7 @@ import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
 import { components, parseLogsArgs } from './lib/logs-command.mjs';
 import { createScratch } from './lib/scratch.mjs';
+import { adapterComponents, uptime } from './lib/status-command.mjs';
 import { StartLog, logDirOf, printLog, startLogs, tailLines } from './lib/start-log.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
@@ -202,6 +203,12 @@ async function unit() {
   for (const bad of [['--lines', 'x'], ['--lines'], ['extra'], ['--component']]) assert.throws(() => parseLogsArgs(bad), /invalid-logs-arguments/);
   write(path.join(dir, 'pack-demo.log'), '');
   check('components name the roles and the pack services', components(dir).join() === 'dashboard,mcp,scheduler,pack-demo');
+
+  // ---- status
+  check('uptime reads in two units', [null, 4000, 65_000, 3_900_000, 90_000_000].map(uptime).join() === '-,4s,1m 5s,1h 5m,1d 1h');
+  check('an adapter report is taken field by field', adapterComponents({ schema: 'other', components: [] }) === null &&
+    JSON.stringify(adapterComponents({ schema: 'dodd.adapter-status/1', components: [{ name: 'Bad Name', state: 'running' }, { name: 'tunnel', state: 'running', pid: 'x', port: -1, detail: 'a\u001b[31mb' }] })) ===
+    '[{"name":"tunnel","state":"running","pid":null,"port":null,"uptimeMs":null,"detail":"a [31mb"}]');
 }
 
 // ------------------------------------------------------------- processes ----
@@ -244,14 +251,14 @@ const dashboardFixture = `import fs from 'node:fs'; import http from 'node:http'
   const token = Buffer.from(JSON.stringify({ a: 'fixture-account', t: 'fixture-tunnel', s: 'fixture-value' })).toString('base64');
   process.stdout.write('settings token ' + token.slice(0, 20));
   setTimeout(() => process.stdout.write(token.slice(20) + '\\nFIXTURE_API_KEY=' + process.env.FIXTURE_API_KEY + '\\nfixture dashboard up\\n'), 60);
-  const answers = { '/api/health': { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }, '/api/workspace-config': { path: path.join(ws, 'dodd.config.yaml'), error: null } };
+  const answers = { '/api/health': { schema: 'dodd.health/1', roles: { web: { pid: process.pid, uptimeMs: 1000 }, mcp: { live: true, state: 'ready', pid: mcp.pid, uptimeMs: 900 }, scheduler: { live: false, state: 'disabled', reason: 'DODD_SCHEDULER=0', pid: null } } }, '/api/workspace-config': { path: path.join(ws, 'dodd.config.yaml'), error: null } };
   const server = http.createServer((req, res) => { const body = answers[req.url.split('?')[0]]; res.statusCode = body ? 200 : 404; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body ?? {})); });
   setTimeout(() => server.listen(port, '127.0.0.1'), 300);
   process.on('SIGTERM', () => process.exit(0));
 `;
 const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process';
   const [verb, ...args] = process.argv.slice(2);
-  // Like the Cloudflare pack 0.6.2: only these options, and no status verb.
+  // Like the Cloudflare pack 0.6.2: only these options, and no status verb unless a test turns it on.
   for (let i = 0; i < args.length; i += 2) if (!['--ws', '--core', '--port'].includes(args[i])) throw new Error('Invalid adapter arguments.');
   const option = (n) => args[args.indexOf(n) + 1], ws = option('--ws'), port = option('--port');
   const mode = fs.existsSync(path.join(ws, 'mode')) ? fs.readFileSync(path.join(ws, 'mode'), 'utf8') : 'ok';
@@ -262,6 +269,11 @@ const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; 
     fs.writeFileSync(request, '');
     for (let i = 0; i < 100 && fs.existsSync(owner); i++) await new Promise((r) => setTimeout(r, 50));
     process.exit(fs.existsSync(owner) ? 1 : 0);
+  }
+  if (verb === 'status' && fs.existsSync(path.join(ws, 'reports'))) {
+    const part = (name, pid) => ({ name, state: 'running', pid, port: null, uptimeMs: 5000, detail: null });
+    console.log(JSON.stringify({ schema: 'dodd.adapter-status/1', components: [part('tunnel', Number(fs.readFileSync(owner, 'utf8'))), part('proxy', 0x7ffffffe)] }));
+    process.exit(0);
   }
   if (verb !== 'start') throw new Error('Unknown adapter action.');
   console.log('adapter start, mode ' + mode);
@@ -300,6 +312,8 @@ async function adapter() {
 
   let r = await run('logs');
   check('logs without a log says how to get one', r.status === 1 && /No log yet/.test(r.output), r);
+  r = await run('status', ...at);
+  check('status before a start: not running, exit 3', r.status === 3 && /does not run/.test(r.output), r);
   r = await run('start', '--background', '--plan', '--json', ...at);
   check('the plan names a background start and starts nothing', r.status === 0 && JSON.parse(r.output).background === true && !await listening(port), r);
 
@@ -315,6 +329,17 @@ async function adapter() {
     r = await run('start', ...extra, ...at);
     check(`adapter: a second start${extra.length ? ' in the background' : ''} says it runs and starts nothing`, r.status === 0 && /already runs/.test(r.output) && r.output.includes(`http://localhost:${port}`) && facts().pid === first.pid, r);
   }
+  const status = async (...args) => { const out = await run('status', '--json', ...args); return { code: out.status, ...JSON.parse(out.output) }; };
+  const part = (s, name) => s.components.find((c) => c.name === name);
+  let s = await status(...at);
+  check('adapter: status lists each part of a background start', s.code === 0 && s.healthy && s.mode === 'background' && part(s, 'dashboard').pid === first.pid && part(s, 'dashboard').port === port &&
+    part(s, 'mcp').pid === first.mcp && part(s, 'scheduler').state === 'off' && part(s, 'runner').pid === up.record.runner.pid && part(s, 'runner').uptimeMs > 0 && /does not report its own parts/.test(s.note), s);
+  write(path.join(ws, 'reports'), '');
+  s = await status(...at);
+  check("adapter: status adds the adapter's own report, and a dead pid in it is stopped", s.code === 0 && part(s, 'tunnel').state === 'running' && part(s, 'proxy').state === 'stopped' && part(s, 'proxy').pid === null && !s.healthy && s.note === null, s);
+  fs.rmSync(path.join(ws, 'reports'));
+  r = await run('status', ...at);
+  check('status reads as a table with one health line', r.status === 0 && /COMPONENT +STATE +PID +PORT +UPTIME/.test(r.output) && /^Health: ok$/m.test(r.output), r);
   const otherPort = await freePort();
   r = await run('start', '-d', '--port', String(otherPort));
   check('adapter: a start on another port names the running one', r.status === 2 && r.output.includes(`http://localhost:${port}`) && !await listening(otherPort), r);
@@ -382,6 +407,15 @@ async function adapter() {
   process.kill(facts().pid, 'SIGKILL');
   check('adapter: a dashboard crash ends the helper and the runner', await gone(crashing.rows) && !fs.existsSync(backgroundFile(ws)) && /the start exited with [1-9]/.test(logText(ws).split('\n').slice(-3).join('\n')), logText(ws).slice(-400));
 
+  // Records of dead processes: one whose pid now belongs to another process (this one), one of a supervisor.
+  const me = processSnapshot().get(process.pid);
+  write(backgroundFile(ws), JSON.stringify({ ...crashing.record, runner: { ...me, birth: 'an earlier process' } }));
+  write(path.join(ws, '.dodd/run/status.json'), JSON.stringify({ schema: 'dodd.supervisor.status/1', supervisor: { pid: process.pid, controlPort: port }, updatedAt: new Date().toISOString(), roles: { web: { kind: 'web', state: 'ready', pid: process.pid, port } } }));
+  write(path.join(ws, '.dodd/run/control-token'), 'fixture');
+  s = await status(...at);
+  check('after a crash status says not running, stale records included', s.code === 3 && s.state === 'stopped' && s.components.length === 0, s);
+  for (const name of ['background.json', 'status.json', 'control-token']) fs.rmSync(path.join(ws, '.dodd/run', name));
+
   write(path.join(ws, 'mode'), 'fail');
   r = await run('start', '-d', ...at);
   check('a start that fails returns its code and its own last lines', r.status === 3 && /the fixture build is missing/.test(r.output) && !/fixture dashboard up/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
@@ -397,6 +431,8 @@ async function adapter() {
   await until(() => listening(port));
   r = await run('start', '-d', ...at);
   check('a background start beside a foreground one starts nothing', r.status === 0 && /already runs/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
+  s = await status(...at);
+  check('status works for a foreground start', s.code === 0 && s.mode === 'foreground' && !part(s, 'runner'), s);
   r = await run('stop', ...at);
   check('stop still ends a foreground start', r.status === 0 && (await foreground).status === 0 && !await listening(port), r);
 
@@ -445,6 +481,8 @@ async function adapter() {
     r = await run('start', ...extra, ...at);
     check(`another program on the port gets its own message${extra.length ? ' (background)' : ''}`, r.status === 2 && /used by another program/.test(r.output) && !/already runs/.test(r.output), r);
   }
+  r = await run('status', ...at);
+  check('status names another program on the port and is not running', r.status === 3 && /used by another program/.test(r.output), r);
   foreign.close();
 }
 
@@ -479,6 +517,10 @@ async function stock() {
   r = await run('logs', '--component', 'scheduler');
   check('stock: a component that never ran has no log', r.status === 1 && /No log for scheduler yet/.test(r.output), r);
   check('stock: no secret reaches the log', !logText(ws).includes(envValue) && !logText(ws).includes(tunnelToken.slice(20, 40)));
+
+  r = await run('status', '--json', ...at);
+  const s = JSON.parse(r.output), dashboard = s.components.find((c) => c.name === 'dashboard');
+  check('stock: status comes from the supervisor', r.status === 0 && s.healthy && s.strategy === 'standard' && dashboard.pid === first.pid && dashboard.port === port && dashboard.uptimeMs > 0, s);
 
   process.kill(first.pid, 'SIGKILL');
   check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
