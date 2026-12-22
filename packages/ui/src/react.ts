@@ -1,5 +1,6 @@
 import { createElement, Fragment, type ElementType, type ReactElement, type ReactNode } from 'react';
 import { el, type El } from './markup.ts';
+import type { Plain } from './row/tree.ts';
 
 /** An attribute name as a React prop: `class`, `tabindex` and the SVG presentation names change; aria-*, data-* stay. */
 export function reactName(name: string): string {
@@ -27,6 +28,9 @@ export interface ReactOptions {
 const SLOT = '#slot';
 /** A place in a tree for a React node of the host. Only React has it: the plain form puts elements there. */
 export const slot = (name: string): El => el(SLOT, [['name', name]]);
+/** What a tree takes for a node of the host: a text as it is, nothing for nothing, else its `slot`. */
+export const hold = (name: string, node: ReactNode): Plain =>
+  typeof node === 'string' || typeof node === 'number' || node === undefined ? node : node === null || typeof node === 'boolean' ? null : slot(name);
 
 /** A key per child that holds when a part before it comes or goes: its part or tag, and the how manieth of them it is. */
 function keysOf(children: readonly El[]): string[] {
