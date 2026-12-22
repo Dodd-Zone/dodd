@@ -165,9 +165,10 @@ function lastLines(ws, pid, since, count = 20) {
  * not part of the tree, and what the ended one had started still is. The start times tell them apart.
  * macOS and Linux give a process whose parent has ended to another parent, but it stays in its process group: the
  * group of `leader` (the runner has its own) belongs to the tree too. Its number is not given out while the group lives.
+ * What this process started itself is left out: in the runner, that is the `ps` of macOS that lists the processes.
  */
 function growTree(known, rows, leader) {
-  const inGroup = (row) => row.pgid === leader?.pid && row.pid !== leader.pid && (!rows.has(leader.pid) || sameProcess(leader, rows.get(leader.pid)));
+  const inGroup = (row) => row.pgid === leader?.pid && row.pid !== leader.pid && row.ppid !== process.pid && (!rows.has(leader.pid) || sameProcess(leader, rows.get(leader.pid)));
   const ours = (row) => {
     for (let cur = row, passed = new Set(); cur && !passed.has(cur.pid); passed.add(cur.pid), cur = rows.get(cur.ppid)) {
       if (sameProcess(cur, known.get(cur.pid)) || inGroup(cur)) return true;

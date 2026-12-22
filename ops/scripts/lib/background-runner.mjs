@@ -28,10 +28,11 @@ process.on('SIGHUP', () => {});
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     own(`${signal}: stopping`);
-    const root = processSnapshot().get(child.pid);
+    // It can have ended by now, on the same request: what it started is still in this process group.
+    const root = processSnapshot().get(child.pid) ?? { pid: child.pid, birth: 'ended', born: 0 };
     // `dodd start` waits for the launcher it ran: ask that one, or `dodd start` itself when there is none yet.
     const ask = (rows) => { const launcher = rows.filter((r) => r.ppid === child.pid); return launcher.length ? launcher : rows.filter((r) => r.pid === child.pid); };
-    if (root) ending = endTree(root, { ask, graceMs: 10_000, leader: runner }).catch(() => {});
+    ending = endTree(root, { ask, graceMs: 10_000, leader: runner, seen: [root] }).catch(() => {});
   });
 }
 

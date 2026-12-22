@@ -194,6 +194,24 @@ async function unit() {
   process.kill = (pid) => { ended.push(pid - 5_000_000); now.delete(pid); };
   try { check("an end leaves out a process that got an ended one's number, and what it started", await endTree(root, { seen: [root, early], graceMs: 0, snapshot: () => new Map(now) }) && [...new Set(ended)].sort().join() === '2,3,4', ended); } finally { process.kill = kill; }
 
+  // ---- the process group: 1 is the runner and has ended, 2 lost its parent and is still in the group
+  const grouped = (r, leader) => ({ ...r, pgid: leader });
+  const endIn = async (rows, options, extra = () => []) => {
+    const live = new Map(rows.map((r) => [r.pid, r])), hit = [];
+    process.kill = (pid) => { hit.push(pid); live.delete(pid); };
+    try { return { gone: await endTree(root, { graceMs: 0, ...options, snapshot: () => new Map([...live.values(), ...extra()].map((r) => [r.pid, r])) }), hit }; } finally { process.kill = kill; }
+  };
+  const orphan = grouped(row(2, 0, 11), root.pid);
+  let end = await endIn([orphan], { seen: [root] });
+  check('an end reaches what is left of the process group', end.gone && [...new Set(end.hit)].join() === String(orphan.pid), end);
+  end = await endIn([orphan, grouped(row(1, 8, 50, 'another process'), root.pid)], { seen: [root] });
+  check('a group whose number belongs to another process is left alone', end.gone && !end.hit.length, end);
+  // On macOS the runner's own `ps` is in the runner's group, a new one in every list.
+  const me = { pid: process.pid, ppid: 0, pgid: process.pid, birth: 'me', born: 1 };
+  let lists = 0;
+  end = await endIn([me, grouped({ ...root, ppid: me.pid }, me.pid)], { leader: me, seen: [root] }, () => [grouped({ ...row(100 + ++lists, 0, 70), ppid: me.pid }, me.pid)]);
+  check('the runner does not take its own process list for something left over', end.gone && [...new Set(end.hit)].join() === String(root.pid), end);
+
   // ---- arguments
   const args = ['-d', '--port', '1234', '--timeout', '30', '--restart'];
   const flags = takeStartFlags(args);
@@ -474,14 +492,17 @@ async function adapter() {
       process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(started)}, String(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid)); process.exit(1); });
       setInterval(() => {}, 1000); fs.writeFileSync(${JSON.stringify(ready)}, '');`);
     const start = [ws, String(port), 'adapter/fixture-launch', late];
+    const direct = async (ask) => {
+      const runner = spawn(process.execPath, [path.join(CORE, 'ops/scripts/lib/background-runner.mjs')], { cwd: ws, env: { ...env, DODD_RUNNER_START: JSON.stringify(start) }, detached: true, stdio: 'ignore' });
+      const over = new Promise((resolve) => runner.once('exit', () => resolve(true)));
+      await until(() => fs.existsSync(ready));
+      ask(runner);
+      if (!await Promise.race([over, sleep(20_000, false, { ref: false })])) { process.kill(-runner.pid, 'SIGKILL'); throw new Error('the background process did not end within 20 s'); }
+    };
     for (const [who, end] of [
       ['the start command', () => startBackground({ ws, port, strategy: start[2], env, timeoutS: 0, command: [late], stop: () => until(() => fs.existsSync(ready)) })],
-      ['the background process, asked directly', async () => {
-        const runner = spawn(process.execPath, [path.join(CORE, 'ops/scripts/lib/background-runner.mjs')], { cwd: ws, env: { ...env, DODD_RUNNER_START: JSON.stringify(start) }, detached: true, stdio: 'ignore' });
-        await until(() => fs.existsSync(ready));
-        runner.kill('SIGTERM');
-        await new Promise((resolve) => runner.once('exit', resolve));
-      }],
+      ['the background process, asked directly', () => direct((runner) => runner.kill('SIGTERM'))],
+      ['the background process, asked together with its start', () => direct((runner) => process.kill(-runner.pid, 'SIGTERM'))],
     ]) {
       for (const file of [ready, started]) fs.rmSync(file, { force: true });
       await end();
