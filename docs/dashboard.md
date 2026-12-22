@@ -1337,7 +1337,8 @@ can't be read is named in `unread`.
   `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
   installed update and every line written before this can't show it are `null`.
 - **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
-  withdrawn question (`decision.withdrawn`) and a roadmap step that changed its status (`roadmap.step`). Job runs,
+  question withdrawn without a numbered claim (`decision.withdrawn`; a numbered one is logged as
+  `decision.answered`) and a roadmap step that changed its status (`roadmap.step`). Job runs,
   agents' sessions and installed releases are read from the stores that keep them.
 - **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
   by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.

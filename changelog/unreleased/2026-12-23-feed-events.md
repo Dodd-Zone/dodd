@@ -10,4 +10,4 @@ summary: "A feed read that says who did what, with releases, review decisions, r
 - The activity log now says how a change came in: `via: "page"` for the dashboard's own page, `via: "mcp"` for a tool
   call. A job's script is recorded as `scheduler`, the jobs command line as `cli`, and a call of the dashboard's API
   without its page as `api` (these showed as "dashboard", so as you).
-- New lines: a decision on a Review page, a withdrawn question, a roadmap step that changed its status.
+- New lines: a decision on a Review page, a question withdrawn without a numbered claim, a roadmap step that changed its status.

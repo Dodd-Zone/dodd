@@ -65,6 +65,8 @@ async function main() {
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += String(chunk);
+    // Anything else on this PC may call a port of the system's range: it gets a 404.
+    if (!Object.hasOwn(routes, req.url!)) return void res.writeHead(404).end();
     const r = await routes[req.url!]!(new Request(`http://${req.headers.host}${req.url}`, { method: "POST", headers: req.headers as Record<string, string>, body }), { params: Promise.resolve({}) });
     res.writeHead(r.status);
     res.end(await r.text());
@@ -148,6 +150,16 @@ async function main() {
     assert.deepEqual(me, ["Guess the port", "Guess the port", "Idea p-one", "Launch", "Made on the page", "Skill claude/one"].filter((t, i, a) => a.indexOf(t) === i));
   });
 
+  await check("a lesson that still waits after an accept is not recorded as approved", async () => {
+    const lessons = await import("@dodd/lessons");
+    lessons.approveCurrentLessons(workspace, { expected: {} });
+    const item = (cid: string, title: string) => ({ cid, status: "pending", source: { kind: "log", path: "missions/general/sessions/x/summary.md" }, draft: { title, summary: "Do it.", category: "action", triggers: { prompt: [cid] } }, why: "", created: ago(600) });
+    put(".dodd/lessons/queue.json", { version: 1, seen: {}, recurrences: {}, escalations: {}, memoryBaseline: null, items: [item("c-script", "Count the rows"), item("c-page", "Read the whole list")] });
+    assert.equal(await send("/api/lessons/candidates", { cid: "c-script", action: "accept" }, false), 200);
+    assert.equal(await send("/api/lessons/candidates", { cid: "c-page", action: "accept" }), 200);
+    assert.deepEqual([count("review.approved", "candidate:c-script"), count("review.approved", "candidate:c-page")], [0, 1]);
+  });
+
   // ---- what is read from the stores that keep it, and old lines
   const SESSION = "11111111-2222-4333-8444-555555555555";
   put(`.dodd/provider-homes/claude/projects/p/${SESSION}.jsonl`, `${JSON.stringify({ type: "user", sessionId: SESSION, cwd: workspace, timestamp: ago(30), message: { role: "user", content: "Plan the launch of the feed, with every source it has" } })}\n`);
@@ -184,6 +196,25 @@ async function main() {
     assert.equal((await all({ since: "30d" })).rows.some((r) => r.title.startsWith("An old line")), false);
   });
 
+  await check("a job's session whose transcript is gone is no agent's session", async () => {
+    const JOB_SESSION = "22222222-3333-4444-8555-666666666666";
+    const [ran] = service.store.runsSince("notes-digest", ago(60));
+    service.store.setRunUsage(ran!.id, { costUsd: 0, deniedTools: [], sessionId: JOB_SESSION });
+    tasks.recordActivity(stateDir, { kind: "session.started", ref: JOB_SESSION, title: "Session 22222222 started (claude-code) in p", actor: "hook" });
+    assert.deepEqual((await all({ type: ["session"] })).rows.map((r) => r.href), [`/sessions?session=claude:${SESSION}`]);
+  });
+
+  await check("a knowledge update over 8 MB is answered", async () => {
+    const { POST } = await import("../app/api/knowledge-updates/route");
+    let left = 9;
+    const body = new ReadableStream<Uint8Array>({ pull: (c) => (left-- ? c.enqueue(new Uint8Array(1024 * 1024).fill(32)) : c.close()) });
+    const answer = POST(new Request("http://127.0.0.1/api/knowledge-updates", { method: "POST", headers: { "content-type": "application/json" }, body, duplex: "half" } as RequestInit));
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((done) => (timer = setTimeout(done, 10_000, null)));
+    assert.equal((await Promise.race([answer, late]))?.status, 413);
+    clearTimeout(timer);
+  });
+
   await check("pages of the route give every row once, over a month end and with new rows in between", async () => {
     const whole = (await all()).rows.map((r) => r.id);
     const seen: string[] = [];
@@ -213,6 +244,11 @@ async function main() {
     let got = await named();
     assert.deepEqual([got.sources, got.partial, got.types.has("release"), got.types.has("task")], [["releases"], true, true, true]);
     fs.rmSync(at(".dodd/updates/history/b.json"));
+
+    put(".dodd/upgrades/c.json", { schema: 1, source: "cli", state: "updated", at: ago(40), after: {} });
+    got = await named();
+    assert.deepEqual([got.sources, got.types.has("release"), got.types.has("task")], [["releases"], true, true]);
+    fs.rmSync(at(".dodd/upgrades/c.json"));
 
     fs.mkdirSync(at(".dodd/activity/2026-01.jsonl"));
     got = await named();

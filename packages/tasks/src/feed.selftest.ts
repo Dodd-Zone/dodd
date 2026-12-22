@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import {
-  buildFeed, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedWindows, parseFeedQuery,
+  buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedWindows, isFeedReceipt, parseFeedQuery,
   type FeedAbout, type FeedDraft, type FeedQuery, type FeedRow,
 } from "./feed.ts";
 
@@ -57,9 +57,9 @@ check("each kind of line gets its type, who and address; a cut line and an unkno
 check("a burst of edits to one task is one row, split by who, and its id stays as the burst grows", () => {
   const edit = (time: string, detail: string, via?: string) => ({ at: at(2, time), kind: "task.edited", ref: "T-0002", detail, actor: via ? "claude" : "dashboard", ...(via ? { via } : {}) });
   const first = log([edit("09:00:00", "title"), edit("09:05:00", "notes"), edit("09:14:00", "title")]);
-  assert.deepEqual(first.map((r) => [r.at, r.detail]), [[at(2, "09:14:00"), "title, notes"]]);
+  assert.deepEqual(first.map((r) => [r.at, r.detail]), [[at(2, "09:00:00"), "title, notes"]]);
   const grown = log([edit("09:00:00", "title"), edit("09:05:00", "notes"), edit("09:14:00", "title"), edit("09:14:30", "due"), edit("09:16:00", "tags")]);
-  assert.equal(grown[0]!.id, first[0]!.id);
+  assert.deepEqual([grown[0]!.id, grown[0]!.at], [first[0]!.id, first[0]!.at]);
   assert.deepEqual(grown.map((r) => r.detail), ["title, notes, due", "tags"]);
   assert.equal(log([edit("09:00:00", "title"), edit("09:01:00", "notes", "mcp")]).length, 2);
 });
@@ -115,6 +115,36 @@ check("pages neither repeat nor skip a row, with equal times, across a month end
   }
   assert.equal(seen.length, 12);
   assert.equal(new Set(seen).size, 12);
+});
+
+check("a row below the first page stays there when its burst or its run of runs grows", () => {
+  const edit = (time: string) => ({ at: at(8, time), kind: "task.edited", ref: "T-7", title: "Grows", detail: "notes", actor: "claude" });
+  const note = { at: at(8, "09:05:00"), kind: "inbox.captured", ref: "inbox/between.md", title: "Between", actor: "claude" };
+  const run = (id: number, time: string) => ({ id, job: "scan", name: "Scan", status: "success", trigger: "cron", at: at(8, time) });
+  const pages = (lines: Line[], runs: ReturnType<typeof run>[], before: string | null, now: Date) => {
+    const query = { limit: 1, before };
+    return buildFeed([...log(lines), ...feedRunRows(runs, feedAsOf(query, now))], [], query, none, now);
+  };
+  const then = new Date(at(8, "09:10:00")), later = new Date(at(8, "09:20:00"));
+  const lines = [edit("09:00:00"), note], runs = [run(1, "06:30:00"), run(2, "07:00:00")];
+  const seen: string[] = [];
+  let page = pages(lines, runs, null, then);
+  const grown = [...lines, edit("09:12:00")], more = [...runs, run(3, "09:15:00")];
+  for (seen.push(...page.rows.map((r) => r.title)); page.next; seen.push(...page.rows.map((r) => r.title))) page = pages(grown, more, page.next, later);
+  assert.deepEqual(seen, ["Between", "Grows", "Scan ran 2 times"]);
+});
+
+check("of a repeated decision the newest line counts, so that no page shows it again", () => {
+  const rejected = (when: string) => ({ at: when, kind: "review.rejected", ref: "candidate:c1", actor: "dashboard" });
+  const drafts = [...log([rejected("2026-10-01T09:00:00.000Z")]), ...log([rejected(at(9))])];
+  assert.deepEqual(feed(drafts).rows.map((r) => r.at), [at(9)]);
+});
+
+check("a line or a receipt with a field of the wrong type drops alone", () => {
+  const rows = log([{ at: at(1), kind: "roadmap.step", ref: 7 as never, actor: "claude" }, { at: at(1), kind: "task.created", ref: "T-1", actor: "claude" }]);
+  assert.deepEqual(rows.map((r) => r.title), ["task.created"]);
+  for (const bad of [null, [], { after: {} }, { before: [null] }, { what: "core" }]) assert.equal(isFeedReceipt(bad), false, JSON.stringify(bad));
+  assert.ok(isFeedReceipt({ source: "cli", state: "failed" }));
 });
 
 check("the filters together, and since", () => {

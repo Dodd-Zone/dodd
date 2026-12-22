@@ -50,7 +50,9 @@ export const proposalDecided: Describe<unknown> = (body) => {
   return outcome ? { item: `proposal:${cid}`, outcome, title: titled(() => readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid)?.draft.title) } : null;
 };
 
-export const candidateDecided: Describe<unknown> = (body) => {
+export const candidateDecided: Describe<unknown> = (body, result) => {
+  // An accepted lesson still waits when its approval didn't go through (a script's call, a failed one).
+  if (body.action === "accept" && result.approved !== true) return null;
   const outcome = pick<Decided["outcome"]>({ accept: "approved", merge: "merged", reject: "rejected" }, body.action);
   const cid = String(body.cid ?? "").trim();
   return outcome ? { item: `candidate:${cid}`, outcome, title: titled(() => readQueue(WORKSPACE_ROOT).items.find((i: { cid: string }) => i.cid === cid)?.draft.title) } : null;

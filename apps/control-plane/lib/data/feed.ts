@@ -10,26 +10,29 @@ import path from "node:path";
 import { isSeedRecord } from "@dodd/jobs";
 import { getRoadmap } from "@dodd/roadmaps";
 import {
-  FOLD_MS, buildFeed, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedWindows,
-  listDecisions, loadTaskSettings, projectResolver,
+  FOLD_MS, buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedWindows,
+  isFeedReceipt, listDecisions, loadTaskSettings, projectResolver, sessionHref,
   type Feed, type FeedAbout, type FeedDraft, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSession, type FeedUnread,
 } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
-import { getJobsService } from "@/lib/jobs";
+import { getJobsService, runsBySessionId } from "@/lib/jobs";
 import { directChild } from "@/lib/safe-slug";
-import { cachedSessionList, unreadableAgents } from "@/lib/data/sessions";
+import { cachedSessionList, sessionAgentOf, unreadableAgents } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { SESSION_AGENTS } from "@/lib/session-agents";
 
 export type { Feed, FeedQuery, FeedRow } from "@dodd/tasks";
 
 const DAY = 86_400_000;
+/** The session lists are asked for a few fixed spans only: each is kept on its own, and a later page finds it. */
+const SINCE_DAYS = [8, 32, 400];
 
 /** One page of the feed. `limit` up to 500: "Show more" raises it, and a reload brings the same rows. */
 export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
   const now = new Date();
   const source = feedSources(query);
+  const asOf = feedAsOf(query, now);
   const windows = feedWindows(query, now);
   let feed!: Feed;
   let sessions: Awaited<ReturnType<typeof sessionRows>> | undefined;
@@ -39,7 +42,11 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
     if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
     const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
-    const drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, unread) : []), ...(source.log ? logRows(lower, unread) : [])];
+    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located) : [])];
+    if (source.sessions) {
+      const ofJobs = jobSessions(unread);
+      drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
+    }
     feed = buildFeed(drafts, unread, query, projects(unread), now, lower);
     if (feed.next) break;
   }
@@ -86,7 +93,24 @@ function logRows(lower: string, unread: FeedUnread[]): FeedDraft[] {
   return out;
 }
 
-function runRows(lower: string, unread: FeedUnread[]): FeedDraft[] {
+/** The sessions jobs ran, by the whole run store: the log still names one whose transcript is gone. */
+function jobSessions(unread: FeedUnread[]): Set<string> {
+  try {
+    return new Set(runsBySessionId().keys());
+  } catch {
+    cannot(unread, "jobs", "The record of job runs can't be read.");
+    return new Set();
+  }
+}
+
+/** A line about a session other than its start doesn't name the agent; the transcript's folder does. */
+function located(d: FeedDraft): FeedDraft {
+  if (d.type !== "session" || d.href || !d.about) return d;
+  const agent = sessionAgentOf(d.about.ref);
+  return { ...d, href: agent ? sessionHref(agent, d.about.ref) : "/sessions" };
+}
+
+function runRows(lower: string, asOf: string, unread: FeedUnread[]): FeedDraft[] {
   const runs: FeedRun[] = [];
   try {
     const svc = getJobsService();
@@ -101,7 +125,7 @@ function runRows(lower: string, unread: FeedUnread[]): FeedDraft[] {
   } catch {
     cannot(unread, "jobs", "The record of job runs can't be read.");
   }
-  return feedRunRows(runs);
+  return feedRunRows(runs, asOf);
 }
 
 interface ListedSession { sessionId?: string; startTime?: string | null; mtime?: string; label?: string | null; job?: unknown; isJunk?: boolean }
@@ -110,9 +134,10 @@ async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[
   const unread: FeedUnread[] = [];
   const days = Math.ceil((now.getTime() - Date.parse(lower)) / DAY) + 1;
   // The reader narrows by the transcript's last change, which is never before the session's start.
-  const args = [...(Date.parse(lower) > 0 ? ["--since", `${days}d`] : []), "--limit", "100000"];
+  const since = SINCE_DAYS.find((d) => d >= days);
+  const args = [...(since ? ["--since", `${since}d`] : []), "--limit", "100000"];
   const rows: FeedSession[] = [];
-  const failed = (label: string) => cannot(unread, "sessions", `The sessions of ${label} can't be read.`);
+  const failed = new Set<string>();
   let damaged: string[] = [];
   try {
     damaged = unreadableAgents();
@@ -120,7 +145,7 @@ async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[
     cannot(unread, "sessions", "The sessions can't be read.");
   }
   await Promise.all(SESSION_AGENTS.map(async (agent) => {
-    if (damaged.includes(agent.id)) failed(agent.label);
+    if (damaged.includes(agent.id)) failed.add(agent.label);
     try {
       const list = await cachedSessionList(args, undefined, agent.id);
       for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) {
@@ -128,9 +153,14 @@ async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[
         if (s.sessionId && at) rows.push({ sessionId: s.sessionId, agent: agent.id, at, label: s.label, hidden: !!s.job || !!s.isJunk });
       }
     } catch {
-      failed(agent.label);
+      failed.add(agent.label);
     }
   }));
+  if (failed.size) {
+    const names = SESSION_AGENTS.map((a) => a.label).filter((label) => failed.has(label));
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    cannot(unread, "sessions", `The sessions of ${list} can't be read.`);
+  }
   return { rows: feedSessionRows(rows), unread };
 }
 
@@ -140,8 +170,9 @@ function releaseRows(unread: FeedUnread[]): FeedDraft[] {
     const dir = path.join(STATE_ROOT, folder);
     for (const file of listed(dir, /\.json$/, unread, "releases", "The update receipts can't be read.")) {
       try {
-        const receipt = read(path.join(dir, file), (text) => JSON.parse(text) as FeedReceipt);
-        if (receipt?.source === source) receipts.push(receipt);
+        const receipt = read(path.join(dir, file), (text) => JSON.parse(text) as unknown);
+        if (!isFeedReceipt(receipt)) cannot(unread, "releases", "An update receipt can't be read.");
+        else if (receipt.source === source) receipts.push(receipt);
       } catch {
         cannot(unread, "releases", "An update receipt can't be read.");
       }
