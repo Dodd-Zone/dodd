@@ -203,9 +203,11 @@ export async function startBackground({ ws, port, strategy, command, env, timeou
     if (runner.exitCode === EXIT_HELD) return await alreadyRunning(ws, port) ?? 1;
     if (runner.exitCode === EXIT_NO_IDENTITY) { console.error('Dodd did not start: this system does not let it read process identities, which a background start needs. Use dodd start.'); return 1; }
     const why = interrupted ? 'interrupted' : ended() ? `the start ended with ${runner.exitCode ?? runner.signalCode}` : `no answer on ${url} within ${timeoutS} s`;
+    // The code of a start that ended by itself; one stopped here ends with the signal's code on POSIX.
+    const code = ended() && runner.exitCode > 0 ? runner.exitCode : 1;
     if (!ended()) await stop();
     console.error(`Dodd did not start in the background: ${why}. The last lines of its log:`);
     for (const line of lastLines(ws)) console.error(`  ${line}`);
-    return ended() && runner.exitCode > 0 ? runner.exitCode : 1;
+    return code;
   } finally { process.off('SIGINT', interrupt); }
 }
