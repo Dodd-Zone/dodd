@@ -5,9 +5,11 @@
 // Windows has two readers. The program splits its command line by the Microsoft C rules (Node and
 // most programs do; packages/claude-runner/src/windows-job.ts writes the same form), and before
 // that cmd.exe reads it by its own rules, which Git Bash replaces with those of a POSIX shell.
+// PowerShell reads its own quotes and writes the program's command line itself.
 //
-// Not covered: a line break under cmd.exe, which ends the command there, and a program that reads
-// its command line by other rules (a .cmd or .bat file).
+// Not covered: a line break under cmd.exe, which ends the command there; a program that reads its
+// command line by other rules (a .cmd or .bat file); and what Windows PowerShell 5.1 hands on
+// wrongly however it is quoted: an empty argument, a double quote, a backslash after a space at the end.
 
 /** The value in double quotes, by the Microsoft C rules: only a quote and the backslashes before one are escaped. */
 function programArg(text) {
@@ -52,6 +54,13 @@ function gitBashArg(text) {
   return read === text && !/[$`]/.test(text) ? arg : single(text).replace(/\\(?=\\)/g, "\\''");
 }
 
+/**
+ * In double quotes PowerShell acts on $, on ` and on a double quote, curly ones included. A
+ * backslash means nothing to it, so one at the end is not doubled. cmd.exe would read a name with
+ * $, ` or two % differently in this form: accepted, since Codex uses it only without PowerShell.
+ */
+const powerShellArg = (text) => `"${text.replace(/[$`"\u201c-\u201e]/g, "`$&")}"`;
+
 // What a shell does not take literally outside quotes, a few harmless characters included.
 const CMD_SPECIAL = /[\s&|<>()^;,"']/;
 const SH_SPECIAL = /[\s&|<>()^;,"'$`\\*?[\]{}]|^[~#]|[=:]~/;
@@ -59,7 +68,7 @@ const SH_SPECIAL = /[\s&|<>()^;,"'$`\\*?[\]{}]|^[~#]|[=:]~/;
 /**
  * One quoted argument.
  *   platform  the system that runs the command, as in process.platform
- *   shell     on Windows: "cmd" (cmd.exe) or "bash" (Git Bash)
+ *   shell     on Windows: "cmd" (cmd.exe), "bash" (Git Bash) or "powershell" (always quoted)
  *   quotes    elsewhere: "single" or "double"; both are exact, and "double" keeps commands
  *             written that way the same
  *   bare      true leaves a value that the shell takes literally without quotes
@@ -67,6 +76,7 @@ const SH_SPECIAL = /[\s&|<>()^;,"'$`\\*?[\]{}]|^[~#]|[=:]~/;
 export function quoteCommandArg(value, { platform = process.platform, shell = "cmd", quotes = "single", bare = false } = {}) {
   const text = String(value);
   const windows = platform === "win32";
+  if (windows && shell === "powershell") return powerShellArg(text);
   const cmd = windows && shell !== "bash";
   const quoted = cmd ? cmdArg(text) : windows ? gitBashArg(text) : quotes === "double" ? double(text) : single(text);
   if (!bare || !text || (cmd ? CMD_SPECIAL : SH_SPECIAL).test(text)) return quoted;

@@ -1,16 +1,16 @@
 // Selftest for command quoting: node packages/core-lib/src/command-quote.selftest.mjs
 // One table of values goes through the shells that really run such commands, every value in every
 // place of the command line and every pair of values joined into one, and a child node reports what
-// it received. Windows: cmd.exe the two ways it is started (Node's shell option and Codex) and Git
-// Bash. The POSIX forms run in sh, on Windows the one of Git Bash. Without Git Bash, Windows skips
-// those two and says so.
+// it received. Windows: cmd.exe as Node's shell option starts it, PowerShell as Codex starts it, and
+// Git Bash. The POSIX forms run in sh, on Windows the one of Git Bash. Without Git Bash, Windows
+// skips those two and says so.
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { quoteCommandArg } from "./command-quote.mjs";
 import { quoteCommandArg as viaPackage } from "@dodd/core-lib/command-quote";
-import { POSIX_SHELL, VALUES, receivedArgs, runAsCodex, runAsScript, runInPosixShell, runInSystemShell, writeArgvStub } from "./command-shells.mjs";
+import { POSIX_SHELL, POWERSHELLS, VALUES, passesPowerShell51, receivedArgs, runAsCodex, runAsScript, runInPosixShell, runInSystemShell, writeArgvStub } from "./command-shells.mjs";
 import { scaling } from "./scaling-cost.mjs";
 
 let pass = 0;
@@ -26,10 +26,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "command-quote-"));
 const echo = writeArgvStub(path.join(tmp, "echo.mjs")).replaceAll("\\", "/");
 const ROUTES = [
   WIN && { route: "cmd.exe as Node starts it", run: runInSystemShell, forms: [{ platform: "win32" }, { platform: "win32", bare: true }] },
-  WIN && { route: "cmd.exe as Codex starts it", run: runAsCodex, forms: [{ platform: "win32" }, { platform: "win32", bare: true }] },
+  ...POWERSHELLS.map((file) => ({ route: `${file} as Codex starts it`, run: (line) => runAsCodex(line, {}, file), forms: [{ platform: "win32", shell: "powershell" }], fits: file === "powershell.exe" ? passesPowerShell51 : undefined })),
   WIN && POSIX_SHELL && { route: "Git Bash", run: runInPosixShell, forms: [{ platform: "win32", shell: "bash" }, { platform: "win32", shell: "bash", bare: true }] },
   POSIX_SHELL && { route: "a POSIX shell", run: WIN ? runAsScript : runInPosixShell, forms: [{ platform: "linux" }, { platform: "darwin", quotes: "double" }, { platform: "linux", quotes: "double", bare: true }] },
 ].filter(Boolean);
+if (WIN && !POWERSHELLS.includes("pwsh.exe")) console.log("SKIP PowerShell 7: pwsh.exe was not found");
 if (!POSIX_SHELL) console.log("SKIP Git Bash and the POSIX forms: Git Bash was not found");
 
 /** The first command line whose arguments did not arrive as given, or "". */
@@ -47,12 +48,13 @@ function firstWrong(run, lines) {
 }
 
 try {
-  for (const { route, run, forms } of ROUTES) {
+  for (const { route, run, forms, fits = () => true } of ROUTES) {
+    const values = VALUES.filter(fits);
     // Line n starts with value n, so every value also comes first and last.
-    const rotations = VALUES.map((_, n) => forms.flatMap((form) => [...VALUES.slice(n), ...VALUES.slice(0, n)].map((v) => [v, form])));
+    const rotations = values.map((_, n) => forms.flatMap((form) => [...values.slice(n), ...values.slice(0, n)].map((v) => [v, form])));
     let wrong = firstWrong(run, rotations);
     check(`${route}: every value arrives unchanged in every place`, !wrong, wrong);
-    const joined = forms.flatMap((form) => VALUES.flatMap((a) => VALUES.map((b) => [a + b, form])));
+    const joined = forms.flatMap((form) => VALUES.flatMap((a) => VALUES.map((b) => a + b)).filter(fits).map((v) => [v, form]));
     const lines = [];
     for (let n = 0; n < joined.length; n += 150) lines.push(joined.slice(n, n + 150));
     wrong = firstWrong(run, lines);
@@ -91,6 +93,9 @@ const EXACT = [
   ["win32", { shell: "bash" }, "npx -y tool@1", '"npx -y tool@1"'],
   ["win32", { shell: "bash" }, "a $HOME", "'a $HOME'"],
   ["win32", { shell: "bash" }, "\\\\srv\\x", "'\\''\\srv\\x'"],
+  ["win32", { shell: "powershell" }, "C:\\%A% %B%\\it's", '"C:\\%A% %B%\\it\'s"'],
+  ["win32", { shell: "powershell" }, "D:\\", '"D:\\"'],
+  ["win32", { shell: "powershell", bare: true }, 'a $b `c "d" \u201ce', '"a `$b ``c `"d`" `\u201ce"'],
   ["linux", {}, "it's $HOME", "'it'\\''s $HOME'"],
   ["darwin", { quotes: "double" }, "/Users/a b", '"/Users/a b"'],
   ["linux", { quotes: "double" }, 'a\\b "$HOME" `x`', '"a\\\\b \\"\\$HOME\\" \\`x\\`"'],
@@ -104,7 +109,7 @@ for (const [platform, form, value, want] of EXACT) {
 check("the platform defaults to this one", quoteCommandArg("a $x") === quoteCommandArg("a $x", { platform: process.platform }));
 check("the package export is the same helper", viaPackage === quoteCommandArg);
 
-const FORMS = [{ platform: "win32" }, { platform: "win32", shell: "bash" }, { platform: "linux" }, { platform: "linux", quotes: "double", bare: true }];
+const FORMS = [{ platform: "win32" }, { platform: "win32", shell: "bash" }, { platform: "win32", shell: "powershell" }, { platform: "linux" }, { platform: "linux", quotes: "double", bare: true }];
 const backslashes = (n) => `${"\\".repeat(n)}a`;
 for (const form of FORMS) {
   const cost = scaling((s) => quoteCommandArg(s, form), backslashes, 1 << 12);

@@ -57,7 +57,7 @@ node ops/scripts/scratch.selftest.mjs   # scratch root: cleanup on exit, signal 
 node ops/scripts/changelog.selftest.mjs
 node ops/scripts/release-notes.selftest.mjs
 node ops/scripts/move-workspace.selftest.mjs
-node packages/core-lib/src/command-quote.selftest.mjs   # quoted command arguments through cmd.exe, Git Bash and sh (docs/agent-integration.md)
+node packages/core-lib/src/command-quote.selftest.mjs   # quoted command arguments through cmd.exe, PowerShell, Git Bash and sh (docs/agent-integration.md)
 node ops/scripts/move-content.selftest.mjs
 pnpm --filter @dodd/control-plane selftest   # what reaches innerHTML from markdown is safe
 node ops/scripts/jira-markdown.selftest.mjs
@@ -560,9 +560,13 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move ...] [--
      a moved checkout needs it before the dashboard starts.
    - `--junction` leaves a link at an old path for anything it missed. Start Claude
      Code and Codex from the new path, because starting them from the old one
-     files new sessions under the old name. `--rollback` removes the link and never the
-     folder behind it. If a real folder is at that path by then, it says so and changes
-     nothing.
+     files new sessions under the old name. A path that another folder moves into can't
+     have a link: `--junction` for it is refused before anything moves.
+   - `--rollback` removes the link and never the folder behind it. If a real folder has
+     taken the link's place, it says so and changes nothing. If the link was never made
+     because a folder was already there, the rollback restores the files and stops with an
+     error at that folder, which it leaves alone. Move that folder away, or close what holds
+     a folder open, and run `--rollback` again: it goes on where it stopped.
 3. **Reopen:** open the desktop app's Code tab on the new folder with its folder
    picker, not from the recent list.
 

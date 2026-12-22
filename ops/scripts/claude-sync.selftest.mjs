@@ -68,6 +68,19 @@ try {
     const run = (command) => runInPosixShell(command, { input: "{}", env: { CLAUDE_CONFIG_DIR: path.join(tmp, "sl-claude") } }).stdout.trim();
     const wrapped = run(buildStatuslineCommand({ existingCmd }));
     check("an existing command with a backslash before a quote prints the same after wrapping", run(existingCmd) === "[line]" && wrapped === "[line]", wrapped);
+
+    // The output of commands that need the shell they were written for. The project's folder holds a bash.exe of its own.
+    const home = path.join(tmp, "sl-home");
+    const project = path.join(tmp, "sl-project");
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(home, ".claude", "line.sh"), '#!/bin/sh\necho "line for $(cat)"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(project, "bash.exe"), "");
+    const inProject = (command) => runInPosixShell(command, { input: "{}", cwd: project, env: { HOME: home, CLAUDE_CONFIG_DIR: path.join(tmp, "sl-claude"), NoDefaultCurrentDirectoryInExePath: undefined } }).stdout.trim();
+    for (const [command, want] of [['bash "$HOME/.claude/line.sh"', "line for {}"], ["~/.claude/line.sh", "line for {}"], ['echo "at `echo noon`"', "at noon"], ["echo plain", "plain"]]) {
+      const outputs = [inProject(command), inProject(buildStatuslineCommand({ existingCmd: command }))];
+      check(`${command} prints the same alone and wrapped`, outputs.every((o) => o === want), outputs);
+    }
   }
 
   // Wrapping twice changes nothing, whatever the existing command and the core folder are called.

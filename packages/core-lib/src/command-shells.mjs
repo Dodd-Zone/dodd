@@ -37,6 +37,7 @@ export const VALUES = [
   "x=~/y",
   "#x",
   "é ü",
+  "\u201ca\u201d \u201eb",
 ];
 
 /** Folder names this system allows, each with something a shell could act on. */
@@ -50,6 +51,7 @@ export const FOLDER_NAMES = [
   "$(echo x) `echo y`",
   "(x) ^ ; , = !",
   "{a,b} [c] #~d",
+  "\u201ca\u201d \u201e$(echo x)",
   ...(WIN ? [] : ["%QUOTE_PROBE:~0,3% x", 'say "hi"', 'a "b & c" d', "back\\slash", "* ?"]),
 ];
 
@@ -76,8 +78,13 @@ const start = (file, args, { env, ...rest } = {}) => spawnSync(file, args, { enc
 
 /** Node's shell option: cmd.exe /d /s /c "<line>", elsewhere sh -c. Antigravity uses the same two shells. */
 export const runInSystemShell = (line, options) => start(line, [], { ...options, shell: true });
-/** As Codex starts a hook: cmd.exe /C "<line>", elsewhere a POSIX shell. */
-export const runAsCodex = (line, options) => (WIN ? start("cmd.exe", ["/C", `"${line}"`], { ...options, windowsVerbatimArguments: true }) : start(POSIX_SHELL, ["-c", line], options));
+/** The PowerShells here, in the order Codex looks for one: 7, then the 5.1 every Windows has. */
+export const POWERSHELLS = WIN ? ["pwsh.exe", "powershell.exe"].filter((file) => spawnSync("where.exe", [file], { windowsHide: true }).status === 0) : [];
+/** What 5.1 hands on as it is. The rest it changes however it is quoted, and no folder is called that. */
+export const passesPowerShell51 = (value) => value !== "" && !value.includes('"') && !/\s.*\\$/.test(value);
+/** As Codex starts a hook: PowerShell with these lines after the command, elsewhere a POSIX shell (codex-rs/hooks/src/engine/command_runner.rs). */
+export const runAsCodex = (line, options, powershell = POWERSHELLS[0]) =>
+  WIN ? start(powershell, ["-NoProfile", "-Command", `${line}\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1`], options) : start(POSIX_SHELL, ["-c", line], options);
 /** As Claude Code starts the status line: a POSIX shell, on Windows Git Bash. */
 export const runInPosixShell = (line, options) => start(POSIX_SHELL, ["-c", line], options);
 /** A POSIX shell that reads the line as a script, so Git Bash's rule for its own command line plays no part. */

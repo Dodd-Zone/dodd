@@ -278,8 +278,8 @@ function pieceAgentsMd(ctx) {
   };
 }
 
-/** A path in a hook command, always in double quotes: Codex runs it through cmd.exe on Windows, else the user's shell. */
-const quoteArg = (p, platform) => quoteCommandArg(p, { platform, quotes: 'double' });
+/** A path in a hook command, always in double quotes: Codex runs it through PowerShell on Windows, else the user's shell. */
+const quoteArg = (p, platform) => quoteCommandArg(p, { platform, shell: 'powershell', quotes: 'double' });
 
 /** The Dodd handlers this core writes (CODEX_HOOKS, less those the capability catalog rules out here). */
 export function doddHookSpecs(core) {
@@ -327,7 +327,7 @@ export function doddHandlersIn(hooksJson) {
     for (const g of Array.isArray(groups) ? groups : []) {
       for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
         const cmd = String(h?.command ?? '');
-        if (DODD_HOOK_RE.test(cmd)) out.push(`${event}:${/codex-hook\.mjs\^?"?\s+([\w-]+)/.exec(cmd)?.[1] ?? '?'}`);
+        if (DODD_HOOK_RE.test(cmd)) out.push(`${event}:${/codex-hook\.mjs"?\s+([\w-]+)/.exec(cmd)?.[1] ?? '?'}`);
       }
     }
   }
@@ -387,7 +387,7 @@ export function hookStatus(current, ctx) {
     }
     // Same index and definition as what sync writes, or it is a new handler for Codex's trust.
     const want = groupsOf(next, spec.event);
-    const i = want.findIndex((g) => (g?.hooks ?? []).some((h) => DODD_HOOK_RE.test(String(h?.command ?? '')) && new RegExp(`codex-hook\\.mjs\\^?"?\\s+${spec.mode}\\s`).test(h.command)));
+    const i = want.findIndex((g) => (g?.hooks ?? []).some((h) => DODD_HOOK_RE.test(String(h?.command ?? '')) && new RegExp(`codex-hook\\.mjs"?\\s+${spec.mode}\\s`).test(h.command)));
     const same = i >= 0 && JSON.stringify(groupsOf(current, spec.event)[i]) === JSON.stringify(want[i]);
     (same ? out.current : out.changed).push(id);
   }

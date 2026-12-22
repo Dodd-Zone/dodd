@@ -1,6 +1,6 @@
 export interface QuoteCommandArgOptions {
   platform?: NodeJS.Platform;
-  shell?: "cmd" | "bash";
+  shell?: "cmd" | "bash" | "powershell";
   quotes?: "single" | "double";
   bare?: boolean;
 }
