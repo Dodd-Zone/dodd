@@ -289,6 +289,13 @@ export function readRollout(file) {
   return out;
 }
 
+/** Is this a Codex rollout's path? /rollout-.*\.jsonl$/.test(file) */
+export function isRolloutPath(file) {
+  const text = String(file);
+  const at = text.lastIndexOf("rollout-");
+  return at !== -1 && text.endsWith(".jsonl") && !/[\n\r\u2028\u2029]/.test(text.slice(at));
+}
+
 /**
  * { harness, model, effort, source, windows: { fiveHour, sevenDay }, plan, pool, updatedAt }.
  * `transcriptPath`: the current Codex session's rollout (for its model); the
@@ -298,7 +305,7 @@ export function readCodex({ dir, now = Date.now(), transcriptPath = null } = {})
   const out = { harness: "codex", model: null, effort: null, source: null, windows: { fiveHour: null, sevenDay: null }, plan: null, pool: "5h+7d", updatedAt: null };
   if (!dir) return out;
   const newest = newestRollout(path.join(dir, "sessions"));
-  const own = transcriptPath && /rollout-.*\.jsonl$/.test(transcriptPath) ? readRollout(transcriptPath) : null;
+  const own = transcriptPath && isRolloutPath(transcriptPath) ? readRollout(transcriptPath) : null;
   const latest = newest && newest !== transcriptPath ? readRollout(newest) : own ?? readRollout(newest);
   if (own?.model) {
     out.model = own.model;

@@ -130,3 +130,12 @@ export function instanceValue(text, key, value, { acrossLines = false } = {}) {
   }
   return undefined;
 }
+
+/** /first.*second/.test(text), for two plain texts without a line break: does one line hold both, in this order? */
+export function onOneLine(text, first, second) {
+  for (const [line] of text.matchAll(/.+/g)) {
+    const at = line.indexOf(first);
+    if (at !== -1 && line.includes(second, at + first.length)) return true;
+  }
+  return false;
+}

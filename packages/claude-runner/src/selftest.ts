@@ -49,6 +49,10 @@ const codexResult = interpretSpawnResult({ exitCode: 0, stdout: codexEvents, std
 check("Codex events yield the report and usage", codexResult.status === "success" && codexResult.outputText === "report" && codexResult.tokensEstimate === 15);
 const deniedCodex = interpretSpawnResult({ exitCode: 0, stdout: codexEvents, stderr: 'exec_command failed: CreateProcess { message: "Rejected(denied)" }', durationMs: 1, timedOut: false, logPath: "" }, "codex");
 check("Codex command rejection flags the run as degraded", deniedCodex.degraded && deniedCodex.permissionDenials.includes("exec_command"));
+const codexWarning = (stderr: string) => interpretSpawnResult({ exitCode: 0, stdout: codexEvents, stderr, durationMs: 1, timedOut: false, logPath: "" }, "codex").warning;
+const deniedText = "completed with 1 permission denial(s): exec_command — output may be incomplete";
+check("Codex error text: a rejection gives the same warning wherever its line stands", ["", "starting\n", "exec_command failed: exit 1\r\n"].every((before) => codexWarning(`${before}ERROR exec_command failed: CreateProcess { message: "Rejected(denied)" }\nlater\n`) === deniedText));
+check("Codex error text: another failure, or a rejection on another line, gives no warning", ["", "exec_command failed: exit 1", "Rejected(x) exec_command failed: exit 1", "exec_command failed:\nRejected(x)"].every((stderr) => codexWarning(stderr) === undefined));
 const joined = inv.args.join(" ");
 check("scoped job -> dontAsk", inv.permissionMode === "dontAsk" && joined.includes("--permission-mode dontAsk"));
 check("scoped job authorizes Write via Edit(<scope>)", inv.args.some((a) => a.includes("Edit(content/ops-runs/daily-briefing/**)")));

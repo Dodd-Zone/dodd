@@ -5,11 +5,12 @@
 // fail, which shows it can tell the two apart.
 
 import {
-  instanceValue, lineValueAfterKey, newlineTerminatedLines, replaceEmails, stripTrailingComment,
+  instanceValue, lineValueAfterKey, newlineTerminatedLines, onOneLine, replaceEmails, stripTrailingComment,
 } from "./linear-text.mjs";
 import { patchFrontmatter } from "./frontmatter.mjs";
 import { parseSimpleYaml, quoteFlowKeys } from "./models.mjs";
 import { shortText } from "./outcomes.mjs";
+import { isRolloutPath } from "./quotas.mjs";
 import { scaling } from "./scaling-cost.mjs";
 
 let pass = 0;
@@ -50,6 +51,10 @@ const SITES = [
     alphabet: ["gitdir:", "gitdir:", "title:", " ", "\t", ...BREAKS, "\"", "a", "b", " ", "x", " "], hostile: (n) => `gitdir: a${" ".repeat(n)}x` },
   { site: "flow mapping keys (models)", former: (s) => s.replace(/(['"])?([a-zA-Z0-9_-]+)\1\s*:/g, '"$2":'), now: quoteFlowKeys,
     alphabet: ["a", "b", "-", "_", "1", '"', "'", ":", " ", "\n", "{", "}", ",", "[", "]"], hostile: (n) => "a".repeat(n) },
+  { site: "refused command in Codex's error text (claude-runner)", former: (s) => /exec_command failed:.*Rejected\(/.test(s) || undefined, now: (s) => onOneLine(s, "exec_command failed:", "Rejected(") || undefined,
+    alphabet: ["exec_command failed:", "exec_command failed", "exec_command", "Rejected(", "Rejected", "(", ":", " ", "\n", "\r", "\u2028", "x"], hostile: (n) => "exec_command failed:".repeat(n / 16) },
+  { site: "Codex rollout path (quotas)", former: (s) => /rollout-.*\.jsonl$/.test(s) || undefined, now: (s) => isRolloutPath(s) || undefined,
+    alphabet: ["rollout-", "rollout-", "rollout", ".jsonl", ".jsonl", ".json", "l", "/", "\\", "a", "\n", "\r", "\u2029"], hostile: (n) => "rollout-".repeat(n / 8) },
   { site: "staging mark (staging.mjs)", former: (s) => /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+staging:\s*(true)\b/m.exec(s)?.[1], now: (s) => instanceValue(s, "staging", /(true)\b/, { acrossLines: true }),
     alphabet: CONFIG, hostile: configLines, steep: true },
   { site: "instance name (upgrade.mjs)", former: (s) => /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(s)?.[1], now: (s) => instanceValue(s, "name", /([\w-]+)/, { acrossLines: true }),
