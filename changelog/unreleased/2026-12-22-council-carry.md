@@ -8,4 +8,4 @@ summary: "An approved pull request stays approved when only stage is merged into
 - A rebase, a conflict solved by hand, any extra change, a heavier tier or a change to `ci.yml` still needs a new review. The reasons are in the job's log and under `carries` in its `last-run.json`.
 
 ## Upgrade steps
-- **Automatic:** where the `council-queue-reporter` job is on, it does this by itself. It needs git 2.38 or newer.
+- **Automatic:** where the `council-queue-reporter` job is on, the job carries such approvals over by itself. It needs git 2.38 or newer.
