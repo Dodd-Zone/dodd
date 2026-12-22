@@ -35,7 +35,7 @@ function spotOf(panel: HTMLElement, form: Form): Spot | null {
     path.push(at);
     at = Array.from(at.children).find((child) => {
       const { top, bottom } = child.getBoundingClientRect();
-      return top <= edge && bottom > edge + 1;
+      return top <= edge && bottom > edge + 1 && getComputedStyle(child).position !== 'sticky'; // a notice that stays in view is no place in the record
     });
   }
   const { top, height } = path.at(-1)!.getBoundingClientRect();
