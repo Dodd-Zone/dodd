@@ -1,0 +1,76 @@
+// Self-test: what the Jobs page reads (lib/pages/jobs.ts), over a made-up workspace.
+//   - every job of the core and the packs, with its state, by source, purpose and name; nothing is written;
+//   - a definition that can't be used is named, without a path of this PC, and the rest stays;
+//   - without the run history the jobs stay, and what is not known is not said;
+//   - folders that can't be read are an error, not an empty page.
+// Run: node --conditions=react-server --import tsx scripts/jobs-read.selftest.ts
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { registerHooks } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-jobs-read-")));
+process.env.DODD_HOME = root;
+process.env.DODD_SCHEDULER = "0";
+// Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+/** Every file with its content, but for SQLite's own bookkeeping beside the history. */
+const files = () => fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !/-(shm|wal)$/.test(e.name)).map((e) => { const f = path.join(e.parentPath, e.name); return [f, fs.readFileSync(f, "base64")]; });
+
+test("the Jobs page reads what is there", async () => {
+  // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+  const { definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
+  writeJobs(root);
+  writeRuns(root);
+  const { loadJobsPage } = await import("../lib/pages/jobs");
+  const { getJobsService } = await import("../lib/jobs");
+  const { jobStatus } = await import("../lib/job-health");
+  after(() => {
+    getJobsService().close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  const before = files();
+  const view = await loadJobsPage();
+  assert.deepEqual(files(), before, "nothing is written");
+  assert.deepEqual([view.error, view.partial, view.paused, view.configError, view.scheduler.running, view.scheduler.reason], [undefined, [], false, null, false, "DODD_SCHEDULER=0"]);
+  assert.deepEqual(view.rows.map((j) => `${j.source.label}/${j.state?.display.category}/${j.name}`), [
+    "Core/CI & monitoring/Council Queue Reporter", "Core/Learning loop/Dodd Improve", "Core/Learning loop/Lessons Intake", "Core/Learning loop/Maintenance Review", "Core/Learning loop/Proposals Intake", "Core/Maintenance/Release Check", "Core/Maintenance/Scratch Sweep",
+    "inbound-mail/Reports/cloud-digest", "inbound-mail/Sources/billing-alerts-read", "inbound-mail/Sources/github-issues-read", "inbound-mail/Sources/support-mail-read",
+    "studio-tools/Housekeeping/backup-nightly", "studio-tools/Housekeeping/session-index", "studio-tools/Knowledge/content-health", "studio-tools/Knowledge/content-review", "studio-tools/Knowledge/lessons-digest", "studio-tools/Reports/daily-brief", "studio-tools/Reports/weekly-review",
+  ]);
+  const answers = view.rows.map((j) => jobStatus(j, true).is);
+  assert.deepEqual(["on", "off", "failing"].map((a) => answers.filter((is) => (is as string[]).includes(a)).length), [14, 3, 1]);
+
+  // A definition that breaks while the dashboard runs.
+  const file = definition(root, "lessons-digest");
+  const good = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, good.replace("runner: node", "runner: nobody"));
+  const broken = await loadJobsPage();
+  assert.equal(broken.rows.length, 18);
+  assert.deepEqual(broken.partial.map((p) => [p.name, p.item]), [["lessons-digest", true]]);
+  assert.match(broken.partial[0]!.reason, /packs.studio-tools.modules.studio-tools.jobs.lessons-digest.config\.yaml/);
+  assert.ok(!JSON.stringify([broken.partial, broken.rows.map((j) => j.invalid)]).includes(path.basename(root)), "no path of this PC");
+  fs.writeFileSync(file, good);
+
+  const runs = openRuns(root);
+  runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
+  const blind = await loadJobsPage();
+  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Run state"]]);
+  assert.ok(blind.rows.every((j) => j.state === null && jobStatus(j, true).label === "State unknown"));
+  runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
+  runs.close();
+
+  const modules = modulesOf(root, "studio-tools");
+  fs.renameSync(modules, `${modules}-away`);
+  fs.writeFileSync(modules, "");
+  const failed = await loadJobsPage();
+  assert.deepEqual([failed.rows, failed.paused, failed.error?.name], [[], null, "Jobs"]);
+  assert.match(failed.error!.reason, /^The folders of the jobs can't be read: ENOTDIR/);
+  assert.ok(!failed.error!.reason.includes(path.basename(root)));
+  fs.rmSync(modules);
+  fs.renameSync(`${modules}-away`, modules);
+  assert.equal((await loadJobsPage()).rows.length, 18);
+});

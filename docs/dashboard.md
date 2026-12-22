@@ -1268,59 +1268,41 @@ tool, API or file format is involved.
 
 ### System `/system`
 
-System's Jobs tab: job health and control. `/pulse` redirects here keeping `?job=`.
-The activity feed was a second tab here (`?tab=activity`, v0.50-v0.52); it is
-Activity > Feed now, and the old address redirects there keeping `?days=` and `?area=`.
+System > Jobs lists every scheduled job on the page kit (frames `0047`, `0048`; `components/jobs/JobsList.tsx`): is it
+healthy, and when does it run next. One row per job with its name, what runs it, what it does, its state, its schedule, the
+next run and its last ten runs.
 
-**Jobs**: job health and control.
-
-- **Header.** The top bar's context line counts the jobs (on, off, elsewhere, needing
-  attention) and the 30-day Claude spend; Pause/Resume scheduled jobs and Refresh sit at
-  the end of the tools row.
-- **Scheduler off.** When this dashboard's scheduler is not dispatching, a notice above the list
-  is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
-  on schedule", the reason and how to restore scheduling, and that Run now still works. While it
-  is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
-  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
-  brief), since nothing was due to start it. A switched-on job with no next due time reads "none";
-  "unavailable" means the job has no run state to read.
-  The job switch is labelled "Enabled".
-- **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
-  fold behind one line with "Show". A strip above the table names the worst switched-on job
-  (late, failed, degraded or invalid) with an "Open it" link.
-- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the attempt
-  number and time, which change on each failure so it is announced again), a "Try again" button
-  that reads the jobs again and returns focus to the page, and the raw error under a closed
-  "Technical detail".
-- **Tools row.** The text filter (it also matches the group and the source), the
-  state as one joined control with counts (All, Needs attention, On, Off,
-  Elsewhere), category, runner (Claude or node), and the grouping: by source and group (the default), by state, by
-  category (`display.category`, [jobs.md](jobs.md)) or none. Kept in the URL:
-  `?jcat=`, `?jstate=`, `?jrunner=`, `?jq=`, `?jgroup=state|category|none`.
-- **Rows.** One table with a header row (Job, State, Schedule, Next run, Last runs,
-  30 days). In a narrow list, Next run sits under Schedule and the 30-day summary
-  under Last runs. On a phone each job is a stacked row with the name and state, what it
-  does, then the schedule beside the run strip, which always fits (up to 20 runs).
-  By default in two levels, both collapsible (remembered per browser):
-  the **source**, where the definition was loaded from (Dodd core first, then
-  each pack by name; a new pack gets its own section by itself), then the
-  **group** inside it: the jobs that belong together (`jobs.<name>.group`, else
-  `display.group`, else the job's module; "Other" without one,
-  [jobs.md](jobs.md)). Filters apply inside the grouping; a group or source with
-  nothing left is hidden, and a source heading says "n of m" while filtered. A
-  row says "off", "runs elsewhere" or "paused" (scheduled here while
-  `scheduler.paused`), so nothing the state grouping showed is lost. Grouped by
-  state instead: Invalid config, Scheduled here, Switched off, Runs elsewhere
-  (collapsed). Each row shows the name (and the job id when it differs) with one line on what it does
-  (its `display.summary`, else the first sentence of its `description`,
-  [jobs.md](jobs.md)), the schedule in words, the next fire, the last runs as a strip
-  and the 30-day total. `?job=<name>` opens that job, and opening a row writes it, so Back
-closes the detail; a name with no job shows "Job not found".
-- **Job detail** (the shared Inspector: beside the rows above 1240px, sticky, scrolled
-  fully into view when it opens; a sheet below 1240px; a full page with Back on a phone):
+- **Groups.** By where a job comes from (Core first, then each pack by name) and, inside that, by its purpose
+  (`display.category`, [jobs.md](jobs.md); "Other" without one). Inside a purpose the order is by name, so a refresh moves
+  nothing. Groups fold, and the browser remembers which.
+- **State** is one rule (`lib/job-health.ts`), the same for the row, for `status=` and for a count of failing jobs:
+  Can't be read, State unknown, Runs elsewhere, Running, Off, Failed, Late, Not scheduled, Degraded, On, the first that
+  holds. *Failing* is a job that this scheduler runs, that is on and whose latest run failed. No job is Late while the
+  scheduler is off or the jobs are paused, since nothing was due to start it.
+- **What runs it.** "Agent · claude" spends tokens and says so; "Script · node" does not.
+- **Schedule** in words, at the time it is in the zone of the workspace (this computer): a job kept as 08:05 UTC reads "Daily at 12:05"
+  in Yerevan. Where that can't be said in the same words, it is the job's own time with its zone. A job that is off reads
+  "Would run daily at 07:00" and has no next run.
+- **Address:** `q` (every word, in the name, id, what it does, purpose, group, source or your note), `status` (failing, on,
+  off), `source`, `runner` (agent, script) and `job`, the open one. Older addresses lead to the new ones: `/pulse`,
+  `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`; `?jcat=` and `?jgroup=` have no successor and are dropped.
+  `?tab=activity` is Activity > Feed.
+- **Read again** every minute while the page is visible; "Updated 1 min ago" beside the title says how old it is. What is
+  open, typed or focused stays.
+- **Pause all jobs** asks first; **Resume all jobs** does not. What falls due while paused is skipped, and the answer names
+  what that was. Run now still works.
+- **Alerts** say what is wrong and what it does to the jobs: `dodd.config.yaml` can't be used, the scheduler is off (with
+  the number of jobs that will not start and the reason), all jobs are paused. In the normal setup a line says that another
+  process of Dodd starts the jobs, so a restart of the dashboard stops none.
+- **What can't be read** is named above the rows with the reason, and the rest stays: one definition, the packs, or the
+  history of runs (then states and runs are "unknown" and "unavailable", never 0). If the jobs can't be read at all, the
+  page says so and **Retry** reads them again.
+- **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
+  with no job shows "Job not found"):
   - what the job does: the summary, then the full `description`;
   - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
-    when you leave the field, and shown on the job's row;
+    when you leave the field. What you type stays when the list is read again, filtered or shown at another width, and
+    also when the job itself goes away;
   - "Needs attention" for a late, failed or degraded switched-on job: the failure
     streak, the error and the blocked tools;
   - facts as label and value rows: schedule, next run, source, runner, last success,
@@ -1336,7 +1318,7 @@ closes the detail; a name with no job shows "Job not found".
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
     asks first, in the footer, for a Claude job. A job another scheduler runs has none
     of these.
-- Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
+- Module sources with `page: pulse` render below the list. (`pulse` is the config value;
   it means System > Jobs.)
 
 **Feed** (`/activity`, Activity's second tab; the empty window uses the state kit's empty block): up to 1000 events: task, inbox, decision, session,
@@ -1468,7 +1450,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
 | 5 | `today.decide` | Long answer options, answering, undo |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
-| 7 | `system.jobs` | The job inspector, run history, switch off and on, Run now |
+| 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), pack page, Dodd status |
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
@@ -1484,6 +1466,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
 | 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
+| 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
