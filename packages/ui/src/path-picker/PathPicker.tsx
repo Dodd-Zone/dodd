@@ -8,7 +8,7 @@ import { useChosen } from '../select/use-chosen.tsx';
 import { useOptionList, type RowOption } from '../select/use-option-list.tsx';
 import { textOf } from '../text.ts';
 import type { OpenProps } from '../use-open.ts';
-import { cleanPath, inside, nameOfPath, samePath, splitPath } from './paths.ts';
+import { cleanPath, inside, isPath, nameOfPath, samePath, splitPath } from './paths.ts';
 
 /** What is in one folder. */
 export interface PathListing {
@@ -90,14 +90,16 @@ export function PathPicker(props: PathPickerProps): ReactElement {
 
   const placeRows = (): RowOption[] => places.map((p) => ({ value: `go:${p.path}`, label: p.label, hint: p.path, icon: 'folder', opens: true }));
   const entryRows: RowOption[] = entries.map((e) => ({
-    value: `${e.kind === 'dir' ? 'go' : 'take'}:${e.path}`, label: textOf(e.name) || nameOfPath(e.path), icon: e.kind === 'dir' ? 'folder' : 'file', opens: e.kind === 'dir', code: true,
+    value: `${e.kind === 'dir' ? 'go' : 'take'}:${e.path}`, label: textOf(e.name) || nameOfPath(e.path), icon: e.kind === 'dir' ? 'folder' : 'file', opens: e.kind === 'dir', code: true, kind: e.kind === 'dir' ? 'folder' : 'file',
   }));
   const rows = (): RowOption[] => {
     // What is typed itself comes after what it finds. An entry that it names is the same.
     const own: RowOption[] = typed && !exact ? [{ value: `take:${typed}`, label: `Use “${typed}”` }] : [];
+    // A path that ends at a folder means the folder: Enter takes it, and the folder below it can still be opened.
+    const whole: RowOption[] = exact?.kind === 'dir' && isPath(typed) ? [{ value: `take:${exact.path}`, label: `Use “${typed}”`, icon: 'check' }] : [];
     if (elsewhere) return placeRows();
     if (error) return [...own, ...placeRows()];
-    if (filter || !here) return [...matching(entryRows, filter), ...own];
+    if (filter || !here) return [...whole, ...matching(entryRows, filter), ...own];
     const parent = textOf(here.parent);
     return [
       { value: `take:${here.path}`, label: 'Use this folder', icon: 'check' },
@@ -138,7 +140,7 @@ export function PathPicker(props: PathPickerProps): ReactElement {
       if (how !== 'leave' || !text?.typed) return;
       // Going on keeps a path, and the entry that a name stands for. Any other text only looked for something.
       if (exact) take(exact.path);
-      else if (typed ? /[\\/]/.test(typed) : !list.phone) take(typed); // emptied in a sheet it only looks for something else
+      else if (typed ? isPath(typed) : !list.phone) take(typed); // emptied in a sheet it only looks for something else
     },
   });
   // The host closed the list, or refused to open it: what was typed goes with it.

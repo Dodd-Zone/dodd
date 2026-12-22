@@ -12,6 +12,7 @@ import { captureSpecFor, contentModel } from "./content-model";
 import type { CaptureSpec } from "./content-model-defaults";
 import { patchFrontmatter } from "./frontmatter-patch";
 import { invalidateLinkCache } from "./links";
+import { bumpContentGeneration } from "./content-watch";
 import { isSafeSlug } from "./safe-slug";
 import { makeLogger } from "./logger";
 
@@ -159,5 +160,7 @@ export function writeReviewed(filePath: string, reviewed: unknown): void {
     reviewed: reviewed !== false,
     reviewed_at: reviewed === false ? null : new Date().toISOString(),
   });
-  if (out !== raw) writeFileAtomic(filePath, out);
+  if (out === raw) return;
+  writeFileAtomic(filePath, out);
+  bumpContentGeneration(); // the next list must show it, without waiting for the file watcher
 }

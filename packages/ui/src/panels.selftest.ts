@@ -6,7 +6,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { panelExamples } from './examples/panels.tsx';
 import {
   LocalTabs, localTabsHtml, PANEL_FORMS, PANEL_STATES, PanelSection, RecordHeader, recordHeaderHtml, SectionHeader, sectionHeaderHtml, SidePanel, TabList, TabPanel,
-  type RecordHeaderOptions, type RecordHeaderProps, type SectionHeaderOptions, type SidePanelProps,
+  type RecordHeaderOptions, type RecordHeaderProps, type SectionHeaderOptions, type PanelForm, type SidePanelProps,
 } from './index.ts';
 
 let passed = 0;
@@ -88,7 +88,7 @@ test('Record header: the status may be a control of the host, in its place and a
   const button = createElement('button', null, 'Active');
   const place = '<span data-part="status"><button>Active</button></span>';
   assert.equal(reactHeader({ recordKey: 'ATLAS', status: button }), header({ recordKey: 'ATLAS', status: { tag: 'button', attrs: [], children: 'Active' } }));
-  assert.ok(reactHeader({ status: button }).includes(place) && render(createElement(SidePanel, { record: 'a', title: 'x', status: button })).includes(place));
+  assert.ok(reactHeader({ status: button }).includes(place) && render(createElement(SidePanel, { record: 'a', title: 'x', status: button, onClose: nothing })).includes(place));
   assert.equal(reactHeader({ status: false }), header());
   assert.equal(reactHeader({ status: { kind: 'waiting', label: 'Paused' } }), header({ status: { kind: 'waiting', label: 'Paused' } }));
 });
@@ -99,13 +99,13 @@ test('Record header: a title that can be edited is a button in the heading, and 
   assert.ok(!reactHeader({ renameError: 'x' }).includes('role="alert"'), 'not without a way to edit it');
 });
 
-const panel = (props: Partial<SidePanelProps> = {}, children: ReactNode = createElement(PanelSection, { title: 'Notes', children: 'text' })) => render(createElement(SidePanel, { record: 'a', title: 'Payouts', recordKey: 'ATLAS', onClose: nothing, children, ...props }));
+const panel = (props: Omit<Partial<SidePanelProps>, 'form'> & { form?: PanelForm } = {}, children: ReactNode = createElement(PanelSection, { title: 'Notes', children: 'text' })) => render(createElement(SidePanel, { record: 'a', title: 'Payouts', recordKey: 'ATLAS', onClose: nothing, children, ...props }));
 
 test('Side panel: every state has the same frame, and says what it is', () => {
-  const said = PANEL_STATES.map((state) => words(panel({ state, title: null, onRetry: nothing })).split('|').filter((w) => w !== 'ATLAS' && w !== 'Close panel').join('|'));
+  const said = PANEL_STATES.map((state) => words(panel({ state, title: null, onRetry: nothing, footer: 'Decide' })).split('|').filter((w) => w !== 'ATLAS' && w !== 'Close panel').join('|'));
   assert.deepEqual(said, [
-    'Untitled|Notes|text', 'Loading…|Loading the record', 'Not found|This record is not there any more. It may have been moved or deleted.|Notes|text',
-    'Could not be read|Error: |Could not read this record; try again.|Retry|Retrying…|Notes|text',
+    'Untitled|Notes|text|Decide', 'Loading…|Loading the record', 'Not found|This record is not there any more. It may have been moved or deleted.',
+    'Could not be read|Error: |Could not read this record; try again.|Retry|Retrying…',
   ]);
   for (const state of PANEL_STATES) {
     assert.match(panel({ state }), /^<div role="complementary" tabindex="-1" data-form="auto" data-state="\w+" aria-labelledby="([^"]+)" class="dodd-panel dodd-focus"><div data-part="header">.*<h2 data-part="title" id="\1" class="dodd-focus" tabindex="-1" aria-describedby="[^"]+">/);

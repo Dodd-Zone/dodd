@@ -66,9 +66,11 @@ export function Combobox(props: ComboboxProps): ReactElement {
     return named ? valueOf(named) : said;
   };
   const own = kept(text ?? '');
-  const shown = text === null ? options : matching(options, clean(text));
+  // While a new text may be typed, what is chosen already is no suggestion: Enter would take it away again. Its chip and Backspace do that.
+  const offered = multiple && freeText && text?.trim() ? options.filter((o) => !values.includes(valueOf(o))) : options;
+  const shown = text === null ? options : matching(offered, clean(text));
   // The text as an option of its own. For one value it comes first, so that Enter keeps what was typed; among several a suggestion does.
-  const extra: ListOption[] = own && !values.includes(own) && !options.some((o) => valueOf(o) === own) ? [{ value: own, label: `${multiple ? 'Add' : 'Use'} “${own}”` }] : [];
+  const extra: ListOption[] = own && !(multiple && values.includes(own)) && !options.some((o) => valueOf(o) === own) ? [{ value: own, label: `${multiple ? 'Add' : 'Use'} “${own}”` }] : [];
 
   const list = useOptionList({
     options: multiple ? [...shown, ...extra] : [...extra, ...shown],

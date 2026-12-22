@@ -13,13 +13,13 @@ export interface TimePickerProps extends TypedValueProps, OpenProps {
 
 /**
  * Time picker: a time of the clock as "14:30", with 24 hours and no zone, typed or picked. `className` goes to the wrapper, every other
- * prop to the `<input>`. Style it with `time-picker.css`, `typed-field.css` and the CSS of Combobox.
+ * prop to the `<input>`. Style it with `time-picker.css` and the CSS of Combobox.
  */
 export function TimePicker({ step = 15, ...rest }: TimePickerProps): ReactElement {
   return (
     <TypedField
       component="TimePicker"
-      placeholder="09:00"
+      placeholder="No time"
       {...rest}
       icon="clock"
       mono
