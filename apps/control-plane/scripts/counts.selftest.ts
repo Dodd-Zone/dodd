@@ -1,3 +1,4 @@
+// @selftest react-server
 // GET /api/counts on a made-up workspace (lib/data/counts.ts):
 //   - its numbers are the Review queue's, the Tasks list's and the run history's;
 //   - a change in a file shows in the next answer;

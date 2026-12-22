@@ -67,11 +67,16 @@ export { outsideAddress, pictureHtml, PICTURE_STATES, type OutsidePictureOptions
 export { watchDocument } from './document/watch.ts';
 export { CodeBlock, type CodeBlockProps } from './code-block/CodeBlock.tsx';
 export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
+export { CompareFiles, COMPARE_LAYOUTS, type ComparedFile, type CompareFilesProps, type CompareLayout } from './compare-files/CompareFiles.tsx';
+export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compare-files/diff.ts';
+export { Log, type LogProps } from './log/Log.tsx';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
 export { textLinkHtml, isSafeHref, TEXT_LINK_KINDS } from './text-link/tree.ts';
 export type { TextLinkKind, TextLinkOptions } from './text-link/tree.ts';
+export { LinkButton, type LinkButtonProps } from './link-button/LinkButton.tsx';
+export { linkButtonHtml, LINK_BUTTON_VARIANTS, type LinkButtonOptions, type LinkButtonVariant } from './link-button/tree.ts';
 export { Tooltip, type TooltipProps } from './tooltip/Tooltip.tsx';
 export { CopyButton, type CopyButtonProps } from './copy/CopyButton.tsx';
 export { copyButtonHtml, COPY_STATES } from './copy/tree.ts';
