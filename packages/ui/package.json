@@ -142,7 +142,6 @@
     "./multi-select": "./src/multi-select/MultiSelect.tsx",
     "./combobox": "./src/combobox/Combobox.tsx",
     "./combobox.css": "./src/combobox/combobox.css",
-    "./typed-field.css": "./src/typed-field/typed-field.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {
@@ -166,7 +165,7 @@
     "@types/react-dom": "^19.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2"
   }
 }

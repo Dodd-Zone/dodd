@@ -13,7 +13,7 @@ import { useLostFocus } from '../use-lost-focus.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
 import { usePhone, usePopover } from '../use-popover.ts';
 
-export interface TypedValueProps extends Omit<ComponentPropsWithRef<'input'>, 'type' | 'role' | 'size' | 'value' | 'defaultValue' | 'onChange' | 'readOnly'> {
+export interface TypedValueProps extends Omit<ComponentPropsWithRef<'input'>, 'type' | 'role' | 'size' | 'value' | 'defaultValue' | 'onChange' | 'readOnly' | 'min' | 'max' | 'step'> {
   /** Controlled. '' or `null` is none. */
   value?: string | null;
   /** Uncontrolled: at first, and after a reset of the form around it. */
@@ -26,6 +26,8 @@ export interface TypedValueProps extends Omit<ComponentPropsWithRef<'input'>, 't
 export interface Panel {
   /** The value that the text stands for right now, '' for none. */
   draft: string;
+  /** The field may be left empty. */
+  optional: boolean;
   /** Changes the text as typing does: the value follows when somebody goes on. */
   type: (text: string) => void;
   /** Takes a value and closes. */
@@ -137,8 +139,8 @@ export function TypedField(props: TypedFieldProps): ReactElement {
     onPressOutside: leave,
     onCloseRequest: giveUp,
   });
-  // In a sheet also after a press, so that no keyboard covers it.
-  useLayoutEffect(() => { if (open && phone) goIn(); }, [open, phone]);
+  // In a sheet also after a press, so that no keyboard covers it. Not where the sheet kept the focus, see there.
+  useLayoutEffect(() => { if (open && phone && popup.current !== document.activeElement) goIn(); }, [open, phone]);
   const lostFocus = useLostFocus(() => control.current);
 
   /** Escape, wherever the focus is. */
@@ -253,6 +255,7 @@ export function TypedField(props: TypedFieldProps): ReactElement {
           {phone ? <input {...typing} className="dodd-input dodd-focus" data-part="search" data-mono={mono || undefined} aria-label={names['aria-label'] ?? 'Type it'} /> : null}
           {panel({
             draft,
+            optional: !rest.required && !names['aria-required'],
             type: write,
             pick: (next, e) => {
               if (e) refuseSecondPress(e.nativeEvent); // the second click of a double click would hit what was under the panel

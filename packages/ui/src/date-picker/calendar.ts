@@ -40,11 +40,11 @@ export function weeksOf(day: number): number[][] {
 
 const month = (word: string): number => (word.length < 3 ? 0 : MONTH_NAMES.findIndex((name) => name.toLowerCase().startsWith(word)) + 1);
 
-/** Without a year it is the nearest such day: "5 Jan" in December is next month. */
-function nearest(monthOf: number, date: number, today: number): number | undefined {
+/** Without a year it is the first such day from two months ago on: a date is mostly one to come, and "30 Dec" on 2 January is last week. */
+function withoutYear(monthOf: number, date: number, today: number): number | undefined {
   const year = parts(today)[0];
-  const days = [year - 1, year, year + 1].flatMap((y) => dayAt(y, monthOf, date) ?? []);
-  return days.sort((a, b) => Math.abs(a - today) - Math.abs(b - today))[0];
+  const from = addMonths(today, -2);
+  return [year - 1, year, year + 1].flatMap((y) => dayAt(y, monthOf, date) ?? []).find((day) => day >= from);
 }
 
 /**
@@ -69,14 +69,14 @@ export function parseDate(text: string, today: number): string | null {
       : dayFirst ? [dayFirst[3], month(dayFirst[2]), Number(dayFirst[1])]
         : monthFirst ? [monthFirst[3], month(monthFirst[1]), Number(monthFirst[2])] : [undefined, 0, 0];
   if (!m) return null;
-  const day = y === undefined ? nearest(m, d, today) : dayAt(Number(y) + (y.length === 2 ? 2000 : 0), m, d);
+  const day = y === undefined ? withoutYear(m, d, today) : dayAt(Number(y) + (y.length === 2 ? 2000 : 0), m, d);
   return day === undefined ? null : isoDay(day);
 }
 
 /** The value of a field as a day; undefined for none and for one that is no day of the calendar. */
 export const dayOfValue = (value: string): number | undefined => dayNumber(value);
-/** "24 Dec", with the year when it is not the one of `today`. */
+/** "24 Dec", with the year when it is not the one of `today` or when the text alone would be read as another day. */
 export function shortDate(day: number, today: number): string {
   const [y, m, d] = parts(day);
-  return `${d} ${MONTHS[m - 1]}${y === parts(today)[0] ? '' : ` ${y}`}`;
+  return `${d} ${MONTHS[m - 1]}${y === parts(today)[0] && withoutYear(m, d, today) === day ? '' : ` ${y}`}`;
 }

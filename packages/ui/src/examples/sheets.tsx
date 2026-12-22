@@ -66,6 +66,18 @@ function InRow(): ReactElement {
   );
 }
 
+/** It opens by itself, while somebody writes. */
+function Unasked(): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ex-input">
+      <Button onClick={() => setTimeout(() => setOpen(true), 1000)}>Lose the session in a second</Button>
+      <TextField aria-label="Message" />
+      {open ? <Sheet title="You are signed out" onClose={() => { emit('closed'); setOpen(false); }}><Button onClick={() => emit('pressed')}>Sign in</Button></Sheet> : null}
+    </div>
+  );
+}
+
 /** Its host is asked, and keeps the list open until it is told otherwise. */
 function KeptList(): ReactElement {
   const [open, setOpen] = useState(false);
@@ -130,6 +142,7 @@ export const sheetExamples: readonly Example[] = [
   { component: 'Sheet', name: 'longer than the window', node: <Report /> },
   { component: 'Sheet', name: 'in a clickable row', node: <InRow /> },
   { component: 'Sheet', name: 'of a list that stays open', node: <KeptList /> },
+  { component: 'Sheet', name: 'opened by itself', node: <Unasked /> },
   { component: 'Sheet', name: 'in a side panel', node: <RecordPanel /> },
   { component: 'Close request', name: 'a panel of the page', node: <Panel /> },
 ];

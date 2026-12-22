@@ -1,4 +1,4 @@
-/* Time picker: a column of hours and one of minutes. Needs typed-field.css and what that needs. Knobs: --time-picker-height (of a column).
+/* Time picker: a column of hours and one of minutes. Needs combobox.css and what that needs. Knobs: --time-picker-height (of a column).
    Parts: clock, column, choice. */
 .dodd-options [data-part='clock'] { display: grid; grid-template-columns: 1fr 1fr; min-width: calc(6 * var(--dodd-size-control)); padding: var(--dodd-space-xs) 0; }
 .dodd-options [data-part='column'] {
