@@ -83,6 +83,7 @@ export interface CountWaiting {
 export interface CountRun {
   /** Grows with every record: the highest one is the job's latest run. */
   id: number;
+  /** `startedAt` and `endedAt` are instants (ISO 8601, with a time). */
   status: "running" | "success" | "failed" | "skipped";
   startedAt: string;
   endedAt?: string | null;
@@ -140,6 +141,8 @@ function zoneClock(zone: string) {
     return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - ms;
   };
   return {
+    /** The calendar day of an instant in milliseconds. */
+    dayAt,
     /** The calendar day of a time, or null when it names none. */
     day(value: string | Date | null | undefined): string | null {
       if (!value) return null;
@@ -229,20 +232,23 @@ export function buildCounts(input: CountsInput): Counts {
   // On a past day it is the latest run that had ended by the end of that day: a job that runs over midnight
   // is judged by the run before. A time well before the days shown is just "before them" ("").
   const before = input.now.getTime() - (COUNT_DAYS + 2) * 86_400_000;
-  const runDay = (value: string | null | undefined) => (Date.parse(value ?? "") < before ? "" : clock.day(value));
+  // Reading a time costs too: each run's is read once, and its start only where its end doesn't say.
+  const runDay = (value: string | null | undefined) => {
+    const ms = Date.parse(value ?? "");
+    return Number.isNaN(ms) ? null : ms < before ? "" : clock.dayAt(ms);
+  };
   const dayIndex = new Map(days.map((d, i) => [d, i]));
   const jobs = (input.jobs.items ?? []).filter((j) => j.enabled).map((j) => {
     let last: CountRun | undefined;
-    let first: string | null = null;
+    let oldest: CountRun | undefined;
     const endedBy: (CountRun | undefined)[] = days.map(() => undefined);
     const failedOn = days.map(() => 0);
     for (const r of j.runs) {
       if (r.lockBusy) continue;
       if (!last || r.id > last.id) last = r;
-      const started = runDay(r.startedAt) ?? "";
-      if (first === null || started < first) first = started;
+      if (!oldest || r.id < oldest.id) oldest = r;
       if (r.status === "running") continue;
-      const ended = runDay(r.endedAt) ?? started;
+      const ended = runDay(r.endedAt) ?? runDay(r.startedAt) ?? "";
       const i = ended <= days[0] ? 0 : dayIndex.get(ended);
       if (i === undefined) continue;
       if (!endedBy[i] || r.id > endedBy[i].id) endedBy[i] = r;
@@ -255,7 +261,9 @@ export function buildCounts(input: CountsInput): Counts {
       if (r && (!latest || r.id > latest.id)) latest = r;
       return latest ? latest.status === "failed" : j.older ? null : false;
     });
-    return { j, last, failingOn, failedOn, first: j.older ? first ?? today : null };
+    // The first day that is held, when earlier runs aren't.
+    const first = !j.older ? null : oldest ? runDay(oldest.startedAt) ?? "" : today;
+    return { j, last, failingOn, failedOn, first };
   });
   const jobsRead = input.jobs.items !== null;
   // Only refused runs are held and the real ones are cut off: nothing says how such a job stands.
