@@ -176,7 +176,7 @@ test('contrast: every text colour reads at 4.5:1 on every ground and every tint'
   assert.deepEqual(lowContrast(colour), []);
   // The check does find low pairs: the dimmer grey that text-muted replaced was under on these.
   assert.deepEqual(lowContrast({ ...colour, 'text-muted': '#7D8A88' }), ['raised', 'selected', 'tint emerald', 'tint amber', 'tint blue'].map((name) => `text-muted on ${name}`));
-  for (const fill of ['emerald', 'emerald-hover']) assert.ok(contrast(colour['on-emerald'], colour[fill]) >= 4.5, fill);
+  for (const fill of ['emerald', 'emerald-hover', 'amber', 'coral']) assert.ok(contrast(colour['on-emerald'], colour[fill]) >= 4.5, fill);
 });
 
 test('contrast: the control outline and the focus ring reach 3:1 on every ground', () => {
@@ -212,6 +212,9 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
 const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link' };
+
+// Status and labels.
+Object.assign(COMPONENT_CSS, { status: 'status', 'count-badge': 'count-badge', key: 'key', tag: 'tag', 'owner-mark': 'owner-mark', 'working-now': 'working-now', 'risk-mark': 'risk-mark', time: 'time' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {

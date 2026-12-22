@@ -9,7 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { isMainModule } from '@dodd/core-lib/is-main';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = ['tokens/tokens', 'focus/focus', 'status/status', 'tooltip/tooltip', 'button/button', 'text-link/text-link', 'examples/examples'];
+const CSS = [
+  'tokens/tokens', 'focus/focus', 'status/status', 'tooltip/tooltip', 'button/button', 'text-link/text-link',
+  'count-badge/count-badge', 'key/key', 'tag/tag', 'owner-mark/owner-mark', 'working-now/working-now', 'risk-mark/risk-mark', 'time/time',
+  'examples/examples',
+];
 
 export async function examplesPage() {
   const require = createRequire(import.meta.url);

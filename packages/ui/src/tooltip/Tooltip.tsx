@@ -10,9 +10,10 @@ const markLive = (node: HTMLElement | null) => node?.setAttribute('data-js', '')
 /**
  * Shows the tip inside an element while the pointer is over it or its control has keyboard focus. Escape hides
  * it without moving focus; a press hides it too. Spread `root` on the wrapper and put `tip` on the tip, which
- * comes right after its control.
+ * comes right after its control. With `press: 'toggle'` a press or a tap shows and hides it, for a control that does nothing
+ * else; a press anywhere outside hides it as well.
  */
-export function useTooltip(placement?: Placement) {
+export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 'hide' | 'toggle' } = {}) {
   const tip = useRef<HTMLSpanElement>(null);
   const stop = useRef<(() => void) | null>(null);
   const hide = useCallback(() => {
@@ -28,9 +29,14 @@ export function useTooltip(placement?: Placement) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') hide();
     };
+    const onPress = (e: Event) => {
+      if (!popup.parentElement?.contains(e.target as Node)) hide();
+    };
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPress, true);
     stop.current = () => {
       document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
       unplace();
     };
   };
@@ -48,7 +54,7 @@ export function useTooltip(placement?: Placement) {
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (!e.currentTarget.matches(':hover')) hide();
     },
-    onClickCapture: hide,
+    onClickCapture: () => (press === 'toggle' && !stop.current ? show() : hide()),
   };
   return { root, tip };
 }

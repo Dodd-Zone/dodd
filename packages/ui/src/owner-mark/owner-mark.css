@@ -1,0 +1,11 @@
+/* Owner mark: whose task it is. Needs tokens.css. Knobs: --owner-mark-gap. Parts: label. */
+.dodd-owner-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--owner-mark-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-owner-mark[data-owner='agent'] { color: var(--dodd-color-text-muted); }
+.dodd-owner-mark > svg { flex: none; }

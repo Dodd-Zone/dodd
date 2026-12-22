@@ -1,0 +1,10 @@
+/* Risk mark: what a decision does beyond the workspace. Needs tokens.css. Knobs: --risk-mark-gap. Parts: label. */
+.dodd-risk-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--risk-mark-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
+  color: var(--dodd-color-amber);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-risk-mark > svg { flex: none; }
