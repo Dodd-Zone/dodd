@@ -69,6 +69,13 @@ test("the Inbox list and its panel", async () => {
   }
   assert.match(draw("note=inbox/e.md").panel, /Archived note[\s\S]*Reason<\/dt><dd>duplicate/);
   assert.match(draw("note=inbox/gone.md").panel, /This note is no longer in the Inbox/);
+  // Its file can't be read, or the folder it may be in: then nobody deleted it, and the Inbox is not empty.
+  for (const part of [{ name: "gone.md", reason: "why", item: true }, { name: "Processed and archived notes", reason: "why" }]) {
+    const { html, panel } = draw("note=inbox/gone.md", ROWS.slice(3), [part]);
+    assert.match(panel, /This note can&#x27;t be read\. See the message above the list\./);
+    assert.doesNotMatch(html, /deleted\.|Inbox is empty/);
+  }
+  assert.match(draw("note=inbox/gone.md", ROWS, [{ name: "Tasks", reason: "why" }]).panel, /This note is no longer in the Inbox/);
 });
 
 test("the result of processing says what was made, and when nothing was", async () => {

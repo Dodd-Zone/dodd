@@ -3,7 +3,8 @@
 // The open note beside the Inbox list (a sheet at 1240px and below, a full page with Back on a phone): its text, and for one that
 // waits Process, Archive, Edit and Delete. Processing happens here: a preview that makes nothing, then the result with the counts
 // after the change. Archiving moves the note out without making a task. Opening a note writes nothing.
-// What is typed stays while the list is read again, filtered or drawn at another width: it is kept here, by the note.
+// What is typed is kept by the list for each note (InboxList.tsx): it stays while the list is read again, filtered or drawn at another
+// width, and while another note is open.
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -18,17 +19,33 @@ import { canSubmit, draftFor, OpenCreated, ProcessPreview, processNote, ProcessR
 
 const GONE = "This note is no longer in the Inbox";
 
-/** `note`: what the list has under this address now; nothing once it was deleted or filed as another kind. */
-export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?: ListedNote; onClose: () => void; onChanged: () => void }) {
+/** An unfinished preview, and the note as it was then: the words outlive the note. */
+export interface TypedNote {
+  draft: ProcessDraft;
+  note: ListedNote;
+}
+interface NotePanelProps {
+  id: string;
+  /** What the list has under this address now; nothing once it was deleted or filed as another kind. */
+  note?: ListedNote;
+  /** It is not in the list because its file, or a folder of notes, can't be read. The alert above the list says why. */
+  unreadable: boolean;
+  typed?: TypedNote;
+  onTyped: (typed: TypedNote | null) => void;
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+export function NotePanel({ id, note, unreadable, typed, onTyped, onClose, onChanged }: NotePanelProps) {
   const zone = useWorkspaceZone();
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<ProcessDraft | null>(null);
-  const [outcome, setOutcome] = useState<ProcessOutcome | null>(null);
-  const [last, setLast] = useState(note);
-  if (note && note !== last) setLast(note);
+  const [done, setDone] = useState<{ outcome: ProcessOutcome; note: ListedNote } | null>(null);
   const waits = note?.status === "waiting";
-  // The result and an unfinished preview outlive the note they are about.
-  const shown = note ?? (draft || outcome ? last : undefined);
+  // A later note can take the name of the one that was processed: then the result is not about the note that is open.
+  const outcome = done && !(waits && note.when !== done.note.when) ? done.outcome : null;
+  const draft = outcome ? undefined : typed?.draft;
+  const shown = note ?? (outcome ? done?.note : typed?.note);
+  const missing = unreadable && !note ? "This note can't be read. See the message above the list" : GONE;
 
   // An answer that comes after another note was opened leaves that one open.
   const here = useRef(true);
@@ -36,34 +53,51 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
     here.current = true;
     return () => { here.current = false; };
   }, []);
+  // The button that was pressed is gone with the view it stood in: the focus goes to the next thing to do, else to the first control.
+  const next = useRef<string>(null);
+  useEffect(() => {
+    if (!next.current) return;
+    const to = document.getElementById(next.current) ?? document.querySelector<HTMLElement>(".c-inspector button");
+    if (document.activeElement === document.body) to?.focus();
+    next.current = null;
+  });
+  const type = (t: TypedNote | null) => {
+    next.current = t ? "ib-process-title" : "ib-process";
+    onTyped(t);
+  };
   const closeThis = () => { if (here.current) onClose(); };
+  const close = () => {
+    onTyped(null);
+    onClose();
+  };
 
-  async function run(title: string, action: () => Promise<void>) {
+  async function run(title: string, { title: name }: ListedNote, action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     try {
       await action();
     } catch (e) {
       // A browser's own words for "no answer" are "Failed to fetch" and the like.
-      await showNotice(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message, { title });
+      const why = e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message;
+      await showNotice(`The note: "${name}"\n\n${why}`, { title }); // another one can be open by now
     } finally {
       setBusy(false);
     }
   }
 
   async function archive(n: ListedNote) {
-    const ok = await askConfirm(`"${n.title}" leaves the Inbox and no task is created. It stays in the list under Archived, with the reason.`, { title: "Archive this note?", confirmLabel: "Archive" });
+    const ok = await askConfirm(`"${n.title}" leaves the Inbox and no task is created. It stays in the list under Archived.`, { title: "Archive this note?", confirmLabel: "Archive" });
     if (!ok) return;
-    await run("Could not archive the note", async () => {
+    await run("Could not archive the note", n, async () => {
       const r = await fetch("/api/inbox/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ noteId: id, reason: "Archived from the Inbox without creating a task" }) });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`);
       closeThis();
     });
   }
 
-  const create = (d: ProcessDraft) => canSubmit(d) && run(d.kind === "@task" ? "Could not create the task" : "Move failed", async () => {
-    setOutcome(await processNote(id, d));
-    setDraft(null);
+  const create = (d: ProcessDraft, n: ListedNote) => waits && canSubmit(d) && run(d.kind === "@task" ? "Could not create the task" : "Move failed", n, async () => {
+    setDone({ outcome: await processNote(id, d), note: n });
+    onTyped(null);
     onChanged();
   });
 
@@ -83,23 +117,25 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
     body = <ProcessResult outcome={outcome} source={id} />;
     buttons = (
       <>
-        <Button size="lg" onClick={onClose}>Close</Button>
+        <Button size="lg" onClick={close}>Close</Button>
         <OpenCreated outcome={outcome} />
       </>
     );
   } else if (draft && shown) {
     body = (
       <>
-        {waits ? null : <p role="status" className="ib-missing">{GONE}. What you typed is still here.</p>}
-        <ProcessPreview original={shown.text} draft={draft} onDraft={setDraft} onSubmit={() => void create(draft)} />
+        {waits ? null : <p role="status" className="ib-missing">{missing}. What you typed is still here.</p>}
+        <ProcessPreview original={shown.text} draft={draft} onDraft={(d) => onTyped({ draft: d, note: shown })} onSubmit={() => void create(draft, shown)} gone={!waits} />
       </>
     );
     buttons = (
       <>
-        <Button size="lg" onClick={() => setDraft(null)}>Cancel</Button>
-        <Button variant="primary" size="lg" type="submit" form="ib-process-form" id="process-submit" disabled={busy || !canSubmit(draft)}>
-          {submitLabel(draft, busy)}
-        </Button>
+        <Button size="lg" onClick={() => type(null)}>Cancel</Button>
+        {waits ? (
+          <Button variant="primary" size="lg" type="submit" form="ib-process-form" id="process-submit" disabled={busy || !canSubmit(draft)}>
+            {submitLabel(draft, busy)}
+          </Button>
+        ) : null}
       </>
     );
   } else if (note && waits) {
@@ -116,7 +152,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
       <>
         <DeleteNoteButton id={id} title={note.title} className="c-btn c-btn--secondary c-btn--lg" onDeleted={closeThis} />
         <Button size="lg" disabled={busy} onClick={() => void archive(note)}>Archive note</Button>
-        <Button variant="open" size="lg" onClick={() => setDraft(draftFor(note))}>Process note</Button>
+        <Button variant="open" size="lg" id="ib-process" onClick={() => type({ draft: draftFor(note), note })}>Process note</Button>
       </>
     );
   } else if (note) {
@@ -127,7 +163,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
       </>
     );
   } else {
-    body = <p role="status" className="ib-missing">{GONE}: it was filed as another kind or deleted. A deleted note is in the trash (Tasks, Settings, Trash).</p>;
+    body = <p role="status" className="ib-missing">{unreadable ? `${missing}.` : `${GONE}: it was filed as another kind or deleted. A deleted note is in the trash (Tasks, Settings, Trash).`}</p>;
   }
 
   return (
@@ -135,7 +171,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
       title={outcome || note?.status === "processed" ? "Processed note" : note?.status === "archived" ? "Archived note" : "Captured note"}
       meta={shown ? `${shown.file.replace(/^inbox\//, "")} · ${noteStampZoned(shown.when, zone)}` : id.replace(/^inbox\//, "")}
       open
-      onClose={onClose}
+      onClose={close}
       closeLabel="Back"
       actions={buttons ? (
         <div className="ib-actions">
