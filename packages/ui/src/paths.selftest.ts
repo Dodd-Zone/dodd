@@ -4,7 +4,7 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { pathExamples } from './examples/paths.tsx';
 import { PathPicker } from './index.ts';
-import { cleanPath, inside, nameOfPath, samePath, splitPath } from './path-picker/paths.ts';
+import { cleanPath, inside, isPath, nameOfPath, samePath, splitPath } from './path-picker/paths.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -30,6 +30,7 @@ test('the folder and the name in a text that is being typed', () => {
   assert.deepEqual(['docs/brand/lo', 'docs/brand/', 'lo', 'D:\\wo', '/et', '"D:\\my notes\\a b"', ''].map(splitPath), [['docs/brand', 'lo'], ['docs/brand', ''], ['', 'lo'], ['D:\\', 'wo'], ['/', 'et'], ['D:\\my notes', 'a b'], ['', '']]);
   assert.deepEqual(['docs', 'D:\\work', 'D:\\', '/'].map(inside), ['docs/', 'D:\\work\\', 'D:\\', '/']);
   assert.deepEqual(['docs/brand', 'D:\\work\\', 'D:\\', '/'].map(nameOfPath), ['brand', 'work', 'D:\\', '/']);
+  assert.deepEqual(['docs/guides', 'D:\\', 'guides', ''].map(isPath), [true, true, false, false]);
 });
 
 test('the same path: either separator, and capitals only outside Windows', () => {
@@ -40,6 +41,7 @@ test('a value or a listing that is missing or odd never throws', () => {
   for (const value of [null, undefined, 7, {}]) assert.doesNotThrow(() => render(h(PathPicker, { 'aria-label': 'Path', value: value as never })));
   const listing = { path: 'docs', entries: [{ name: null, path: 'docs/x', kind: 'dir' }], places: null, parent: null } as never;
   assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true, listing })), />x</);
+  assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true, listing })), /data-part="said"> folder</, 'the icon alone says nothing to a screen reader');
   assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true })), /Loading…/);
   assert.doesNotMatch(render(h(PathPicker, { 'aria-label': 'Path', missing: true })), /no longer exists/);
 });

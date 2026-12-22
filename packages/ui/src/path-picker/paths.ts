@@ -7,6 +7,9 @@ const bare = (path: string) => (/^([a-z]:)?[\\/]$/i.test(path) ? path : path.rep
 /** A typed or pasted path: without the quotes that Windows puts around a copied one, and without a separator at its end. */
 export const cleanPath = (text: string): string => bare(text.trim().replace(/^"(.*)"$/, '$1').trim());
 
+/** A text with a separator goes somewhere; one without only looks for a name. */
+export const isPath = (text: string): boolean => /[\\/]/.test(text);
+
 /** The start of a path in a folder: "docs/". */
 export const inside = (folder: string): string => (/[\\/]$/.test(folder) ? folder : folder + separatorOf(folder));
 

@@ -445,6 +445,19 @@ describe("Combobox with free text", { concurrency: true }, () => {
     assert.equal((await events()).at(-1), "labels:backend,bug,pay,needs-review,ops,late");
   });
 
+  check("labels: Enter never takes a chosen one away, also when the text names it or is a part of it", async ({ page, ex, events }) => {
+    const example = ex("combobox", "labels-also-new-ones");
+    const control = example.getByRole("combobox", { name: "Labels" });
+    await control.fill("backend");
+    assert.deepEqual([await texts(example), await example.locator("[data-part=note]").textContent()], [[], "Already chosen"]);
+    await keys(page, "Enter");
+    assert.deepEqual([await chips(example), await events()], [["backend"], []]);
+    await control.fill("end");
+    assert.deepEqual(await texts(example), ["Add “end”"]);
+    await keys(page, "Enter");
+    assert.deepEqual([await chips(example), await events()], [["backend", "end"], ["labels:backend,end"]]);
+  });
+
   check("one value: Enter keeps the text, a name in full is its option, a suggestion is an arrow away", async ({ page, ex, events }) => {
     const example = ex("combobox", "free-text");
     const control = example.getByRole("combobox", { name: "Area" });
@@ -453,6 +466,9 @@ describe("Combobox with free text", { concurrency: true }, () => {
     assert.deepEqual(await texts(example), ["Use “pay”", "Payments", "Payouts"]);
     await keys(page, "Enter");
     assert.equal(await control.inputValue(), "pay");
+    await control.fill("pay");
+    await keys(page, "Enter");
+    assert.deepEqual([await control.inputValue(), (await events()).length], ["pay", 1], "typed once more it is no suggestion either");
     await control.fill("pay");
     await keys(page, "ArrowDown", "Enter");
     await control.fill("search");

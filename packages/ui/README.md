@@ -275,6 +275,8 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - A `value` of `undefined` means uncontrolled, also when it comes later. For "nothing chosen" pass `null`, or `[]` with several.
 - With `freeText` a Combobox takes any text, such as a new label, and its options are suggestions: Enter, a comma (with `multiple`) or going on
   keeps it, Escape drops it. A function says what is kept (`(t) => t.replace(/^#/, '')`). A text that names an option is that option.
+  **With `multiple`, Enter takes a suggestion that matches before the text itself**: "Add …" stands under it, a comma or going on takes the text. What is
+  chosen already is not suggested. With one value the text comes first and a suggestion is an arrow away.
 - `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
 - `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
   and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
@@ -386,8 +388,9 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 - It needs what a Combobox needs. It reads nothing itself: `onBrowse` asks for a folder (without one, for the first place), and the host answers
   with a new `listing` or a `browseError`. Give it only the answer to the last question. Until then it says "Loading…", and nothing of the
   folder before can be taken.
-- A folder opens and the list stays; "Use this folder" takes the one that is shown. A path that is typed or pasted goes to its folder, and Enter
-  or going on keeps it, also when nobody could list it. The host checks it.
+- A folder opens and the list stays; "Use this folder" takes the one that is shown. A path that is typed or pasted goes to its folder. Enter takes
+  what it names there, a folder too (a press on the folder opens it), **else the first entry that matches**: "Use …" stands under those.
+  Going on keeps the typed path itself, also when nobody could list it. The host checks it.
 - A folder that was only opened is not taken, and a word without a separator only looks for something. Escape brings the chosen path back.
 
 `src/examples/paths.tsx` has the examples, `src/paths.selftest.ts` the self-test and `apps/control-plane/e2e/specs/30-ui-paths.spec.mjs` the browser tests.
