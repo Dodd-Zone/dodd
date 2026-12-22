@@ -138,7 +138,7 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
     return fail("home must be missions/<mission> and exist", { home: a.home });
   }
   if (home.elsewhere) {
-    return fail("this session already has a log in another mission: leave out home to write there", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
+    return fail("this session is already logged in another mission. Without home the log goes to that folder and replaces the file of this kind there, also when it covers other sessions: read it first", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
   }
   const contentDir = join(workspaceRoot, "content");
   // The general mission is created on first use; any other home must exist.

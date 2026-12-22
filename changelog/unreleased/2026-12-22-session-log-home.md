@@ -9,4 +9,5 @@ summary: "Session logs stay in the mission they are meant for — session_log_wr
 - A `home` that is not `missions/<mission>` is now refused also when the session already has a folder.
 
 ## Upgrade steps
-- **After:** restart Claude Code, Codex and Antigravity sessions, so their Dodd MCP server runs the new code.
+- **Automatic:** `dodd update` restarts the dashboard, and with it the Dodd MCP server that sessions share.
+- **After:** restart only the sessions that start their own MCP server (`--stdio`).
