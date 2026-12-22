@@ -335,7 +335,7 @@ describe("Rows", { concurrency: true }, () => {
     const row = list.locator(".dodd-row").nth(2);
     for (const part of [".dodd-time time", ".dodd-progress [data-part=bar]"]) {
       const at = await centre(row.locator(part));
-      await page.evaluate(() => { location.hash = ""; globalThis.doddEvents.length = 0; });
+      await page.evaluate(() => { history.replaceState(null, "", "/"); globalThis.doddEvents.length = 0; }); // setting the hash would scroll
       await page.mouse.click(...at);
       assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part);
       for (const how of ["ctrl", "middle"]) {
@@ -434,13 +434,18 @@ describe("Rows", { concurrency: true }, () => {
     assert.equal(await page.evaluate(() => globalThis.looks), 0);
   });
 
-  check("row tips: the server's rows are taken over without a warning; a link is named by its title and described by the time in the zone passed in", async ({ page, ex }) => {
+  check("row tips: the server's rows are taken over without a warning; a link is named by its title and described by the time in the zone passed in", async ({ page: built }) => {
+    // A page of its own with React's development build, which alone compares the attributes too. Its errors at load are another example's.
+    const page = await built.context().newPage();
     const strict = await examplesPage({ strict: true });
     await page.route("https://examples.test/**", (route) => route.fulfill({ contentType: "text/html", body: strict }));
-    const warnings = [];
-    page.on("console", (m) => { if (["warning", "error"].includes(m.type())) warnings.push(m.text()); });
-    await page.reload();
+    await page.goto("https://examples.test");
     await page.locator("main").waitFor();
+    await page.waitForTimeout(500);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (["warning", "error"].includes(m.type())) errors.push(m.text()); });
+    const ex = (component, example) => page.locator(`[data-component="${component}"] [data-example="${example}"]`);
     const row = (await many(ex, 10)).locator(".dodd-row").nth(2);
     await page.mouse.move(...await centre(row.locator(".dodd-time")));
     assert.deepEqual(await tips(page), [EXACT]);
@@ -449,11 +454,11 @@ describe("Rows", { concurrency: true }, () => {
     assert.equal((await preset.locator("[data-part=title]").getAttribute("aria-describedby")).split(" ").length, 1);
     await page.mouse.move(...await centre(preset.locator("[data-part=bar]")));
     assert.deepEqual(await tips(page), ["4 done · 5 to do"]);
-    assert.deepEqual(warnings.filter((w) => /hydrat|did not match|server rendered/i.test(w)), []);
     const cdp = await page.context().newCDPSession(page);
     const { nodes } = await cdp.send("Accessibility.getFullAXTree");
     const links = new Map(nodes.filter((n) => n.role?.value === "link").map((n) => [n.name?.value, n.description?.value ?? ""]));
     assert.deepEqual([1, 2, 3].map((i) => links.get(`Stream ${i}`)), [EXACT, "", EXACT]);
     assert.equal(links.get("Audit idempotency key TTL in webhook worker"), "19 Dec 2026");
+    assert.deepEqual(errors, []);
   }, { timezoneId: "America/Lima" });
 });
