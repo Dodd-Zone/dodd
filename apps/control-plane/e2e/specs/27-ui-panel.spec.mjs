@@ -216,6 +216,8 @@ describe("Side panel", { concurrency: true }, () => {
     const { page, ex, events } = on;
     const body = await examplesPage({ strict: true });
     await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
+    // The development build also comments on how other examples are drawn, such as one that takes over changed HTML on purpose. An exception still fails.
+    await page.addInitScript(() => { console.error = () => {}; });
     await standStill(page);
     await page.reload();
     await ex("inline-confirm", "cost").getByRole("button", { name: "Cancel" }).waitFor();
