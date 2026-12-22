@@ -83,7 +83,8 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
     task.open(id);
   };
 
-  const views = <ChoiceChips aria-label="View" options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} value={shape.view} onValueChange={(to) => writeFilters(SHAPE, { view: to, group: "" })} />;
+  const show = (view: string) => writeFilters(SHAPE, { view, group: "" });
+  const views = <ChoiceChips aria-label="View" options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} value={shape.view} onValueChange={show} />;
   const choices = [...TASK_GROUPS, NONE].filter((g) => g !== group && !(board && g === "status"));
 
   return (
@@ -112,13 +113,18 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
         view: board ? views : <span data-part="wide">{views}</span>,
         action: <Button variant="primary" icon="plus" aria-expanded={adding} onClick={() => setAdding(!adding)}>Create task</Button>,
         more: (
-          <span data-part="wide">
+          <span data-part="middle">
             <Menu
               items={[
+                { id: "view", icon: "list", label: board ? "Show as a list" : "Show as a board" },
                 ...choices.map((g) => ({ id: g, icon: "list" as const, label: g === NONE ? "No groups" : `Group by ${g}` })),
                 { id: "settings", icon: "settings", label: "Task settings" },
               ]}
-              onSelect={(id) => (id === "settings" ? router.push("/tasks/settings") : writeFilters(SHAPE, { group: id === usual ? "" : id }))}
+              onSelect={(id) => {
+                if (id === "settings") router.push("/tasks/settings");
+                else if (id === "view") show(board ? "list" : "board");
+                else writeFilters(SHAPE, { group: id === usual ? "" : id });
+              }}
             />
           </span>
         ),

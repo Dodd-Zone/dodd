@@ -32,7 +32,7 @@ flow("page-kit.address", desktop, async ({ page, go }) => {
   await page.waitForURL("**/projects");
   // A shared link with two projects: the button names both.
   await go(`${URL_}?project=ATLAS,none`);
-  assert.equal(await page.getByRole("button", { name: "Project: ATLAS, none" }).count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Project: ATLAS, No project" }).count(), 1);
   await expectCount(page);
 });
 

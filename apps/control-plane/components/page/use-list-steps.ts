@@ -29,6 +29,13 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     if (drawn) all()[at]?.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
+  // The panel of the record before gives the focus back as it goes, so the row that was stepped to takes it after that.
+  const stepped = useRef<string>(null);
+  useEffect(() => {
+    if (drawn && stepped.current === id) all()[at]?.focus({ preventScroll: true });
+    stepped.current = null;
+  }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
+
   const press = (e: KeyboardEvent) => {
     if (!record || e.defaultPrevented || document.querySelector('[aria-modal="true"], dialog[open]')) return;
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
@@ -48,7 +55,10 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     next.focus({ preventScroll: true });
     next.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
     const to = ids[links.indexOf(next)];
-    if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) record.open(to);
+    if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
+      stepped.current = to;
+      record.open(to);
+    }
   };
   const latest = useRef(press);
   useEffect(() => { latest.current = press; });

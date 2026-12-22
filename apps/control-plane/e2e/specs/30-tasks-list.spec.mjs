@@ -64,7 +64,7 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
     await search(page).focus();
     for (let i = 0; i < 14 && (await focused(page)) !== first; i++) {
       await page.keyboard.press("Tab");
-      assert.ok(await focused(page), "focus is never lost on the way");
+      assert.ok(await page.evaluate(() => document.activeElement !== document.body), "focus is never lost on the way");
     }
     assert.equal(await focused(page), first, "Tab reaches the first row");
     await page.keyboard.press("Enter");
@@ -90,7 +90,9 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
     await page.setViewportSize({ width, height: 844 });
     await go(url());
     await expectNotClipped(page);
-    await expectTargets(page, { scope: "main" });
+    // A row is one target, as large as itself: its link is drawn over all of it.
+    await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    assert.ok(Math.min(...await rows(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))) >= 44);
     const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
     assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
     const tops = await page.locator(".dodd-toolbar [data-part='tools'] :is(input, button)").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
@@ -112,7 +114,7 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   await go(url());
   // The filters unfold; Back closes nothing but the page.
   await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("radiogroup", { name: "Owner" }).getByText("Agent", { exact: true }).click();
+  await page.getByRole("radio", { name: "Agent", exact: true }).check();
   await eventually(() => assert.equal(asked(page, "owner"), "agent"));
   await expectCount(page);
   await page.getByRole("button", { name: "Filters · 1" }).waitFor();
@@ -207,13 +209,11 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   const comment = page.getByPlaceholder(/Add a comment/i);
   await comment.fill("Half a sent");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByRole("button", { name: /^Status:/ }).click();
+  await panel(page).getByRole("button", { name: /^Status:/ }).click();
   await afterWrite(page, dashboard.base, () => page.getByRole("option", { name: /Waiting/ }).click());
   await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Waiting/));
-  await afterWrite(page, dashboard.base, async () => {
-    await page.getByLabel("Due").fill("today");
-    await page.getByLabel("Due").press("Tab");
-  });
+  await panel(page).getByRole("button", { name: /^Due:/ }).click();
+  await afterWrite(page, dashboard.base, () => page.getByRole("dialog", { name: "Choose a date" }).getByRole("button", { name: "Today", exact: true }).click());
   await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Today/));
   assert.deepEqual([await comment.inputValue(), await top()], ["Half a sent", was]);
 
@@ -318,7 +318,7 @@ flow("tasks.many", desktop, async ({ page, go, t }) => {
   try {
     await page.addInitScript(() => {
       const look = new MutationObserver(() => {
-        if (!document.querySelector(".dodd-page .dodd-row")) return;
+        if (!document.querySelector(".dodd-page [data-part='rows'] .dodd-row")) return; // not the empty ones of the first load
         globalThis.firstRow = performance.now();
         look.disconnect();
       });
@@ -333,7 +333,7 @@ flow("tasks.many", desktop, async ({ page, go, t }) => {
     t.diagnostic(`461 tasks, first rows after ${times.join(", ")} ms`);
     assert.ok(Math.min(...times) < 1500, `first rows after ${times} ms`);
     const before = Date.now();
-    await search(page).fill("task 399 of");
+    await search(page).fill("task 12 of many");
     await eventually(async () => assert.equal(await count(page), "1 of 461"));
     t.diagnostic(`a search over them: ${Date.now() - before} ms`);
   } finally {

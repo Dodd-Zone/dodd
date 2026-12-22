@@ -27,8 +27,12 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 /* ---- The filters that only a link sets, each with a cross ---- */
 .dodd-page [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-md); }
 
-/* ---- What stands in the toolbar only where it does not fold ---- */
-.dodd-page [data-part='wide'] { display: contents; }
+/* ---- What stands in the toolbar only where one line has room for it: `wide` beside an open record on a large screen, `middle` on a tablet, too ---- */
+.dodd-page .dodd-toolbar :is([data-part='wide'], [data-part='middle']) { display: contents; }
+@container (max-width: 600px) { .dodd-page .dodd-toolbar [data-part='wide'] { display: none; } }
+@container (max-width: 400px) { .dodd-page .dodd-toolbar [data-part='middle'] { display: none; } }
+/* All of it on one line at 1280px: the search gives way. */
+@container (min-width: 751px) and (max-width: 1100px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 100px; } }
 
 /* ---- A filter: "Status: Open" ---- */
 .dodd-filter { --filter-name: ''; }
@@ -49,7 +53,6 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
-  .dodd-page [data-part='wide'] { display: none; }
   /* The rows are cards there, each in a frame of its own. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom: 0; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */

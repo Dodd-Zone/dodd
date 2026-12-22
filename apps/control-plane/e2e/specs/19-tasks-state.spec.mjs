@@ -12,7 +12,7 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
 
   // V60-81: the search typed but not yet committed (no Enter, no blur) goes with the view switch.
   if (!phone) {
-    const view = (name) => page.getByRole("radiogroup", { name: "View" }).getByText(name, { exact: true }).click();
+    const view = (name) => page.getByRole("radio", { name, exact: true }).check();
     await go("/tasks");
     await search.fill("Orbit");
     await view("Board");

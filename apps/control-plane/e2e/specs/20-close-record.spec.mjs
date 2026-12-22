@@ -144,7 +144,7 @@ flow("address.keys.tasks", { kinds: ["desktop"] }, async ({ page, base, go }) =>
   const second = task();
   await page.keyboard.press("ArrowDown");
   await eventually(() => assert.notEqual(task(), second, "the arrow key names the next task"));
-  assert.equal(await focused(page), names[2]);
+  await eventually(async () => assert.equal(await focused(page), names[2]));
   await settle(page);
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(page.url(), `${base}/tasks`));
@@ -217,7 +217,7 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   await go(FROM_MISSION);
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const status = page.locator("button[aria-label^='Status:']");
+  const status = page.locator(".c-inspector button[aria-label^='Status:']");
   await status.waitFor({ state: "visible" });
   await settle(page);
   // Hold the page's own re-reads, so the close always lands while the one after the save is in flight.

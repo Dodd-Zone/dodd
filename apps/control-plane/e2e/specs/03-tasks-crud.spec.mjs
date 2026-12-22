@@ -17,7 +17,7 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
   await add.fill(`${title} #e2e @ATLAS !p1 due:fri`);
   await add.press("Enter");
   const inspector = page.locator(DETAIL).last();
-  await inspector.waitFor();
+  await inspector.getByText(title).first().waitFor();
   const text = (await inspector.innerText()).replace(/\s+/g, " ");
   assert.ok(text.includes(title) && /P1/.test(text) && /ATLAS/.test(text) && /e2e/.test(text), `the tokens were not applied: ${text.slice(0, 200)}`);
 
@@ -26,7 +26,7 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
   // The editor's controls are 44px targets on a phone (B19, fixed for the task editor in v0.53).
   if (phone) await expectTargets(page, { scope: DETAIL });
   await page.getByLabel("Title").fill(`${title} edited`);
-  await page.getByRole("button", { name: /^Status:/ }).click();
+  await inspector.getByRole("button", { name: /^Status:/ }).click();
   await page.getByRole("option", { name: /Doing/ }).click();
   await page.getByRole("button", { name: /^Done$/ }).click();
   await page.getByPlaceholder(/Add a comment/i).fill(`E2E comment from ${kind}`);
