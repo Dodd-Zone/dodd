@@ -404,6 +404,29 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 `src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
 
+## Properties line and Property chip
+
+React only. What a record is, in small boxes. A chip is text until the host passes `onChoose`; then it is a button that opens the list of a Select.
+
+```tsx
+<PropertiesLine label="Properties of ATLAS-142">
+  <PropertyChip label="Status" value={task.status} options={statuses} onChoose={save} state={saving} next={wanted} message={problem} onRetry={again} />
+  <PropertyChip label="Due" value="24 Dec" />
+</PropertiesLine>
+<RecordHeader title={mission.title} status={<PropertyChip label="Status" record={mission.id} value={mission.status} options={…} onChoose={save} />} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Properties line** | `label`, `children`: chips, and other small controls such as a date picker | | |
+| **Property chip** | `label`, `value`, `text`, `kind`, `mono`, `options` (those of a Select, with `kind` for the mark of a status and `confirm` for a question), `onChoose`, `state` (`idle`, `saving`, `failed`, `changed`), `next`, `message`, `onRetry`, `record`, `loading`, `open` | `--property-height` | `control` or `fact`, `value`, `saving`, `spoken` |
+
+- The chip saves nothing. `onChoose(value, from)` also says which value was shown, for a host that saves only over that one. Set `state="saving"` and `next` in it: the chip then shows the new word, and
+  opens nothing until the host is done. After `failed` it shows `value` again, with the reason and Retry.
+- An option with `confirm` is asked about first. The question closes when `value` changes under it, and the chip says "Changed elsewhere"; it closes without a word when `record` changes.
+- In a line, the question or the error of a chip stands under all chips. Alone it stands beside it.
+- Pass `record` for a chip in a Side panel: nothing that was asked about one record is answered for the next.
+
 ## Tokens
 
 `src/tokens/tokens.json` is the only source. `scripts/build-tokens.mjs` writes `tokens.css` and

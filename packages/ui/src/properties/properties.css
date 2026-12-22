@@ -1,0 +1,79 @@
+/* Properties line and Property chip: what a record is, in small boxes; one that can be changed has a chevron and opens a list.
+   Needs tokens.css, focus.css, select.css (its list), status.css, confirm.css, inline-alert.css, button.css and tooltip.css.
+   Knobs: --property-height. Parts: control or fact, value, saving, spoken. */
+.dodd-properties { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2); min-width: 0; }
+
+.dodd-property {
+  --_height: var(--property-height, calc(var(--dodd-size-control) - var(--dodd-space-xs)));
+  --alert-padding: var(--dodd-space-sm);
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-sm) var(--dodd-space-md);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dodd-property > :is([data-part='control'], [data-part='fact']) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dodd-space-xs);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--_height);
+  margin: 0;
+  padding: calc(var(--dodd-space-xs) / 2) var(--dodd-space-sm);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-align: start;
+}
+.dodd-property[data-mono] > :is([data-part='control'], [data-part='fact']) {
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+}
+.dodd-property > :is([data-part='control'], [data-part='fact']) > [data-part='value'] { min-width: 0; overflow-wrap: anywhere; }
+
+/* The edge of a control, so that it is seen to be one. */
+.dodd-property > [data-part='control'] {
+  border-color: var(--dodd-color-outline);
+  color: var(--dodd-color-text);
+  cursor: pointer;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+.dodd-property > [data-part='control'] > svg { flex: none; color: var(--dodd-color-text-secondary); }
+.dodd-property > [data-part='control'][aria-expanded='true'] { --dodd-focus-width: 0px; border-color: var(--dodd-color-emerald); }
+.dodd-property > [data-part='control'][aria-expanded='true'] > svg { transform: rotate(180deg); }
+.dodd-property > [data-part='control'][aria-disabled] { border-color: var(--dodd-color-separator); color: var(--dodd-color-text-secondary); cursor: progress; }
+@media (hover: hover) {
+  .dodd-property > [data-part='control']:hover:not([aria-disabled]) { background: var(--dodd-color-raised); }
+}
+
+.dodd-property > [data-part='control'] > [data-part='value'] > [data-part='saving'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); }
+
+.dodd-property > [data-part='spoken'],
+.dodd-property > [data-part='fact'] > [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* In a line the chips keep their places: what one of them asks or says stands under all of them. */
+.dodd-properties > .dodd-property { display: contents; }
+.dodd-properties > .dodd-property > :is(.dodd-property-question, .dodd-alert) { order: 1; flex: 1 0 100%; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-property > [data-part='control'] { min-width: var(--dodd-size-control-phone); min-height: max(var(--_height), var(--dodd-size-control-phone)); }
+}
+
+@media (forced-colors: active) {
+  .dodd-property > [data-part='control'][aria-expanded='true'] { border-color: Highlight; }
+  .dodd-property > [data-part='control'][aria-disabled] { border-color: GrayText; color: GrayText; }
+}

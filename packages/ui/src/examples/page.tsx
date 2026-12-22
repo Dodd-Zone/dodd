@@ -2,6 +2,7 @@
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
 import { chartExamples } from './charts.tsx';
+import { decisionExamples } from './decisions.tsx';
 import { feedbackExamples } from './feedback.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
@@ -23,6 +24,7 @@ const examples = [
   ...listExamples,
   ...feedbackExamples,
   ...panelExamples,
+  ...decisionExamples,
 ];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
