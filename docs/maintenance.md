@@ -263,14 +263,14 @@ dodd rollback               # what going back would move; changes nothing
 dodd rollback --yes         # go back to what you had before the last update
 ```
 
-`dodd update` is the same as Update now on the Status page. It runs the core's
+`dodd update` is the same as Update now on System > Versions and updates. It runs the core's
 `update.mjs`, which runs `upgrade.mjs` in phases ([shipping.md](shipping.md#the-update-transaction-v052)):
 it installs the new releases beside the running ones while the dashboard keeps
 running, stops the dashboard only for the switch and the migrations, and starts it
 again. It prints where its log is when it begins, and its outcome when it ends: the
 state (updated, up to date, rolled back, failed), what moved from which version to
 which, the core folder now in use, the log, and how to roll back. The same outcome is
-in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
+in `<workspace>/.dodd/updates/status.json`, which System > Versions and updates reads. On Windows
 the restarted dashboard runs in a minimised window that closes when it stops, or without a
 window when it ran in the background before (`dodd logs` shows its output then). Its
 startup output goes to `<workspace>/.dodd/updates/<time>-restart-<n>.log`, one file per
@@ -293,7 +293,7 @@ the core's release comes from depends on how it was installed:
 
 **What blocks an update (Windows).** Before anything stops, the updater looks for programs
 that run from the core or pack folders, and refuses while one does (`blockers` in `dodd update
---check`; "Close these first" on the Status page). The dashboard and what its launcher started,
+--check`; "Close these first" on System > Versions and updates). The dashboard and what its launcher started,
 a pack's own service included, do not count. The launcher is found by going up from the program
 on the dashboard's port to the highest `node`, `pnpm` or `cmd` parent whose command line names
 the core, a pack, the workspace or `start.bat`; what an agent or a terminal above it started
