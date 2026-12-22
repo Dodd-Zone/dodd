@@ -83,7 +83,7 @@ function everyState(x: Fixture) {
   { const { s, p } = single(x, "CC", "s-gone"); x.registry.sources = x.registry.sources.filter((item) => item.id !== s.id); x.save(); note("source removed", "CC", p.id, "unavailable"); }
   return want;
 }
-const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
+const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
 
 const states = make("states", true);
 const want = everyState(states);

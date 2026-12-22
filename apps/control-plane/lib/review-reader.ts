@@ -18,8 +18,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
-import { activationsFile, loadLessons, pendingApprovals } from "@dodd/lessons";
-import { listReceipts, pendingGroups, requestsFile, stateFile } from "@dodd/activation";
+import { activationsFile, loadLessons, pendingApprovals, type PendingReview } from "@dodd/lessons";
+import { listReceipts, pendingGroups, requestsFile, stateFile, type PendingGroup } from "@dodd/activation";
 import { buildReviewIndex, createReviewCache, type ReviewIndex, type ReviewInput, type ReviewStamp } from "@/lib/review-index";
 
 const LIMIT = 500;
@@ -69,8 +69,17 @@ export function reviewStamp(workspaceRoot: string, value?: Pick<ReviewIndex, "so
   return { key: `${times.join(",")}|${entries(proposals).length}`, newest: Math.max(...times) };
 }
 
-export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectContextService, "listAllUpdates">): ReviewInput {
+/** The same read with what a decision is bound to (the review queue, lib/data/review-queue.ts): whole approvals and groups, and the gaps by kind. */
+export interface ReviewSources extends ReviewInput {
+  lessons: { paused: number; approvals: PendingReview[] } | null;
+  activation: (Pick<NonNullable<ReviewInput["activation"]>, "status" | "receipts"> & { groups: PendingGroup[] }) | null;
+  /** `unchecked` by kind, plus records the engine had to skip. No reason holds a path. */
+  unread: { source: "update" | "lesson" | "activation"; reason: string }[];
+}
+
+export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectContextService, "listAllUpdates">): ReviewSources {
   const unchecked: string[] = [];
+  const unread: ReviewSources["unread"] = [];
   let failed = false;
   let updates: ReviewInput["updates"] = [];
   try {
@@ -78,28 +87,33 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
     updates = r.updates;
     if (r.total > r.updates.length) unchecked.push(`knowledge updates: the newest ${r.updates.length} of ${r.total} are listed`);
     else if (r.truncated) unchecked.push("knowledge updates: the list was cut at the engine's read limit");
+    if (unchecked.length) unread.push({ source: "update", reason: "Not every knowledge update is listed: there are too many to read at once." });
+    if (r.skipped) unread.push({ source: "update", reason: `${r.skipped} knowledge update${r.skipped === 1 ? "" : "s"} can't be read.` });
   } catch {
     unchecked.push("knowledge updates");
+    unread.push({ source: "update", reason: "The knowledge updates can't be read." });
     failed = true;
   }
-  let lessons: ReviewInput["lessons"] = null;
+  let lessons: ReviewSources["lessons"] = null;
   try {
     const { activation } = loadLessons(workspaceRoot);
     const paused = activation.status === "none" ? activation.paused ?? 0 : activation.status === "corrupt" ? -1 : 0;
     lessons = { paused, approvals: paused === 0 ? pendingApprovals(workspaceRoot) : [] };
   } catch {
     unchecked.push("lessons");
+    unread.push({ source: "lesson", reason: "The lessons and their approvals can't be read." });
     failed = true;
   }
-  let activation: ReviewInput["activation"] = null;
+  let activation: ReviewSources["activation"] = null;
   try {
     const p = pendingGroups(workspaceRoot);
-    activation = { status: p.status, groups: p.groups.map(({ group, kind, state }) => ({ group, kind, state })), receipts: listReceipts(workspaceRoot).map(({ id, at, action, group, kind, to }) => ({ id, at, action, group, kind, to })) };
+    activation = { status: p.status, groups: p.groups, receipts: listReceipts(workspaceRoot).map(({ id, at, action, group, kind, to }) => ({ id, at, action, group, kind, to })) };
   } catch {
     unchecked.push("activation");
+    unread.push({ source: "activation", reason: "The skills, checks and apps that wait for approval can't be read." });
     failed = true;
   }
-  return { updates, lessons, activation, unchecked, failed };
+  return { updates, lessons, activation, unchecked, failed, unread };
 }
 
 export function createReviewReader(opts: { workspaceRoot: string; service?: Pick<ProjectContextService, "listAllUpdates">; now?: () => number }) {
