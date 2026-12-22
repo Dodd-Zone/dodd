@@ -5,7 +5,7 @@ elements for sandboxed project reports and apps) both build from, so they share 
 `data-part` names. Its home is this package so neither host owns the components (decisions D31 and
 D32 in the redesign plan). It holds the
 design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, and the
-first action components. More land here as they are approved. Examples and tests
+action components. More land here as they are approved. Examples and tests
 use made-up data only: the repository is public.
 
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
@@ -25,6 +25,10 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
 | `@dodd/ui/tooltip`, `@dodd/ui/tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
+| `@dodd/ui/copy`, `@dodd/ui/copy/html`, `@dodd/ui/copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
+| `@dodd/ui/path`, `@dodd/ui/path/html`, `@dodd/ui/path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
+| `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
+| `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -48,6 +52,10 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult` | `--copy-size` | `control`, `result`, `tip`, `live` |
+| **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live` |
+| **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange` | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
+| **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `trigger`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
 
 - An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
 - There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
@@ -57,6 +65,15 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   anything in it that is said nowhere else.
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
+- Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
+  "Copied" and "Copy failed" are shown and announced. In the plain form the value is in `data-copy` on the button, and the host's own
+  script handles the press; the tooltip works without one.
+- Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
+  whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and
+  its last 10 stay. The full path is the accessible name, the tooltip and what is copied.
+- A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
+- An inline confirm puts focus on Cancel. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
 
 `src/examples/actions.tsx` has one example per variant and state. The self-test, the browser tests
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`) and the examples page use the same list:

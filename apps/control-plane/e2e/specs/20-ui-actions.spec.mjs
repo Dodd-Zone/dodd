@@ -2,6 +2,7 @@
 // the page is built from the package's own examples (packages/ui/src/examples) and served from a fake origin.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import axe from "axe-core";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
@@ -25,7 +26,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-/** One test on the examples page. `ex(component, example)` finds an example; `events()` is what the examples reported. */
+/** One test on the examples page. `ex(component, example)` finds an example; `events()` is what the examples reported, `copied()` what was copied. */
 function check(name, body, { view = "desktop", ...context } = {}) {
   test(name, { timeout: 60_000 }, async () => {
     const ctx = await browser.newContext({ ...VIEW[view], colorScheme: "dark", ...context });
@@ -36,10 +37,15 @@ function check(name, body, { view = "desktop", ...context } = {}) {
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      // The real clipboard belongs to whoever runs the suite: record the text instead.
+      await page.addInitScript(() => {
+        globalThis.doddCopied = [];
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { globalThis.doddCopied.push(text); } } });
+      });
       await page.goto(ORIGIN);
       await page.locator("main").waitFor();
       const ex = (component, example) => page.locator(`[data-component="${component}"] [data-example="${example}"]`);
-      await body({ page, ex, events: () => page.evaluate(() => globalThis.doddEvents) });
+      await body({ page, ex, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
@@ -206,7 +212,237 @@ describe("Text link", { concurrency: true }, () => {
   });
 });
 
+const FILE = "~/work/atlas-studio/content/projects/atlas/project.yaml";
+const said = (locator, text) => eventually(async () => assert.equal(await locator.getByRole("status").textContent(), text), { timeout: 8000 });
+
+describe("Copy button", { concurrency: true }, () => {
+  check("copies the whole value, says so, keeps focus and returns to idle", async ({ page, ex, events, copied }) => {
+    const example = ex("copy-button", "idle");
+    const button = example.getByRole("button", { name: "Copy path", exact: true });
+    assert.equal(await example.getByRole("status").textContent(), "");
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await said(example, "Copied");
+    assert.ok(await example.locator("[data-result=copied]").isVisible());
+    assert.equal(await style(example.locator("[data-result=copied]"), "color"), rgb("emerald"));
+    assert.ok(await focused(button));
+    await said(example, "");
+    await page.keyboard.press("Space");
+    await said(example, "Copied");
+    assert.deepEqual(await copied(), [FILE, FILE]);
+    assert.deepEqual(await events(), ["copied", "copied"]);
+  });
+
+  check("says when copying failed", async ({ ex, events }) => {
+    const example = ex("copy-button", "clipboard-refused");
+    await example.getByRole("button").click();
+    await said(example, "Copy failed");
+    assert.equal(await style(example.locator("[data-result=failed]"), "color"), rgb("coral"));
+    assert.deepEqual(await events(), ["failed"]);
+  });
+});
+
+describe("Path", { concurrency: true }, () => {
+  check("is named by the full path, shows it on hover and focus, and copies it on click, Enter and Space", async ({ page, ex, copied }) => {
+    const example = ex("path", "file");
+    const path = example.getByRole("button", { name: FILE, exact: true });
+    const tip = example.locator(".dodd-tip");
+    assert.equal(await example.locator("[data-part=text]").textContent(), "…/projects/atlas/project.yaml");
+    const before = await box(path);
+    await path.hover();
+    assert.ok(await tip.isVisible());
+    assert.equal(await tip.textContent(), FILE);
+    await becomes(path, "backgroundColor", rgb("hover"));
+    assert.equal(await style(example.locator("[data-part=icon]"), "opacity"), "1");
+    assert.deepEqual(await box(path), before, "hover moves nothing");
+    await path.click();
+    await said(example, "Copied");
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert.ok(await tip.isVisible(), "keyboard focus shows the tooltip");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await eventually(async () => assert.deepEqual(await copied(), [FILE, FILE, FILE]));
+  });
+
+  check("a failed copy is said; a missing file is said in its name; without copy it is text with a tooltip", async ({ page, ex }) => {
+    const refused = ex("path", "clipboard-refused");
+    await refused.getByRole("button").click();
+    await said(refused, "Copy failed");
+    await ex("path", "missing").getByRole("button", { name: "~/work/atlas-studio/content/projects/atlas/old-notes.md Missing", exact: true }).waitFor();
+    const text = ex("path", "without-copy");
+    assert.equal(await text.getByRole("button").count(), 0);
+    await ex("path", "root").getByRole("button").focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await text.locator(".dodd-tip").isVisible());
+  });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`a long name in a narrow place is cut in its middle, on one line (${view})`, async ({ ex }) => {
+      for (const component of ["path", "plain"]) {
+        const example = ex(component, component === "path" ? "long-name" : "path-long-name");
+        const part = (name) => example.locator(`[data-part=${name}]`);
+        const cut = (name) => part(name).evaluate((el) => el.scrollWidth > el.clientWidth);
+        assert.deepEqual([await cut("lead"), await cut("head")], [false, true]);
+        assert.equal(await part("tail").textContent(), "n-final.md");
+        const [outer, tail] = [await box(part("control")), await box(part("tail"))];
+        assert.ok(outer.width <= 280 && tail.x + tail.width <= outer.x + outer.width, "the end of the name is inside");
+      }
+    }, { view });
+  }
+
+  check("the plain form shows the full path on hover and focus without a script", async ({ page, ex }) => {
+    const example = ex("plain", "path-file");
+    const tip = example.locator(".dodd-tip");
+    assert.ok(!(await tip.isVisible()));
+    await example.getByRole("button", { name: FILE, exact: true }).hover();
+    assert.ok(await tip.isVisible());
+    await page.mouse.move(1, 1);
+    await tip.waitFor({ state: "hidden" });
+    await ex("plain", "text-link-long-text").getByRole("link").focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await tip.isVisible());
+  });
+});
+
+describe("Menu", { concurrency: true }, () => {
+  const parts = (example) => ({
+    button: example.getByRole("button", { name: "More actions", exact: true }),
+    list: example.getByRole("menu", { name: "More actions" }),
+    item: (name) => example.getByRole("menuitem", { name, exact: true }),
+  });
+
+  check("arrow keys, Home, End, Enter, Escape and Tab; focus returns to the button", async ({ page, ex, events }) => {
+    const { button, list, item } = parts(ex("menu", "closed"));
+    const at = async (name) => assert.ok(await focused(item(name)), `focus is not on ${name}`);
+    await button.focus();
+    assert.equal(await button.getAttribute("aria-expanded"), "false");
+    await page.keyboard.press("Enter");
+    await at("Task settings");
+    assert.equal(await button.getAttribute("aria-expanded"), "true");
+    await page.keyboard.press("ArrowDown");
+    await at("Copy link");
+    await page.keyboard.press("End");
+    await at("Move to trash");
+    await page.keyboard.press("ArrowDown");
+    await at("Task settings");
+    await page.keyboard.press("ArrowUp");
+    await at("Move to trash");
+    await page.keyboard.press("Home");
+    await at("Task settings");
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    assert.ok(await focused(button));
+    await page.keyboard.press("ArrowUp");
+    await at("Move to trash");
+    await page.keyboard.press("Enter");
+    await list.waitFor({ state: "detached" });
+    assert.ok(await focused(button));
+    assert.deepEqual(await events(), ["trash"]);
+    await page.keyboard.press("ArrowDown");
+    await at("Task settings");
+    await page.keyboard.press("Tab");
+    await list.waitFor({ state: "detached" });
+    assert.ok(await focused(ex("menu", "open").getByRole("button", { name: "Task actions" })), "Tab goes on to the next control");
+  });
+
+  check("a press outside closes it; the pointer marks one item; one tone is destructive", async ({ page, ex, events }) => {
+    const { button, list, item } = parts(ex("menu", "closed"));
+    await button.click();
+    await item("Copy link").hover();
+    assert.ok(await focused(item("Copy link")));
+    assert.equal(await style(item("Copy link"), "backgroundColor"), rgb("selected"));
+    assert.equal(await style(item("Task settings"), "backgroundColor"), "rgba(0, 0, 0, 0)");
+    assert.equal(await style(item("Move to trash"), "color"), rgb("coral"));
+    await inWindow(page, list);
+    await page.locator("h1").click();
+    await list.waitFor({ state: "detached" });
+    await button.click();
+    await button.click();
+    await list.waitFor({ state: "detached" });
+    await button.click();
+    await item("Copy link").click();
+    assert.deepEqual(await events(), ["link"]);
+    assert.equal(await ex("menu", "open").getByRole("menu").count(), 0, "the menu that was open at first closed too");
+  });
+});
+
+describe("Inline confirm", { concurrency: true }, () => {
+  check("focus goes to Cancel, Escape cancels, focus returns, and the page around it does not see the Escape", async ({ page, ex, events }) => {
+    const example = ex("inline-confirm", "idle");
+    const trigger = example.getByRole("button", { name: "Run now" });
+    await page.evaluate(() => document.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.doddEvents.push("page escape"); }));
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await example.getByRole("group", { name: "Run now? This spends Claude tokens." }).waitFor();
+    assert.ok(await focused(example.getByRole("button", { name: "Cancel" })));
+    await page.keyboard.press("Escape");
+    await trigger.waitFor();
+    assert.ok(await focused(trigger));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter"); // Cancel has focus: a repeated Enter is safe
+    await trigger.waitFor();
+    assert.ok(await focused(trigger));
+    assert.deepEqual(await events(), ["ATLAS opens", "ATLAS closes", "ATLAS opens", "ATLAS closes"]);
+  });
+
+  check("confirming runs once, busy takes focus and refuses keys, and focus comes back when it ends", async ({ page, ex, events }) => {
+    const example = ex("inline-confirm", "idle");
+    await example.getByRole("button", { name: "Run now" }).click();
+    // Two presses in one task, before the page can change.
+    await example.getByRole("button", { name: "Run", exact: true }).evaluate((el) => { el.click(); el.click(); });
+    const busy = example.getByRole("status");
+    await busy.getByText("Starting…").waitFor();
+    assert.ok(await focused(busy));
+    assert.equal(await example.getByRole("button").count(), 0);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await events(), ["ATLAS opens", "confirm ATLAS", "ATLAS closes"]);
+    await page.evaluate(() => globalThis.doddDone());
+    await example.getByRole("button", { name: "Run now" }).waitFor();
+    assert.ok(await focused(example.getByRole("button", { name: "Run now" })));
+  });
+
+  check("opened by the host from a menu, focus goes back to the menu's button", async ({ page, ex, events }) => {
+    const example = ex("inline-confirm", "opened-from-a-menu");
+    const more = example.getByRole("button", { name: "More actions" });
+    await more.click();
+    await example.getByRole("menuitem", { name: "Move to trash" }).click();
+    const cancel = example.getByRole("button", { name: "Cancel" });
+    await cancel.waitFor();
+    assert.ok(await focused(cancel));
+    await page.keyboard.press("Escape");
+    await cancel.waitFor({ state: "detached" });
+    assert.ok(await focused(more));
+    await more.click();
+    await example.getByRole("menuitem", { name: "Move to trash" }).click();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await cancel.waitFor({ state: "detached" });
+    assert.ok(await focused(more));
+    assert.deepEqual(await events(), ["trash"]);
+  });
+
+  check("a question drawn open takes no focus, and leaves focus that is elsewhere alone", async ({ page, ex }) => {
+    assert.ok(await page.evaluate(() => document.activeElement === document.body));
+    const destructive = ex("inline-confirm", "destructive");
+    const [no, yes] = [destructive.getByRole("button", { name: "Cancel" }), destructive.getByRole("button", { name: "Confirm" })];
+    assert.ok((await box(no)).x < (await box(yes)).x);
+    assert.equal(await style(yes, "borderTopColor"), rgb("coral"));
+    await no.focus();
+    await page.keyboard.press("Escape");
+    await destructive.getByRole("button", { name: "Delete" }).waitFor();
+    assert.ok(await focused(destructive.getByRole("button", { name: "Delete" })));
+  });
+});
+
 describe("the whole page", { concurrency: true }, () => {
+  check("axe finds no WCAG A or AA problem", async ({ page }) => {
+    await page.evaluate(axe.source);
+    const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
+    assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
+  }, { reducedMotion: "reduce" });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
     await expectTargets(page, { min: 44 });
     await expectNotClipped(page);

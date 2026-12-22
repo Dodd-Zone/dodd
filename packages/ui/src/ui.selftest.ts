@@ -10,7 +10,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
 import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs';
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
-import { Button, BUTTON_VARIANTS, Icon, iconSvg, iconNodes, isIconName, isSafeHref, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
+import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isIconName, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
@@ -211,7 +211,7 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
 });
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
-const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link' };
+const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link', copy: 'copy', path: 'path', menu: 'menu', confirm: 'confirm' };
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -232,7 +232,9 @@ test('component CSS: colours from tokens only, every knob and part named in the 
 
 test('examples: every plain form is byte for byte the React output', () => {
   const plain = actionExamples.filter((e) => e.html !== undefined);
-  assert.ok(plain.length >= TEXT_LINK_KINDS.length);
+  for (const [component, least] of [['Text link', TEXT_LINK_KINDS.length], ['Copy button', COPY_STATES.length], ['Path', 10]] as const) {
+    assert.ok(plain.filter((e) => e.component === component).length >= least, component);
+  }
   for (const e of plain) assert.equal(e.html, renderToStaticMarkup(e.node), `${e.component} · ${e.name}`);
   for (const e of actionExamples) assert.ok(renderToStaticMarkup(e.node).length > 0, e.name);
   const names = actionExamples.map((e) => `${e.component} ${e.name}`);
@@ -291,6 +293,58 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   const as = (href: string, kind?: 'external') => renderToStaticMarkup(createElement(TextLink, { href, label: 'x', kind, as: Router }));
   assert.match(as('/tasks'), /data-router="yes"/);
   assert.ok(!as('https://x.test', 'external').includes('data-router') && !as('javascript:x').includes('data-router'));
+});
+
+test('Path: the end of a path, in its own separators', () => {
+  const shown = (path: string) => { const { lead, head, tail } = shortenPath(path); return lead + head + tail; };
+  const cases: Array<[path: string, shown: string]> = [
+    // POSIX and home
+    ['/srv/atlas/projects/orbit/project.yaml', '…/projects/orbit/project.yaml'],
+    ['~/work/atlas/project.yaml', '…/work/atlas/project.yaml'],
+    ['content/projects/atlas/project.yaml', '…/projects/atlas/project.yaml'],
+    // Three parts or fewer are shown whole
+    ['/etc/atlas/hosts', '/etc/atlas/hosts'], ['~/atlas/a.md', '~/atlas/a.md'], ['~', '~'], ['~/', '~/'], ['a.md', 'a.md'], ['atlas/', 'atlas/'],
+    // Windows: a drive counts as a part, and either separator stays as written
+    ['D:\\work\\atlas\\projects\\project.yaml', '…\\atlas\\projects\\project.yaml'],
+    ['D:/work/atlas/projects/a.md', '…/atlas/projects/a.md'],
+    ['D:\\work/atlas\\projects/a.md', '…/atlas\\projects/a.md'],
+    ['D:\\atlas\\a.md', 'D:\\atlas\\a.md'],
+    ['work\\atlas\\projects\\a.md', '…\\atlas\\projects\\a.md'],
+    // A network share: server and share are parts
+    ['\\\\studio\\shared\\atlas\\a.md', '…\\shared\\atlas\\a.md'], ['\\\\studio\\shared\\a.md', '\\\\studio\\shared\\a.md'], ['\\\\studio', '\\\\studio'],
+    // A drive or the root alone
+    ['D:', 'D:'], ['D:\\', 'D:\\'], ['/', '/'],
+    // A trailing separator stays, and doubled ones are not extra parts
+    ['/srv/atlas/projects/orbit/', '…/atlas/projects/orbit/'], ['D:\\a\\b\\c\\d\\', '…\\b\\c\\d\\'], ['/a//b//c/d', '…//b//c/d'], ['//a/b/c', '//a/b/c'],
+    // Spaces, dots, and a backslash inside a POSIX name
+    ['/srv/my work/week 51/final report.md', '…/my work/week 51/final report.md'], ['/srv/a/ b /c .md', '…/a/ b /c .md'], ['/srv/a/b/odd\\name', '…/a/b/odd\\name'],
+  ];
+  for (const [path, want] of cases) assert.equal(shown(path), want, path);
+  assert.deepEqual(shortenPath('/srv/atlas/projects/orbit/project.yaml'), { lead: '…/projects/orbit/', head: '', tail: 'project.yaml' });
+  // A long name comes in two pieces: the end always stays, and no character is split.
+  assert.deepEqual(shortenPath('/a/b/c/2026-12-weekly-report-final.md'), { lead: '…/b/c/', head: '2026-12-weekly-repor', tail: 't-final.md' });
+  const family = '👩‍👩‍👧';
+  assert.deepEqual(shortenPath(`${family.repeat(16)}`), { lead: '', head: family.repeat(6), tail: family.repeat(10) });
+  const long = `/srv/${'a'.repeat(200_000)}/${'/'.repeat(200_000)}b/c/d`;
+  assert.equal(shown(long).length, 200_000 + '…/b/c/d'.length);
+});
+
+test('Path and Copy button: the full value is what is named, shown in the tooltip and copied', () => {
+  const full = 'D:\\work & play\\atlas\\projects\\project.yaml';
+  const html = pathHtml({ path: full });
+  const escaped = full.replace('&', '&amp;');
+  assert.ok(html.includes(`data-copy="${escaped}"`) && html.includes(`<span data-part="full">${escaped}</span>`) && html.includes(`aria-hidden="true">${escaped}</span>`));
+  assert.match(html, /<span data-part="text" aria-hidden="true">/);
+  assert.match(html, /<span class="dodd-copy-live" data-part="live" role="status"><\/span>/);
+  assert.match(pathHtml({ path: full, state: 'failed' }), /role="status">Copy failed</);
+  assert.ok(!/<button|data-copy|role="status"/.test(pathHtml({ path: full, copy: false })), 'without copy there is nothing to press');
+  assert.match(pathHtml({ path: full, missing: true }), /data-missing="true".*Missing/);
+  assert.throws(() => pathHtml({ path: '  ' }), /cannot be empty/);
+  assert.equal(renderToStaticMarkup(createElement(Path, { path: full, missing: true, className: 'x' })), pathHtml({ path: full, missing: true, className: 'x' }));
+  assert.match(copyButtonHtml({ value: 'a "b"', label: 'Copy command' }), /aria-label="Copy command" data-copy="a &quot;b&quot;"/);
+  assert.throws(() => copyButtonHtml({ value: 'a', label: ' ' }), /needs a label/);
+  assert.throws(() => copyButtonHtml({ value: 'a', state: 'done' as never }), /unknown copy state/);
+  assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a' })), copyButtonHtml({ value: 'a' }));
 });
 
 test('package metadata: generated files exist, Node 24 floor', () => {

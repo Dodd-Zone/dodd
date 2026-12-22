@@ -14,7 +14,7 @@ function Page() {
           <h2>{component}</h2>
           <div className="ex-list">
             {actionExamples.filter((e) => e.component === component).map((e) => (
-              <div key={e.name} className="ex" data-example={id(e.name)}>
+              <div key={e.name} className={`ex ${e.frame ?? ''}`} data-example={id(e.name)}>
                 <span className="ex-name">{e.name}</span>
                 <div className="ex-node">{e.node}</div>
               </div>
@@ -26,7 +26,7 @@ function Page() {
         <h2>Plain HTML, without a script</h2>
         <div className="ex-list">
           {actionExamples.filter((e) => e.html).map((e) => (
-            <div key={`${e.component} ${e.name}`} className="ex" data-example={id(`${e.component} ${e.name}`)}>
+            <div key={`${e.component} ${e.name}`} className={`ex ${e.frame ?? ''}`} data-example={id(`${e.component} ${e.name}`)}>
               <span className="ex-name">{`${e.component} · ${e.name}`}</span>
               <div className="ex-node" dangerouslySetInnerHTML={{ __html: e.html! }} />
             </div>
