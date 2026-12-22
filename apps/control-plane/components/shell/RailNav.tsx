@@ -1,14 +1,47 @@
-// The rail (v0.53 shell, frame 0149; owner decision Q82): the Dodd mark, the
-// seven destinations, and the owner and date at the foot. A destination's pages
-// are tabs under the top bar (TopBar.tsx DestinationTabs), not rail rows; the
-// number keys 1-7 still select the destinations, without key boxes drawn.
-// Pure markup, so scripts/components.selftest.ts can pin it: the current
+// The menu (component sheet 0009, frame 0066): the Dodd mark, the seven
+// destinations, and the footer with the collapse button, the owner's name and
+// the instance. A destination's pages are tabs under the top bar (TopBar.tsx
+// DestinationTabs), not menu rows. The number keys 1-7 select the destinations.
+// Expanded 208px, collapsed 64px: the words are then hidden from the eye only,
+// so every entry keeps its accessible name, and a tooltip shows it.
+// Built from @dodd/ui parts and tokens; its own rules are app/styles/dodd-rail.css.
+// Pure markup with the state passed in, so scripts/components.selftest.ts can pin it: the current
 // destination carries aria-current="page" when it is the page (Today,
 // Review) and "true" when it holds the page (its tab row marks which).
 
 import Link from "next/link";
-import { Icon } from "@/components/ui/Icon";
-import type { NavDestination } from "@/lib/nav";
+import type { ReactElement } from "react";
+import { Button } from "@dodd/ui/button";
+import { CountBadge } from "@dodd/ui/count-badge";
+import type { IconName } from "@dodd/ui/icons";
+import { Icon } from "@dodd/ui/icons/react";
+import { Tooltip } from "@dodd/ui/tooltip";
+import type { DestinationId, NavDestination } from "@/lib/nav";
+
+const ICONS: Record<DestinationId, IconName> = {
+  today: "layout-dashboard",
+  review: "clipboard-search",
+  projects: "folders",
+  work: "briefcase",
+  knowledge: "books",
+  activity: "activity",
+  system: "server",
+};
+
+export interface RailOwner {
+  /** dodd.config.yaml identity.name and identity.initials. */
+  name: string;
+  initials: string;
+  /** dodd.config.yaml instance.name; null leaves the line out. */
+  instance: string | null;
+}
+
+/** What waits at a destination. `count: null` means it could not be read, which shows as "–", never as nothing. */
+export interface RailCount {
+  count: number | null;
+  /** Part of what it counts could not be read: "12+". */
+  partial: boolean;
+}
 
 /** The Dodd mark: a platinum ring under a short emerald macron (the ō of Dōdd). The shape is the master mark's; app/icon.svg draws it on a tile. Decorative. */
 export function DoddMark({ size = 32 }: { size?: number }) {
@@ -20,67 +53,90 @@ export function DoddMark({ size = 32 }: { size?: number }) {
   );
 }
 
+/** In the collapsed menu, the tooltip that shows a name the eye can't see. */
+const named = (collapsed: boolean, text: string, control: ReactElement) => (collapsed ? <Tooltip text={text} side="right">{control}</Tooltip> : control);
+
 export function RailNav({
   nav,
   current,
-  badges,
-  partial,
+  counts = {},
   owner,
-  date,
+  collapsed = false,
+  onCollapse,
 }: {
   nav: NavDestination[];
   /** The destination the page belongs to ("" for none, e.g. a pack page). */
   current: string;
-  /** Live counts per destination id (Review); hidden when null (source failed) or 0. */
-  badges: Record<string, number | null>;
-  /** Destinations whose count is "at least": part of what it counts could not be read. */
-  partial?: Record<string, boolean>;
-  /** The workspace owner's name (dodd.config.yaml identity.name). */
-  owner: string;
-  /** Today's date, once the browser's clock is read ("" before). */
-  date: string;
+  counts?: Partial<Record<DestinationId, RailCount>>;
+  owner: RailOwner;
+  collapsed?: boolean;
+  onCollapse: (collapsed: boolean) => void;
 }) {
+  const instance = owner.instance ? `Instance: ${owner.instance}` : null;
   return (
-    <>
-      <Link href="/" className="rail-brand" aria-label="Dōdd workspace, Today">
-        <DoddMark />
-        <span className="rail-brand-text">
-          <span className="rail-wordmark">Dōdd</span>
-          <span className="rail-sub">Workspace</span>
+    // Labelled: pages with their own complementary region would otherwise have two unnamed ones (axe landmark-unique).
+    <aside className="dodd-rail" data-state={collapsed ? "collapsed" : "expanded"} aria-label="Navigation">
+      <Link href="/" className="dodd-focus" data-part="brand" aria-label="Dōdd workspace, Today">
+        <DoddMark size={collapsed ? 24 : 32} />
+        <span data-part="lockup">
+          <span data-part="wordmark">Dōdd</span>
+          <span data-part="sub">Workspace</span>
         </span>
       </Link>
-      <nav className="rail" aria-label="Destinations" id="page-nav">
-        {nav.map((d) => {
-          const inHere = current === d.id;
-          return (
-            <Link
-              key={d.id}
-              href={d.href}
-              data-page={d.id}
-              className={inHere ? "ri active" : "ri"}
-              title={d.num ? `${d.label} (press ${d.num})` : d.label}
-              // A destination with pages marks itself "true": its tab row marks the page.
-              aria-current={inHere ? (d.children.length ? "true" : "page") : undefined}
-            >
-              <Icon name={d.icon} />
-              <span>{d.label}</span>
-              <DestinationBadge n={badges[d.id] ?? null} partial={partial?.[d.id]} />
-            </Link>
-          );
-        })}
+      <nav aria-label="Destinations" id="page-nav">
+        <ul>
+          {nav.map((d) => {
+            const inHere = current === d.id;
+            const count = counts[d.group];
+            return (
+              <li key={d.id}>
+                {named(
+                  collapsed,
+                  d.label,
+                  <Link
+                    href={d.href}
+                    className="dodd-focus"
+                    data-part="entry"
+                    data-page={d.id}
+                    aria-keyshortcuts={d.num || undefined}
+                    // A destination with pages marks itself "true": its tab row marks the page.
+                    aria-current={inHere ? (d.children.length ? "true" : "page") : undefined}
+                  >
+                    <Icon name={ICONS[d.group]} size={20} />
+                    <span data-part="label">{d.label}</span>
+                    {count ? <CountBadge count={count.count} partial={count.partial} label="waiting for a decision" /> : null}
+                  </Link>,
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </nav>
-      <div className="rail-foot">
-        <span className="rail-owner">
-          <span className="rail-dot" aria-hidden="true" />
-          {owner} · Owner
-        </span>
-        <span className="rail-date" suppressHydrationWarning>{date}</span>
+      <div data-part="footer">
+        <Button
+          variant="quiet"
+          icon={collapsed ? "chevron-right" : "chevron-left"}
+          label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          aria-controls="page-nav"
+          onClick={() => onCollapse(!collapsed)}
+        />
+        <div data-part="owner">
+          {collapsed ? (
+            named(true, [owner.name, instance].filter(Boolean).join(" · "), <span data-part="initials" role="img" aria-label={[owner.name, instance].filter(Boolean).join(", ")}>{owner.initials.toUpperCase()}</span>)
+          ) : (
+            <>
+              <span data-part="owner-name">{owner.name}</span>
+              {instance ? <span data-part="instance">{instance}</span> : null}
+            </>
+          )}
+        </div>
       </div>
-    </>
+    </aside>
   );
 }
 
-/** The count beside a destination (Review: what needs a decision). The digits are decoration; the sentence is what a screen reader reads. */
+/** The count on a phone tab (Review: what needs a decision); the menu uses CountBadge. The digits are decoration; the sentence is what a screen reader reads. */
 export function DestinationBadge({ n, partial }: { n: number | null; partial?: boolean }) {
   if (n == null || n <= 0) return null;
   // A partial count is "at least": the plus sign says so on screen, the words say so to a screen reader.

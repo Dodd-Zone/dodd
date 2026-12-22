@@ -212,7 +212,7 @@ check("every font size in a stylesheet or inline style is on the Carbon scale", 
   const bad: string[] = [];
   const sizeOk = (v: string) => {
     v = v.trim();
-    if (/^var\(--text-[a-z-]+\)$/.test(v) || v === "inherit") return true;
+    if (/^var\(--(?:text-[a-z-]+|dodd-type-[a-z-]+-size)\)$/.test(v) || v === "inherit") return true;
     const px = /^([0-9.]+)px$/.exec(v);
     return !!px && CARBON_PX.has(Number(px[1]));
   };
@@ -226,7 +226,7 @@ check("every font size in a stylesheet or inline style is on the Carbon scale", 
     for (const m of css.matchAll(/\bfont\s*:\s*([^;}]+)/g)) {
       const v = m[1].trim();
       if (v === "inherit") continue;
-      const size = /(?:^|\s)((?:var\(--text-[a-z-]+\)|[0-9.]+(?:px|em|rem|%)))(?:\/|\s)/.exec(v);
+      const size = /(?:^|\s)((?:var\(--(?:text-[a-z-]+|dodd-type-[a-z-]+-size)\)|[0-9.]+(?:px|em|rem|%)))(?:\/|\s)/.exec(v);
       if (!size || !sizeOk(size[1])) bad.push(`${rel}: font: ${v}`);
     }
   }
@@ -325,7 +325,7 @@ check("contrast: text 4.5:1, state indicators and outlines 3:1 on every surface"
     if (r < 4.5) low.push(`${fg} on ${bg}: ${r.toFixed(2)} < 4.5`);
   }
   assert.deepEqual(low, []);
-  assert.match(read("app/styles/shell.css"), /\.ri:hover\s*{[^}]*\bcolor:\s*var\(--fg\)/, "a hovered rail item's text leaves --fg-3 and --fg-2");
+  assert.match(read("app/styles/dodd-rail.css"), /:hover\s*{[^}]*\bcolor:\s*var\(--dodd-color-text\)/, "a hovered menu entry's text is the primary one");
 });
 
 console.log(`\ntheme selftest: ${passed} passed, ${failed.length} failed`);

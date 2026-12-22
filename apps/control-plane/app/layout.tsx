@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { Shell } from "@/components/shell/Shell";
 import { getShellSignals } from "@/lib/data/server";
@@ -7,6 +8,7 @@ import { loadContentModel } from "@/lib/content-model";
 import { contentViewOf } from "@/lib/content-model-client";
 import { resolveNav } from "@/lib/nav";
 import { packNav } from "@/lib/data/packs";
+import { isCollapsed, RAIL_COOKIE } from "@/lib/rail-cookie";
 import { stagingInfo } from "@/lib/staging";
 import { SITE_TITLE, TITLE_TEMPLATE } from "@/lib/page-titles";
 import { workspaceTimeZone } from "@/lib/data/tasks";
@@ -48,6 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const content = loadContentModel();
   const nav = resolveNav(settings.navPages);
   const staging = stagingInfo();
+  const collapsed = isCollapsed((await cookies()).get(RAIL_COOKIE)?.value);
   return (
     <html lang="en">
       <body data-staging={staging ? "true" : undefined}>
@@ -65,7 +68,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             nav={nav.destinations}
             navError={nav.problem}
             packs={packNav()}
-            owner={settings.identity.name}
+            owner={{ name: settings.identity.name, initials: settings.identity.initials, instance: settings.instance }}
+            collapsed={collapsed}
           >
             {children}
           </Shell>

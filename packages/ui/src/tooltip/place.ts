@@ -3,7 +3,8 @@ const GAP = 8;
 const EDGE = 8;
 
 export interface Placement {
-  side?: 'bottom' | 'top';
+  /** `right` is for a narrow column of controls, where a tip under one would cover the next. */
+  side?: 'bottom' | 'top' | 'right';
   align?: 'center' | 'start';
 }
 
@@ -12,6 +13,13 @@ export function place(popup: HTMLElement, anchor: Element, { side = 'bottom', al
   const a = anchor.getBoundingClientRect();
   const p = popup.getBoundingClientRect();
   const { clientWidth: width, clientHeight: height } = document.documentElement;
+  if (side === 'right') {
+    const right = a.right + GAP;
+    const left = a.left - GAP - p.width;
+    popup.style.left = `${Math.max(EDGE, right + p.width <= width - EDGE ? right : left)}px`;
+    popup.style.top = `${Math.max(EDGE, Math.min(a.top + (a.height - p.height) / 2, height - EDGE - p.height))}px`;
+    return;
+  }
   const below = a.bottom + GAP;
   const above = a.top - GAP - p.height;
   const fits = { bottom: below + p.height <= height - EDGE, top: above >= EDGE };

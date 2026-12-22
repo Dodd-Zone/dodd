@@ -159,6 +159,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
+- `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
   anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. A button that opens a popup
   (`aria-haspopup`), such as a menu button, gives its tip up while the popup is open; one that only stays open (`aria-expanded`), such as

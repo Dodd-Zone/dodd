@@ -14,7 +14,7 @@
 //     scroll region, the inexact note when the diff fell back;
 //   - PhoneTabs: Today, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
-//   - RailNav: the mark, seven destinations without key boxes or page rows, the
+//   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
 //     owner at the foot; MoreSheet (0186): Search and Refresh, the sections,
 //     installed packs, Task settings, then the counts and owner;
 //   - DestinationTabs: a destination's pages as links, the current one marked;
@@ -180,30 +180,27 @@ check("PhoneTabs: five tabs, current destination marked, More opens a dialog", (
 });
 
 
-check("a Review count is read as a sentence, on the phone tab and in the rail, and absent at zero", () => {
+const OWNER = { name: "D. Chen", initials: "dc", instance: "atlas-studio" };
+const rail = (props: Partial<Parameters<typeof RailNav>[0]> = {}) => html(h(RailNav, { nav: resolveNav().destinations, current: "today", owner: OWNER, onCollapse: () => {}, ...props }));
+
+check("a Review count is read as a sentence, on the phone tab and in the menu, and absent at zero", () => {
   const nav = resolveNav().destinations;
-  const sentence = /<span class="nav-badge" aria-hidden="true">3<\/span><span class="sr-only">, 3 waiting for a decision<\/span>/;
   const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: { review: 3 }, packs: [], onCapture: () => {} }));
-  assert.match(tabs.slice(tabs.indexOf('href="/review"')), sentence);
-  const rail = html(h(RailNav, { nav, current: "today", currentPage: "", badges: { review: 3 } }));
-  assert.match(rail.slice(rail.indexOf('data-page="review"')), sentence);
-  for (const badges of [{}, { review: 0 }, { review: null }]) {
-    assert.doesNotMatch(html(h(RailNav, { nav, current: "today", currentPage: "", badges })), /waiting for a decision/);
-    assert.doesNotMatch(html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges, packs: [], onCapture: () => {} })), /waiting for a decision/);
-  }
+  assert.match(tabs.slice(tabs.indexOf('href="/review"')), /<span class="nav-badge" aria-hidden="true">3<\/span><span class="sr-only">, 3 waiting for a decision<\/span>/);
+  const badge = (count: number | null, partial = false) => rail({ counts: { review: { count, partial } } }).match(/data-page="review"[\s\S]*?<\/a>/)![0];
+  assert.match(badge(3), /aria-hidden="true">3<\/span><span data-part="name">3 waiting for a decision</);
+  assert.doesNotMatch(badge(0), /waiting for a decision/);
+  assert.match(badge(null), />–<\/span><span data-part="name">count waiting for a decision unavailable</, "a failed read says so");
+  assert.doesNotMatch(rail(), /dodd-count-badge/, "a destination nobody counts has no badge");
+  for (const badges of [{}, { review: 0 }, { review: null }]) assert.doesNotMatch(html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges, packs: [], onCapture: () => {} })), /waiting for a decision/);
 });
 
 check("a partial Review count is 'at least', on screen and to a screen reader; a full one is not", () => {
   const nav = resolveNav().destinations;
-  const rail = html(h(RailNav, { nav, current: "today", currentPage: "", badges: { review: 6 }, partial: { review: true } }));
-  assert.match(rail, /<span class="nav-badge" aria-hidden="true">6\+<\/span><span class="sr-only">, at least 6 waiting for a decision<\/span>/);
+  assert.match(rail({ counts: { review: { count: 12, partial: true } } }), /aria-hidden="true">12\+<\/span><span data-part="name">at least 12 waiting for a decision</);
+  assert.doesNotMatch(rail({ counts: { review: { count: 12, partial: false } } }), /at least/);
   const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: { review: 6 }, partial: { review: true }, packs: [], onCapture: () => {} }));
   assert.match(tabs.slice(tabs.indexOf('href="/review"')), /6\+<\/span><span class="sr-only">, at least 6 waiting for a decision/);
-  const full = html(h(RailNav, { nav, current: "today", currentPage: "", badges: { review: 6 }, partial: { review: false } }));
-  assert.match(full, /aria-hidden="true">6<\/span><span class="sr-only">, 6 waiting for a decision/);
-  assert.doesNotMatch(full, /at least/);
-  assert.match(html(h(RailNav, { nav, current: "today", currentPage: "", badges: { review: 120 }, partial: { review: true } })), />99\+<\/span><span class="sr-only">, at least 120 waiting/);
-  assert.doesNotMatch(html(h(RailNav, { nav, current: "today", currentPage: "", badges: { review: null }, partial: { review: true } })), /waiting for a decision/, "no count (a failed read) shows nothing, partial or not");
 });
 
 check("Select: the trigger's name contains its visible value (WCAG 2.5.3)", () => {
@@ -216,10 +213,9 @@ check("Select: the trigger's name contains its visible value (WCAG 2.5.3)", () =
   assert.match(m, /<span class="sel-value">Atlas<\/span> <span class="sel-hint">4<\/span>/);
 });
 
-check("RailNav: the mark, seven destinations and the owner; no key boxes, no page rows", () => {
-  const nav = resolveNav().destinations;
-  const m = html(h(RailNav, { nav, current: "work", badges: { review: 2 }, owner: "D. Chen", date: "Dec 14, 2026" }));
-  assert.match(m, /class="rail-brand"[\s\S]*?<span class="rail-wordmark">Dōdd<\/span><span class="rail-sub">Workspace<\/span>/);
+check("RailNav: the mark, seven destinations, the collapse button and the owner; no key boxes, no page rows", () => {
+  const m = rail({ current: "work" });
+  assert.match(m, /<span data-part="wordmark">Dōdd<\/span><span data-part="sub">Workspace<\/span>/);
   // The logo: a platinum ring under an emerald macron with square ends, never one colour. The menu and the tab icon draw exactly this.
   const drawing = (ring: string, macron: string) =>
     `<circle cx="48" cy="54" r="25" stroke="${ring}" stroke-width="10"/><line x1="35.5" y1="14" x2="60.5" y2="14" stroke="${macron}" stroke-width="8" stroke-linecap="square"/></svg>`;
@@ -233,14 +229,26 @@ check("RailNav: the mark, seven destinations and the owner; no key boxes, no pag
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["today", "review", "projects", "work", "knowledge", "activity", "system"]);
   assert.doesNotMatch(m, /<kbd/, "the number keys work without boxes drawn");
   assert.doesNotMatch(m, /ri-sub|data-page="tasks"/, "a destination's pages are tabs, not rail rows");
-  assert.match(m, /title="Work \(press 4\)"/);
-  assert.match(m, /D\. Chen · Owner<\/span><span class="rail-date">Dec 14, 2026<\/span>/);
+  assert.match(m, /data-page="work" aria-keyshortcuts="4"/);
+  assert.match(m, /aria-label="Collapse sidebar"/);
+  assert.match(m, /<span data-part="owner-name">D\. Chen<\/span><span data-part="instance">Instance: atlas-studio<\/span>/);
+  assert.doesNotMatch(rail({ owner: { ...OWNER, instance: null } }), /Instance/, "no line without a name in the config");
+});
+
+check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner is initials that say who", () => {
+  const m = rail({ collapsed: true, current: "work", counts: { review: { count: 4, partial: false } } });
+  assert.match(m, /data-state="collapsed"/);
+  const labels = ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
+  assert.deepEqual([...m.matchAll(/<span data-part="label">([^<]+)<\/span>/g)].map((x) => x[1]), labels);
+  assert.deepEqual([...m.matchAll(/class="dodd-tip"[^>]*>([^<]+)</g)].map((x) => x[1]), [...labels, "Expand sidebar", "D. Chen · Instance: atlas-studio"]);
+  assert.match(m, /<svg class="dodd-mark" width="24"/);
+  assert.match(m, /role="img" aria-label="D\. Chen, Instance: atlas-studio">DC</);
+  assert.match(m, /aria-expanded="false"/);
 });
 
 check("RailNav: the current destination is the page (Today, Review) or holds it (the others)", () => {
-  const nav = resolveNav().destinations;
   const marks = (current: string) =>
-    [...html(h(RailNav, { nav, current, badges: {}, owner: "o", date: "" })).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
+    [...rail({ current }).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
   assert.deepEqual(marks("today"), ["today=page"]);
   assert.deepEqual(marks("review"), ["review=page"]);
   assert.deepEqual(marks("work"), ["work=true"], "Work's tab row marks the page");

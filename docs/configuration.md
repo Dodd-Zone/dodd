@@ -176,7 +176,7 @@ to the tool id this machine's Claude Code exposes.
 
 **`instance`** (core 0.2.0 and later): which install this is, when one person runs
 more than one (a work and a personal PC, say).
-- `name`: a short id, lower-case letters, digits and `-` (for example `work`).
+- `name`: a short id, lower-case letters, digits and `-` (for example `work`). The dashboard shows it at the foot of the menu.
 - `kind`:
   - `work`: the install holds org material;
   - `personal`;
