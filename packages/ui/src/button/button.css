@@ -41,6 +41,9 @@
 
 .dodd-button[data-content='icon'] > [data-part='control'] { padding: 0; }
 
+/* LinkButton's `<a>`: not underlined, and its words are set as a `<button>` sets them, whatever surrounds it. */
+.dodd-button > a[data-part='control'] { text-decoration: none; text-align: center; text-indent: 0; text-transform: none; letter-spacing: normal; word-spacing: normal; }
+
 /* Both labels share one cell, so the button is as wide as the wider one, busy or not. */
 .dodd-button [data-part='content'],
 .dodd-button [data-part='busy'] {

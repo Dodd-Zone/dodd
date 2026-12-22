@@ -72,6 +72,8 @@ export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from '.
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
 export { textLinkHtml, isSafeHref, TEXT_LINK_KINDS } from './text-link/tree.ts';
 export type { TextLinkKind, TextLinkOptions } from './text-link/tree.ts';
+export { LinkButton, type LinkButtonProps } from './link-button/LinkButton.tsx';
+export { linkButtonHtml, LINK_BUTTON_VARIANTS, type LinkButtonOptions, type LinkButtonVariant } from './link-button/tree.ts';
 export { Tooltip, type TooltipProps } from './tooltip/Tooltip.tsx';
 export { CopyButton, type CopyButtonProps } from './copy/CopyButton.tsx';
 export { copyButtonHtml, COPY_STATES } from './copy/tree.ts';

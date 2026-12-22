@@ -198,6 +198,20 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - Menu, Copy button, Path, Inline confirm, Checkbox and Switch keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
+
+### Link button
+
+`<LinkButton href="/roadmap" label="Open the roadmap" />` (`@dodd/ui/link-button`) and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
+somewhere and must look like a button. It is a real `<a>` with the classes and parts of `Button`, styled by `button.css`; there is no CSS of its own.
+
+| Props | Knobs | Parts |
+| --- | --- | --- |
+| `href`, `label`, `variant` (`secondary`, the default; `primary`; `quiet`; no `destructive`), `size` as `Button`, `icon`, `external`, `name`, `className`, `as` for the host's router link; the rest goes to the `<a>` | As **Button** | `control`, `content`, `label` |
+
+- There is no busy state and no `disabledReason`: a link that can't be used isn't drawn.
+- It takes the addresses a text link takes. Any other one leaves an `<a>` without `href` that looks disabled and can't be followed.
+- `external` opens a new tab, adds the `external-link` icon and says "opens in a new tab" in the name.
+- `name` is a longer accessible name. It must contain the label, or the component throws. A blank `label` gives way to the address, which is then the name.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
