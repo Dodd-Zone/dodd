@@ -1,0 +1,352 @@
+// The Dodd feed: what changed, newest first, and who did it (docs/dashboard.md, "Feed"). Pure; the reads
+// are in apps/control-plane/lib/data/feed.ts.
+//
+// Every row's id and time come from the record it was made of, never from the window that was read, so a
+// later load gives the same rows and "Show more" neither repeats nor skips one.
+
+import { createHash } from "node:crypto";
+import type { ActivityEvent } from "./activity.ts";
+
+export const FEED_TYPES = ["task", "mission", "roadmap", "review", "inbox", "session", "job", "release"] as const;
+export type FeedType = (typeof FEED_TYPES)[number];
+const WHO = ["me", "agent", "job"] as const;
+export type FeedWho = (typeof WHO)[number];
+const SINCE_HOURS = { "24h": 24, "7d": 7 * 24, "30d": 30 * 24, "90d": 90 * 24 } as const;
+
+export interface FeedRow {
+  /** Stable: the same event has the same id at the next load. */
+  id: string;
+  at: string;
+  type: FeedType;
+  title: string;
+  detail: string | null;
+  /** null: the record doesn't show it. */
+  who: FeedWho | null;
+  whoLabel: string | null;
+  /** The canonical project key. */
+  project: string | null;
+  href: string | null;
+}
+export interface FeedUnread { source: string; reason: string }
+export interface Feed { rows: FeedRow[]; next: string | null; partial: boolean; unread: FeedUnread[] }
+export interface FeedQuery {
+  type?: FeedType[] | null;
+  /** Project keys; "none" is a row without one. */
+  project?: string[] | null;
+  who?: FeedWho[] | null;
+  since?: keyof typeof SINCE_HOURS | null;
+  q?: string | null;
+  /** `next` of the page before. */
+  before?: string | null;
+  limit?: number | null;
+}
+
+/** What an event names, to find its project. */
+export interface FeedAbout { kind: "task" | "mission" | "roadmap" | "question" | "project" | "session"; ref: string }
+/** A row before its project is known. `hidden`: it only keeps another record of the same event out. */
+export type FeedDraft = Omit<FeedRow, "project"> & { about?: FeedAbout; hidden?: boolean };
+
+const PAGE = 50;
+/** What the route allows, and what the page's own loader allows (its "Show more" raises the limit). */
+export const FEED_ROUTE_LIMIT = 100;
+export const FEED_LOAD_LIMIT = 500;
+
+const HARNESS: Record<string, string> = { claude: "Claude Code", "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", grok: "Grok", "remote-grok": "Grok" };
+const SCRIPTS: Record<string, string> = { cli: "Command line", api: "API", dodd: "Dodd" };
+/** The `<where>` of a session's address. */
+const WHERE: Record<string, string> = { "claude-code": "claude", codex: "codex", antigravity: "antigravity" };
+
+const line = (s: string, max = 300) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+const iso = (v: unknown): string | null => { const ms = typeof v === "string" ? Date.parse(v) : NaN; return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
+const enc = encodeURIComponent;
+const sessionId = (where: string, id: string) => `session:${where}:${id}`;
+const sessionHref = (where: string, id: string) => `/sessions?session=${where}:${enc(id)}`;
+
+/** Never "me" by guess: only what the dashboard's own page sent. A script or an unknown writer is null. */
+function whoOf(e: ActivityEvent): [FeedWho | null, string | null] {
+  const actor = String(e.actor ?? "");
+  if (actor === "dodd") return [null, SCRIPTS.dodd!];
+  if (e.via === "mcp") return ["agent", HARNESS[actor] ?? (actor || null)];
+  if (actor === "scheduler") return ["job", "Scheduler"];
+  if (actor === "dashboard") {
+    if (e.via === "page") return ["me", null];
+    const job = e.kind === "decision.asked" ? /^by job (.+)$/.exec(e.detail ?? "") : null;
+    return job ? ["job", job[1]!] : [null, null];
+  }
+  if (actor === "hook") {
+    const harness = /\(([\w-]+)\)/.exec(e.title)?.[1] ?? "claude-code";
+    return ["agent", HARNESS[harness] ?? harness];
+  }
+  return HARNESS[actor] ? ["agent", HARNESS[actor]!] : [null, SCRIPTS[actor] ?? null];
+}
+
+/** Where one line of the log belongs; null: a kind this version doesn't know. */
+function placed(e: ActivityEvent): Pick<FeedDraft, "type" | "href" | "about"> | null {
+  const ref = e.ref ?? "";
+  const area = e.kind.slice(0, e.kind.indexOf("."));
+  const history = (item: string) => `/review?tab=history&item=${enc(item)}`;
+  switch (area) {
+    case "task": return { type: "task", href: e.kind === "task.deleted" ? e.href ?? null : `/tasks?task=${enc(ref)}`, about: { kind: "task", ref } };
+    case "tasks": return { type: "task", href: "/tasks/settings" };
+    case "mission": return { type: "mission", href: `/missions/${enc(ref)}`, about: { kind: "mission", ref } };
+    case "roadmap": return { type: "roadmap", href: e.href ?? null, about: { kind: "roadmap", ref: ref.split("#")[0]! } };
+    // A question that still waits isn't in the history yet.
+    case "decision": return { type: "review", href: e.kind === "decision.asked" ? "/review" : history(`question:${ref}`), about: { kind: "question", ref } };
+    case "review": {
+      const update = /^update:(.+)\/[^/]+$/.exec(ref);
+      return { type: "review", href: history(ref), ...(update ? { about: { kind: "project" as const, ref: update[1]! } } : {}) };
+    }
+    case "outcome": return { type: "review", href: null };
+    case "inbox": return { type: "inbox", href: e.kind === "inbox.deleted" ? "/inbox" : `/inbox?note=${enc(ref)}` };
+    case "session": return { type: "session", href: sessionHref("claude", ref), about: { kind: "session", ref } };
+    case "job": return { type: "job", href: `/system?job=${enc(ref)}` };
+    case "jobs": return { type: "job", href: "/system" };
+    default: return null;
+  }
+}
+
+/** A burst of edits to one task reads as one row (as in readActivity). Counted from the first edit, so a
+ *  later edit never changes which row an earlier one is in. */
+const COLLAPSE_MS = 15 * 60 * 1000;
+/** Decisions an item can get once: a repeated request records the same one again. */
+const ONCE = new Set(["review.rejected", "review.merged", "review.task", "review.lesson", "review.issue", "review.done"]);
+
+/** The rows of one month of the log. A line that doesn't parse is left out. */
+export function feedLogRows(text: string): FeedDraft[] {
+  const events: { e: ActivityEvent; raw: string }[] = [];
+  for (const raw of text.split("\n")) {
+    if (!raw.trim()) continue;
+    try {
+      const e = JSON.parse(raw) as ActivityEvent;
+      const at = iso(e?.at);
+      if (at && typeof e.kind === "string" && typeof e.title === "string") events.push({ e: { ...e, at }, raw: raw.trim() });
+    } catch {
+      /* a torn or hand-edited line */
+    }
+  }
+  events.sort((a, b) => a.e.at.localeCompare(b.e.at));
+  const out: FeedDraft[] = [];
+  let burst: { row: FeedDraft; key: string; from: number } | null = null;
+  for (const { e, raw } of events) {
+    const key = e.kind === "task.edited" ? JSON.stringify([e.ref, e.actor, e.via]) : null;
+    if (burst && key === burst.key && Date.parse(e.at) - burst.from < COLLAPSE_MS) {
+      const fields = new Set([...(burst.row.detail ?? "").split(", "), ...String(e.detail ?? "").split(", ")].filter(Boolean));
+      Object.assign(burst.row, { at: e.at, title: line(e.title), detail: line([...fields].join(", ")) });
+      continue;
+    }
+    burst = null;
+    const place = placed(e);
+    if (!place) continue;
+    const [who, whoLabel] = whoOf(e);
+    let id = `log:${createHash("sha1").update(raw).digest("hex").slice(0, 16)}`;
+    if (ONCE.has(e.kind)) id = `${e.kind}:${e.ref}`;
+    if (e.kind === "session.started") {
+      // The same id as the session store's row, so the start is listed once.
+      const where = WHERE[/\(([\w-]+)\)/.exec(e.title)?.[1] ?? ""] ?? "claude";
+      id = sessionId(where, e.ref ?? "");
+      place.href = sessionHref(where, e.ref ?? "");
+    }
+    const row: FeedDraft = { id, at: e.at, title: line(e.title), detail: e.detail ? line(String(e.detail)) : null, who, whoLabel, ...place };
+    out.push(row);
+    if (key) burst = { row, key, from: Date.parse(e.at) };
+  }
+  return out;
+}
+
+export interface FeedRun {
+  id: string | number;
+  job: string;
+  name: string;
+  status: string;
+  degraded?: boolean | null;
+  trigger: string;
+  error?: string | null;
+  at: string;
+}
+
+/** Clean scheduled runs of one job in one of these spans of the clock are one row ("ran 6 times"). */
+export const FOLD_MS = 6 * 3600 * 1000;
+
+export function feedRunRows(runs: FeedRun[]): FeedDraft[] {
+  const out: FeedDraft[] = [];
+  const folded = new Map<string, { row: FeedDraft; n: number; name: string; first: string }>();
+  for (const r of [...runs].sort((a, b) => a.at.localeCompare(b.at))) {
+    const at = iso(r.at);
+    if (!at) continue;
+    const failed = r.status === "skipped" || r.status === "failed";
+    const routine = r.status === "success" && !r.degraded && r.trigger === "cron";
+    const word = r.status === "success" ? (r.degraded ? "ran degraded" : "ran") : r.status === "skipped" ? "skipped" : "failed";
+    const detail = failed ? r.error?.split("\n")[0] : r.trigger !== "cron" ? r.trigger : undefined;
+    const row: FeedDraft = {
+      id: `run:${r.job}:${r.id}`, at, type: "job", title: line(`${r.name} ${word}`), detail: detail ? line(detail) : null,
+      who: "job", whoLabel: r.job, href: `/system?job=${enc(r.job)}&run=${enc(String(r.id))}`,
+    };
+    if (!routine) {
+      out.push(row);
+      continue;
+    }
+    const key = `${r.job}:${Math.floor(Date.parse(at) / FOLD_MS)}`;
+    const seen = folded.get(key);
+    if (!seen) {
+      folded.set(key, { row: { ...row, id: `run:${key}` }, n: 1, name: r.name, first: at });
+      continue;
+    }
+    seen.n += 1;
+    seen.row = { ...seen.row, at, href: row.href };
+  }
+  for (const f of folded.values()) {
+    const since = new Date(f.first).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    out.push(f.n > 1 ? { ...f.row, title: line(`${f.name} ran ${f.n} times`), detail: `since ${since}` } : f.row);
+  }
+  return out;
+}
+
+export interface FeedSession {
+  sessionId: string;
+  /** "claude", "codex" or "antigravity". */
+  agent: string;
+  at: string;
+  label?: string | null;
+  /** A job's run (its own row) or a session with nothing in it. */
+  hidden?: boolean;
+}
+
+export function feedSessionRows(sessions: FeedSession[]): FeedDraft[] {
+  return sessions.flatMap((s) => {
+    const at = iso(s.at);
+    if (!at) return [];
+    return [{
+      id: sessionId(s.agent, s.sessionId), at, type: "session" as const, title: line(s.label || `Session ${s.sessionId.slice(0, 8)}`, 200), detail: null,
+      who: "agent" as const, whoLabel: HARNESS[s.agent] ?? s.agent, href: sessionHref(s.agent, s.sessionId),
+      about: { kind: "session" as const, ref: s.sessionId }, ...(s.hidden ? { hidden: true } : {}),
+    }];
+  });
+}
+
+/** An update receipt, as ops/scripts/update.mjs (source "updater") or upgrade.mjs (source "cli") wrote it. */
+export interface FeedReceipt {
+  source?: string;
+  state?: string;
+  at?: string;
+  startedAt?: string;
+  attempt?: string;
+  parentAttempt?: string | null;
+  what?: string[];
+  before?: { name: string; version: string | null }[];
+  after?: { name: string; version: string | null }[];
+}
+
+/** The installed releases: one row for an update, also when it left two receipts. */
+export function feedReleaseRows(receipts: FeedReceipt[]): FeedDraft[] {
+  const updates = receipts.filter((r) => r.source === "updater" && r.state === "updated" && Array.isArray(r.what) && r.what.length);
+  const rows = new Map<string, FeedDraft>();
+  const add = (key: string, at: string | null, changes: { name: string; from: string | null; to: string }[]) => {
+    if (!at || !changes.length) return;
+    const core = changes.find((c) => c.name === "core");
+    const title = core ? `Installed core ${core.to}` : changes.length === 1 ? `Installed ${changes[0]!.name} ${changes[0]!.to}` : `Installed ${changes.length} pack releases`;
+    rows.set(key, {
+      id: `release:${key}`, at, type: "release", title, detail: line(changes.map((c) => `${c.name} ${c.from ?? "new"} -> ${c.to}`).join(", ")),
+      who: null, whoLabel: null, href: "/system?tab=versions",
+    });
+  };
+  for (const u of updates) {
+    add(u.attempt ?? u.at!, iso(u.at), u.what!.flatMap((w) => {
+      const m = /^(\S+) (\S+) -> (\S+)$/.exec(String(w));
+      return m ? [{ name: m[1]!, from: m[2]!, to: m[3]! }] : [];
+    }));
+  }
+  for (const r of receipts) {
+    if (r.source !== "cli" || r.state !== "updated" || r.parentAttempt) continue;
+    const at = iso(r.at);
+    // The upgrade a one-click update ran itself, from before receipts named their attempt.
+    if (!at || updates.some((u) => (iso(u.startedAt) ?? "~") <= at && at <= (iso(u.at) ?? ""))) continue;
+    add(`cli:${at}`, at, (r.after ?? []).flatMap((a) => {
+      const from = r.before?.find((b) => b.name === a.name)?.version ?? null;
+      return a.version && a.version !== from ? [{ name: a.name, from, to: a.version }] : [];
+    }));
+  }
+  return [...rows.values()];
+}
+
+interface Cursor { at: string; id: string }
+const cursorOf = (r: Cursor) => Buffer.from(JSON.stringify([r.at, r.id])).toString("base64url");
+export function parseFeedCursor(text: string): Cursor | null {
+  try {
+    const [at, id] = JSON.parse(Buffer.from(text, "base64url").toString("utf8")) as unknown[];
+    return typeof at === "string" && iso(at) === at && typeof id === "string" ? { at, id } : null;
+  } catch {
+    return null;
+  }
+}
+
+const EPOCH = new Date(0).toISOString();
+const floorOf = (query: FeedQuery, now: Date) => (query.since ? new Date(now.getTime() - SINCE_HOURS[query.since] * 3600_000).toISOString() : EPOCH);
+
+/** How far back to read, step by step, until a page is full: each entry is the oldest time of one read. */
+export function feedWindows(query: FeedQuery, now = new Date()): string[] {
+  const floor = floorOf(query, now);
+  const top = Date.parse((query.before ? parseFeedCursor(query.before)?.at : null) ?? now.toISOString());
+  return [...[31, 93, 366].map((days) => new Date(top - days * 86_400_000).toISOString()).filter((at) => at > floor), floor];
+}
+
+/** Which of the stores beside the log can give a row for this query. */
+export function feedSources(query: FeedQuery): { log: boolean; runs: boolean; sessions: boolean; releases: boolean } {
+  const type = (t: FeedType) => !query.type?.length || query.type.includes(t);
+  const who = (w: FeedWho) => !query.who?.length || query.who.includes(w);
+  return {
+    log: !query.type?.length || query.type.some((t) => t !== "release"),
+    runs: type("job") && who("job"),
+    sessions: type("session") && who("agent"),
+    releases: type("release") && !query.who?.length,
+  };
+}
+
+/** One page. `drafts` hold everything read, of which rows older than `readFrom` wait for a longer read; of two with one id the first counts. */
+export function buildFeed(drafts: FeedDraft[], unread: FeedUnread[], query: FeedQuery, projectOf: (about: FeedAbout) => string | null, now = new Date(), readFrom = EPOCH): Feed {
+  const since = floorOf(query, now);
+  const floor = since > readFrom ? since : readFrom;
+  const after = query.before ? parseFeedCursor(query.before) : null;
+  const needle = query.q?.trim().toLowerCase();
+  const limit = Math.min(FEED_LOAD_LIMIT, Math.max(1, Math.floor(query.limit || PAGE)));
+  const seen = new Set<string>();
+  const known = new Map<string, string | null>();
+  const project = (d: FeedDraft) => {
+    if (!d.about) return null;
+    const key = `${d.about.kind}:${d.about.ref}`;
+    if (!known.has(key)) known.set(key, projectOf(d.about));
+    return known.get(key)!;
+  };
+  const matching = drafts
+    .filter((d) => !seen.has(d.id) && !!seen.add(d.id))
+    .filter((d) => !d.hidden && d.at >= floor
+      && (!query.type?.length || query.type.includes(d.type))
+      && (!query.who?.length || (d.who !== null && query.who.includes(d.who)))
+      && (!after || d.at < after.at || (d.at === after.at && d.id < after.id))
+      && (!needle || [d.title, d.detail, d.whoLabel].join(" ").toLowerCase().includes(needle))
+      && (!query.project?.length || query.project.includes(project(d) ?? "none")))
+    .sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0) : a.at < b.at ? 1 : -1));
+  const page = matching.slice(0, limit);
+  return {
+    rows: page.map((d) => ({ id: d.id, at: d.at, type: d.type, title: d.title, detail: d.detail, who: d.who, whoLabel: d.whoLabel, project: project(d), href: d.href })),
+    next: matching.length > limit ? cursorOf(page[page.length - 1]!) : null,
+    partial: unread.length > 0,
+    unread,
+  };
+}
+
+/** The route's query, or why it is refused. */
+export function parseFeedQuery(params: URLSearchParams): { query: FeedQuery } | { error: string } {
+  const list = (name: string) => (params.get(name) ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+  const type = list("type"), who = list("who"), since = params.get("since"), before = params.get("before"), limit = params.get("limit");
+  if (type.some((t) => !(FEED_TYPES as readonly string[]).includes(t))) return { error: `type is one or more of: ${FEED_TYPES.join(", ")}` };
+  if (who.some((w) => !(WHO as readonly string[]).includes(w))) return { error: `who is one or more of: ${WHO.join(", ")}` };
+  if (since && !Object.hasOwn(SINCE_HOURS, since)) return { error: `since is one of: ${Object.keys(SINCE_HOURS).join(", ")}` };
+  if (before && !parseFeedCursor(before)) return { error: "before is the `next` of the page before" };
+  if (limit !== null && !(/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= FEED_ROUTE_LIMIT)) return { error: `limit is 1 to ${FEED_ROUTE_LIMIT}` };
+  return {
+    query: {
+      type: type as FeedType[], who: who as FeedWho[], project: list("project"), since: (since || null) as FeedQuery["since"],
+      q: params.get("q")?.slice(0, 200) ?? null, before, limit: limit === null ? null : Number(limit),
+    },
+  };
+}

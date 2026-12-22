@@ -33,6 +33,8 @@ export async function register(): Promise<void> {
   // Keep a private copy for the bridge supervisor, including re-entry and restarts.
   // Spawn sites also filter explicitly because Next dev can reload the environment.
   Object.assign(bridgeCredentials, takeMcpBridgeCredentials(process.env));
+  // The feed reads "me" from it, so it is set up before the first request is served.
+  (await import("@/lib/page-requests")).markPageRequests();
 
   // Installed dashboard startup extensions run even with the scheduler off.
   try {

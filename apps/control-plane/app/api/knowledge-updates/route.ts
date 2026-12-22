@@ -1,3 +1,4 @@
+import { updateDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
     : { action: "list", project: query.get("project") }, WORKSPACE_ROOT);
   return NextResponse.json(result.body, { status: result.status, headers });
 }
-export async function POST(request: Request) {
+async function decide(request: Request) {
   // Existing middleware guards writes. Bound streamed JSON before parsing it. Only the
   // dashboard page's own request (same-origin browser, trusted host) may apply.
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return NextResponse.json({ error: "JSON is required" }, { status: 415, headers });
@@ -27,3 +28,5 @@ export async function POST(request: Request) {
   } catch { return NextResponse.json({ error: "The request could not be read as JSON" }, { status: 400, headers }); }
   finally { reader.releaseLock(); }
 }
+
+export const POST = recordingDecision(decide, updateDecided);

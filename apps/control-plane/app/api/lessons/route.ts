@@ -1,3 +1,4 @@
+import { lessonSetDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { ActivationError, approveCurrentLessons } from "@dodd/lessons";
 import { getLessonsState } from "@/lib/data/lessons";
@@ -24,7 +25,7 @@ export function GET() {
 //   pending. Only a same-origin request from the dashboard page (403 otherwise); 409
 //   when the set changed since the page loaded (nothing written) or lessons are
 //   already approved here. docs/lessons.md, "Approving lesson changes".
-export async function POST(req: Request) {
+async function decide(req: Request) {
   if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving lessons needs a click on the dashboard's Lessons page (Pending).", code: "browser-only" }, { status: 403, headers });
   let body: Record<string, unknown>;
   try {
@@ -45,3 +46,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500, headers });
   }
 }
+
+export const POST = recordingDecision(decide, lessonSetDecided);

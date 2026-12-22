@@ -14,6 +14,7 @@
 //           idea already sent to an issue or a task.
 // docs/shipping.md, "Ideas from sessions".
 
+import { proposalDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal } from "@dodd/lessons";
 import { parseSessionPath } from "@dodd/lessons/session-roots";
@@ -29,7 +30,7 @@ import { makeLogger } from "@/lib/logger";
 const log = makeLogger("proposals");
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-export async function POST(req: Request) {
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -110,3 +111,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
+export const POST = recordingDecision(decide, proposalDecided);

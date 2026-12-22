@@ -1,3 +1,4 @@
+import { lessonDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { ActivationError, ID_RE, applyEscalation, approveLesson, currentLesson, escalatedRecord, lessonDigests, loadLessons, recordDigest, verifyLesson } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
@@ -21,7 +22,7 @@ const STATUS: Record<string, number> = { "bad-id": 400, invalid: 400, "too-large
 const headers = { "Cache-Control": "no-store" };
 const digestOrNull = (v: unknown) => v === null || (typeof v === "string" && /^[0-9a-f]{64}$/.test(v));
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function decide(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!ID_RE.test(id)) return NextResponse.json({ error: "bad lesson id" }, { status: 400, headers });
   let body: Record<string, unknown>;
@@ -64,3 +65,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: msg }, { status: /^no lesson|only rungs|needs/.test(msg) ? 400 : 500, headers });
   }
 }
+
+export const POST = recordingDecision(decide, lessonDecided);
