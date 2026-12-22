@@ -134,6 +134,29 @@ for (const [name, list, param] of [["tasks", "/tasks?view=list", "task"], ["miss
   });
 }
 
+// The board loads a task on click (the list does not). On a slow load, typing in the search drops that move; the
+// next click on the same card opens it.
+flow("address.dropped-click", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
+  const title = `Clicked twice ${Date.now()}`;
+  const id = await seed(page, base, title);
+  await go("/tasks?view=board");
+  const card = page.locator("button.tk-card-open", { hasText: title });
+  const slow = /[?&]task=/;
+  await page.route(slow, async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.continue().catch(() => {});
+  });
+  const asked = page.waitForRequest((r) => slow.test(r.url()));
+  await card.click();
+  await asked;
+  await page.getByRole("searchbox", { name: "Search tasks" }).fill(title);
+  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
+  assert.equal(new URL(page.url()).searchParams.get("task"), null, "the first click has not landed");
+  await page.unroute(slow, { behavior: "ignoreErrors" });
+  await card.click();
+  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("task"), id, "the second click opens the card"));
+});
+
 // The same for the note the Inbox shows by default, when processing it is what first names it.
 flow("address.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
   const text = `Close check ${Date.now()}`;

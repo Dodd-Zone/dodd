@@ -65,10 +65,10 @@ void (async () => {
   assert.equal(prSummary(view().prs, () => "x"), "Pull request states not checked yet");
   // The Inbound file as dodd-pack-github writes it.
   const inbound = (data: unknown) => put(".dodd/cache/github-inbound.json", JSON.stringify({ key: "github", data }));
-  const row = { source: "github", type: "pr-mine", url: PR, title: "Change", meta: { repo: "acme/reads", pr: "1", state: "OPEN", draft: false, ci: "SUCCESS", comments: 0, unresolved: 0 } };
+  const row = { source: "github", type: "pr-mine", url: PR, title: "Change", meta: { repo: "acme/reads", pr: "#1", state: "OPEN", draft: false, ci: "passing", comments: 0, unresolved: 0 } };
   inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [{ source: "github", type: "issue", url: PR, meta: { state: "closed" } }, row] });
   assert.equal(view().prs.checkedAt, "2026-12-01T00:00:00.000Z");
-  assert.deepEqual(link(), { state: "open", draft: false, ci: "SUCCESS" });
+  assert.deepEqual(link(), { state: "open", draft: false, ci: "passing" });
   // A file that is not in that shape is ignored: the page renders, and a file without its own time never looks fresh.
   for (const data of [null, 3, { fetchedAt: "2026-12-01T00:00:00Z", rows: { 0: row } }, { rows: [row] }, { fetchedAt: "soon", rows: [row] }, { fetchedAt: "2026-12-01T00:00:00Z", rows: [null, 5, { ...row, url: 7 }, { ...row, type: {} }, { ...row, meta: null }, { ...row, meta: { state: 1 } }] }]) {
     inbound(data);
@@ -82,6 +82,15 @@ void (async () => {
   assert.equal(prSummary(view().prs, () => "3d ago"), "Pull requests merged, checked 3d ago");
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2026-11-01T00:00:00Z" } }));
   assert.equal(link()?.state, "open", "an older check does not");
+  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-11-01T00:00:00Z" } }));
+  assert.equal(link()?.state, "merged", "merged is final, also when the Inbound file is newer");
+  // A Refresh knows no CI result: Inbound's stays while both agree on the state. "none" is no result to show.
+  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "open", checkedAt: "2026-12-02T00:00:00Z" } }));
+  assert.equal(link()?.ci, "passing", "the CI result stays after a Refresh");
+  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2026-12-02T00:00:00Z" } }));
+  assert.equal(link()?.ci, undefined, "but not beside another state");
+  inbound({ cached: false, fetchedAt: "2026-12-03T00:00:00Z", rows: [{ ...row, meta: { ...row.meta, ci: "none" } }] });
+  assert.deepEqual([link()?.state, link()?.ci], ["open", undefined], "a pull request without checks shows its state only");
 
   // No gh on PATH: Refresh says so and keeps the cache.
   put(".dodd/cache/roadmap-prs.json", "{}");
@@ -109,7 +118,7 @@ void (async () => {
   roadmapOf("short", [300]);
   const first = await refresh("long");
   assert.deepEqual([first.updated, first.failed, first.left], [0, 25, 31]);
-  assert.equal(first.note, "Checked 25 pull requests, 31 left: press Refresh again.");
+  assert.equal(first.note, "Asked about 25 pull requests, 31 left: press Refresh again.");
   const second = await refresh("long");
   assert.deepEqual([second.updated, second.failed, second.left], [24, 1, 6]);
   const third = await refresh("long");
