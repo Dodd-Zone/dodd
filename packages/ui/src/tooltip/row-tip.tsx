@@ -13,6 +13,10 @@ const titleOf = (row: Element) => row.querySelector(':scope > [data-part="main"]
 
 /** One tip on the whole page, so that two never cover each other. */
 let shown: { tip: HTMLElement; off: () => void } | null = null;
+/** The tip whose text the mouse is on. Nothing is done until that changes, so a tip that Escape or a press hid stays away. */
+let over: HTMLElement | null = null;
+/** Where the mouse was last seen on a row, or anywhere while a tip shows. */
+let at = { x: 0, y: 0 };
 
 function hide(): void {
   shown?.off();
@@ -23,56 +27,72 @@ function show(tip: HTMLElement): void {
   if (shown?.tip === tip) return;
   hide();
   const unplace = showAt(tip, tip.previousElementSibling!, { align: 'start' });
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    // This Escape was for the tip: a panel or dialog around the list stays open, and the next one is theirs.
-    e.preventDefault();
-    e.stopPropagation();
-    hide();
-  };
   const stop = new AbortController();
-  document.addEventListener('keydown', onKey, { capture: true, signal: stop.signal });
-  document.addEventListener('pointerdown', hide, { capture: true, signal: stop.signal });
+  const listen = { capture: true, signal: stop.signal };
+  // Escape goes on: a panel around the list closes with the same press.
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); }, listen);
+  document.addEventListener('pointerdown', hide, listen);
+  // The tip takes no pointer, and the mouse may leave its box for a place outside every row, or the window.
+  document.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') follow(e.clientX, e.clientY, e.target as Element); }, listen);
+  document.addEventListener('pointerout', (e) => { if (e.pointerType === 'mouse' && !e.relatedTarget) point(null); }, listen);
+  // A list that scrolls under a resting mouse moves the tip and its text away. This comes after `showAt` has moved the tip.
+  window.addEventListener('scroll', () => { if (over === tip) follow(at.x, at.y, document.elementFromPoint(at.x, at.y)); }, listen);
   shown = { tip, off: () => { stop.abort(); unplace(); } };
+}
+
+/** Whether a point is in the box of the shown tip, or in the gap between that and its text. */
+function holds(x: number, y: number): boolean {
+  if (!shown) return false;
+  const box = shown.tip.getBoundingClientRect();
+  const text = shown.tip.previousElementSibling!.getBoundingClientRect();
+  // The tip stands below its text, or above it.
+  return x >= box.left && x <= box.right && y >= Math.min(box.top, text.bottom) && y <= Math.max(box.bottom, text.top);
+}
+
+/** The tip of the text at a point, where `target` is the element that has the pointer there. */
+function under(target: Element | null, x: number, y: number): HTMLElement | null {
+  const row = target?.closest('.dodd-row');
+  if (!row) return null;
+  const title = titleOf(row);
+  let hits: Element[] | undefined;
+  // On the text itself, or on the link that lies over it. A control keeps its pointer to itself, also a bar that is a link.
+  const on = (text: Element) => !text.matches('a') && (text.contains(target) || (target === title && (hits ??= document.elementsFromPoint(x, y)).includes(text)));
+  return [...row.querySelectorAll<HTMLElement>('[data-row-tip]')].find((tip) => on(tip.previousElementSibling!)) ?? null;
+}
+
+const keyboardTip = (row: Element) =>
+  titleOf(row)?.matches(':focus-visible') ? (row.querySelector<HTMLElement>('[data-row-tip="time"]') ?? row.querySelector<HTMLElement>('[data-row-tip]')) : null;
+
+/** The mouse is on the text of `tip`, or on none; off a text, a row with the keyboard has its own tip back. */
+function point(tip: HTMLElement | null): void {
+  if (tip === over) return;
+  const left = over?.closest('.dodd-row');
+  over = tip;
+  const next = tip ?? (left ? keyboardTip(left) : null);
+  if (next) show(next);
+  else if (shown && left?.contains(shown.tip)) hide();
+}
+
+/** The mouse is here. While it is in the box of the shown tip, nothing hides or replaces that. */
+function follow(x: number, y: number, target: Element | null): void {
+  at = { x, y };
+  if (!holds(x, y)) point(under(target, x, y));
 }
 
 /** The listeners of one row, for all of its tips. Returns the way to take them off. */
 function watch(row: HTMLElement): () => void {
-  /** The tip whose text the pointer is on. Nothing is done until that changes, so a tip that Escape or a press hid stays away. */
-  let over: HTMLElement | null = null;
-  const keyboard = () => (titleOf(row)?.matches(':focus-visible') ? (row.querySelector<HTMLElement>('[data-row-tip="time"]') ?? row.querySelector<HTMLElement>('[data-row-tip]')) : null);
-  const hideOwn = () => {
-    if (shown && row.contains(shown.tip)) hide();
-  };
-  const point = (tip: HTMLElement | null) => {
-    if (tip === over) return;
-    over = tip;
-    const next = tip ?? keyboard();
-    if (next) show(next);
-    else hideOwn();
-  };
-  const onMove = (e: PointerEvent) => {
-    // A finger and a pen open the record, which shows the exact time.
-    if (e.pointerType !== 'mouse') return;
-    const target = e.target as Node;
-    const title = titleOf(row);
-    let hits: Element[] | undefined;
-    // On the text itself, or on the link that lies over it. A control keeps its pointer to itself, also a bar that is a link.
-    const under = (text: Element) => !text.matches('a') && (text.contains(target) || (target === title && (hits ??= document.elementsFromPoint(e.clientX, e.clientY)).includes(text)));
-    point([...row.querySelectorAll<HTMLElement>('[data-row-tip]')].find((tip) => under(tip.previousElementSibling!)) ?? null);
-  };
-  const onFocus = (e: FocusEvent) => {
-    const tip = e.target === titleOf(row) ? keyboard() : null;
-    if (tip) show(tip);
-  };
-  const onBlur = (e: FocusEvent) => {
-    if (e.target === titleOf(row)) hideOwn();
-  };
   const stop = new AbortController();
-  row.addEventListener('pointermove', onMove, { signal: stop.signal });
-  row.addEventListener('pointerleave', () => point(null), { signal: stop.signal });
-  row.addEventListener('focusin', onFocus, { signal: stop.signal });
-  row.addEventListener('focusout', onBlur, { signal: stop.signal });
+  const listen = { signal: stop.signal };
+  // A finger and a pen open the record, which shows the exact time.
+  row.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') follow(e.clientX, e.clientY, e.target as Element); }, listen);
+  row.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') follow(e.clientX, e.clientY, e.relatedTarget as Element | null); }, listen);
+  row.addEventListener('focusin', (e) => {
+    const tip = e.target === titleOf(row) ? keyboardTip(row) : null;
+    if (tip) show(tip);
+  }, listen);
+  row.addEventListener('focusout', (e) => {
+    if (e.target === titleOf(row) && shown && row.contains(shown.tip)) hide();
+  }, listen);
   return () => stop.abort();
 }
 
@@ -89,6 +109,7 @@ function join(tip: HTMLElement): (() => void) | undefined {
   entry.tips += 1;
   return () => {
     if (shown?.tip === tip) hide();
+    if (over === tip) over = null;
     entry.tips -= 1;
     if (entry.tips) return;
     entry.off();

@@ -310,7 +310,7 @@ describe("Rows", { concurrency: true }, () => {
       await page.mouse.move(1, 1);
       assert.deepEqual(await tips(page), [], "off the row");
     }
-    // Down a column: the tip of one row lies over the next and does not keep the pointer from it.
+    // Down a column, from one text past the tip to the next.
     for (const i of [2, 3, 5]) {
       await page.mouse.move(...await centre(rows.nth(i).locator("[data-part=bar]")));
       assert.deepEqual([await tips(page), await rows.nth(i).locator("[data-row-tip]:popover-open").count()], [[COUNTS], 1], `row ${i}`);
@@ -322,6 +322,51 @@ describe("Rows", { concurrency: true }, () => {
     await page.mouse.move(...await centre(time));
     const tip = await inside();
     assert.ok(tip.right > (await boxes(time))[0].right - 40, "it stands by its text");
+  });
+
+  check("row tips: the mouse may rest on a tip and press through it, and no tip is left behind", async ({ page, ex, events }) => {
+    const rows = (await many(ex, 10)).locator(".dodd-row");
+    /** The titles of the rows whose tip shows. */
+    const open = () => page.evaluate(() => [...document.querySelectorAll("[data-row-tip]:popover-open")].map((tip) => tip.closest(".dodd-row").querySelector("[data-part=name]").textContent));
+    const settles = (titles) => page.waitForFunction((want) => [...document.querySelectorAll("[data-row-tip]:popover-open")].map((tip) => tip.closest(".dodd-row").querySelector("[data-part=name]").textContent).join() === want, titles.join());
+    /** Puts the mouse on a row's time, then on the lower end of its tip. */
+    const onto = async (row) => {
+      await page.mouse.move(1, 1);
+      await row.evaluate((e) => e.scrollIntoView({ block: "center" }));
+      const time = row.locator(".dodd-time time");
+      await page.mouse.move(...await centre(time));
+      const [[tip], [text]] = await Promise.all([boxes(page.locator("[data-row-tip]:popover-open")), boxes(time)]);
+      await page.mouse.move(tip.x + 4, (text.bottom + tip.y) / 2);
+      assert.deepEqual(await tips(page), [EXACT], "in the gap");
+      await page.mouse.move(tip.x + 4, tip.bottom - 3);
+      return [tip.x + 4, tip.bottom - 3];
+    };
+    let at = await onto(rows.nth(2));
+    const over = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest(".dodd-row")?.querySelector("[data-part=name]").textContent, at);
+    assert.deepEqual([over, await open()], ["Stream 4", ["Stream 3"]], "over the next row, and it stays");
+    await page.mouse.click(...at);
+    assert.deepEqual([await events(), await open()], [["open #n-4"], []]);
+    // Off the tip: what is under the mouse counts again, another text or none.
+    at = await onto(rows.nth(2));
+    await page.mouse.move(at[0], at[1] + 8);
+    assert.deepEqual(await open(), ["Stream 4"]);
+    await onto(rows.nth(2));
+    await page.mouse.move(...await centre(rows.nth(3).locator("[data-part=name]")));
+    assert.deepEqual(await open(), []);
+    // The tip of the last row hangs below the list: from there the mouse leaves without any row hearing of it.
+    at = await onto(rows.last());
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest(".dodd-row"), at), null);
+    assert.deepEqual(await open(), ["Stream 10"]);
+    await page.mouse.move(1, 1);
+    assert.deepEqual(await open(), []);
+    // A resting mouse and a list that scrolls under it.
+    await onto(rows.nth(2));
+    await page.mouse.move(...await centre(rows.nth(2).locator(".dodd-time time")));
+    const [first, second] = await boxes(rows);
+    await page.mouse.wheel(0, 4 * (second.y - first.y));
+    await settles(["Stream 7"]);
+    await page.mouse.wheel(0, 3000);
+    await settles([]);
   });
 
   check("row tips add no tab stop, and a press on the time or the bar opens the row as before", async ({ page, ex, events }) => {
@@ -359,17 +404,15 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual([await events(), await toggle.isChecked()], [["open #n-waiting"], true]);
   });
 
-  check("row tips with the keyboard: one tip, the time's before the bar's; Escape hides it and the next one is the page's", async ({ page, ex }) => {
+  check("row tips with the keyboard: one tip, the time's before the bar's; Escape hides it and goes on to the page", async ({ page, ex }) => {
     const list = await many(ex, 10);
-    await page.evaluate(() => { globalThis.escapes = 0; addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.escapes += 1; }); });
+    await page.evaluate(() => { globalThis.escapes = []; addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.escapes.push(e.defaultPrevented); }); });
     const focused = () => page.evaluate(() => document.activeElement.textContent);
     await ex("row", "many-rows").getByRole("button", { name: "Draw 500 rows" }).focus();
     await page.keyboard.press("Tab");
     assert.deepEqual([await focused(), await tips(page)], ["Stream 1", [EXACT]]);
     await page.keyboard.press("Escape");
-    assert.deepEqual([await focused(), await tips(page), await page.evaluate(() => globalThis.escapes)], ["Stream 1", [], 0]);
-    await page.keyboard.press("Escape");
-    assert.equal(await page.evaluate(() => globalThis.escapes), 1);
+    assert.deepEqual([await focused(), await tips(page), await page.evaluate(() => globalThis.escapes)], ["Stream 1", [], [false]], "one press for the tip and the page");
     await page.keyboard.press("Tab");
     assert.deepEqual(await tips(page), [], "a control of the row");
     await page.keyboard.press("Tab");

@@ -108,7 +108,8 @@
 .dodd-row > [data-part='lead']:has(:is(a, button, input, select, textarea, summary, [role='button'], [tabindex])),
 .dodd-row :is([data-part='main'] > [data-part='note'], [data-part='progress'], [data-part='cell']) :is(a, button, label, input, select, textarea, summary, [role='button'], [tabindex]) { position: relative; z-index: 1; }
 
-/* A text with a tip lies under the link, so that a press on it opens the row; its tip is in reach of no pointer, so that the next row stays in reach. */
+/* A text with a tip lies under the link, so that a press on it opens the row. The tip takes no pointer, so that a press on it reaches the row
+   under it; `row-tip.tsx` keeps it while the mouse is in its box. */
 .dodd-row .dodd-time[data-in-row],
 .dodd-row .dodd-progress:not([href]):has(+ [data-row-tip]) { position: static; }
 .dodd-row [data-row-tip] { pointer-events: none; }
