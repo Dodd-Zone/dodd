@@ -1,4 +1,5 @@
 import { el, toHtml, type El } from '../markup.ts';
+import { textOf } from '../text.ts';
 
 /** `neutral` is grey; `muted` is for numbers that are out of date. */
 export const SPARK_TONES = ['neutral', 'amber', 'emerald', 'blue', 'coral', 'muted'] as const;
@@ -54,7 +55,8 @@ export function sparklineTree({ values, label, tone = 'neutral', loading = false
   const days = `last ${values.length === 1 ? 'day' : count(values.length)}`;
   const old = [...values].reverse().findIndex(isNumber);
   const missing = values.length - numbers.length;
-  const text = `${label?.trim() ? `${label.trim()}, ${days}` : `L${days.slice(1)}`}: lowest ${Math.min(...numbers)}, highest ${Math.max(...numbers)}, latest ${numbers.at(-1)}${old ? ` (${count(old)} old)` : ''}${missing ? `, ${count(missing)} without a number` : ''}`;
+  const name = textOf(label);
+  const text = `${name ? `${name}, ${days}` : `L${days.slice(1)}`}: lowest ${Math.min(...numbers)}, highest ${Math.max(...numbers)}, latest ${numbers.at(-1)}${old ? ` (${count(old)} old)` : ''}${missing ? `, ${count(missing)} without a number` : ''}`;
   const { line, dots, end } = paths(values);
   return root(
     [['role', 'img'], ['aria-label', text]],

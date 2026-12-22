@@ -39,7 +39,7 @@ describe("Numbers", { concurrency: true }, () => {
 
   check("a metric card and a value keep their height while loading", async ({ ex }) => {
     const height = async (component, name, css) => (await size(ex(component, name).locator(css)))[1];
-    for (const name of ["loading", "unavailable"]) assert.equal(await height("metric", name, ".dodd-metric"), await height("metric", "stale", ".dodd-metric"), name);
+    for (const name of ["loading", "unavailable", "history-loading"]) assert.equal(await height("metric", name, ".dodd-metric"), await height("metric", "stale", ".dodd-metric"), name);
     for (const name of ["loading", "invalid", "revoked"]) assert.equal(await height("value-widget", name, ".dodd-value-widget"), await height("value-widget", "default", ".dodd-value-widget"), name);
   });
 

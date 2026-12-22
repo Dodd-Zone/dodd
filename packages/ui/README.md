@@ -93,7 +93,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
+| **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
 | **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
 | **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
@@ -102,14 +102,17 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 - The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
 - With `better`, a metric calls its change better or worse. Those words are for a screen reader only, as on the approved sheet; on screen, "lower is better"
   leads the note where that is so.
-- A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards. A line shows the change and
-  the note, but never draws the history.
+- A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards. The Overview
+  always passes `layout="card"`: its row then looks the same on a day without any history. A line shows the change and the note, but never draws the history.
+- Pass `history="loading"` while only the history is read: the card keeps the room of its line. Give a change its `amount` ("2 points") when the number has
+  a unit or is rounded; `by` alone says which way it went.
 - A number that is missing or can't be read is "–" and "unavailable", never 0, and has no change or line beside it. `stale` (the time it was last read, as for Time)
   greys the number and says so, also when that time can't be read.
 - A sparkline names its lowest, highest and latest number, how old the latest is, and how many days have no number. Such a day is a gap, and a day alone a dot. Without data and while loading, the box keeps its size.
 - A value widget draws its value in the `ok` state only, so a revoked value is not in the page any more. An `asOf` that can't be read is "as of an unknown time".
 - A progress bar always shows its number, because the empty part of the bar is faint on purpose. Percentages are rounded down. A count left out is 0; one
-  that is not a whole number, or parts that exceed the total, make the bar unavailable.
+  that is not a whole number, or parts that exceed the total, make the bar unavailable. Turn `legend` on when something is blocked: without it, only the colour of the
+  bar and the words for a screen reader say so.
 - Steps marks no stage as done unless `current` is a whole number from -1 to the number of stages.
 
 ## Action components
