@@ -122,6 +122,11 @@
     "./multi-select": "./src/multi-select/MultiSelect.tsx",
     "./combobox": "./src/combobox/Combobox.tsx",
     "./combobox.css": "./src/combobox/combobox.css",
+    "./typed-field.css": "./src/typed-field/typed-field.css",
+    "./date-picker": "./src/date-picker/DatePicker.tsx",
+    "./date-picker.css": "./src/date-picker/date-picker.css",
+    "./time-picker": "./src/time-picker/TimePicker.tsx",
+    "./time-picker.css": "./src/time-picker/time-picker.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {

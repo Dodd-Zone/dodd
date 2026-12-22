@@ -1,0 +1,59 @@
+/* Date picker: the calendar of a month. Needs typed-field.css and what that needs. Knobs: --date-picker-day (the height of a day).
+   Parts: calendar, month, month-name, days, week, weekday, day, foot. */
+.dodd-options [data-part='calendar'] {
+  --_day: var(--date-picker-day, var(--dodd-space-xl));
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  min-width: calc(7 * var(--dodd-size-control) + 2 * var(--dodd-space-md));
+  padding: var(--dodd-space-md);
+}
+.dodd-options [data-part='month'] { display: flex; align-items: center; justify-content: space-between; }
+.dodd-options [data-part='month-name'] {
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+}
+.dodd-options [data-part='month'] svg:dir(rtl) { transform: scaleX(-1); }
+
+.dodd-options [data-part='days'] { display: grid; gap: var(--dodd-space-xs); }
+.dodd-options [data-part='week'] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--dodd-space-xs); }
+.dodd-options [data-part='weekday'],
+.dodd-options [data-part='day'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: var(--_day);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+}
+.dodd-options [data-part='day'] {
+  margin: 0;
+  padding: 0;
+  border: var(--dodd-border-width) solid transparent;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  cursor: pointer;
+}
+.dodd-options [data-part='day'][data-outside] { color: var(--dodd-color-text-muted); }
+.dodd-options [data-part='day'][aria-current] { border-color: var(--dodd-color-emerald); color: var(--dodd-color-emerald); }
+.dodd-options [data-part='day'][aria-selected='true'] { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+@media (hover: hover) {
+  .dodd-options [data-part='day']:not([aria-selected='true']):hover { background: var(--dodd-color-raised); }
+}
+.dodd-options [data-part='foot'] { display: flex; justify-content: space-between; }
+
+/* 44px targets: seven of them fit a screen of 360px without gaps. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-options [data-part='calendar'] { --_day: var(--date-picker-day, var(--dodd-size-control-phone)); min-width: calc(7 * var(--dodd-size-control-phone)); padding: 0; }
+  .dodd-options [data-part='days'],
+  .dodd-options [data-part='week'] { gap: 0; }
+  .dodd-options [data-part='weekday'] { height: var(--dodd-space-xl); }
+}
+@media (forced-colors: active) {
+  .dodd-options [data-part='day'] { border-color: Canvas; }
+  .dodd-options [data-part='day'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .dodd-options [data-part='day'][aria-current] { border-color: CanvasText; }
+}

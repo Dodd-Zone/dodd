@@ -1,0 +1,34 @@
+/* Time picker: a column of hours and one of minutes. Needs typed-field.css and what that needs. Knobs: --time-picker-height (of a column).
+   Parts: clock, column, choice. */
+.dodd-options [data-part='clock'] { display: grid; grid-template-columns: 1fr 1fr; min-width: calc(6 * var(--dodd-size-control)); padding: var(--dodd-space-xs) 0; }
+.dodd-options [data-part='column'] {
+  --_choice: calc(var(--dodd-size-control) - var(--dodd-space-xs));
+  box-sizing: border-box;
+  max-height: var(--time-picker-height, calc(7 * var(--_choice)));
+  padding: 0 var(--dodd-space-xs);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.dodd-options [data-part='column'] + [data-part='column'] { border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-options [data-part='choice'] {
+  /* A column clips what sticks out. */
+  --dodd-focus-offset: -2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--_choice);
+  border-radius: var(--dodd-radius-md);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  cursor: pointer;
+}
+.dodd-options [data-part='choice'][aria-selected='true'] { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+@media (hover: hover) {
+  .dodd-options [data-part='choice']:not([aria-selected='true']):hover { background: var(--dodd-color-raised); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-options [data-part='column'] { --_choice: var(--dodd-size-control-phone); max-height: var(--time-picker-height, calc(6 * var(--_choice))); }
+}
+@media (forced-colors: active) {
+  .dodd-options [data-part='choice'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
