@@ -15,7 +15,7 @@ import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { buildOutcome, publishOutcome, readOutcome, shortText, type PublishResult } from "@dodd/core-lib/outcomes";
 import { folderState, type FolderState } from "@dodd/core-lib/state-layout";
-import { TaskValidationError, issuesOf } from "./schema.ts";
+import { TaskValidationError, issuesOf, type Task } from "./schema.ts";
 import { TaskConflictError, type TaskStore } from "./store.ts";
 import { recordActivity } from "./activity.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
@@ -152,15 +152,28 @@ function newId(): string {
 }
 
 /** A task ref (id or key) -> the id of the live or trashed task it names now, or
- *  null. With `notAfter`, a task created after that time does not count. */
+ *  null. With `notAfter`, a task created after that time does not count. Throws when a
+ *  broken task file leaves the answer open: null is kept for good, an error can be retried. */
 export type TaskResolver = (ref: string, notAfter?: string) => string | null;
 
-export function taskResolver(store: Pick<TaskStore, "get" | "trashed">): TaskResolver {
+export function taskResolver(store: Pick<TaskStore, "get" | "list" | "trashed">): TaskResolver {
   return (ref, notAfter) => {
     const r = ref.trim().toUpperCase();
-    const t = store.get(r) ?? store.trashed().find((x) => x.id === r || x.key === r);
+    const unknown = (broken: Task | undefined) => {
+      if (broken) throw new TaskValidationError([{ field: "asked_by", message: `can't tell which task ${r} is while content/${broken.path} is broken (${broken.broken}); repair it, then try again` }]);
+    };
+    // A broken file can hide the key it carries, but not its id: that is in the file's name.
+    const hidden = (tasks: () => Task[]) => { if (!TASK_ID.test(r)) unknown(tasks().find((x) => x.broken && !x.key)); };
+    let t = store.get(r) ?? undefined;
+    if (!t) {
+      hidden(() => store.list());
+      const trash = store.trashed();
+      t = trash.find((x) => x.id === r || x.key === r);
+      if (!t) hidden(() => trash);
+    }
     if (!t || !TASK_ID.test(t.id)) return null;
     if (notAfter === undefined) return t.id;
+    unknown(t.broken ? t : undefined); // its created time is not known
     // Fail closed: a task or question without a strict ISO-8601 UTC created time
     // cannot prove the task predates the question (Date.parse alone accepts "2099" or "1").
     const asked = isoTime(notAfter), made = isoTime(t.created);

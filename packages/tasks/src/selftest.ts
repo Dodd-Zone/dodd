@@ -66,6 +66,7 @@ import {
   answerDecision,
   answerAndDeliver,
   listDecisions,
+  taskResolver,
   withdrawDecision,
   getDecision,
   readActivity,
@@ -210,6 +211,33 @@ try {
       check("a broken task in the trash hides neither the trash nor a new task", Boolean(st.trashed().find((t) => t.id === bad.id)?.broken) && st.create({ title: "After it" }).id === "T-0003");
       st.restore(bad.id);
       check("restoring it leaves the file as it was", kept());
+      // Damage that parses without an error: a save would write over the file.
+      for (const [what, text] of [
+        ["empty", ""], ["cut off", "---\nid: T-0001\ntitle: Cut\nstatus: to"], ["in a Git conflict from its first line", "<<<<<<< HEAD\n---\ntitle: A\n---\n=======\n"],
+        ["with a list for frontmatter", "---\n- one\n- two\n---\nNotes.\n"],
+      ]) {
+        writeFileSync(file, text);
+        let error: unknown;
+        try { st.update(bad.id, { title: "Overwrite" }); } catch (e) { error = e; }
+        check(`a file that is ${what} is broken and is not written over`, Boolean(st.get(bad.id)?.broken) && error instanceof TaskValidationError && readFileSync(file, "utf8") === text);
+      }
+      writeFileSync(file, "Just notes.\n");
+      check("a file with no frontmatter at all is still a task", st.get(bad.id)?.broken === undefined && st.get(bad.id)?.body === "Just notes.\n");
+
+      // Its key comes from the frontmatter, quoted or not, never from the notes.
+      writeFileSync(file, '---\nkey: "QK-1"\ntitle: [\n---\nkey: ABC-1\n');
+      check("a broken task answers to the key in its frontmatter only", st.get("QK-1")?.id === bad.id && st.get("ABC-1") === null);
+
+      // A question is bound to its task for good, so a broken file must not turn into "no task".
+      const ask = (ref: string) => askDecision(at.stateDir, { question: "Go?", options: ["yes", "no"], asked_by: { kind: "task", ref } }, { resolveTask: taskResolver(st) }).task_id;
+      const failure = (fn: () => unknown) => { try { fn(); return null; } catch (e) { return e; } };
+      check("a question binds to a broken task whose key or id is known", ask("QK-1") === bad.id && ask(bad.id) === bad.id);
+      check("...and an older question about it waits for the repair", failure(() => taskResolver(st)("QK-1", new Date().toISOString())) instanceof TaskValidationError);
+      check("a key that no task has is still nobody's", ask("NOPE-1") === null);
+      writeFileSync(file, "");
+      const asked = listDecisions(at.stateDir).length;
+      check("while a broken file may hide a key, a question about an unknown key is refused and not saved", failure(() => ask("QK-1")) instanceof TaskValidationError && listDecisions(at.stateDir).length === asked);
+      check("...and one about another task still works", ask(other.id) === other.id);
       writeFileSync(file, good);
       check("once repaired, the task is itself again", st.get(bad.id)?.title === "Conflicted" && st.get(bad.id)?.broken === undefined);
     } finally {

@@ -222,11 +222,11 @@ if (mode === "deliver" || mode === "crash-before-marker") {
     const deliverers = qs.map((x) => child("deliver", x.id));
     await Promise.all([...writers, ...deliverers].map(done));
     const all = listComments(contentDir, other.id);
-    // Old writers race each other (read-modify-write, as on stage); only the
-    // delivery records are under test: every one survives, and so does every
-    // line the last old writer saw.
+    // Only the delivery records are under test: every one survives. The old writers
+    // race each other with no lock and may lose each other's lines; all that is sure
+    // is that the last write of all holds its own line, some writer's last.
     assert.equal(all.filter((c) => c.decision).length, qs.length);
-    assert.ok(all.filter((c) => c.author.name === "old").length >= 15);
+    assert.ok(all.some((c) => c.author.name === "old" && c.text.endsWith("#14")));
     fs.writeFileSync(join(contentDir, "tasks", "comments", `${other.id}.jsonl`), "");
     assert.equal(listComments(contentDir, other.id).filter((c) => c.decision).length, qs.length, "an old full rewrite of the comments file cannot drop a delivered answer");
     pass("old comment writers running alongside delivery lose no delivered answer");

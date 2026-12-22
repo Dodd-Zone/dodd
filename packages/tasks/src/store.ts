@@ -30,6 +30,7 @@ import {
   type TaskWorker,
 } from "./schema.ts";
 import { joinFrontmatter, slugify, splitFrontmatter } from "./format.ts";
+import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
 import {
@@ -168,14 +169,41 @@ export function taskFromText(text: string, relPath: string, fallbackId: string, 
   }, settings);
 }
 
-/** The stand-in for a task file that cannot be read or parsed. It keeps the id from the file name and the first
- *  key in the text, so a lookup by either still finds it and the key is not given to another task. */
+/** Why a file's text is no whole task, or null. These parse without an error, but a save would write over what is
+ *  there. A file with no frontmatter at all is a plain note and stays a task. */
+function damageOf(text: string): string | null {
+  const t = text.replace(/^\uFEFF/, "");
+  if (!t.trim()) return "the file is empty";
+  if (/^<{7}(?:\s|$)/.test(t)) return "it starts with a Git conflict";
+  if (!/^---(?!-)/.test(t)) return null;
+  const parts = frontmatterParts(t);
+  if (!parts) return "its frontmatter has no closing ---";
+  const data = readData(parts);
+  return data == null || (typeof data === "object" && !Array.isArray(data)) ? null : "its frontmatter has no fields (name: value)";
+}
+
+/** The first key in a broken file's frontmatter: up to the closing ---, or the first empty line without one. The
+ *  notes below may name other tasks' keys. */
+function keyInText(text: string): string | undefined {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\uFEFF?---[ \t]*$/.test(l)) + 1;
+  if (!start) return undefined;
+  const end = lines.findIndex((l, i) => i >= start && (/^---[ \t]*$/.test(l) || !l.trim()));
+  for (const l of lines.slice(start, end < 0 ? undefined : end)) {
+    const m = /^key: *(["']?)([A-Z][A-Z0-9]{1,9}-\d+)\1 *$/.exec(l);
+    if (m) return m[2];
+  }
+  return undefined;
+}
+
+/** The stand-in for a task file that cannot be read or parsed. It keeps the id from the file name and the key in
+ *  its frontmatter, so a lookup by either still finds it and the key is not given to another task. */
 function brokenTask(text: string, relPath: string, id: string, error: unknown, settings: TaskSettings): Task {
   const why = ((error as Error)?.message ?? String(error)).split("\n")[0].replace(/:$/, "");
   const file = relPath.slice(relPath.lastIndexOf("/") + 1);
   return decorate({
     id,
-    key: /^key: *([A-Z][A-Z0-9]{1,9}-\d+) *\r?$/m.exec(text)?.[1],
+    key: keyInText(text),
     title: `Broken task file: ${file}`,
     status: defaultStatus(settings),
     owner: "me",
@@ -256,6 +284,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
     let text = "";
     try {
       text = readFileSync(join(base, file), "utf8");
+      const damage = damageOf(text);
+      if (damage) throw new Error(damage);
       return taskFromText(text, `${shown}/${file}`, id, s);
     } catch (error) {
       if (opts.scopedReads || (error as NodeJS.ErrnoException).code === "ENOENT") throw error;
