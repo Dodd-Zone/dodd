@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: which Inbound rows are archived, and which have returned (lib/data/inbound-archive.ts).
 //   - archived and unchanged stays archived; new activity brings it back;
 //   - a row that came back is "returned" for a few days, and not before, after or without a recorded activity time;
