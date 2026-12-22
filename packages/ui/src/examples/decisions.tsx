@@ -1,5 +1,7 @@
 // One example per state of the Properties line, the Property chip, the Decision bar and the Applied confirmation (sheet 07 Detail and decisions), with made-up data.
 import { useEffect, useState, type ReactElement } from 'react';
+import { Button } from '../button/Button.tsx';
+import { InlineConfirm } from '../confirm/InlineConfirm.tsx';
 import { AppliedConfirmation, type AppliedConfirmationProps } from '../applied-confirmation/AppliedConfirmation.tsx';
 import { DecisionBar, type DecisionBarProps, type DecisionChoice, type DecisionState } from '../decision-bar/DecisionBar.tsx';
 import { PropertiesLine } from '../properties/PropertiesLine.tsx';
@@ -90,15 +92,17 @@ function LiveStatus({ children }: { children: (status: ReactElement) => ReactEle
     />,
   );
 }
-/** The status and the properties do not say whose they are: the panel does. */
+/** The status, the properties and a question that the host holds do not say whose they are: the panel does. */
 function NextRecord(): ReactElement {
   const [record, setRecord] = useState('ATLAS-145');
+  const [asks, setAsks] = useState(false);
   (globalThis as { doddNext?: (record: string) => void }).doddNext = setRecord;
   return (
     <div className="ex-still">
       <SidePanel
         record={record} form="panel" takeFocus={false} recordKey="ATLAS" title="Payouts reliability" facts={['Started 2 Dec']} onClose={() => emit('close')}
         status={<PropertyChip label="Status" value="active" options={MISSION_STATUS} onChoose={(value) => emit(`panel ${record} ${value}`)} />} details={<Editable of={record} />}
+        aside={<InlineConfirm question="Archive it?" confirmLabel="Archive now" open={asks} onOpenChange={setAsks} trigger={<Button>Archive</Button>} onConfirm={() => emit(`archive ${record}`)} />}
       />
     </div>
   );

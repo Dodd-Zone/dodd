@@ -175,7 +175,7 @@ const phone = (name: string, content: ReactNode): Example => ({
   ),
 });
 
-type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean }) => void };
+type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean }) => void };
 /** Takes itself away: the panel hears nothing of it. */
 function Hint(): ReactElement | null {
   const [there, setThere] = useState(true);
@@ -186,8 +186,9 @@ const ROWS = ['Verify webhook retry backoff limits', 'Rotate the staging tokens'
 function BesideAList(): ReactElement {
   const [rows, setRows] = useState(ROWS);
   const [open, setOpen] = useState<string | null>(null);
-  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean }>({});
+  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean }>({});
   const [asks, setAsks] = useState(false);
+  const [stops, setStops] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const form = usePanelForm();
   const { toasts, show, dismiss } = useToasts();
@@ -201,7 +202,7 @@ function BesideAList(): ReactElement {
           {rows.map((row) => (
             <Row
               key={row.id} recordKey={row.id} title={row.title} href={`#${row.id}`} selected={row.id === open}
-              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead(({ hideTitle }) => ({ hideTitle })); setOpen(row.id); } }}
+              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead(({ hideTitle, slow }) => ({ hideTitle, slow, state: slow ? 'loading' : undefined })); setOpen(row.id); } }}
             />
           ))}
         </RowList>
@@ -221,6 +222,7 @@ function BesideAList(): ReactElement {
         >
           <PanelSection title="Comment">{read.field === false ? null : <Textarea aria-label="Comment" rows={2} />}<div className="ex-line"><Button>Send</Button><Hint /></div></PanelSection>
           {task}
+          <PanelSection title="Session"><InlineConfirm question="Stop the session?" confirmLabel="Stop it" open={stops} onOpenChange={setStops} trigger={<Button>Stop</Button>} onConfirm={() => emit(`stop ${shown.id}`)} /></PanelSection>
         </SidePanel>
       ) : null}
       <Toasts toasts={toasts} onDismiss={dismiss} label="Messages of the panel" />

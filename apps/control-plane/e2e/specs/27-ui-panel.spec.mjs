@@ -1,6 +1,7 @@
 // The side panel, record header, local tabs and section header of @dodd/ui in a real browser: three forms, focus, Escape, second presses, narrow places, large text.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
+import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { check, rgb, style } from "../lib/examples.mjs";
 
@@ -167,6 +168,61 @@ describe("Side panel", { concurrency: true }, () => {
     assert.equal(await field.inputValue(), "");
   });
 
+  const QUESTIONS = { footer: ["Delete", "Move", "delete"], body: ["Stop", "Stop it", "stop"] };
+  /** Asks about one record, opens another one, and answers there. The host holds whether the question is open, and does nothing about it by itself. */
+  const askThenMove = async ({ page, ex, events }, where, slow) => {
+    const { panel, title, row, close } = parts(ex);
+    const [ask, answer, done] = QUESTIONS[where];
+    const button = (name) => panel.getByRole("button", { name, exact: true });
+    await set(page, { slow });
+    const open = async (n) => {
+      await row(n).click();
+      if (slow) {
+        await panel.and(page.locator('[data-state="loading"]')).waitFor();
+        await set(page, { state: "ready" });
+      }
+      await button(ask).waitFor();
+      await hasFocus(title, "the heading of the record");
+      assert.equal(await button(answer).count(), 0, "a question that nobody asked about this record");
+      await settled(page);
+    };
+    const asks = async () => { await button(ask).click(); await hasFocus(button("Cancel"), "the question"); await settled(page); };
+    await open(1);
+    await asks();
+    await page.evaluate(() => { globalThis.focused = []; addEventListener("focusin", (e) => globalThis.focused.push(e.target.textContent)); });
+    await open(2);
+    assert.deepEqual((await page.evaluate(() => globalThis.focused)).filter((text) => ["Cancel", answer].includes(text)), [], "the question took the focus");
+    await open(1);
+    await asks();
+    await close.click();
+    await panel.waitFor({ state: "detached" });
+    await settled(page);
+    await open(2);
+    const answers = async () => (await events()).filter((e) => e.startsWith(done));
+    assert.deepEqual(await answers(), []);
+    await asks();
+    await button(answer).click();
+    assert.deepEqual(await answers(), [`${done} ATLAS-142`]);
+  };
+  for (const where of Object.keys(QUESTIONS)) {
+    for (const slow of [false, true]) {
+      check(`a question in the ${where} closes when another record opens${slow ? ", also when that one is read first" : ""}: the answer reaches no other record`, async (on) => {
+        await standStill(on.page);
+        await askThenMove(on, where, slow);
+      });
+    }
+  }
+  check("strict mode: a question that stays on the page stays open, one that goes away closes", async (on) => {
+    const { page, ex, events } = on;
+    const body = await examplesPage({ strict: true });
+    await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
+    await standStill(page);
+    await page.reload();
+    await ex("inline-confirm", "cost").getByRole("button", { name: "Cancel" }).waitFor();
+    assert.deepEqual(await events(), []);
+    await askThenMove(on, "body", false);
+  });
+
   check("a held Escape leaves the field and goes no further", async ({ page, ex, events }) => {
     await standStill(page);
     const { panel, title, row } = parts(ex);
@@ -181,7 +237,7 @@ describe("Side panel", { concurrency: true }, () => {
     await panel.waitFor({ state: "detached" });
   });
 
-  check("sheet: what comes to the page later is out of reach too, a message is not, and closing lets go of all of it", async ({ page, ex }) => {
+  check("sheet: what comes into the page later is out of reach too; a message and what is drawn at its end are not; closing lets go of all of it", async ({ page, ex, events }) => {
     await page.setViewportSize(WINDOW.sheet);
     await standStill(page);
     const { panel, title, row } = parts(ex);
@@ -191,17 +247,24 @@ describe("Side panel", { concurrency: true }, () => {
       const add = (to, html) => { const e = document.createElement("div"); e.innerHTML = html; to.append(e); return e; };
       const split = document.querySelector('[data-example="beside-a-list-live"] .ex-split');
       const list = split.querySelector(".ex-list-of");
-      const [beside, atEnd] = [add(split, '<a href="#late">Late row</a>'), add(document.body, "<button>Late button</button>")];
+      const [beside, atEnd] = [add(split, '<a href="#late">Late row</a>'), add(document.body, "<button>In a menu</button>")];
       const inside = add(list, '<a href="#late">Late row in the list</a><p aria-live="polite">Late message</p>');
+      atEnd.style.cssText = "position: fixed; inset: 0 auto auto 0; z-index: 9999;"; // as the menus of a host do, over the sheet
       await null;
       const held = (e) => Boolean(e.closest("[inert]"));
       return [beside.firstChild, atEnd.firstChild, inside.firstChild, list.querySelector(".dodd-rows a"), inside.lastChild].map(held);
     });
-    assert.deepEqual(late, [true, true, true, true, false]);
+    assert.deepEqual(late, [true, false, true, true, false]);
     for (let i = 0; i < 40; i += 1) {
       await page.keyboard.press("Tab");
       assert.equal(await page.evaluate(() => /^Late/.test(document.activeElement.textContent)), false);
     }
+    await settled(page);
+    const item = page.getByRole("button", { name: "In a menu" });
+    await item.evaluate((e) => e.addEventListener("click", () => globalThis.doddEvents.push("item")));
+    await item.click();
+    await hasFocus(item, "what a control of the record drew at the end of the page");
+    assert.deepEqual(await events(), ["open ATLAS-141", "item"]);
     await title.focus();
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "detached" });
