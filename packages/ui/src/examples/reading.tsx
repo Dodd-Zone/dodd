@@ -55,6 +55,12 @@ const PICTURES = `<p>Before the chart.</p>
 <p><img src="https://charts.example.com/gone.png" alt=""></p>
 <p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Built in"> <img src="https://examples.test/own.png" alt="Own"> <img src="own.png?a=1&amp;b=2" srcset="${CHART} 2x" alt="Beside the document"></p>`;
 
+/** As a renderer writes it: placeholders in the HTML, and ordinary text after them. */
+export const AFTER = `<p>Move the src folder, then set <code>src="a.png"</code> and <code>src = b</code>. See <a href="/x/src/y?src=1">the src folder</a>.</p>
+<pre><code>cp -r src/ background/ && ls poster ${LONG} ${LONG}</code></pre>
+<table><tbody><tr><td>src</td><td>${'background_'.repeat(30)}</td></tr></tbody></table>`;
+const PLACEHOLDERS = (['idle', 'loading', 'failed'] as const).flatMap((state) => (['box', 'line'] as const).map((place) => `<p>${pictureHtml({ address: CHART, description: `${state} ${place}`, place, state })}</p>`)).join('');
+
 /** Comments and texts that look like tags. A browser runs and asks for nothing here, and must not once the document has prepared it. */
 export const LOOKALIKES = [
   ...['<!-- <b a=" -->', '<!x <b a=" >', '<?x <b a=" >', '</ <b a=" >'].flatMap((lead) => [
@@ -88,6 +94,7 @@ const documents: Example[] = [
   doc('with details and its source', { html: asCleanHtml(POLICY), fields: FIELDS, source: { path: 'content/missions/2026-12-17-atlas/README.md', href: '#source-readme' } }),
   text('every kind of block', EVERYTHING),
   text('pictures from other websites', PICTURES),
+  text('text after placeholders', PLACEHOLDERS + AFTER),
   text('empty', ' \n'),
   doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }], source: { path: LONG } }),
   text('right to left', `<h2>${ARABIC}</h2><p>${ARABIC}</p><ul><li>${ARABIC}</li></ul>`),

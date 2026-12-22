@@ -1,6 +1,6 @@
 // Second line of defence for D48: whatever the host's cleaner left in, no picture of another website is asked for before a press.
 // It works on text, because a browser asks for a picture while it reads the HTML, before any script runs.
-import { outsideAddress } from './pictures.ts';
+import { outsideAddress, PICTURE_STATES, pictureHtml } from './pictures.ts';
 
 /** Attributes that make a browser fetch something. */
 const FETCHES = new Set(['src', 'srcset', 'poster', 'background']);
@@ -28,9 +28,13 @@ const ATTRIBUTE = new RegExp(`[${WS}/]*([^${WS}/>][^${WS}/>=]*)(?:[${WS}]*=[${WS
  * What stands in these is text in one place and markup in another (SVG, a list of options, a page without a script), and cleaned HTML has
  * none of them. From the first one on nobody can say for sure where a tag begins, so nothing is added any more, and every attribute that
  * fetches is held by its name alone, wherever it stands. The browser puts back what belongs to its own host.
+ * A name without `=` after it fetches nothing, so it stays the word it is.
  */
 const UNSURE = new Set(['svg', 'math', 'select', 'textarea', 'title', 'style', 'script', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
-const BY_NAME = new RegExp(`(?<=[${WS}/"'])(?=(?:${[...FETCHES].join('|')})[${WS}/=>])`, 'gi');
+const BY_NAME = new RegExp(`(?<=[${WS}/"'])(?=(?:${[...FETCHES].join('|')})[${WS}]*=)`, 'gi');
+
+/** The drawings in the placeholders of this package, to the letter. They are constant and closed, so a reader can step over a whole one. */
+const OWN_DRAWINGS = [...new Set(PICTURE_STATES.flatMap((state) => pictureHtml({ address: 'https://a.invalid/', place: 'box', state }).match(/<svg[^]*?<\/svg>/g) ?? []))];
 
 /**
  * Cleaned HTML, made ready for a page: addresses of other websites are renamed, and code and tables get what they need to scroll inside
@@ -46,6 +50,8 @@ export function holdPictures(html: string): string {
     const [, end, name] = m;
     if (!name) continue; // a comment
     const kind = name.toLowerCase();
+    const drawing = kind === 'svg' && !end && OWN_DRAWINGS.find((svg) => html.startsWith(svg, m.index));
+    if (drawing) { MARKUP.lastIndex = m.index + drawing.length; continue; }
     if (!end && UNSURE.has(kind)) return out + html.slice(from, m.index) + html.slice(m.index).replace(BY_NAME, HELD);
     if (kind === 'table' && !end) { tables += 1; add(m.index, '<div data-part=table tabindex=0>'); }
     // With a space after it, or an unquoted value would go on into what follows.

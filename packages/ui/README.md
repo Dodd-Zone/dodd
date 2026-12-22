@@ -396,10 +396,10 @@ import { asCleanHtml, CodeBlock, CompareFiles, Document, Log } from '@dodd/ui';
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
   nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
-- **What the cleaner must take out, because the document does not hold it:** `image` and `feImage` in SVG, `url()` and `@import` in CSS, `<link>`, `<base>`, `<meta http-equiv="refresh">`, `<object>` and
-  `<embed>`, and frames with `srcdoc` or a `data:` address. Each of them can ask another website, or run something, without a press.
-- If SVG, MathML, a form list, a text box, `<style>` or another element whose content is not plain markup was left in, every address after it is held until the browser puts back its own, and code and
-  tables after it get no stop for the Tab key.
+- **What the cleaner must take out, because the document does not hold it:** `image` and `feImage` in SVG, `url()` and `@import` in CSS, `<link>`, `<base>`, `<meta http-equiv="refresh">`, `<object>`, and
+  frames with `srcdoc` or a `data:` address. Each of them can ask another website, or run something, without a press. What is held, on every element: `src`, `srcset`, `poster` and `background`.
+- If SVG other than that of `pictureHtml`, MathML, a form list, a text box, `<style>` or another element whose content is not plain markup was left in, every address after it is held until
+  the browser puts back its own, and code and tables after it get no stop for the Tab key.
 - **Pictures from other websites are not asked for until their button is pressed** (D48), because asking tells the website who reads what, and when. A renderer writes `pictureHtml` for such a picture
   (`outsideAddress` finds them). A plain `<img>` that was left in the HTML is held back too: its address is renamed before a browser sees it, then it becomes the same button. A second address
   (`srcset`, `poster`) on another website is dropped for good. Pictures of the page's own host, which only the browser knows, are put back.

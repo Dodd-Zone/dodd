@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
-import { LOOKALIKES, readingExamples } from './examples/reading.tsx';
+import { AFTER, LOOKALIKES, readingExamples } from './examples/reading.tsx';
 import { textInMarkup } from './markup-text.ts';
 import { asCleanHtml, CodeBlock, codeBlockHtml, Document, documentHtml, outsideAddress, pictureHtml, type DocumentOptions, type OutsidePictureOptions } from './index.ts';
 
@@ -136,6 +136,29 @@ test('Picture from another website: its button names the picture and the website
   for (const address of ['a.png', 'javascript:x', 'data:image/png;base64,x', '']) assert.throws(() => picture({ address }), /not the address/);
   assert.throws(() => picture({ state: 'gone' as never }), /unknown picture state/);
   assert.equal(outsideAddress('//example.com/a b'), 'https://example.com/a%20b');
+});
+
+test('Document: a placeholder a renderer wrote changes nothing after it, and hides nothing', () => {
+  const ready = inside(AFTER);
+  assert.equal(ready.replace('<pre tabindex=0 >', '<pre>').replace('<div data-part=table tabindex=0>', '').replace('</div>', ''), AFTER);
+  for (const state of ['idle', 'loading', 'failed'] as const) {
+    for (const place of ['box', 'line'] as const) {
+      const lead = picture({ state, place });
+      assert.equal(inside(lead + AFTER + lead + AFTER), lead + ready + lead + ready, `${state} ${place}`);
+      for (const html of LOOKALIKES) assert.equal(inside(lead + html), lead + inside(html), html);
+      assert.equal(inside(`${lead}<img src="//example.com/a.png">`), `${lead}<img data-held-src="//example.com/a.png">`);
+      // Almost one of ours is none of ours.
+      for (const odd of [lead.replace('<svg ', '<svg id="a" '), lead.replace('</svg>', '<style><b a="</svg>')]) {
+        if (odd !== lead) assert.equal(inside(`${odd}<pre onfocus=x>`), `${odd}<pre onfocus=x>`);
+      }
+    }
+  }
+  // After a drawing of others only what can fetch changes: a name with `=`, however it is written.
+  const after = (html: string) => inside(`<svg></svg>${html}`).slice('<svg></svg>'.length);
+  assert.equal(after('<p>The src folder, <a href="/x/src/y">src</a>, poster/background</p>'), '<p>The src folder, <a href="/x/src/y">src</a>, poster/background</p>');
+  for (const way of ['src=', 'src =', 'src\n=\n', 'src\t\f\r=', 'SRC=', 'Src =', 'srcset=', 'poster =', 'background=']) {
+    for (const before of [' ', '\n', '/', ' alt="x"', " alt='x'"]) assert.equal(after(`<img${before}${way}"//example.com/a.png">`), `<img${before}data-held-${way}"//example.com/a.png">`, before + way);
+  }
 });
 
 const code = (value: unknown, options = {}) => codeBlockHtml({ code: value as string, ...options });
