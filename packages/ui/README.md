@@ -107,6 +107,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 - Under 24 hours a time is counted in hours, after that in calendar days of `timeZone`.
 - The text is a control: hover, keyboard focus, a press and a tap show the exact time, which is also in its accessible name. Inside a link or
   a button set `exact={false}`; there is no control either where the text already is the exact time.
+- `exact="row"` is for a time in a **Row**: the text as with `false`, and a tip with the exact time that the row shows. See "Rows and lists".
 - `timeWords` and `elapsed` give the same words as text, for a sentence.
 
 ## Numbers
@@ -297,7 +298,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions` |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
 | **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
@@ -321,7 +322,11 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
 - A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
 - Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
-- Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
+- Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. They take `exact="row"`, as the presets do,
+  and a progress bar in a row has a tip with its counts: "70 done · 12 running · 3 waiting · 247 to do", or "Progress unavailable". The pointer over the
+  text shows its tip, though the link lies over it: a press there still opens the row. With the keyboard on the row one tip shows, the time's, or
+  without a time the bar's; Escape hides it. The exact time is also the description of the row's link, not part of its name. A finger and a pen see no
+  tip: the panel has the exact time. Load `tooltip.css` with `row.css`. The plain form has no script, so no such tips: its times and bars are as they were.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
 - With `progressUnder` (roadmap) the bar stands under the title and its number under the bar. On a card every progress stands there.
 - A roadmap shows one `warning`: the host picks the worst. It has the warning triangle, which is never a status: a late record says "Late" with the circle.

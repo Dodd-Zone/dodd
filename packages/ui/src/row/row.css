@@ -1,4 +1,4 @@
-/* Row and Row list: one record a line. Needs tokens.css, focus.css and the CSS of what the slots hold (key.css, status.css, progress.css).
+/* Row and Row list: one record a line. Needs tokens.css, focus.css and the CSS of what the slots hold (key.css, status.css, progress.css, tooltip.css).
    Knobs: --row-min-height, --row-padding (at both ends), --row-gap (between columns), --row-title-lines (before a long title is cut).
    Parts: lead, key, main, title, name, read-only, note, progress, meta, cell, status, fault, actions, fact.
    The columns belong to the list and the rows share them, so they line up without a table. In a list narrower than 750px each row is a card:
@@ -108,6 +108,11 @@
 .dodd-row > [data-part='lead']:has(:is(a, button, input, select, textarea, summary, [role='button'], [tabindex])),
 .dodd-row :is([data-part='main'] > [data-part='note'], [data-part='progress'], [data-part='cell']) :is(a, button, label, input, select, textarea, summary, [role='button'], [tabindex]) { position: relative; z-index: 1; }
 
+/* A text with a tip lies under the link, so that a press on it opens the row; its tip is in reach of no pointer, so that the next row stays in reach. */
+.dodd-row .dodd-time[data-in-row],
+.dodd-row .dodd-progress:not([href]):has(+ [data-row-tip]) { position: static; }
+.dodd-row [data-row-tip] { pointer-events: none; }
+
 .dodd-row > [data-part='main'] > a:focus-visible { outline-color: transparent; }
 .dodd-row > [data-part='main'] > a:focus-visible::after { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
 
@@ -143,6 +148,7 @@
 
 /* The bar under the title and its number under the bar; what stands beside them is centred on all of it. */
 @container (width > 750px) {
+  .dodd-rows[data-progress-under] > .dodd-row > [data-part='status'] { justify-content: end; }
   .dodd-rows[data-progress-under] > .dodd-row { --progress-figure-width: 100%; --progress-figure-align: start; }
   .dodd-rows[data-progress-under] > .dodd-row > [data-part='progress'] { grid-row: 2; grid-column: main; max-width: 720px; min-height: calc(var(--dodd-space-xs) + var(--dodd-space-sm) + var(--dodd-type-mono-line)); }
   .dodd-rows[data-progress-under] > .dodd-row > [data-part='meta'] { grid-row: 3; margin-block-start: var(--dodd-space-xs); }
@@ -175,6 +181,9 @@
   /* Beside the key also where no metadata would share its line. */
   :is(.dodd-rows[data-status-first] > .dodd-row, .dodd-row:has(> [data-part='key']):not(:has(> [data-part='meta']))) > :is([data-part='lead'], [data-part='key']) { order: -2; }
   :is(.dodd-rows[data-status-first] > .dodd-row, .dodd-row:has(> [data-part='key']):not(:has(> [data-part='meta']))) > [data-part='status'] { order: -1; }
+  /* A long key or status wraps where it is, and the status stays on the line of the key. */
+  .dodd-rows[data-status-first] > .dodd-row > [data-part='key'] { max-width: 50%; }
+  .dodd-rows[data-status-first] > .dodd-row:has(> [data-part='key']) > [data-part='status'] { flex: 1 1 0; justify-content: end; }
   .dodd-row[data-selected]::before { border-start-start-radius: inherit; border-end-start-radius: inherit; }
 }
 

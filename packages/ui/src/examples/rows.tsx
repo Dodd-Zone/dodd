@@ -1,6 +1,7 @@
 // One example per kind and state of the rows and lists (sheets 06 Rows and 06 Lists), with made-up data.
 import { useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react';
-import { hydrateRoot } from 'react-dom/client';
+import { hydrateRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { Checkbox } from '../choice/Choice.tsx';
 import { CopyButton } from '../copy/CopyButton.tsx';
 import { Disclosure, GroupHeader } from '../disclosure/Disclosure.tsx';
@@ -66,6 +67,32 @@ function Changing(): ReactElement {
   );
 }
 
+/** A list for the browser tests, drawn when asked for as a server sends it, then taken over. Every third row has no time. */
+function Many(): ReactElement {
+  const place = useRef<HTMLDivElement>(null);
+  const root = useRef<Root>(null);
+  const draw = (count: number) => {
+    const list = (
+      <RowList label={`${count} roadmap rows`} layout="mission">
+        {Array.from({ length: count }, (_, i) => (
+          <MissionRow key={i} {...at} as={Go} recordKey={`N-${i + 1}`} title={`Stream ${i + 1}`} href={`#n-${i + 1}`} status="Active"
+            progress={{ total: 332, done: 70, running: 12, waiting: 3 }} lastActivity={i % 3 === 1 ? null : '2026-12-22T09:53:00Z'}
+            waiting={i ? undefined : { count: 2, href: '#n-waiting' }} actions={i ? undefined : <Switch label="Watch stream 1" />} />
+        ))}
+      </RowList>
+    );
+    root.current?.unmount();
+    place.current!.innerHTML = renderToString(list);
+    root.current = hydrateRoot(place.current!, list, { onRecoverableError: (e) => console.error(e) });
+  };
+  return (
+    <div>
+      <div className="ex-cluster">{[10, 500].map((count) => <Button key={count} onClick={() => draw(count)}>{`Draw ${count} rows`}</Button>)}</div>
+      <div ref={place} />
+    </div>
+  );
+}
+
 const rows: Example[] = [
   both('states', [
     RETRY,
@@ -88,6 +115,7 @@ const rows: Example[] = [
   ]),
   full('Row', 'with controls', <Controls />),
   full('Row', 'controls that change', <Changing />),
+  full('Row', 'many rows', <Many />),
   {
     component: 'Row', name: 'controls in a clickable box',
     node: <div className="ex-line" onClick={() => emit('box pressed')}><Checkbox label="Pick this one" /><Switch label="Keep it on" defaultChecked /><span>beside them</span></div>,
@@ -140,7 +168,7 @@ const missions = (
 );
 const roadmaps = (
   <RowList label="Roadmaps" layout="roadmap">
-    <RoadmapRow {...at} as={Go} recordKey="ATLAS" title="Payments 2027" href="#payments" status="Active" progress={{ total: 56, done: 23, running: 8, waiting: 6 }} streams={5} warning="Drifting: 3 steps late" lastActivity="2026-12-22T09:53:00Z" />
+    <RoadmapRow {...at} as={Go} recordKey="ATLAS" title="Payments 2027" href="#payments" status="Active" progress={{ total: 56, done: 23, running: 8, waiting: 6 }} streams={5} warning="Drifting: 3 steps" lastActivity="2026-12-22T09:53:00Z" />
     <RoadmapRow {...at} as={Go} recordKey="NOVA" title="E-invoicing pilot" href="#pilot" status="Draft" progress={{ total: 10 }} streams={2} lastActivity="2026-12-21" />
     <RoadmapRow {...at} as={Go} recordKey="HELIX" title="Sign-in without passwords" href="#sign-in" status="Complete" progress={{ total: 18, done: 18 }} streams={1} lastActivity="2026-12-04" />
     <RoadmapRow {...at} title="Broken roadmap file: kite.json" recordKey="KITE" progress={{ total: null }} streams={null} fault="File can't be read" />
