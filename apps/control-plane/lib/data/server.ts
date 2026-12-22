@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import { frameSent } from "@/lib/frame-sent";
 import { timed } from "@/lib/perf";
 
 // Item/Report are imported from scan.ts, which is where they are produced.
@@ -138,15 +139,13 @@ async function releasesWaitingCount(): Promise<number> {
 }
 
 // The layout does not wait for the counters: the frame of the page goes first. Much
-// of the work behind them is synchronous and holds the one Node process, so it waits:
-// one turn, to get past the render that is running, then a short stretch in which
-// React's and the server's own timers send the frame (e2e/specs/25-frame-first).
-const FRAME_HEAD_START_MS = 50;
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
+// of the work behind them is synchronous and holds the one Node process, so they are
+// asked only once the frame has been handed to the connection (lib/frame-sent.ts,
+// e2e/specs/25-frame-first). The one page that awaits them has a loading boundary,
+// so its frame leaves without it; an await outside such a boundary would hold the
+// frame back until that guard of frameSent() gives way.
 export const getShellSignals = cache(async (): Promise<ShellSignals> => {
-  await pause(0);
-  await pause(FRAME_HEAD_START_MS);
+  await frameSent();
   // NOTE the asymmetry: the inbound count comes from inboundCachedCount()
   // rather than getInbound(). This function runs in the ROOT LAYOUT, so it
   // executes on every route; calling the full builder made every page —
