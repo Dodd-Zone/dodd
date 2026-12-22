@@ -319,18 +319,22 @@ check("repoOfUrl: ssh alias, https, scp", repoOfUrl("git@github-personal:dodd-zo
     "https://github.com:x/dodd-zone/dodd", "ssh://git@github.com:22/~/dodd-zone/dodd",
     "https::https://github.com/dodd-zone/dodd", `https::https://user${"@"}GitHub.com:443/dodd-zone/dodd.git`, "https://example.org/https://github.com/dodd-zone/dodd", "https://example.org/github.com/dodd-zone/dodd.git", "https://example.org/github.com:dodd-zone/dodd", "https://example.org/?u=github.com/dodd-zone/dodd",
     `git${"@"}example.org:github.com/dodd-zone/dodd`, "work:github.com/dodd-zone/dodd", "https://github.com:dodd-zone/dodd", "work-github.com:dodd-zone/dodd", "ssh://work-github.com/dodd-zone/dodd",
+    ...["https:///GitHub.com/", "https:///github.com:443/", "https::https://GitHub.com/", "https::https://github.com:443/", "https:///github.com./"].map((host) => `${host}dodd-zone/dodd`),
+    ...["", "git@"].flatMap((user) => ["mygithub.com", "notgithub.com", "work-mygithub.com"].flatMap((host) => [`${user}${host}:dodd-zone/dodd.git`, `ssh://${user}${host}/dodd-zone/dodd`])), "ssh://mygithub.com:22/dodd-zone/dodd",
+    ...["#", "?", "\\"].map((end) => `'https://example.org${end}${"@"}GitHub.com./dodd-zone/dodd'`), "github-work:./dodd-zone/dodd", "github-work:x/../dodd-zone/dodd", "github-work:~/dodd-zone/dodd", "github-work:~git/dodd-zone/dodd",
   ];
   const other = [
     "/srv/git/dodd-zone/dodd.git", "../dodd-zone/dodd", "C:/tmp/github/dodd-zone/dodd.git", "'C:\\tmp\\github.com\\dodd-zone\\dodd'", "file:///srv/github/dodd-zone/dodd", "file://github/dodd-zone/dodd", "./github:dodd-zone/dodd",
     "https://gitlab.com/dodd-zone/dodd", "https://gitlab.com:443/github/dodd-zone/dodd", `ssh://git${"@"}github.example.org:22/dodd-zone/dodd`, "https://github.com.example.org/dodd-zone/dodd", "https://notgithub.com:443/dodd-zone/dodd", `https://github.com${"@"}example.org/dodd-zone/dodd`,
-    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "https://work-github.com/dodd-zone/dodd", "notgithub.com:dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
+    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "https://work-github.com/dodd-zone/dodd", "https://mygithub.com/dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
     "/srv/github.com/dodd-zone/dodd", "../github.com/dodd-zone/dodd", "file:///srv/github.com/dodd-zone/dodd",
-    "https://GitHub.com/someone/dodd", "ssh://git@github.com:22/dodd-zone/dodd-cli", "https://github.com:443/dodd-zone/dodd.wiki.git", "github-work:someone/dodd",
+    "https://GitHub.com/someone/dodd", "ssh://git@github.com:22/dodd-zone/dodd-cli", "https://github.com:443/dodd-zone/dodd.wiki.git", "github-work:someone/dodd", "mygithub.com:someone/dodd",
+    ...["github-backup:", "git@github-backup:", "github-backup:/srv/", "ssh://git@github-backup/", "ssh://github-backup:22/srv/", "mygithub.com:", "github.com-backup:"].map((place) => `${place}mirrors/dodd-zone/dodd.git`),
   ];
   const short = (list) => list.map((u) => u.slice(0, 60)).join(", ");
   const PUSHES = ["main", "HEAD:refs/heads/main", "v9.9.9", "--tags"];
   const refused = (remote, urls) => PUSHES.map((what) => pDenied(`git push ${remote} ${what}`, fakeGit({ urls })));
-  const missed = same.filter((u) => !refused(u, {}).every(Boolean) || !refused("up", { up: u }).every(Boolean));
+  const missed = same.filter((u) => !refused(u, {}).every(Boolean) || !refused("up", { up: u.replace(/'/g, "") }).every(Boolean));
   check(`push: ${same.length} forms of the protected repo's address, main and release tags`, missed.length === 0, short(missed));
   const stopped = other.filter((u) => refused(u, {}).some(Boolean) || refused("up", { up: u.replace(/'/g, "") }).some(Boolean));
   check(`push: ${other.length} local paths, other hosts and other repos stay free`, stopped.length === 0, short(stopped));
@@ -351,6 +355,10 @@ for (const [i, end] of ["", "/", ".git/", ".git//", "//.git"].entries()) {
   gitR("remote", "set-url", "origin", `https://github.com/dodd-zone/dodd${end}`);
   check(`hook: the protected repo is recognised in every spelling of its remote (${i + 1} of 5)`, denied(run("git push origin main", { cwd: realRepo })) && denied(run(`git push https://github.com/dodd-zone/dodd${end} main`, { cwd: realRepo })));
 }
+for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true], ["https:///GitHub.com/dodd-zone/dodd", true], ["github-backup:mirrors/dodd-zone/dodd.git", false]].entries()) {
+  const answer = run(`git push ${address} HEAD:main`, { cwd: realRepo });
+  check(`hook: the git guard reads the address of a push (${i + 1} of 3)`, stopped ? denied(answer) : allowed(answer), answer.stdout);
+}
 gitR("remote", "set-url", "origin", "https://github.com/someone/else.git");
 check("hook: another repo's main is allowed", allowed(run("git push origin main", { cwd: realRepo })));
 
@@ -365,7 +373,8 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   const opts = (extra = {}) => ({ scan, win: true, exists: () => true, homeDir: "C:\\Users\\alice", env: {}, readFile: (f) => { if (f in files) return files[f]; throw new Error("ENOENT"); }, repoOf: (d) => (/repo/i.test(d) ? "dodd-zone/dodd" : "someone/else"), ...extra });
   const ask = (command, cwd = "C:\\w", extra) => outwardDecision({ tool_name: "Bash", cwd, tool_input: { command } }, opts(extra));
   const P = "C:\\Users\\alice\\x";
-  const REPO_VALUES = ["dodd-zone/dodd", "github.com/dodd-zone/dodd", "GitHub.com/Dodd-Zone/dodd", "www.github.com/dodd-zone/dodd", "https://github.com/dodd-zone/dodd", "https://www.github.com/dodd-zone/dodd.git", "git@github.com:dodd-zone/dodd.git", "ssh://git@github.com/dodd-zone/dodd.git", `ssh://git${"@"}ssh.github.com:443/dodd-zone/dodd.git`, "api.github.com/dodd-zone/dodd", "https://api.github.com/dodd-zone/dodd"];
+  const REPO_VALUES = ["dodd-zone/dodd", "github.com/dodd-zone/dodd", "GitHub.com/Dodd-Zone/dodd", "www.github.com/dodd-zone/dodd", "https://github.com/dodd-zone/dodd", "https://www.github.com/dodd-zone/dodd.git", "git@github.com:dodd-zone/dodd.git", "ssh://git@github.com/dodd-zone/dodd.git", `ssh://git${"@"}ssh.github.com:443/dodd-zone/dodd.git`, "api.github.com/dodd-zone/dodd", "https://api.github.com/dodd-zone/dodd",
+    "https://github.com/dodd-zone/dodd?x=1", "https://github.com/dodd-zone/dodd#readme", "https://github.com/dodd-zone/dodd.git?x=a/b", "git@github.com:dodd-zone/dodd?x=1"];
 
   const texts = outwardTexts(`GH_TOKEN=$(gh auth token --user u) gh pr create --repo dodd-zone/dodd --title T --body-file "C:\\w\\body.md"`, { cwd: "C:\\w", win: true, exists: () => true });
   check("outward: gh pr create with GH_TOKEN prefix, --repo and --body-file is read", texts.length === 1 && texts[0].repo === "dodd-zone/dodd" && texts[0].texts.some((t) => t.file === "C:\\w\\body.md"), JSON.stringify(texts));
