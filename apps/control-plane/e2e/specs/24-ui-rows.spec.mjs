@@ -115,6 +115,7 @@ describe("Rows", { concurrency: true }, () => {
         assert.ok(mains.every((main) => main.width >= 140), `${name}: ${mains.map((m) => m.width)}`);
         const under = (await boxes(list.locator("[data-part=cell]").first()))[0].y > mains[0].y + 20;
         assert.equal(under, width <= 1024 && ["project", "mission"].includes(name), `${name}: metadata under the title`);
+        if (under) assert.ok(near((await boxes(list.locator(".dodd-row").last().locator("[data-part=cell]:not(:empty)").first()))[0].x, mains[0].x), `${name}: it starts where the title does`);
       }
       const bars = await boxes(ex("row-preset", "mission").locator("[data-part=bar]"));
       assert.ok(same(bars.map((b) => Math.round(b.width))), JSON.stringify(bars));

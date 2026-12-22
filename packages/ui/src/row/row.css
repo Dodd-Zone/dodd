@@ -133,6 +133,7 @@
 @container (750px < width <= 960px) {
   .dodd-rows[data-wide] > .dodd-row > [data-part='meta'] { display: flex; flex-wrap: wrap; grid-row: 2; grid-column: main / actions; min-height: 0; padding: 0; }
   .dodd-rows[data-wide] .dodd-row [data-part='cell']:nth-child(n) { justify-content: start; min-height: 0; }
+  .dodd-rows[data-wide] .dodd-row [data-part='cell']:empty { display: none; }
 }
 
 @container (max-width: 750px) {
