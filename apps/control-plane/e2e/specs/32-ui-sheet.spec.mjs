@@ -10,6 +10,8 @@ import { check } from "../lib/examples.mjs";
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");
 const keys = async (page, ...names) => { for (const name of names) await page.keyboard.press(name); };
+/** The time stands still. Between two presses that may land on the same place `runFor` lets more pass than a double click takes: its second one is refused. */
+const standStill = async (page) => { await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000); };
 /** Where the page is, and how often its router heard of a step in the history. */
 const where = async (page) => page.evaluate(() => {
   if (globalThis.steps === undefined) { globalThis.steps = 0; addEventListener("popstate", () => { globalThis.steps += 1; }); }
@@ -28,6 +30,7 @@ const watchers = (page) => page.evaluate(() => globalThis.watchers());
 
 describe("Back beside a control", { concurrency: true }, () => {
   check("closes a list or a menu, chooses nothing and stays on the page", async ({ page, ex, events }) => {
+    await standStill(page);
     await escapeIsBack(page);
     const at = await where(page);
     for (const [component, name] of [["select", "closed"], ["multi-select", "some"], ["combobox", "chosen"]]) {
@@ -36,6 +39,7 @@ describe("Back beside a control", { concurrency: true }, () => {
       assert.equal(await expanded(control), "true", component);
       await keys(page, "Escape");
       assert.deepEqual([await expanded(control), await focused(control)], ["false", true], component);
+      await page.clock.runFor(600);
     }
     const button = ex("menu", "closed").getByRole("button");
     await button.click();
@@ -122,8 +126,7 @@ describe("Back beside a control", { concurrency: true }, () => {
 
 describe("The sheet of a phone", { concurrency: true }, () => {
   check("Back closes it, keeps the choice, gives the focus back, and the page neither moves nor scrolls", async ({ page, ex, events }) => {
-    await page.clock.install();
-    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change the gap between two presses
+    await standStill(page);
     await escapeIsBack(page);
     const at = await where(page);
     for (const [component, name] of [["select", "closed"], ["multi-select", "some"], ["combobox", "chosen"]]) {
@@ -139,7 +142,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
         assert.equal(await page.evaluate(() => scrollY), scrolled, `${component}: opening scrolls nothing`);
         await close();
         assert.deepEqual([await sheet.count(), await focused(control), await page.evaluate(() => scrollY)], [0, true, scrolled], component);
-        await page.clock.runFor(600); // longer than a double tap takes, which the control refuses
+        await page.clock.runFor(600);
       }
     }
     assert.deepEqual([await events(), await where(page)], [[], at]);
@@ -229,6 +232,17 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     assert.deepEqual([await control.inputValue(), await focused(control), await expanded(control)], ["or", true, "true"]);
     await keys(page, "Enter");
     assert.deepEqual(await events(), ["project:orbit"]);
+    const select = ex("select", "closed");
+    const button = select.locator("[data-part=control]");
+    await button.click();
+    await page.setViewportSize({ width: 360, height: 780 });
+    await select.getByRole("dialog").waitFor();
+    assert.ok(await focused(select.getByRole("listbox")));
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await select.getByRole("dialog").waitFor({ state: "detached" });
+    assert.deepEqual([await focused(button), await expanded(button)], [true, "true"]);
+    await keys(page, "ArrowDown", "Enter");
+    assert.deepEqual(await events(), ["project:orbit", "priority:p3"]);
   });
 
   check("inside a form, Enter in its text field sends nothing", async ({ page, ex, events }) => {

@@ -333,10 +333,10 @@ describe("Combobox", { concurrency: true }, () => {
     assert.deepEqual(await later(), ["", "Loading…"], "not there when the list opens, so it is a change");
     await example.getByRole("button", { name: "Loaded" }).evaluate((e) => e.click());
     assert.deepEqual(await later(), ["Loading…", ""]);
-    await control.fill("a");
-    assert.deepEqual(await later(), ["", "3 matches"]);
+    await control.fill("at");
+    assert.deepEqual(await later(), ["", "2 matches"]);
     await control.fill("atl");
-    assert.deepEqual(await later(), ["3 matches", "1 match"]);
+    assert.deepEqual(await later(), ["2 matches", "1 match"]);
     await control.fill("atlz");
     assert.deepEqual(await later(), ["1 match", "No matches"]);
   });

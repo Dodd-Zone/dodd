@@ -27,7 +27,7 @@
 .dodd-select [data-part='between'] { color: var(--dodd-color-text-secondary); }
 .dodd-select [data-part='name'] { unicode-bidi: isolate; }
 /* "Type · 3": the name is what tells that something is chosen here. */
-.dodd-select [data-part='line']:has([data-part='count']) > :is([data-part='name'], [data-part='between']) { color: var(--dodd-color-text); }
+.dodd-select > :enabled > [data-part='line']:has(> [data-part='count']) > :is([data-part='name'], [data-part='between']) { color: var(--dodd-color-text); }
 .dodd-select [data-part='count'] {
   color: var(--dodd-color-text-secondary);
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
