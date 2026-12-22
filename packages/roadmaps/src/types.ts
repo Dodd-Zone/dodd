@@ -205,6 +205,10 @@ export interface ResolvedRoadmap {
   views: RoadmapViewType[];
   summary?: string;
   updated?: string;
+  /** The project the roadmap belongs to, as its canonical key: `project:` in roadmap.yaml, else in the README's
+   *  frontmatter; with neither, the one project all its missions share. Absent when that is no registered
+   *  project or more than one: never a guess. */
+  project?: string;
   missions: string[];
   milestones: RoadmapMilestone[];
   sections: RoadmapCustomSection[];
@@ -225,6 +229,15 @@ export interface ResolvedRoadmap {
   error?: string;
 }
 
+/** A stream that can't be read. */
+export interface RoadmapStreamError {
+  stream: string;
+  /** Relative to the roadmap's folder; absent for a stream that stands in roadmap.yaml itself. */
+  file?: string;
+  /** Never holds an absolute path of this machine. */
+  reason: string;
+}
+
 export interface RoadmapSummary {
   slug: string;
   title: string;
@@ -232,6 +245,8 @@ export interface RoadmapSummary {
   kind: RoadmapKind;
   summary?: string;
   updated?: string;
+  /** ResolvedRoadmap.project. */
+  project?: string;
   streamCount: number;
   streams: { id: string; title: string; pct: number }[];
   /** Owner actions and open questions: tallyWaiting (waiting.ts) over the roadmap's waitingOnOwner. */
@@ -248,11 +263,13 @@ export interface RoadmapSummary {
   counts: StatusCounts;
   mtime: number;
   error?: string;
+  /** One entry per stream with an error; absent when every stream can be read. */
+  streamErrors?: RoadmapStreamError[];
 }
 
 export interface RoadmapHealthProblem {
   slug: string;
-  kind: "error" | "missing-task" | "stale-stream" | "stale-action";
+  kind: "error" | "missing-task" | "stale-stream" | "stale-action" | "unknown-project";
   message: string;
   streamId?: string;
   taskId?: string;
