@@ -54,10 +54,8 @@
   inset: calc(100% + var(--dodd-space-sm)) 0 auto auto;
 }
 
-/* A row is a layer of its own, and so may its list be: what comes next would lie over the words. The one that says them is lifted, */
+/* A row is a layer of its own, and so may its list be: what comes next would lie over the words. The one that says them is lifted. */
 :is(.dodd-row, .dodd-rows):has(.dodd-copy:not([data-js]) > [data-part='result']) { position: relative; z-index: 1; }
-/* and higher than a row below it that says them too, because the words hang down. */
-.dodd-row:has(.dodd-copy:not([data-js]) > [data-part='result']):has(~ .dodd-row .dodd-copy:not([data-js]) > [data-part='result']) { z-index: 2; }
 
 /* Path says it in its own line; path.css places it. */
 .dodd-copy-result {

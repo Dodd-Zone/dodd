@@ -413,11 +413,11 @@ describe("Copy button", { concurrency: true }, () => {
   const threeRows = (...states) => rowListHtml({ label: "Jobs", rows: states.map((state, i) => ({ title: `ATLAS nightly job ${i + 1}`, status: "On", actions: copyButtonTree({ value: "atlas-nightly", label: "Copy name", state }) })) });
 
   for (const view of ["desktop", "phone"]) {
-    check(`the plain form's words stand above the next row and the next list (${view})`, async ({ page }) => {
-      await page.locator("main").evaluate((main, added) => main.insertAdjacentHTML("afterbegin", added), threeRows("idle", "copied", "failed") + threeRows("idle", "idle", "idle"));
-      const words = page.locator("main > .dodd-rows [data-part=result]");
-      assert.equal(await words.count(), 2);
-      for (const said of await words.all()) {
+    check(`the plain form's words of one row stand above the next row and the next list (${view})`, async ({ page }) => {
+      // One row says them at a time: one in the middle, then the last one, whose words hang over the next list.
+      for (const states of [["idle", "copied", "idle"], ["idle", "idle", "failed"]]) {
+        await page.locator("main").evaluate((main, added) => main.insertAdjacentHTML("afterbegin", `<div id="lists">${added}</div>`), threeRows(...states) + threeRows("idle", "idle", "idle"));
+        const said = page.locator("#lists [data-part=result]");
         await inWindow(page, said);
         // The words let presses through, so a hit test sees them only while they take presses.
         const onTop = await said.evaluate((el) => {
@@ -425,7 +425,8 @@ describe("Copy button", { concurrency: true }, () => {
           const r = el.getBoundingClientRect();
           return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
         });
-        assert.ok(onTop, `${await said.textContent()} is covered`);
+        assert.ok(onTop, `covered: ${states.join(", ")}`);
+        await page.locator("#lists").evaluate((el) => el.remove());
       }
     }, { view });
   }
