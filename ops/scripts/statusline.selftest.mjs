@@ -26,12 +26,13 @@ const BASE = { model: { display_name: "Opus 5.5" }, workspace: { current_dir: "/
 const HEAD = "Opus 5.5 /w ctx:20%";
 
 // Offsets sit 30 seconds above a whole minute, so the time the child process
-// takes to start cannot change the printed value.
-const now = Math.floor(Date.now() / 1000);
-const at = (d, h, m) => now + d * 86400 + h * 3600 + m * 60 + 30;
+// takes to start cannot change the printed value. Each case reads the clock
+// itself: with one time for all, a slow computer used up the 30 seconds before
+// the last ones ran.
+const seconds = () => Math.floor(Date.now() / 1000);
 const five = (used_percentage, resets_at) => ({ five_hour: { used_percentage, resets_at } });
 
-const cases = [
+const casesAt = (now, at = (d, h, m) => now + d * 86400 + h * 3600 + m * 60 + 30) => [
   ["both windows with time left", { ...five(42, at(0, 1, 20)), seven_day: { used_percentage: 63, resets_at: at(3, 4, 0) } }, "5h:42% (1h 20m) 7d:63% (3d 4h)"],
   ["under an hour", five(42, at(0, 0, 45)), "5h:42% (45m)"],
   ["under a minute", five(99.6, now + 45), "5h:100% (<1m)"],
@@ -50,7 +51,10 @@ const cases = [
   ["null fields", { ...five(null, at(0, 1, 0)), seven_day: { used_percentage: null, resets_at: null } }, ""],
 ];
 
-for (const [name, rate_limits, limits] of cases) {
+const count = casesAt(0).length;
+for (let i = 0; i < count; i++) {
+  const now = seconds();
+  const [name, rate_limits, limits] = casesAt(now)[i];
   const r = run(JSON.stringify({ ...BASE, rate_limits }));
   if (PRINT) console.log(`${name}\n  in : rate_limits=${JSON.stringify(rate_limits)} (now=${now})\n  out: ${r.stdout}`);
   assert.equal(r.status, 0, `${name}: ${r.stderr}`);
@@ -64,7 +68,7 @@ assert.equal(formatShortStatus(fixed, "", 1_000_000), "Claude");
 
 // The file core-lib's quota reader loads keeps its shape and raw values, also
 // for a window the line leaves out.
-const stale = five(97, now - 60);
+const stale = five(97, seconds() - 60);
 run(JSON.stringify({ ...BASE, session_id: "s-1", rate_limits: stale }));
 const saved = JSON.parse(fs.readFileSync(stateFile, "utf8"));
 assert.deepEqual(Object.keys(saved), ["updatedAt", "session_id", "model", "context_window", "rate_limits"]);
@@ -86,4 +90,4 @@ for (const broken of ["", "not json", "{\"rate_limits\":", "null", "42"]) {
   assert.ok(!/NaN|undefined|%/.test(r.stdout), `${JSON.stringify(broken)}: ${r.stdout}`);
 }
 
-console.log(`statusline selftest: all checks passed (${cases.length} stdin cases)`);
+console.log(`statusline selftest: all checks passed (${count} stdin cases)`);
