@@ -83,9 +83,21 @@ test('Document: pictures of the workspace stay as they are, and holding one neve
 });
 
 test('Document: code and tables can be reached with the keyboard, and tables scroll in a box of their own', () => {
-  assert.equal(inside('<pre class="x"><code>a</code></pre>'), '<pre tabindex=0  class="x"><code>a</code></pre>');
-  assert.equal(inside('<table><tr><td><table></table></td></tr></table>'), '<div data-part=table tabindex=0><table><tr><td><div data-part=table tabindex=0><table></table></div></td></tr></table></div>');
+  assert.equal(inside('<pre class="x"><code>a</code></pre>'), '<pre role=group aria-label=Code tabindex=0  class="x"><code>a</code></pre>');
+  assert.equal(inside('<table><tr><td><table></table></td></tr></table>'), '<div data-part=table role=group aria-label=Table tabindex=0><table><tr><td><div data-part=table role=group aria-label=Table tabindex=0><table></table></div></td></tr></table></div>');
   assert.equal(inside('</table>x'), '</table>x', 'an end without a start closes nothing of ours');
+});
+
+test('Document: headings count from the level the page gives, and lists take the direction of their text', () => {
+  const at = (headingLevel: DocumentOptions['headingLevel'], html: string) => doc(html, { headingLevel }).split('<div data-part="text">')[1].slice(0, -'</div></article>'.length);
+  assert.equal(at(2, '<h1>a</h1><H2 id="b">c</H2><h6>d</h6><hr><header>x</header>'), '<h1 aria-level=2 >a</h1><H2 aria-level=3  id="b">c</H2><h6 aria-level=6 >d</h6><hr><header>x</header>');
+  assert.equal(at(undefined, '<h1>a</h1>'), '<h1>a</h1>');
+  for (const odd of [1, 7, 'x', null] as never[]) assert.throws(() => doc('<p>x</p>', { headingLevel: odd }), /unknown heading level/);
+  assert.equal(render(createElement(Document, { html: asCleanHtml('<h1>a</h1>'), headingLevel: 3 })), doc('<h1>a</h1>', { headingLevel: 3 }));
+  assert.equal(inside('<ul><li>a</li></ul><ol start=3><li>b</li></ol>'), '<ul dir=auto><li>a</li></ul><ol start=3 dir=auto><li>b</li></ol>');
+  assert.equal(inside('<ul dir="rtl" title=\'a > b\' /><ul class="x">'), '<ul dir="rtl" title=\'a > b\' dir=auto /><ul class="x" dir=auto>', 'the first one counts');
+  const trap = '<p title="><ul onfocus=x">t</p>';
+  assert.equal(inside(trap), trap);
 });
 
 test('Document: comments, and texts that look like tags, never shift where a tag begins', () => {
@@ -97,7 +109,7 @@ test('Document: comments, and texts that look like tags, never shift where a tag
   for (const lead of ['<!-- <b a=" -->', '<!-- <img alt=" --!>', '<!-->', '<!--->', '<!---->', '<!--<!-->', '<!-- > -- > ->" -->', '<!x <b a=" >', '<!DOCTYPE a " >', '<![CDATA[ <b a=" >', '<?x <b a=" >', '</ <b a=" >', '</>', '</3 " >', '< b a=" ']) {
     assert.equal(inside(`${lead}${TRAP}${TABLE}`), `${lead}${TRAP}${TABLE}`, lead);
     assert.equal(inside(`${lead}${IMG}`), `${lead}<img ${HOLD}>`, lead);
-    assert.equal(inside(`${lead}<pre>a</pre>`), `${lead}<pre tabindex=0 >a</pre>`, lead);
+    assert.equal(inside(`${lead}<pre>a</pre>`), `${lead}<pre role=group aria-label=Code tabindex=0 >a</pre>`, lead);
   }
   // What a comment holds is not touched, and one without an end holds the rest.
   for (const text of [`<!-- ${IMG}<pre><table> -->x`, `<!-- ${IMG}<pre>`, `<!--- > ${IMG}`, `<?x ${IMG.slice(0, -1)}`]) assert.equal(inside(text), text);
@@ -110,9 +122,9 @@ test('Document: comments, and texts that look like tags, never shift where a tag
     assert.equal(inside(text), text, kind);
     assert.equal(inside(`${IMG}${text}${IMG}<img/SRC=a.png><img alt="x"src="b.png">`), `<img ${HOLD}>${text}<img ${HOLD}><img/data-held-SRC=a.png><img alt="x"data-held-src="b.png">`, kind);
     assert.match(inside(`<${kind} src=//example.com/a>`), / data-held-src=/, 'its own address too');
-    assert.equal(inside(`</${kind}><pre>`), `</${kind}><pre tabindex=0 >`, 'an end alone changes nothing');
+    assert.equal(inside(`</${kind}><pre>`), `</${kind}><pre role=group aria-label=Code tabindex=0 >`, 'an end alone changes nothing');
   }
-  assert.equal(inside('<pre/title="a > b">c</pre>'), '<pre tabindex=0 /title="a > b">c</pre>', 'what is added does not run into what follows');
+  assert.equal(inside('<pre/title="a > b">c</pre>'), '<pre role=group aria-label=Code tabindex=0 /title="a > b">c</pre>', 'what is added does not run into what follows');
   for (const html of LOOKALIKES) assert.doesNotMatch(inside(html), /<(?:pre|table|div)[^>]* tabindex=0 ? ?onfocus|\ssrc="/, html);
   const many = '<!-- <b a=" -->'.repeat(50_000) + '<!--'.repeat(50_000);
   const start = performance.now();
@@ -148,7 +160,7 @@ test('Picture from another website: its button names the picture and the website
 
 test('Document: a placeholder a renderer wrote changes nothing after it, and hides nothing', () => {
   const ready = inside(AFTER);
-  assert.equal(ready.replace('<pre tabindex=0 >', '<pre>').replace('<div data-part=table tabindex=0>', '').replace('</div>', ''), AFTER);
+  assert.equal(ready.replace(' role=group aria-label=Code tabindex=0 ', '').replace('<div data-part=table role=group aria-label=Table tabindex=0>', '').replace('</div>', ''), AFTER);
   for (const state of ['idle', 'loading', 'failed'] as const) {
     for (const place of ['box', 'line'] as const) {
       const lead = picture({ state, place });

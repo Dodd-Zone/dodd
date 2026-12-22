@@ -407,7 +407,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
+| **Document** | `html` (`CleanHtml`), `headingLevel`, `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
 | **Log** (React only) | `label`, `text`, `whole`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
@@ -425,9 +425,11 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 - A picture says that it loads, for at most 30 seconds. One that fails says so and can be tried again. The website does not learn the address of the page (`no-referrer`).
 - The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
 - Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
-- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list follow the page, unless the renderer gives the list a `dir`.
+- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list stand on the side of its first text, unless the renderer gives the list a `dir`.
 - `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
   HTML says that the document is empty.
+- A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
+  page would have two titles.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.

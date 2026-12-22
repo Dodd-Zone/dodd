@@ -37,10 +37,10 @@ const BY_NAME = new RegExp(`(?<=[${WS}/"'])(?=(?:${[...FETCHES].join('|')})[${WS
 const OWN_DRAWINGS = [...new Set(PICTURE_STATES.flatMap((state) => pictureHtml({ address: 'https://a.invalid/', place: 'box', state }).match(/<svg[^]*?<\/svg>/g) ?? []))];
 
 /**
- * Cleaned HTML, made ready for a page: addresses of other websites are renamed, and code and tables get what they need to scroll inside
- * themselves. It reads tags and comments the way a browser does. Only constant text without a quote is added, so it can't end a value.
+ * Cleaned HTML, made ready for a page: addresses of other websites are renamed, code and tables get what they need to scroll inside
+ * themselves, lists take the direction of their text, and headings count from `headingLevel`. It reads tags and comments the way a browser does. Only constant text without a quote is added, so it can't end a value.
  */
-export function holdPictures(html: string): string {
+export function holdPictures(html: string, headingLevel = 1): string {
   let out = '';
   let from = 0;
   let tables = 0;
@@ -53,15 +53,19 @@ export function holdPictures(html: string): string {
     const drawing = kind === 'svg' && !end && OWN_DRAWINGS.find((svg) => html.startsWith(svg, m.index));
     if (drawing) { MARKUP.lastIndex = m.index + drawing.length; continue; }
     if (!end && UNSURE.has(kind)) return out + html.slice(from, m.index) + html.slice(m.index).replace(BY_NAME, HELD);
-    if (kind === 'table' && !end) { tables += 1; add(m.index, '<div data-part=table tabindex=0>'); }
+    if (kind === 'table' && !end) { tables += 1; add(m.index, '<div data-part=table role=group aria-label=Table tabindex=0>'); }
     // With a space after it, or an unquoted value would go on into what follows.
-    if (kind === 'pre' && !end) add(MARKUP.lastIndex, ' tabindex=0 ');
+    if (kind === 'pre' && !end) add(MARKUP.lastIndex, ' role=group aria-label=Code tabindex=0 ');
+    // They keep their look: only what a screen reader is told changes.
+    if (headingLevel > 1 && !end && /^h[1-6]$/.test(kind)) add(MARKUP.lastIndex, ` aria-level=${Math.min(6, headingLevel - 1 + Number(kind[1]))} `);
     let last = ATTRIBUTE.lastIndex = MARKUP.lastIndex;
     for (let a = ATTRIBUTE.exec(html); a; a = ATTRIBUTE.exec(html)) {
       last = ATTRIBUTE.lastIndex;
       const what = a[1].toLowerCase();
       if (FETCHES.has(what) && mayAskOthers(what, a[2] ?? '')) add(a.index + a[0].indexOf(a[1]), HELD);
     }
+    // Behind the others, because a browser takes the first of two: a renderer that gives a direction itself is right.
+    if ((kind === 'ul' || kind === 'ol') && !end) add(last, ' dir=auto');
     const close = html.indexOf('>', last);
     MARKUP.lastIndex = close < 0 ? html.length : close + 1;
     if (kind === 'table' && end && tables > 0) { tables -= 1; add(MARKUP.lastIndex, '</div>'); }
