@@ -1,4 +1,4 @@
-// Selftest for the lessons sites that read text from any writer with linear-time handling:
+// Selftest for the lessons sites that read text from any writer in linear time:
 // node packages/lessons/src/linear-text.selftest.mjs
 // Same results as the former patterns on random text, and a cost that scales linearly.
 import fs from "node:fs";
@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { redactForCheckpoint } from "./checkpoint.mjs";
+import { YAML_BLOCK_MAX, intakeProblems, parseLog, validateLog, yamlBlocks } from "./logs.mjs";
 import { findSecrets, redactSecrets } from "./secrets.mjs";
 import { resolveSessionHome } from "./session-home.mjs";
 
@@ -48,6 +49,36 @@ for (const [name, hostile] of [["a long run of address characters", (n) => "a".r
 for (const [name, fn] of [["findSecrets", findSecrets], ["redactSecrets", redactSecrets], ["redactForCheckpoint", redactForCheckpoint]]) {
   const r = scaling(fn, (n) => "eyJ-".repeat(n / 4), 1 << 12);
   check(`${name}: a long run of token characters scales linearly (${r.text})`, r.linear);
+}
+
+// --- YAML blocks of a session log
+const formerBlocks = (text) => [...text.matchAll(/```ya?ml[^\n]*\r?\n([\s\S]*?)\r?\n```/g)].map((m) => m[1]);
+const FENCES = ["```yaml\n", "```yaml\r\n", "```yml title\n", "```yaml", "  ```yaml\n", "\n```\n", "\r\n```\r\n", "\n```", "```\n", "```", "`", "```js\n", "a: 1\n", "b: [x]", "text ", "\n", "\r\n", "\r"];
+bad = "";
+let found = 0;
+for (let n = 0; n < 60000 && !bad; n++) {
+  const text = randomText(FENCES, 14);
+  const blocks = yamlBlocks(text);
+  if (JSON.stringify(blocks) !== JSON.stringify(formerBlocks(text))) bad = JSON.stringify([text, blocks, formerBlocks(text)]);
+  found += blocks.length;
+}
+check("session log: 60,000 generated texts give the former YAML blocks", !bad && found > 5000, bad || String(found));
+for (const [name, hostile] of [["fences that never close", (n) => " ```yaml\n".repeat(n / 8)], ["a long last line", (n) => "```yaml".repeat(n / 8)], ["many short blocks", (n) => "```yaml\na\n```\n".repeat(n / 16)]]) {
+  const a = scaling(yamlBlocks, hostile, 1 << 12);
+  check(`session log: ${name}: cost scales linearly (${a.text})`, a.linear);
+}
+{
+  const b = scaling(formerBlocks, (n) => " ```yaml\n".repeat(n / 8), 1 << 10, 9);
+  check(`session log: the same check fails on the former pattern (${b.text})`, !b.linear);
+  const block = (yaml) => `\n\`\`\`yaml\n${yaml}\n\`\`\`\n`;
+  const signals = "friction-signals:\n  - type: retry\n    what: w";
+  const sized = (size) => `note: ${"x".repeat(size - "note: ".length)}`;
+  const head = "---\nschema: 3\ntype: session\ndate: 2026-12-22\nsession_id: s\n---\n";
+  const at = parseLog(head + block(sized(YAML_BLOCK_MAX)) + block(signals));
+  check("session log: a block at the size limit is parsed", at.errors.length === 0 && at.data.note.length === YAML_BLOCK_MAX - "note: ".length && at.blocks === 2, JSON.stringify(at.errors));
+  const over = parseLog(head + block(sized(YAML_BLOCK_MAX + 1)) + block(signals));
+  check("session log: a longer block is reported as skipped, and the other blocks still count", over.blocks === 2 && over.data.note === undefined && over.data["friction-signals"].length === 1 && over.errors.length === 1 && /^YAML block 1 is \d+ characters and was skipped; the limit is \d+$/.test(over.errors[0]), JSON.stringify(over.errors));
+  check("session log: the skipped block shows in the log's check and in the intake's report", validateLog(over).errors.some((e) => e.includes("was skipped")) && intakeProblems(over, "lesson").some((e) => e.includes("was skipped")) && intakeProblems(over, "proposal").some((e) => e.includes("was skipped")));
 }
 
 // --- session home: a task lists the session in frontmatter, with or without a trailing comment

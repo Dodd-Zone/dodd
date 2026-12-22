@@ -32,7 +32,24 @@ export const SIGNAL_TYPES = [
   "missing-context",
 ];
 
-const FENCE_RE = /```ya?ml[^\n]*\r?\n([\s\S]*?)\r?\n```/g;
+/** The most characters one YAML block of a log may have. A log written by hand or by the skills
+ *  stays far below it; a longer block is reported and skipped, not parsed. */
+export const YAML_BLOCK_MAX = 100_000;
+
+/** The text of every ```yaml block, up to the next line that starts with ```. The text is read
+ *  once: matchAll(/```ya?ml[^\n]*\r?\n([\s\S]*?)\r?\n```/g). */
+export function yamlBlocks(text) {
+  const blocks = [];
+  const open = /```ya?ml/g;
+  while (open.test(text)) {
+    const from = text.indexOf("\n", open.lastIndex) + 1;
+    const close = from ? text.indexOf("\n```", from) : -1;
+    if (close === -1) break; // nothing after this closes a block either
+    blocks.push(text.slice(from, close > from && text[close - 1] === "\r" ? close - 1 : close));
+    open.lastIndex = close + 4;
+  }
+  return blocks;
+}
 
 /** The first 2000 characters of a file, or "" (a log's frontmatter fits). */
 function headOf(file) {
@@ -77,8 +94,8 @@ export function listLogs(ws) {
 
 /**
  * Parse one log's text. Returns { frontmatter, data, blocks, errors } where `data` merges
- * the top-level keys of every YAML block. A block that does not parse is reported and
- * skipped; the rest still count.
+ * the top-level keys of every YAML block. A block that does not parse, or is longer than
+ * YAML_BLOCK_MAX, is reported and skipped; the rest still count.
  */
 export function parseLog(text) {
   const yaml = yamlLib();
@@ -87,10 +104,14 @@ export function parseLog(text) {
   const errors = [];
   let blocks = 0;
   if (!yaml) return { frontmatter, data, blocks, errors: ["the yaml parser is not available"] };
-  for (const m of text.matchAll(FENCE_RE)) {
+  for (const block of yamlBlocks(text)) {
     blocks++;
+    if (block.length > YAML_BLOCK_MAX) {
+      errors.push(`YAML block ${blocks} is ${block.length} characters and was skipped; the limit is ${YAML_BLOCK_MAX}`);
+      continue;
+    }
     try {
-      const v = yaml.parse(m[1]);
+      const v = yaml.parse(block);
       if (v && typeof v === "object" && !Array.isArray(v)) Object.assign(data, v);
       else errors.push(`YAML block ${blocks} is not a mapping`);
     } catch (e) {
