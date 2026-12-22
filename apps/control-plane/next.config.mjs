@@ -43,6 +43,8 @@ const nextConfig = {
   // it's required normally at runtime.
   serverExternalPackages: ["better-sqlite3"],
   reactStrictMode: true,
+  // app/**/page.example.tsx: pages that show the page kit with made-up records. Only the browser suite's build has them (e2e/run.mjs).
+  ...(process.env.DODD_EXAMPLE_PAGES === "1" ? { pageExtensions: ["tsx", "ts", "jsx", "js", "example.tsx"] } : {}),
   // Next's round button in development mode covers the owner's name in the menu and the phone's Today tab. Errors still show.
   devIndicators: false,
   // Opt-in skip for disposable verification builds (e2e / core-only smoke) when `pnpm -r typecheck` runs separately.

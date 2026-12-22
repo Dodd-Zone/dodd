@@ -23,8 +23,12 @@
 
 .topbar > [data-part='slot']:empty::before { display: block; content: attr(data-fallback); }
 
-/* The title takes the width it needs, up to the whole bar; the line beside it gives way first. */
+/* The title takes the width it needs; the line beside it gives way first. */
 .topbar [data-part='heading'] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--dodd-space-lg); }
+@media (min-width: 761px) {
+  /* Beside a line the title leaves it room, so that a long one can't push it out. */
+  .topbar [data-part='heading']:has(p) { grid-template-columns: fit-content(calc(100% - 4 * var(--dodd-space-xxl))) minmax(0, 1fr); }
+}
 .topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 /* Inline: a link that is a box of its own is cut whole, with everything after it. */
@@ -116,10 +120,8 @@ main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 
   .canvas:has(.dodd-trail):not(:has(main .dodd-tabs)) > .topbar { padding-block: var(--dodd-space-sm); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 }
 
-/* On a phone the row scrolls, with a fade at the end that hides more. */
-@media (max-width: 760px) {
-  .dodd-tabs > a { min-height: 44px; }
-  .dodd-tabs[data-earlier-tabs] { --fade-start: 16px; }
-  .dodd-tabs[data-more-tabs] { --fade-end: 16px; }
-  .dodd-tabs:is([data-earlier-tabs], [data-more-tabs]) { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
-}
+/* Tabs that don't fit scroll, with a fade at the end that hides more. */
+.dodd-tabs[data-earlier-tabs] { --fade-start: 16px; }
+.dodd-tabs[data-more-tabs] { --fade-end: 16px; }
+.dodd-tabs:is([data-earlier-tabs], [data-more-tabs]) { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
+@media (max-width: 760px) { .dodd-tabs > a { min-height: 44px; } }

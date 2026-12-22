@@ -150,7 +150,7 @@ try {
     for (const [kind, name] of defs) made.push(await generate(kind, name));
     if (!values["skip-build"]) {
       console.log(`e2e: building into ${DIST}`);
-      await buildDashboardAsync({ app: APP, env: dashboardEnv({ home: made[2].ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1" } }) });
+      await buildDashboardAsync({ app: APP, env: dashboardEnv({ home: made[2].ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) });
     }
   } else if (!values["skip-build"]) {
     // Generate the empty workspace first (fast), then build against it while ro, rw (and rw2) generate in parallel.
@@ -160,7 +160,7 @@ try {
       generate("full", "ro"),
       generate("full", "rw"),
       usePools ? generate("full", "rw2") : Promise.resolve(null),
-      buildDashboardAsync({ app: APP, env: dashboardEnv({ home: emptyWs.ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1" } }) }),
+      buildDashboardAsync({ app: APP, env: dashboardEnv({ home: emptyWs.ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) }),
     ]);
     made.push(roWs, rwWs, emptyWs);
     rw2 = rw2Ws;

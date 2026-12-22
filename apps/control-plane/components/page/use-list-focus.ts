@@ -1,0 +1,68 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
+import type { NavigationLike } from "@/lib/use-detail-param";
+
+const LINK = "a[data-part='title']";
+/** What scrolls a page: the page on a wide screen, the app on a phone. */
+const SCROLLERS = [".page-container", ".app"];
+const scrollers = () => SCROLLERS.map((s) => document.querySelector(s));
+
+interface Place {
+  href: string;
+  limit: number;
+  tops: number[];
+}
+/** Where a list was left, by its entry in the history: only Back and Forward come to the same entry again. */
+const placeKey = () => {
+  const key = (window as unknown as { navigation?: NavigationLike }).navigation?.currentEntry?.key;
+  return key ? `dodd.list:${key}` : null;
+};
+
+/** Focus in a list, and how many of its rows are shown. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. */
+export function useListFocus(pageSize: number) {
+  const list = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(pageSize);
+  const back = useRef<Place | null>(null);
+  const held = useRef<{ in: Element; row: number } | null>(null);
+  const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
+
+  useLayoutEffect(() => {
+    const key = placeKey();
+    const kept = key && sessionStorage.getItem(key);
+    if (!kept) return;
+    sessionStorage.removeItem(key);
+    back.current = JSON.parse(kept) as Place;
+    setLimit(back.current.limit);
+  }, []);
+
+  useLayoutEffect(() => {
+    const place = back.current;
+    if (place && limit >= place.limit) {
+      back.current = null;
+      rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
+      scrollers().forEach((el, i) => { if (el) el.scrollTop = place.tops[i] ?? 0; });
+    }
+    // React reports no blur for an element it removes, so this still names one that is gone.
+    const was = held.current;
+    if (!was || was.in.isConnected) return;
+    held.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const all = rows();
+    (all[Math.min(was.row, all.length - 1)]?.querySelector<HTMLElement>(LINK) ?? list.current)?.focus({ preventScroll: true });
+  });
+
+  return {
+    list, limit, setLimit,
+    watch: {
+      onFocus: (e: FocusEvent) => { held.current = { in: e.target, row: rows().findIndex((row) => row.contains(e.target)) }; },
+      onBlur: () => { held.current = null; },
+      onClickCapture: (e: MouseEvent) => {
+        const href = (e.target as Element).closest(LINK)?.getAttribute("href");
+        const key = placeKey();
+        if (!href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrollers().map((el) => el?.scrollTop ?? 0) } satisfies Place));
+      },
+    },
+  };
+}

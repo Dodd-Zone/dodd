@@ -221,8 +221,8 @@ export interface MoreSection {
 
 /** The phone More list (frame 0186), one section per destination that is not
  *  a phone tab, in rail order: its pages, or itself when it has none. Today,
- *  Review and Work are tabs and have no section (Work's pages are its chip
- *  row); Projects has no tab on a phone, so it leads the list. The shell adds the installed packs and Work's Task settings. */
+ *  Review and Work are tabs and have no section (Work's pages are its
+ *  tabs); Projects has no tab on a phone, so it leads the list. The shell adds the installed packs and Work's Task settings. */
 export function moreSections(destinations: NavDestination[]): MoreSection[] {
   const tabbed = new Set(phoneTabs(destinations).filter((t) => t.kind === "page").map((t) => t.id));
   const out: MoreSection[] = [];
