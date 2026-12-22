@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isFragmentPath, parseFragment } from './lib/changelog-fragments.mjs';
+import { isFragmentPath, mergeSteps, parseFragment } from './lib/changelog-fragments.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -60,6 +60,13 @@ const fenced = parseFragment(frag('Fixed', 'x', '\n## What changed\nBefore.\n```
 check('parseFragment: a "## " line inside a code fence is text, not a heading', !fenced.problems.length && fenced.what.includes('## Upgrade steps\n# not a heading') && fenced.what.endsWith('After.') && fenced.steps.length === 1, fenced);
 check('parseFragment: text before the first heading and a repeated heading are problems',
   /text before the first/.test(bad(frag('Fixed', 'x', '\nSome text.\n## What changed\nD.\n'))) && /appears twice/.test(bad(frag('Fixed', 'x', '\n## What changed\nA.\n## What changed\nB.\n'))) && !bad(frag('Fixed', 'x', '\n<!-- c -->\n\n## What changed\nD.\n')));
+
+{
+  const step = (label, text) => ({ label, text });
+  const merged = mergeSteps([[step('Verify', 'doctor.'), step('After', 'restart.')], [step('Verify', ' doctor. '), step('After', 'restart.\n  Then wait.')], [step('Optional', 'doctor.')]]);
+  check('mergeSteps: a repeated step is written once; another label or another text is another step',
+    merged === '- **After:** restart.\n- **After:** restart.\n  Then wait.\n- **Optional:** doctor.\n- **Verify:** doctor.', merged);
+}
 
 const CHANGELOG = '# Changelog\n\nIntro.\n\n## Unreleased\n\n- **Added:** Old style — a line an earlier PR put here.\n\n## 0.1.0 (2026-01-01)\n\n- First.\n';
 
