@@ -41,6 +41,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  align-content: center;
   gap: 0 var(--dodd-space-sm);
   min-height: var(--dodd-type-big-number-line);
 }
@@ -77,6 +78,7 @@
 
 .dodd-metric[data-layout='line'] [data-part='value'] {
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: inherit;
 }
 
 .dodd-metric[data-layout='line'] [data-part='state']::before { content: '· '; }
