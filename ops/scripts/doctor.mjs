@@ -883,21 +883,28 @@ section = 'Packs';
       const { listPackCommands } = await import('../../packages/core-lib/src/pack-commands.mjs');
       const { LOCK_FILE_NAME, readPacksLockFile } = await import('../../packages/core-lib/src/pack-host.mjs');
       const { LOCK_REASONS } = await import('./lib/pack-lock-plan.mjs');
+      const { trustView } = await import('./lib/pack-trust.mjs');
       // The tracked pack lock (contract 1.6): optional; written only by `dodd packs lock --write`.
       const lock = readPacksLockFile(path.join(WS, LOCK_FILE_NAME));
       if (!lock.ok) bad('pack lock', `${LOCK_FILE_NAME} is invalid, so every pack folder is held: ${lock.errors.slice(0, 2).map((e) => `${e.path}: ${e.message}`).join('; ')}`);
       else if (lock.missing) info('pack lock', 'none (optional): dodd packs lock --preview plans the first one');
       else ok('pack lock', `${lock.lock.schema}, ${lock.lock.packs.size} pin(s)`);
       const found = listPackCommands({ workspaceRoot: WS, coreRoot: CORE, coreVersion: version });
+      // Repositories outside Dodd-Zone the owner trusts (dodd.packs.trust.json). A broken file trusts none; nothing stops for it.
+      const trust = trustView(WS, found.packs);
+      if (trust.problem) warn('pack trust', trust.problem);
+      const community = new Map(trust.packs.filter((t) => t.used).map((t) => [t.id, `. ${t.text}`]));
       for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held)) {
         const label = `pack ${p.id}`;
         const why = p.reason?.message ? `: ${p.reason.message}` : '';
+        const from = community.get(p.id) ?? '';
         // Held only because the lock does not pin these bytes: the preview shows the fix.
         const relock = LOCK_REASONS.includes(p.reason?.code) ? '; dodd packs lock --preview shows what a new pin would be' : '';
-        if (!p.held) ok(label, 'active');
-        else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}`);
-        else warn(label, `held (${p.state})${why}${relock}`);
+        if (!p.held) ok(label, `active${from}`);
+        else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}${from}`);
+        else warn(label, `held (${p.state})${why}${relock}${from}`);
       }
+      for (const t of trust.packs.filter((x) => !x.installed || !x.used)) info(`pack ${t.id}`, `${t.text}${t.installed ? '' : '; not installed here'}`);
       for (const c of found.commands.filter((x) => x.reason?.code === 'entry-missing')) {
         warn(`pack ${c.pack} command ${c.name}`, `pack '${c.pack}' is not built: run its build step`);
       }

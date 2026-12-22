@@ -4,16 +4,19 @@
 // https://github.com/<owner>/ addresses, and a stand-in for GitHub's API and gh. No network.
 // packs.selftest.mjs runs it too, which is how CI does.
 //   node ops/scripts/pack-trust.selftest.mjs
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main, writeLockFile } from './packs.mjs';
-import { TRUST_FILE_NAME, parseTrust, readTrust } from './lib/pack-trust.mjs';
+import { TRUST_FILE_NAME, dayOf, parseTrust, readTrust, writeTrust } from './lib/pack-trust.mjs';
 import { attestationOf, clean, runtimePackages } from './lib/pack-trust-read.mjs';
 import { defaultExec } from './lib/pack-provenance.mjs';
 import { scratchRoot } from './lib/scratch.mjs';
+import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
 
 let passed = 0;
@@ -116,7 +119,7 @@ const trapped = path.join(base, 'trapped');
 const manifestOf = (id, extra) => `schema: dodd.pack/1\nid: ${id}\nversion: 1.0.0\npackApi: 1\n${extra}contributions: []\n`;
 
 try {
-  fs.mkdirSync(ws, { recursive: true });
+  fs.mkdirSync(path.join(ws, 'content'), { recursive: true }); // doctor asks for it
   fs.mkdirSync(EMPTY);
   // The owner's own Git configuration: their addresses, line endings, and a filter that must never see a pack's files.
   const config = path.join(base, 'gitconfig');
@@ -140,6 +143,10 @@ try {
   const lockBefore = read(LOCK);
   const lockView = async () => `${(await run('lock', '--preview', '--json')).out}${(await run('check', '--json')).out}`;
   const viewBefore = await lockView();
+  const plainStatus = `Lock: dodd.packs.lock.json (dodd.packs.lock/2, 2 pin(s))
+  fx-two 1.0.0  active; pinned 1.0.0 (release); release of dodd-zone/dodd-pack-fx-two
+  notes 1.0.0  active; pinned 1.0.0 (adopted); not a verified release (not-a-checkout)`;
+  check('without a trust file packs status says what it said before', (await run('status')).out === plainStatus, (await run('status')).out);
 
   // ------------------------------------------------------------------ the preview
   let plan;
@@ -217,6 +224,54 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
       fs.appendFileSync(config, `[url "${slash(base)}/origins/"]\n\tinsteadOf = https://github.com/Dodd-Zone/\n`);
       return 'Dodd-Zone/dodd-pack-new';
     })()]);
+  }
+
+  // ------------------------------------------------------------------ what people see
+  {
+    const good = read(TRUST);
+    const records = readTrust(ws).records;
+    const day = dayOf(records.get('notes').trustedAt);
+    const notesLine = `Community: acme/dodd-pack-notes, trusted on ${day}`;
+    // Doctor asks for a dashboard on a port that nothing uses, and reads no user files of this machine.
+    const port = await new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => resolve(p)); }); });
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home, { recursive: true });
+    const env = selftestEnv(process.env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, 'claude'), CODEX_HOME: path.join(home, 'codex'), GEMINI_HOME: path.join(home, 'gemini'), DODD_HOME: ws });
+    const doctor = () => {
+      const r = spawnSync(process.execPath, [path.join(HERE, 'doctor.mjs'), '--ws', ws, '--quick', '--json', '--port', String(port)], { env, encoding: 'utf8', windowsHide: true });
+      const rows = JSON.parse(r.stdout).rows.filter((x) => x.section === 'Packs');
+      return (name) => { const x = rows.find((y) => y.check === name); return x ? `${x.result}: ${x.detail}` : null; };
+    };
+    // The dashboard's own file, run as its server runs it.
+    const dashboard = () => {
+      const r = spawnSync(process.execPath, ['--conditions=react-server', '--import', 'tsx', '-e', "import('./lib/data/pack-trust.ts').then((m) => console.log(JSON.stringify(m.packTrust())))"], { cwd: path.join(CORE, 'apps', 'control-plane'), env, encoding: 'utf8', windowsHide: true });
+      return r.stdout.trim() || r.stderr;
+    };
+    const view = async () => JSON.parse((await run('status', '--json')).out);
+
+    const s = await run('status');
+    check('packs status shows trusted repositories apart from Dodd-Zone packs, installed or not', s.code === 0 && s.out === `Lock: dodd.packs.lock.json (dodd.packs.lock/2, 2 pin(s))
+  fx-two 1.0.0  active; pinned 1.0.0 (release); release of dodd-zone/dodd-pack-fx-two
+Community packs, from repositories you trust:
+  notes 1.0.0  active; pinned 1.0.0 (adopted); not a verified release (not-a-checkout); ${notesLine}
+  two: Community: acme/dodd-pack-two, trusted on ${day}; not installed here`, s.all);
+    const json = await view();
+    check('its JSON has the repository and the day on the pack, and none on a Dodd-Zone pack', JSON.stringify(json.packs.map((p) => [p.id, p.community])) === JSON.stringify([['fx-two', null], ['notes', { repository: 'acme/dodd-pack-notes', trustedOn: day }]]), JSON.stringify(json.packs));
+    const d = doctor();
+    check('doctor adds it to the pack, and has a row for one that is not installed', d('pack notes') === `ok: active. ${notesLine}` && d('pack fx-two') === 'ok: active' && d('pack two') === `info: Community: acme/dodd-pack-two, trusted on ${day}; not installed here` && d('pack trust') === null, [d('pack notes'), d('pack fx-two'), d('pack two'), d('pack trust')].join('\n'));
+    check("the dashboard's data for the Packs page is the same view", dashboard() === JSON.stringify(json.trust) && json.trust.packs.length === 2, dashboard());
+
+    writeTrust(ws, new Map([...records, ['fx-two', { ...records.get('two'), repository: 'acme/dodd-pack-other', repositoryId: 5 }]]));
+    const claimed = await run('status');
+    check('a record never turns a Dodd-Zone release into a community pack', claimed.out.includes('release of dodd-zone/dodd-pack-fx-two\nCommunity') && claimed.out.includes("fx-two: acme/dodd-pack-other is trusted for this id, but here it is a Dodd-Zone pack's, so the record is not used")
+      && (await view()).packs[0].community === null && doctor()('pack fx-two') === 'ok: active' && dashboard() === JSON.stringify((await view()).trust), claimed.out);
+
+    fs.writeFileSync(TRUST, good.replace('"acme/dodd-pack-notes"', `"https://me:${TOKEN}${AT}github.com/acme/dodd-pack-notes"`));
+    const why = `${TRUST_FILE_NAME} is broken, so no repository in it is trusted: packs.notes.repository: must be <owner>/<repo>, not an address`;
+    const b = await run('status');
+    check('a broken trust file is named everywhere, trusts nothing and shows no value', b.code === 0 && b.out === `${plainStatus}\nTrust: ${why}` && doctor()('pack trust') === `warn: ${why}` && doctor()('pack notes') === 'ok: active'
+      && dashboard() === JSON.stringify({ present: true, problem: why, packs: [] }), `${b.out}\n${doctor()('pack trust')}\n${dashboard()}`);
+    fs.writeFileSync(TRUST, good);
   }
 
   // ------------------------------------------------------------------ the numeric ID

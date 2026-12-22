@@ -581,6 +581,91 @@ one. A lock is optional. Without one, the gate checks ranges and identities but 
 `doctor` shows a `pack lock` row (none, its schema and pin count, or invalid). A pack held
 only because the lock does not pin its bytes names `dodd packs lock --preview`.
 
+### Trust a repository outside Dodd-Zone
+
+Dodd trusts the `Dodd-Zone` repositories in its code. For a pack from someone else you can say
+yourself: this GitHub repository may offer releases of this one pack.
+
+**Trust installs nothing and updates nothing.** Dodd records it and shows it. Until updates from a
+trusted repository come, you still install such a pack yourself and pin it by its hash (adoption, above).
+Its lock entry stays `origin: adopted`, so an older core runs it too.
+
+> A pack is code that runs with your rights. It can read your workspace, your files and your
+> credentials. Dodd can check where a release comes from. It can't check what its code does.
+
+1. **Look.** `dodd packs trust <owner>/<repo>` reads the repository and writes nothing. It shows:
+   - the repository with GitHub's numeric ID, and whether it is private;
+   - the pack's id, label, description and author;
+   - the newest release that this core can run, with its commit;
+   - what the pack adds (jobs, services, pages, agent tools, startup code) and asks for (secrets,
+     capabilities, your tasks, other packs), as the pack declares it;
+   - the licence, the changelog, whether GitHub attested the release, and how many npm packages it needs.
+2. **Say yes.** The output ends with a plan id and the command that records it:
+   `dodd packs trust <owner>/<repo> --write --expected-plan <planId>`. Dodd reads everything again
+   and refuses if anything changed in between.
+3. **Take it back.** `dodd packs untrust <id>` removes the record at once. An installed copy keeps
+   running. With `--stop` the pack is also switched off; what it runs right now goes on until the
+   next Dodd start.
+
+Run `trust` again whenever you like. It says that nothing changed, or shows what is new, such as
+more releases, and ends with a new plan.
+
+**Where you see it.** `dodd packs status` lists these packs under "Community packs", and doctor adds
+the same line to the pack's row: `Community: <owner>/<repo>, trusted on <date>`. The line says which
+repository you trust for that pack id. It doesn't prove that the copy on this machine came from there.
+
+**Private repositories** use the sign-in you already have: Git's for the files, and `gh auth login` or
+`GH_TOKEN` for GitHub's answers. If your machine reaches GitHub through an SSH alias, add
+`--url <alias>:<owner>/<repo>.git`. Never put a token in the address. Dodd refuses it.
+
+**The file.** The records are in `dodd.packs.trust.json` in the workspace. Only these two commands
+write it. Commit it as you do the lock.
+
+```json
+{
+  "schema": "dodd.packs.trust/1",
+  "packs": {
+    "notes": {
+      "repository": "acme/dodd-pack-notes",
+      "repositoryId": 123456789,
+      "trustedAt": "2026-01-31T12:00:00.000Z",
+      "trustedBy": "octocat",
+      "attested": true,
+      "releases": { "1.0.0": "<the 40-character commit id>" }
+    }
+  }
+}
+```
+
+`releases` holds every release tag Dodd has seen on the repository's default branch, so that a changed
+one is noticed. `attested` says whether GitHub Actions built the confirmed release. A file with any
+mistake grants nothing, for any pack. The error names the place and never repeats a value, because an
+address could hold a token.
+
+**What Dodd refuses.** Nothing is written then:
+
+| Code | What it means |
+| --- | --- |
+| `pack-id-reserved` | The pack uses the id of a Dodd-Zone pack. |
+| `pack-id-taken` | You trust another repository for this pack id. |
+| `repository-taken` | You trust this repository for another pack id. |
+| `dodd-zone-repository` | The repository is a Dodd-Zone one, which only Dodd's code can trust. |
+| `repository-replaced` | GitHub's numeric ID is not the recorded one: the repository was deleted and made again, or someone else has the name now. |
+| `repository-moved` | The repository has another name on GitHub now. With the new name the record is updated, because the numeric ID stays the same. |
+| `release-changed` | A release tag points to another commit than Dodd saw before. |
+| `attestation-lost`, `attestation-not-checked` | Earlier releases were attested by GitHub, and this one is not, or this machine can't check it (install `gh` and sign in). |
+| `install-scripts` | The pack, or a package it needs, runs a script during installation. Such a script would run before you say yes, so Dodd never runs one. |
+| `packages-not-locked` | The pack needs npm packages that its own `pnpm-lock.yaml` does not pin by hash. |
+| `no-release`, `no-compatible-release` | No tag `v<version>` is on the default branch, or no release runs on this core. |
+| `url-credentials`, `url-mismatch` | The `--url` has sign-in data in it, or is another repository. |
+| `trust-invalid` | The trust file has a mistake. |
+| `plan-changed`, `write-running` | Something changed since you looked, or another write is running. |
+
+A release that fails one of the checks in the table under "Release provenance" is refused with that code.
+
+While it reads, Dodd runs, installs and imports nothing from the repository. Git fetches it into a scratch
+folder, its files are written without your Git filters and hooks, and the folder is removed at the end.
+
 ### Write your own pack
 
 A pack you write yourself is a folder of modules with a contract manifest. It runs with or

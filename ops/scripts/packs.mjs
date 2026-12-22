@@ -47,7 +47,7 @@ import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
 import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
-import { TRUST_FILE_NAME, brokenTrustText, dayOf, planTrust, readTrust, reservedPackIds, writeTrust } from './lib/pack-trust.mjs';
+import { TRUST_FILE_NAME, brokenTrustText, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
 import { readRepository } from './lib/pack-trust-read.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import net from 'node:net';
@@ -306,8 +306,9 @@ const ACTION_TEXT = {
   'unpinned-legacy': 'not pinnable', carry: 'carry', remove: 'remove', blocked: 'blocked',
 };
 
-export function statusReport(g) {
+export function statusReport(g, trust) {
   const pins = g.lock.parsed?.ok ? g.lock.parsed.lock.packs : new Map();
+  const community = new Map(trust.packs.filter((t) => t.used).map((t) => [t.id, { repository: t.repository, trustedOn: t.trustedOn }]));
   return {
     lock: { present: g.lock.present, valid: g.lock.parsed ? g.lock.parsed.ok : null, schema: g.lock.parsed?.lock?.schema ?? null, pins: pins.size },
     packs: g.packs.map((p) => {
@@ -316,21 +317,31 @@ export function statusReport(g) {
         id: p.id, kind: p.kind, version: p.version, state: p.state, held: p.held, reasons: p.reasons.map((r) => r.code),
         modules: p.modules, pinned: pin ? { version: pin.version, origin: pin.origin } : null,
         release: p.provenance ? (p.provenance.ok ? { ok: true, source: p.provenance.source, repo: p.provenance.repo } : { ok: false, code: p.provenance.code }) : null,
+        community: community.get(p.id) ?? null,
       };
     }),
     notPinnedHere: [...pins.keys()].filter((id) => !g.packs.some((p) => p.id === id)).sort(),
+    trust,
   };
 }
 
 function printStatus(r, out) {
   out(r.lock.present ? `Lock: ${LOCK_FILE_NAME} (${r.lock.valid ? `${r.lock.schema}, ${r.lock.pins} pin(s)` : 'invalid'})` : `Lock: none (dodd packs lock --preview plans the first one)`);
   if (!r.packs.length) out('No pack folders in moduleRoots.');
-  for (const p of r.packs) {
+  const line = (p) => {
     const release = !p.release ? 'no contract manifest' : p.release.ok ? `release of ${p.release.source}/${p.release.repo}` : `not a verified release (${p.release.code})`;
     const pin = p.pinned ? `pinned ${p.pinned.version} (${p.pinned.origin})` : 'not pinned';
-    out(`  ${p.id} ${p.version ?? ''}  ${p.held ? `held: ${p.state}${p.reasons.length ? ` (${p.reasons.join(', ')})` : ''}` : p.state}; ${pin}; ${release}`);
-  }
+    return `  ${p.id} ${p.version ?? ''}  ${p.held ? `held: ${p.state}${p.reasons.length ? ` (${p.reasons.join(', ')})` : ''}` : p.state}; ${pin}; ${release}`;
+  };
+  for (const p of r.packs) if (!p.community) out(line(p));
   for (const id of r.notPinnedHere) out(`  ${id}: pinned, not installed here (carried)`);
+  if (r.trust.problem) out(`Trust: ${r.trust.problem}`);
+  if (r.trust.packs.length) out('Community packs, from repositories you trust:');
+  for (const t of r.trust.packs) {
+    const here = r.packs.filter((p) => p.id === t.id && p.community);
+    if (here.length) for (const p of here) out(`${line(p)}; ${t.text}`);
+    else out(`  ${t.id}: ${t.text}${t.installed ? '' : '; not installed here'}`);
+  }
 }
 
 function printPlan(plan, flags, out) {
@@ -428,7 +439,8 @@ export async function main(argv, { out = console.log, err = console.error, env =
     return 0;
   }
   if (o.cmd === 'status') {
-    const r = statusReport(gatherPacks(options));
+    const g = gatherPacks(options);
+    const r = statusReport(g, trustView(options.workspaceRoot, g.packs.map((p) => ({ id: p.id, release: p.provenance?.ok }))));
     if (o.json) out(JSON.stringify(r, null, 2));
     else printStatus(r, out);
     return 0;

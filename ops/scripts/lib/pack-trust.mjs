@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { type: 'json' };
-import { MAX_DOCUMENT_BYTES, TRUSTED_SOURCES, isValidPackId } from '../../../packages/core-lib/src/pack-host.mjs';
+import { LOCK_FILE_NAME, MAX_DOCUMENT_BYTES, TRUSTED_SOURCES, isValidPackId, readPacksLockFile } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions } from '../../../packages/core-lib/src/version.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 
@@ -133,6 +133,26 @@ export function communitySource(repository) {
 
 /** The calendar day of a record's time on this machine, as 2026-01-31. */
 export const dayOf = (time) => new Date(time).toLocaleDateString('sv-SE');
+
+/**
+ * What every place shows about trust: `dodd packs status`, doctor and the data for System > Packs. `packs` are the
+ * packs installed here, { id, release }: `release` marks a verified Dodd-Zone release. An id that is one, or that the
+ * lock pins as one, stays a Dodd-Zone pack's whatever a record says. Types: pack-trust.d.mts.
+ */
+export function trustView(workspaceRoot, packs) {
+  const trust = readTrust(workspaceRoot);
+  const pins = readPacksLockFile(path.join(workspaceRoot, LOCK_FILE_NAME)).lock?.packs;
+  return {
+    present: trust.present, problem: trust.ok ? null : brokenTrustText(trust),
+    packs: [...trust.records].map(([id, r]) => {
+      const here = packs.filter((p) => p.id === id);
+      const used = !here.some((p) => p.release) && pins?.get(id)?.origin !== 'release';
+      const day = dayOf(r.trustedAt);
+      const text = used ? `Community: ${r.repository}, trusted on ${day}` : `${r.repository} is trusted for this id, but here it is a Dodd-Zone pack's, so the record is not used`;
+      return { id, repository: r.repository, trustedOn: day, trustedBy: r.trustedBy, attested: r.attested, installed: here.length > 0, used, text };
+    }),
+  };
+}
 
 const refuse = (code, message) => ({ ok: false, code, message });
 
