@@ -1,0 +1,18 @@
+/* Freshness line: when the data was last refreshed. Needs tokens.css, time.css, tooltip.css, focus.css and button.css (the spinner).
+   Knobs: --freshness-gap. Parts: glyph, text. */
+.dodd-freshness {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--freshness-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
+  max-width: 100%;
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-freshness[data-refreshing] { color: var(--dodd-color-text-secondary); }
+.dodd-freshness:is([data-state='stale'], [data-state='unknown']) { color: var(--dodd-color-amber); }
+
+.dodd-freshness > [data-part='glyph'] { display: inline-flex; flex: none; justify-content: center; min-width: var(--dodd-size-icon-sm); }
+.dodd-freshness[data-refreshing] > [data-part='glyph'] { color: var(--dodd-color-blue); }
+.dodd-freshness > [data-part='text'] { min-width: 0; font-variant-numeric: tabular-nums; }
+/* The time is a part of the sentence: its font and its colour. */
+.dodd-freshness > [data-part='text'] > .dodd-time { vertical-align: middle; color: inherit; font: inherit; }

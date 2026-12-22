@@ -18,6 +18,7 @@ import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
 import './rows.selftest.ts';
+import './feedback.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -194,7 +195,7 @@ test('contrast: the control outline and the focus ring reach 3:1 on every ground
 });
 
 // The CSS of everything that is drawn: status glyphs, marks with an icon, and the lines, dots and bars of the number components.
-const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps', 'run-dots', 'health-strip', 'flow-chart'];
+const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps', 'run-dots', 'health-strip', 'flow-chart', 'toast', 'inline-alert', 'freshness', 'save-bar'];
 /** The one drawn colour that may be fainter: the empty part of a bar, the dash between steps and the lines behind a chart. The number, or the order, says it in text. */
 const DECORATIVE = 'separator';
 
@@ -250,6 +251,9 @@ Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-s
 
 // Rows and lists.
 Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure' });
+
+// Feedback and forms.
+Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });

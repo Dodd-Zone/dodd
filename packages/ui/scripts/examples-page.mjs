@@ -16,6 +16,7 @@ const CSS = [
   'run-dots/run-dots', 'health-strip/health-strip', 'flow-chart/flow-chart',
   'row/row', 'disclosure/disclosure',
   'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
+  'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
   'examples/examples',
 ];

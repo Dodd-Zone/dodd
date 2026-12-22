@@ -1,0 +1,50 @@
+/* Toasts: brief messages in the lower corner of the window, above the page. Needs tokens.css, focus.css, button.css and tooltip.css.
+   Knobs: --toast-bottom (more where a bar stands at the bottom), --toast-layer. Parts: list, toast, glyph, text, spoken (for assistive technology). */
+.dodd-toasts {
+  position: fixed;
+  z-index: var(--toast-layer, 40);
+  inset-inline-end: var(--dodd-space-lg);
+  bottom: calc(var(--toast-bottom, var(--dodd-space-lg)) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100% - 2 * var(--dodd-space-lg));
+  max-height: calc(100% - var(--toast-bottom, var(--dodd-space-lg)) - var(--dodd-space-lg));
+  overflow-y: auto;
+  /* Only the toasts take the pointer, not the space between them. */
+  pointer-events: none;
+}
+
+.dodd-toasts > [data-part='list'] { display: flex; flex-direction: column; align-items: flex-end; }
+
+.dodd-toasts [data-part='toast'] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  min-height: 40px;
+  max-width: min(420px, 100%);
+  margin-top: var(--dodd-space-sm);
+  padding: calc(var(--dodd-space-xs) - var(--dodd-border-width)) var(--dodd-space-lg);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  pointer-events: auto;
+}
+.dodd-toasts [data-part='toast']:has(button) { padding-inline-end: var(--dodd-space-xs); }
+
+.dodd-toasts [data-part='glyph'] { display: inline-flex; flex: none; color: var(--dodd-color-emerald); }
+.dodd-toasts [data-tone='error'] > [data-part='glyph'] { color: var(--dodd-color-coral); }
+.dodd-toasts [data-part='toast'] > [data-part='text'] { flex: 1 1 auto; min-width: 0; padding-block: var(--dodd-space-xs); overflow-wrap: anywhere; }
+.dodd-toasts [data-part='toast'] > .dodd-button { flex: none; max-width: 50%; }
+
+.dodd-toasts [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

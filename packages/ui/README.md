@@ -35,6 +35,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -271,6 +272,45 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
 
 `src/examples/rows.tsx` has the examples, `src/rows.selftest.ts` the self-test and `apps/control-plane/e2e/specs/24-ui-rows.spec.mjs` the browser tests.
+
+## Feedback and forms
+
+The same contract. What went wrong stays on the page until it is dealt with; only a success goes away by itself.
+
+```tsx
+const { toasts, show, dismiss } = useToasts();
+<Toasts toasts={toasts} onDismiss={dismiss} />
+<form onChange={() => setState('dirty')}>
+  <FormSection title="Identity"><Field label="Name"><TextField name="name" /></Field></FormSection>
+</form>
+<SaveBar state={state} change="1 unsaved change: name" onSave={save} onDiscard={reset} onReview={compare} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Toasts** (React only) | `toasts` (`id`, `text`, `tone`: `success` or `error`, one `action`), `onDismiss`, `label`; `useToasts()` keeps the list | `--toast-bottom`, `--toast-layer` | `list`, `toast`, `glyph`, `text`, `spoken` |
+| **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
+| **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
+| **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `time`, `actions` |
+
+- One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
+  `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
+- A success goes after 6 seconds, with an action after 10, but never while the pointer or focus is on one. An error stays until it is closed.
+- An inline alert stands above the rows of a **partial** read; the host keeps showing them. Name what is missing in `sources`; without them the alert says that it is not known.
+- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away: pass `focusAfter`, such as a ref to
+  the list with `tabIndex={-1}`, or focus is lost with the button. `takeFocus` is for an error in the place of a whole page.
+- **Freshness line** takes the time of the last refresh that worked, so leave it as it is when one fails, and say that in an alert. The host moves `now` on. A time that can't be read is
+  "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
+- A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
+- **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
+  until it is saved; it is cut after three lines.
+- Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away.
+- Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
+- The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, so that a field reached with Tab is not under it.
+- Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move: the second press of a double-click never lands on another button.
+
+`src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 
 ## Tokens
 

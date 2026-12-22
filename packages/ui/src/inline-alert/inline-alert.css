@@ -1,0 +1,57 @@
+/* Inline alert: a band that says what is wrong and what to do. Needs tokens.css, focus.css and disclosure.css, and button.css for its buttons.
+   Knobs: --alert-padding. Parts: band, glyph, text, spoken (for assistive technology), unknown, action, sources, name, reason. */
+.dodd-alert {
+  --_padding: var(--alert-padding, var(--dodd-space-lg));
+  box-sizing: border-box;
+  min-width: 0;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+}
+
+.dodd-alert > [data-part='band'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md); padding: var(--_padding); }
+
+/* As high as a line of the text, so that it stands beside the first one. */
+.dodd-alert > [data-part='band'] > [data-part='glyph'] { display: inline-flex; flex: none; align-self: flex-start; align-items: center; height: var(--dodd-type-body-line); color: var(--dodd-color-amber); }
+.dodd-alert[data-tone='info'] > [data-part='band'] > [data-part='glyph'] { color: var(--dodd-color-blue); }
+.dodd-alert[data-tone='error'] > [data-part='band'] > [data-part='glyph'] { color: var(--dodd-color-coral); }
+
+/* Always beside the glyph; where it is narrow, the action goes below. */
+.dodd-alert > [data-part='band'] > [data-part='text'] { position: relative; flex: 1 1 calc(100% - 200px); min-width: min(200px, 100% - var(--dodd-space-xxl)); overflow-wrap: anywhere; }
+.dodd-alert > [data-part='band'] > [data-part='action'] { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); max-width: 100%; }
+
+.dodd-alert [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The fold is the lower part of the alert, not a box of its own. */
+.dodd-alert > .dodd-disclosure[data-variant='box'] {
+  --disclosure-height: calc(var(--dodd-size-control) + var(--dodd-space-xs));
+  --disclosure-padding: var(--dodd-space-md) var(--_padding);
+  border: 0;
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md);
+}
+.dodd-alert > .dodd-disclosure[data-variant='box'] > summary { padding-inline: var(--_padding); }
+
+.dodd-alert [data-part='sources'] { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
+.dodd-alert [data-part='sources'] > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--dodd-space-md);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-alert [data-part='sources'] > li > * { min-width: 0; overflow-wrap: anywhere; }
+.dodd-alert [data-part='sources'] [data-part='name'] { color: var(--dodd-color-text); font-family: var(--dodd-type-mono-family); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-alert > .dodd-disclosure[data-variant='box'] { --disclosure-height: var(--dodd-size-control-phone); }
+}
