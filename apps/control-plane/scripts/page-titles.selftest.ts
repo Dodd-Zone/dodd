@@ -69,6 +69,24 @@ check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/sessions/codex"), "Activity · Codex sessions · Dodd");
 });
 
+check("the redesign's addresses have their titles already", () => {
+  for (const [url, title] of [
+    ["/tasks/T-0008", "T-0008 · Tasks"],
+    ["/missions/2026-12-03-orbit", "2026-12-03-orbit · Missions"],
+    ["/library/item/missions/m1/README.md", "m1 · Library"],
+    ["/review/lesson/quote-paths", "quote-paths · Review"],
+    ["/review?tab=history", "Review · History"],
+    ["/review?item=lesson:quote-paths", "quote-paths · Review"],
+    ["/system?tab=versions", "System · Versions and updates"],
+    ["/system?tab=providers", "System · Providers"],
+    ["/system?tab=feedback", "System · Feedback"],
+    ["/system?tab=constructor", "System · Jobs"],
+    ["/system?job=release-check", "release-check · System · Jobs"],
+    ["/sessions?session=codex:01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
+    ["/sessions?id=01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
+  ]) assert.equal(tab(url), `${title} · Dodd`, url);
+});
+
 check("an unknown address and a bad query get a sane title", () => {
   assert.equal(documentTitle("/no-such-page"), NOT_FOUND_TITLES.page);
   assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Tasks · Week");

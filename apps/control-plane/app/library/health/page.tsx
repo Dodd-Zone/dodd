@@ -15,14 +15,14 @@ import { Text } from "@/components/primitives/text";
 import { HealthTab, KnowledgeTab, NextPreview, contentCheckCount, knowledgeCheckCount, settle } from "@/components/library/health-sections";
 import { getContentHealth, getNextSteps, STALE_DAYS } from "@/lib/data/content-health";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
-import { legacyHealthTarget } from "@/lib/legacy-health-tabs";
+import { healthTabRedirect } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
 
 export default async function ContentHealthPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const moved = legacyHealthTarget(params.tab);
+  const moved = healthTabRedirect(params.tab);
   if (moved) redirect(moved);
 
   const [health, knowledge, next] = await Promise.all([

@@ -14,7 +14,7 @@
 //     scroll region, the inexact note when the diff fell back;
 //   - PhoneTabs: Today, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
-//   - RailNav: the mark, six destinations without key boxes or page rows, the
+//   - RailNav: the mark, seven destinations without key boxes or page rows, the
 //     owner at the foot; MoreSheet (0186): Search and Refresh, the sections,
 //     installed packs, Task settings, then the counts and owner;
 //   - DestinationTabs: a destination's pages as links, the current one marked;
@@ -216,7 +216,7 @@ check("Select: the trigger's name contains its visible value (WCAG 2.5.3)", () =
   assert.match(m, /<span class="sel-value">Atlas<\/span> <span class="sel-hint">4<\/span>/);
 });
 
-check("RailNav: the mark, six destinations and the owner; no key boxes, no page rows", () => {
+check("RailNav: the mark, seven destinations and the owner; no key boxes, no page rows", () => {
   const nav = resolveNav().destinations;
   const m = html(h(RailNav, { nav, current: "work", badges: { review: 2 }, owner: "D. Chen", date: "Dec 14, 2026" }));
   assert.match(m, /class="rail-brand"[\s\S]*?<span class="rail-wordmark">Dōdd<\/span><span class="rail-sub">Workspace<\/span>/);
@@ -230,10 +230,10 @@ check("RailNav: the mark, six destinations and the owner; no key boxes, no page 
   const icon = plain(readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8"));
   assert.match(icon, /^<svg [^>]*viewBox="0 0 96 96"/);
   assert.equal(icon.slice(icon.indexOf(">") + 1), `<rect width="96" height="96" rx="14" fill="#151c1e"/>${drawing("#dfeae8", "#42dda0")}`);
-  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["today", "work", "review", "knowledge", "activity", "system"]);
+  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["today", "review", "projects", "work", "knowledge", "activity", "system"]);
   assert.doesNotMatch(m, /<kbd/, "the number keys work without boxes drawn");
   assert.doesNotMatch(m, /ri-sub|data-page="tasks"/, "a destination's pages are tabs, not rail rows");
-  assert.match(m, /title="Work \(press 2\)"/);
+  assert.match(m, /title="Work \(press 4\)"/);
   assert.match(m, /D\. Chen · Owner<\/span><span class="rail-date">Dec 14, 2026<\/span>/);
 });
 
@@ -254,11 +254,12 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "next", "project-context", "health"]);
   assert.match(m, /href="\/library\/lessons" aria-current="page"|aria-current="page"[^>]*href="\/library\/lessons"/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
-  const work = html(h(DestinationTabs, { nav, pathname: "/projects/ATLAS", badges: { inbound: 120 } }));
-  assert.match(work, /data-page="projects"[^>]*aria-current="page"/, "a page under a tab marks that tab");
+  const work = html(h(DestinationTabs, { nav, pathname: "/tasks/settings", badges: { inbound: 120 } }));
+  assert.match(work, /data-page="tasks"[^>]*aria-current="page"/, "a page under a tab marks that tab");
   assert.match(work, /data-page="inbound"[\s\S]*?<span class="dest-tab-count">99\+<\/span>/);
   assert.equal(html(h(DestinationTabs, { nav, pathname: "/", badges: {} })), "");
   assert.equal(html(h(DestinationTabs, { nav, pathname: "/review", badges: {} })), "");
+  assert.equal(html(h(DestinationTabs, { nav, pathname: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
 });
 
 const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1 }) =>
@@ -270,7 +271,7 @@ check("MoreSheet (0186): a labelled modal dialog: Search and Refresh, the sectio
   assert.match(m, /<h2 id="phone-more-title">More<\/h2>/);
   const firstRows = [...m.matchAll(/class="phone-more-row"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>([^<]+)<\/span>/g)].map((x) => x[1]).slice(0, 2);
   assert.deepEqual(firstRows, ["Search, jump or run a command", "Refresh this page"]);
-  assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Knowledge", "Activity", "System", "Work"]);
+  assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Work"]);
   for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/status", "/packs", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
   assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
   assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);

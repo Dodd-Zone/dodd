@@ -55,7 +55,7 @@ void (async () => {
 
   const { loadProjects } = await import("../lib/data/projects");
   const { buildProjects } = await import("../lib/projects-model");
-  const { resolveNav, activePageId } = await import("../lib/nav");
+  const { resolveNav, activeDestinationId } = await import("../lib/nav");
 
   let passed = 0;
   const failed: string[] = [];
@@ -133,12 +133,11 @@ void (async () => {
     assert.equal(empty.detail("ATL"), null);
   });
 
-  await check("Work lists Projects first (frame 0149), and its pages belong to it", () => {
+  await check("Projects is a destination of its own, and each project belongs to it", () => {
     const { destinations } = resolveNav();
-    assert.deepEqual(destinations.find((d) => d.id === "work")!.children.map((c) => c.id).slice(0, 3), ["projects", "tasks", "missions"]);
-    const pages = destinations.flatMap((d) => d.children);
-    assert.equal(activePageId(pages, "/projects"), "projects");
-    assert.equal(activePageId(pages, "/projects/ATL"), "projects");
+    assert.deepEqual(destinations.find((d) => d.id === "work")!.children.map((c) => c.id).slice(0, 2), ["tasks", "missions"]);
+    assert.equal(activeDestinationId(destinations, "/projects"), "projects");
+    assert.equal(activeDestinationId(destinations, "/projects/ATL"), "projects");
   });
 
   fs.rmSync(root, { recursive: true, force: true });

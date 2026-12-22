@@ -1,11 +1,11 @@
-// Case 16, shell: the v0.53 shell (R1; frames 0149, 0150, 0186; owner decisions Q82, Q83, Q89, Q90).
+// Case 16, shell: the v0.53 shell (R1; frames 0149, 0150, 0186; owner decisions Q83, Q89, Q90, D17).
 //   - every address, old and new, reaches its page: the final address with its query, the h1 in the
 //     top bar, the rail destination and the destination tab marked;
-//   - desktop: a 208px rail of six destinations with no key boxes, a 56px bar, no page tools; search
-//     opens the palette and Quick capture the brain dump; keys 1-6 open the destinations;
+//   - desktop: a 208px rail of seven destinations with no key boxes, a 56px bar, no page tools; search
+//     opens the palette and Quick capture the brain dump; keys 1-7 open the destinations;
 //   - 768: Quick capture is its icon and keeps its name;
 //   - phone: a 56px header, one 44px row of 32px chips with 44px hit areas, content by y=104; a page
-//     under a tab shows Back and no chips; More lists Knowledge, Activity and System, Task settings,
+//     under a tab shows Back and no chips; More lists Projects, Knowledge, Activity and System, Task settings,
 //     and the owner at its foot.
 // Tab-bar clearance is case 15's.
 import assert from "node:assert/strict";
@@ -17,8 +17,8 @@ const ROUTES = [
   ["/", "/", "Today", "today", ""],
   ["/tasks", "/tasks", "Work", "work", "tasks"],
   ["/tasks/settings", "/tasks/settings", "Task settings", "work", "tasks"],
-  ["/projects", "/projects", "Work", "work", "projects"],
-  ["/projects/ATLAS", "/projects/ATLAS", null, "work", "projects"],
+  ["/projects", "/projects", "Projects", "projects", ""],
+  ["/projects/ATLAS", "/projects/ATLAS", null, "projects", ""],
   ["/missions", "/missions", "Work", "work", "missions"],
   ["/roadmaps", "/roadmaps", "Work", "work", "roadmaps"],
   ["/inbox", "/inbox", "Work", "work", "inbox"],
@@ -39,8 +39,16 @@ const ROUTES = [
   ["/pulse?job=notes-digest", "/system?tab=jobs&job=notes-digest", "System", "system", "jobs"],
   ["/status", "/status", "System", "system", "status"],
   ["/packs", "/packs", "System", "system", "packs"],
+  // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
+  ["/tasks/T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
+  ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
+  ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault%2Flearnings%2Fexport-checksums%2FREADME.md", "Knowledge", "knowledge", "library"],
+  ["/review/question/Q-1", "/", "Today", "today", ""],
+  ["/review/feedback/f-1", "/review", "Review", "review", ""],
+  ["/system?tab=versions", "/status?tab=versions", "System", "system", "status"],
+  ["/system?tab=providers", "/system?tab=providers", "System", "system", "jobs"],
 ];
-const KEYS = [["1", "/"], ["2", "/tasks"], ["3", "/review"], ["4", "/library"], ["5", "/sessions"], ["6", "/system"]];
+const KEYS = [["1", "/"], ["2", "/review"], ["3", "/projects"], ["4", "/tasks"], ["5", "/library"], ["6", "/sessions"], ["7", "/system"]];
 
 /**
  * Open an address and settle. A page may load a second document right after the first (seen once on
@@ -98,7 +106,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
       old: document.querySelectorAll(".page-tools, .ask-btn, .cap-bar").length,
     }));
     assert.equal(m.rail, 208, "the rail is 208px");
-    assert.equal(m.dests, "today,work,review,knowledge,activity,system");
+    assert.equal(m.dests, "today,review,projects,work,knowledge,activity,system");
     assert.equal(m.kbd, 0, "the rail draws no key boxes");
     assert.equal(m.bar, 56, "the top bar is 56px");
     assert.equal(m.old, 0, "the old brain-dump field and Ask or jump are gone");
@@ -118,7 +126,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     await page.getByRole("group", { name: "Project (optional)" }).waitFor();
     await page.keyboard.press("Escape");
 
-    // Number keys 1-6 open the destinations, without boxes drawn.
+    // Number keys 1-7 open the destinations, without boxes drawn.
     for (const [key, to] of KEYS) {
       await go("/status");
       await page.locator("body").click({ position: { x: 700, y: 600 } }).catch(() => {});
@@ -151,12 +159,12 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   for (const url of ["/tasks/settings", "/projects/ATLAS"]) {
     await go(url);
     await page.locator(".topbar h1").waitFor();
-    const d = await page.evaluate(() => ({ back: !!document.querySelector(".topbar .pf-back"), chips: getComputedStyle(document.querySelector(".dest-tabs")).display }));
+    const d = await page.evaluate(() => ({ back: !!document.querySelector(".topbar .pf-back"), chips: document.querySelector(".dest-tabs")?.checkVisibility() ?? false }));
     assert.ok(d.back, `${url}: Back is in the header`);
-    assert.equal(d.chips, "none", `${url}: the chip row is hidden`);
+    assert.equal(d.chips, false, `${url}: no chip row`);
   }
 
-  // More (0186): Knowledge, Activity and System pages, installed packs, Task settings; the owner at the foot.
+  // More (0186): Projects, Knowledge, Activity and System pages, installed packs, Task settings; the owner at the foot.
   await go("/");
   await page.locator(".phone-tabs").getByRole("button", { name: /more/i }).click();
   const sheet = page.getByRole("dialog").last();
@@ -166,9 +174,9 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     sections: [...d.querySelectorAll("h3")].map((h) => h.textContent.trim()),
     foot: d.querySelector(".phone-more-foot").textContent,
   }));
-  for (const h of ["/library/lessons", "/activity", "/status", "/packs", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
+  for (const h of ["/projects", "/library/lessons", "/activity", "/status", "/packs", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
   assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its chip row, not More");
-  assert.deepEqual(more.sections, ["Knowledge", "Activity", "System", "Installed packs", "Work"]);
+  assert.deepEqual(more.sections, ["Projects", "Knowledge", "Activity", "System", "Installed packs", "Work"]);
   assert.match(more.foot, /Fixture Owner · Owner/);
 });
 

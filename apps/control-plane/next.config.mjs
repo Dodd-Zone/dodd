@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { builtinModules } from "node:module";
+import { activeRedirects } from "./lib/redirects.mjs";
 import { RuntimeImportMetaPlugin } from "./runtime-import-meta.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -50,16 +51,9 @@ const nextConfig = {
   // streamed shell and no second document. The query string passes through untouched. The Location is
   // relative, so a gateway in front of the dashboard (a remote-access pack) never sends the browser to
   // the loopback address.
-  // Lesson approval and the knowledge-update review moved from the Library to Review in v0.53 (Q84): the
-  // old addresses keep working (old session logs, the lessons CLI's printed page, bookmarks); a #lesson-id
-  // fragment stays with the browser. A browser that asks for /favicon.ico by habit is sent to the icon
-  // app/icon.svg serves, instead of a 404 in the console on every first load.
+  // The table is lib/redirects.mjs.
   async redirects() {
-    return [
-      { source: "/favicon.ico", destination: "/icon.svg", permanent: false },
-      { source: "/library/project-context/updates", destination: "/review/updates", permanent: false },
-      { source: "/library/lessons", has: [{ type: "query", key: "tab", value: "pending" }], destination: "/review/lessons", permanent: false },
-    ];
+    return activeRedirects();
   },
   transpilePackages: [
     "@dodd/jobs",

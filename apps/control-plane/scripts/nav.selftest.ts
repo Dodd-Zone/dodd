@@ -1,8 +1,9 @@
-// Self-test: Carbon navigation (lib/nav.ts; v0.53 shell, owner decisions Q82, Q90).
+// Self-test: the navigation (lib/nav.ts; owner decisions D17, D55).
 // Checks:
-//   - the rail is the destinations Today, Work, Review, Knowledge, Activity,
-//     System, in that order, with number keys 1-6 (Review is key 3);
-//   - their pages, in tab order: Work = Projects, Tasks, Missions, Roadmaps,
+//   - the rail is the destinations Today, Review, Projects, Work, Knowledge,
+//     Activity, System, in that order, with number keys 1-7;
+//   - every page it shows has a page file, and one that is not built shows nowhere;
+//   - their pages, in tab order: Work = Tasks, Missions, Roadmaps,
 //     Inbox, Inbound; Knowledge = the Library's sections; Activity = Sessions,
 //     Feed; System = Jobs, Dodd status, Packs. Work opens Tasks;
 //   - display.pages still hides workspace pages (Work then opens Missions),
@@ -13,11 +14,14 @@
 //   - a destination's tab paths are tab pages; a page under one is not;
 //   - phone tabs are Today, Review, Capture, Work, More (the frames' order),
 //     and Today, Work, Capture, More for a list with no Review destination; More
-//     lists the pages of Knowledge, Activity and System (0186);
-//   - number keys 1-6 select the destinations and 7-9 select nothing.
+//     lists Projects and the pages of Knowledge, Activity and System;
+//   - number keys 1-7 select the destinations and 8 and 9 select nothing.
 // Run: node --import tsx scripts/nav.selftest.ts
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
+  CORE_PAGES,
+  WORKSPACE_PAGES,
   activeDestinationId,
   activePageId,
   destinationForKey,
@@ -42,14 +46,15 @@ const check = (name: string, fn: () => void) => {
 };
 
 const ids = (d: NavDestination[]) => d.map((x) => x.id);
+const RAIL = ["today", "review", "projects", "work", "knowledge", "activity", "system"];
 const kids = (d: NavDestination[], id: string) => d.find((x) => x.id === id)!.children.map((c) => c.id);
 
-check("rail destinations in order with number keys 1-6", () => {
+check("rail destinations in order with number keys 1-7 (D17)", () => {
   const { destinations, problem } = resolveNav();
   assert.equal(problem, null);
-  assert.deepEqual(ids(destinations), ["today", "work", "review", "knowledge", "activity", "system"]);
-  assert.deepEqual(destinations.map((d) => d.num), ["1", "2", "3", "4", "5", "6"]);
-  assert.deepEqual(destinations.map((d) => d.label), ["Today", "Work", "Review", "Knowledge", "Activity", "System"]);
+  assert.deepEqual(ids(destinations), RAIL);
+  assert.deepEqual(destinations.map((d) => d.num), ["1", "2", "3", "4", "5", "6", "7"]);
+  assert.deepEqual(destinations.map((d) => d.label), ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"]);
   const review = destinations.find((d) => d.id === "review")!;
   assert.equal(review.href, "/review");
   assert.equal(review.children.length, 0, "Review holds no pages");
@@ -58,17 +63,18 @@ check("rail destinations in order with number keys 1-6", () => {
 check("destinations open the right pages", () => {
   const { destinations } = resolveNav();
   const href = Object.fromEntries(destinations.map((d) => [d.id, d.href]));
-  assert.deepEqual(href, { today: "/", work: "/tasks", review: "/review", knowledge: "/library", activity: "/sessions", system: "/system" });
+  assert.deepEqual(href, { today: "/", review: "/review", projects: "/projects", work: "/tasks", knowledge: "/library", activity: "/sessions", system: "/system" });
 });
 
-check("destination tabs in the frames' order (Q82, Q90)", () => {
+check("destination tabs in the frames' order", () => {
   const { destinations } = resolveNav();
-  assert.deepEqual(kids(destinations, "work"), ["projects", "tasks", "missions", "roadmaps", "inbox", "inbound"]);
+  assert.deepEqual(kids(destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
   assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "next", "project-context", "health"]);
   assert.deepEqual(kids(destinations, "activity"), ["sessions", "feed"]);
   assert.deepEqual(kids(destinations, "system"), ["jobs", "status", "packs"]);
   assert.deepEqual(kids(destinations, "today"), []);
   assert.deepEqual(kids(destinations, "review"), []);
+  assert.deepEqual(kids(destinations, "projects"), []);
   const hrefs = Object.fromEntries(destinations.flatMap((d) => d.children).map((c) => [c.id, c.href]));
   assert.equal(hrefs.feed, "/activity");
   assert.equal(hrefs.jobs, "/system");
@@ -79,16 +85,16 @@ check("destination tabs in the frames' order (Q82, Q90)", () => {
 check("display.pages hides pages and orders them inside a destination", () => {
   const { destinations, problem } = resolveNav(["roadmaps", "status"]);
   assert.equal(problem, null);
-  assert.deepEqual(kids(destinations, "work"), ["projects", "missions", "roadmaps"]);
+  assert.deepEqual(kids(destinations, "work"), ["missions", "roadmaps"]);
   assert.equal(destinations.find((d) => d.id === "work")!.href, "/missions", "Work opens Missions when Tasks is hidden");
   const ordered = resolveNav(["roadmaps", "inbound", "tasks"]);
-  assert.deepEqual(kids(ordered.destinations, "work"), ["projects", "tasks", "missions", "roadmaps", "inbound"]);
+  assert.deepEqual(kids(ordered.destinations, "work"), ["tasks", "missions", "roadmaps", "inbound"]);
   assert.deepEqual(kids(ordered.destinations, "system"), ["jobs", "packs"], "Dodd status hidden when not listed");
 });
 
 check("Library and Sessions are destinations: always shown", () => {
   const { destinations } = resolveNav(["tasks"]);
-  assert.deepEqual(ids(destinations), ["today", "work", "review", "knowledge", "activity", "system"]);
+  assert.deepEqual(ids(destinations), RAIL);
   assert.equal(destinations.find((d) => d.id === "knowledge")!.href, "/library");
   assert.equal(destinations.find((d) => d.id === "activity")!.href, "/sessions");
 });
@@ -99,8 +105,8 @@ check("retired ids dropped quietly; unknown ids reported; empty list shows all",
   assert.match(bad.problem ?? "", /unknown page 'nope'/);
   const none = resolveNav(["nope"]);
   assert.match(none.problem ?? "", /no known page left, showing all/);
-  assert.deepEqual(kids(none.destinations, "work"), ["projects", "tasks", "missions", "roadmaps", "inbox", "inbound"]);
-  assert.deepEqual(kids(resolveNav([]).destinations, "work"), ["projects", "tasks", "missions", "roadmaps", "inbox", "inbound"]);
+  assert.deepEqual(kids(none.destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
+  assert.deepEqual(kids(resolveNav([]).destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
 });
 
 check("paths land on their destination and page", () => {
@@ -117,7 +123,11 @@ check("paths land on their destination and page", () => {
   assert.equal(at("/roadmaps/atlas"), "work/roadmaps");
   assert.equal(at("/inbound"), "work/inbound");
   assert.equal(at("/inbox"), "work/inbox");
-  assert.equal(at("/projects/ATLAS"), "work/projects");
+  assert.equal(at("/projects"), "projects");
+  assert.equal(at("/projects/ATLAS"), "projects");
+  assert.equal(at("/tasks/T-0008"), "work/tasks");
+  assert.equal(at("/library/item/missions/x/README.md"), "knowledge/library");
+  assert.equal(at("/review/lesson/x"), "review");
   assert.equal(at("/tasks/settings"), "work/tasks");
   assert.equal(at("/library"), "knowledge/library");
   assert.equal(at("/library/lessons"), "knowledge/lessons");
@@ -145,6 +155,21 @@ check("tab paths are titled by their destination; pages under a tab are not", ()
   assert.ok(!isTabPath(undefined, "/x"));
 });
 
+check("every page the menu shows has a page file; one that is not built shows nowhere", () => {
+  const { pages } = resolveNav();
+  const app = new URL("../app/", import.meta.url);
+  for (const p of pages) {
+    const at = p.href === "/" ? "(today)" : p.href.split("?")[0].slice(1);
+    assert.ok(["", "/(list)", "/(directory)"].some((g) => fs.existsSync(new URL(`${at}${g}/page.tsx`, app))), `${p.href} has no page`);
+  }
+  const waiting = [...CORE_PAGES, ...WORKSPACE_PAGES].filter((p) => p.ready === false);
+  assert.deepEqual(waiting.map((p) => p.id), ["versions", "providers", "feedback"]);
+  assert.ok(waiting.every((w) => !pages.some((p) => p.id === w.id)));
+  // Built, a `?tab=` page is found by the address with its query.
+  assert.equal(activePageId([...pages, ...waiting], "/system?tab=versions"), "versions");
+  assert.equal(activePageId([...pages, ...waiting], "/system?tab=jobs"), activePageId(pages, "/system"));
+});
+
 check("a hidden page's URL still lands on its destination only when shown", () => {
   const { destinations } = resolveNav(["tasks"]);
   assert.equal(activeDestinationId(destinations, "/roadmaps"), "", "hidden from the rail: no destination highlighted");
@@ -164,20 +189,20 @@ check("phone tabs fall back to Today, Work, Capture, More without a Review desti
 check("More (0186) lists the pages of the destinations that are not tabs", () => {
   const { destinations } = resolveNav();
   const sections = moreSections(destinations);
-  assert.deepEqual(sections.map((s) => s.id), ["knowledge", "activity", "system"], "Today, Review and Work are tabs");
+  assert.deepEqual(sections.map((s) => s.id), ["projects", "knowledge", "activity", "system"], "Today, Review and Work are tabs");
   const flat = sections.flatMap((s) => s.entries.map((e) => e.href));
-  assert.deepEqual(flat, ["/library", "/library/lessons", "/library/proposals", "/library/next", "/library/project-context", "/library/health", "/sessions", "/activity", "/system", "/status", "/packs"]);
+  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/next", "/library/project-context", "/library/health", "/sessions", "/activity", "/system", "/status", "/packs"]);
   const noReview = moreSections(destinations.filter((d) => d.id !== "review"));
-  assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "knowledge");
+  assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "projects");
   const withoutTabs = moreSections(destinations.filter((d) => d.id !== "review" && d.id !== "work"));
-  assert.deepEqual(withoutTabs.map((s) => s.id), ["knowledge", "activity", "system"]);
+  assert.deepEqual(withoutTabs.map((s) => s.id), ["projects", "knowledge", "activity", "system"]);
 });
 
-check("number keys select destinations only: 1-6 in rail order, nothing for 7-9 or other keys", () => {
+check("number keys select destinations only: 1-7 in rail order, nothing for 8, 9 or other keys", () => {
   const { destinations } = resolveNav();
-  assert.deepEqual(["1", "2", "3", "4", "5", "6"].map((k) => destinationForKey(destinations, k)?.href), ["/", "/tasks", "/review", "/library", "/sessions", "/system"]);
-  for (const k of ["7", "8", "9", "0", "n", "Enter", "12"]) assert.equal(destinationForKey(destinations, k), null, k);
-  assert.equal(destinationForKey(resolveNav(["roadmaps"]).destinations, "2")?.href, "/missions", "Work opens Missions when Tasks is hidden");
+  assert.deepEqual(["1", "2", "3", "4", "5", "6", "7"].map((k) => destinationForKey(destinations, k)?.href), ["/", "/review", "/projects", "/tasks", "/library", "/sessions", "/system"]);
+  for (const k of ["8", "9", "0", "n", "Enter", "12"]) assert.equal(destinationForKey(destinations, k), null, k);
+  assert.equal(destinationForKey(resolveNav(["roadmaps"]).destinations, "4")?.href, "/missions", "Work opens Missions when Tasks is hidden");
 });
 
 console.log(`\nnav selftest: ${passed} passed, ${failed.length} failed`);

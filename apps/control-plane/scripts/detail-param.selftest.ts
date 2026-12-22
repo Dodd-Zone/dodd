@@ -20,7 +20,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WORK_SCOPES } from "@dodd/tasks/selectors";
 import { filterHref, many, one, projectFilter, readFilters, text, writeFilters } from "../lib/filter-params";
-import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/tasks-redirects";
+import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/old-addresses";
 import { closeDetail, useDetailParam, withoutParam } from "../lib/use-detail-param";
 
 void (async () => {

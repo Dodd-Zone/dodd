@@ -1,5 +1,5 @@
 "use client";
-// The off switch for the single-key shortcuts (n, 1-6, j, k and the page keys; lib/shortcuts.ts). A per-browser
+// The off switch for the single-key shortcuts (n, 1-7, j, k and the page keys; lib/shortcuts.ts). A per-browser
 // preference: it is kept in this browser's storage, so it holds across reloads and restarts, not for the workspace.
 import { useSyncExternalStore } from "react";
 import { Text } from "@/components/primitives/text";

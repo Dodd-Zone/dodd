@@ -63,28 +63,33 @@ control characters, so `javascript&colon;x` and `java<tab>script:x` become `#`;
 The shell follows frames 0149 (desktop) and 0150 (phone), with owner decisions Q82, Q83,
 Q89 and Q90 (`components/shell/`, `lib/nav.ts`, `app/styles/shell.css`).
 
-**Rail.** A 208px column on the left (184px under 1240px): the Dōdd mark, then six
+**Rail.** A 208px column on the left (184px under 1240px): the Dōdd mark, then seven
 destinations, always in this order, then the owner (`identity.name`) and today's date at
 the foot. The rail has no page rows and draws no key boxes.
 - **Today** (`/`).
-- **Work**: Projects, Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
-  (Missions when Tasks is hidden).
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
   amber tag ("99+" above 99; a screen reader hears "3 waiting for a decision"). See
   [Review](#review-review).
+- **Projects** (`/projects`): the register and each project's page.
+- **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
+  (Missions when Tasks is hidden).
 - **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
   Next steps, Project context and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Dodd status (`/status`) and Packs (`/packs`, every
   installed pack; a pack's pages are under it).
-- Every page keeps its address; the destination is only where it is drawn. Old
-  addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to Feed (with
-  `?days=` and `?area=`).
+- The rail follows the address: a mission's page marks Work, whatever project it
+  belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
+  Feed (with `?days=` and `?area=`).
+- An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
+  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/status`
+  opens `/system?tab=versions` once its own page is deleted. The pages of the redesign
+  are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
   ([configuration.md](configuration.md)); their addresses still work.
-- Keys `1`-`6` open the destinations: Today 1, Work 2, Review 3, Knowledge 4,
-  Activity 5, System 6 (the rail item's tooltip names its key).
+- Keys `1`-`7` open the destinations: Today 1, Review 2, Projects 3, Work 4,
+  Knowledge 5, Activity 6, System 7 (the rail item's tooltip names its key).
 
 **Top bar.** One 56px bar on every page: the page's title (18px) and its context line
 in mono after a slash, then "Search workspace… Ctrl K" (the palette) and Quick capture
@@ -99,7 +104,7 @@ search and Quick capture show only their icons.
 
 **Destination tabs.** Under the bar on Work, Knowledge, Activity and System: the
 destination's pages as links, the current one underlined in emerald. Inbound and Dodd
-status show their counts. A page under a tab (a project, a pack page) marks that tab.
+status show their counts. A page under a tab (Task settings, a pack page) marks that tab.
 
 **Phone (760px and below).** No rail. The top bar is the page header (title, context
 line, and Back on a detail page) and draws no search or capture: the title and context
@@ -220,8 +225,8 @@ The look is Carbon, the v0.50 design system.
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
   dropped, and a change replaces the address (no history entry) and keeps the open record.
-  No page uses it yet; the rebuilt pages do. `lib/tasks-redirects.ts` holds the old Tasks
-  addresses and their new ones; it is not switched on until the Tasks page is rebuilt.
+  No page uses it yet; the rebuilt pages do. `lib/old-addresses.ts` holds the old
+  queries of Tasks and the other pages with their new names; a page calls it once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
@@ -405,7 +410,7 @@ project filter. The page is built to work with a handful of missions and with fi
 
 ### Projects `/projects`, `/projects/<KEY>`
 
-Work lists **Projects** after Missions (frame `0112`). `/projects` is a register: one row (a card on a
+Projects is a destination of its own. `/projects` is a register: one row (a card on a
 phone) per project with its status tag, repositories, workspace, open and overdue tasks and the
 decisions waiting on you; Details opens the Inspector (above 1240px the first project is open at
 first, so the split is never empty), which shows the project's open tasks, what waits on you in
@@ -1443,7 +1448,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
 | 14 | `empty` | Every main route in the empty workspace, and capture |
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
-| 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
+| 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-7, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
 

@@ -77,11 +77,11 @@ list show, in order inside their destination ([dashboard.md](dashboard.md), "Rai
   System). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
-- The destinations Today, Work, Knowledge, Activity and System, and Missions under
-  Work, are always there and are not listed here. The ids `overview`, `pulse`,
-  `today`, `missions`, `system` and `investigations` are still accepted in an older
+- The destinations Today, Review, Projects, Work, Knowledge, Activity and System, and
+  Missions under Work, are always there and are not listed here. The ids `overview`, `pulse`,
+  `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
   config and ignored.
-- The number keys 1-6 select the destinations; this list doesn't change them.
+- The number keys 1-7 select the destinations; this list doesn't change them.
 - An unknown id shows a warning banner. An empty list shows every page.
 - A page left out is only hidden: its URL still works.
 

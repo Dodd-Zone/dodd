@@ -1,7 +1,7 @@
 // The rail (v0.53 shell, frame 0149; owner decision Q82): the Dodd mark, the
-// six destinations, and the owner and date at the foot. A destination's pages
+// seven destinations, and the owner and date at the foot. A destination's pages
 // are tabs under the top bar (TopBar.tsx DestinationTabs), not rail rows; the
-// number keys 1-6 still select the destinations, without key boxes drawn.
+// number keys 1-7 still select the destinations, without key boxes drawn.
 // Pure markup, so scripts/components.selftest.ts can pin it: the current
 // destination carries aria-current="page" when it is the page (Today,
 // Review) and "true" when it holds the page (its tab row marks which).
