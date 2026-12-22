@@ -145,9 +145,12 @@ describe("Side panel", { concurrency: true }, () => {
     assert.deepEqual([...seen], ["sheet"]);
     await settled(page);
     // Beside the sheet, on a row: the second press of the double click must not open it.
+    await inView(live);
     const at = await box(row(3));
+    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [at.x + 5, at.y + 5]);
+    assert.equal(under, "dodd-panel-scrim", `under the pointer at ${JSON.stringify(at)}`);
     await page.mouse.dblclick(at.x + 5, at.y + 5);
-    await panel.waitFor({ state: "detached" });
+    await panel.waitFor({ state: "detached", timeout: 5_000 }).catch(async () => assert.fail(`still open after ${JSON.stringify(await events())}`));
     assert.deepEqual(await events(), ["open ATLAS-141", "close"]);
     await hasFocus(row(1), "the row");
     assert.deepEqual(await reach(), { list: false, heading: false, toast: false });
@@ -423,7 +426,8 @@ describe("Side panel", { concurrency: true }, () => {
   for (const [what, options, css] of [["360px", { view: "phone" }, ""], ["360px and text of twice the size", { view: "phone" }, LARGE], ["text of twice the size", {}, LARGE]]) {
     check(`${what}: long titles, 40 references, 200 comments and an empty record stay inside, nothing covers anything`, async ({ page }) => {
       if (css) await page.addStyleTag({ content: css });
-      for (const button of await page.getByRole("button", { name: "Show all of them" }).all()) await button.evaluate((b) => b.click());
+      // All in one go: each button goes away with its press.
+      await page.getByRole("button", { name: "Show all of them" }).evaluateAll((all) => { for (const button of all) button.click(); });
       await page.waitForFunction(() => document.querySelectorAll('[data-component="side-panel"] .ex-comments > li').length > 400);
       const wrong = await page.evaluate((phone) => {
         const out = [];

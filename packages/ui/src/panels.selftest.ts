@@ -104,7 +104,7 @@ test('Side panel: every state has the same frame, and says what it is', () => {
   const said = PANEL_STATES.map((state) => words(panel({ state, title: null, onRetry: nothing })).split('|').filter((w) => w !== 'ATLAS' && w !== 'Close panel').join('|'));
   assert.deepEqual(said, [
     'Untitled|Notes|text', 'Loading…|Loading the record', 'Not found|This record is not there any more. It may have been moved or deleted.|Notes|text',
-    'Could not be read|Error: |Could not read this record; try again.|Retry|Notes|text',
+    'Could not be read|Error: |Could not read this record; try again.|Retry|Retrying…|Notes|text',
   ]);
   for (const state of PANEL_STATES) {
     assert.match(panel({ state }), /^<div role="complementary" tabindex="-1" data-form="auto" data-state="\w+" aria-labelledby="([^"]+)" class="dodd-panel dodd-focus"><div data-part="header">.*<h2 data-part="title" id="\1" class="dodd-focus" tabindex="-1" aria-describedby="[^"]+">/);
