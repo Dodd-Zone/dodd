@@ -121,6 +121,12 @@ describe("Select", { concurrency: true }, () => {
       await page.clock.runFor(600);
     }
     assert.deepEqual(await events(), ["priority:p1", "priority:p2", "priority:p1"]);
+    // The guard that the toolbar uses too refuses clicks: what a second press comes down on must not open before the click.
+    await page.mouse.click(...await middle(control));
+    await keys(page, "Escape");
+    await page.clock.runFor(300);
+    await again(page);
+    assert.equal(await expanded(control), "false", "a refused click opens nothing");
   });
 
   check("a filter: name before value, several values and an unknown one from a link, and the next choice takes their place", async ({ ex, events }) => {
@@ -192,6 +198,12 @@ describe("Select", { concurrency: true }, () => {
       assert.deepEqual([await expanded(control), await focused(control), await dialog.isVisible()], ["false", true, true], name);
     }
     assert.deepEqual(await events(), []);
+    // A panel that is no <dialog> looks at `defaultPrevented`.
+    const priority = dialog.getByRole("combobox", { name: "Priority" });
+    const handled = () => priority.evaluate((e) => !e.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await priority.focus();
+    await keys(page, "ArrowDown");
+    assert.deepEqual([await handled(), await expanded(priority), await handled()], [true, "false", false]);
     await keys(page, "Escape");
     assert.deepEqual([await dialog.isVisible(), await events()], [false, ["dialog closed"]]);
   });
