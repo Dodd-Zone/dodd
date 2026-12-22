@@ -9,7 +9,7 @@
 // SEEDED forward — next_due_at set, no run — so a cold DB doesn't fire every job
 // at once on first boot. Only previously-seen jobs are caught up.
 
-import parser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import type { JobConfig } from "@dodd/job-config";
 import type { RunStore } from "@dodd/run-state";
 import { toCron } from "./derive-cron.ts";
@@ -35,6 +35,47 @@ export function validTimezone(tz: string): boolean {
   } catch {
     return false;
   }
+}
+
+const MONTHS = ",jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec".split(",");
+const DAYS = "sun,mon,tue,wed,thu,fri,sat".split(",");
+const FIELDS: [min: number, max: number, names: string[]][] = [[0, 59, []], [0, 59, []], [0, 23, []], [1, 31, []], [1, 12, MONTHS], [0, 7, DAYS]];
+
+/** A schedule as cron-parser 5 is given it. It refuses a value listed twice, and a full range such as 1-31 is no longer
+ *  "any day" to it; version 4 planned both. So a repeated value is listed once and a full range becomes `*`. Every
+ *  other field stays as written, a wrong one too, so that the error names what the user typed. `H` is an error, as in
+ *  version 4 and node-cron: version 5 reads it as a random value, a new one each time, so a job would always look late. */
+export function plannerCron(cron: string): string {
+  const fields = cron.trim().split(/\s+/);
+  // The names of months and days are taken out first: THU holds an H too.
+  if (fields.some((field) => field.replace(/[a-z]{3}/gi, "").includes("H"))) throw new Error("a schedule can't use H (a random value)");
+  return fields.map((field, i) => {
+    const [min, max, names] = FIELDS[i + 6 - fields.length] ?? [1, 0, []];
+    const week = names === DAYS;
+    const num = (s: string) => (/\d/.test(s) ? Number(s) : names.indexOf(s));
+    const values: number[] = [];
+    let sunday = false;
+    for (const part of field.toLowerCase().split(",")) {
+      const [all, from, to, every = "1"] = /^(?:\*|(\d+|[a-z]{3})(?:-(\d+|[a-z]{3}))?)(?:\/(\d+))?$/.exec(part) ?? [];
+      const first = from ? num(from) : min;
+      const step = Number(every);
+      const last = to ? num(to) : from && !all?.includes("/") ? first : max;
+      if (!all || first < min || last > max || first > last || step < 1) return field;
+      if (week && last === 7) values.push(0); // 7 is Sunday, like 0
+      sunday ||= week && last === 7 && first > 0 && (7 - first) % step > 0; // version 4 planned it for 2-7/2 too
+      for (let v = first; v <= last; v += step) if (!week || last < 7 || (v > 0 && first < 7)) values.push(v);
+    }
+    const once = [...new Set(values)];
+    // The week as version 4 counted it: 1-7, not 0-6. And really all seven days: 1-5,1,3,5 lists eight values.
+    if (week ? values.length === 8 && new Set(values.map((v) => v % 7)).size === 7 : once.length === max - min + 1) return "*";
+    return sunday || once.length < values.length ? once.filter((v) => !week || v < 7).join() : field;
+  }).join(" ");
+}
+
+/** The fire before or after `now` in the zone, as ISO. Goes through Date, whose toISOString throws on an invalid
+ *  time where cron-parser's own returns null. */
+function fireIso(dir: "prev" | "next", cron: string, now: Date, tz: string): string {
+  return CronExpressionParser.parse(plannerCron(cron), { currentDate: now, tz })[dir]().toDate().toISOString();
 }
 
 /** isEnabled is the caller's effective-enabled check (dodd.config.yaml over the definition default). */
@@ -68,8 +109,8 @@ export function planRuns(
     let prevFire: string;
     let nextFire: string;
     try {
-      prevFire = parser.parseExpression(cron, { currentDate: now, tz: cfg.timezone }).prev().toISOString();
-      nextFire = parser.parseExpression(cron, { currentDate: now, tz: cfg.timezone }).next().toISOString();
+      prevFire = fireIso("prev", cron, now, cfg.timezone);
+      nextFire = fireIso("next", cron, now, cfg.timezone);
     } catch (e) {
       out.push({ job: cfg.name, reason: "error", cron, detail: `cron parse: ${(e as Error).message}` });
       continue;
@@ -133,5 +174,5 @@ export function refreshHandledNextDue(
 
 /** Next fire time (ISO) for a job, in its timezone. */
 export function nextFireIso(cfg: JobConfig, now: Date = new Date()): string {
-  return parser.parseExpression(toCron(cfg), { currentDate: now, tz: cfg.timezone }).next().toISOString();
+  return fireIso("next", toCron(cfg), now, cfg.timezone);
 }

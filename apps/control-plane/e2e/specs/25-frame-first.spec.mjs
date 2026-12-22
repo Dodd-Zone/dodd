@@ -1,11 +1,13 @@
 // The frame of a page is sent before the shell's counters are worked out. The spec
 // runs its own dashboards on its own workspace, with e2e/fixtures/slow-counters.cjs preloaded, so a
 // counter source can be made slow or broken without a switch in the app:
-//   - the menu and the title arrive before a 3 s counter source has finished, and before it is asked;
+//   - the menu and the title arrive before a slow counter source is asked, also when they are late to leave;
 //   - until the counters arrive the shell shows none (no dash, no "?", no 0), then puts them in place
 //     without moving the menu, the phone tab bar or the tabs beside them;
 //   - a refresh keeps the old numbers until the new ones are there;
-//   - a failed source leaves the page whole; a slow one holds back neither a click nor the content.
+//   - a failed source leaves the page whole; one that does not answer holds back neither a click nor the content.
+// Order decides here, not a clock: a source is held until the case has seen what must come first, so
+// whatever waits for the source never gets there, and the source gives up and says so in its log.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -24,6 +26,11 @@ const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PRELOAD = path.join(APP, "e2e", "fixtures", "slow-counters.cjs").replaceAll("\\", "/");
 const OUT = process.env.E2E_OUT;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** How late the frame of a held page leaves: far longer than a pause could put the counters off, so
+ *  counters asked on a timer are asked first. */
+const FRAME_MS = 2000;
+/** Marks the requests of this spec: the preload holds and delays no others. */
+const WATCHED = { "x-e2e-watched": "1" };
 
 let tmp;
 let workspace;
@@ -35,12 +42,21 @@ const servers = [];
 const controlOf = (name) => path.join(tmp, `${name}.json`);
 const set = (name, value) => fs.writeFileSync(controlOf(name), JSON.stringify(value));
 const logOf = (name) => (fs.existsSync(`${controlOf(name)}.log`) ? fs.readFileSync(`${controlOf(name)}.log`, "utf8").trim().split("\n") : []);
-const blocks = (name) => logOf(name).filter((line) => line.endsWith(" block")).map((line) => Number(line.split(" ")[0]));
+const notes = (name, what) => logOf(name).filter((line) => line.endsWith(` ${what}`)).length;
 
-/** Make the next read of the Review count block. The preload takes two reads within 500 ms for one. */
-async function slow(blockMs) {
-  await sleep(600);
-  set("main", { blockMs });
+/** Hold the Review count from here on. `asked` waits until it is, `inTime` says nobody had to give up
+ *  and `release` lets it answer. */
+function hold(name) {
+  set(name, { hold: true, frameMs: FRAME_MS });
+  const [before, gaveUp, late] = [notes(name, "block"), notes(name, "gave up"), notes(name, "late")];
+  return {
+    asked: () => eventually(() => assert.ok(notes(name, "block") > before, "the held source was asked"), { timeout: 15_000 }),
+    inTime: (what) => {
+      assert.ok(notes(name, "late") > late, "the frame was made to leave late");
+      assert.equal(notes(name, "gave up"), gaveUp, `${what} while the source had not answered\n${logOf(name).slice(-25).join("\n")}`);
+    },
+    release: () => set(name, {}),
+  };
 }
 
 async function start(name, control) {
@@ -79,26 +95,31 @@ after(async () => {
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-/** Read a page as a browser does (gzip), and note when each mark was first complete in what had arrived. */
-function read(url, marks) {
+/** Read a page as a browser does (gzip) and note which marks arrived; `whenSeen` runs once all have. */
+function read(url, marks, whenSeen) {
   return new Promise((resolve, reject) => {
     const seen = {};
     let text = "";
-    http.get(url, { headers: { "accept-encoding": "gzip" } }, (res) => {
+    let then;
+    http.get(url, { headers: { "accept-encoding": "gzip", ...WATCHED } }, (res) => {
       const body = res.headers["content-encoding"] === "gzip" ? res.pipe(zlib.createGunzip()) : res;
       body.setEncoding("utf8");
       body.on("data", (chunk) => {
         text += chunk;
-        for (const [name, mark] of Object.entries(marks)) if (!seen[name] && text.includes(mark)) seen[name] = Date.now();
+        for (const [name, mark] of Object.entries(marks)) if (text.includes(mark)) seen[name] = true;
+        if (whenSeen && !then && Object.keys(marks).every((name) => seen[name])) {
+          then = whenSeen();
+          then.catch(reject);
+        }
       });
-      body.on("end", () => resolve({ status: res.statusCode, text, seen }));
+      body.on("end", () => Promise.resolve(then).then(() => resolve({ status: res.statusCode, seen }), reject));
       body.on("error", reject);
     }).on("error", reject);
   });
 }
 
 async function open(server, kind) {
-  const context = await browser.newContext(VIEWPORTS[kind]);
+  const context = await browser.newContext({ ...VIEWPORTS[kind], extraHTTPHeaders: WATCHED });
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (e) => problems.push(e.message));
@@ -148,21 +169,23 @@ const footOf = async (page) => {
 // Routes with a loading boundary. A route without one (/packs, a project, a roadmap, Sessions) sends its
 // frame together with its page, so there the frame also waits for the page's own work.
 for (const [route, title] of [["/", "Today"], ["/inbox", "Work"], ["/system", "System"]]) {
-  test(`the menu and the title of ${route} are sent before a 3 s counter source is asked`, async () => {
-    set("main", {});
-    await read(`${main.base}${route}`, {}); // warm
-    await slow(3000);
-    const asked = blocks("main").length;
-    const t0 = Date.now();
-    const got = await read(`${main.base}${route}`, { frame: 'id="page-nav"', title: `data-fallback="${title}"` });
-    const block = blocks("main")[asked];
-    assert.equal(got.status, 200);
-    assert.ok(block, "the slow source was asked");
-    const ms = Object.fromEntries(Object.entries(got.seen).map(([name, at]) => [name, at - t0]));
-    console.log(`frame-first: ${route} ${JSON.stringify(ms)} counters began at ${block - t0} ms`);
-    for (const name of Object.keys(got.seen)) assert.ok(got.seen[name] < block + 1000, `${name} was on its way while the source still had 2 s to go: ${ms[name]} ms, asked at ${block - t0} ms`);
-    assert.ok(ms.frame !== undefined && ms.title !== undefined, "menu and title are in the page");
-    assert.ok(ms.frame < 1500 && ms.title < 1500, `the frame did not wait: ${JSON.stringify(ms)}`);
+  test(`the menu and the title of ${route} are sent before a slow counter source is asked`, async () => {
+    const name = `frame${route.replaceAll("/", "-")}`;
+    const server = await start(name, {}); // its own, so the first read below is the first page it renders
+    try {
+      for (const which of ["first page of a fresh server", "a later page"]) {
+        const source = hold(name);
+        const got = await read(`${server.base}${route}`, { frame: 'id="page-nav"', title: `data-fallback="${title}"` }, async () => {
+          await source.asked();
+          source.release();
+        });
+        assert.equal(got.status, 200);
+        assert.deepEqual(got.seen, { frame: true, title: true }, `${which}: menu and title are in the page`);
+        source.inTime(`${which}: the menu and the title arrived`);
+      }
+    } finally {
+      server.stop();
+    }
   });
 }
 
@@ -176,23 +199,27 @@ for (const kind of ["desktop", "phone"]) {
       // No request of the first page (a link prefetch) may still be on its way: it would take the block.
       await page.waitForLoadState("networkidle");
       await page.goto("about:blank");
-      // Held well past the waits below: a loaded CI runner can take seconds to start the page's scripts.
-      await slow(8000);
+      const source = hold("main");
       const loading = page.goto(url("/inbound"), { waitUntil: "commit" });
-      await sleep(1500);
-      await shot(page, `${kind}-1500ms`);
       await loading;
-      await hydrated(page, 6000);
+      await hydrated(page, 20_000);
+      await source.asked();
+      await shot(page, `${kind}-waiting`);
       assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, `nothing before the values arrive: no dash, no ?, no 0\n${logOf("main").slice(-25).join("\n")}`);
       const early = await boxes(page);
       if (kind === "phone") {
         const foot = await footOf(page);
         assert.equal((await foot.textContent()).trim(), "", "More names no count before it has one");
         const height = (await foot.boundingBox()).height;
+        source.inTime("the page was taken over and showed no count");
+        source.release();
         await eventually(async () => assert.match(await foot.textContent(), /2 unread reports · \d+ active mission/), { timeout: 15_000 });
         assert.equal((await foot.boundingBox()).height, height, "More does not jump");
         await shot(page, "phone-more");
         await page.locator(".phone-more-close").click();
+      } else {
+        source.inTime("the page was taken over and showed no count");
+        source.release();
       }
       const values = await arrived(page);
       await shot(page, `${kind}-arrived`);
@@ -229,16 +256,17 @@ test("phone: a refresh keeps the old numbers until the new ones arrive", async (
     });
     report(3);
     await sleep(500);
-    await slow(3000);
-    const asked = blocks("main").length;
+    const source = hold("main");
     foot = await footOf(page);
-    const answered = page.waitForResponse((r) => r.url().includes("/inbound") && r.request().headers().rsc === "1").then(() => Date.now());
+    const answered = page.waitForResponse((r) => r.url().includes("/inbound") && r.request().headers().rsc === "1");
     await page.getByRole("dialog").getByRole("button", { name: "Refresh this page" }).click();
-    const at = await answered;
+    await answered;
+    await source.asked();
     foot = await footOf(page);
     assert.match(await foot.textContent(), /^2 unread reports/, "the old number while the new one is worked out");
+    source.inTime("the refreshed page was on its way");
+    source.release();
     await eventually(async () => assert.match(await foot.textContent(), /^3 unread reports/), { timeout: 15_000 });
-    assert.ok(at < blocks("main")[asked] + 1000, "the refreshed page was on its way before the counters were worked out");
     assert.deepEqual(await page.evaluate(() => window.__seen), [`${old.phoneTab}/${old.inbound}`], "the badges never emptied");
     assert.deepEqual(problems, []);
   } finally {
@@ -265,7 +293,7 @@ test("a failed source leaves the frame and the page whole", async () => {
 });
 
 test("a slow counter holds back neither a click in the menu nor the content of the page", async () => {
-  const late = await start("slow", { gitMs: 15_000 });
+  const late = await start("slow", { holdGit: true });
   const { page, problems, url, close } = await open(late, "desktop");
   try {
     const t0 = Date.now();
@@ -276,7 +304,9 @@ test("a slow counter holds back neither a click in the menu nor the content of t
     await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 8000 });
     await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 8000 });
     assert.equal((await counters(page)).rail, "", "the next page is there while the counters are still on their way");
+    assert.ok(notes("slow", "block git") > 0, "the counter source was asked and has not answered");
     console.log(`frame-first: /inbox to /library with the counters still pending: ${Date.now() - t0} ms`);
+    set("slow", {});
     await eventually(async () => assert.match((await counters(page)).rail, /^\d/), { timeout: 30_000 });
     assert.deepEqual(problems, []);
   } finally {
