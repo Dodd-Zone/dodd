@@ -36,6 +36,8 @@
   place-self: center;
   padding: var(--dodd-space-xs) calc(var(--dodd-space-md) + var(--dodd-space-xs) / 2);
   overflow-wrap: anywhere;
+  /* The radio button under the text is what is pressed, over the whole chip. */
+  pointer-events: none;
 }
 
 .dodd-chip:has(:checked) { color: var(--dodd-color-text); }

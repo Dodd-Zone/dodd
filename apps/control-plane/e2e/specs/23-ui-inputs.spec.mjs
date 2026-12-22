@@ -238,7 +238,7 @@ describe("Choice chips", { concurrency: true }, () => {
     const group = ex("choice-chips", "group").getByRole("radiogroup", { name: "Owner", exact: true });
     const chip = (name) => group.getByRole("radio", { name, exact: true });
     assert.deepEqual([await style(chip("All"), "borderTopColor"), await style(chip("All"), "backgroundColor")], [rgb("emerald"), rgb("selected")]);
-    await group.getByText("Me", { exact: true }).hover();
+    await chip("Me").hover();
     await becomes(chip("Me"), "backgroundColor", rgb("raised"), "hover");
     await becomes(group.locator(".dodd-chip", { hasText: "Me" }), "color", rgb("text"), "hover text");
     await page.mouse.down();
@@ -253,7 +253,7 @@ describe("Choice chips", { concurrency: true }, () => {
 
   check("the host decides: a choice it does not take is not shown, and it is asked again the next time", async ({ ex, events }) => {
     const example = ex("choice-chips", "controlled-by-a-host-that-says-no");
-    for (let i = 0; i < 2; i++) await example.getByText("Agent", { exact: true }).click();
+    for (let i = 0; i < 2; i++) await example.getByRole("radio", { name: "Agent" }).click();
     assert.ok(await example.getByRole("radio", { name: "All" }).isChecked());
     assert.deepEqual(await events(), ["asked:agent", "asked:agent"]);
   });
