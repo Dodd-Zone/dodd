@@ -35,7 +35,7 @@ const ROUTES = [
   ["/library/knowledge", "/library/health", "Knowledge", "knowledge", "health"],
   ["/sessions", "/sessions", "Activity", "activity", "sessions"],
   ["/activity", "/activity", "Activity", "activity", "feed"],
-  ["/system?tab=activity&days=30&area=task", "/activity?days=30&area=task", "Activity", "activity", "feed"],
+  ["/system?tab=activity&days=30&area=task", "/activity?since=30d&type=task", "Activity", "activity", "feed"],
   ["/system", "/system", "System", "system", "jobs"],
   ["/pulse?job=notes-digest", "/system?tab=jobs&job=notes-digest", "System", "system", "jobs"],
   ["/status", "/status", "System", "system", "status"],

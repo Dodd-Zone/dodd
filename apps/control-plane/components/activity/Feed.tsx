@@ -6,7 +6,7 @@
 // Pinned by scripts/feed-page.selftest.ts and e2e/specs/33-feed.spec.mjs.
 
 import { useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { addDays } from "@dodd/tasks/derive";
 import { Button, InlineAlert, MultiSelect, refuseSecondPress, ShowMore, timeWords } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
@@ -61,10 +61,10 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
     filters: (Object.keys(FILTERS) as Chosen[]).map((name) => {
       const label = FILTERS[name];
       const value = view ? values[name] : (query.get(name)?.split(",").filter(Boolean) ?? []);
-      const says = value.length ? { label } : { "aria-label": `${label}: All`, placeholder: `${label}: All` };
+      const says = value.length ? { label } : { "aria-label": `${label}: All`, placeholder: "All", style: { "--filter-name": JSON.stringify(`${label}: `) } as CSSProperties };
       return { id: name, label, control: <MultiSelect {...says} options={options[name]} value={value} loading={name === "project" && !view} onValueChange={(next) => write({ [name]: next }, view?.projects)} /> };
     }),
-    // The kit counts what it holds. That is everything only here; else the toolbar says how many are shown, and no "of".
+    // The kit counts what it holds. That is everything only here; else a screen reader hears how many are shown, and no "of".
     ...(whole ? undefined : { total: undefined }),
   };
 
@@ -77,7 +77,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   const dayName = (day: string) => day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : timeWords({ value: day, now: Date.now(), timeZone: zone, format: "date" })?.text;
 
   return (
-    <div ref={root} className="dodd-page feed" aria-busy={reading}>
+    <div ref={root} className="dodd-page feed" data-whole={whole || undefined} aria-busy={reading}>
       <ListPage<FeedPage>
         view={arrived ?? undefined}
         noun={["event", "events"]}

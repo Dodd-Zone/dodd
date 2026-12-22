@@ -62,11 +62,14 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
     globalThis.shift = 0;
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
+  const asked = [];
+  page.on("request", (r) => { if (/^\/(activity|api\/feed)$/.test(new URL(r.url()).pathname)) asked.push(r.resourceType()); });
   await openList(page, go, url());
   await total(page, 50);
   assert.equal(await count(page), "50", "there are more: no number for all of them");
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
+  assert.deepEqual(asked, ["document"], "one request brings the page and its rows");
 
   // One sentence for each kind, and its record.
   const EVENTS = [
@@ -253,6 +256,12 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   const since = new Date(Date.now() - 5 * 86_400_000 + (NOON < -12 ? NOON + 12 : NOON) * 3600_000);
   const day = `${since.getUTCDate()} ${since.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}`;
   await page.getByText(new RegExp(`^Dodd records who did something since ${day}( \\d{4})?\\.$`)).waitFor();
+
+  // A workspace where nothing happened yet.
+  for (const [address, words] of [["", "No events yet"], ["?since=7d", "Nothing happened in this range"], ["?who=me", "Dodd records who did something only for newer events."]]) {
+    await go(`/activity${address}`);
+    await page.getByText(words, { exact: true }).waitFor();
+  }
 
   // A source that can't be read is named, and the others stay.
   const receipt = path.join(main.ws, ".dodd", "updates", "history", "b.json");
