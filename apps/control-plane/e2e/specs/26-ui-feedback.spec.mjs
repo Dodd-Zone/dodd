@@ -27,6 +27,7 @@ const COMPONENTS = ["toast", "inline-alert", "freshness-line", "form-section", "
 describe("Feedback and forms", { concurrency: true }, () => {
   check("toast: each is announced once, goes by itself, and later with an action; an error stays", async ({ page, ex, events }) => {
     await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change what is seen
     const live = ex("toast", "live");
     const toast = (text) => live.locator("[data-part=toast]", { hasText: text });
     await live.getByRole("button", { name: "Copy" }).click();
@@ -53,6 +54,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
 
   check("toast: it stays while the pointer or focus is on it, and goes after that", async ({ page, ex }) => {
     await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change what is seen
     const live = ex("toast", "live");
     const toasts = live.locator("[data-part=toast]");
     await live.getByRole("button", { name: "Copy" }).click();
@@ -114,6 +116,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
   });
 
   check("toast: the same error again takes the place of the first and is announced again; toasts with an action stay apart", async ({ page, ex }) => {
+    await standStill(page); // or a slow machine lets the first toast go before the last one is there
     const live = ex("toast", "live");
     const errors = live.locator("[role=alert] [data-part=toast]");
     for (const name of ["Fail", "Trash", "Trash"]) await live.getByRole("button", { name }).click();

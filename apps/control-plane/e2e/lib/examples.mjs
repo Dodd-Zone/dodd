@@ -12,6 +12,14 @@ const VIEW = {
   phone: { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true },
 };
 
+// The tests of a file all start at once, and each opens the whole examples page. Without a limit that is over a hundred pages on a small
+// machine, and tests run out of time while they only wait for the browser. The time of a test includes its wait for a place.
+const AT_ONCE = 4;
+let open = 0;
+const waiting = [];
+const place = async () => { if (open < AT_ONCE) open += 1; else await new Promise((resolve) => waiting.push(resolve)); };
+const leave = () => { const next = waiting.shift(); if (next) next(); else open -= 1; };
+
 let browser;
 let html;
 before(async () => {
@@ -24,9 +32,11 @@ after(async () => { await browser?.close(); });
 
 /** `ex(component, example)` finds an example, `plain(component, example)` its plain HTML form; `events()` is what the examples reported. */
 export function check(name, body, { view = "desktop", ...context } = {}) {
-  test(name, { timeout: 60_000 }, async () => {
-    const ctx = await browser.newContext({ ...VIEW[view], colorScheme: "dark", ...context });
+  test(name, { timeout: 240_000 }, async () => {
+    await place();
+    let ctx;
     try {
+      ctx = await browser.newContext({ ...VIEW[view], colorScheme: "dark", ...context });
       await ctx.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
       const page = await ctx.newPage();
       page.setDefaultTimeout(10_000);
@@ -39,7 +49,7 @@ export function check(name, body, { view = "desktop", ...context } = {}) {
       await body({ page, ex, plain: (component, example) => ex("plain", `${component}-${example}`), events: () => page.evaluate(() => globalThis.doddEvents) });
       assert.deepEqual(errors, []);
     } finally {
-      await ctx.close();
+      try { await ctx?.close(); } finally { leave(); }
     }
   });
 }
