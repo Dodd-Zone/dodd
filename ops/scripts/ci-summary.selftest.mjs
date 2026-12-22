@@ -104,6 +104,9 @@ for (const text of ['gh: Not Found (HTTP 404)', 'gh: API rate limit exceeded (HT
   r = cli(env({ STUB_FAIL: text }));
   check(`CLI: fails at once, without a second try (${text.slice(0, 40)})`, r.status === 1 && /cannot read the jobs/.test(r.stderr) && calls() === 1, { r, calls: calls() });
 }
+for (const text of ['read tcp 192.0.2.2:5000->192.0.2.1:443: read: connection timed out', 'http2: client connection lost', 'http2: server sent GOAWAY and closed the connection', 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)', 'write tcp 192.0.2.2:5000->192.0.2.1:443: write: broken pipe']) {
+  check(`a connection that breaks off is tried again (${text.slice(-40)})`, isTemporary(text));
+}
 check('a gh that ran out of time is tried again, one that is not installed is not', isTemporary('spawnSync gh ETIMEDOUT') && !isTemporary('spawnSync gh ENOENT'));
 check('without RETRY_WAITS_MS: three tries of 25 s and the waits take two minutes at most', RETRY_WAITS_MS.length === 2 && 3 * 25_000 + RETRY_WAITS_MS.reduce((a, b) => a + b, 0) <= 120_000);
 r = cli(env({ NEEDS: '{' }));

@@ -26,7 +26,7 @@ const waitsOf = (text) => (/^\d+(,\d+)*$/.test(text ?? '') ? text.split(',').map
 export function isTemporary(stderr) {
   const code = /\bHTTP (\d{3})\b/.exec(stderr)?.[1];
   if (code) return code.startsWith('5');
-  return /\b(dial (tcp|udp)|i\/o timeout|ETIMEDOUT|timeout awaiting|TLS handshake|connection (reset|refused)|no such host|network is unreachable|unexpected EOF|EOF$|error connecting to)/im.test(stderr);
+  return /\b(dial (tcp|udp)|i\/o timeout|ETIMEDOUT|timeout awaiting|TLS handshake|connection (reset|refused|timed out)|client connection lost|GOAWAY|context deadline exceeded|broken pipe|no such host|network is unreachable|unexpected EOF|EOF$|error connecting to)/im.test(stderr);
 }
 
 /**
