@@ -14,6 +14,7 @@
 import { existsSync } from "node:fs";
 import { delimiter, join, relative } from "node:path";
 import type { JobConfig } from "@dodd/job-config";
+import { localDate } from "@dodd/core-lib/local-date";
 
 export interface RunContext {
   /** Code root — where job definitions (prompt.md) live. */
@@ -55,7 +56,7 @@ export function buildClaudeInvocation(cfg: JobConfig, ctx: RunContext): ClaudeIn
       `buildClaudeInvocation: job '${cfg.name}' has runner: ${cfg.runner}; only 'claude' jobs spawn claude -p (node jobs run their script directly).`,
     );
   }
-  const date = ctx.date ?? new Date().toISOString().slice(0, 10);
+  const date = ctx.date ?? localDate();
   const workspaceRoot = ctx.workspaceRoot ?? ctx.repoRoot;
   // The prompt lives in the job's definition folder, wherever its module sits.
   // Relative to the code root when code and workspace are one folder (today's
