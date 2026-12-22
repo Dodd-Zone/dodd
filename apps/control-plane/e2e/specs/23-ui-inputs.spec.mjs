@@ -303,24 +303,29 @@ describe("Switch", { concurrency: true }, () => {
     const example = ex("switch", "turns-at-once-goes-back-on-an-error");
     const control = example.getByRole("switch");
     const press = (name) => example.getByRole("button", { name, exact: true }).click();
-    const shows = async (on, what) => {
+    /** The state for assistive technology, the track, and beside it the error or else the word. */
+    const shows = async (on, what, failed = true) => {
       assert.equal(await control.isChecked(), on, what);
-      assert.ok(await example.getByText(on ? "On" : "Off", { exact: true }).isVisible(), what);
+      await becomes(control, "backgroundColor", rgb(on ? "emerald" : "raised"), what);
+      assert.deepEqual(await example.getByRole("alert").allTextContents(), failed ? ["Not saved; reverted"] : [], what);
+      const words = await Promise.all(["On", "Off"].map((word) => example.getByText(word, { exact: true }).isVisible()));
+      assert.deepEqual(words, failed ? [false, false] : [on, !on], what);
     };
     for (const what of ["an error", "the same error again"]) {
       await control.click();
-      await shows(false, "it turns at once");
+      await shows(false, "it turns at once", false);
       await press("Failed");
       await shows(true, what);
-      await example.getByRole("alert").waitFor();
     }
     await press("Failed");
     await shows(true, "the same error with no press between");
     await control.dblclick();
+    await shows(true, "two quick presses", false);
     await press("Failed");
     await shows(true, "an error after two quick presses");
     await control.click();
     await press("Saved");
+    await shows(false, "a success", false);
     await press("Failed");
     await shows(false, "an error after a success");
   });
