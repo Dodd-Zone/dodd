@@ -66,6 +66,12 @@ try {
     const t = verify(dir, { sources: table });
     check('P1 a test passes its own trusted-source table', t.ok && t.source === 'test-org', JSON.stringify(t));
     check('P1 the default table does not trust it', codeOf(verify(dir)) === 'untrusted-origin');
+    const one = (repo) => ({ community: { kind: 'github', host: 'github.com', owner: 'someone-else', repo } });
+    const url = 'https://github.com/someone-else/dodd-pack-fx-two.git';
+    check('P1 a source with a repo trusts that repository, in any letter case', trustedOrigin(url, { sources: one('Dodd-Pack-FX-Two') }).source === 'community');
+    const next = trustedOrigin(url, { sources: one('dodd-pack-fx') });
+    check('P1 and no other repository of its owner', !next.ok && next.where === 'github.com/someone-else/dodd-pack-fx-two', JSON.stringify(next));
+    check('P1 nor a repository of the same name elsewhere', !trustedOrigin('https://github.com/dodd-zone/dodd-pack-fx-two', { sources: one('dodd-pack-fx-two') }).ok);
   }
 
   // ------------------------------------------------------------------ P2 SSH aliases
