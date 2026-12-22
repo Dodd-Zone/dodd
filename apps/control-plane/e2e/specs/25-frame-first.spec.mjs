@@ -252,7 +252,7 @@ test("a failed source leaves the frame and the page whole", async () => {
   await sleep(500);
   const { page, problems, url, close } = await open(main, "phone");
   try {
-    await page.goto(url("/packs"));
+    await page.goto(url("/system?tab=versions"));
     const foot = await footOf(page);
     await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 15_000 });
     await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 5000 });

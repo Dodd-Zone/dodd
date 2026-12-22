@@ -6,7 +6,8 @@
 
 import { Button, InlineAlert, Row, Status, Switch } from "@dodd/ui";
 import { PackAboutBody } from "@/components/system/PackAbout";
-import { Inspector } from "@/components/ui/Inspector";
+import { RegisterInspector } from "@/components/register/RegisterInspector";
+import { useSplitMode } from "@/components/register/RegisterSplit";
 import { ListPage } from "@/components/page/ListPage";
 import { useLastView } from "@/components/page/use-last-view";
 import { useOpenRecord } from "@/components/page/use-open-record";
@@ -105,15 +106,18 @@ function VersionPanel({ id, page, presses, onClose }: { id: string; page: Versio
   const row = given && afterSwitch(given, presses[id]);
   const about = page.about[id];
   return (
-    <Inspector
-      open onClose={onClose} closeLabel="Back"
+    <RegisterInspector
+      mode={useSplitMode()} onClose={onClose} backLabel="Versions" recordKey={id === CORE_ID ? undefined : id}
+      tag={row ? <Status kind={row.state.kind} label={row.state.label} /> : null}
       title={about?.kind === "pack" ? about.pack.label : row?.name ?? id}
-      meta={row ? <><Status kind={row.state.kind} label={row.state.label} />{` · ${id === CORE_ID ? "" : `${id} `}${row.installed ?? "no version"}`}</> : "Not installed"}
+      meta={row ? row.installed ? `Version ${row.installed}` : "Version not known" : "Not installed"}
     >
-      {row && (presses[id]?.message || row.reasons.length > 0) ? (
-        <InlineAlert tone={presses[id]?.message && !presses[id].failed ? "info" : "warning"} text={presses[id]?.message ?? row.reasons.join(". ")} />
-      ) : null}
-      {id === CORE_ID && row ? <CoreAbout facts={page.core} newest={row.newest ?? row.newestNote} waiting={row.newer} /> : <PackAboutBody data={about ?? { kind: "missing", id }} />}
-    </Inspector>
+      <div className="dodd-versions-panel">
+        {row && (presses[id]?.message || row.reasons.length > 0) ? (
+          <InlineAlert tone={presses[id]?.message && !presses[id].failed ? "info" : "warning"} text={presses[id]?.message ?? row.reasons.join(". ")} />
+        ) : null}
+        {id === CORE_ID && row ? <CoreAbout facts={page.core} newest={row.newest ?? row.newestNote} waiting={row.newer} /> : <PackAboutBody data={about ?? { kind: "missing", id }} />}
+      </div>
+    </RegisterInspector>
   );
 }

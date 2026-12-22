@@ -32,6 +32,7 @@
 .dodd-versions [data-part='setting'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-md) var(--dodd-space-xl); }
 .dodd-versions [data-part='setting'] > p { flex: 1 1 320px; }
 
+.dodd-versions-panel { display: grid; gap: var(--dodd-space-lg); padding: var(--dodd-space-lg); }
 .dodd-versions-core { display: grid; gap: var(--dodd-space-xl); }
 .dodd-versions-core section { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
 .dodd-versions-core h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
