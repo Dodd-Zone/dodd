@@ -1259,14 +1259,14 @@ route writes nothing and answers 409 with a sentence in `error` and a `reason`:
 - `{ error, reason: "decided", at }`: it was decided meanwhile; `at` is the time, or null when
   the store keeps none. This one wins when it changed too.
 
-A question that was removed (404) and a candidate whose lesson id was taken since (400) carry
-`reason: "changed"` too. A refusal without `reason` is another one, for example the leak scan's, a
+A question that was removed (404) and a candidate whose own lesson id was taken since (400) carry
+`reason: "changed"` too; an id that the owner's edit of the draft leads to doesn't. A refusal without `reason` is another one, for example the leak scan's, a
 busy store, or an update of several files that was interrupted: its `error` says what to do.
 
 These calls sent twice are answered as done the second time: approving a lesson, a skill, a check
 or an app, applying a knowledge update, admitting or rejecting a lesson candidate, and the same
-answer or dismissal of a question with the same `request_id`. A merge, a restore and a decision on
-an idea from a session get `decided` the second time.
+answer or dismissal of a question with the same `request_id`. Accepting a candidate, a merge, a
+restore and a decision on an idea from a session get `decided` the second time.
 
 What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 (`lib/review-queue.ts`) builds the body and stops while something is missing:

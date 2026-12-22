@@ -359,7 +359,12 @@ async function main() {
     fs.rmSync(at(`.dodd/decisions/${byJob.id}.json`));
     lessonFile("check-the-port-first");
     for (const [call, status] of [[answer, 404], [accept, 400]] as const) assert.deepEqual((({ status: s, body }) => [s, body.reason])(await send(call)), [status, "changed"]);
-    for (const text of ["No frontmatter here.\n", "---\ntitle: [\n---\n\nBody.\n"]) {
+    const known = await act("candidate:c-new", "accept");
+    for (const edits of [{ id: "alpha" }, { title: "Alpha" }]) {
+      const own = await send({ ...known, body: { ...known.body, edits } });
+      assert.deepEqual([own.status, own.body.reason], [400, undefined], "the owner's own edit names a lesson that exists: the candidate is as it was shown");
+    }
+    for (const text of ["No frontmatter here.\n","---\ntitle: [\n---\n\nBody.\n"]) {
       put("content/vault/lessons/alpha/README.md", text);
       const merge = await send(await act("candidate:c-known", "merge"));
       assert.match(String(merge.body.error), /alpha.*frontmatter/);
@@ -378,6 +383,7 @@ async function main() {
     assert.equal(read(".dodd/lessons/queue.json"), admitted, "and nothing is written");
     assert.equal((await send({ ...accept.first!, body: { cid: "c-held", action: "admit" } })).status, 400, "without expected as before");
     assert.deepEqual((({ status, body }) => [status, body.approved])(await send(call)), [200, true]);
+    assert.deepEqual((({ status, body }) => [status, body.reason])(await send(call)), [409, "decided"], "accepted once: the same click again is told so");
     restore(clean);
   });
   await check("an issue whose text the leak scan complains about is posted only by \"Post anyway\", and only as it was previewed", async () => {

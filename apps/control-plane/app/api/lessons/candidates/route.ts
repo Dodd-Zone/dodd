@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { acceptCandidate, admitCandidate, approveLesson, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
+import { acceptCandidate, admitCandidate, approveLesson, lessonFromCandidate, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
@@ -93,7 +93,13 @@ export async function POST(req: Request) {
     if (shown) return shown;
     const msg = (err as Error).message;
     const status = /^no candidate|already|no lesson|must|required|limit|exists/.test(msg) ? 400 : 500;
-    // A shown candidate whose lesson id was taken since.
-    return NextResponse.json({ error: msg, ...(body.expected !== undefined && /^a lesson "[^"]+" already exists/.test(msg) ? CHANGED : {}) }, { status });
+    return NextResponse.json({ error: msg, ...(body.expected !== undefined && takenSince(cid, msg) ? CHANGED : {}) }, { status });
   }
+}
+
+/** The lesson id a shown candidate has itself was taken since. One that the owner's own edit led to is another matter. */
+function takenSince(cid: string, message: string): boolean {
+  const id = /^a lesson "([^"]+)" already exists/.exec(message)?.[1];
+  const item = id && readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
+  return !!item && lessonFromCandidate(item).id === id;
 }
