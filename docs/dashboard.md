@@ -198,13 +198,15 @@ The look is Carbon, the v0.50 design system.
 - **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
   `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
-  the list adds a history entry, so Back (a phone's back gesture) closes it; switching to
-  another record replaces it, so one Back still returns to the list. The ✕ and Escape go
+  the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
+  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  record replaces it, so one Back still returns to the list. The ✕ and Escape go
   back to the page of the dashboard you came from: the list, or the mission a task was
   opened from. They stay on the page and only drop the record when the entry before is the
   same page with anything else in its address (a filter or search changed while the record
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
-  without the Navigation API, so closing never leaves the dashboard. Today, a
+  without the Navigation API, so closing never leaves the dashboard. The page you land on
+  is read again, so a delete or a status change made just before closing shows. Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).

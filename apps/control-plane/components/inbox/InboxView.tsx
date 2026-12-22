@@ -7,7 +7,7 @@
 // the note out without making a task. Opening a note writes nothing. Pure of the data layer apart from the POSTs.
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { closeDetail } from "@/lib/use-detail-param";
 import { captureToInbox } from "@/lib/tasks-client";
@@ -92,8 +92,6 @@ export function InboxView({
   const selected = live?.id ?? null;
   const isOpen = live !== null || result !== null;
   const title = note?.title ?? "";
-  // The address already names a note: a row click moves to another record, which replaces the entry.
-  const named = open !== null || processed !== null || missing;
 
   async function archive(n: InboxNoteRow) {
     const ok = await askConfirm(`"${n.title}" leaves the Inbox and no task is created. It is kept under inbox/triaged/ with the reason.`, { title: "Archive this note?", confirmLabel: "Archive" });
@@ -120,13 +118,26 @@ export function InboxView({
       setStage({ id: n.id, step: "done", outcome, note: n });
       // The note leaves the Inbox: keep it in the address, so a reload shows the same result (processedNote on the server).
       // One navigation, never two: a refresh started right after a replace to the same address is dropped and leaves the list stale.
-      if (new URLSearchParams(window.location.search).get("note") === n.id) router.refresh();
+      const named = new URLSearchParams(window.location.search).get("note");
+      if (named === n.id) router.refresh();
+      // The default note was not in the address yet: push, or the list's own entry is lost and Close leaves the Inbox.
+      else if (!named) router.push(href(n.id, query), { scroll: false });
       else router.replace(href(n.id, query), { scroll: false });
     } catch (e) {
       await showNotice((e as Error).message, { title: draft.kind === "@task" ? "Could not create the task" : "Move failed" });
     } finally {
       setBusy(false);
     }
+  }
+
+  // A row click: push from the list, replace from another note. Read from the live address at click time, so a
+  // second click before the first lands does not count as moving between records that are not there yet.
+  function openRow(e: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    setPicked(id);
+    if (new URLSearchParams(window.location.search).has("note")) router.replace(href(id, query), { scroll: false });
+    else router.push(href(id, query), { scroll: false });
   }
 
   function close() {
@@ -228,7 +239,7 @@ export function InboxView({
                         <time className="ib-row-when" dateTime={n.when} title={`Captured ${noteStampZoned(n.when, zone)}`}>
                           {noteStamp(n.when, zone)}
                         </time>
-                        <Link href={href(n.id, query)} replace={named} className="ib-row-title" aria-current={n.id === selected ? "true" : undefined} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setPicked(n.id); }}>
+                        <Link href={href(n.id, query)} className="ib-row-title" aria-current={n.id === selected ? "true" : undefined} onClick={(e) => openRow(e, n.id)}>
                           {n.title}
                         </Link>
                         <span className="ib-row-text">{noteExcerpt(n)}</span>

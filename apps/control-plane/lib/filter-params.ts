@@ -31,7 +31,7 @@ export type FilterSpec = Record<string, TextParam | OneParam | ManyParam>;
 /** A parameter's value is a list when it takes several, else a string ("" for none). */
 export type FilterValues<S extends FilterSpec> = { [K in keyof S]: S[K] extends ManyParam ? string[] : string };
 
-/** Free text (the search box, `q`), trimmed. */
+/** Free text (the search box, `q`). Kept as typed, so a box bound to it takes a space; only spaces is nothing. */
 export const text = (): TextParam => ({ kind: "text" });
 /** One of `values`; `fallback` is the default. */
 export const one = (values: readonly string[], fallback = ""): OneParam => ({ kind: "one", values, fallback });
@@ -53,8 +53,8 @@ function raw(source: FilterSource, name: string): string {
 /** A value as the page may use it: unknown ones dropped, the default when nothing is left. */
 function clean(param: FilterSpec[string], value: string | readonly string[]): string | string[] {
   const parts = typeof value === "string" ? (param.kind === "text" ? [value] : value.split(",")) : value;
+  if (param.kind === "text") return (parts[0] ?? "").trim() ? parts[0]! : "";
   const trimmed = parts.map((v) => v.trim());
-  if (param.kind === "text") return trimmed[0] ?? "";
   const known = [...new Set(trimmed.filter((v) => param.values.includes(v)))];
   if (param.kind === "one") return known[0] ?? param.fallback;
   return known.length ? known : [...param.fallback];

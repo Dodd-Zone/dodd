@@ -6,7 +6,8 @@
 //
 //   open(id)   from the list: a new history entry (push), so Back closes it.
 //              From another open record: replace, so one Back still returns
-//              to the list.
+//              to the list. Which of the two is read from the live address: a
+//              replace while it names no record would take the list's own entry.
 //   close()    the ✕, Escape and the phone's Back (D17): when the entry before
 //              this one is a page of this app, go back to it, so a task opened
 //              from a mission closes onto the mission and a later Back does not
@@ -15,6 +16,9 @@
 //              changed while the record was open stays. Otherwise (also a deep
 //              link, a new tab, an entry from another site) replace the address
 //              with this page without the record, so closing never leaves the app.
+//              Either way the page is then read again: going back and rewriting
+//              the address both drop a refresh still in flight (a delete or a
+//              save just made), and going back shows what was rendered before.
 //
 // "The entry before" is read from the Navigation API (navigation.entries()),
 // which lists this origin's entries only. A browser without it gets replace.
@@ -25,13 +29,13 @@
 // useSearchParams, so nothing is fetched. It is also the only way that works on
 // Today: a router.push from "/" to "/?task=" is fetched but never committed.
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 type Router = ReturnType<typeof useRouter>;
 type Entry = { url: string | null; key: string };
 type NavigationLike = {
-  currentEntry: { index: number } | null;
+  currentEntry: { index: number; key: string } | null;
   entries(): Entry[];
   traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
 };
@@ -79,12 +83,19 @@ export function closeDetail(router: Router, param: string | string[], { shallow 
     // same entry again, so two presses cannot walk one page further (out of the app).
     const going = nav.traverseTo(back.key);
     going.committed.catch(() => {});
-    going.finished.catch(() => {});
+    // Once there (also if the promise rejects), and only if the user has not moved on: read the page again.
+    going.finished
+      .catch(() => {})
+      .then(() => {
+        if (nav.currentEntry?.key === back.key) router.refresh();
+      });
     return;
   }
   const target = withoutParam(here, param, here);
-  if (shallow) window.history.replaceState(null, "", target);
-  else router.replace(target, { scroll: false });
+  if (shallow) {
+    window.history.replaceState(null, "", target);
+    router.refresh();
+  } else router.replace(target, { scroll: false }); // a navigation: it reads the page itself
 }
 
 export function useDetailParam(param: string, { shallow = false }: { shallow?: boolean } = {}) {
@@ -92,22 +103,34 @@ export function useDetailParam(param: string, { shallow = false }: { shallow?: b
   const pathname = usePathname();
   const params = useSearchParams();
   const value = params.get(param);
+  // The record last asked for and not yet rendered: the next call compares with it, so Down then Up before the
+  // first move lands goes back to the first row instead of doing nothing.
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    asked.current = null;
+  }, [value]);
 
   const open = useCallback(
     (id: string) => {
-      if (id === value) return;
+      if (id === (asked.current ?? value)) return;
+      asked.current = id;
       // This page's address with the record set, the other query kept.
       const next = new URLSearchParams(params.toString());
       next.set(param, id);
       const href = `${pathname}?${next.toString()}`;
-      if (shallow) window.history[value ? "replaceState" : "pushState"](null, "", href);
-      else if (value) router.replace(href, { scroll: false });
+      // The live address, not `value`: useSearchParams lags behind it (a second key press before the first lands).
+      const held = new URL(window.location.href).searchParams.has(param);
+      if (shallow) window.history[held ? "replaceState" : "pushState"](null, "", href);
+      else if (held) router.replace(href, { scroll: false });
       else router.push(href, { scroll: false });
     },
     [param, params, pathname, router, shallow, value],
   );
 
-  const close = useCallback(() => closeDetail(router, param, { shallow }), [router, param, shallow]);
+  const close = useCallback(() => {
+    asked.current = null;
+    closeDetail(router, param, { shallow });
+  }, [router, param, shallow]);
 
   return { value, open, close };
 }

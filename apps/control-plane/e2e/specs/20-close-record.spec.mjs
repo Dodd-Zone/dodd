@@ -104,3 +104,94 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
     await at(list);
   }
 });
+
+const eventuallyLong = (fn) => eventually(fn, { timeout: 12_000 });
+
+/** A task of the mission, made through the API, so each flow has its own. */
+async function seed(page, base, title, extra = {}) {
+  const made = await page.request.post(`${base}/api/tasks`, { data: { title, links: [`[[${MISSION}]]`], ...extra } });
+  assert.equal(made.status(), 201, "the seed task was created");
+  return (await made.json()).id;
+}
+
+// The first arrow key on a list that names no record yet must not take the list's own history entry: Escape
+// would then go to the page before the list.
+for (const [name, list, param] of [["tasks", "/tasks?view=list", "task"], ["missions", "/missions", "mission"]]) {
+  flow(`address.keys.${name}`, { kinds: ["desktop"] }, async ({ page, base, go }) => {
+    await go("/");
+    await go(list);
+    await page.locator("[data-register-row]").first().focus();
+    await page.keyboard.press("ArrowDown");
+    await eventually(() => assert.ok(new URL(page.url()).searchParams.get(param), "the arrow key names a record"));
+    await settle(page);
+    await page.keyboard.press("Escape");
+    await eventually(() => assert.equal(page.url(), `${base}${list}`));
+    await page.waitForTimeout(500); // a navigation back would have landed by now
+    assert.equal(page.url(), `${base}${list}`);
+  });
+}
+
+// The same for the note the Inbox shows by default, when processing it is what first names it.
+flow("address.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
+  const text = `Close check ${Date.now()}`;
+  assert.equal((await page.request.post(`${base}/api/inbox`, { data: { text } })).status(), 201, "the seed note was captured");
+  await go("/");
+  await go("/inbox");
+  await page.locator(".c-inspector", { hasText: text }).waitFor({ state: "visible" });
+  assert.equal(page.url(), `${base}/inbox`, "the default note is not in the address");
+  await page.getByRole("button", { name: "Process note" }).click();
+  await page.locator("#process-submit").click();
+  await page.waitForURL(/[?&]note=/);
+  await settle(page);
+  await page.locator(".ib-buttons").getByRole("button", { name: "Close", exact: true }).click();
+  await eventually(() => assert.equal(page.url(), `${base}/inbox`));
+  // And the list it lands on has been read again: the processed note is gone.
+  await eventuallyLong(async () => assert.equal(await page.locator("a.ib-row-title", { hasText: text }).count(), 0, "the processed note is still listed"));
+});
+
+// Going back restores what was rendered before and drops a refresh still in flight, so close reads the page again.
+flow("address.stale-delete", { server: "rw" }, async ({ page, phone, base, go }) => {
+  const title = `Deleted on close, ${phone ? "phone" : "desktop"} ${Date.now()}`;
+  await seed(page, base, title);
+  const link = () => page.getByRole("link", { name: title, exact: true });
+  await go(FROM_MISSION);
+  await link().click();
+  await page.locator("button[aria-label='Delete task']").click();
+  await page.locator(".app-dialog .abtn--primary").click();
+  await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
+  await eventuallyLong(async () => assert.equal(await link().count(), 0, "the mission still lists the deleted task"));
+});
+
+// The same for a shallow page, where close only rewrites the address (Today after a deep link).
+flow("address.stale-delete-today", { server: "rw" }, async ({ page, phone, base, go }) => {
+  const title = `Deleted on Today, ${phone ? "phone" : "desktop"} ${Date.now()}`;
+  const id = await seed(page, base, title, { due: new Date().toLocaleDateString("en-CA") });
+  await go(`/?task=${id}`);
+  await page.locator("button[aria-label='Delete task']").click();
+  await page.locator(".app-dialog .abtn--primary").click();
+  await eventually(() => assert.equal(page.url(), `${base}/`));
+  await eventuallyLong(async () => assert.equal(await page.locator("main").getByText(title).count(), 0, "Today still lists the deleted task"));
+});
+
+flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go }) => {
+  const title = `Started on close, ${phone ? "phone" : "desktop"} ${Date.now()}`;
+  await seed(page, base, title);
+  await go(FROM_MISSION);
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const status = page.locator("button[aria-label^='Status:']");
+  await status.waitFor({ state: "visible" });
+  await settle(page);
+  // Hold the page's own re-reads, so the close always lands while the one after the save is in flight.
+  await page.route(/\/tasks\?/, async (route) => {
+    if (route.request().headers().rsc) await new Promise((r) => setTimeout(r, 1500));
+    await route.continue().catch(() => {});
+  });
+  await status.click();
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+  await page.getByRole("option", { name: "Doing" }).click();
+  await saved;
+  await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
+  await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
+  await eventuallyLong(async () => assert.match(await page.locator("li.mi-task", { hasText: title }).innerText(), /doing/i, "the mission still shows the old status"));
+});
