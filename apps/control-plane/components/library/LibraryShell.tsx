@@ -36,8 +36,13 @@ import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
 import { KIND_ICON, LibraryRegister } from "@/components/library/LibraryRegister";
 import { isTypingTarget, pageKeyAllowed } from "@/lib/shortcuts";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { dateInZone } from "@/lib/zone-time";
 
 const SEARCH_DEBOUNCE_MS = 180;
+
+const findItems = (term: string): Promise<ScanItem[]> =>
+  searchItems(term).then((res) => res.results.map((r) => ({ ...r.item, snippet: r.snippet, matchCount: r.matchCount }) as ScanItem));
 
 export function LibraryShell({
   data,
@@ -81,12 +86,14 @@ export function LibraryShell({
     return () => mq.removeEventListener("change", sync);
   }, []);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typedTerm = useRef(""); // what is typed in the search now, for refreshList
 
   // Search is the one list source that stays client-side: it is user-typed,
   // per-keystroke, and must not cost a page navigation. Everything else
   // (view / job / tag) is a URL change served by the server.
   useEffect(() => {
     const term = q.trim();
+    typedTerm.current = term;
     if (!term) {
       setSearchResults(null);
       setSearching(false);
@@ -95,12 +102,8 @@ export function LibraryShell({
     setSearching(true);
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(() => {
-      searchItems(term)
-        .then((res) =>
-          setSearchResults(
-            res.results.map((r) => ({ ...r.item, snippet: r.snippet, matchCount: r.matchCount }) as ScanItem),
-          ),
-        )
+      findItems(term)
+        .then(setSearchResults)
         .catch(() => setSearchResults([]))
         .finally(() => setSearching(false));
     }, SEARCH_DEBOUNCE_MS);
@@ -142,12 +145,6 @@ export function LibraryShell({
     document.querySelector('.lib-views [aria-current="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [data.activeView]);
 
-  const refreshAll = useCallback(() => router.refresh(), [router]);
-
-  useEffect(() => {
-    registerRefresh(refreshAll);
-  }, [registerRefresh, refreshAll]);
-
   // ---- the clock for row ages: the server's instant for the first render (so
   // hydration matches), then the browser's, once a minute, so an open tab and
   // rows refreshed in place keep honest ages.
@@ -165,30 +162,62 @@ export function LibraryShell({
   // "Failed to load item." for a ?item= link that had not been fetched yet.
   const [readerLoading, setReaderLoading] = useState(Boolean(activeId));
   const [readerError, setReaderError] = useState<string | null>(null);
-  // Bumped to re-read the open item in place (its links changed): no loading
-  // state, so an editor open in the reader keeps what you typed.
+  // Bumped to read the open item again where it is (refreshAll below).
   const [renderNonce, setRenderNonce] = useState(0);
-  const loadedId = useRef<string | null>(null);
-  const reloadRender = useCallback(() => setRenderNonce((n) => n + 1), []);
+  // The item whose text is on the screen.
+  const shownId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!activeId) {
       setRender(null);
-      loadedId.current = null;
+      shownId.current = null;
       return;
     }
     let cancelled = false;
-    if (loadedId.current !== activeId) setReaderLoading(true);
-    loadedId.current = activeId;
+    // Only a first reading says that it is loading, or that it failed. Reading the document on the screen
+    // again does neither: the text, the scroll position and what is typed in the editor stay.
+    const first = shownId.current !== activeId;
+    if (first) setReaderLoading(true);
     setReaderError(null);
     renderItem(activeId)
-      .then((d) => !cancelled && setRender(d))
-      .catch((e) => !cancelled && setReaderError((e as Error).message))
+      .then((d) => {
+        if (cancelled) return;
+        shownId.current = activeId;
+        setRender(d);
+      })
+      .catch((e) => !cancelled && first && setReaderError((e as Error).message))
       .finally(() => !cancelled && setReaderLoading(false));
     return () => {
       cancelled = true;
     };
   }, [activeId, renderNonce]);
+
+  // The list comes with the server's render. Alone, for a note that was deleted or moved: the open
+  // document is not asked for again.
+  const refreshList = useCallback(() => {
+    router.refresh();
+    // The results of a typed search are the browser's own copy: found again in place, and kept if that fails.
+    const term = typedTerm.current;
+    if (term) findItems(term).then((found) => typedTerm.current === term && setSearchResults(found)).catch(() => {});
+  }, [router]);
+  // "This document changed" (saved here, or the page is refreshed): the open document and the list.
+  const refreshAll = useCallback(() => {
+    setRenderNonce((n) => n + 1);
+    refreshList();
+  }, [refreshList]);
+  // A view that filters by status stops listing the mission, so name it in the address and it stays
+  // open. Replaced, not pushed: Back gets no extra step.
+  const onStatusChanged = useCallback(
+    (id: string) => {
+      if (id !== selectedId) router.replace(withParams({ item: id }), { scroll: false });
+      refreshAll();
+    },
+    [selectedId, router, withParams, refreshAll],
+  );
+
+  useEffect(() => {
+    registerRefresh(refreshAll);
+  }, [registerRefresh, refreshAll]);
 
   // A deep link (?item=) or a selection made elsewhere: bring its row into view once the list has it (D11).
   useEffect(() => {
@@ -485,10 +514,10 @@ export function LibraryShell({
               now={clock}
               onOpen={openItem}
               onProcess={openProcess}
-              onDeleted={refreshAll}
+              onDeleted={refreshList}
             />
           ) : (
-            <LibraryRegister items={items} activeId={activeId} now={clock} onOpen={openItem} onProcess={openProcess} onDeleted={refreshAll} />
+            <LibraryRegister items={items} activeId={activeId} now={clock} onOpen={openItem} onProcess={openProcess} onDeleted={refreshList} />
           )}
         </div>
       </section>
@@ -515,11 +544,9 @@ export function LibraryShell({
             requested={activeId}
             onOpen={openItem}
             onCaptureBroken={(slug) => openCapture({ presetSlug: slug })}
-            onMutated={refreshAll}
-            onReload={() => {
-              reloadRender();
-              refreshAll();
-            }}
+            onMutated={refreshList}
+            onReload={refreshAll}
+            onStatusChanged={onStatusChanged}
           />
           {selected && selected.kind !== "inbox-item" ? (
             <div className="kn-engine" role="note">
@@ -622,6 +649,7 @@ function GroupedRows({
   onProcess: (id: string) => void;
   onDeleted: () => void;
 }) {
+  const zone = useWorkspaceZone();
   // Formatted ONCE per row, not once per use. The row called displayTitle
   // three times (text, title attribute, hit-area tooltip) and summaryText
   // three more (render guard, title attribute, content), each of the latter
@@ -641,11 +669,11 @@ function GroupedRows({
         summary: summaryText(it.summary),
         summaryFull: summaryText(it.summary, 400),
         kind: kindLabel(it.kind),
-        day: dayLabel(it.date, it.mtime, now),
+        day: dayLabel(it.date, it.mtime, now, zone),
         age: ago(it.mtime, now),
         unread: it.kind === "report" && !it.reviewed,
       })),
-    [items, now],
+    [items, now, zone],
   );
 
   // Day grouping assumes the list is in date order, which every view is and
@@ -702,19 +730,16 @@ function GroupedRows({
   );
 }
 
-function dayLabel(date: string | undefined, mtime: number | undefined, now: number): string {
-  const iso = (date || "").slice(0, 10) || (mtime ? new Date(mtime).toISOString().slice(0, 10) : "");
+/** The feed's day heading, counted in the workspace's days (lib/zone-time.ts): a file without a date takes
+ *  the day its change falls on there, not in UTC. Exported for the Library's browser test. */
+export function dayLabel(date: string | undefined, mtime: number | undefined, now: number, zone?: string): string {
+  const iso = (date || "").slice(0, 10) || (mtime ? dateInZone(mtime, zone) : "");
   if (!iso) return "Undated";
-  const today = new Date(now);
   const asDate = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(asDate.getTime())) return iso;
-  const days = Math.round((startOfDay(today).getTime() - startOfDay(asDate).getTime()) / 86_400_000);
+  const days = Math.round((Date.parse(`${dateInZone(now, zone)}T00:00:00Z`) - Date.parse(`${iso}T00:00:00Z`)) / 86_400_000);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days < 7) return weekdayName(asDate);
   return longDate(asDate);
-}
-
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }

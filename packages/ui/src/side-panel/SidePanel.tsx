@@ -75,6 +75,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const over = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const target = useRef<HTMLElement>(null);
   const tooSoon = usePressGuard(record);
@@ -95,7 +96,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   useEffect(() => {
     if (drawn) asked.forEach((of, question) => { if (of !== record) asked.delete(question); });
   }, [drawn, record, asked]);
-  useRoom(root, top, bottom, hasFooter);
+  useRoom(root, top, over, bottom, drawn && state === 'error', hasFooter);
   usePanelScroll(root, record, wanted, form, takeFocus); // first, because focus may scroll too
   const keepFocus = usePanelFocus({ root, target, list, record, form, alone: wanted === 'page', takeFocus, onClose });
 
@@ -123,6 +124,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         aria-labelledby={hideTitle ? undefined : `${id}-title`} aria-label={hideTitle ? name : undefined}
         className={className ? `dodd-panel dodd-focus ${className}` : 'dodd-panel dodd-focus'} onClickCapture={guard} {...keepFocus}
       >
+        {state === 'loading' && drawn ? <span data-part="reading" aria-hidden /> : null}
         <div ref={top} data-part="header">
           <PanelHeader
             {...header} title={title} blank={blank} record={record} titleRef={heading} onRename={drawn ? onRename : undefined}
@@ -135,12 +137,11 @@ export function SidePanel(props: SidePanelProps): ReactElement {
               </>
             ) : undefined}
           />
-          {state === 'loading' && drawn ? <span data-part="reading" aria-hidden /> : null}
         </div>
         <div data-part="body" aria-busy={state === 'loading' || undefined}>
           {state === 'loading' && !drawn ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
           {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} /></div> : null}
-          {state === 'error' ? <div data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={target} /></div> : null}
+          {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={drawn ? undefined : target} /></div> : null}
           {drawn ? <Fragment key={record}>{children}</Fragment> : null}
         </div>
         {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}
