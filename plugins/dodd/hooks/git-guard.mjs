@@ -43,7 +43,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { decide, holdDecision, outwardDecision } from "./git-guard-lib.mjs";
+import { decide, holdDecision, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
@@ -118,13 +118,13 @@ export function evaluateGitGuard(input) {
     // No deny: a gh pr merge on a repo with a release hold in force is asked about (C-N3).
     if (!verdict && home) {
       const stateDir = stateDirOf(home);
-      verdict = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(cwd).repo?.toLowerCase() ?? null });
+      verdict = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(cwd, repoOfOrigin).repo });
     }
     // Ask before outward text (PR, issue, release, commit message) to dodd-zone/dodd
     // carries a local path, this machine's name or an org term. Its own fail-open.
     if (!verdict && process.env.DODD_OUTWARD_GUARD !== "0") {
       try {
-        verdict = outwardDecision(input, { scan, repoOf: (dir) => gitInfo(dir).repo ?? null });
+        verdict = outwardDecision(input, { scan, repoOf: (dir) => gitInfo(dir, repoOfOrigin).repo });
       } catch (e) {
         process.stderr.write(`dodd git-guard: outward-text check skipped (${e.message})\n`);
       }

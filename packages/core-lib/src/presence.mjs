@@ -65,9 +65,10 @@ export function readPresence(stateDir, session) {
 /**
  * Where a folder is in git, from files only (no git process): the checkout root,
  * the repo's common git dir (the same for a base clone and all its worktrees),
- * the branch, and owner/name of its origin remote. Nulls outside a repo.
+ * the branch, and owner/name of its origin remote. Nulls outside a repo. The address of the remote
+ * can hold a password, so it is never returned: a caller that reads it differently passes `readRepo`.
  */
-export function gitInfo(cwd) {
+export function gitInfo(cwd, readRepo = repoFromRemoteUrl) {
   const none = { worktree: null, gitDir: null, branch: null, repo: null };
   let dir = cwd ? path.resolve(cwd) : null;
   while (dir) {
@@ -104,7 +105,7 @@ export function gitInfo(cwd) {
         try {
           const cfg = fs.readFileSync(path.join(common, 'config'), 'utf8');
           const rm = /\[remote "origin"\][^[]*?\burl\s*=\s*(\S+)/.exec(cfg);
-          repo = rm ? repoFromRemoteUrl(rm[1]) : null;
+          repo = rm ? readRepo(rm[1]) : null;
         } catch {
           /* no config */
         }
