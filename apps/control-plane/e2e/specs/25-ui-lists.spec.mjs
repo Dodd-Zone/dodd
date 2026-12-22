@@ -53,7 +53,7 @@ describe("Lists", { concurrency: true }, () => {
 
   check("a narrow toolbar on a wide screen folds too", async ({ ex }) => {
     const [wide, narrow] = await Promise.all(["in-use", "in-use-narrow"].map((name) => style(ex("register-toolbar", name).locator(".dodd-toolbar-toggle"), "display")));
-    assert.deepEqual([wide, narrow], ["none", "inline-flex"]);
+    assert.deepEqual([wide, narrow], ["none", "flex"]);
   });
 
   check("choosing several works by keyboard, is announced, and gives focus back", async ({ page, ex, events }) => {
@@ -96,13 +96,17 @@ describe("Lists", { concurrency: true }, () => {
   check("show more: focus stays on the button while it loads and goes to the end with the last page", async ({ page, ex, events }) => {
     const place = ex("show-more", "three-pages");
     const button = place.locator(".dodd-show-more button");
+    await page.clock.install(); // the page stands still, so a slow machine can't end the loading between two presses
+    await page.clock.pauseAt(Date.now() + 60_000);
     await button.focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter"); // refused while loading
-    assert.equal(await place.locator(".dodd-show-more").getAttribute("data-state"), "loading");
+    assert.deepEqual([await place.locator(".dodd-show-more").getAttribute("data-state"), await events()], ["loading", ["more"]]);
+    await page.clock.runFor(200);
     await page.waitForFunction((e) => e.querySelectorAll(".dodd-row").length === 4, await place.elementHandle());
     assert.equal(await focused(page), await button.textContent());
     await page.keyboard.press("Enter");
+    await page.clock.runFor(200);
     await place.getByText("That's everything").waitFor();
     assert.deepEqual([await focused(page), await events()], ["That's everything", ["more", "more"]]);
   });
