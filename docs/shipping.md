@@ -339,10 +339,14 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 - **A PASS survives a clean merge of `stage`** (`council-carry.mjs`, run by the reporter job after the queue).
   When an approved PR only gets `stage` merged into it, the reporter posts the PASS on the new head by itself:
   `PASS T1 carried from <sha> pr=<n> base=stage@<sha>`. The new head must be a commit with two parents: the
-  first holds a trusted PASS for this PR, the second is in the history of `refs/heads/stage`. Its tree must be exactly the one
-  `git merge-tree --write-tree` gives for the two (no conflict, nothing added). A head that has any
-  `dodd/council` status keeps it. A PR that changes `ci.yml`, or whose tier is heavier now than the one
-  reviewed, is reviewed again, and so is a rebase, a squash or a conflict solved by hand. CI runs on the new head as always.
+  first holds a trusted PASS for this PR, the second is a commit `refs/heads/stage` itself pointed at (on its first-parent
+  chain; unfinished commits of merged branches don't count). Its tree must be exactly the one
+  `git merge-tree --write-tree` gives for the two (no conflict, nothing added), and merged into the tip of `stage` it must
+  give the same tree as the approved commit. A head that has any `dodd/council` status keeps it. To withdraw an approval,
+  post the FIX on the approved commit too, or push a new commit: a FIX only on the merge commit is gone
+  when the same merge is made again. A PR that changes `ci.yml`, or whose tier is heavier now than the one
+  reviewed, is reviewed again, and so is a rebase, a squash or a conflict solved by hand. CI runs on the new head as always;
+  the evidence pack stays the one of the reviewed commit. After a release, a merge of a `stage` commit from before it needs a review.
   When a lookup fails, nothing is posted and the next run tries again. The reasons are in the job's log and under
   `carries` in its `last-run.json`. The commits are fetched, never checked out, into
   `.dodd/cache/council-queue-reporter/repo.git`, which can be deleted at any time. It needs git 2.38 or newer.

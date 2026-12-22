@@ -1,13 +1,16 @@
 // Carry a council PASS over a clean merge of `stage` (docs/shipping.md, "A PASS survives a clean merge of stage"). A pull request that
-// was approved and then only got `stage` merged into it holds nothing the council did not see: its own reviewed content, and
-// commits that are already in `stage`. council-queue-reporter.mjs calls carryOnce after it judged the merge queue.
+// was approved and then only got `stage` merged into it lands as the council approved it. council-queue-reporter.mjs calls carryOnce
+// after it judged the merge queue.
 //
 // The new head gets the PASS only when all of this holds; anything else, and any lookup that fails, posts nothing and says why:
 //   - the pull request is open, targets `stage` and its head carries no dodd/council status at all (a FIX or HOLD stays);
 //   - the head is a commit with exactly two parents, and the first one carries a trusted PASS for this pull request (trustedCouncilPass);
-//   - the second parent is in the history of refs/heads/stage;
+//   - the second parent is a commit refs/heads/stage itself pointed at: it is on the first-parent chain of the tip. The rest of the
+//     history does not count: it holds the unfinished states of every merged branch, which nobody approved;
 //   - the head's tree is exactly what `git merge-tree --write-tree` gives for the two parents, with no conflict: an edit slipped
 //     into the merge commit, or a conflict solved by hand, gives another tree;
+//   - merged into the tip of `stage`, the head gives the same tree as the approved commit does: with several merge bases, git can bring
+//     back an old line that both of them had left behind;
 //   - the pull request does not change ci.yml (council-status lints that file against the base; here nothing does);
 //   - the tier computed now is not heavier than the tier that was reviewed;
 //   - head, base and the old PASS are unchanged when they are read again right before the post.
@@ -18,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CI_FILE } from './lib/ci-attest.mjs';
 import { computeTier, lighter } from './lib/council-pass.mjs';
-import { INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
+import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
 import { runGh } from './lib/gh.mjs';
 
 /** No new proof starts this long after the first one: the reporter's job ends after two minutes, and the queue comes first. */
@@ -47,6 +50,15 @@ export function mergedHeads(repo, env) {
   return out;
 }
 
+/** Does <sha> carry no dodd/council status at all? Throws when GitHub's page is full: an older FIX could be on the next one. */
+function noVerdict(repo, sha, env) {
+  const list = ghApi(`repos/${repo}/commits/${sha}/statuses?per_page=100`, { env });
+  if (!Array.isArray(list)) throw new Error('unreadable list of statuses');
+  if (list.some((s) => s.context === COUNCIL_CONTEXT)) return false;
+  if (list.length >= 100) throw new Error('the head has too many statuses to know whether the council judged it');
+  return true;
+}
+
 /** The tier a PASS was given for, from its description ("PASS T1 ..."; "T1 (computed T2)" was reviewed as T1). Null when it names none. */
 export const reviewedTier = (description) => /^PASS (T[123])\b/.exec(String(description ?? ''))?.[1] ?? null;
 
@@ -56,7 +68,7 @@ function git(dir, args, { timeoutMs = 30_000 } = {}) {
   // Nothing from the caller's git setup: no GIT_DIR, no injected or user config, no credentials, no prompt.
   for (const k of Object.keys(env)) if (/^(GIT_|SSH_ASKPASS$|GH_TOKEN$|GITHUB_TOKEN$)/i.test(k)) delete env[k];
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: NO_CONFIG, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:file', GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' });
-  const r = spawnSync('git', ['--git-dir', dir, '-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', ...args], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26, windowsHide: true });
+  const r = spawnSync('git', ['--git-dir', dir, '-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', '-c', `core.attributesFile=${NO_CONFIG}`, ...args], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26, windowsHide: true });
   if (r.error) throw new Error(`git ${args[0]} could not run (${r.error.code ?? r.error.message})`);
   return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim().split('\n')[0] ?? '' };
 }
@@ -66,9 +78,18 @@ const must = (dir, args, opts) => {
   return r.out;
 };
 
+/** The tree of merging <b> into <a>, or null when they conflict. */
+function mergedTree(dir, a, b) {
+  const r = git(dir, ['merge-tree', '--write-tree', '--no-messages', a, b]);
+  if (r.status === 1) return null;
+  if (r.status !== 0 || !SHA_RE.test(r.out)) throw new Error(`git merge-tree failed: ${r.err || `exit ${r.status}`} (it needs git 2.38 or newer)`);
+  return r.out;
+}
+
 /**
- * Is <head> exactly the clean merge of a commit of `stage` into its first parent <reviewed>? Returns { ok, why }. Reads the commits
- * from <url> into the bare repository <dir> (made when missing). Throws when git or the fetch fails: nothing is known then.
+ * Is <head> exactly the clean merge of a commit `stage` pointed at into its first parent <reviewed>? Returns { ok, why }. Reads the commits
+ * from <url> into the bare repository <dir> (made when missing; removed when a fetch fails, since a damaged copy would fail for ever).
+ * Throws when git or the fetch fails: nothing is known then.
  */
 export function cleanStageMerge({ dir, url, head, reviewed }) {
   for (const s of [head, reviewed]) if (!SHA_RE.test(s ?? '')) throw new Error('a full commit SHA is needed');
@@ -77,18 +98,22 @@ export function cleanStageMerge({ dir, url, head, reviewed }) {
     must(dir, ['init', '--quiet', '--bare', '--template=']);
   }
   const STAGE = 'refs/carry/stage';
-  must(dir, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: 40_000 });
+  try {
+    must(dir, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: 40_000 });
+  } catch (e) {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    throw e;
+  }
   const parents = must(dir, ['rev-list', '--no-walk', '--parents', head]).split(' ').slice(1);
   if (parents.length !== 2) return { ok: false, why: `the head has ${parents.length} parent(s), not two` };
   if (parents[0] !== reviewed) return { ok: false, why: `the head's first parent is ${parents[0].slice(0, 7)}, not the approved ${reviewed.slice(0, 7)}` };
-  const inStage = git(dir, ['merge-base', '--is-ancestor', parents[1], STAGE]);
-  if (inStage.status === 1) return { ok: false, why: `it merges ${parents[1].slice(0, 7)}, which is not in ${INTEGRATION_BRANCH}` };
-  if (inStage.status !== 0) throw new Error(`git merge-base failed: ${inStage.err || `exit ${inStage.status}`}`);
-  const merged = git(dir, ['merge-tree', '--write-tree', '--no-messages', parents[0], parents[1]]);
-  if (merged.status === 1) return { ok: false, why: `${INTEGRATION_BRANCH} does not merge into the approved commit without a conflict` };
-  if (merged.status !== 0 || !SHA_RE.test(merged.out)) throw new Error(`git merge-tree failed: ${merged.err || `exit ${merged.status}`} (it needs git 2.38 or newer)`);
+  if (!must(dir, ['rev-list', '--first-parent', STAGE]).split('\n').includes(parents[1])) return { ok: false, why: `it merges ${parents[1].slice(0, 7)}, which ${INTEGRATION_BRANCH} never pointed at` };
+  const merged = mergedTree(dir, parents[0], parents[1]);
+  if (!merged) return { ok: false, why: `${INTEGRATION_BRANCH} does not merge into the approved commit without a conflict` };
   const tree = must(dir, ['rev-parse', '--verify', `${head}^{tree}`]);
-  if (tree !== merged.out) return { ok: false, why: `the merge commit holds more than the clean merge of ${INTEGRATION_BRANCH}` };
+  if (tree !== merged) return { ok: false, why: `the merge commit holds more than the clean merge of ${INTEGRATION_BRANCH}` };
+  const approvedLands = mergedTree(dir, STAGE, reviewed);
+  if (!approvedLands || mergedTree(dir, STAGE, head) !== approvedLands) return { ok: false, why: `it would not land in ${INTEGRATION_BRANCH} as the approved commit does` };
   return { ok: true, why: '' };
 }
 
@@ -103,7 +128,7 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
   for (const { number, head, parents: [reviewed] } of mergedHeads(repo, env)) {
     let row = null;
     try {
-      if (councilStatusOf(repo, head, env)) continue;
+      if (!noVerdict(repo, head, env)) continue;
       const passOf = () => {
         const status = councilStatusOf(repo, reviewed, env);
         return { status, ...trustedCouncilPass(status, posters, number) };
@@ -134,7 +159,7 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
       // The last look: a push, a retarget or a FIX that came meanwhile wins.
       const last = prNow(repo, number, env);
       const again = passOf();
-      if (last.state !== 'open' || last.head !== head || last.base !== before.base || last.baseSha !== before.baseSha || !again.ok || again.status.description !== old.status.description || councilStatusOf(repo, head, env)) {
+      if (last.state !== 'open' || last.head !== head || last.base !== before.base || last.baseSha !== before.baseSha || !again.ok || again.status.description !== old.status.description || !noVerdict(repo, head, env)) {
         row.reason = 'the pull request or its approval changed right before the post';
         continue;
       }

@@ -28,8 +28,10 @@ process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetri
 // --- the repository
 const repo = path.join(tmp, 'repo');
 const gitEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+let clock = 1700000000; // every commit gets a later date: the order of several merge bases does not depend on the machine
 const git = (...args) => {
-  const r = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { env: gitEnv, encoding: 'utf8', windowsHide: true });
+  const at = `${clock += 60} +0000`;
+  const r = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { env: { ...gitEnv, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }, encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}${r.stdout}`);
   return r.stdout.trim();
 };
@@ -71,6 +73,34 @@ from(conflicting);
 spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', stage1], { env: gitEnv, windowsHide: true });
 const solved = commit({ 'a.txt': text({ 2: 'solved by hand' }) }, 'Merge stage, conflict solved');
 check('fixture: the conflict was real, and the solved merge has two parents', git('rev-list', '--no-walk', '--parents', solved).split(' ').length === 3);
+// An unfinished state of a landed branch is in the history of stage, but stage never pointed at it.
+const land = (branch) => { git('checkout', '-q', 'stage'); git('merge', '-q', '--no-ff', '-m', 'Merge pull request', branch); return git('rev-parse', 'HEAD'); };
+from(root);
+const takesFix = commit({ 'b.txt': 'fixed\n' }, 'the fix');
+const undoesFix = commit({ 'b.txt': 'b\n' }, 'work in progress: undo it');
+const stage3 = land(takesFix);
+const landedLater = land(merge(undoesFix, stage3));
+from(merge(takesFix, stage3));
+const approvedB = commit({ 'g.txt': 'g\n' }, 'another reviewed change');
+const oldState = merge(approvedB, undoesFix);
+const honest = merge(approvedB, landedLater);
+check('fixture: the unfinished state brings the old line back, although stage and the approved commit have the fix', git('show', `${oldState}:b.txt`) === 'b' && git('show', `${approvedB}:b.txt`) === 'fixed' && git('show', 'refs/heads/stage:b.txt') === 'fixed' && git('merge-base', '--is-ancestor', undoesFix, 'refs/heads/stage') === '');
+// stage itself had a line, took it back, and got it again from a branch the approved commit also holds
+git('checkout', '-q', 'stage');
+const had = commit({ 'h.txt': 'good\n' }, 'stage: good');
+from(landedLater);
+const sameLine = commit({ 'h.txt': 'good\n' }, 'a branch with the same line');
+git('checkout', '-q', 'stage');
+const tookBack = commit({ 'h.txt': 'old\n' }, 'stage: old again');
+from(tookBack);
+git('merge', '-q', '--no-ff', '--no-commit', '-X', 'theirs', sameLine);
+write({ 'h.txt': 'good\n' });
+git('add', '-A');
+git('commit', '-q', '-m', 'the branch, landed');
+git('branch', '-f', 'stage', 'HEAD');
+from(merge(sameLine, had));
+const approvedC = commit({ 'i.txt': 'i\n' }, 'a third reviewed change');
+const takenBack = merge(approvedC, tookBack);
 git('tag', 'stage', elsewhere); // a tag with the branch's name must not stand in for it
 from(root);
 
@@ -85,7 +115,10 @@ refuses('one more file in the merge commit', prove(extraFile), /more than the cl
 refuses('a reviewed file changed in the merge commit', prove(changedLine), /more than the clean merge/);
 refuses('a merge that leaves the changes of stage out', prove(ours), /more than the clean merge/);
 refuses('a conflict solved by hand', prove(solved, conflicting), /without a conflict/);
-refuses('a merge of a branch that is not stage, also when a tag is called stage', prove(otherBranch), /not in stage/);
+refuses('a merge of a branch that is not stage, also when a tag is called stage', prove(otherBranch), /never pointed at/);
+refuses('an unfinished commit of a branch that landed in stage', prove(oldState, approvedB), /never pointed at/);
+check('the same pull request with an honest merge of stage is accepted', prove(honest, approvedB).ok === true, prove(honest, approvedB));
+refuses('a real older state of stage that would undo something when it lands', prove(takenBack, approvedC), /would not land in stage as the approved commit does/);
 refuses('a rebase', prove(rebased), /1 parent/);
 refuses('three parents', prove(three), /3 parent/);
 refuses('the approved commit as the second parent', prove(swapped), /first parent/);
@@ -93,6 +126,9 @@ refuses('two merges at once, against the commit before both', prove(cleanTwice),
 check('an unknown commit or an unreachable repository throws: nothing is known', /git fetch failed/.test(prove('9'.repeat(40)).threw ?? '')
   && /git fetch failed/.test((() => { try { cleanStageMerge({ dir, url: `${url}-gone`, head: clean, reviewed: approved }); } catch (e) { return e.message; } })() ?? ''));
 check('the copy is bare and has no hooks', fs.existsSync(path.join(dir, 'HEAD')) && !fs.existsSync(path.join(dir, 'hooks')) && !fs.existsSync(path.join(dir, 'a.txt')));
+fs.writeFileSync(path.join(dir, 'HEAD.lock'), '');
+fs.rmSync(path.join(dir, 'objects'), { recursive: true });
+check('a damaged copy fails once and is made new', /git \w+ failed/.test(prove(clean).threw ?? '') && prove(clean).ok === true);
 check('reviewedTier reads what council-status writes', reviewedTier('PASS T1 (computed T2) scores 9 pr=7') === 'T1' && reviewedTier('PASS T3 carried from abcdef1 pr=7') === 'T3' && reviewedTier('PASS scores 9') === null && reviewedTier('FIX T1') === null);
 
 // --- the whole pass, over the stub
@@ -139,6 +175,7 @@ nothing('a PASS against another branch', { old: status({ description: `PASS T1 p
 nothing('a PASS from somebody else', { old: status({ creator: { login: 'someone', id: 42 } }) });
 nothing('a PASS from the Actions token', { old: status({ creator: { login: 'github-actions[bot]', id: 5001 } }) });
 nothing('the new head already has a FIX', { statuses: { [clean]: [status({ state: 'failure' })] } });
+nothing('more statuses on the new head than one page shows', { statuses: { [clean]: Array.from({ length: 100 }, (_, i) => ({ context: `other/${i}`, state: 'success', description: '', creator: { login: 'x', id: 1 } })) } }, { outcome: 'retry', rowReason: /too many statuses/ });
 nothing('a head with one parent', { head: rebased, parents: [stage1] });
 nothing('content that was not reviewed', { head: extraFile }, { rowReason: /more than the clean merge/ });
 nothing('GitHub names other parents than the commit has', { head: swapped }, { rowReason: /first parent/ });
