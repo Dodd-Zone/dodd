@@ -73,16 +73,9 @@ function withoutT3Note(text) {
   return cut ? '' : rest;
 }
 
-// The mask takes the square of a text's length: a megabyte pasted in one piece would hold the whole list.
-const TITLE_READ = 2000;
-
-/** A text as a title. Masked before it is cut to its length, and without the word the first cut went through:
- *  a piece of a secret is one the mask doesn't know. */
-function titleOf(value) {
-  const text = String(value);
-  if (text.length <= TITLE_READ) return maskSecrets(text).slice(0, 240);
-  const head = maskSecrets(text.slice(0, TITLE_READ));
-  return (head.length > 240 ? head : `${head.slice(0, head.search(/\S*$/))}•••`).slice(0, 240);
+/** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
+function titleOf(text) {
+  return maskSecrets(text).slice(0, 240);
 }
 
 // Where a session ran, from what the harness writes about itself: Claude Code's
@@ -121,7 +114,9 @@ function escapeRegex(s) {
 // name, a Bearer or Basic credential, a GitHub token, a JWT (one part of it is
 // enough here), and long base64 or hex runs.
 // Hyphenated slugs and UUIDs are left alone (the hyphens break the run).
-const SECRET_KV = /\b([\w.-]*(?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential)[\w.-]*)(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
+// It starts at the word itself, and what may follow has a limit: a pattern for the whole name takes the
+// square of a text's length, minutes for a megabyte in one piece.
+const SECRET_KV = /((?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential)[\w.-]{0,200})(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
 const SECRET_SCHEME = /\b(Bearer|Basic)\s+[\w.~+\/=-]{8,}/gi;
 const SECRET_JWT = [{ id: 'token-jwt', re: /\beyJ[\w-]{8,}(?:\.[\w-]+){0,2}/g }];
 const SECRET_RUN = /[A-Za-z0-9+\/=_]{32,}/g;
