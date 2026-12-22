@@ -29,7 +29,7 @@ import path from 'node:path';
 import { TRUSTED_SOURCES, parsePackManifest } from '../../../packages/core-lib/src/pack-host.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
-const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 /** Run a program (with `input` on stdin and `env` when given); stdout as text, or a throw on a non-zero exit. Tests replace it. */

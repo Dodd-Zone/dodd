@@ -13,6 +13,7 @@ summary: "Trust one pack repository outside Dodd-Zone — `dodd packs trust <own
   - a release whose tag moved to another commit. A deleted tag is shown, not refused;
   - a release without an attestation, or one that could not be checked, when earlier ones had it;
   - a release that is too large, or whose files have other names on Windows or macOS;
+  - a pack with more npm packages of its own than the one in its root, because Dodd can't check their install scripts yet;
   - a pack that says it needs install scripts. **A package that needs one without saying so is not found here.**
 - Reading a repository runs nothing from it. For a private repository Dodd uses the sign-in that Git and `gh` already have. It stores no token and shows none.
 - `dodd packs untrust <id>` removes the record, also when a later Dodd-Zone pack took the ID. An installed copy keeps running. With `--stop` the pack is also switched off.
