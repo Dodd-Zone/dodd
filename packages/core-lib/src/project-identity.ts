@@ -373,7 +373,10 @@ export function updateProjectMetadata(workspaceRoot: string, projectKey: string,
     }
     const { aliases: _aliases, ...rest } = patch.data;
     const text = patchYamlText(original, { ...rest, ...(patch.data.aliases || oldName.length ? { aliases: nextAliases } : {}) });
-    const next = ProjectManifestSchema.safeParse(parseDocument(text).toJS({ maxAliasCount: 0 }));
+    const source = parseDocument(original).contents, edited = parseDocument(text);
+    // The patch works on whole lines: a mapping written between braces would lose or break fields.
+    if ((isMap(source) && source.flow) || edited.errors.length) throw new ProjectRegistryError("invalid", "This project.yaml can't be changed here, for example when it is written between braces. Edit the file by hand.");
+    const next = ProjectManifestSchema.safeParse(edited.toJS({ maxAliasCount: 0 }));
     if (!next.success || next.data.key !== projectKey) throw new ProjectRegistryError("invalid", "The edited project manifest is invalid.");
     if (Buffer.byteLength(text) > LIMIT) throw new ProjectRegistryError("invalid", "The registry exceeds the size limit.");
     writeFileAtomic(file, bom ? `\uFEFF${text}` : text, "utf8");
