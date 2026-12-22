@@ -452,6 +452,20 @@ that finds the file changed since the page loaded says so beside the section and
 manifest elsewhere that is not valid (it is named). The key and the repositories are shown, not edited here;
 an old name stays as an alias. A project with no `project.yaml` shows what it needs instead of a form.
 
+**One settings form** (`GET` and `PUT /api/projects/<KEY>/settings`; no page uses it yet) is the same for a
+project with a `project.yaml` (`kind: "file"`) and one that is only in the task settings (`kind: "settings"`).
+It gives `revision`, `values` (name, description, status, color, aliases, defaultTab), `editable` (what this kind
+can store, "logo" included), `logo`, `folder`, `repositories` (the `repos` of `project.yaml`, with the folder
+`.dodd/machine.yaml` binds and `missing` when it is not on this PC) and `unread`. A save sends
+`{ ifRevision, patch, logo }`: only changed values, `null` or an empty text to clear an optional one, and `logo`
+as `{ type, data }` (base64, the limits below) or `null` to name none. It is one result: everything is stored or
+nothing. The image is written under a name made of its bytes, never over another file, then `project.yaml`; a
+settings entry is changed in place, so comments stay. A value the kind can't store, a removed alias and a name
+another project has are refused (422 `issues`), a changed project is 409 `reason: "changed"`, a held lock 503.
+While a `project.yaml` that can't be read may own a settings entry, the entry is shown with `editable: []` and
+the file named in `unread`.
+Only the dashboard page's own request may write.
+
 **Branding** is per field: the Carbon defaults first, then the project's `branding`, with no third layer.
 `accent` becomes `--project-accent` on the project's content region only: it colours markers and borders,
 never text, status colours, the rail or any Review control. `logo` is a path inside the project folder (no
@@ -1683,6 +1697,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | One settings form for a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |

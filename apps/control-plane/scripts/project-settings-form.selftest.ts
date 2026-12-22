@@ -1,0 +1,382 @@
+// @selftest react-server
+// Self-test: GET and PUT /api/projects/<KEY>/settings (RD-40) on a made-up workspace, for a project with a
+// project.yaml and for one that is only in the task settings: one save is one result (also when the second write
+// fails), nothing typed is dropped silently, comments stay, only the dashboard's own page writes.
+// Run: node --conditions=react-server --import tsx scripts/project-settings-form.selftest.ts
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-settings-")));
+const workspace = path.join(temp, "ws");
+const clone = path.join(temp, "clone");
+fs.mkdirSync(clone, { recursive: true });
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
+for (const key of ["DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES", "DODD_WORKSPACE", "DODD_STAGING"]) delete process.env[key];
+
+const at = (rel: string) => path.join(workspace, rel);
+const read = (rel: string) => fs.readFileSync(at(rel), "utf8");
+const put = (rel: string, text: string | Uint8Array) => {
+  fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
+  fs.writeFileSync(at(rel), text);
+};
+
+const ATLAS = "content/projects/atlas/project.yaml";
+const SETTINGS = "content/tasks/settings.yaml";
+const MACHINE = ".dodd/machine.yaml";
+const atlas = `# Atlas, by hand
+version: 1
+key: ATL
+name: Atlas  # shown on the page
+status: active
+purpose: Maps.
+branding:
+  accent: "#2255aa"
+  fonts: {display: serif}  # kept
+repos:
+  - id: app
+    remote: sample/app
+  - id: docs
+    remote: sample/docs
+  - id: tools
+    remote: sample/tools
+`;
+const settings = `# Our projects, by hand
+projects:
+  # the side one
+  - key: SID
+    name: Side  # short
+    description: A side thing
+    dir: /work/side
+  - {key: FLO, name: Flow}
+  # not to be touched
+  - key: LAB
+    name: "Lab"
+    aliases: [laboratory]
+`;
+const seed = () => {
+  fs.rmSync(workspace, { recursive: true, force: true });
+  put(ATLAS, atlas);
+  put("content/projects/bare/project.yaml", "version: 1\nkey: BARE\nname: Bare\n");
+  put(SETTINGS, settings);
+  put(MACHINE, `version: 1\nprojects:\n  ATL:\n    repos:\n      app: {base: ${JSON.stringify(clone)}}\n      docs: {base: ${JSON.stringify(path.join(temp, "gone"))}}\n`);
+};
+
+/** Every file and folder of the workspace with its bytes. */
+const snapshot = () => Object.fromEntries(fs.readdirSync(workspace, { recursive: true, withFileTypes: true }).map((e) => {
+  const file = path.join(e.parentPath, e.name);
+  return [path.relative(workspace, file).replaceAll("\\", "/"), e.isFile() ? createHash("sha256").update(fs.readFileSync(file)).digest("hex") : "folder"];
+}).filter(([rel]) => !rel.startsWith(".dodd/locks")));
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("made-up")]);
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+const image = (bytes: Buffer, type = "image/png") => ({ type, data: bytes.toString("base64") });
+
+/** Make the atomic rename onto `target` fail, instead of the write or after it, until the answer is called. */
+function breakWrite(target: string, when: "instead" | "after") {
+  const rename = fs.renameSync;
+  fs.renameSync = ((from: string, to: string) => {
+    if (path.resolve(String(to)) !== path.resolve(at(target))) return rename(from, to);
+    if (when === "after") rename(from, to);
+    else fs.rmSync(from);
+    throw Object.assign(new Error("made-up disk failure"), { code: "ENOSPC" });
+  }) as typeof fs.renameSync;
+  syncBuiltinESMExports();
+  return () => { fs.renameSync = rename; syncBuiltinESMExports(); };
+}
+
+const HOST = "127.0.0.1:38472";
+const BROWSER: Record<string, string> = { host: HOST, origin: `http://${HOST}`, "sec-fetch-site": "same-origin", "content-type": "application/json" };
+
+let passed = 0;
+const check = async (name: string, fn: () => unknown) => { seed(); await fn(); passed += 1; console.log(`  ok  ${name}`); };
+
+void (async () => {
+  const route = await import("../app/api/projects/[key]/settings/route");
+  const { GET: logoRoute } = await import("../app/api/projects/[key]/assets/logo/route");
+  const { middleware } = await import("../middleware");
+  const { takeLock, releaseLock } = await import("../../../packages/core-lib/src/locks.mjs");
+  const context = (key: string) => ({ params: Promise.resolve({ key }) });
+  const url = (key: string) => `http://${HOST}/api/projects/${key}/settings`;
+  const get = async (key: string) => {
+    const res = await route.GET(new Request(url(key), { headers: { host: HOST } }), context(key));
+    return { status: res.status, body: await res.json() };
+  };
+  const send = async (key: string, body: unknown, headers = BROWSER) => {
+    const res = await route.PUT(new Request(url(key), { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), context(key));
+    return { status: res.status, body: await res.json() };
+  };
+  const revision = async (key: string) => (await get(key)).body.revision as string;
+  const save = async (key: string, rest: object) => send(key, { ifRevision: await revision(key), ...rest });
+  const fields = (body: { issues?: { field: string }[] }) => (body.issues ?? []).map((i) => i.field).sort();
+  /** A save that must be refused and change nothing. */
+  const refused = async (key: string, rest: object, status: number, names?: string[]) => {
+    const ifRevision = await revision(key);
+    const before = snapshot();
+    const res = await send(key, { ifRevision, ...rest });
+    assert.equal(res.status, status, JSON.stringify([rest, res.body]).slice(0, 400));
+    if (names) assert.deepEqual(fields(res.body), names, JSON.stringify(res.body));
+    assert.deepEqual(snapshot(), before, JSON.stringify(rest).slice(0, 200));
+    return res.body;
+  };
+
+  await check("the same form for both kinds", async () => {
+    const file = (await get("ATL")).body;
+    assert.deepEqual(file.values, { name: "Atlas", description: "Maps.", status: "active", color: "#2255aa", aliases: [], defaultTab: null });
+    assert.deepEqual(file.editable, ["name", "description", "status", "color", "aliases", "defaultTab", "logo"]);
+    assert.equal(file.kind, "file");
+    assert.equal(file.folder, at("content/projects/atlas"));
+    assert.deepEqual([file.logo, file.unread], [null, []]);
+    const entry = (await get("SID")).body;
+    assert.deepEqual(entry.values, { name: "Side", description: "A side thing", status: null, color: null, aliases: [], defaultTab: null });
+    assert.deepEqual(entry.editable, ["name", "description", "color", "aliases"]);
+    assert.deepEqual([entry.kind, entry.folder, entry.logo, entry.repositories], ["settings", "/work/side", null, []]);
+    for (const key of ["NOPE", "nope", "../x"]) assert.equal((await get(key)).status, 404, key);
+    assert.equal((await send("NOPE", { ifRevision: "x" })).status, 404);
+  });
+
+  await check("each editable field of a project.yaml is saved and read back; comments stay", async () => {
+    const values = { name: "Atlas Maps", description: "Maps, # not a comment:\nand a second line", status: "paused", color: "#000000", aliases: ["AM"], defaultTab: "tasks" };
+    const res = await save("ATL", { patch: values });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.warnings, []);
+    const now = (await get("ATL")).body;
+    assert.deepEqual(now.values, { ...values, aliases: ["Atlas", "AM"] });
+    assert.equal(now.revision, res.body.revision);
+    for (const line of ["# Atlas, by hand\n", "name: Atlas Maps  # shown on the page\n", "  fonts: {display: serif}  # kept\n", "  - id: app\n    remote: sample/app\n"]) assert.ok(read(ATLAS).includes(line), line);
+    // Emptied optional fields are removed.
+    const cleared = await save("ATL", { patch: { description: "  ", status: null, color: "", defaultTab: null } });
+    assert.deepEqual(cleared.body.values, { name: "Atlas Maps", description: null, status: null, color: null, aliases: ["Atlas", "AM"], defaultTab: null });
+  });
+
+  await check("each editable field of a settings entry is saved and read back; comments and other entries stay", async () => {
+    const res = await save("SID", { patch: { name: "Side Quest", description: "Two\nlines: # here", color: "#abcdef", aliases: ["SQ"] } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    // The old name stays, so a task filed under it stays in the project.
+    assert.deepEqual((await get("SID")).body.values, { name: "Side Quest", description: "Two\nlines: # here", status: null, color: "#abcdef", aliases: ["SQ", "Side"], defaultTab: null });
+    const { loadTaskSettings, projectResolver } = await import("@dodd/tasks");
+    const projectOf = projectResolver(loadTaskSettings(at("content")));
+    assert.deepEqual(["Side", "Side Quest", "SQ"].map(projectOf), ["SID", "SID", "SID"]);
+    const text = read(SETTINGS);
+    for (const part of ["# Our projects, by hand\nprojects:\n  # the side one\n  - key: SID\n    name: Side Quest  # short\n", "    dir: /work/side\n", settings.slice(settings.indexOf("  - {key: FLO"))]) assert.ok(text.includes(part), `${part}\n---\n${text}`);
+    const cleared = await save("SID", { patch: { description: null, color: "" } });
+    assert.deepEqual([cleared.body.values.description, cleared.body.values.color], [null, null]);
+    // A one-line flow entry, and a file with Windows line ends.
+    assert.equal((await save("FLO", { patch: { description: "Flowing" } })).status, 200);
+    assert.ok(read(SETTINGS).includes("  - {key: FLO, name: Flow, description: Flowing}\n  # not to be touched\n"), read(SETTINGS));
+    put(SETTINGS, `\uFEFF${settings.replaceAll("\n", "\r\n")}`);
+    assert.equal((await save("SID", { patch: { description: "CRLF", color: "#010203" } })).status, 200);
+    assert.ok(read(SETTINGS).startsWith("\uFEFF# Our projects, by hand\r\n"));
+    assert.equal(read(SETTINGS).replaceAll("\r\n", "").includes("\n"), false, JSON.stringify(read(SETTINGS)));
+    assert.ok(read(SETTINGS).includes("    dir: /work/side\r\n    color: \"#010203\"\r\n"), JSON.stringify(read(SETTINGS)));
+  });
+
+  await check("text with YAML's own characters comes back as typed, in both kinds, also saved over itself", async () => {
+    const texts = [
+      "First\n\n  indented, then a tab\there\n- dash: x\n# no comment\n\"two\" 'one' & * ! | > % @ {a: 1} [b]",
+      "  trimmed\nlast line  ",
+      "true",
+      "null",
+      "key: value # tail",
+      "---\n...",
+      "émoji 🙂 and ${x}",
+    ];
+    for (const key of ["ATL", "SID"]) {
+      for (const text of texts) {
+        const res = await save(key, { patch: { description: text } });
+        assert.equal(res.status, 200, `${key} ${JSON.stringify(text)} ${JSON.stringify(res.body)}`);
+        assert.equal((await get(key)).body.values.description, text.trim(), `${key} ${JSON.stringify(text)}`);
+      }
+    }
+  });
+
+  await check("a stale revision is 409 for both kinds; a change of another project is no conflict", async () => {
+    const [file, entry] = [await revision("ATL"), await revision("SID")];
+    assert.equal((await save("BARE", { patch: { name: "Barer" } })).status, 200);
+    assert.equal((await save("LAB", { patch: { name: "Lab two" } })).status, 200);
+    put(SETTINGS, `${read(SETTINGS)}statuses:\n  - {id: todo, label: Next, category: open}\n  - {id: done, label: Done, category: closed}\n`);
+    assert.equal((await send("ATL", { ifRevision: file, patch: { color: "#111111" } })).status, 200);
+    assert.equal((await send("SID", { ifRevision: entry, patch: { color: "#111111" } })).status, 200);
+    for (const [key, stale] of [["ATL", file], ["SID", entry]]) {
+      const before = snapshot();
+      const res = await send(key, { ifRevision: stale, patch: { name: "Late" } });
+      assert.deepEqual([res.status, res.body.reason], [409, "changed"]);
+      assert.deepEqual(snapshot(), before);
+    }
+  });
+
+  await check("a field the kind can't store, a lost alias and a bad value are refused by name, never dropped", async () => {
+    await refused("SID", { patch: { status: "paused", defaultTab: "tasks", name: "Kept out" } }, 422, ["defaultTab", "status"]);
+    await refused("SID", { patch: {}, logo: image(PNG) }, 422, ["logo"]);
+    await refused("ATL", { patch: { kind: "tool", logo: "assets/x.png" } }, 422, ["kind", "logo"]);
+    await refused("ATL", { name: "Beside the patch" }, 422, ["name"]);
+    await refused("LAB", { patch: { aliases: ["other"] } }, 422, ["aliases"]);
+    await refused("ATL", { patch: { aliases: ["ok", " "] } }, 422, ["aliases"]);
+    await refused("ATL", { patch: { name: "Side", aliases: ["flo"] } }, 422, ["aliases", "name"]);
+    await refused("SID", { patch: { name: "Atlas" } }, 422, ["name"]);
+    await refused("ATL", { patch: { name: "", color: "red", status: "gone" } }, 422, ["color", "name", "status"]);
+    await refused("ATL", { patch: { description: "see C:\\work\\atlas" } }, 422, ["description"]);
+    await refused("SID", { patch: { name: "x".repeat(81), description: 7 } }, 422, ["description", "name"]);
+    assert.equal((await send("ATL", "{not json")).status, 400);
+    assert.equal((await send("ATL", "x".repeat(600 * 1024))).status, 422);
+    const before = snapshot();
+    assert.equal((await save("ATL", { patch: { name: "Atlas", status: "active" }, logo: null })).status, 200);
+    assert.deepEqual(snapshot(), before, "a save that changes nothing writes nothing");
+  });
+
+  await check("name and logo are one save; a new logo never overwrites; null leaves the file", async () => {
+    const res = await save("ATL", { patch: { name: "Atlas Maps" }, logo: image(PNG) });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const { path: first, href } = res.body.logo;
+    assert.match(first, /^assets\/logo-[0-9a-f]{16}\.png$/);
+    assert.match(href, /^\/api\/projects\/ATL\/assets\/logo\?v=[0-9a-f]{12}$/);
+    assert.equal(res.body.values.name, "Atlas Maps");
+    assert.deepEqual(fs.readFileSync(at(`content/projects/atlas/${first}`)), PNG);
+    const second = (await save("ATL", { logo: image(Buffer.concat([PNG, Buffer.from("2")])) })).body.logo.path;
+    assert.notEqual(second, first);
+    const removed = await save("ATL", { logo: null });
+    assert.equal(removed.body.logo, null);
+    assert.doesNotMatch(read(ATLAS), /logo/);
+    assert.ok(fs.existsSync(at(`content/projects/atlas/${first}`)) && fs.existsSync(at(`content/projects/atlas/${second}`)));
+    // The same image again is the same file; a named logo that is gone is said so and can be sent again.
+    assert.equal((await save("ATL", { logo: image(PNG) })).body.logo.path, first);
+    fs.rmSync(at(`content/projects/atlas/${first}`));
+    assert.deepEqual((await get("ATL")).body.unread.map((u: { source: string }) => u.source), ["logo"]);
+    assert.equal((await save("ATL", { logo: image(PNG) })).body.logo.path, first);
+  });
+
+  await check("a save whose second write fails leaves no half state", async () => {
+    const both = { patch: { name: "Atlas Maps" }, logo: image(PNG) };
+    // The lock is held: project.yaml is not written, and the image that was, is taken back.
+    const lock = at(".dodd/locks/project-identity.lock");
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    assert.ok(takeLock(lock, { pid: process.pid }, { isStale: () => false }).ok);
+    try {
+      await refused("ATL", both, 503);
+    } finally { releaseLock(lock); }
+    // The write of project.yaml itself fails.
+    let mend = breakWrite(ATLAS, "instead");
+    try {
+      await refused("ATL", both, 500);
+    } finally { mend(); }
+    // It fails after project.yaml is in place: the image it names must stay.
+    const ifRevision = await revision("ATL");
+    mend = breakWrite(ATLAS, "after");
+    try {
+      assert.equal((await send("ATL", { ifRevision, ...both })).status, 500);
+    } finally { mend(); }
+    const form = (await get("ATL")).body;
+    assert.deepEqual([form.values.name, form.unread], ["Atlas Maps", []]);
+    assert.ok(form.logo, "project.yaml names an image that exists");
+    // A settings entry is one file.
+    mend = breakWrite(SETTINGS, "instead");
+    try {
+      await refused("SID", { patch: { name: "Never" } }, 500);
+    } finally { mend(); }
+  });
+
+  await check("a logo that is too large, not an image, lies, names a path or meets a link is refused", async () => {
+    const name = { name: "Not saved either" };
+    const bad = [
+      image(Buffer.concat([PNG, Buffer.alloc(256 * 1024)])),
+      image(Buffer.from("hello")),
+      image(PNG, "image/jpeg"),
+      image(PNG, "text/html"),
+      { type: "image/png", data: "not base64!" },
+      { ...image(PNG), name: "../../escape.png" },
+      { ...image(PNG), path: "/etc/logo.png" },
+      "assets/x.png",
+    ];
+    for (const logo of bad) await refused("ATL", { patch: name, logo }, 422, ["logo"]);
+    const outside = path.join(temp, "outside");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.symlinkSync(outside, at("content/projects/atlas/assets"), "junction");
+    await refused("ATL", { patch: name, logo: image(PNG) }, 422, ["logo"]);
+    assert.deepEqual(fs.readdirSync(outside), []);
+    fs.rmSync(at("content/projects/atlas/assets"), { recursive: true, force: true });
+    put("content/projects/atlas/assets", "a file");
+    await refused("ATL", { patch: name, logo: image(PNG) }, 422, ["logo"]);
+  });
+
+  await check("an SVG with a script is stored and served only under the strict response rules", async () => {
+    assert.equal((await save("ATL", { logo: image(SVG, "image/svg+xml") })).status, 200);
+    const res = await logoRoute(new Request(`http://${HOST}/api/projects/ATL/assets/logo`), context("ATL"));
+    assert.equal(res.headers.get("content-type"), "image/svg+xml");
+    assert.equal(res.headers.get("content-security-policy"), "sandbox; default-src 'none'");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  });
+
+  await check("only the dashboard's own page writes, also when remote writes are open", async () => {
+    const ifRevision = await revision("ATL");
+    const before = snapshot();
+    const body = { ifRevision, patch: { name: "Elsewhere" } };
+    const { origin: _origin, ...noOrigin } = BROWSER;
+    const { "sec-fetch-site": _site, ...noSite } = BROWSER;
+    const callers = [
+      { host: HOST }, noOrigin, noSite,
+      { ...BROWSER, origin: "http://evil.example" },
+      { ...BROWSER, "sec-fetch-site": "cross-site" },
+      { ...BROWSER, "sec-fetch-site": "same-site" },
+      { ...BROWSER, host: "evil.example", origin: "http://evil.example" },
+    ];
+    for (const headers of callers) assert.equal((await send("ATL", body, headers as Record<string, string>)).status, 403, JSON.stringify(headers));
+    process.env.DODD_ALLOW_REMOTE_WRITES = "1";
+    try {
+      const remote = { ...BROWSER, host: "dash.example:443", origin: "https://dash.example:443" };
+      for (const headers of [remote, { host: "dash.example" }]) assert.equal((await send("ATL", body, headers as Record<string, string>)).status, 403, JSON.stringify(headers));
+    } finally { delete process.env.DODD_ALLOW_REMOTE_WRITES; }
+    const { NextRequest } = await import("next/server");
+    assert.equal(middleware(new NextRequest(url("ATL"), { method: "PUT", headers: { ...BROWSER, origin: "http://evil.example" } })).status, 403);
+    assert.deepEqual(snapshot(), before);
+  });
+
+  await check("repositories: none, one, a missing folder, an unbound one; a remote with a sign-in is never shown", async () => {
+    assert.deepEqual((await get("BARE")).body.repositories, []);
+    assert.deepEqual((await get("ATL")).body.repositories, [
+      { name: "app", path: clone, remote: "sample/app", missing: false },
+      { name: "docs", path: path.join(temp, "gone"), remote: "sample/docs", missing: true },
+      { name: "tools", path: null, remote: "sample/tools", missing: true },
+    ]);
+    put(MACHINE, "version: 9\n");
+    const unknown = (await get("ATL")).body;
+    assert.deepEqual(unknown.unread.map((u: { source: string }) => u.source), [MACHINE]);
+    assert.deepEqual(unknown.repositories[0], { name: "app", path: null, remote: "sample/app", missing: false });
+    put(ATLAS, atlas.replace("remote: sample/app", "remote: https://someone:s3cret@example.com/sample/app"));
+    const signedIn = await get("ATL");
+    assert.equal(signedIn.status, 422);
+    assert.doesNotMatch(JSON.stringify(signedIn.body), /s3cret|someone/);
+  });
+
+  await check("a file that can't be read is named without a path, and is never written around", async () => {
+    const named = /content\/projects\/atlas\/project\.yaml/;
+    put(ATLAS, "version: 1\nkey: SID\nname: [broken\n");
+    // Its entry in the task settings is shown, but nothing of it can be changed in the broken file's place.
+    const shown = (await get("SID")).body;
+    assert.deepEqual([shown.values.name, shown.editable], ["Side", []]);
+    assert.match(shown.unread[0].reason, named);
+    assert.ok(!JSON.stringify(shown).includes(path.basename(temp)));
+    const no = await refused("SID", { patch: { name: "No" } }, 422);
+    assert.match(no.error, named);
+    // A key with no entry that the broken file may own is not "unknown".
+    assert.equal((await get("GHOST")).status, 422);
+    // With a neighbour whose key can be read, another entry is saved, but not renamed: it may use the name.
+    put(ATLAS, "version: 1\nkey: ATL\nname: Atlas\nbogus: true\n");
+    await refused("SID", { patch: { name: "Perhaps taken" } }, 422, ["name"]);
+    assert.equal((await save("SID", { patch: { color: "#123456" } })).status, 200);
+    // A broken neighbour doesn't hide a good project, and a save says which file it left alone.
+    assert.equal((await save("BARE", { patch: { color: "#123456" } })).body.warnings.length, 1);
+    seed();
+    put(SETTINGS, "projects: [oops\n");
+    assert.equal((await get("SID")).status, 422);
+    assert.equal((await get("ATL")).status, 200);
+  });
+
+  console.log(`project settings form: ${passed} checks passed`);
+  fs.rmSync(temp, { recursive: true, force: true });
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
