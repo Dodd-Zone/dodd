@@ -53,7 +53,7 @@ test('Toolbar: the count, also when a number is missing, is seen and announced',
 
 test('Toolbar: choosing several takes the place of the tools, which stay in the page', () => {
   const html = bar({ search: 'SEARCH', shown: 3, selection: { count: 2, children: 'REJECT', onCancel: () => {} } });
-  assert.match(html, /<div data-part="tools" hidden="">.*SEARCH.*<div role="group" aria-label="2 selected" tabindex="-1"[^>]*data-part="selection"><span[^>]*>2 selected<\/span>REJECT<.*>Cancel</);
+  assert.match(html, /<div data-part="tools" hidden="">.*SEARCH.*<div role="group" aria-label="Selection" tabindex="-1"[^>]*data-part="selection"><span[^>]*>2 selected<\/span>REJECT<.*>Cancel</);
   assert.match(html, /role="status">2 selected<\/span><\/div>$/);
 });
 

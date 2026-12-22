@@ -17,6 +17,12 @@ describe("Numbers", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["Decisions waiting"]);
   });
 
+  check("a change is emerald only when it is for the better, whatever the tone of its metric", async ({ ex }) => {
+    for (const [name, colour] of [["amber", "text-secondary"], ["coral", "text-secondary"], ["emerald-lower-is-better", "emerald"], ["blue", "emerald"], ["a-change-with-its-unit", "emerald"]]) {
+      assert.equal(await style(ex("metric", name).locator("[data-part=trend]").first(), "color"), rgb(colour), name);
+    }
+  });
+
   check("in a list, only the row's own link takes keyboard focus", async ({ page, ex }) => {
     const rows = ex("numbers", "in-a-list");
     await rows.getByRole("link").first().focus();
