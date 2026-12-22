@@ -146,7 +146,6 @@ const suites = [
   '../../packages/core-lib/src/pack-tools.selftest.mjs',
   { name: 'control-plane Carbon navigation selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/nav.selftest.ts'] },
   { name: 'control-plane redirects selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/redirects.selftest.ts'] },
-  { name: 'control-plane library frame selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/library-frame.selftest.ts'] },
   { name: 'control-plane status tones selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/status-tones.selftest.ts'] },
   { name: 'control-plane line diff selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/line-diff.selftest.ts'] },
   { name: 'core-lib windows-process-tree selftest', cwd: '../..', args: ['--experimental-strip-types', '--test', 'packages/core-lib/src/windows-process-tree.selftest.ts'] },

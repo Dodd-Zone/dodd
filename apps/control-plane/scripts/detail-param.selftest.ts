@@ -372,7 +372,8 @@ check("an overlay Inspector is a modal dialog at every width", () => {
 
 check("without overlay the Inspector is still the panel beside the list (until the width says otherwise)", () => {
   const m = renderToStaticMarkup(h(Inspector, { title: "T-0003", open: true, onClose: () => {}, children: "detail" }));
-  assert.match(m, /^<aside[^>]*role="complementary"/);
+  // The same element as the sheet: with another one the open record is drawn anew at 1240px, and typed text is gone.
+  assert.match(m, /^<div[^>]*class="c-inspector"[^>]*role="complementary"/);
   assert.doesNotMatch(m, /data-overlay|aria-modal/);
 });
 

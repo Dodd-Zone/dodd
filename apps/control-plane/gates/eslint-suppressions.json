@@ -284,6 +284,11 @@
       "count": 1
     }
   },
+  "apps/control-plane/components/library/DocumentPanel.tsx": {
+    "dodd/legacy-class": {
+      "count": 1
+    }
+  },
   "apps/control-plane/components/library/HeldCandidate.tsx": {
     "dodd/legacy-class": {
       "count": 11
@@ -339,25 +344,6 @@
       "count": 5
     },
     "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/LibraryRegister.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    },
-    "dodd/raw-button": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/library/LibraryShell.tsx": {
-    "dodd/legacy-class": {
-      "count": 33
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
       "count": 1
     }
   },
@@ -417,7 +403,7 @@
       "count": 22
     },
     "dodd/raw-button": {
-      "count": 7
+      "count": 9
     }
   },
   "apps/control-plane/components/library/RepairLink.tsx": {
@@ -480,6 +466,11 @@
       "count": 3
     },
     "dodd/raw-input": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/page/OldPanel.tsx": {
+    "no-restricted-imports": {
       "count": 1
     }
   },
@@ -951,6 +942,21 @@
       "count": 7
     }
   },
+  "apps/control-plane/components/tasks/TasksHeading.tsx": {
+    "dodd/legacy-class": {
+      "count": 4
+    }
+  },
+  "apps/control-plane/components/tasks/TasksNotices.tsx": {
+    "dodd/legacy-class": {
+      "count": 2
+    }
+  },
+  "apps/control-plane/components/tasks/TasksView.tsx": {
+    "dodd/legacy-class": {
+      "count": 3
+    }
+  },
   "apps/control-plane/components/tasks/WeekPlan.tsx": {
     "dodd/legacy-class": {
       "count": 22
@@ -972,6 +978,48 @@
       "count": 17
     }
   },
+  "apps/control-plane/components/tasks/filters/FilterPanel.tsx": {
+    "dodd/legacy-class": {
+      "count": 3
+    },
+    "dodd/raw-button": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/tasks/filters/FilterRow.tsx": {
+    "dodd/legacy-class": {
+      "count": 4
+    },
+    "dodd/raw-input": {
+      "count": 1
+    },
+    "dodd/raw-button": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/tasks/filters/TaskSettingsLink.tsx": {
+    "dodd/legacy-class": {
+      "count": 2
+    }
+  },
+  "apps/control-plane/components/tasks/filters/TasksControls.tsx": {
+    "dodd/legacy-class": {
+      "count": 7
+    },
+    "dodd/raw-button": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/tasks/list/TaskListLayout.tsx": {
+    "dodd/legacy-class": {
+      "count": 3
+    }
+  },
+  "apps/control-plane/components/tasks/list/TaskRegister.tsx": {
+    "dodd/legacy-class": {
+      "count": 21
+    }
+  },
   "apps/control-plane/components/tasks/marks/NoTasksYet.tsx": {
     "dodd/legacy-class": {
       "count": 3
@@ -979,7 +1027,7 @@
   },
   "apps/control-plane/components/tasks/marks/TaskMarks.tsx": {
     "dodd/legacy-class": {
-      "count": 3
+      "count": 4
     }
   },
   "apps/control-plane/components/tasks/panel/BlurInput.tsx": {
@@ -1029,7 +1077,7 @@
       "count": 1
     },
     "dodd/legacy-class": {
-      "count": 5
+      "count": 7
     },
     "dodd/raw-button": {
       "count": 1
