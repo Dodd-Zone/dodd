@@ -1,3 +1,4 @@
+// @selftest react-server
 // Applying a knowledge update is the user's click on the dashboard review page
 // (docs/project-context.md, "Deliberate knowledge updates"): only a same-origin
 // browser request from a trusted host applies a single or related proposal. A curl

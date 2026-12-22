@@ -1,3 +1,4 @@
+// @selftest react-server
 // POST /api/fs (the path picker) lists only the workspace, the org folder around it, the
 // core and the repos beside the org folder, never any folder on the machine (S-24 of the
 // security review: through a remote-access gateway that was remote folder browsing).
