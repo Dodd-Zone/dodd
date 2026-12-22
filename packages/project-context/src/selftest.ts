@@ -123,10 +123,37 @@ try {
     const x = fixture("bad-settings"); put(x.root, "content/tasks/settings.yaml", "projects: [\n");
     error(() => x.service.get("AA"), "settings_invalid");
   });
-  test("bad unrelated task does not break registered projects; legacy fallback fails closed", () => {
+  test("a broken task file is left out of the old-label lookup and named to the caller", () => {
+    const x = fixture("broken-sibling");
+    const broken: [string, string | Buffer][] = [
+      ["T-0002", "---\nproject: [\n---\n"], ["T-0003", "---\n<<<<<<< HEAD\nproject: secret-a\n=======\nproject: secret-b\n>>>>>>> other\n---\n"],
+      ["T-0004", Buffer.alloc(64)], ["T-0005", "\n---\nproject: below-a-blank-line\n---\n"], ["T-0006", "---\nproject: cut-off\n"],
+      ["T-0007", Buffer.from([0x2d, 0x2d, 0x2d, 0x0a, 0xff, 0xfe])],
+    ];
+    for (const [id, text] of broken) put(x.root, `content/tasks/${id}-private-title.md`, text);
+    const ids = broken.map(([id]) => id);
+    const found = x.service.get("old-notebook");
+    assert.equal(found.project.status, "legacy"); assert.deepEqual(found.project.unreadTasks, ids);
+    assert.deepEqual(x.service.search({ project: "old-notebook", query: "quantum" }).project.unreadTasks, ids);
+    // A label only a broken file holds is unknown, and the error says why it may be missing.
+    for (const label of ["below-a-blank-line", "cut-off", "secret-a"]) {
+      const e = error(() => x.service.resolve(label), "project_unknown");
+      assert.deepEqual(e.details?.unreadTasks, ids); assert.match(e.message, /6 task files could not be read/);
+      assert(!JSON.stringify([e.message, e.details]).includes("private-title"));
+    }
+    const mixed = error(() => x.service.get({ project: "cut-off", linkedProjects: ["AA"] }), "project_conflict");
+    assert.deepEqual(mixed.details?.unreadTasks, ids);
+    const target = x.service.resolveTarget({ project: "cut-off" });
+    assert.equal(target.status, "unknown"); assert.deepEqual(target.unreadTasks, ids);
+    // A registered project never reads the task files, and a lookup with none broken says nothing.
+    assert.equal(x.service.get("AA").project.unreadTasks, undefined);
+    for (const [id] of broken) fs.rmSync(path.join(x.root, `content/tasks/${id}-private-title.md`));
+    assert.equal(x.service.get("old-notebook").project.unreadTasks, undefined);
+    assert.equal(error(() => x.service.resolve("cut-off"), "project_unknown").details, undefined);
+  });
+  test("bad unrelated task does not break registered projects; legacy fallback keeps its read limits", () => {
     const x = fixture("bad-legacy"); put(x.root, "content/tasks/T-0001.md", "---\nproject: [\n---\n");
     assert.equal(x.service.read({ project: "AA", sourceId: "atlas" }).text, x.owned);
-    error(() => x.service.get("old-notebook"), "settings_invalid");
     put(x.root, "content/tasks/T-0001.md", Buffer.alloc(128 * 1024 + 1, 65));
     assert.equal(x.service.get("AA").project.key, "AA"); error(() => x.service.get("old-notebook"), "settings_invalid");
   });

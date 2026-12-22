@@ -17,6 +17,7 @@ export type { Task, TaskFields, TaskPatch, TaskStatus, TaskOwner, TaskPriority, 
 export {
   openTaskStore,
   taskFromText,
+  taskFileData,
   TaskNotFoundError,
   TaskConflictError,
   isOpen,

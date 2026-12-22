@@ -172,6 +172,7 @@ try {
     const unstamped = repaired.replace(/^updated: .*\r?\n/m, "");
     const states: [string, string, string, boolean][] = [
       ["broken", conflict, conflict, true], ["broken after the read", heldText, conflict, true], ["empty", "", "", true], ["emptied after the read", heldText, "", true],
+      ["a blank line first", `\n${heldText}`, `\n${heldText}`, true], ["a blank line added after the read", heldText, `\n${heldText}`, true],
       ["repaired after the read", conflict, repaired, false], ["repaired without `updated`", conflict, unstamped, false], ["filled in again after it was empty", "", unstamped, false],
     ];
     const edit = (fields: Record<string, unknown>) => (rev: string) => call("task_update", { id: "T-0002", if_updated: rev, ...fields });
