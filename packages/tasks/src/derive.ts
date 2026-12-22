@@ -4,7 +4,7 @@
 
 import type { Task } from "./schema.ts";
 
-type T = Pick<Task, "status" | "owner" | "due" | "scheduled" | "priority" | "updated" | "body"> & Partial<Pick<Task, "category" | "priority_rank">>;
+type T = Pick<Task, "status" | "owner" | "due" | "scheduled" | "priority" | "updated" | "body"> & Partial<Pick<Task, "category" | "priority_rank" | "broken">>;
 
 /** What a status means, whatever it is called (settings.ts): open (to pick
  *  up), active (in progress), waiting (on someone else), blocked, closed
@@ -23,6 +23,13 @@ export function categoryOfTask(t: Pick<Task, "status"> & { category?: TaskCatego
 /** Local calendar date (YYYY-MM-DD) for "today" comparisons. */
 export function localDate(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** The local calendar day of a stored value: a UTC moment ("...T21:30:00.000Z") is turned into its local day; a plain
+ *  day stays as written. Cutting the first ten characters off a moment gives the UTC day, which differs at night. */
+export function localDay(value: string): string {
+  const at = value.includes("T") ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? localDate(new Date(at)) : value.slice(0, 10);
 }
 
 /** True for a YYYY-MM-DD that names a day on the calendar. Date.parse rolls an
@@ -100,16 +107,18 @@ export function isScheduledNow(t: T, today = localDate()): boolean {
   return isOpen(t) && Boolean(t.scheduled) && (t.scheduled as string) <= today;
 }
 
-/** An AI-covered task that can be handed to an agent: still to do, with a brief. */
-export function isReadyForAgent(t: T): boolean {
-  return t.owner === "ai" && categoryOfTask(t) === "open" && briefOf(t.body).length > 0;
+/** An AI-covered task that can be handed to an agent now: still to do, with a brief, and not scheduled for a
+ *  later day. It says nothing about permission to run it. */
+export function isReadyForAgent(t: T, today = localDate()): boolean {
+  return t.owner === "ai" && categoryOfTask(t) === "open" && !(t.scheduled && t.scheduled > today) && briefOf(t.body).length > 0;
 }
 
 const PRIO_RANK: Record<string, number> = { p1: 0, p2: 1, p3: 2 };
 
-/** Earliest due first, then priority (its place in the settings list), then
- *  most recently updated. */
+/** Broken files first (what they were due is not known), then earliest due, then
+ *  priority (its place in the settings list), then most recently updated. */
 export function compareTasks(a: T, b: T): number {
+  if (!a.broken !== !b.broken) return a.broken ? -1 : 1;
   const da = a.due ?? "9999-99-99";
   const db = b.due ?? "9999-99-99";
   if (da !== db) return da < db ? -1 : 1;

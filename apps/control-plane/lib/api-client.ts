@@ -179,9 +179,10 @@ export function setJobNote(name: string, note: string | null): Promise<{ job: st
   return postJSON(`/api/jobs/${encodeURIComponent(name)}/note`, { note });
 }
 
-// POST /api/jobs/[name]/schedule — set (cron) or clear (null) the schedule override.
-export function setJobSchedule(name: string, cron: string | null): Promise<{ job: string; cron: string | null; override: string | null; skippedCatchup: boolean }> {
-  return postJSON(`/api/jobs/${encodeURIComponent(name)}/schedule`, { cron });
+// POST /api/jobs/[name]/schedule — set (cron) or clear (null) the schedule override. `timezone` is the zone the
+// cron is read in; left out, the one in effect stays.
+export function setJobSchedule(name: string, cron: string | null, timezone?: string): Promise<{ job: string; cron: string | null; timezone: string; override: string | null; skippedCatchup: boolean }> {
+  return postJSON(`/api/jobs/${encodeURIComponent(name)}/schedule`, { cron, ...(timezone ? { timezone } : {}) });
 }
 
 // GET/POST /api/jobs/pause — pause or resume every scheduled job.

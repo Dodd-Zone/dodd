@@ -6,7 +6,7 @@ import { openTaskStore, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
-import { tallyWaiting } from "./waiting.ts";
+import { countsAsWaiting, tallyWaiting } from "./waiting.ts";
 import type {
   LinkedTaskSnapshot,
   LiveWorkerSnapshot,
@@ -36,6 +36,8 @@ const VALID_STATUSES = new Set<RoadmapItemStatus>(["done", "doing", "waiting", "
 const VALID_VIEWS = new Set<RoadmapViewType>(["phases", "timeline", "matrix", "dependencies"]);
 const VALID_KINDS = new Set<RoadmapKind>(["program", "phased-migration", "release-train", "milestone-timeline"]);
 const STALE_MS = 48 * 3_600_000;
+/** An active stream or roadmap that nobody has touched for this long: Health and the brief say so. */
+const STALLED_MS = 14 * 86_400_000;
 
 interface PresenceRow {
   session: string;
@@ -343,6 +345,12 @@ function isStale(updated: string | undefined, nowMs: number): boolean {
   if (!updated) return false;
   const ts = Date.parse(updated);
   return Number.isFinite(ts) && nowMs - ts > STALE_MS;
+}
+
+/** The latest of `dates` when it is older than STALLED_MS; undefined with no readable date (nothing to judge by). */
+function stalledSince(dates: readonly (string | undefined)[], nowMs: number): string | undefined {
+  const last = Math.max(...dates.map((d) => Date.parse(d ?? "")).filter(Number.isFinite));
+  return Number.isFinite(last) && nowMs - last > STALLED_MS ? new Date(last).toISOString() : undefined;
 }
 
 function readPrCache(stateDir: string): Map<string, PrStatusSnapshot> {
@@ -726,12 +734,14 @@ function readRoadmapDir(
   };
 
   const waitingOnOwner: RoadmapWaitingItem[] = [];
+  const staleOwnerActions: RoadmapWaitingItem[] = [];
+  const addAction = (w: RoadmapWaitingItem) => (resolveTask(w.task)?.category === "closed" ? staleOwnerActions : waitingOnOwner).push(w);
   for (const a of normalizeOwnerActions(cfg.owner_actions)) {
-    waitingOnOwner.push({ kind: "action", title: a.title, why: a.why, task: a.task, streamId: a.stream, ...withTaskMeta(a.task) });
+    addAction({ kind: "action", title: a.title, why: a.why, task: a.task, streamId: a.stream, ...withTaskMeta(a.task) });
   }
   for (const s of resolvedStreams) {
     for (const a of s.ownerActions) {
-      waitingOnOwner.push({
+      addAction({
         kind: "action",
         streamId: s.id,
         streamTitle: s.title,
@@ -799,6 +809,11 @@ function readRoadmapDir(
       .filter((u): u is string => !!u)
       .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))
       .pop();
+  // Work on a step's task moves the roadmap even when nobody edits its files.
+  const stalled =
+    status === "active"
+      ? stalledSince([updated, ...resolvedStreams.map((s) => s.updated), ...allTasks.filter((t) => taskUse.has(t.id)).map((t) => t.updated)], nowMs)
+      : undefined;
 
   return {
     slug,
@@ -815,10 +830,12 @@ function readRoadmapDir(
     sections: normalizeSections(cfg.sections, dir, "roadmap"),
     streams: resolvedStreams,
     waitingOnOwner,
+    staleOwnerActions,
     counts: totalCounts,
     driftCount,
     readyCount: resolvedStreams.reduce((n, st) => n + st.readyCount, 0),
     unprovenCount: resolvedStreams.flatMap((st) => st.phases).flatMap((p) => p.items).filter((i) => i.unproven).length,
+    ...(stalled ? { stalledSince: stalled } : {}),
     mtime,
     ...(parseError ? { error: parseError } : {}),
   };
@@ -857,6 +874,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         driftCount: r.driftCount,
         readyCount: r.readyCount,
         unprovenCount: r.unprovenCount,
+        ...(r.stalledSince ? { stalledSince: r.stalledSince } : {}),
         counts: r.counts,
         mtime: r.mtime,
         ...(r.error ? { error: r.error } : {}),
@@ -877,52 +895,49 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache);
 }
 
+/** The file a stream is read from, looked up in the order readRoadmapDir reads: the files roadmap.yaml lists, else the
+ *  streams folder, else the roadmap file itself. A file that can't be parsed is passed over; a write never lands in one
+ *  the roadmap doesn't read. */
 function findStreamTargetFile(
   dir: string,
   streamId: string,
 ): { file: string; isRootConfig: boolean; streamIndex?: number } | null {
+  const read = (abs: string): Record<string, unknown> | null => {
+    try {
+      const raw = parseDataFile(abs);
+      return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  const idOf = (raw: Record<string, unknown>, abs: string) => str(raw.stream) ?? str(raw.id) ?? basename(abs).replace(/\.(yaml|yml|json)$/i, "");
+  const holds = (abs: string) => {
+    const raw = read(abs);
+    return raw !== null && idOf(raw, abs) === streamId;
+  };
+  const rootFile = [join(dir, "roadmap.yaml"), join(dir, "roadmap.yml"), join(dir, "roadmap.json")].find((p) => existsSync(p));
+  const cfg = rootFile ? read(rootFile) : null;
+  if (rootFile && cfg && Array.isArray(cfg.streams)) {
+    for (const [i, entry] of (cfg.streams as (Record<string, unknown> | null)[]).entries()) {
+      if (!entry || typeof entry !== "object") continue;
+      if (typeof entry.file === "string") {
+        const abs = resolve(dir, entry.file);
+        const relCheck = relative(dir, abs);
+        if (isAbsolute(entry.file) || relCheck.startsWith("..") || isAbsolute(relCheck)) continue;
+        if (holds(abs)) return { file: abs, isRootConfig: false };
+      } else if ((str(entry.stream) ?? str(entry.id) ?? `stream-${i + 1}`) === streamId) {
+        return { file: rootFile, isRootConfig: true, streamIndex: i };
+      }
+    }
+    return null;
+  }
   const streamsDir = join(dir, "streams");
   if (existsSync(streamsDir)) {
-    for (const f of readdirSync(streamsDir).sort()) {
-      if (!/\.(yaml|yml|json)$/i.test(f)) continue;
-      const abs = join(streamsDir, f);
-      try {
-        const raw = parseDataFile(abs) as Record<string, unknown> | null;
-        const id = str(raw?.stream) ?? str(raw?.id) ?? f.replace(/\.(yaml|yml|json)$/i, "");
-        if (id === streamId) return { file: abs, isRootConfig: false };
-      } catch {
-        /* ignore */
-      }
-    }
+    const file = readdirSync(streamsDir).filter((f) => /\.(yaml|yml|json)$/i.test(f)).sort().map((f) => join(streamsDir, f)).find(holds);
+    return file ? { file, isRootConfig: false } : null;
   }
-  const yamlPath = [join(dir, "roadmap.yaml"), join(dir, "roadmap.yml"), join(dir, "roadmap.json")].find((p) =>
-    existsSync(p),
-  );
-  if (!yamlPath) return null;
-  try {
-    const cfg = parseDataFile(yamlPath) as Record<string, unknown> | null;
-    if (cfg && Array.isArray(cfg.streams)) {
-      for (let i = 0; i < cfg.streams.length; i++) {
-        const entry = cfg.streams[i] as Record<string, unknown> | undefined;
-        if (!entry) continue;
-        if (typeof entry.file === "string") {
-          const abs = resolve(dir, entry.file);
-          const relCheck = relative(dir, abs);
-          if (isAbsolute(entry.file) || relCheck.startsWith("..") || isAbsolute(relCheck)) continue;
-          if (!existsSync(abs)) continue;
-          const sub = parseDataFile(abs) as Record<string, unknown> | null;
-          const id = str(sub?.stream) ?? str(sub?.id) ?? basename(abs).replace(/\.(yaml|yml|json)$/i, "");
-          if (id === streamId) return { file: abs, isRootConfig: false };
-        } else {
-          const id = str(entry.stream) ?? str(entry.id) ?? `stream-${i + 1}`;
-          if (id === streamId) return { file: yamlPath, isRootConfig: true, streamIndex: i };
-        }
-      }
-    } else if (cfg && Array.isArray(cfg.phases) && streamId === "main") {
-      return { file: yamlPath, isRootConfig: true };
-    }
-  } catch {
-    /* ignore */
+  if (rootFile && cfg && Array.isArray(cfg.phases) && streamId === (str(cfg.stream) ?? str(cfg.id) ?? "main")) {
+    return { file: rootFile, isRootConfig: true };
   }
   return null;
 }
@@ -936,8 +951,7 @@ function writeStructuredFile(filePath: string, data: unknown): void {
 }
 
 /** Update one step in its stream file. `status: "done"` needs proof in the step's note (the new one, or the
- *  one it has): "merged" and "task closed" were read as delivered too often. `unprovenOk` is for syncRoadmap,
- *  which records what a task says; the step then reads as unproven. */
+ *  one it has): "merged" and "task closed" were read as delivered too often. */
 export function updateRoadmapStep(opts: {
   contentDir: string;
   stateDir: string;
@@ -948,7 +962,6 @@ export function updateRoadmapStep(opts: {
   note?: string;
   task?: string;
   links?: string[];
-  unprovenOk?: boolean;
 }): { updated: boolean; streamUpdatedAt: string } {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(opts.slug)) {
     throw new Error(`Invalid roadmap slug: ${opts.slug}`);
@@ -958,27 +971,19 @@ export function updateRoadmapStep(opts: {
   const target = findStreamTargetFile(dir, opts.streamId);
   if (!target) throw new Error(`Stream not found: ${opts.streamId}`);
 
-  const doc = parseDataFile(target.file) as Record<string, unknown>;
-  const streamObj =
-    target.isRootConfig && target.streamIndex !== undefined
-      ? ((doc.streams as Record<string, unknown>[])[target.streamIndex])
-      : doc;
-
-  const phases = Array.isArray(streamObj.phases) ? (streamObj.phases as Record<string, unknown>[]) : [];
-  let found: Record<string, unknown> | null = null;
-  for (const p of phases) {
-    const items = Array.isArray(p.items) ? (p.items as Record<string, unknown>[]) : [];
-    for (const it of items) {
-      if (it.id === opts.stepId || it.step === opts.stepId || it.task === opts.stepId || it.title === opts.stepId) {
-        found = it;
-        break;
-      }
-    }
-    if (found) break;
+  const { items, save } = openStream(target);
+  // First the id roadmap_get shows for a step: its own, else its number. Then a number, a task or a title. Two steps
+  // with the same name are never guessed at.
+  const names = [(it: Record<string, unknown>) => refText(it.id) ?? refText(it.step), (it: Record<string, unknown>) => refText(it.step), (it: Record<string, unknown>) => refText(it.task), (it: Record<string, unknown>) => str(it.title)];
+  const matches = names.map((name) => items.filter((it) => name(it) === opts.stepId)).find((m) => m.length) ?? [];
+  if (!matches.length) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
+  if (matches.length > 1) {
+    const list = matches.map((it) => `"${it.title ?? it.task}"${it.id ?? it.step ? ` (${it.id ?? it.step})` : ""}`).join(", ");
+    throw new Error(`${opts.stepId} names ${matches.length} steps in stream ${opts.streamId}: ${list}. Name one by its id, or by its exact title.`);
   }
-  if (!found) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
+  const found = matches[0];
 
-  if (opts.status === "done" && !opts.unprovenOk && !hasProof(opts.note ?? found.note)) {
+  if (opts.status === "done" && !hasProof(opts.note ?? found.note)) {
     throw new Error(`Step ${opts.stepId} needs proof before it is done: put "Proof: <what was checked, and how>" in its note. Merged or closed is not proof; use "waiting" until it is released and checked.`);
   }
   if (opts.status !== undefined) found.status = opts.status;
@@ -986,13 +991,32 @@ export function updateRoadmapStep(opts: {
   if (opts.task !== undefined) found.task = opts.task;
   if (opts.links !== undefined) found.links = opts.links;
 
-  const nowIso = new Date().toISOString();
-  streamObj.updated = nowIso;
-  if (target.isRootConfig && target.streamIndex === undefined) doc.updated = nowIso;
-  writeStructuredFile(target.file, doc);
-  return { updated: true, streamUpdatedAt: nowIso };
+  return { updated: true, streamUpdatedAt: save() };
 }
 
+/** A stream's steps as they are in its file, to edit in place; `save` stamps the stream and writes the file. */
+function openStream(target: NonNullable<ReturnType<typeof findStreamTargetFile>>): { items: Record<string, unknown>[]; save: () => string } {
+  const doc = parseDataFile(target.file) as Record<string, unknown>;
+  const stream =
+    target.isRootConfig && target.streamIndex !== undefined
+      ? ((doc.streams as Record<string, unknown>[])[target.streamIndex])
+      : doc;
+  const phases = Array.isArray(stream.phases) ? (stream.phases as Record<string, unknown>[]) : [];
+  return {
+    items: phases.flatMap((p) => (Array.isArray(p?.items) ? (p.items as Record<string, unknown>[]) : [])).filter((it) => !!it && typeof it === "object"),
+    save: () => {
+      const now = new Date().toISOString();
+      stream.updated = now;
+      if (target.isRootConfig && target.streamIndex === undefined) doc.updated = now;
+      writeStructuredFile(target.file, doc);
+      return now;
+    },
+  };
+}
+
+/** Write how each closed task ended (done or dropped) into every step that names it. The steps are edited by
+ *  their place in the file, so two steps that share a task are both written. A step it marks done has no proof
+ *  of its own and reads as unproven. */
 export function syncRoadmap(opts: {
   contentDir: string;
   stateDir: string;
@@ -1000,25 +1024,24 @@ export function syncRoadmap(opts: {
 }): { updatedCount: number; remainingDrifts: number } {
   const rm = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   if (!rm) throw new Error(`Roadmap not found: ${opts.slug}`);
+  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).list());
+  const dir = join(opts.contentDir, "roadmaps", opts.slug);
   let updatedCount = 0;
-  for (const s of rm.streams) {
-    for (const p of s.phases) {
-      for (const it of p.items) {
-        if (it.linkedTask?.category === "closed" && it.status !== it.effectiveStatus) {
-          const key = it.id ?? it.step ?? it.task ?? it.title;
-          updateRoadmapStep({
-            contentDir: opts.contentDir,
-            stateDir: opts.stateDir,
-            slug: opts.slug,
-            streamId: s.id,
-            stepId: key,
-            status: it.effectiveStatus,
-            unprovenOk: true,
-          });
-          updatedCount += 1;
-        }
-      }
+  for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
+    const target = findStreamTargetFile(dir, id);
+    if (!target) throw new Error(`Stream not found: ${opts.slug}/${id}`);
+    const { items, save } = openStream(target);
+    let changed = 0;
+    for (const raw of items) {
+      const it = normalizeItem(raw);
+      if (!it || resolveTask(it.task)?.category !== "closed") continue;
+      const ended = baseStatus(it, resolveTask);
+      if (it.status === ended) continue;
+      raw.status = ended;
+      changed += 1;
     }
+    if (changed) save();
+    updatedCount += changed;
   }
   const after = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   return { updatedCount, remainingDrifts: after?.driftCount ?? 0 };
@@ -1039,13 +1062,23 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
   const prCache = readPrCache(stateDir);
   const nowMs = Date.now();
-  const STALE_ACTIVE_MS = 14 * 86_400_000;
   const problems: RoadmapHealthProblem[] = [];
 
   for (const slug of slugs) {
     const rm = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache);
     if (rm.error) {
       problems.push({ slug, kind: "error", message: rm.error });
+    }
+    if (countsAsWaiting(rm)) {
+      for (const a of rm.staleOwnerActions) {
+        problems.push({
+          slug,
+          kind: "stale-action",
+          streamId: a.streamId,
+          taskId: a.task,
+          message: `Owner action "${a.title}" names a closed task (${a.taskKey ?? a.task}, ${a.taskStatus}): remove it, or point it at an open task`,
+        });
+      }
     }
     for (const s of rm.streams) {
       if (s.error) {
@@ -1054,7 +1087,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
       }
       if (rm.status === "active" && s.updated) {
         const ts = Date.parse(s.updated);
-        if (Number.isFinite(ts) && nowMs - ts > STALE_ACTIVE_MS) {
+        if (Number.isFinite(ts) && nowMs - ts > STALLED_MS) {
           problems.push({
             slug,
             kind: "stale-stream",
