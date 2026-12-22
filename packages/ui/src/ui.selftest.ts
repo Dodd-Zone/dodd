@@ -1,4 +1,4 @@
-// Hermetic self-test: tokens, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
+// Hermetic self-test: tokens, contrast, focus, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -134,6 +134,63 @@ test('status.css colours every kind from tokens only', () => {
   for (const kind of STATUS_KINDS) assert.ok(css.includes(`data-kind='${kind}'`), kind);
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(css), 'no literal colours');
   for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
+});
+
+// WCAG 2.x relative luminance and contrast ratio of two #RRGGBB colours.
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const TEXT_COLOURS = ['text', 'text-secondary', 'text-muted', 'emerald', 'amber', 'coral', 'blue', 'violet'] as const;
+const GROUNDS = ['canvas', 'sidebar', 'surface', 'raised', 'hover', 'selected'] as const;
+const TINTS = ['emerald', 'amber', 'coral', 'blue', 'violet'] as const;
+// The only pairs allowed under 4.5:1 (4.47 and 4.10). Whether text-muted changes is the owner's decision.
+const KNOWN_LOW_CONTRAST = ['text-muted on raised', 'text-muted on selected'];
+const lowContrast = (colour: Record<string, string>) =>
+  TEXT_COLOURS.flatMap((fg) => GROUNDS.filter((bg) => contrast(colour[fg], colour[bg]) < 4.5).map((bg) => `${fg} on ${bg}`));
+
+test('contrast: every text colour reads at 4.5:1 on every ground, bar the two listed exceptions', () => {
+  assert.equal(contrast('#000000', '#FFFFFF'), 21);
+  const colour = tokens.color as unknown as Record<string, string>;
+  // A new colour token has to be placed in one of these lists, so it cannot skip the check.
+  assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'outline', 'tint'].sort());
+  assert.deepEqual(lowContrast(colour), KNOWN_LOW_CONTRAST);
+  // The comparison is exact: a third low pair fails, and so does a listed pair that starts passing.
+  assert.notDeepEqual(lowContrast({ ...colour, hover: colour.selected }), KNOWN_LOW_CONTRAST);
+  assert.notDeepEqual(lowContrast({ ...colour, 'text-muted': colour['text-secondary'] }), KNOWN_LOW_CONTRAST);
+  assert.ok(contrast(colour['on-emerald'], colour.emerald) >= 4.5);
+});
+
+test('contrast: the control outline and the focus ring reach 3:1 on every ground', () => {
+  for (const bg of GROUNDS) {
+    for (const mark of ['outline', 'emerald'] as const) assert.ok(contrast(tokens.color[mark], tokens.color[bg]) >= 3, `${mark} on ${bg}`);
+  }
+});
+
+test('hover is its own tint below selected, and each status tint takes text and its own colour', () => {
+  const { color } = tokens;
+  assert.ok(luminance(color.surface) < luminance(color.hover) && luminance(color.hover) < luminance(color.selected));
+  assert.deepEqual(Object.keys(color.tint), [...TINTS]);
+  // text-muted is left out on purpose: it is under 4.5:1 on three of these.
+  for (const hue of TINTS) {
+    for (const fg of ['text', 'text-secondary', hue] as const) assert.ok(contrast(color[fg], color.tint[hue]) >= 4.5, `${fg} on tint ${hue}`);
+  }
+});
+
+test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in forced colours', () => {
+  const css = read('src/focus/focus.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal(cssVariables['--dodd-focus-width'], '2px');
+  assert.equal(cssVariables['--dodd-focus-offset'], '2px');
+  assert.match(css, /\.dodd-focus:focus-visible \{\s*outline: var\(--dodd-focus-width\) solid var\(--dodd-focus-color\);\s*outline-offset: var\(--dodd-focus-offset\);\s*\}/);
+  assert.match(css, /@media \(forced-colors: active\) \{\s*\.dodd-focus:focus-visible \{\s*outline-color: Highlight;/);
+  // Nothing styles plain :focus, removes an outline or draws the ring as a shadow.
+  assert.equal(css.match(/:focus(?!-visible)|outline:\s*(?:none|0)|box-shadow|#[0-9a-f]{3,8}\b/i), null);
+  for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
+  assert.equal(JSON.parse(read('package.json')).exports['./focus.css'], './src/focus/focus.css');
 });
 
 test('package metadata: generated files exist, Node 24 floor', () => {

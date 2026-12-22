@@ -1,0 +1,14 @@
+/* The one keyboard focus style, for every component and host. Needs tokens.css.
+   Put class "dodd-focus" on the focusable element itself. The pointer draws no ring. */
+.dodd-focus:focus-visible {
+  outline: var(--dodd-focus-width) solid var(--dodd-focus-color);
+  outline-offset: var(--dodd-focus-offset);
+}
+
+/* Forced colours replace the palette: name a system colour so the ring stays visible.
+   It is an outline, not a box-shadow, because forced colours remove shadows. */
+@media (forced-colors: active) {
+  .dodd-focus:focus-visible {
+    outline-color: Highlight;
+  }
+}

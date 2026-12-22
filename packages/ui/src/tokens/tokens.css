@@ -15,6 +15,13 @@
   --dodd-color-coral: #FF7887;
   --dodd-color-blue: #80AFFF;
   --dodd-color-violet: #B69AF9;
+  --dodd-color-hover: #172124;
+  --dodd-color-outline: #747F81;
+  --dodd-color-tint-emerald: #0E2920;
+  --dodd-color-tint-amber: #2B2012;
+  --dodd-color-tint-coral: #2E1519;
+  --dodd-color-tint-blue: #132236;
+  --dodd-color-tint-violet: #221B36;
   --dodd-font-display: "Space Grotesk", system-ui, sans-serif;
   --dodd-font-sans: Inter, system-ui, sans-serif;
   --dodd-font-mono: "JetBrains Mono", ui-monospace, monospace;

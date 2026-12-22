@@ -21,6 +21,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/icons/react` | `<Icon name="search" size={16} />`: size 16 or 20 (anything else throws), 1.5 px stroke at both, `currentColor`, hidden from assistive technology unless `label` has text. Names are Tabler names; semantic aliases (such as `review`) may be added later. |
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
+| `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
@@ -41,6 +42,19 @@ key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `to
 JSON stops it naming the file.
 `.gitattributes` keeps the generated text files LF on every checkout (they are compared byte for byte);
 `text=auto` leaves any binary file, such as a font or an image, untouched.
+
+### Surfaces, outline and tints
+
+| Token (`--dodd-color-…`) | Use |
+| --- | --- |
+| `hover` | A row or control under the pointer: a tint below `selected`, with no bar. |
+| `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. Put `text`, `text-secondary` or the same hue on it, not `text-muted`. |
+
+The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
+`hover` and `selected` and fails under 4.5:1. Two pairs are listed as known exceptions,
+`text-muted` on `raised` (4.47) and on `selected` (4.10); a third one fails, and so does a listed
+pair that starts passing.
 
 ## Icons: how to add one
 
@@ -71,7 +85,7 @@ like the rest of this repository).
 ## Checks
 
 ```bash
-pnpm --filter @dodd/ui selftest     # token parity, D36 icons, React = plain output, Status, rejection paths
+pnpm --filter @dodd/ui selftest     # token parity, contrast, focus style, D36 icons, React = plain output, Status, rejection paths
 pnpm --filter @dodd/ui typecheck
 pnpm --filter @dodd/ui check:generated   # generated files match their sources
 ```

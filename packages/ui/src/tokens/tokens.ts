@@ -17,6 +17,13 @@ export const cssVariables = {
   "--dodd-color-coral": "#FF7887",
   "--dodd-color-blue": "#80AFFF",
   "--dodd-color-violet": "#B69AF9",
+  "--dodd-color-hover": "#172124",
+  "--dodd-color-outline": "#747F81",
+  "--dodd-color-tint-emerald": "#0E2920",
+  "--dodd-color-tint-amber": "#2B2012",
+  "--dodd-color-tint-coral": "#2E1519",
+  "--dodd-color-tint-blue": "#132236",
+  "--dodd-color-tint-violet": "#221B36",
   "--dodd-font-display": "\"Space Grotesk\", system-ui, sans-serif",
   "--dodd-font-sans": "Inter, system-ui, sans-serif",
   "--dodd-font-mono": "\"JetBrains Mono\", ui-monospace, monospace",
@@ -104,7 +111,16 @@ export const tokens = {
     "amber": "#F3B15D",
     "coral": "#FF7887",
     "blue": "#80AFFF",
-    "violet": "#B69AF9"
+    "violet": "#B69AF9",
+    "hover": "#172124",
+    "outline": "#747F81",
+    "tint": {
+      "emerald": "#0E2920",
+      "amber": "#2B2012",
+      "coral": "#2E1519",
+      "blue": "#132236",
+      "violet": "#221B36"
+    }
   },
   "font": {
     "display": "\"Space Grotesk\", system-ui, sans-serif",
