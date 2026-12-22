@@ -17,7 +17,23 @@ function resolve(value) {
 // A key is lower-case words joined by "." or "-": it becomes part of a CSS custom property name.
 const KEY = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 // What a value may not carry once its {aliases} are set aside: it is written into a CSS declaration.
-const UNSAFE_VALUE = /[;{}]|url\(/i;
+const UNSAFE_VALUE = /[;{}\\\u0000-\u001f\u007f]|\/\*|\*\/|url\(/i;
+// The one quoted form a value may hold: a font family name such as "Space Grotesk".
+const QUOTED_NAME = /"[A-Za-z0-9 -]+"/g;
+
+/** True when a value (aliases set aside) holds nothing that could break out of, or disguise, its CSS declaration. */
+function isSafeValue(value) {
+  const bare = value.replace(/\{[a-z0-9.-]+\}/g, '');
+  if (UNSAFE_VALUE.test(bare)) return false;
+  const rest = bare.replace(QUOTED_NAME, '');
+  if (/["']/.test(rest)) return false;
+  let depth = 0;
+  for (const c of rest) {
+    if (c === '(') depth += 1;
+    else if (c === ')' && (depth -= 1) < 0) return false;
+  }
+  return depth === 0;
+}
 
 /** Every leaf of tokens.json as { "color.canvas": "#05090A", ... } in source order; refuses a non-string leaf, an unsafe key or value, and two leaves with one name. */
 function leaves(source) {
@@ -29,7 +45,7 @@ function leaves(source) {
       const name = next.join('.');
       if (!KEY.test(key)) throw new Error(`tokens.json: key ${JSON.stringify(key)} under ${path.join('.') || 'the top level'} may only hold a-z, 0-9, "." and "-" in words`);
       if (typeof value === 'string') {
-        if (UNSAFE_VALUE.test(value.replace(/\{[a-z0-9.-]+\}/g, ''))) throw new Error(`tokens.json: ${name} holds a character or form that is not allowed in a CSS value (; { } url() or a malformed {alias})`);
+        if (!isSafeValue(value)) throw new Error(`tokens.json: ${name} holds a character or form that is not allowed in a CSS value (; { } \\ /* url(), a control character, a stray quote, unbalanced parentheses or a malformed {alias})`);
         if (Object.hasOwn(out, name)) throw new Error(`tokens.json: ${name} is defined twice (a dotted key and nested keys)`);
         out[name] = value;
       } else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, next);

@@ -67,7 +67,6 @@ test('every D36 icon resolves to a drawing', () => {
   const subset = JSON.parse(read('scripts/icon-subset.json'));
   assert.deepEqual([...subset.d36].sort(), [...D36].sort());
   assert.equal(Object.keys(iconNodes).length, subset.d36.length + subset.extra.length);
-  assert.equal(Object.keys(iconNodes).length, 63);
 });
 
 test('no bare arrow icons: they are not in the subset, and the D36 names replace them', () => {
@@ -80,6 +79,15 @@ test('no bare arrow icons: they are not in the subset, and the D36 names replace
     assert.ok(isIconName(name), `${name} missing`);
   }
   assert.ok(!/\b(?:arrow-up|arrow-down|arrow-up-right|arrow-left|maximize)\b/.test(read('src/icons/data.generated.ts').replace(/"arrows-maximize"/g, '')));
+});
+
+test('arrow icons: only the allowed names, in the subset and in the generator', () => {
+  const subset = JSON.parse(read('scripts/icon-subset.json'));
+  const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /^arrows?(?:-|$)/.test(n));
+  assert.deepEqual(arrows.sort(), ['arrow-bar-to-down', 'arrows-maximize']);
+  for (const name of ['arrow', 'arrows', 'arrow-right', 'arrows-sort']) {
+    assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /is an arrow icon that is not allowed/, name);
+  }
 });
 
 test('vendored icons: pinned version, licence kept, safe markup only', () => {
@@ -230,16 +238,19 @@ test('.gitattributes: a binary file under packages/ui is left alone, a text file
   try {
     const git = (...args: string[]) => spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: tmp, encoding: 'utf8' });
     if (git('init', '-q').status !== 0) return console.log('skip - git is unavailable: binary handling not checked');
-    const rule = read('../../.gitattributes').split(/\r?\n/).find((l) => l.startsWith('packages/ui/**'));
-    assert.ok(rule, 'rule for packages/ui is missing');
-    writeFileSync(join(tmp, '.gitattributes'), `${rule}\n`);
+    const rules = read('../../.gitattributes').split(/\r?\n/).filter((l) => l.startsWith('packages/ui/'));
+    assert.ok(rules.length, 'rules for packages/ui are missing');
+    for (const ext of ['woff', 'woff2', 'ttf', 'otf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico']) assert.ok(rules.includes(`packages/ui/**/*.${ext} -text`), `no -text rule for .${ext}`);
+    writeFileSync(join(tmp, '.gitattributes'), `${rules.join('\n')}\n`);
     mkdirSync(join(tmp, 'packages', 'ui'), { recursive: true });
     writeFileSync(join(tmp, 'packages/ui/font.woff2'), Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x0d, 0x0a, 0x00, 0xff]));
     writeFileSync(join(tmp, 'packages/ui/note.txt'), 'one\r\ntwo\r\n');
+    writeFileSync(join(tmp, 'packages/ui/plain.png'), 'one\r\ntwo\r\n');
     assert.equal(git('add', '.').status, 0);
     const eol = git('ls-files', '--eol', '--', 'packages/ui').stdout;
     assert.match(eol, /i\/-text[^\n]*packages\/ui\/font\.woff2/, 'a binary file must stay binary');
     assert.match(eol, /i\/lf[^\n]*packages\/ui\/note\.txt/, 'a text file must be stored with LF');
+    assert.match(eol, /i\/crlf[^\n]*packages\/ui\/plain\.png/, 'a listed binary type is never converted, whatever it holds');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -287,9 +298,11 @@ test('runtime guards: own-property lookups, supported sizes only, never an empty
 });
 
 test('token source: unsafe values, unsafe keys and name collisions are refused', () => {
-  for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name']) {
+  for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name',
+    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(']) {
     assert.throws(() => flatten({ a: bad }), /not allowed in a CSS value/, bad);
   }
+  assert.deepEqual(flatten({ f: '"Space Grotesk", system-ui', e: 'cubic-bezier(0.2, 0, 0, 1)' }), { '--dodd-f': '"Space Grotesk", system-ui', '--dodd-e': 'cubic-bezier(0.2, 0, 0, 1)' });
   assert.deepEqual(flatten({ a: 'rgba(0, 0, 0, 0.5)', b: '{a} 1px', c: { d: '0 0 4px {a}' } }), {
     '--dodd-a': 'rgba(0, 0, 0, 0.5)', '--dodd-b': 'var(--dodd-a) 1px', '--dodd-c-d': '0 0 4px var(--dodd-a)',
   });

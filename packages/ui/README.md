@@ -36,7 +36,8 @@ The glyph is hidden from assistive technology because the visible word names the
 `tokens.ts` from it (an alias such as `"{color.emerald}"` becomes `var(--dodd-color-emerald)`).
 Never edit the outputs; the self-test fails when they differ from the source. A missing alias
 target, an alias cycle or a non-string value stops the build with a message naming the token.
-A value is written into CSS, so one holding `;`, `{`, `}` or `url(` (an `{alias}` aside) is refused. A key may
+A value is written into CSS, so one holding `;`, `{`, `}`, `\`, `/*`, `url(`, a control character,
+unbalanced parentheses or a quote outside a `"Family Name"` (an `{alias}` aside) is refused. A key may
 hold only `a-z`, `0-9`, `.` and `-` in words, and two tokens that end up with one `--dodd-*` name (a dotted
 key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `tokens.json` that is not valid
 JSON stops it naming the file.
@@ -61,7 +62,8 @@ pair that starts passing.
 1. Add the Tabler outline name to `scripts/icon-subset.json` (`d36` for the design direction's
    map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
    joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
-   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`): the D36 map names
+   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`, `maximize`): any other `arrow-…` or `arrows-…` name is refused unless
+   it is on the allow list in `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
    `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
    and `sort-descending` instead (owner, 2026-12-21).
 2. Run `pnpm --filter @dodd/ui build`. `scripts/vendor-icons.mjs` copies the drawing from the
