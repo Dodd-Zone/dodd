@@ -149,7 +149,8 @@ flow("tasks.address", desktop, async ({ page, go }) => {
     assert.equal((await expectCount(page))[0], n, q);
   }
   await go(url("?view=today"));
-  assert.deepEqual([query(page), await expectCount(page)], ["?due=today", [3, 61]]);
+  await eventually(() => assert.equal(query(page), "?due=today")); // the frame of the page is there before it goes on to the new address
+  assert.deepEqual(await expectCount(page), [3, 61]);
 
   // From the page: what is due by the line beside the title, the rest by the toolbar.
   await go("about:blank");
