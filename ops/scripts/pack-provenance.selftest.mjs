@@ -259,6 +259,7 @@ try {
     const p = (u) => JSON.stringify(parseOriginUrl(u));
     check('parse: https with .git and a trailing slash', p('https://github.com/o/r.git/') === JSON.stringify({ scheme: 'https', host: 'github.com', owner: 'o', repo: 'r' }));
     check('parse: scp form without user', parseOriginUrl('github.com:o/r')?.repo === 'r');
+    check('parse: an owner with an underscore, as in an account that a company manages', parseOriginUrl('https://github.com/octo_acme/r')?.owner === 'octo_acme' && parseOriginUrl('https://github.com/_octo/r') === null);
     check('parse: a host starting with - is refused (it would read as an ssh option)', parseOriginUrl('-oProxyCommand=x:dodd-zone/r') === null && parseOriginUrl('git@-x:dodd-zone/r') === null);
     check('parse: a port, a deeper path or a query is refused', [
       'https://github.com:443/o/r', 'https://github.com/o/r/extra', 'https://github.com/o/r?x=1', 'file:///tmp/r.git', '/tmp/r.git', 'C:/tmp/r.git',

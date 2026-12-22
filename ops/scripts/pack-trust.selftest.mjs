@@ -50,13 +50,14 @@ const fetchImpl = async (url, { headers }) => {
   calls.push({ url, token: headers.authorization ?? null });
   const answer = (status, body) => ({ status, ok: status < 300, json: async () => body });
   const what = url.replace('https://api.github.com/', '');
-  if (what === 'user') return answer(200, { login: 'octocat' });
+  if (what === 'user') return answer(200, { login });
   const [, owner, repo, rest] = /^repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(what) ?? [];
   const r = hub.get(`${owner}/${repo}`.toLowerCase());
   if (!r) return answer(404, {});
   if (r.movedTo) return answer(301, {});
   return rest ? (r.assets ? answer(200, { assets: r.assets }) : answer(404, {})) : answer(200, r);
 };
+let login = 'octocat';
 let nextId = 1000;
 const known = (repository, more = {}) => {
   const [owner, name] = repository.split('/');
@@ -134,7 +135,7 @@ try {
   // The owner's own Git configuration: their addresses, line endings, and a filter that must never see a pack's files.
   const config = path.join(base, 'gitconfig');
   put(base, 'trap.mjs', `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(slash(trapped))}, 'ran');\nprocess.stdin.pipe(process.stdout);\n`);
-  put(base, 'gitconfig', `[url "${slash(base)}/origins/"]\n\tinsteadOf = https://github.com/acme/\n\tinsteadOf = https://github.com/other/\n\tinsteadOf = gh-work:acme/\n`
+  put(base, 'gitconfig', `[url "${slash(base)}/origins/"]\n\tinsteadOf = https://github.com/acme/\n\tinsteadOf = https://github.com/other/\n\tinsteadOf = https://github.com/octo_acme/\n\tinsteadOf = gh-work:acme/\n`
     + `[url "https://user:${TOKEN}${AT}127.0.0.1:1/"]\n\tinsteadOf = https://github.com/leaky/\n[core]\n\tautocrlf = true\n`
     + `[filter "trap"]\n\tsmudge = node ${slash(base)}/trap.mjs\n\tclean = cat\n\trequired = true\n`);
   process.env.GIT_CONFIG_GLOBAL = config;
@@ -323,6 +324,17 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     attest = null;
   }
 
+  // ------------------------------------------------------------------ an account that a company manages
+  login = 'octo_acme';
+  for (const [repository, id] of [['octo_acme/dodd-pack-managed', 'managed'], ['acme/dodd-pack-account', 'account']]) {
+    repo(repository, id);
+    const r = await record(repository);
+    const saved = readTrust(ws).records?.get(id);
+    check(`an account with an underscore can record ${repository}`, r.code === 0 && saved?.repository === repository && saved.trustedBy === login, r.err);
+    await run('untrust', id);
+  }
+  login = 'octocat';
+
   // ------------------------------------------------------------------ packages
   {
     const lock = (packages) => `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      native: { specifier: 1.0.0, version: 1.0.0 }\npackages:\n${packages}\nsnapshots:\n  native@1.0.0: {}\n`;
@@ -331,6 +343,15 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     await refuses('a pack whose dependency needs an install script is refused', 'install-scripts', ['trust', 'acme/dodd-pack-native'], (r) => r.err.includes('its package native needs an install script'));
     repo('acme/dodd-pack-unlocked', 'unlocked', { files: { 'package.json': withNative() } });
     await refuses('a pack with packages and no lock file is refused', 'packages-not-locked', ['trust', 'acme/dodd-pack-unlocked']);
+
+    // A pack of several packages: pnpm runs the postinstall of packages/ui, and the root says nothing about it.
+    const several = { 'package.json': '{"name":"x","version":"1.0.0"}', 'pnpm-workspace.yaml': 'packages: ["packages/*"]\nallowBuilds: { native: true }\n',
+      'packages/ui/package.json': JSON.stringify({ name: 'ui', version: '1.0.0', scripts: { postinstall: 'node x' }, dependencies: { native: '1.0.0' } }),
+      'pnpm-lock.yaml': lock('  native@1.0.0: { resolution: { integrity: sha512-x } }').replace('  .:\n', '  .: {}\n  packages/ui:\n') };
+    repo('acme/dodd-pack-several', 'several', { files: several });
+    await refuses('a pack with more packages than its root is refused', 'install-scripts', ['trust', 'acme/dodd-pack-several'], (r) => r.err.includes('its pnpm-workspace.yaml names more packages than the pack itself (packages/*)') && r.err.includes('Dodd cannot check such a pack yet'));
+    repo('acme/dodd-pack-locked', 'locked', { files: { ...several, 'pnpm-workspace.yaml': null } });
+    await refuses('also when only its lock file names them', 'install-scripts', ['trust', 'acme/dodd-pack-locked'], (r) => r.err.includes('its pnpm-lock.yaml names more packages than the pack itself (packages/ui)'));
 
     const graph = (more = {}) => ({
       importers: { '.': { dependencies: { a: { version: '1.0.0' } }, devDependencies: { tool: { version: '1.0.0' } } } },
@@ -355,11 +376,13 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
       'a hook file that .npmrc names': { pkg: {}, npmrc: 'engine-strict=true\npnpmfile = hooks.cjs\n' },
       'settings in another file': { pkg: {}, workspace: { include: ['more.yaml'] } },
       'more wildcards than anyone needs': { workspace: { onlyBuiltDependencies: Array.from({ length: 21 }, (_, i) => `x${i}*`) } },
+      'packages of its own that are not in a list': { pkg: {}, workspace: { packages: 'packages/*' } },
       'a package that comes only as a peer': { pkg: { peerDependencies: { a: '1' }, pnpm: { onlyBuiltDependencies: ['a'] } } },
     };
     for (const [name, o] of Object.entries(scripted)) check(`install-scripts: ${name}`, codeOf(o) === 'install-scripts', String(codeOf(o)));
     check('allowBuilds: false is no need for a script', codeOf({ workspace: { allowBuilds: { a: false } } }) === 2);
     check('nor are an empty pnpmfile setting and a harmless .npmrc', codeOf({ workspace: { pnpmfile: [] }, npmrc: '# pnpmfile=x\nengine-strict=true\n' }) === 2);
+    check('a workspace file that names only the root, or no packages, is none of several packages', [['.'], [], null, undefined].every((packages) => codeOf({ workspace: { packages } }) === 2));
     const peer = { peerDependencies: { c: '1' } };
     check('a peer that the lock file does not have counts, an optional one or one that pnpm does not install does not', codeOf({ pkg: peer }) === 'packages-not-locked'
       && codeOf({ pkg: { ...peer, peerDependenciesMeta: { c: { optional: true } } } }) === 2 && codeOf({ pkg: peer, lock: { ...graph(), settings: { autoInstallPeers: false } } }) === 2);

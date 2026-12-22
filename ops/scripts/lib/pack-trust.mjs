@@ -23,8 +23,9 @@ export const TRUST_FILE_NAME = 'dodd.packs.trust.json';
 export const TRUST_SCHEMA = 'dodd.packs.trust/1';
 
 // The same names parseOriginUrl (pack-provenance.mjs) accepts, so a record can always be checked against an origin.
-const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!.*\.git$)[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/i;
-const ACCOUNT = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
+// An account that a company manages on GitHub has an underscore in its name, such as octo_acme.
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/(?!.*\.git$)[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/i;
+const ACCOUNT = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})(?:\[bot\])?$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;

@@ -147,9 +147,10 @@ function wildcard(pattern) {
  * The npm packages the pack runs with, from its own pnpm-lock.yaml: { count }, or a refusal. Dodd installs a
  * community pack's packages without install scripts, since a script would run code before the owner says yes. So a
  * pack that says it needs one is refused here: a script of its own, a pnpm hook file, or a package that its settings
- * allow to build or its lock file marks. Tools for its author (devDependencies) are not installed and do not count.
- * It finds only what is declared: a lock file of pnpm 9 or later no longer marks a package that has an install
- * script, so a pack can need one without saying so. The install must therefore switch scripts off itself.
+ * allow to build or its lock file marks. So is a pack with more packages than its root: pnpm installs each of them
+ * and runs its scripts, and only the root is read here. Tools for its author (devDependencies) are not installed and
+ * do not count. It finds only what is declared: a lock file of pnpm 9 or later no longer marks a package that has an
+ * install script, so a pack can need one without saying so. The install must therefore switch scripts off itself.
  */
 export function runtimePackages({ pkg, files, lock, workspace, npmrc = null }) {
   const own = INSTALL_SCRIPTS.filter((s) => pkg.scripts?.[s]);
@@ -164,6 +165,12 @@ export function runtimePackages({ pkg, files, lock, workspace, npmrc = null }) {
   if (has('configDependencies')) scripts('its configDependencies run during the install');
   if (has('include')) scripts('its pnpm settings include another settings file, which Dodd does not read');
   if (NPMRC_HOOK.test(npmrc ?? '')) scripts('its .npmrc names a hook file or lets packages run install scripts');
+  const onlyRoot = (file, packages) => {
+    const more = packages.filter((p) => p !== '.');
+    if (more.length) refuse('install-scripts', `its ${file} names more packages than the pack itself (${more.slice(0, 3).map((p) => clean(p, 40)).join(', ')}). Each can have install scripts and npm packages of its own, and Dodd cannot check such a pack yet`);
+  };
+  onlyRoot('pnpm-workspace.yaml', [workspace?.packages ?? []].flat());
+  onlyRoot('pnpm-lock.yaml', Object.keys(lock?.importers ?? {}));
 
   const importer = !isObject(lock) ? null : isObject(lock.importers) ? lock.importers['.'] : lock;
   const todo = [importer?.dependencies, importer?.optionalDependencies].flatMap((d) => Object.entries(d ?? {}));
