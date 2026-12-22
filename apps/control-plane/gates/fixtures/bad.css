@@ -1,0 +1,9 @@
+/* Every line below breaks one gate rule; fixtures/expect.json counts them. */
+.dodd-x { color: #ff0000; }
+.dodd-y { color: white; }
+.dodd-z { background: rgb(0 0 0 / 50%); }
+.dodd-u { color: var(--no-such-token); }
+.tk-new { display: block; }
+.dodd-v .btn { display: block; }
+/* stylelint-disable-next-line color-no-hex */
+.dodd-w { color: #000; }

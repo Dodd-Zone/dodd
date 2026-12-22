@@ -1,0 +1,35 @@
+{
+  "css": {
+    "roots": ["apps/control-plane", "packages/ui"],
+    "ignores": ["**/node_modules/**", "**/.*/**", "apps/control-plane/gates/**"],
+    "tokenFiles": ["apps/control-plane/app/styles/tokens.css", "packages/ui/src/tokens/tokens.css"],
+    "colourFunctions": ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "device-cmyk"]
+  },
+  "code": {
+    "roots": ["apps/control-plane"],
+    "extensions": ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+    "ignores": [
+      "**/node_modules/**",
+      "**/.*/**",
+      "apps/control-plane/e2e/**",
+      "apps/control-plane/scripts/**",
+      "apps/control-plane/gates/**",
+      "apps/control-plane/export/**",
+      "apps/control-plane/screenshots/**"
+    ],
+    "uiDirs": ["apps/control-plane/components/ui/**"],
+    "rawElements": ["button", "input", "select", "textarea"],
+    "bannedImports": ["**/ui/Inspector", "./Inspector"],
+    "colourAttributes": ["style", "fill", "stroke", "color", "stopColor"]
+  },
+  "legacy": {
+    "prefixes": [
+      "a", "abtn", "ac", "act", "acts", "badge", "btn", "capture", "card", "cm", "dest", "dp", "ds", "ib", "ibd", "ie", "ip",
+      "jattn", "jchips", "jd", "jerr", "jgrp", "jmore", "jn", "jobs", "jsched", "jsrc", "jt", "kind", "kn", "lh", "lib", "ll",
+      "mi", "mr", "ns", "og", "p", "page", "palette", "pf", "phone", "pill", "pj", "pk", "pt", "pulse", "rail", "reader", "rg",
+      "rl", "rm", "rv", "s", "sched", "sd", "sel", "session", "sessions", "sev", "src", "ss", "st", "sys", "t", "tag", "tb",
+      "tbl", "tc", "td", "tk", "tp", "ts", "tx", "upd", "wiki", "wk", "ws"
+    ],
+    "classes": ["abtn", "badge", "btn", "card", "jcols", "jfilters", "jrow", "jtag", "jtools", "jx", "pill", "tag", "tbl"]
+  }
+}
