@@ -1,7 +1,7 @@
 /* Side panel: one record as a column beside its list, as a sheet over the page, or as a part of the page. Needs tokens.css, focus.css, record-header.css, section-header.css,
    button.css, tooltip.css, text-link.css, and for its states skeleton.css, row.css, key.css, empty-state.css, inline-alert.css and disclosure.css.
    Knobs: --panel-width, --panel-height and --panel-top (of the column, and what stays in view above it), --panel-bottom (what stands below it on a phone), --panel-padding, --panel-layer.
-   Parts: header, body, notice, footer, spoken. A box around it with a transform, a filter or a container-type would hold the sheet inside it. */
+   Parts: header, reading, body, notice, footer, spoken. A box around it with a transform, a filter or a container-type would hold the sheet inside it. */
 
 /* A part of the page: its ground is the page's, and the app's own bar has the way back. The names with an underscore are what the other forms change. */
 .dodd-panel {
@@ -41,6 +41,17 @@
   min-width: 0;
 }
 .dodd-panel > [data-part='header'] > .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { display: var(--_tools); }
+/* The record is there and is read again: a quiet line at the upper edge. The motion tokens are 0 for visitors who ask for less motion, so it stands still. */
+.dodd-panel > [data-part='header'] > [data-part='reading'] {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  border-top: calc(2 * var(--dodd-border-width)) solid var(--dodd-color-text-secondary);
+  animation: dodd-panel-reading calc(4 * var(--dodd-motion-slow)) var(--dodd-motion-easing) infinite alternate;
+}
+@keyframes dodd-panel-reading {
+  from { opacity: 0; }
+}
 .dodd-panel > [data-part='body'] { flex: 1 0 auto; min-width: 0; }
 .dodd-panel > [data-part='body'] > [data-part='notice'] { padding: var(--_notice-top) var(--_inline) var(--dodd-space-lg); }
 .dodd-panel > [data-part='footer'] {
