@@ -68,6 +68,7 @@
     { "id": "data-layer", "tier": "T1", "class": "critical", "why": "store that writes tasks, inbox, decisions, lessons or state", "paths": ["packages/{tasks,lessons}/src/**", "packages/{roadmaps,run-state}/src/store.ts", "packages/project-context/src/{actions,project-actions}.ts", "packages/core-lib/src/{actions.ts,outcomes.js,outcomes.mjs,inbound-state.js,inbound-state.mjs}"] },
     { "id": "dashboard-api", "tier": "T1", "class": "critical", "why": "dashboard HTTP API (the write and permission surface)", "paths": ["apps/control-plane/app/api/**"] },
     { "id": "dashboard-trust", "tier": "T1", "class": "critical", "why": "dashboard request, origin or content-safety boundary", "paths": ["apps/control-plane/middleware.ts", "apps/control-plane/lib/{csp,dashboard-request,project-access,safe-href,safe-slug,marked-safe}.ts"] },
+    { "id": "html-builder", "tier": "T1", "class": "critical", "why": "builds HTML from data, or decides which address a browser may open or load", "paths": ["packages/ui/src/{,**/}{html,tree}.ts", "packages/ui/src/markup.ts", "packages/ui/src/icons/svg.ts", "packages/ui/src/status/glyphs.ts", "packages/ui/src/document/{Document.tsx,hold.ts,pictures.ts,watch.ts}"] },
     { "id": "dashboard-process", "tier": "T1", "class": "critical", "why": "dashboard process start, stop or ownership", "paths": ["apps/control-plane/{stop-running,start,open}.**", "apps/control-plane/instrumentation.ts**"] }
   ],
   "default": { "groups": "all", "tier": "T2" }
