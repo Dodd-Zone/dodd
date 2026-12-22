@@ -106,6 +106,48 @@ describe("Editable collection", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["remove:doing:undefined", "restore:doing"]);
   });
 
+  check("a name of two words is typed as it is", async ({ page, ex }) => {
+    const example = ex("editable-collection", "statuses");
+    const name = example.getByRole("textbox", { name: "Status name" }).nth(1);
+    await name.fill("");
+    await name.pressSequentially("In progress");
+    assert.equal(await name.inputValue(), "In progress");
+  });
+
+  check("a double click on Add adds one, and holding Enter sends no form", async ({ page, ex, events }) => {
+    await standStill(page);
+    const example = ex("editable-collection", "in-a-form");
+    const add = example.getByRole("button", { name: "Add status" });
+    await add.dblclick();
+    assert.equal((await names(example)).length, 5);
+    await later(page);
+    await add.focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    assert.deepEqual([(await names(example)).length, await events()], [6, []]);
+    assert.ok(await focused(example.getByRole("textbox", { name: "Status name" }).last()));
+    await keys(page, "Enter");
+    assert.deepEqual(await events(), ["sent"], "a press of its own counts");
+  });
+
+  check("one that takes the place of another goes only when a third one takes its place", async ({ page, ex, events }) => {
+    const example = ex("editable-collection", "replaced-when-it-is-saved");
+    const used = example.locator("[data-part=used]");
+    await example.getByRole("button", { name: "Remove Backlog" }).click();
+    assert.deepEqual([await events(), await used.first().textContent()], [[], "In the place of Blocked · choose a replacement"]);
+    await example.getByRole("combobox", { name: "Replacement for Backlog" }).focus();
+    await keys(page, "ArrowDown");
+    assert.deepEqual(await example.getByRole("option").allTextContents(), ["Doing", "Done"]);
+    await keys(page, "Enter");
+    assert.deepEqual(await events(), ["remove:backlog:doing"]);
+    const by = (name) => example.getByRole("combobox", { name: `Replacement for ${name}` }).locator("[data-part=value]").textContent();
+    assert.deepEqual([await by("Backlog"), await by("Blocked")], ["Doing", "Doing"], "no replacement is one that goes itself");
+    await example.getByRole("button", { name: "Keep Backlog" }).click();
+    assert.equal(await by("Blocked"), "Backlog");
+  });
+
   check("one in use goes only when another takes its place", async ({ page, ex, events }) => {
     await standStill(page);
     const example = ex("editable-collection", "statuses");

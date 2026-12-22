@@ -412,7 +412,8 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 - **EditableCollection** keeps nothing. Each change goes to the host, which gives back the new `items`; leave a handler out and its control is gone.
   A row is moved with its handle: the arrow keys, Home and End, or a drag. Its new place is announced.
 - An item with `usedBy` is removed only with a replacement (`onRemove(id, replacement)`). A host that saves later leaves it in the list with its
-  `replacement`; Keep then calls `onRestore`. Names that are blank or used twice are the host's to find: set the `error` of the item.
+  `replacement`; Keep then calls `onRestore`. One that takes the place of another is in use too. When it goes itself, the first one shows the
+  end of the chain: on saving, follow `replacement` until you reach one that stays. Names that are blank or used twice are the host's to find: set the `error` of the item.
 
 `src/examples/fields.tsx` has the examples, `src/fields.selftest.ts` the self-test and `apps/control-plane/e2e/specs/31-ui-fields.spec.mjs` the browser tests.
 
