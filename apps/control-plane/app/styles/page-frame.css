@@ -28,13 +28,6 @@
 /* Keep a short link together at the line break. */
 .pf-sub a { display: inline-block; max-width: 100%; color: var(--fg-2); font-size: inherit; text-decoration: none; }
 .pf-sub a:hover { color: var(--fg); text-decoration: underline; }
-.pf-back {
-  display: none; align-items: center; flex: none; align-self: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 0 8px 0 4px;
-  border-radius: var(--radius); color: var(--fg-2); font: 500 14px/1 var(--font-sans); text-decoration: none;
-}
-.pf-back .i { transform: rotate(180deg); }
-.pf-back:hover { background: var(--surface-3); color: var(--fg); }
-.pf-back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---- Page tabs: links to the page's own sections ---- */
 .pf-tabs { margin: 12px 0 0; }
@@ -52,14 +45,7 @@
   .pf-register[data-inspector] > .c-inspector { position: sticky; top: 0; max-height: 100vh; border: 1px solid var(--line); border-radius: var(--radius-tile); }
 }
 
-/* ---- Phone: the top bar is the page header; Back shows on a detail page; tabs are 44px targets ---- */
+/* ---- Phone: tabs are 44px targets; the page header is dodd-phone.css ---- */
 @media (max-width: 760px) {
-  /* One line when the title and context fit; the context line drops under the title only when it does not. */
-  .pf-head { flex-wrap: wrap; align-items: center; row-gap: 0; }
-  .pf-back { display: inline-flex; margin-left: -8px; }
-  /* The header grows instead of cutting: long titles and context lines wrap (S-C). */
-  .pf-title { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  .pf-sub { flex: 1 1 140px; line-height: 14px; }
-  .pf-sub::before { content: none; }
   .pf-tabs .c-tab { min-height: 44px; }
 }

@@ -15,7 +15,7 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
   // The links the shell offers: the rail on desktop, the More sheet on the phone.
   let hrefs;
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /more/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
     const sheet = page.getByRole("dialog").last();
     await sheet.waitFor();
     hrefs = await sheet.locator("a[href^='/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);

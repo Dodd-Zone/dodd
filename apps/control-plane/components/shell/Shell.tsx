@@ -136,7 +136,8 @@ function ShellInner({
     function onClick(e: MouseEvent) {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      // Back announces its page itself: it is often not the link's own (TopBar.tsx).
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.dataset.part === "back") return;
       start(a.href);
     }
     function onNavigating(e: Event) {
@@ -150,10 +151,11 @@ function ShellInner({
       window.removeEventListener(NAVIGATING_EVENT, onNavigating);
     };
   }, [nav]);
-  // Live counts: Review (rail and phone tab) = what waits for a decision;
-  // Inbound and Dodd status (their tabs) = actionable feed size and releases
+  // What waits for a decision, in the menu and on the phone's tab: hidden at 0, "–" when the count failed.
+  const waiting = { review: { count: signals.reviewItems, partial: signals.reviewPartial } };
+  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Dodd status = releases
   // waiting to be installed. Hidden when null (source failed) or 0.
-  const badges: Record<string, number | null> = { inbound: signals.inboundItems, status: signals.releasesWaiting, review: signals.reviewItems };
+  const badges: Record<string, number | null> = { inbound: signals.inboundItems, status: signals.releasesWaiting };
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 
@@ -202,7 +204,7 @@ function ShellInner({
       <RailNav
         nav={nav}
         current={current}
-        counts={{ review: { count: signals.reviewItems, partial: signals.reviewPartial } }}
+        counts={waiting}
         owner={owner}
         collapsed={collapsed}
         onCollapse={(next) => {
@@ -220,7 +222,7 @@ function ShellInner({
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
-      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={signals} partial={{ review: signals.reviewPartial }} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
+      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={signals} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
 
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />

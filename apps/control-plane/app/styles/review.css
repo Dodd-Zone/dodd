@@ -96,8 +96,6 @@
   .pf-register[data-inspector] .rv-row { grid-template-areas: "kind ref chip when" "kind title chip when" "kind detail chip when"; }
   .pf-register[data-inspector] .rv-thead span:nth-child(4), .pf-register[data-inspector] .rv-row-where { display: none; }
 }
-.phone-tab { position: relative; }
-.phone-tab .nav-badge { position: absolute; top: 3px; left: calc(50% + 6px); padding: 0 5px; line-height: 15px; font-size: 12px; box-shadow: 0 0 0 2px var(--surface-0); }
 /* A History receipt in the inspector (0163). */
 .rv-receipt-state { margin: 0 0 12px; }
 .rv-facts-list { margin: 0 0 12px; display: flex; flex-direction: column; gap: 8px; }

@@ -83,7 +83,7 @@
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 32
+      "count": 23
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -111,7 +111,7 @@
   },
   "apps/control-plane/app/styles/review.css": {
     "selector-disallowed-list": {
-      "count": 314
+      "count": 312
     }
   },
   "apps/control-plane/app/styles/roadmaps.css": {
@@ -135,7 +135,7 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 72
+      "count": 65
     }
   },
   "apps/control-plane/app/styles/state-kit.css": {

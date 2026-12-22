@@ -18,17 +18,22 @@
 // says which page it is. Any other page (/projects/ATLAS, /tasks/settings)
 // keeps its own title.
 //
-// On a phone (760px and below) the bar is the page header: title, context,
-// and Back on a detail page. Search and capture are not drawn there (the tab
+// On a phone (760px and below; component sheet 0009, frames 0039 and 0040, app/styles/dodd-phone.css)
+// the bar is the page header: the mark, or Back on a detail page, and the title with its context
+// line at the right. Back is the page before when that was one of ours (lib/page-back.ts). Search and capture are not drawn there (the tab
 // bar's Capture and More's search replace them; 0150 erratum). The tab row is
 // one horizontally scrolling chip row.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Icon as UiIcon } from "@dodd/ui/icons/react";
+import { navigating } from "@/components/shell/navigating";
+import { DoddMark } from "@/components/shell/RailNav";
 import { Icon } from "@/components/ui/Icon";
 import { TabStrip } from "@/components/ui/TabStrip";
+import { goBack } from "@/lib/page-back";
 import { activeDestinationId, activePageId, isTabPath, type NavDestination } from "@/lib/nav";
 
 interface TopBarState {
@@ -53,8 +58,12 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
   const ctx = useContext(TopBarCtx);
   return (
     <header className="topbar">
+      <Link href="/" className="dodd-phone-brand dodd-focus" aria-label="Dōdd, Today">
+        <DoddMark size={28} />
+        <span>Dōdd</span>
+      </Link>
       {/* The page's PageTitle lands here; empty, it shows the destination (CSS ::before). */}
-      <div className="tb-slot" ref={ctx?.setSlot} data-fallback={title} />
+      <div className="tb-slot" data-part="slot" ref={ctx?.setSlot} data-fallback={title} />
       <div className="tb-tools">
         <button type="button" className="tb-search" onClick={onSearch} title="Search, jump to a page, or run a command">
           <Icon name="search" />
@@ -92,8 +101,15 @@ function useTruncatedTitle<T extends HTMLElement>(text: string) {
   return ref;
 }
 
-/** The page's title and context line, in the top bar. Rendered by PageHeading. */
+/** A plain click on Back returns to the page before; a click that opens a tab, or one with nothing before it, follows the link. */
+function onBack(e: MouseEvent<HTMLAnchorElement>, href: string) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const to = goBack();
+  if (to) e.preventDefault();
+  navigating(to ?? href);
+}
 
+/** The page's title and context line, in the top bar. Rendered by PageHeading. */
 export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactNode; back?: { href: string; label: string } }) {
   const ctx = useContext(TopBarCtx);
   // false for the server render and the hydration render, so both draw the same in-page heading.
@@ -106,11 +122,11 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
   const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
   const subRef = useTruncatedTitle<HTMLParagraphElement>("");
   const heading = (
-    <div className="pf-head">
+    <div className="pf-head" data-part="heading">
       {back ? (
-        <Link className="pf-back" href={back.href} aria-label={`Back to ${back.label}`}>
-          <Icon name="chevron" />
-          <span>{back.label}</span>
+        <Link className="dodd-phone-back dodd-focus" data-part="back" href={back.href} onClick={(e) => onBack(e, back.href)}>
+          <UiIcon name="chevron-left" />
+          <span>Back</span>
         </Link>
       ) : null}
       <h1 className="pf-title" ref={titleRef}>{shown}</h1>
