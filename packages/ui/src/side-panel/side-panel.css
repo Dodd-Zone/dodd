@@ -71,10 +71,8 @@
   border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
 }
 /* The words of "Edit" end where the section ends, not its padding. */
-.dodd-panel-section > .dodd-section-header > [data-part='action'] > .dodd-button[data-variant='quiet']:not([data-content='icon']) { margin-inline-end: calc(-1 * var(--button-padding, var(--dodd-space-md))); }
-@media (max-width: 760px), (pointer: coarse) {
-  .dodd-panel-section > .dodd-section-header > [data-part='action'] > .dodd-button[data-variant='quiet']:not([data-content='icon']) { margin-inline-end: calc(-1 * var(--button-padding, var(--dodd-space-lg))); }
-}
+.dodd-panel-section > .dodd-section-header > [data-part='action'] > .dodd-button[data-variant='quiet']:not([data-content='icon']) { --_over: var(--button-padding, var(--dodd-space-md)); max-width: calc(100% + var(--_over)); margin-inline-end: calc(-1 * var(--_over)); }
+.dodd-panel-section > .dodd-section-header > [data-part='action'] > .dodd-button[data-variant='quiet'][data-size='phone']:not([data-content='icon']) { --_over: var(--button-padding, var(--dodd-space-lg)); }
 .dodd-panel-section:first-child { border-top-width: var(--_first-line, 0px); }
 
 .dodd-panel-scrim { display: none; }
