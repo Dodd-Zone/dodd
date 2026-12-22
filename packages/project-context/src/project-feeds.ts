@@ -122,11 +122,12 @@ function dropCache(workspaceRoot: string, project: string, name: string) {
   try { fs.rmSync(cacheFile(workspaceRoot, project, name), { force: true }); } catch { /* a cache */ }
 }
 
-/** The cached value of a feed for this project. Reads only; a removed entry is `revoked` with no value. */
-export function readFeed(workspaceRoot: string, project: string, name: string): FeedState {
+/** The cached value of a feed for this project; a removed entry is `revoked` with no value, and its
+ *  cache is deleted unless `keepCache` (a page view, which writes nothing). */
+export function readFeed(workspaceRoot: string, project: string, name: string, options: { keepCache?: boolean } = {}): FeedState {
   const provider = providerFor(workspaceRoot, project, "feed", name);
   // A revoked feed's value is deleted (a cache, not content), so adding the entry back never serves it.
-  if (!provider) { dropCache(workspaceRoot, project, name); return { state: "revoked" }; }
+  if (!provider) { if (!options.keepCache) dropCache(workspaceRoot, project, name); return { state: "revoked" }; }
   const cached = readCache(workspaceRoot, project, provider);
   return cached ? { state: "ok", ...cached } : { state: "pending" };
 }
@@ -200,7 +201,7 @@ export async function sendTrigger(provider: HttpProvider, body: { project: strin
 export interface WidgetConfig { id: string; label: string; source: unknown; refreshSec?: number }
 export type WidgetValue = { value: unknown; unit?: string; label?: string; status?: "ok" | "warn" | "danger"; updatedAt: string };
 export type WidgetState =
-  | { state: "ok"; value: WidgetValue }
+  | { state: "ok"; value: WidgetValue; fetchedAt?: string }
   | { state: "invalid"; reason: string }
   | { state: "missing" }
   | { state: "pending" }
@@ -221,11 +222,11 @@ export function widgetValue(raw: unknown): WidgetValue | null {
   return v as WidgetValue;
 }
 
-/** One Overview widget's state, read only: a project file or a feed's cached value. */
-export function readWidget(workspaceRoot: string, project: string, widget: WidgetConfig): WidgetState {
+/** One Overview widget's state: a project file, or a feed's cached value with when it was fetched. */
+export function readWidget(workspaceRoot: string, project: string, widget: WidgetConfig, options: { keepCache?: boolean } = {}): WidgetState {
   const source = widget.source as { file?: unknown; feed?: unknown } | null;
   if (!source || typeof source !== "object" || Array.isArray(source) || Object.keys(source).length !== 1) return { state: "invalid", reason: "bad-source" };
-  let raw: unknown;
+  let raw: unknown, fetchedAt: string | undefined;
   if (typeof source.file === "string") {
     if (source.file !== `${widget.id}.json`) return { state: "invalid", reason: "bad-source" };
     const folder = projectFolder(workspaceRoot, project);
@@ -236,10 +237,11 @@ export function readWidget(workspaceRoot: string, project: string, widget: Widge
       return { state: "invalid", reason: error instanceof ProjectFileError ? error.code : "not-json" };
     }
   } else if (typeof source.feed === "string") {
-    const feed = readFeed(workspaceRoot, project, source.feed);
+    const feed = readFeed(workspaceRoot, project, source.feed, options);
     if (feed.state !== "ok") return feed;
     raw = feed.value;
+    fetchedAt = feed.fetchedAt;
   } else return { state: "invalid", reason: "bad-source" };
   const value = widgetValue(raw);
-  return value ? { state: "ok", value } : { state: "invalid", reason: "bad-value" };
+  return value ? { state: "ok", value, ...(fetchedAt ? { fetchedAt } : {}) } : { state: "invalid", reason: "bad-value" };
 }
