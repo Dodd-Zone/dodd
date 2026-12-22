@@ -3,8 +3,9 @@
 //   node --conditions=react-server --import tsx scripts/providers-homes.selftest.ts
 
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
@@ -74,22 +75,22 @@ async function states(root: string) {
   write(at("claude", "projects", "NOVA", "two.jsonl"), old);
   write(at("claude", "projects", "NOVA", "notes.txt"), new Date("2026-12-09T00:00:00Z"));
   write(at("claude", "projects", "NOVA", "two", "subagents", "deep.jsonl"), new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(readHome("claude", at("claude")), { state: "readable", sessions: 2, last: newest.getTime(), unread: 0, untimed: 0 }, "the newest change of a session, also in a folder that is older");
+  assert.deepEqual(readHome("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), unread: 0, untimed: 0 }, "the newest change of a session, also in a folder that is older");
   write(at("codex", "sessions", "2026", "12", "01", "rollout-a.jsonl"), newest);
   write(at("codex", "sessions", "2026", "12", "06", "rollout-b.jsonl"), old);
   write(at("codex", "sessions", "2026", "12", "06", "other.jsonl"), new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(readHome("codex", at("codex")), { state: "readable", sessions: 2, last: newest.getTime(), unread: 0, untimed: 0 }, "an old session that was taken up again is the newest");
+  assert.deepEqual(readHome("codex", at("codex")), { state: "readable", used: true, sessions: 2, last: newest.getTime(), unread: 0, untimed: 0 }, "an old session that was taken up again is the newest");
   write(at("agy", "antigravity", "brain", "one", ".system_generated", "logs", "transcript.jsonl"), old);
   fs.mkdirSync(at("agy", "antigravity", "brain", "no-transcript"), { recursive: true });
-  assert.deepEqual(readHome("antigravity", at("agy")), { state: "readable", sessions: 1, last: old.getTime(), unread: 0, untimed: 0 });
+  assert.deepEqual(readHome("antigravity", at("agy")), { state: "readable", used: true, sessions: 1, last: old.getTime(), unread: 0, untimed: 0 });
 
   fs.mkdirSync(at("empty", "projects"), { recursive: true });
-  assert.deepEqual(readHome("claude", at("empty")), { state: "readable", sessions: 0, last: null, unread: 0, untimed: 0 }, "0 only where the folder was read");
-  assert.deepEqual(readHome("claude", at("gone")), { state: "missing", ...nothing });
-  assert.deepEqual(readHome("codex", at("empty")), { state: "noSessionFolder", ...nothing }, "Claude Code's home is no home of Codex");
+  assert.deepEqual(readHome("claude", at("empty")), { state: "readable", used: true, sessions: 0, last: null, unread: 0, untimed: 0 }, "0 only where the folder was read");
+  assert.deepEqual(readHome("claude", at("gone")), { state: "missing", used: false, ...nothing });
+  assert.deepEqual(readHome("codex", at("empty")), { state: "noSessionFolder", used: false, ...nothing }, "Claude Code's home is no home of Codex");
   write(at("file", "projects"));
-  assert.deepEqual(readHome("claude", at("file")), { state: "unreadable", ...nothing });
-  assert.deepEqual(readHome("claude", at("file", "projects")), { state: "unreadable", ...nothing }, "a home that is a file, as on Sessions");
+  assert.deepEqual(readHome("claude", at("file")), { state: "unreadable", used: true, ...nothing });
+  assert.deepEqual(readHome("claude", at("file", "projects")), { state: "unreadable", used: false, ...nothing }, "a home that is a file, as on Sessions");
 
   // Rights: Windows has no chmod, and root may read everything.
   if (process.platform !== "win32" && process.getuid?.() !== 0) {
@@ -97,22 +98,22 @@ async function states(root: string) {
     const silent = at("claude", "projects", "ATLAS");
     fs.chmodSync(silent, 0o444);
     try {
-      assert.deepEqual(readHome("claude", at("claude")), { state: "readable", sessions: 2, last: old.getTime(), unread: 0, untimed: 1 }, "the newest is not known, and that is said");
+      assert.deepEqual(readHome("claude", at("claude")), { state: "readable", used: true, sessions: 2, last: old.getTime(), unread: 0, untimed: 1 }, "the newest is not known, and that is said");
     } finally {
       fs.chmodSync(silent, 0o755);
     }
     const locked = at("claude", "projects", "NOVA");
     fs.chmodSync(locked, 0);
     try {
-      assert.deepEqual(readHome("claude", at("claude")), { state: "readable", sessions: 1, last: newest.getTime(), unread: 1, untimed: 0 });
+      assert.deepEqual(readHome("claude", at("claude")), { state: "readable", used: true, sessions: 1, last: newest.getTime(), unread: 1, untimed: 0 });
       fs.renameSync(at("claude", "projects", "ATLAS"), at("ATLAS"));
-      assert.deepEqual(readHome("claude", at("claude")), { state: "unreadable", ...nothing }, "nothing could be read: not 0");
+      assert.deepEqual(readHome("claude", at("claude")), { state: "unreadable", used: true, ...nothing }, "nothing could be read: not 0");
     } finally {
       fs.chmodSync(locked, 0o755);
     }
     fs.chmodSync(at("empty", "projects"), 0);
     try {
-      assert.deepEqual(readHome("claude", at("empty")), { state: "unreadable", ...nothing });
+      assert.deepEqual(readHome("claude", at("empty")), { state: "unreadable", used: true, ...nothing });
     } finally {
       fs.chmodSync(at("empty", "projects"), 0o755);
     }
@@ -226,6 +227,77 @@ async function page(root: string) {
   list([path.join(user, "gone", "claude"), ...many]);
   const full = await load();
   assert.deepEqual([full.rows.filter((r) => r.agent === "claude").length, full.skipped], [12, { overLimit: 2 }]);
+
+  // The places go to the homes that Sessions reads: not to one that is a file, a link to itself or a locked folder.
+  const file = path.join(user, "odd", "file");
+  const odd = [file];
+  write(file);
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    const [loop, locked] = [path.join(user, "odd", "loop"), path.join(user, "odd", "locked")];
+    fs.symlinkSync(loop, loop);
+    fs.mkdirSync(path.join(locked, "projects"), { recursive: true });
+    fs.chmodSync(locked, 0);
+    odd.push(loop, locked);
+  }
+  const good = many.slice(0, 10);
+  good.forEach((dir) => write(path.join(dir, "projects", "ATLAS", `${path.basename(path.dirname(dir))}.jsonl`), when));
+  list([...odd, ...good]);
+  let same: Awaited<ReturnType<typeof load>>;
+  try {
+    same = await load();
+    assert.deepEqual(usedHomes("claude", [...odd, ...good]), good);
+  } finally {
+    if (odd.length > 1) fs.chmodSync(odd[2]!, 0o755);
+  }
+  assert.deepEqual([same.rows.filter((r) => r.agent === "claude").map((r) => r.state), same.skipped], [["readable", ...odd.map(() => "unreadable"), ...good.map(() => "readable")], {}], "all ten that Sessions reads");
+
+  // At most four processes at once, and none for a home that is past the limit for certain.
+  const forty = Array.from({ length: 40 }, (_, i) => path.join(user, "forty", String(i), "claude"));
+  forty.forEach((dir) => fs.mkdirSync(path.join(dir, "projects"), { recursive: true }));
+  list(forty);
+  const log = path.join(root, "processes.log");
+  const watch = path.join(root, "watch.cjs");
+  fs.writeFileSync(watch, `const fs = require("node:fs");
+if (String(process.argv[1]).endsWith("read-home.cjs")) {
+  fs.appendFileSync(${JSON.stringify(log)}, "+ " + process.argv[3] + "\\n");
+  process.on("exit", () => fs.appendFileSync(${JSON.stringify(log)}, "- " + process.argv[3] + "\\n"));
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+}
+`);
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(watch)}`;
+  try {
+    const [some] = await Promise.all([load(), load()]);
+    assert.deepEqual([some.rows.length, some.skipped], [13, { overLimit: 30 }]);
+  } finally {
+    delete process.env.NODE_OPTIONS;
+  }
+  const events = fs.readFileSync(log, "utf8").trim().split("\n");
+  let [now, most] = [0, 0];
+  for (const event of events) most = Math.max(most, (now += event.startsWith("+") ? 1 : -1));
+  assert.equal(most, 4, "processes at once, over two requests");
+  const started = events.filter((e) => e.startsWith("+")).map((e) => e.slice(2));
+  assert.deepEqual([...new Set(started)].sort(), [path.join(user, ".claude"), path.join(user, ".codex"), path.join(user, ".gemini"), ...forty.slice(0, 10)].sort(), "the homes past the limit are not read");
+
+  // A process that can't be started, at once or a moment later: the home can't be read now, and is asked again at the next load.
+  for (const code of ["ENOMEM", "EMFILE"]) {
+    const spawned = mock.method(childProcess, "spawn", () => {
+      const fault = Object.assign(new Error(`spawn ${code}`), { code });
+      if (code === "ENOMEM") throw fault;
+      const child = new childProcess.ChildProcess(); // without stdout, as Node leaves it then
+      setImmediate(() => child.emit("error", fault));
+      return child;
+    });
+    syncBuiltinESMExports();
+    list([]);
+    try {
+      assert.deepEqual((await load()).rows.map((r) => r.state), ["unreadable", "unreadable", "unreadable"], code);
+      assert.equal(spawned.mock.callCount(), 3);
+    } finally {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(lines(await load()), defaults, `${code}: asked again`);
+  }
 
   // A home that hangs costs its own row only. This process never asks it anything: it would hang, too.
   const dead = path.join(user, "dead", "claude");

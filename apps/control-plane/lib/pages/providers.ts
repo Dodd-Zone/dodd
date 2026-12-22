@@ -44,37 +44,63 @@ export const loadProvidersPage = pageLoader("Homes", { rows: [], skipped: {}, se
 /** So long the homes that are still being read hold up the rows of the others. */
 const TOGETHER_MS = 500;
 
-/** Every home is read by a process of its own, with a time limit of its own. The view goes out with those that have answered; while one
+type Homes = ReturnType<typeof allAgentHomes>;
+type Reads = ReadonlyMap<string, HomeRead>;
+
+/** The homes of a list up to the limit, as Sessions counts them (usedHomes). One that has not answered may take a place. `full`: the
+ *  places are taken for certain, so the others are past the limit. */
+function withinLimit({ agent, homes: [primary, ...further] }: Homes["agents"][number], reads: Reads) {
+  const homes = [primary!];
+  let taken = 0;
+  let unknown = 0;
+  for (const dir of further) {
+    if (taken + unknown >= FURTHER_MAX) break;
+    homes.push(dir);
+    const read = reads.get(`${agent} ${dir}`);
+    if (!read) unknown++;
+    else if (read.used) taken++;
+  }
+  return { homes, full: taken >= FURTHER_MAX };
+}
+
+/** Every home is read by a process of its own, with a time limit of its own; one past the limit of the list is not read. The view goes out with those that have answered; while one
  *  has not, its row says so and `later` is the next view. */
 async function readProviders() {
   const homes = allAgentHomes();
   const reads = new Map<string, HomeRead>();
-  const all = homes.agents.flatMap(({ agent, homes: dirs }) => dirs.map(async (dir) => { reads.set(`${agent} ${dir}`, await readHomeApart(agent, dir, Boolean(homes.workspace))); }));
-  const done = Promise.all(all);
+  const asked = new Set<string>();
+  const ask = async (list: Homes["agents"][number]): Promise<void> => {
+    await Promise.all(withinLimit(list, reads).homes.map(async (dir) => {
+      const key = `${list.agent} ${dir}`;
+      if (asked.has(key)) return;
+      asked.add(key);
+      reads.set(key, await readHomeApart(list.agent, dir, Boolean(homes.workspace)));
+      await ask(list); // one that takes no place makes room for the next
+    }));
+  };
+  let all = false;
+  const done = Promise.all(homes.agents.map(ask)).then(() => { all = true; });
   const next = async (): Promise<Omit<PageView<ProvidersPage>, "counts" | "asOf">> => {
     await Promise.race([done, new Promise((go) => setTimeout(go, TOGETHER_MS))]);
-    const later = reads.size < all.length ? next().then((view) => ({ ...view, counts: {}, asOf: new Date().toISOString() })) : undefined;
+    const later = !all ? next().then((view) => ({ ...view, counts: {}, asOf: new Date().toISOString() })) : undefined;
     return { ...viewOf(homes, reads), later };
   };
   return next();
 }
 
-const READING: Omit<HomeRead, "state"> & { state: "reading" } = { state: "reading", sessions: null, last: null, unread: 0, untimed: 0 };
+const READING: Omit<HomeRead, "state" | "used"> & { state: "reading" } = { state: "reading", sessions: null, last: null, unread: 0, untimed: 0 };
 
-function viewOf({ agents, workspace, unread }: ReturnType<typeof allAgentHomes>, reads: ReadonlyMap<string, HomeRead>) {
+function viewOf({ agents, workspace, unread }: Homes, reads: Reads) {
   const from: ShownFrom = { home: os.homedir(), workspace };
   const rows: ListedHome[] = [];
   const partial: PageError[] = [];
   const skipped: ProvidersPage["skipped"] = {};
-  for (const { agent, homes: all, moved, skipped: here } of agents) {
+  for (const list of agents) {
+    const { agent, moved, skipped: here } = list;
     const readOf = (dir: string) => reads.get(`${agent} ${dir}`) ?? READING;
-    let used = 0;
-    const homes = all.filter((dir, i) => {
-      if (i === 0) return true;
-      if (used >= FURTHER_MAX) return void (skipped.overLimit = (skipped.overLimit ?? 0) + 1);
-      if (!["missing", "noSessionFolder"].includes(readOf(dir).state)) used++;
-      return true;
-    });
+    const { homes, full } = withinLimit(list, reads);
+    const past = list.homes.length - homes.length;
+    if (full && past) skipped.overLimit = (skipped.overLimit ?? 0) + past;
     for (const [why, n] of Object.entries(here) as [SkipReason, number][]) skipped[why] = (skipped[why] ?? 0) + n;
     const names = ["Default", ...homeNames(homes.slice(1), from)];
     for (const [i, dir] of homes.entries()) {
