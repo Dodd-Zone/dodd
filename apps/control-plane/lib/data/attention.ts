@@ -313,6 +313,16 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   if (input.tasks) {
     const today = localDate();
     const open = input.tasks.filter(isOpen);
+    for (const t of open.filter((x) => x.broken)) {
+      items.push({
+        id: `task:${t.id}:broken`,
+        severity: "attention",
+        title: t.title,
+        reason: `task ${t.id} can't be read (${t.broken}); repair content/${t.path} by hand`,
+        href: `/tasks?task=${encodeURIComponent(t.id)}`,
+        source: "tasks",
+      });
+    }
     for (const t of open.filter((x) => isOverdue(x, today))) {
       items.push({
         id: `task:${t.id}:overdue`,
@@ -335,7 +345,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         source: "tasks",
       });
     }
-    const ready = open.filter(isReadyForAgent);
+    const ready = open.filter((t) => isReadyForAgent(t, today));
     if (ready.length) {
       items.push({
         id: "tasks:ready-for-agent",

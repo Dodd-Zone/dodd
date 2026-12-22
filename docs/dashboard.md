@@ -198,13 +198,25 @@ The look is Carbon, the v0.50 design system.
 - **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
   `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
-  the list adds a history entry, so Back (a phone's back gesture) closes it; switching to
-  another record replaces it, so one Back still returns to the list. The ✕ and Escape go
-  back to the list's entry when that is the one before, so a later Back does not reopen
-  what was just closed; after a deep link they replace the address instead. Today, a
+  the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
+  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  record replaces it, so one Back still returns to the list. The ✕ and Escape go
+  back to the page of the dashboard you came from: the list, or the mission a task was
+  opened from. They stay on the page and only drop the record when the entry before is the
+  same page with anything else in its address (a filter or search changed while the record
+  was open is kept), after a deep link, in a new tab, after another site, and in a browser
+  without the Navigation API, so closing never leaves the dashboard. The page you land on
+  is read again, so a delete or a status change made just before closing shows (Today is
+  the exception: it shows such a change after a reload). Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
+- **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
+  parameters once and reads and writes them through the module: several values are comma
+  separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
+  dropped, and a change replaces the address (no history entry) and keeps the open record.
+  No page uses it yet; the rebuilt pages do. `lib/tasks-redirects.ts` holds the old Tasks
+  addresses and their new ones; it is not switched on until the Tasks page is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
@@ -448,8 +460,9 @@ first stream whose step uses its task. Across roadmaps (the heading, the list, t
 a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
 and page still show them. A roadmap opens under a heading with a record key line (slug
 and kind) and, on a phone, Back. Under it a summary card shows done, total and
-percent, the status, drift and ready counts, and a stacked progress bar with a
-count for each status. Streams follow as panels with their own header bar. Steps,
+percent, the status, drift and ready counts, the done steps without proof, and a stacked
+progress bar with a count for each status. Dropped steps have their own count, outside done
+and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
 filters, the phases, "Waiting on you" and
 the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
 Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
@@ -1272,7 +1285,7 @@ closes the detail; a name with no job shows "Job not found".
     recorded for one of those runs);
   - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
+    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
     asks first, in the footer, for a Claude job. A job another scheduler runs has none
     of these.

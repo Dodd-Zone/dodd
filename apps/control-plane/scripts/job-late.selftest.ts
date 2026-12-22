@@ -17,4 +17,12 @@ assert.equal(jobIsLate({ ...job, managedBy: "cron" }, true), false, "another sch
 assert.equal(lateItems({}).length, 1, "Needs you lists a late job on a running scheduler");
 assert.equal(lateItems({ schedulerRunning: false }).length, 0, "no late item with the scheduler off");
 assert.equal(lateItems({ jobsPaused: true }).length, 0, "no late item while jobs are paused");
-console.log("job-late selftest: 7 checks ok");
+
+// A broken task file has no due date left to be overdue by, so it gets its own row.
+const bad = { id: "T-0099", title: "Broken task file: T-0099-x.md", status: "todo", category: "open", owner: "me", broken: "the file is empty", path: "tasks/T-0099-x.md" };
+assert.deepEqual(
+  buildAttention({ jobs: [], reports: [], inbound: null, rules: [], tasks: [bad as never] }).map((r) => [r.id, r.reason]),
+  [["task:T-0099:broken", "task T-0099 can't be read (the file is empty); repair content/tasks/T-0099-x.md by hand"]],
+  "Needs you names a broken task file and the reason",
+);
+console.log("job-late selftest: 8 checks ok");

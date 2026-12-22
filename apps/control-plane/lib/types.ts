@@ -154,6 +154,8 @@ export interface JobState {
   enabled: boolean;
   cron: string | null;
   timezone?: string;
+  /** The zone of definedCron, when nothing overrides it. */
+  definedTimezone?: string;
   lastRun: JobRunRow | null;
   lastSuccessAt: string | null;
   nextDueAt: string | null;
@@ -164,6 +166,7 @@ export interface JobState {
   last30d: { runs: number; failed: number; degraded: number; costUsd: number; costUnknown: number; outcomes?: Record<JobRunOutcome, number>; cleanupNotVerified?: number };
   /** dodd.config.yaml jobs.<name>.cron (edited in Pulse), or null for the definition's schedule. */
   scheduleOverride?: string | null;
+  timezoneOverride?: string | null;
   /** dodd.config.yaml jobs.<name>.note: why the job is set as it is here (why it is off, say). */
   note?: string | null;
   definedCron?: string | null;

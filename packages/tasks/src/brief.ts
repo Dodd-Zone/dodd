@@ -148,6 +148,9 @@ function renderBody(input: BriefInput, c: Caps): string {
   if (unread.has("tasks")) L.push("## Today", "Tasks unknown: they could not be read.");
   else {
     L.push(`## Today (${open.length} open task${open.length === 1 ? "" : "s"})`);
+    // Always, at every size: what such a task was due is unknown, so the counts below may miss it.
+    const broken = open.filter((t) => t.broken);
+    if (broken.length) L.push(`Broken task files: ${broken.length} (${broken.slice(0, 3).map((t) => t.id).join(", ")}${broken.length > 3 ? ", …" : ""}). Repair them by hand; the counts below may miss them.`);
     const listed = new Set<string>();
     const group = (label: string, ts: Task[], max: number) => {
       if (!ts.length) return;
@@ -183,8 +186,8 @@ function renderBody(input: BriefInput, c: Caps): string {
       }
     }
     if (nothingActive) {
-      const next = open.filter((t) => categoryOfTask(t) === "open").slice(0, Math.max(1, Math.min(3, c.groups[0])));
-      L.push(next.length ? "Nothing due or in progress. Up next:" : "Nothing open.");
+      const next = open.filter((t) => categoryOfTask(t) === "open" && !t.broken).slice(0, Math.max(1, Math.min(3, c.groups[0])));
+      L.push(next.length ? "Nothing due or in progress. Up next:" : broken.length ? "Nothing else open." : "Nothing open.");
       for (const t of next) L.push(taskLine(t, c.title));
     }
   }

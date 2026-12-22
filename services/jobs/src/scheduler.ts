@@ -25,10 +25,11 @@ import {
   schedulerPaused,
   jobPackHeld,
   liveRunJob,
+  scheduleRefusal,
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward } from "./catchup.ts";
+import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, validTimezone } from "./catchup.ts";
 import { executeJob } from "./execute.ts";
 import { clearStaleLock } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
@@ -163,6 +164,12 @@ export async function runOne(
     log(`${name}: skipped (disabled)`);
     return;
   }
+  // A zone saved in the config after this fire was planned or queued. The job is off its schedule now, and the week
+  // check below throws on such a zone, which would end the start. next_due stays, as for a job the planner leaves out.
+  if (!validTimezone(cfg.timezone)) {
+    log(`${name}: not run, unknown time zone '${cfg.timezone}'`);
+    return;
+  }
   // Pause-all (scheduler.paused, the Pulse switch): the fire is recorded as a
   // skip with the reason, so the history shows what the pause cost and a
   // resume does not mistake it for a missed fire to catch up.
@@ -269,16 +276,6 @@ function cancelled(): Error {
   return e;
 }
 
-/** Whether this runtime knows the IANA zone. node-cron throws on an unknown one. */
-export function validTimezone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function startScheduler(opts: SchedulerOptions = {}): Promise<SchedulerHandle> {
   const { signal, drainMs, cronSchedule, leaseOwned, ...serviceOpts } = opts;
   const schedule: CronSchedule = cronSchedule ?? ((expr, fn, o) => cron.schedule(expr, fn, o));
@@ -292,7 +289,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
   /** The run executing now, so stop() can wait for it to be recorded. */
   let active: { name: string; id?: number; abort: AbortController; done: Promise<void> } | null = null;
   /** name -> the expression registered with node-cron and its task. */
-  const registered = new Map<string, { expr: string; task: { stop(): unknown } }>();
+  const registered = new Map<string, { expr: string; timezone: string; task: { stop(): unknown } }>();
   let sync: ReturnType<typeof setInterval> | undefined;
   let sweep: ReturnType<typeof setInterval> | undefined;
   let closed = false;
@@ -473,22 +470,9 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     /** The cron expression to register for a job, or null (with the reason in the
      *  log unless quiet) when its schedule or timezone cannot be used. */
     function scheduleOf(cfg: (typeof owned)[number], quiet = false): string | null {
-      let expr: string;
-      try {
-        expr = toCron(cfg);
-      } catch (e) {
-        if (!quiet) log(`cannot schedule ${cfg.name}: ${(e as Error).message}`);
-        return null;
-      }
-      if (!cron.validate(expr)) {
-        if (!quiet) log(`invalid cron for ${cfg.name}: '${expr}'`);
-        return null;
-      }
-      if (!validTimezone(cfg.timezone)) {
-        if (!quiet) log(`cannot schedule ${cfg.name}: unknown timezone '${cfg.timezone}'`);
-        return null;
-      }
-      return expr;
+      const refusal = scheduleRefusal(cfg);
+      if (refusal && !quiet) log(`cannot schedule ${cfg.name}: ${refusal}`);
+      return refusal ? null : toCron(cfg);
     }
 
     /** Register (or re-register) one job's cron with an expression scheduleOf accepted. */
@@ -500,7 +484,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         },
         { timezone: cfg.timezone },
       );
-      registered.set(cfg.name, { expr, task });
+      registered.set(cfg.name, { expr, timezone: cfg.timezone, task });
       // Hand-edited schedules can have an already-handled weekly period but an
       // obsolete daily next_due. Registration must not itself settle missed fires.
       for (const item of planRuns([cfg], svc.store, new Date(), runnable)) {
@@ -516,7 +500,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     for (const { cfg, expr } of schedules) if (expr !== null) register(cfg, expr);
 
     // SCHEDULE SYNC: a schedule edited in Pulse (or by hand) is an override in
-    // dodd.config.yaml. Compare each job's effective expression with the one
+    // dodd.config.yaml. Compare each job's effective expression and zone with the ones
     // registered and swap the cron task when they differ. A job whose override is
     // invalid is unregistered rather than left on its old time.
     sync = setInterval(() => {
@@ -532,11 +516,11 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         try {
           const expr = scheduleOf(cfg, true);
           const cur = registered.get(cfg.name);
-          if (cur && cur.expr === expr) continue;
+          if (cur && cur.expr === expr && cur.timezone === cfg.timezone) continue;
           if (!cur && expr === null) continue;
           cur?.task.stop();
           registered.delete(cfg.name);
-          log(`schedule changed for ${cfg.name}: '${cur?.expr ?? "none"}' -> '${expr ?? "none"}'`);
+          log(`schedule changed for ${cfg.name}: '${cur ? `${cur.expr} (${cur.timezone})` : "none"}' -> '${expr ? `${expr} (${cfg.timezone})` : "none"}'`);
           if (expr !== null) register(cfg, expr);
           else scheduleOf(cfg); // log why it is now unscheduled
         } catch (e) {

@@ -1,9 +1,16 @@
-// Self-test: one history contract for details (lib/use-detail-param.ts) and the
-// Inspector's overlay form (the v0.52 phone bug hunt, B01 to B03).
+// Self-test: the address of a page. Records (lib/use-detail-param.ts), filters
+// (lib/filter-params.ts), the old Tasks addresses (lib/tasks-redirects.ts) and
+// the Inspector's overlay form (the v0.52 phone bug hunt, B01 to B03).
 //   - withoutParam drops the record's parameter(s) and keeps the rest of the query;
-//   - close goes Back only when the entry before is this page without the record
-//     (opened from the list), in any query order; never after a deep link, a
-//     different page, another record, or with no Navigation API;
+//   - close goes Back to the entry before when it is another page of this app (a
+//     task opened from a mission closes onto the mission, D17), or this page's
+//     own address without the record; after a filter change, a deep link, in a
+//     new tab, after another site and without the Navigation API it replaces, so
+//     a changed filter stays and closing never leaves the app;
+//   - opening from the list pushes one entry, moving between records replaces it;
+//   - filters: comma lists, `none`, defaults left out, unknown values dropped,
+//     written with replaceState, the open record kept;
+//   - every old Tasks address has its new one;
 //   - an overlay Inspector is a modal dialog at every width (Today, a roadmap and
 //     System's not-found sheet have no register column), and an ordinary one is
 //     still the panel beside the list until the width says otherwise.
@@ -11,11 +18,17 @@
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { previousEntryIs, withoutParam } from "../lib/use-detail-param";
+import { WORK_SCOPES } from "@dodd/tasks/selectors";
+import { filterHref, many, one, projectFilter, readFilters, text, writeFilters } from "../lib/filter-params";
+import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/tasks-redirects";
+import { closeDetail, useDetailParam, withoutParam } from "../lib/use-detail-param";
 
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { Inspector } = await import("../components/ui/Inspector");
+const { ReviewList } = await import("../app/review/ReviewList");
+const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 
 let passed = 0;
 const failed: string[] = [];
@@ -30,11 +43,57 @@ const check = (name: string, fn: () => void) => {
   }
 };
 
+const checkAsync = async (name: string, fn: () => Promise<void>) => {
+  try {
+    await fn();
+    check(name, () => {});
+  } catch (err) {
+    check(name, () => {
+      throw err;
+    });
+  }
+};
+
 const ORIGIN = "http://127.0.0.1:4000";
-const nav = (...urls: (string | null)[]) => ({
-  currentEntry: { index: urls.length - 1 },
-  entries: () => urls.map((u) => ({ url: u === null ? null : `${ORIGIN}${u}` })),
-});
+const abs = (u: string) => (u.startsWith("http") ? u : `${ORIGIN}${u}`);
+
+/**
+ * A browser at the last of `urls`, with what it was asked to do. `api: false` is one without the Navigation
+ * API (which lists this origin's entries only, so an entry from another site is simply not in the list).
+ */
+function browser(urls: (string | null)[], { api = true, movesOn = false } = {}) {
+  const calls: string[] = [];
+  const entries = urls.map((u, i) => ({ url: u === null ? null : abs(u), key: `k${i}` }));
+  const navigation = {
+    currentEntry: { index: urls.length - 1, key: `k${urls.length - 1}` },
+    entries: () => entries,
+    traverseTo: (key: string) => {
+      calls.push(`back to ${urls[Number(key.slice(1))]}`);
+      // Lands there, unless the user has already gone elsewhere; the promise rejects, as an interrupted one does.
+      navigation.currentEntry = { index: Number(key.slice(1)), key: movesOn ? "elsewhere" : key };
+      return { committed: Promise.resolve(), finished: Promise.reject(new Error("interrupted")) };
+    },
+  };
+  const write = (method: string) => (_state: unknown, _title: string, url: string) => calls.push(`${method} ${url}`);
+  (globalThis as { window?: unknown }).window = {
+    location: { href: abs(urls[urls.length - 1]!) },
+    history: { pushState: write("pushState"), replaceState: write("replaceState"), back: () => calls.push("history.back") },
+    ...(api ? { navigation } : {}),
+  };
+  const router = {
+    push: (url: string) => calls.push(`push ${url}`),
+    replace: (url: string) => calls.push(`replace ${url}`),
+    refresh: () => calls.push("refresh"),
+  } as never;
+  return { calls, router };
+}
+
+/** What one press of ✕ does at the last of `urls`. */
+function close(urls: (string | null)[], param: string | string[] = "task", options: { api?: boolean; shallow?: boolean } = {}) {
+  const b = browser(urls, options);
+  closeDetail(b.router, param, options);
+  return b.calls;
+}
 
 check("withoutParam drops the record and keeps the other query", () => {
   assert.equal(withoutParam("/tasks?view=board&task=T-0003&q=run", "task"), "/tasks?view=board&q=run");
@@ -42,21 +101,264 @@ check("withoutParam drops the record and keeps the other query", () => {
   assert.equal(withoutParam("/review/activation?group=skill%3Aa&state=new", ["group", "state"]), "/review/activation");
 });
 
-check("close goes Back when the list is the entry before, whatever the query order", () => {
-  // The list entry's query is in another order than the target built from here: only the sorted compare matches them.
-  const here = `${ORIGIN}/tasks?view=board&task=T-0003&q=run`;
-  const target = "/tasks?view=board&q=run";
-  assert.equal(previousEntryIs(target, nav("/tasks?q=run&view=board", "/tasks?view=board&task=T-0003&q=run"), here), true);
-  assert.equal(previousEntryIs(target, nav("/tasks?q=run&view=list", "/tasks?view=board&task=T-0003&q=run"), here), false, "a different value is not the list");
+check("a task opened from a mission closes back onto that mission", () => {
+  assert.deepEqual(close(["/missions?mission=alpha", "/tasks?task=T-0003"]), ["back to /missions?mission=alpha"]);
+  assert.deepEqual(close(["/", "/missions/alpha", "/tasks?task=T-0003"]), ["back to /missions/alpha"]);
 });
 
-check("close replaces after a deep link, another page or another record", () => {
-  const here = `${ORIGIN}/sessions?id=abc`;
-  assert.equal(previousEntryIs("/sessions", nav("/sessions?id=abc"), here), false, "first entry: nothing before it");
-  assert.equal(previousEntryIs("/sessions", nav("/inbound", "/sessions?id=abc"), here), false, "came from another page");
-  assert.equal(previousEntryIs("/sessions", nav("/sessions?id=old", "/sessions?id=abc"), here), false, "came from another record");
-  assert.equal(previousEntryIs("/sessions", nav(null, "/sessions?id=abc"), here), false, "an entry with no url (cross-document)");
-  assert.equal(previousEntryIs("/sessions", undefined, here), false, "no Navigation API");
+check("a record opened from its own list goes back to it", () => {
+  assert.deepEqual(close(["/tasks?q=run&view=board", "/tasks?view=board&q=run&task=T-0003"]), ["back to /tasks?q=run&view=board"]);
+  assert.deepEqual(close(["/", "/?task=T-0003"], "task", { shallow: true }), ["back to /"]);
+});
+
+// The read of the page is asked for in a later task.
+const settled = () => new Promise((r) => setTimeout(r, 10));
+
+/** close() on a shallow page, with what it does in a later task too. */
+async function closeShallow(urls: (string | null)[], param = "task", opts: { api?: boolean } = {}) {
+  const calls = close(urls, param, { ...opts, shallow: true });
+  await settled();
+  return calls;
+}
+
+await checkAsync("a deep link or a new tab stays in Dodd: the address is replaced with the list", async () => {
+  assert.deepEqual(close(["/tasks?view=board&task=T-0003"]), ["replace /tasks?view=board"]);
+  assert.deepEqual(await closeShallow(["/system?job=notes-digest"], "job"), ["replaceState /system", "refresh"]);
+});
+
+check("an entry from another site is never gone back to", () => {
+  // The Navigation API leaves it out; were it ever listed, the origin check refuses it.
+  assert.deepEqual(close(["https://example.com/tasks", "/tasks?task=T-0003"]), ["replace /tasks"]);
+  assert.deepEqual(close(["http://127.0.0.1:4001/", "/tasks?task=T-0003"]), ["replace /tasks"], "another port is another app");
+});
+
+await checkAsync("without the Navigation API close replaces", async () => {
+  assert.deepEqual(close(["/missions?mission=alpha", "/tasks?task=T-0003"], "task", { api: false }), ["replace /tasks"]);
+  assert.deepEqual(await closeShallow(["/tasks", "/tasks?task=T-0003"], "task", { api: false }), ["replaceState /tasks", "refresh"]);
+});
+
+check("an entry that is not a page is not gone back to", () => {
+  assert.deepEqual(close(["/api/health", "/tasks?task=T-0003"]), ["replace /tasks"]);
+  assert.deepEqual(close([null, "/tasks?task=T-0003"]), ["replace /tasks"], "an entry with no url");
+});
+
+check("an entry that still shows the record is replaced, or ✕ would not close it", () => {
+  assert.deepEqual(close(["/tasks?view=list&task=T-0003", "/tasks?view=board&task=T-0003"]), ["replace /tasks?view=board"]);
+  // The same record on another page is where it was opened from.
+  assert.deepEqual(close(["/?task=T-0003", "/tasks?task=T-0003"]), ["back to /?task=T-0003"]);
+});
+
+await checkAsync("a filter changed while the record was open stays: replace, not Back", async () => {
+  assert.deepEqual(close(["/tasks?view=list", "/tasks?view=list&q=run&task=T-0003"]), ["replace /tasks?view=list&q=run"]);
+  assert.deepEqual(close(["/tasks?q=old&view=list", "/tasks?view=list&q=new&task=T-0003"]), ["replace /tasks?view=list&q=new"]);
+  assert.deepEqual(await closeShallow(["/system?status=failing", "/system?job=notes-digest"], "job"), ["replaceState /system", "refresh"]);
+  // Unchanged, in another order and encoding, is still the list.
+  assert.deepEqual(close(["/tasks?status=todo,doing&view=list", "/tasks?view=list&status=todo%2Cdoing&task=T-0003"]), ["back to /tasks?status=todo,doing&view=list"]);
+});
+
+check("another record on the same page is not gone back to", () => {
+  assert.deepEqual(close(["/tasks?task=T-0001", "/tasks?task=T-0002"]), ["replace /tasks"]);
+});
+
+check("an address that names no record is never a reason to leave the page", () => {
+  // The Inbox shows its first note beside the list with no ?note= in the address.
+  assert.deepEqual(close(["/", "/inbox"], "note"), ["replace /inbox"]);
+});
+
+check("the array form: any of the names counts, all of them are dropped", () => {
+  assert.deepEqual(close(["/review", "/review/activation?group=a&state=new"], ["group", "state"]), ["back to /review"]);
+  assert.deepEqual(close(["/review/activation?group=a&state=new"], ["group", "state"]), ["replace /review/activation"]);
+  assert.deepEqual(close(["/review/activation?group=a&state=new", "/review/activation?group=a&state=new"], ["group", "state"]), ["replace /review/activation"]);
+  assert.deepEqual(close(["/review/activation", "/review/activation?group=a&state=new"], ["group", "state"]), ["back to /review/activation"]);
+  assert.deepEqual(close(["/review/activation", "/review/activation?kind=skill&group=a&state=new"], ["group", "state"]), ["replace /review/activation?kind=skill"]);
+});
+
+check("a second press before the first lands asks for the same entry, not one further", () => {
+  const b = browser(["/", "/tasks", "/tasks?task=T-0003"]);
+  // Before the first lands the address and the current entry are still the record's.
+  const nav = (globalThis as unknown as { window: { navigation: { currentEntry: unknown } } }).window.navigation;
+  const before = nav.currentEntry;
+  closeDetail(b.router, "task");
+  nav.currentEntry = before;
+  closeDetail(b.router, "task");
+  assert.deepEqual(b.calls, ["back to /tasks", "back to /tasks"]);
+});
+
+await checkAsync("the read is not asked for in the same turn as the history change, where the router loses it", async () => {
+  const calls = close(["/?task=T-0001"], "task", { shallow: true });
+  assert.deepEqual(calls, ["replaceState /"]);
+  await settled();
+  assert.deepEqual(calls, ["replaceState /", "refresh"]);
+});
+
+await checkAsync("after going back the page is read again, also when the traversal's promise rejects", async () => {
+  for (const urls of [["/missions?mission=alpha", "/tasks?task=T-0003"], ["/tasks", "/tasks?task=T-0003"]]) {
+    const b = browser(urls);
+    closeDetail(b.router, "task");
+    await settled();
+    assert.deepEqual(b.calls, [`back to ${urls[0]}`, "refresh"]);
+  }
+});
+
+await checkAsync("a page the user has already left again is not read", async () => {
+  const b = browser(["/missions", "/tasks?task=T-0003"], { movesOn: true });
+  closeDetail(b.router, "task");
+  await settled();
+  assert.deepEqual(b.calls, ["back to /missions"]);
+});
+
+/** The hook on a page rendered for `url`, with the address at `live`: its open() and what it did. */
+function hook(url: string, shallow = false, live = url) {
+  const b = browser([live]);
+  const u = new URL(abs(url));
+  let call: (id: string) => void = () => {};
+  const Probe = () => {
+    call = useDetailParam("task", { shallow }).open;
+    return null;
+  };
+  renderToStaticMarkup(
+    h(AppRouterContext.Provider, { value: b.router },
+      h(PathnameContext.Provider, { value: u.pathname },
+        h(SearchParamsContext.Provider, { value: u.searchParams }, h(Probe)))),
+  );
+  return { open: (id: string) => call(id), calls: b.calls };
+}
+
+/** One open() on such a page. */
+function open(url: string, id: string, shallow = false, live = url) {
+  const page = hook(url, shallow, live);
+  page.open(id);
+  return page.calls;
+}
+
+check("a second move before the first renders is compared with the record asked for, not the rendered one", () => {
+  const h = hook("/tasks?task=T-0001");
+  h.open("T-0002");
+  h.open("T-0002");
+  h.open("T-0001");
+  assert.deepEqual(h.calls, ["replace /tasks?task=T-0002", "replace /tasks?task=T-0001"]);
+});
+
+
+check("opening from the list pushes one entry; moving between records replaces it", () => {
+  assert.deepEqual(open("/tasks?q=run", "T-0001"), ["push /tasks?q=run&task=T-0001"]);
+  assert.deepEqual(open("/tasks?q=run&task=T-0001", "T-0002"), ["replace /tasks?q=run&task=T-0002"]);
+  assert.deepEqual(open("/", "T-0001", true), ["pushState /?task=T-0001"]);
+  assert.deepEqual(open("/?task=T-0001", "T-0002", true), ["replaceState /?task=T-0002"]);
+  assert.deepEqual(open("/tasks?task=T-0001", "T-0001"), [], "the open record again is nothing");
+});
+
+check("push or replace follows the live address, not the parameters the page has rendered", () => {
+  // The address already names a record (a second arrow press before the first rendered): replace.
+  assert.deepEqual(open("/tasks", "T-0002", false, "/tasks?task=T-0001"), ["replace /tasks?task=T-0002"]);
+  assert.deepEqual(open("/", "T-0002", true, "/?task=T-0001"), ["replaceState /?task=T-0002"]);
+  // The page still shows a record the address no longer names (the first move has not landed): push.
+  assert.deepEqual(open("/tasks?task=T-0001", "T-0002", false, "/tasks"), ["push /tasks?task=T-0002"]);
+});
+
+// The Tasks parameters of page-specs 2.1, as a page would declare them.
+const TASKS = {
+  view: one(["list", "board"], "list"),
+  group: one(["project", "status", "priority", "owner", "none"], "project"),
+  project: projectFilter(["CSA", "META"]),
+  owner: many(["me", "agent"]),
+  status: many(["todo", "doing", "waiting", "blocked", "done", "dropped", "open", "all"], ["open"]),
+  due: one(["overdue", "today", "week", "none"]),
+  q: text(),
+  sort: one(["due", "priority", "updated", "created", "title"], "due"),
+};
+const DEFAULTS = { view: "list", group: "project", project: [], owner: [], status: ["open"], due: "", q: "", sort: "due" };
+
+check("filters read from the address: comma lists, none for unfiled, defaults filled in", () => {
+  assert.deepEqual(readFilters(TASKS, ""), DEFAULTS);
+  const read = readFilters(TASKS, "?project=CSA,none&status=todo,doing&owner=agent&q=run&sort=title&view=board");
+  assert.deepEqual(read, { ...DEFAULTS, view: "board", project: ["CSA", "none"], status: ["todo", "doing"], owner: ["agent"], q: "run", sort: "title" });
+  // The same from the browser's parameters and from a server page's searchParams.
+  assert.deepEqual(readFilters(TASKS, new URLSearchParams("project=META%2Cnone")).project, ["META", "none"]);
+  assert.deepEqual(readFilters(TASKS, { project: "CSA,META", status: ["done", "todo"], q: undefined }), { ...DEFAULTS, project: ["CSA", "META"], status: ["done"] });
+});
+
+check("a search takes a space between words: trimmed only to tell that it is empty", () => {
+  assert.equal(readFilters(TASKS, "?q=a%20").q, "a ");
+  assert.equal(readFilters(TASKS, "?q=a+b").q, "a b");
+  assert.equal(filterHref(TASKS, "/tasks", { q: "a " }), "/tasks?q=a+");
+  assert.equal(filterHref(TASKS, "/tasks", { q: "a b" }), "/tasks?q=a+b");
+  assert.equal(filterHref(TASKS, "/tasks?q=run", { q: "  " }), "/tasks");
+  assert.equal(readFilters(TASKS, "?q=%20%20").q, "");
+});
+
+check("unknown values are dropped, and nothing known means the default", () => {
+  const read = readFilters(TASKS, "?project=NOPE,CSA,CSA&status=nope&owner=ai&sort=size&view=week&due=someday");
+  assert.deepEqual(read, { ...DEFAULTS, project: ["CSA"] });
+});
+
+check("writing leaves defaults out, keeps the open record and what the spec does not name", () => {
+  const here = "/tasks?task=T-0003&label=ui&sort=due&status=open&owner=ai&view=board#notes";
+  assert.equal(filterHref(TASKS, here), "/tasks?task=T-0003&label=ui&view=board#notes");
+  assert.equal(filterHref(TASKS, "/tasks?task=T-0003", { project: ["CSA", "none"], q: "a b" }), "/tasks?task=T-0003&project=CSA,none&q=a+b");
+  assert.equal(filterHref(TASKS, "/tasks?project=CSA&q=run&status=all", { project: [], q: "", status: [] }), "/tasks");
+  assert.equal(filterHref(TASKS, "/tasks", { status: ["nope"], sort: "size" }), "/tasks");
+});
+
+check("a filter change is written with replaceState only: no history entry", () => {
+  const b = browser(["/tasks?task=T-0003"]);
+  writeFilters(TASKS, { q: "run" });
+  assert.deepEqual(b.calls, ["replaceState /tasks?task=T-0003&q=run"]);
+});
+
+const REDIRECTS: [string, string | null][] = [
+  ["view=today", "/tasks?due=today"],
+  ["view=week", "/tasks?due=week"],
+  ["view=list", "/tasks"],
+  ["scope=overdue&view=list", "/tasks?due=overdue"],
+  ["view=list&scope=open", "/tasks"],
+  ["view=list&scope=ready", "/tasks?owner=agent&status=todo"],
+  ["view=list&scope=overdue-ready", "/tasks?due=overdue&owner=agent&status=todo"],
+  ["view=list&scope=overdue-workable", "/tasks?due=overdue"],
+  ["view=list&scope=due-today", "/tasks?due=today"],
+  ["view=list&scope=due-week", "/tasks?due=week"],
+  ["view=list&scope=in-progress", "/tasks?status=doing"],
+  ["view=list&scope=waiting", "/tasks?status=waiting"],
+  ["view=list&scope=blocked", "/tasks?status=blocked"],
+  ["view=list&scope=planned", "/tasks"],
+  ["scope=nonsense", "/tasks"],
+  ["unfiled=1", "/tasks?project=none"],
+  ["view=list&scope=overdue&unfiled=1", "/tasks?due=overdue&project=none"],
+  ["show=all", "/tasks?status=all"],
+  ["view=list&show=done&task=T-0003", "/tasks?task=T-0003&status=done"],
+  ["view=list&scope=ready&show=all", "/tasks?owner=agent&status=todo"],
+  ["view=today&scope=overdue", "/tasks?due=overdue"],
+  ["owner=ai&label=ui&q=run&group=priority&project=CSA", "/tasks?owner=agent&label=ui&q=run&group=priority&project=CSA"],
+  ["", null],
+  ["view=board&task=T-0003", null],
+  ["project=CSA&owner=me&status=todo,doing&label=ui", null],
+];
+
+check("old Tasks addresses have their new ones, once, and the new page reads them in full", () => {
+  for (const [from, to] of REDIRECTS) {
+    assert.equal(tasksRedirect(from), to, from || "(bare)");
+    if (to === null) continue;
+    const query = to.split("?")[1] ?? "";
+    assert.equal(tasksRedirect(query), null, `${to} redirects again`);
+    const kept = new URL(filterHref(TASKS, to), ORIGIN).searchParams;
+    for (const [name, value] of new URLSearchParams(query)) assert.equal(kept.get(name), value, `${to}: ${name} is not read`);
+  }
+  assert.deepEqual(Object.keys(SCOPE_REDIRECTS).sort(), [...WORK_SCOPES].sort(), "every work scope has a row");
+});
+
+delete (globalThis as { window?: unknown }).window;
+
+check("Review History: the first receipt pushes an entry, another one replaces it", () => {
+  const item = { key: "update:a", kind: "update", title: "A", href: "/review/updates/a", role: "done", glyph: "x", word: "Applied", detail: "d" };
+  const titleLink = (node: unknown): { replace?: boolean } | null => {
+    if (Array.isArray(node)) return node.map(titleLink).find(Boolean) ?? null;
+    const props = (node as { props?: { className?: string; children?: unknown; replace?: boolean } } | null)?.props;
+    if (!props) return null;
+    return props.className === "rv-row-title" ? props : titleLink(props.children);
+  };
+  const rows = (selected: string | null) => titleLink(ReviewList({ items: [item as never], empty: "", label: "History", selected, hrefOf: (i) => `/review?item=${i.key}` }))!.replace;
+  assert.equal(rows(null), false);
+  assert.equal(rows("update:b"), true);
 });
 
 check("an overlay Inspector is a modal dialog at every width", () => {
