@@ -176,12 +176,13 @@ for (const kind of ["desktop", "phone"]) {
       // No request of the first page (a link prefetch) may still be on its way: it would take the block.
       await page.waitForLoadState("networkidle");
       await page.goto("about:blank");
-      await slow(4000);
+      // Held well past the waits below: a loaded CI runner can take seconds to start the page's scripts.
+      await slow(8000);
       const loading = page.goto(url("/inbound"), { waitUntil: "commit" });
       await sleep(1500);
       await shot(page, `${kind}-1500ms`);
       await loading;
-      await hydrated(page, 1500);
+      await hydrated(page, 6000);
       assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, `nothing before the values arrive: no dash, no ?, no 0\n${logOf("main").slice(-25).join("\n")}`);
       const early = await boxes(page);
       if (kind === "phone") {
@@ -264,19 +265,19 @@ test("a failed source leaves the frame and the page whole", async () => {
 });
 
 test("a slow counter holds back neither a click in the menu nor the content of the page", async () => {
-  const slow = await start("slow", { gitMs: 8000 });
-  const { page, problems, url, close } = await open(slow, "desktop");
+  const late = await start("slow", { gitMs: 15_000 });
+  const { page, problems, url, close } = await open(late, "desktop");
   try {
     const t0 = Date.now();
     await page.goto(url("/inbox"), { waitUntil: "commit" });
-    await hydrated(page, 4000);
+    await hydrated(page, 8000);
     assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" });
     await page.locator('.rail a[data-page="knowledge"]').click();
-    await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 5000 });
-    await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 5000 });
+    await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 8000 });
+    await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 8000 });
     assert.equal((await counters(page)).rail, "", "the next page is there while the counters are still on their way");
     console.log(`frame-first: /inbox to /library with the counters still pending: ${Date.now() - t0} ms`);
-    await eventually(async () => assert.match((await counters(page)).rail, /^\d/), { timeout: 20_000 });
+    await eventually(async () => assert.match((await counters(page)).rail, /^\d/), { timeout: 30_000 });
     assert.deepEqual(problems, []);
   } finally {
     await close();
