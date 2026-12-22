@@ -16,9 +16,11 @@ function check(name, cond, detail = "") {
 const FORMER_INLINE = /(\]\()(<?)([^)\s>]+)(>?)((?:\s+"[^"]*")?\))/g;
 const FORMER_REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(<?)(\S+?)(>?)(?=\s|$)/gm;
 const formerTargets = (text) => [...[...text.matchAll(FORMER_INLINE)].map((m) => m[3]), ...[...text.matchAll(FORMER_REFERENCE)].map((m) => m[3])];
+// A move leaves a definition with words after its address: the one change to rewriting by these.
+const titleOnly = (all, at, whole) => /^[ \t]*(?:(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*)?\r?$/.test(whole.slice(at + all.length).split("\n")[0]);
 const formerRewrite = (text, rewrite) => text
   .replace(FORMER_INLINE, (all, open, lt, target, gt, close) => open + lt + rewrite(target) + gt + close)
-  .replace(FORMER_REFERENCE, (all, open, lt, target, gt) => open + lt + rewrite(target) + gt);
+  .replace(FORMER_REFERENCE, (all, open, lt, target, gt, at, whole) => (titleOnly(all, at, whole) ? open + lt + rewrite(target) + gt : all));
 
 // A slow, plain reading of the rules: what an inline link is.
 const CLOSING = /^(?:\)|\s+(?:"[^"]*"|'[^']*'|\([^()]*\))\))/;
@@ -62,8 +64,8 @@ const slowRewrite = (text, rewrite) => {
     out += text.slice(last, t) + rewrite(text.slice(t, e));
     last = e;
   }
-  return (out + text.slice(last)).replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2) =>
-    (lt ? (angle ? open + lt + rewrite(angle) + gt : all) : lt2 && !gt2 ? all : open + lt2 + rewrite(target) + gt2));
+  return (out + text.slice(last)).replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2, at, whole) =>
+    (!titleOnly(all, at, whole) ? all : lt ? (angle ? open + lt + rewrite(angle) + gt : all) : lt2 && !gt2 ? all : open + lt2 + rewrite(target) + gt2));
 };
 const tag = (t) => `<${t}>`;
 const same = (text, targets = slowTargets, rewritten = slowRewrite) =>

@@ -161,8 +161,11 @@ export function* markdownTargets(text) {
   for (const match of text.matchAll(REFERENCE)) if (match[3] ?? match[6]) yield match[3] ?? match[6];
 }
 
+// What may follow a definition's address on its line: nothing, or one title.
+const TITLE_ONLY = /^[ \t]*(?:(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*)?\r?$/;
+
 /** `rewrite(target, { angle })` gives the new target; `angle`: it stands in <…>. A target after a "<" that
- *  nothing closes is left alone. */
+ *  nothing closes is left alone, and so is a definition with words after its address. */
 export function rewriteMarkdownTargets(text, rewrite) {
   let out = '';
   let last = 0;
@@ -173,7 +176,10 @@ export function rewriteMarkdownTargets(text, rewrite) {
     last = e;
   }
   return (out + text.slice(last))
-    .replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2) => {
+    .replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2, at, whole) => {
+      const end = whole.indexOf('\n', at + all.length);
+      // "[TODO]: check the plan" and footnotes are words.
+      if (!TITLE_ONLY.test(whole.slice(at + all.length, end === -1 ? whole.length : end))) return all;
       if (lt) return angle ? open + lt + rewrite(angle, { angle: true }) + gt : all;
       if (lt2 && !gt2) return all;
       return open + lt2 + rewrite(target, { angle: false }) + gt2;

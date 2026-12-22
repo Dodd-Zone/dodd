@@ -143,6 +143,18 @@ try {
     check('a plan rewrites words in angle marks only for a file that is there', plan.files.length === 1 && plan.files[0].text === '[a](<../archive/x/m/a b.md>) [n](<../missions/m/no b.md>)\n', JSON.stringify(plan.files));
   }
 
+  // ---- a definition is rewritten only when nothing but a title follows its address
+  {
+    // One file to another depth: here the path of everything beside it changes.
+    const one = [{ from: 'missions/m/README.md', to: 'archive/x/m.md' }];
+    const moved = (text) => rewriteText(text, 'missions/m/README.md', 'archive/x/m.md', one).text;
+    for (const words of ['[TODO]: check the plan\n', '[^1]: See the log\n', '[a]: other.md is old\r\n', '[a]: other.md "t" and more\n']) {
+      check(`words after an address stay: ${words.trim()}`, moved(words) === words, JSON.stringify(moved(words)));
+    }
+    const definitions = (at) => `[a]: ${at}a.md "t"\n[b]: ${at}b.md 't'\r\n[c]: ${at}c.md (t)\n[d]: ${at}d.md\n[e]: <${at}e.md>  \n[f]:\n  ${at}f.md\n"a title below"\n`;
+    check('a definition with any title, or none, is rewritten', moved(definitions('')) === definitions('../../missions/m/'), JSON.stringify(moved(definitions(''))));
+  }
+
   // ---- a real move: links, paths, state, tasks; intakes see nothing new
   {
     const ws = workspace('move');
