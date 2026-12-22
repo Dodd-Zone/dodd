@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef, ElementType, ReactElement, ReactNode } from 'react';
+import { Icon } from '../icons/Icon.tsx';
 import { slot, toReact } from '../react.ts';
 import { textOf } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
@@ -43,8 +44,8 @@ export interface RowFactProps {
   text: string | number | null | undefined;
   /** The page that shows exactly this, built by the host. */
   href?: string | null;
-  /** `attention` needs the owner: amber. `quiet` is nothing to look at. */
-  tone?: 'normal' | 'attention' | 'quiet';
+  /** `attention` needs the owner: amber. `warning` is something that is wrong, but no status: amber with the triangle. `quiet` is nothing to look at. */
+  tone?: 'normal' | 'attention' | 'warning' | 'quiet';
   as?: ElementType;
 }
 
@@ -52,6 +53,7 @@ export interface RowFactProps {
 export function RowFact({ text, href, tone = 'normal', as: Link = 'a' }: RowFactProps): ReactElement | null {
   const words = textOf(text);
   if (!words) return null;
-  if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{words}</span>;
-  return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{words}</Link>;
+  const mark = tone === 'warning' && <Icon name="alert-triangle" />;
+  if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{mark}{words}</span>;
+  return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{mark}{words}</Link>;
 }

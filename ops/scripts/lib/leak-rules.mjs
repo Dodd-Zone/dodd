@@ -198,6 +198,7 @@ export function denylistLookup(root, env = process.env, { git = runGit } = {}) {
  * Rules from denylist text: one term per line, or several on a line separated by
  * commas. A line that starts with `#` (a comment or a directive such as `#@cat`) is
  * dropped whole before any comma split, so a comma inside a comment makes no term.
+ * Throws on a line that is no valid expression, in fixed words: the engine's message quotes the line.
  */
 export function parseDenylist(text) {
   const rules = [];
@@ -207,12 +208,41 @@ export function parseDenylist(text) {
       const line = raw.trim();
       if (!line || line.startsWith('#')) continue;
       const m = line.match(/^\/(.+)\/([a-z]*)$/);
-      const re = m ? new RegExp(m[1], m[2].includes('g') ? m[2] : m[2] + 'g') : new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      let re;
+      try {
+        re = m ? new RegExp(m[1], m[2].includes('g') ? m[2] : m[2] + 'g') : new RegExp(escRe(line), 'gi');
+      } catch {
+        throw new Error('a line of the private word list is not a valid regular expression');
+      }
       rules.push({ id: 'denylist', re });
     }
   }
   return rules;
 }
+
+// ---------- the allowlist (.leak-scan-allow.json) and what is no text ----------
+const globRe = (g) => new RegExp('^' + g.split('**').map((p) => p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*') + '$');
+const badEntry = (a) => !a || typeof a.path !== 'string' || typeof a.rule !== 'string' || !String(a.reason ?? '').trim();
+
+/** The entries of an allowlist text, each with `re` (its path) and `used: 0`. Throws on text that is not a JSON list of { path, rule, reason }. */
+export function parseAllowlist(text) {
+  let list;
+  try {
+    list = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`is not valid JSON: ${e.message}`);
+  }
+  if (!Array.isArray(list)) throw new Error('is not a JSON list');
+  const bad = list.filter(badEntry);
+  if (bad.length) throw new Error(`every allowlist entry needs path, rule and reason: ${JSON.stringify(bad)}`);
+  return list.map((a) => ({ ...a, re: globRe(a.path), used: 0 }));
+}
+
+/** The entry that allows <rule> in <file>, or undefined. */
+export const allowEntry = (entries, file, rule) => entries.find((a) => a.re.test(file) && (a.rule === '*' || a.rule === rule));
+
+/** File names that hold no text to scan. */
+export const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|wasm)$/i;
 
 /** Every rule for a scan rooted at `root`: { rules, deny, sources, looked } (looked:
  *  where denylistLookup searched, for the "none found" warning). */

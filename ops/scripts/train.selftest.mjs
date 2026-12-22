@@ -190,6 +190,18 @@ try {
   check('create without --prs: usage (2)', train('create', '1').status === 2);
   check('status with --prs: usage (2)', train('status', '1', '--prs', '11').status === 2);
 
+  // --- the repo of the remote's address, without --repo. git may only use local files here, so no address is contacted.
+  const statusOf = (address) => {
+    sh(dir, 'config', 'remote.other.url', address);
+    const c = spawnSync(process.execPath, [TRAIN, 'status', '1', '--dir', dir, '--remote', 'other'], { encoding: 'utf8', timeout: 120_000, env: { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, STUB_STATE: state, STUB_ORIGIN: origin, GIT_CONFIG_GLOBAL: path.join(tmp, 'no-gitconfig'), GIT_ALLOW_PROTOCOL: 'file' } });
+    return { status: c.status, out: `${c.stdout}\n${c.stderr}` };
+  };
+  const read = ['https://github.com/o/r', 'git@github.com:o/r.git', 'git@github-work:o/r.git', 'ssh://git@github.com:22/o/r.git', 'https://GitHub.com/o/r'].map(statusOf);
+  check('the remote names the GitHub repo in every usual form of its address', read.every((c) => c.status === 1 && !/cannot tell the GitHub repo/.test(c.out) && /not allowed/.test(c.out)), read);
+  const unread = ['https://notgithub.com/o/r', 'https://example.org/github.com/o/r', origin].map(statusOf);
+  check('another host and a local folder name no GitHub repo: refused', unread.every((c) => c.status === 1 && /cannot tell the GitHub repo/.test(c.out)), unread);
+  sh(dir, 'config', '--remove-section', 'remote.other');
+
   // --- create
   r = train('create', '1', '--prs', `11@${A.slice(0, 9)},12`);
   check('create needs every PR pinned', r.status === 1 && /pin every PR/.test(r.out) && /12@<sha>/.test(r.out) && !ref('train/1'), r);
