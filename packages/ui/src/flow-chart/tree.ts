@@ -1,7 +1,7 @@
 import { el, toHtml, type El } from '../markup.ts';
 import { NO_TEXT, textOf } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
-import { timeWords, type TimeInput } from '../time/words.ts';
+import { dayOf, isoDay, timeWords, type TimeInput } from '../time/words.ts';
 
 export interface FlowDay {
   /** "2026-12-07". */
@@ -14,7 +14,7 @@ export interface FlowDay {
 export interface FlowChartOptions extends Pick<TimeInput, 'now' | 'timeZone'> {
   /** What is counted, for assistive technology: "Tasks opened and closed". */
   label: string;
-  /** One a day, oldest first; the chart is drawn for 14. Null when they can't be read. */
+  /** One a day; the chart is drawn for 14. A day left out between two others, or given twice, has no number. Null when they can't be read. */
   days: readonly FlowDay[] | null | undefined;
   /** The pages that list exactly what is counted, built by the host. */
   openedHref?: string | null;
@@ -25,6 +25,8 @@ export interface FlowChartOptions extends Pick<TimeInput, 'now' | 'timeZone'> {
 
 const SERIES = ['opened', 'closed'] as const;
 const WORD = { opened: 'Opened', closed: 'Closed' } as const;
+/** Days further apart than this are a mistake in a date, not a gap to fill. */
+const MOST_DAYS = 366;
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
 /** The distance between two lines of the axis: a round whole number, three of which hold the highest bar. */
@@ -35,19 +37,38 @@ function axisStep(highest: number): number {
   return [1, 2, 3, 4, 5, 6, 8, 10].map((n) => n * power).find((n) => n >= third)!;
 }
 
+/** Every day from the first to the last one given, in order. A query grouped by day leaves out the days on which nothing happened, or gives one twice. */
+function everyDay(given: readonly (FlowDay | null | undefined)[], timeZone: string): { days: { day: number; opened?: number; closed?: number }[]; undated: number } {
+  const known = new Map<number, FlowDay | undefined>();
+  let undated = 0;
+  for (const row of given) {
+    const day = dayOf(textOf(row?.date), timeZone);
+    if (day === undefined) undated += 1;
+    else known.set(day, known.has(day) ? undefined : row!);
+  }
+  const [first, last] = [...known.keys()].reduce(([a, b], day) => [Math.min(a, day), Math.max(b, day)], [Infinity, -Infinity]);
+  const length = last - first + 1;
+  if (!(length > 0 && length <= MOST_DAYS)) return { days: [], undated };
+  return {
+    undated,
+    days: Array.from({ length }, (_, i) => {
+      const row = known.get(first + i);
+      return { day: first + i, opened: isCount(row?.opened) ? row.opened : undefined, closed: isCount(row?.closed) ? row.closed : undefined };
+    }),
+  };
+}
+
 /** Parts: head, totals, total, period, legend, entry, swatch, body, axis, plot, line, bar, missing, empty, dates, list (for assistive technology). */
 export function flowChartTree({ label, days, openedHref, closedHref, now, timeZone, loading = false, className }: FlowChartOptions): El {
-  const rows = (loading || !Array.isArray(days) ? [] : Array.from(days as readonly (FlowDay | null | undefined)[])).map((day) => ({
-    date: timeWords({ value: textOf(day?.date), now, timeZone, format: 'date' })?.text ?? NO_TEXT,
-    opened: isCount(day?.opened) ? day.opened : undefined,
-    closed: isCount(day?.closed) ? day.closed : undefined,
-  }));
+  const given: readonly (FlowDay | null | undefined)[] = !loading && Array.isArray(days) ? Array.from(days) : [];
+  const { days: known, undated } = everyDay(given, timeZone);
+  const rows = known.map(({ day, ...row }) => ({ ...row, date: timeWords({ value: isoDay(day), now, timeZone, format: 'date' })?.text ?? NO_TEXT }));
   const counts = SERIES.map((name) => rows.map((row) => row[name]).filter(isCount));
   const drawn = counts.some((c) => c.length > 0);
   const step = axisStep(Math.max(0, ...counts.flat()));
   const share = (n: number) => `${Math.round((n / (3 * step)) * 1000) / 10}%`;
   const missing = rows.filter((row) => row.opened === undefined || row.closed === undefined).length;
-  const plural = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  const period = [`in ${rows.length} ${rows.length === 1 ? 'day' : 'days'}`, missing && `${missing} without a number`, undated && `${undated} without a date`].filter(Boolean).join(' · ');
 
   const total = (name: (typeof SERIES)[number], href: unknown): El => {
     const known = counts[SERIES.indexOf(name)];
@@ -71,7 +92,7 @@ export function flowChartTree({ label, days, openedHref, closedHref, now, timeZo
         total('opened', openedHref),
         el('span', [['aria-hidden', 'true']], '·'),
         total('closed', closedHref),
-        ...(rows.length ? [el('span', [['data-part', 'period']], `in ${plural(rows.length)}${missing ? ` · ${missing} without a number` : ''}`)] : []),
+        ...(rows.length ? [el('span', [['data-part', 'period']], period)] : []),
       ]),
       el('span', [['data-part', 'legend'], ['aria-hidden', 'true']], SERIES.map((name) => el('span', [['data-part', 'entry']], [el('span', [['data-part', 'swatch'], ['data-series', name]], []), el('span', [], WORD[name])]))),
     ]),
@@ -80,7 +101,7 @@ export function flowChartTree({ label, days, openedHref, closedHref, now, timeZo
           el('span', [['data-part', 'axis'], ['aria-hidden', 'true']], [3, 2, 1, 0].map((n) => el('span', [], String(n * step)))),
           el('span', [['data-part', 'plot']], [el('svg', [['width', '100%'], ['height', '100%'], ['aria-hidden', 'true'], ['focusable', 'false']], [...['0%', '33.33%', '66.67%'].map(line), ...bars])]),
         ]
-      : [el('span', [['data-part', 'empty']], loading ? 'Loading…' : Array.isArray(days) && rows.length === 0 ? 'No history yet' : 'Numbers unavailable')]),
+      : [el('span', [['data-part', 'empty']], loading ? 'Loading…' : Array.isArray(days) && given.length === 0 ? 'No history yet' : 'Numbers unavailable')]),
     el('div', [['data-part', 'dates'], ['aria-hidden', 'true']], (drawn ? [rows[0], ...rows.slice(1).slice(-1)] : []).map((row) => el('span', [], row.date))),
     ...(drawn ? [el('ol', [['data-part', 'list'], ['role', 'list']], rows.map((row) => el('li', [], `${row.date}: ${SERIES.map((name) => `${name} ${row[name] ?? 'unknown'}`).join(', ')}`)))] : []),
   ]);

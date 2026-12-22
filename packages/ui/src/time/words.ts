@@ -87,6 +87,11 @@ function point(value: unknown, timeZone: string): Point | undefined {
   return { day: dayNumber(`${p.year}-${p.month}-${p.day}`)!, at, clock: `${p.hour}:${p.minute}` };
 }
 
+/** The day of the calendar a date or a moment falls on, as its number since 1970; undefined when it can't be read. */
+export const dayOf = (value: unknown, timeZone: string): number | undefined => point(value, timeZone)?.day;
+/** That number as "2026-12-24". */
+export const isoDay = (day: number): string => new Date(day * DAY).toISOString().slice(0, 10);
+
 const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 /** Two weeks are counted in days, then in weeks, months and years, always the whole ones that have passed. */
@@ -162,7 +167,7 @@ export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInp
   return {
     text,
     exact: [date(then.day, today.day, { year: true }), then.clock].filter(Boolean).join(', '),
-    dateTime: then.at === undefined ? new Date(then.day * DAY).toISOString().slice(0, 10) : new Date(then.at).toISOString(),
+    dateTime: then.at === undefined ? isoDay(then.day) : new Date(then.at).toISOString(),
     tone,
   };
 }
