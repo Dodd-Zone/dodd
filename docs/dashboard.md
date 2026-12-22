@@ -468,18 +468,22 @@ back alone and is listed on the Settings tab; branding never fails a page.
 
 ### Roadmaps `/roadmaps`, `/roadmaps/<slug>`
 
-Both pages use the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`).
-The list (frames `0185`, `0134`) is the heading, a filter and status switch with a live-updates
-pill, and a register: one row per roadmap (a card on a phone) with its status, progress (done
-of total, a bar by status), streams, what waits on you, drift and when it was updated, then
-"Waiting on you" as a list across every roadmap, each step with an Open step link into its
-stream. What waits on you is owner actions plus open questions asked by the roadmap's
-tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for the register, the
-heading, each stream card ("1 decision for you") and the brief; a question belongs to the
-first stream whose step uses its task. Across roadmaps (the heading, the list, the brief)
-a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
-and page still show them. A roadmap opens under a heading with a record key line (slug
-and kind) and, on a phone, Back. Under it a summary card shows done, total and
+The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with the page kit
+(`components/page/`). Its search, status (Active first) and project are in the address (`q`,
+`status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
+bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
+and the status. The project's column and filter appear once a roadmap has a project. The list
+reads again by itself when a roadmap file changes, and names a roadmap whose file can't be read.
+
+What waits on you is not on the list: a question is answered on Today, and a roadmap's own page
+shows all of its own. It is owner actions plus open questions asked by the roadmap's
+tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for each stream card ("1
+decision for you") and the brief; a question belongs to the first stream whose step uses its
+task. In the brief a complete or archived roadmap's leftovers do not count (`countsAsWaiting`);
+its own page still shows them.
+
+A roadmap uses the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`). It opens
+under a heading with a record key line (slug and kind) and, on a phone, Back. Under it a summary card shows done, total and
 percent, the status, drift and ready counts, the done steps without proof, and a stacked
 progress bar with a count for each status. Dropped steps have their own count, outside done
 and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
@@ -1459,6 +1463,8 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 16 | `shell`, `shell.collapse`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Capture, the trail, keys 1-7, the phone header and tabs, a detail page without tabs, More; the bar at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
+| 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
+| 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays

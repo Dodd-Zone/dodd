@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
-import { createRequire, registerHooks } from "node:module";
+import { createRequire, registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -154,6 +154,31 @@ void (async () => {
   assert.equal((await request()).match(/a read 1/g)?.length, 2, "both parts have the one read");
   assert.match(await request(), /a read 2/, "the next request reads again");
   assert.equal(reads, 2);
+
+  // The Roadmaps list: however many roadmaps and parts of the page there are, a request reads the task store at most once.
+  put("content/tasks/T-0001-ship.md", "---\nid: T-0001\ntitle: Ship\nstatus: todo\n---\n");
+  put("content/roadmaps/broken/roadmap.yaml", "title: [\n");
+  const { loadRoadmapsPage } = await import("../lib/pages/roadmaps");
+  const readFile = fs.readFileSync;
+  let tasks = 0;
+  fs.readFileSync = ((file: string, ...more: []) => {
+    if (String(file).endsWith("T-0001-ship.md")) tasks += 1;
+    return readFile(file, ...more);
+  }) as typeof fs.readFileSync;
+  syncBuiltinESMExports();
+  const Names = async () => {
+    const { rows, partial } = await loadRoadmapsPage();
+    return h("p", null, `${rows.map((r) => r.slug).sort()} without ${partial.map((e) => e.name)}`);
+  };
+  const page = async () => {
+    let sent = "";
+    for await (const part of renderToPipeableStream(h("div", null, h(Names), h(Names)), {}).pipe(new PassThrough())) sent += part;
+    return sent;
+  };
+  assert.equal((await page()).match(/long,reads,short,wide without broken/g)?.length, 2, "a roadmap that can't be read is named, the others stay");
+  assert.equal(tasks, 1, "the first request reads the task store once");
+  await page();
+  assert.ok(tasks <= 2, "and the next one at most once");
 
   feed.close();
   console.log("page-reads selftest: ok");

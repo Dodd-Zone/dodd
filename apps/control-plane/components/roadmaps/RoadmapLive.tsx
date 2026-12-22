@@ -1,8 +1,8 @@
 "use client";
 
-// The live-updates pill of the roadmap pages: the page follows the roadmap,
+// The live-updates pill of a roadmap's page: the page follows the roadmap,
 // task, decision and presence files through one event stream and refreshes
-// itself. Shared by the list and the detail so both read it the same way.
+// itself.
 // Styles: app/styles/roadmaps.css.
 
 import { useRouter } from "next/navigation";
