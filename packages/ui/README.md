@@ -152,7 +152,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
-| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `result`, `tip`, `live` |
+| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
 | **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
@@ -169,7 +169,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
-  "Copied" and "Copy failed" are shown and announced; a clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
+  "Copied" and "Copy failed" are shown and announced; the copy button shows them in a box under it and keeps its size, so nothing beside it moves. A clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
   script handles the press; the tooltip works without one.
 - Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
   whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and

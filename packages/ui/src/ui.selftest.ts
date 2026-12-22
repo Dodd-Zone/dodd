@@ -396,6 +396,11 @@ test('Path and Copy button: the full value is what is named, shown in the toolti
   assert.throws(() => copyButtonHtml({ value: 'a', label: ' ' }), /needs a label/);
   assert.throws(() => copyButtonHtml({ value: 'a', state: 'done' as never }), /unknown copy state/);
   assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a' })), copyButtonHtml({ value: 'a' }));
+  for (const [state, words] of [['copied', 'Copied'], ['failed', 'Copy failed']] as const) {
+    const said = copyButtonHtml({ value: 'a', state });
+    assert.ok(!/<button.*<\/button>/.exec(said)![0].includes(words), 'the words are not in the button, whose size they would change');
+    assert.match(said, new RegExp(`data-result="${state}" popover="manual" aria-hidden="true">${words}</span><span [^>]*role="status">${words}<`));
+  }
 });
 
 test('Path: hidden characters are shown by their code, right-to-left names stay apart, the copied value is exact', () => {
