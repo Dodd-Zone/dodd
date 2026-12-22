@@ -685,7 +685,7 @@ function repoAtEnd(url) {
   const { host } = at;
   const isGitHub = (name) => name === "github.com" || name.endsWith(".github.com");
   const alias = at.scheme.includes("ssh") && (/^github\.com[-_]/.test(host) || (host.includes("github") && !host.includes(".")));
-  const names = `${host}/${at.path}`.split(/[^\w.\\-]+/).filter(Boolean); // A path with "\" is one name.
+  const names = `${host}/${at.port}/${at.path}`.split(/[^\w.\\-]+/).filter(Boolean); // A path with "\" is one name.
   if (!alias && !names.slice(0, -2).some(isGitHub)) return null;
   return names.slice(-2).join("/");
 }
