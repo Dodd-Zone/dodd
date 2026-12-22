@@ -908,8 +908,11 @@ the archive entry the row had before (a row that had returned is marked Returned
 three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
 The archive lives in `.dodd/inbound/archive.json`. Where the row asked for a decision, its
 entry also records what it asked (`decision`: the label, the title and the source's name),
-read from the source when the row is archived; the Review history uses it. A row whose source marked it as an
-owner decision shows **Owner decision**; it is the same record as the item in Review.
+read from the source when the row is archived; the Review history uses it. A routine row is
+recorded as `null`, one the source couldn't send as `"unknown"`. An entry keeps the one it
+replaced (up to three back), so Undo brings it back as it was. A file that can't be read is
+never written over: archiving is refused until it is repaired or moved away. A row whose
+source marked it as an owner decision shows **Owner decision**; it is the same record as the item in Review.
 Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
 until it is restored or shows new activity, without resolving the decision; the archive notice
 says so again, and Undo puts it back in both.
@@ -1264,8 +1267,10 @@ The list says only what the stores keep:
 - A lesson's approval state keeps the latest approval of each lesson only, and an approved
   removal leaves no record.
 - An archived Inbound request is listed from the source's row while the source sends it, and
-  from what the archive recorded after that. A request archived before the archive recorded it
-  is listed only while its source sends the row. The archive drops entries after 120 days.
+  from what the archive recorded after that. A row archived as routine stays routine, also if
+  its source marks it later. A request archived before the archive recorded it is listed only
+  while its source sends the row; a row that couldn't be read when it was archived is counted
+  in `unread` once its source no longer sends it. The archive drops entries after 120 days.
 - Skills, checks and apps keep a limited number of earlier revisions.
 - Where a private record is gone, its shared outcome under `content/outcomes/` stands in,
   with less in it.

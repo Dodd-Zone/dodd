@@ -8,4 +8,5 @@ Archiving an Inbound row that asked for a decision now records its label, title 
 read from the source, so the history keeps the decision after the source stops sending the
 row. Entries written before stay valid and record nothing; an older Dodd ignores the field.
 The history can also read one decided item with its summary and the files that were applied,
-and says when they aren't kept any more.
+and says when they aren't kept any more. Undo brings back the entry as it was, and an archive
+file that can't be read is no longer written over.

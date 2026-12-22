@@ -48,12 +48,21 @@ function snapshot(): Snapshot {
   return out;
 }
 const changed = (a: Snapshot, b: Snapshot) => [...new Set([...a.keys(), ...b.keys()])].filter((f) => !a.get(f) || !b.get(f) || !a.get(f)!.bytes.equals(b.get(f)!.bytes) || a.get(f)!.mtime !== b.get(f)!.mtime).sort();
+/** Puts the bytes back. A new date alone stays, and the job service's open database is its own. */
 function restore(to: Snapshot) {
-  for (const rel of changed(to, snapshot())) {
+  const now = snapshot();
+  for (const rel of changed(to, now)) {
     const was = to.get(rel);
+    if (rel.startsWith(".dodd/jobs/") || (was && now.get(rel)?.bytes.equals(was.bytes))) continue;
     if (was) put(rel, was.bytes.toString("utf8"));
     else fs.rmSync(at(rel), { force: true });
   }
+}
+
+/** A value is only kept when nothing it came from changed just before the read. */
+function age() {
+  const then = new Date(Date.now() - 60_000);
+  for (const e of fs.readdirSync(workspace, { recursive: true, withFileTypes: true })) fs.utimesSync(path.join(e.parentPath, e.name), then, then);
 }
 
 let passed = 0;
@@ -317,11 +326,13 @@ async function main() {
     type Entry = { decision?: object };
     const archive = () => JSON.parse(read(".dodd/inbound/archive.json")) as Record<string, Entry>;
     const recorded = { label: "Approve", title: "Approve the deploy", source: "The feed" };
-    assert.deepEqual([archive()["feed:deploy-1"].decision, "decision" in archive()["feed:mail-1"]], [recorded, false]);
+    assert.deepEqual([archive()["feed:deploy-1"].decision, archive()["feed:mail-1"].decision], [recorded, null]);
     const forged = { label: "Forged", title: "Forged", source: "Forged" };
-    await send({ path: "/api/inbound/archive", body: { source: "feed", key: "deploy-1", archived: false, previous: { archivedAt: DAY(12), activityAt: DAY(9), decision: forged } } });
     await send({ path: "/api/inbound/archive", body: { source: "feed", key: "mail-1", archived: true, activityAt: DAY(9), decision: forged } });
-    assert.deepEqual([archive()["feed:deploy-1"].decision, "decision" in archive()["feed:mail-1"]], [recorded, false]);
+    assert.deepEqual([archive()["feed:deploy-1"].decision, archive()["feed:mail-1"].decision], [recorded, null]);
+    await send({ path: "/api/inbound/archive", body: { source: "feed", key: "deploy-1", archived: false, previous: { archivedAt: DAY(12), activityAt: DAY(9), decision: forged } } });
+    assert.equal("decision" in archive()["feed:deploy-1"], false, "times the server didn't keep bring no question with them");
+    await send({ path: "/api/inbound/archive", body: { source: "feed", key: "deploy-1", archived: true, activityAt: DAY(9) } });
 
     const listed = async () => (await loadReviewHistory()).rows.filter((r) => r.kind === "inbound");
     const whileSent = await listed();
@@ -343,7 +354,7 @@ async function main() {
     const panel = async (id: string) => (({ row, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
     const none = { files: null, filesGone: null };
     assert.deepEqual(await panel(`update:BB/${set.id}`), { summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })), filesGone: null });
-    assert.deepEqual(await panel(`question:${byTask.id}`), { summary: "Use the new port?", ...none });
+    assert.deepEqual(await panel(`question:${byTask.id}`), { summary: "Use the new port?\n\nAnswer: Yes", ...none });
     assert.deepEqual(await panel("candidate:c-take"), { summary: "Check the port first, always.", ...none });
     assert.deepEqual(await panel("proposal:p-task"), { summary: "Idea task.", ...none });
     assert.deepEqual(await panel("lesson:beta"), { summary: "Summary for beta.", ...none });
@@ -369,16 +380,177 @@ async function main() {
     restore(clean);
   });
 
+  // ---- what the second review found
+  const feedRows = (rows: object[]) => put(".dodd/cache/feed.json", { fetchedAt: new Date().toISOString(), rows });
+  const feedRow = (key: string, more: object = {}) => ({ source: "feed", srcLabel: "The feed", type: "x", key, title: `Row ${key}`, age_iso: DAY(1), ...more });
+  const asks = (label: string) => ({ decision: { kind: "approval", label } });
+  const archiveFile = ".dodd/inbound/archive.json";
+  type Kept = { archivedAt: string; activityAt: string | null; decision?: unknown };
+  const kept = (key: string) => (JSON.parse(read(archiveFile)) as Record<string, Kept>)[`feed:${key}`];
+  const { POST: archiveRoute } = await import("../app/api/inbound/archive/route");
+  const click = async (key: string, more: object = {}) => {
+    const r = await archiveRoute(new Request(`http://${HOST}/api/inbound/archive`, { method: "POST", headers: BROWSER, body: JSON.stringify({ source: "feed", key, archived: true, activityAt: DAY(1), ...more }) }));
+    return { status: r.status, body: await r.json() as { error?: string; previous?: Kept | null } };
+  };
+  const inbound = async () => {
+    const q = await loadReviewHistory({ kind: ["inbound"] });
+    return { titles: q.rows.map((r) => r.title), unread: q.unread.map((u) => u.reason) };
+  };
+  /** Its own empty archive, and the workspace as it was afterwards. */
+  const alone = async (run: (clean: Snapshot) => Promise<void>) => {
+    const clean = snapshot();
+    put(archiveFile, {});
+    try {
+      await run(clean);
+    } finally {
+      restore(clean);
+    }
+  };
+
+  await check("Undo brings back the entry as it was, without reading the source, whatever the row asks by then", () => alone(async () => {
+    for (const second of [{ title: "Plain news" }, { title: "Delete the database?", ...asks("Delete") }]) {
+      put(archiveFile, {});
+      feedRows([feedRow("a", { title: "Approve release 1", ...asks("Approve") })]);
+      await click("a");
+      const first = kept("a");
+      feedRows([feedRow("a", { ...second, age_iso: DAY(5) })]); // it came back and asks something else
+      const again = await click("a", { activityAt: DAY(5) });
+      feedRows([]);
+      await click("a", { archived: false, previous: again.body.previous });
+      assert.deepEqual([kept("a"), await inbound()], [first, { titles: ["Approve release 1"], unread: [] }], second.title);
+    }
+    // After a second archive, each Undo takes one step back.
+    put(archiveFile, {});
+    const entries: Kept[] = [], answers: (Kept | null | undefined)[] = [];
+    for (const [n, title] of ["One", "Two", "Three"].entries()) {
+      feedRows([feedRow("a", { title, age_iso: DAY(n + 1), ...asks("Approve") })]);
+      answers.push((await click("a", { activityAt: DAY(n + 1) })).body.previous);
+      entries.push(JSON.parse(JSON.stringify(kept("a"))) as Kept);
+    }
+    for (const n of [2, 1]) {
+      await click("a", { archived: false, previous: answers[n] });
+      assert.deepEqual(kept("a"), entries[n - 1], `Undo of archive ${n + 1}`);
+    }
+  }));
+
+  await check("a row that couldn't be read is marked, and counted once its source no longer sends it; routine mail marked later isn't a decision", () => alone(async () => {
+    put(".dodd/cache/feed.json", "{");
+    await click("a");
+    await click("b");
+    assert.deepEqual([kept("a").decision, kept("b").decision], ["unknown", "unknown"]);
+    feedRows([feedRow("a", asks("Approve"))]);
+    assert.deepEqual(await inbound(), { titles: ["Row a"], unread: ["1 archived row couldn't be read when it was archived: whether it asked for a decision isn't known."] });
+    feedRows([]);
+    assert.deepEqual(await inbound(), { titles: [], unread: ["2 archived rows couldn't be read when they were archived: whether they asked for a decision isn't known."] });
+    put(archiveFile, {});
+    feedRows([feedRow("c")]);
+    await click("c");
+    feedRows([feedRow("c", asks("Approve"))]); // marked afterwards, with no new activity
+    assert.deepEqual(await inbound(), { titles: [], unread: [] });
+    // Unreadable at the second click: what was recorded stays while the row is the same one, not after new activity.
+    feedRows([feedRow("d", asks("Approve"))]);
+    await click("d");
+    put(".dodd/cache/feed.json", "{");
+    await click("d");
+    assert.equal((kept("d").decision as { title: string }).title, "Row d");
+    await click("d", { activityAt: DAY(5) });
+    assert.equal(kept("d").decision, "unknown");
+  }));
+
+  await check("a damaged archive file is left as it is, and one broken entry stops nothing", () => alone(async () => {
+    feedRows([feedRow("a", asks("Approve"))]);
+    put(archiveFile, "{ torn");
+    for (const more of [{}, { archived: false }]) {
+      const refused = await click("a", more);
+      assert.deepEqual([refused.status, /can't be read, so nothing was changed/.test(refused.body.error!), read(archiveFile)], [409, true, "{ torn"]);
+    }
+    const broken = { "feed:x": null, "feed:y": "text", "feed:z": { archivedAt: 5 } };
+    put(archiveFile, broken);
+    assert.equal((await click("a")).status, 200);
+    const now = JSON.parse(read(archiveFile)) as Record<string, unknown>;
+    assert.deepEqual([now["feed:x"], now["feed:y"], now["feed:z"], Object.keys(now).length], [null, "text", { archivedAt: 5 }, 4]);
+    assert.deepEqual(await inbound(), { titles: ["Row a"], unread: [] });
+    fs.rmSync(at(archiveFile));
+    assert.equal((await click("a")).status, 200, "a missing file is normal");
+  }));
+
+  await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {
+    const answer = `${"Long answer. ".repeat(40)}needle`;
+    put(".dodd/decisions/Q-long0001.json", { id: "Q-long0001", question: "How long?", options: ["Yes", "No"], allow_other: true, context: "Some context.", asked_by: { kind: "job", ref: "nightly" }, created: DAY(1), answer: { choice: answer, note: "And a note.", at: DAY(2) } });
+    const found = await loadReviewHistory({ q: "NEEDLE" });
+    assert.deepEqual(found.rows.map((r) => [r.id, r.detail!.includes("needle")]), [["question:Q-long0001", false]]);
+    assert.equal((await loadReviewHistoryItem("question:Q-long0001"))!.summary, `How long?\n\nAnswer: ${answer}\n\nNote: And a note.\n\nSome context.`);
+  }));
+
+  await check("files that can't be shown are never silently missing, also when the record breaks after it was listed", () => alone(async () => {
+    const record = `.dodd/knowledge-updates/${single.id}.json`;
+    age();
+    await loadReviewHistory();
+    const whole = JSON.parse(read(record)) as { before?: string; after?: string };
+    const gone = async (id: string) => (({ files, filesGone }) => [files, filesGone])((await loadReviewHistoryItem(id))!);
+    fs.writeFileSync(at(record), "{"); // in place: the listed row is still there
+    assert.deepEqual(await gone(`update:AA/${single.id}`), [null, "The record of this update can't be read."]);
+    delete whole.before;
+    fs.writeFileSync(at(record), JSON.stringify(whole));
+    assert.deepEqual(await gone(`update:AA/${single.id}`), [null, "The record of this update doesn't hold the text of its files."]);
+    // The approved text of the first revision is gone from activation's store.
+    for (const rel of snapshot().keys()) if (rel.startsWith(".dodd/activation/") && read(rel).includes("First.")) fs.rmSync(at(rel));
+    assert.deepEqual(await gone("activation:skill:claude/two"), [null, "Some of the approved files aren't kept any more."]);
+  }));
+
+  await check("one item that isn't from Inbound doesn't wait for the Inbound feed", () => alone(async () => {
+    const { contributions } = await import("../lib/data/contributions");
+    const found = contributions(), i = found.inbound.findIndex((x) => x.id === "feed"), original = found.inbound[i];
+    let reads = 0;
+    found.inbound[i] = { ...original, reader: "provider", module: "counted" };
+    found.providers.counted = { readSource: async () => (reads += 1, { rows: [], cached: true }) } as never;
+    try {
+      put(archiveFile, { "feed:a": { archivedAt: DAY(3), activityAt: null, decision: { label: "Go", title: "Old ask", source: "The feed" } } });
+      assert.equal((await loadReviewHistoryItem(`question:${byTask.id}`))!.row.title, "Use the new port?");
+      assert.equal(reads, 0);
+      assert.equal((await loadReviewHistoryItem("inbound:feed/a"))!.row.title, "Old ask");
+      assert.equal(reads, 1);
+    } finally {
+      found.inbound[i] = original;
+      delete found.providers.counted;
+    }
+  }));
+
+  await check("a row whose title isn't text ends neither the archive's record nor the list", () => alone(async () => {
+    feedRows([feedRow("num", { title: 42, ...asks("Approve") }), feedRow("ok", asks("Approve"))]);
+    await click("num");
+    await click("ok");
+    assert.equal((kept("num").decision as { title: string }).title, "num");
+    const listed = await inbound();
+    assert.deepEqual([listed.titles.sort(), listed.unread], [["Row ok", "num"], []]);
+  }));
+
+  await check("a damaged answer record is named, and its repair is seen at once", () => alone(async () => {
+    const id = bySession.id, revs = `.dodd/decisions/${id}.revs`, claim = read(`${revs}/1`);
+    const listed = async () => {
+      const q = await loadReviewHistory({ kind: ["question"], limit: 500 });
+      return [q.rows.some((r) => r.id === `question:${id}`), q.unread.map((u) => u.reason)];
+    };
+    const damaged = [false, [`The question ${id} can't be shown: its answer record is damaged.`]];
+    // A newest claim that can't be read: the question was answered, and nothing says how.
+    put(`${revs}/1`, "{");
+    age();
+    assert.deepEqual(await listed(), damaged);
+    fs.writeFileSync(at(`${revs}/1`), claim); // in place
+    assert.deepEqual(await listed(), [true, []]);
+    // A store the reader refuses as a whole, repaired inside the answer records.
+    put(`${revs}/99999999999999999999`, "x");
+    age();
+    assert.deepEqual(await listed(), damaged);
+    fs.rmSync(at(`${revs}/99999999999999999999`));
+    assert.deepEqual(await listed(), [true, []]);
+  }));
+
   // ---- what is read again
   await check("a changed task, or a damaged record already seen, doesn't read the applied updates again; a repair is seen", async () => {
     const taskFile = `content/tasks/${fs.readdirSync(at("content/tasks")).find((n) => n.startsWith(`${asking.id}-`))!}`;
     const taskText = read(taskFile), torn = "00000000-0000-4000-8000-000000000000";
     const tornFiles = [".dodd/decisions/Q-torn0001.json", `.dodd/knowledge-updates/${torn}.receipt.json`];
-    /** A value is only kept when nothing it came from changed just before the read. */
-    const age = () => {
-      const then = new Date(Date.now() - 60_000);
-      for (const e of fs.readdirSync(workspace, { recursive: true, withFileTypes: true })) fs.utimesSync(path.join(e.parentPath, e.name), then, then);
-    };
     const original = fs.readdirSync;
     let reads = 0;
     fs.readdirSync = ((dir: string, ...rest: []) => {
