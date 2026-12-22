@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 // The dashboard lint gates (gates/README.md).
 //   node gates/gates.mjs         check: fails on a new violation, a stale suppression or a gate that saw no file
-//   node gates/gates.mjs prune   lower the suppression counts to today's violations; never adds or raises one
+//   node gates/gates.mjs prune   lower the suppression counts to today's violations, and move moved ones;
+//                                no rule's total ever rises
+//   node gates/gates.mjs edges-baseline   write the edge counter's suppression file; the ratchet refuses growth
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import stylelint from 'stylelint';
+import { colouredEdges, inlineEdges } from './edges.mjs';
+import { ratchet, resolveBase } from './ratchet.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '../../..');
 export const policy = JSON.parse(fs.readFileSync(path.join(here, 'policy.json'), 'utf8'));
-export const BASELINES = { eslint: 'eslint-suppressions.json', stylelint: 'stylelint-suppressions.json' };
+export const BASELINES = { eslint: 'eslint-suppressions.json', stylelint: 'stylelint-suppressions.json', edges: 'edges-suppressions.json' };
 
 const relative = (file) => path.relative(ROOT, file).replaceAll('\\', '/');
 const eslint = () => new ESLint({ cwd: ROOT, overrideConfigFile: path.join(here, 'eslint.gates.mjs') });
@@ -36,7 +40,10 @@ const fromStylelint = ({ results }) =>
 /** Lint a text as if it were <file> (repo-relative): what the self-test and the ratchet feed fixtures through. */
 export async function lintText(code, file) {
   const filePath = path.join(ROOT, file);
-  if (file.endsWith('.css')) return fromStylelint(await stylelint.lint({ ...styleOptions(), code, codeFilename: filePath }));
+  if (file.endsWith('.css')) {
+    const style = fromStylelint(await stylelint.lint({ ...styleOptions(), code, codeFilename: filePath }));
+    return [...style, ...colouredEdges(code, file, policy.edges).problems];
+  }
   return fromEslint(await eslint().lintText(code, { filePath }));
 }
 
@@ -77,9 +84,23 @@ export async function runStylelint(css = policy.css) {
   return { files, problems: fromStylelint(outcome) };
 }
 
+/** The coloured left edges (P1) in the stylesheets and code files the two linters read. */
+export function edgesIn(styles, code, rules = policy.edges) {
+  requireFiles('edges', styles, policy.css.roots);
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const found = styles.map((file) => colouredEdges(read(file), file, rules));
+  return {
+    files: styles,
+    problems: [...found.flatMap((entry) => entry.problems), ...code.flatMap((file) => inlineEdges(read(file), file))],
+    allowed: found.reduce((sum, entry) => sum + entry.allowed, 0),
+  };
+}
+
 /** Every gate's files and problems, by the name of its suppression file. */
 export async function runAll() {
-  return [['stylelint', await runStylelint()], ['eslint', await runEslint()]];
+  const style = await runStylelint();
+  const code = await runEslint();
+  return Object.entries({ stylelint: style, eslint: code, edges: edgesIn(style.files, code.files) });
 }
 
 /** { file: { rule: { count } } }, the format both linters write. */
@@ -212,14 +233,31 @@ export function prune(actual, baseline) {
   return next;
 }
 
+const ruleTotal = (counts, rule) => Object.values(counts).reduce((sum, rules) => sum + (rules[rule]?.count ?? 0), 0);
+
+/** prune, and where a rule's total did not grow, move its counts to the files that hold the violations now. */
+export function rebalance(actual, baseline) {
+  const next = prune(actual, baseline);
+  const moved = [];
+  for (const [file, rules] of Object.entries(actual)) {
+    for (const [rule, { count }] of Object.entries(rules)) {
+      const kept = next[file]?.[rule]?.count ?? 0;
+      if (count <= kept || ruleTotal(actual, rule) > ruleTotal(baseline, rule)) continue;
+      (next[file] ??= {})[rule] = { count };
+      moved.push(`${count - kept} ${rule} moved into ${file}, review`);
+    }
+  }
+  return { next: Object.fromEntries(Object.keys(next).sort().map((file) => [file, next[file]])), moved };
+}
+
 export const readBaseline = (tool) => JSON.parse(fs.readFileSync(path.join(here, BASELINES[tool]), 'utf8'));
 export const total = (counts) => Object.values(counts).flatMap(Object.values).reduce((sum, { count }) => sum + count, 0);
 
-/** Run both gates against their suppression files. Returns the failure lines and a one-line summary per gate. */
+/** Run every gate against its suppression file. Returns the failure lines and a one-line summary per gate. */
 export async function check({ results, baselineOf = readBaseline, renames = renamedFiles(), untracked = untrackedFiles() } = {}) {
   const failures = [];
   const summary = [];
-  for (const [tool, { files, problems }] of results ?? (await runAll())) {
+  for (const [tool, { files, problems, allowed }] of results ?? (await runAll())) {
     const actual = countProblems(problems);
     const baseline = baselineOf(tool);
     const moved = renames.filter(([from, to]) => baseline[from] && !baseline[to]);
@@ -232,18 +270,33 @@ export async function check({ results, baselineOf = readBaseline, renames = rena
     for (const entry of over) {
       const hits = problems.filter((problem) => problem.file === entry.file && problem.rule === entry.rule);
       failures.push(...describeOver(tool, entry, hits, isChanged));
+      if (ruleTotal(actual, entry.rule) <= ruleTotal(carried, entry.rule)) {
+        failures.push(`    the total did not grow: if this code only moved here, run "${PRUNE}" to move its count`);
+      }
     }
     for (const { file, rule, count, allowed } of stale) {
       failures.push(`${tool}: ${file}: ${rule}: ${allowed} suppressed, only ${count} left; merge the latest stage, then run "${PRUNE}"`);
     }
-    for (const file of files) {
+    for (const file of tool === 'edges' ? [] : files) {
       for (const { line, message } of disableComments(fs.readFileSync(path.join(ROOT, file), 'utf8'), tool)) {
         failures.push(`${tool}: ${file}: line ${line}: ${message}`);
       }
     }
-    summary.push(`${tool}: ${files.length} files, ${total(baseline)} suppressed violations`);
+    const edges = tool === 'edges' ? ` (${problems.filter((problem) => problem.onRow).length} of ${problems.length} found mark a selected or active row), ${allowed} allowed selected-row bars` : '';
+    summary.push(`${tool}: ${files.length} files, ${total(baseline)} suppressed violations${edges}`);
   }
   return { failures, summary };
+}
+
+/** The ratchet against the merge base, as failure lines and notes. No base is a failure. */
+export async function compareWithBase(env = process.env) {
+  try {
+    const { sha, how } = resolveBase({ cwd: ROOT, env });
+    const { failures, notes } = await ratchet({ cwd: ROOT, base: sha, lint: lintText });
+    return { failures, notes: [`ratchet: compared with ${sha.slice(0, 12)} (${how})`, ...notes] };
+  } catch (error) {
+    return { failures: [`ratchet: ${error.message}`], notes: [] };
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -258,19 +311,28 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         console.error(`${tool}: ${unstaged}`);
         process.exit(1);
       }
-      const next = prune(actual, baseline);
+      const { next, moved } = rebalance(actual, baseline);
+      for (const note of moved) console.log(note);
       fs.writeFileSync(path.join(here, BASELINES[tool]), `${JSON.stringify(next, null, 2)}\n`);
       console.log(`${tool}: ${total(next)} suppressed violations`);
     }
+  } else if (command === 'edges-baseline') {
+    const { problems } = Object.fromEntries(await runAll()).edges;
+    const counts = countProblems(problems);
+    const sorted = Object.fromEntries(Object.keys(counts).sort().map((file) => [file, counts[file]]));
+    fs.writeFileSync(path.join(here, BASELINES.edges), `${JSON.stringify(sorted, null, 2)}\n`);
+    console.log(`edges: ${total(sorted)} coloured left edges, ${problems.filter((problem) => problem.onRow).length} of them on a selected or active row`);
   } else if (command === 'check') {
     const { failures, summary } = await check();
-    console.log(summary.join('\n'));
+    const base = await compareWithBase();
+    failures.push(...base.failures);
+    console.log([...summary, ...base.notes].join('\n'));
     if (failures.length) {
       console.error(failures.join('\n'));
       process.exit(1);
     }
   } else {
-    console.error('usage: gates.mjs [check|prune]');
+    console.error('usage: gates.mjs [check|prune|edges-baseline]');
     process.exit(2);
   }
 }

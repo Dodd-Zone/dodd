@@ -131,8 +131,8 @@ The look is Carbon, the v0.50 design system.
   own names (`--surface-*`, `--fg-*`, `--accent`, `--primary`, `--ok`, `--warn`,
   `--danger`, `--info`, `--protected`) pointing at them. Change a color there;
   `scripts/theme.selftest.ts` pins the values.
-- **Lint gates** stop new raw colors, raw controls and legacy classes; the counts of
-  today's violations may only go down. `apps/control-plane/gates/README.md` lists the
+- **Lint gates** stop new raw colors, raw controls and legacy classes; today's
+  violations are counted, and no rule's total may go up. `apps/control-plane/gates/README.md` lists the
   rules and the `gates` and `gates:prune` commands.
 - **Fonts** ship with the dashboard (`app/fonts/`, declared in
   `app/styles/fonts.css`): Space Grotesk for titles, Inter for text, JetBrains Mono
