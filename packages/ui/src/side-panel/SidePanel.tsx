@@ -1,9 +1,10 @@
 'use client';
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ElementType, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ElementType, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../button/Button.tsx';
 import { EmptyState } from '../empty-state/EmptyState.tsx';
 import { InlineAlert } from '../inline-alert/InlineAlert.tsx';
 import type { InlineAlertOptions } from '../inline-alert/tree.ts';
+import { OpenQuestions } from '../open-questions.ts';
 import { PanelHeader, type RecordHeaderProps } from '../record-header/RecordHeader.tsx';
 import { refuseSecondPress } from '../second-press.ts';
 import { sectionHeader, type SectionHeaderProps } from '../section-header/SectionHeader.tsx';
@@ -20,11 +21,9 @@ import { useRoom } from './use-room.ts';
 export const PANEL_STATES = ['ready', 'loading', 'missing', 'error'] as const;
 export type PanelState = (typeof PANEL_STATES)[number];
 
-export interface SidePanelProps extends RecordHeaderProps {
-  /** The id of the record that is open. When it changes, the panel shows another one: it goes to its top, and takes focus. `children` start anew, so nothing typed for one record stands under the next; `footer` stays. */
+interface PanelProps extends RecordHeaderProps {
+  /** The id of the record that is open. When it changes, the panel shows another one: it goes to its top, and takes focus. Everything the host put into it starts anew, so nothing typed or asked for one record stands under the next. */
   record: string;
-  /** How it stands. `auto` follows the window; `sheet` is for a page without a list, `page` for a record at an address of its own. */
-  form?: PanelForm;
   /** What became of reading the record. The panel stays mounted through all of them. */
   state?: PanelState;
   /** In place of the words of `missing` or `error`: what is wrong, and what to do about it. */
@@ -34,8 +33,6 @@ export interface SidePanelProps extends RecordHeaderProps {
   /** Reads the record again. */
   onRetry?: () => void;
   retrying?: boolean;
-  /** ✕, Escape and a press beside a sheet. The host changes its address and takes the panel away. */
-  onClose?: () => void;
   /** The record's own page, built by the host: "Open full page". */
   fullPage?: string | null;
   /** The host's router link, for `fullPage`. */
@@ -44,12 +41,19 @@ export interface SidePanelProps extends RecordHeaderProps {
   takeFocus?: boolean;
   /** The list beside the panel. Focus goes back to the record's row in it, or to what remains. */
   list?: RefObject<HTMLElement | null>;
-  /** Stays in view at the lower edge: the decision, or Delete. It stays when `record` changes, so a question in it needs the `record` too: that closes it. */
+  /** Stays in view at the lower edge: the decision, or Delete. Only while the state is `ready`: nobody decides on a record that could not be read. */
   footer?: ReactNode;
-  /** PanelSections. While the record loads they are not drawn. */
+  /** PanelSections. Only while the state is `ready`. */
   children?: ReactNode;
   className?: string;
 }
+
+export type SidePanelProps = PanelProps & ({
+  /** How it stands. `auto` follows the window; `sheet` is for a page without a list, `page` for a record at an address of its own. */
+  form?: Exclude<PanelForm, 'page'>;
+  /** ✕, Escape and a press beside a sheet. The host changes its address and takes the panel away. */
+  onClose: () => void;
+} | { form: 'page'; onClose?: () => void });
 
 const BLANK: Record<PanelState, string> = { ready: 'Untitled', loading: 'Loading…', missing: 'Not found', error: 'Could not be read' };
 const ROLE = { panel: 'complementary', sheet: 'dialog', page: 'region' } as const;
@@ -77,9 +81,17 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   const [read, setRead] = useState({ record, state, said: '' });
   if (read.state !== state || read.record !== record) setRead({ record, state, said: state === 'ready' && read.state !== 'ready' ? 'Loaded' : '' });
 
+  const [asked] = useState(() => new Map<object, string>());
+  const questions = useMemo(() => ({ record, asked }), [record, asked]);
+
   // Before the hooks that use it.
   useLayoutEffect(() => { target.current = heading.current ?? root.current; });
-  const hasFooter = !isNothing(footer);
+  const ready = state === 'ready';
+  const hasFooter = ready && !isNothing(footer);
+  // Once everything of this record has been drawn, what was asked about the one before is over.
+  useEffect(() => {
+    if (ready) asked.forEach((of, question) => { if (of !== record) asked.delete(question); });
+  }, [ready, record, asked]);
   useRoom(root, top, bottom, hasFooter);
   usePanelScroll(root, record, wanted, form, takeFocus); // first, because focus may scroll too
   const keepFocus = usePanelFocus({ root, target, list, record, form, alone: wanted === 'page', takeFocus, onClose });
@@ -100,7 +112,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   const { hideTitle = false } = header;
   const link = isSafeHref(fullPage) && fullPage !== '';
   return (
-    <>
+    <OpenQuestions value={questions}>
       {form === 'sheet' ? <div className="dodd-panel-scrim" onClickCapture={guard} onClick={close} /> : null}
       <div
         ref={root} role={ROLE[form]} aria-modal={form === 'sheet' || undefined} tabIndex={-1} data-form={wanted} data-state={state}
@@ -109,7 +121,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
       >
         <div ref={top} data-part="header">
           <PanelHeader
-            {...header} title={title} blank={BLANK[state]} record={record} titleRef={heading} onRename={state === 'ready' ? onRename : undefined}
+            {...header} title={title} blank={BLANK[state]} record={record} titleRef={heading} onRename={ready ? onRename : undefined}
             titleAttrs={[['id', `${id}-title`], ['class', 'dodd-focus'], ['tabindex', '-1']]}
             lineId={`${id}-line`}
             tools={link || onClose ? (
@@ -124,12 +136,12 @@ export function SidePanel(props: SidePanelProps): ReactElement {
           {state === 'loading' ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
           {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} /></div> : null}
           {state === 'error' ? <div data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={target} /></div> : null}
-          {state === 'loading' ? null : <Fragment key={record}>{children}</Fragment>}
+          {ready ? <Fragment key={record}>{children}</Fragment> : null}
         </div>
         {hasFooter ? <div ref={bottom} data-part="footer">{footer}</div> : null}
         <span data-part="spoken" role="status">{read.said}</span>
       </div>
-    </>
+    </OpenQuestions>
   );
 }
 
