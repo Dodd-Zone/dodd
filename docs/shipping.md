@@ -464,12 +464,13 @@ run. Its format is a contract for other local tools:
 
 - `verdict` is `clean` (no findings), `found` (at least one) or `not-checked` (no findings, and `reason` is a code from `REASONS` in
   `lib/council-scan.mjs`; `base`, `text_sha256`, `list`, `allowlist_changed` and `counts` are then `null`, `outside` may be). `reason` is `null` otherwise.
-- `text_sha256` is the SHA-256 of the title, a NUL byte and the body in UTF-8 (nothing for no body).
+- `text_sha256` is the SHA-256 of the title, a NUL byte and the body in UTF-8 (nothing for no body). `list` is the number of words and the
+  modification time of the word list.
 - `file` is the path in the repository, or a name that starts with `/`, which no path in git does: `/pr/title`, `/pr/body`,
   `/commit/<sha>/message`, `/commit/<sha>/people` (line 1 is the author, line 2 the committer) or `/file/<n>`. The last one is a file whose
   path has a listed word: the n-th line of `git diff --name-only --no-renames <base sha>...<head>`. Line 0 is the path itself.
 - At most 100 findings of files and commits and 100 of title and body are listed. No result holds a word, a masked word or its length.
-- **A reader approves only when** the file parses, `schema` is 1, `repo`, `pr`, `head` and `base.ref` are the ones it is about to act on,
+- **A reader approves only when** the file parses, `schema` is 1, `repo` (in any letter case), `pr`, `head` and `base.ref` are the ones it is about to act on,
   `text_sha256` matches the current title and body, `verdict` is `clean` and `findings` is empty. No file, or anything else, is not checked.
 
 ### Landing: merge queue
