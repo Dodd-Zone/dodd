@@ -6,7 +6,7 @@ summary: "Rows of the @dodd/ui package show the exact time and the counts behind
 ## What changed
 - A time in a row (`Time exact="row"`) has a tip with the exact time, also the description of the row's link; a progress bar has one with its counts.
 - A press on a time or a bar of such a row opens the record; before, the text kept the press.
-- Roadmap rows: on a wide screen the status ends at the edge of its column, and on a card a long key or status wraps without moving the status to a line of its own.
+- On a wide screen a roadmap row's status ends at the edge of its column. On a roadmap or project card a long key or status wraps and the status stays on the line of the key.
 
 ## Upgrade steps
 None.
