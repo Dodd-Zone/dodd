@@ -12,6 +12,8 @@ import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs'
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
 import { Button, BUTTON_VARIANTS, Icon, iconSvg, iconNodes, isIconName, isSafeHref, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
+// The self-test of each component family, one line each. CI runs the script as one command, without a shell.
+import './status.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
