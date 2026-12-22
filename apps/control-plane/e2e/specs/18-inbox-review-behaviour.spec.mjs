@@ -108,6 +108,13 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   assert.equal(await question.count(), 1, "typing on answered a question");
   await page.keyboard.press("Escape");
   await question.waitFor({ state: "detached" });
+
+  // After a press of the button it opens on Cancel, as before.
+  await page.getByRole("button", { name: "Archive note" }).first().click();
+  await question.waitFor();
+  await eventually(async () => assert.equal(await question.getByRole("button", { name: "Cancel" }).evaluate((b) => b === document.activeElement), true, "a question after a press doesn't open on Cancel"));
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {

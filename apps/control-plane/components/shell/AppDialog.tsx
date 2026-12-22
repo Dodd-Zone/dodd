@@ -21,7 +21,7 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
-  /** It came up by itself, while the reader was typing. */
+  /** It came up by itself, while the reader was typing, or behind one that did. */
   typing: boolean;
   resolve: (ok: boolean) => void;
 }
@@ -31,7 +31,7 @@ const waiting: Request[] = [];
 
 function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = { ...r, typing: !!document.activeElement?.matches(TYPING), resolve };
+    const req = { ...r, typing: !!document.activeElement?.matches(`${TYPING},.modal-backdrop`), resolve };
     if (push) push(req);
     else waiting.push(req); // before the host mounts
   });
@@ -79,7 +79,7 @@ export function AppDialogHost() {
   return (
     <div
       ref={dialogRef}
-      className="modal-backdrop st-focus"
+      className="modal-backdrop"
       tabIndex={-1}
       role={current.kind === "confirm" ? "alertdialog" : "dialog"}
       aria-modal="true"
