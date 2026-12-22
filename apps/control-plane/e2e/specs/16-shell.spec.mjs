@@ -17,6 +17,8 @@ import { flow } from "../lib/spec.mjs";
 const ROUTES = [
   ["/", "/", "Today", "today", ""],
   ["/tasks", "/tasks", "Work", "work", "tasks"],
+  ["/tasks?view=week", "/tasks?due=week", "Work", "work", "tasks"],
+  ["/tasks?view=list&scope=open&unfiled=1", "/tasks?project=none", "Work", "work", "tasks"],
   ["/tasks/settings", "/tasks/settings", "Task settings", "work", "tasks"],
   ["/projects", "/projects", "Projects", "projects", ""],
   ["/projects/ATLAS", "/projects/ATLAS", null, "projects", ""],
@@ -158,7 +160,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   }
 
   // Phone: the header and one row of tabs, then the page.
-  await go("/tasks?view=list");
+  await go("/tasks");
   const head = await page.evaluate(() => {
     const tabs = document.querySelector(".canvas > .dodd-tabs");
     return {

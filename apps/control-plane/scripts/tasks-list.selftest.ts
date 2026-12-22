@@ -1,0 +1,151 @@
+// Self-test: the Tasks list (components/tasks/TasksList.tsx, lib/pages/task-fields.ts), drawn without a browser.
+//   - open tasks first, by project; "N of M" is the number of rows, and a group counts all of its tasks;
+//   - every parameter of the address, several values at once, and those that only a link sets, each as a chip;
+//   - a file that can't be read is a row that says so, without a date, before the others in every order; no filter counts it;
+//   - what waits is not "Late"; a finished task has no date; days are the workspace's.
+// The rest is in e2e/specs/30-tasks-list.spec.mjs. Run: node --import tsx scripts/tasks-list.selftest.ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_SETTINGS, labelChoices, type Task } from "@dodd/tasks";
+import type { TasksView } from "../lib/pages/task-fields";
+
+const NOW = "2026-12-15T21:30:00Z";
+/** In Yerevan, where the workspace is, the next day has begun. */
+const ZONE = "Asia/Yerevan";
+const TODAY = "2026-12-16";
+const FILE = "content/tasks/T-0008-notes.md";
+const category = { todo: "open", doing: "active", waiting: "waiting", blocked: "blocked", done: "closed", dropped: "closed" } as const;
+let n = 0;
+const task = (title: string, status: keyof typeof category, over: Partial<Task> = {}): Task => ({
+  id: `T-${String(++n).padStart(4, "0")}`, title, status, category: category[status], owner: "me", created: "2026-12-01T08:00:00Z", updated: "2026-12-01T08:00:00Z", body: "", path: `tasks/T-${n}.md`, extra: {}, ...over,
+});
+const ROWS = [
+  task("Rotate keys", "todo", { project: "ATLAS", key: "ATLAS-1", due: "2026-12-15", priority: "p1", priority_rank: 0, labels: ["ops"] }),
+  task("Draft the notes", "doing", { project: "ATLAS", due: TODAY, owner: "ai" }),
+  task("Vendor answer", "waiting", { project: "Old atlas", due: "2026-12-14", updated: "2026-12-10T08:00:00Z" }),
+  task("Ship it", "done", { project: "ATLAS", due: "2026-12-02", done_at: "2026-12-09T21:00:00Z" }),
+  task("Second pipeline", "dropped", { project: "ATLAS", done_at: "2026-11-20T08:00:00Z" }),
+  task("Renew the domain", "todo", { body: "At the registrar." }),
+  task("Plan the week", "todo", { project: "HOME", due: "2026-12-23", priority: "p2", priority_rank: 1, scheduled: "2026-12-16", labels: ["ops", "home"] }),
+  task("Broken task file: T-0008-notes.md", "todo", { path: "tasks/T-0008-notes.md", created: "", updated: "unreadable", broken: "it starts with a Git conflict" }),
+  task("Run the checks", "todo", { project: "HOME", owner: "ai", body: "## Brief\nRun them.\n", created: "2026-12-12T08:00:00Z" }),
+];
+
+test("the Tasks list", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { TasksList } = await import("../components/tasks/TasksList");
+  const { WorkspaceClock } = await import("../components/shell/WorkspaceClock");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
+  const draw = (query = "", rows = ROWS, over: Partial<TasksView> = {}) => {
+    const view = {
+      rows, today: TODAY, timeZone: ZONE, statuses: DEFAULT_SETTINGS.statuses, priorities: DEFAULT_SETTINGS.priorities, labels: labelChoices(rows), chips: {}, problems: [],
+      projects: [{ value: "ATLAS", group: "project", name: "Atlas app", open: 3, labels: ["Old atlas"] }, { value: "HOME", group: "project", name: "Home", open: 2 }],
+      partial: [], counts: {}, asOf: NOW, ...over,
+    };
+    const page = h(PathnameContext.Provider, { value: "/tasks" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(WorkspaceClock, { timeZone: ZONE, offsetMinutes: 240, children: h(TasksList, { view }) })));
+    const html = renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, page));
+    const cut = (part: string) => html.split(part).slice(1);
+    return {
+      html,
+      rows: cut('class="dodd-row"'),
+      titles: cut('class="dodd-row"').map((row) => /data-part="name"[^>]*>([^<]*)/.exec(row)![1]),
+      count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1],
+      groups: cut('data-variant="group"').map((g) => /data-part="label".*?<\/h2>/.exec(g)![0].replace(/^[^>]*>|<[^>]*>/g, "").replace("&#x27;", "'")),
+      chips: [...html.matchAll(/aria-label="([^"]*), remove this filter"/g)].map((m) => m[1]),
+      chosen: [...html.matchAll(/aria-label="((?:Project|Owner|Status|Sort): [^"]*)"/g)].map((m) => m[1]),
+    };
+  };
+  const listed = (query: string) => draw(query).titles;
+  const OPEN = ["Rotate keys", "Draft the notes", "Vendor answer", "Plan the week", "Run the checks", "Renew the domain", FILE];
+
+  // First look: what is open, by project in the order of the settings, and those without one last.
+  const plain = draw();
+  assert.deepEqual([[...plain.titles].sort(), plain.count], [[...OPEN].sort(), "7 of 9"]);
+  assert.deepEqual(plain.groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 2", "No project · 1"]);
+  assert.match(plain.html, /1 of 4/, "the progress of ATLAS: one of four is done, and the dropped one is not among them");
+  assert.deepEqual(draw("q=rotate").groups, ["ATLAS · 3"], "the header counts the group, not what the search leaves");
+  assert.deepEqual(plain.chosen, ["Project: All", "Owner: All", "Status: Open", "Sort: Due date"]);
+  assert.ok(plain.rows.every((row) => row.match(/<a /g)?.length === 1), "one row is one link");
+  assert.ok(plain.rows[0]!.includes('href="/tasks?task=T-0003"') || plain.html.includes('href="/tasks?task=T-0001"'));
+
+  // What a row says.
+  const row = (query: string, title: string) => draw(query).rows.find((r) => r.includes(title))!;
+  assert.match(row("", "Rotate keys"), /ATLAS-1.*P1.*data-kind="late".*Late/s, "due yesterday in the workspace's zone, though not in UTC");
+  assert.match(row("", "Vendor answer"), /data-kind="waiting".*Waiting/s, "what waits is not called late");
+  assert.match(row("", "Draft the notes"), /Agent.*data-kind="running".*Doing/s);
+  assert.doesNotMatch(row("status=done", "Ship it"), /overdue|Late|2 Dec/, "a finished task has no date");
+  const broken = row("", FILE);
+  assert.match(broken, /File can&#x27;t be read/);
+  assert.doesNotMatch(broken, /data-part="cell"|To do/, "nothing is said that is not known");
+
+  // Orders: the file that can't be read is first in each.
+  const sorted = (by: string) => listed(`group=none&sort=${by}`);
+  for (const by of ["due", "priority", "updated", "created", "title"]) assert.equal(sorted(by)[0], FILE, by);
+  assert.deepEqual(sorted("due").slice(1, 5), ["Vendor answer", "Rotate keys", "Draft the notes", "Plan the week"]);
+  assert.deepEqual(sorted("priority").slice(1, 3), ["Rotate keys", "Plan the week"]);
+  assert.deepEqual([sorted("updated")[1], sorted("created")[1]], ["Vendor answer", "Run the checks"]);
+  assert.deepEqual(sorted("title").slice(1, 3), ["Draft the notes", "Plan the week"]);
+
+  // Every filter from an address, one and several.
+  const query: [string, string[]][] = [
+    ["project=ATLAS", ["Rotate keys", "Draft the notes", "Vendor answer"]],
+    ["project=none", ["Renew the domain"]],
+    ["project=HOME,none", ["Plan the week", "Run the checks", "Renew the domain"]],
+    ["owner=me", ["Rotate keys", "Vendor answer", "Renew the domain", "Plan the week"]],
+    ["status=todo", ["Rotate keys", "Renew the domain", "Plan the week", "Run the checks"]],
+    ["project=Old+atlas", ["Rotate keys", "Draft the notes", "Vendor answer"]],
+    ["owner=agent", ["Draft the notes", "Run the checks"]],
+    ["status=doing,waiting", ["Draft the notes", "Vendor answer"]],
+    ["status=done", ["Ship it", "Second pipeline"]],
+    ["status=dropped", ["Second pipeline"]],
+    ["q=registrar", ["Renew the domain"]],
+    ["q=atlas+rotate", ["Rotate keys"]],
+    ["due=overdue", ["Rotate keys", "Vendor answer"]],
+    ["due=today", ["Draft the notes"]],
+    ["due=week", ["Draft the notes", "Plan the week"]],
+    ["due=none", ["Run the checks", "Renew the domain"]],
+    ["status=done&closed=7d", ["Ship it"]],
+    ["status=done&closed=30d", ["Ship it", "Second pipeline"]],
+    ["label=ops", ["Rotate keys", "Plan the week"]],
+    ["only=planned", ["Plan the week"]],
+    ["owner=agent&status=todo&only=ready", ["Run the checks"]],
+  ];
+  for (const [q, titles] of query) assert.deepEqual([listed(q).sort(), draw(q).count], [[...titles].sort(), `${titles.length} of 9`], q);
+  assert.equal(draw("status=all").count, "9 of 9");
+  // Which project a file that can't be read belongs to is not known: no filter counts it, and the page names it instead.
+  for (const q of ["project=none", "project=ATLAS", "owner=me", "status=doing", "due=none", "view=board&owner=me"]) assert.match(draw(q).html, /1 task file can&#x27;t be read: content\/tasks\/T-0008-notes\.md.*Git conflict/s, q);
+  for (const q of ["", "q=rotate", "status=all", "sort=title"]) assert.doesNotMatch(draw(q).html, /task file can/, q);
+  assert.deepEqual(draw("status=doing,waiting&project=ATLAS,none").chosen, ["Project: ATLAS, No project", "Owner: All", "Status: Doing, Waiting", "Sort: Due date"]);
+
+  // What has no control says what it is, and can be taken away.
+  assert.deepEqual(draw("due=overdue&label=ops").chips, ["Due: overdue", "Label: ops"]);
+  assert.deepEqual(draw("status=done&closed=14d").chips, ["Closed: last 14 days"]);
+  assert.deepEqual([draw("only=ready").chips, draw("project=ATLAS").chips], [["Only: ready for an agent"], []]);
+
+  // Groups.
+  assert.deepEqual(draw("group=status&status=all").groups, ["Can't be read · 1", "To do · 4", "Doing · 1", "Waiting · 1", "Done · 1", "Dropped · 1"]);
+  assert.deepEqual(draw("group=priority").groups, ["Can't be read · 1", "p1 (urgent) · 1", "p2 · 1", "No priority · 4"]);
+  assert.deepEqual(draw("group=owner").groups, ["Can't be read · 1", "Me · 4", "Agent · 2"]);
+  assert.deepEqual(draw("group=none").groups, []);
+
+  // More than one page of rows, and a link to a task far down: its row is there.
+  const many = Array.from({ length: 130 }, (_, i) => task(`Task ${i}`, "todo", { project: i < 70 ? "ATLAS" : "HOME", due: `2027-01-${String(1 + (i % 28)).padStart(2, "0")}` }));
+  const long = draw("", many);
+  assert.deepEqual([long.rows.length, long.count, long.groups], [50, "50 of 130", ["ATLAS · 70"]]);
+  const last = many[69]!;
+  const linked = draw(`group=none&sort=title&task=${last.id}`, many);
+  assert.ok(linked.rows.some((r) => r.includes("data-selected") && r.includes(last.id)) || linked.html.includes(`${last.id}</`), "the open task's row is drawn");
+  assert.equal(linked.rows.length, Number(linked.count!.split(" ")[0]));
+
+  // Nothing at all, nothing found, and settings that were ignored.
+  assert.match(draw("", []).html, /No tasks yet/);
+  assert.match(draw("q=zzz").html, /No tasks match these filters.*Clear filters/s);
+  assert.match(draw("", ROWS, { problems: ["content/tasks/settings.yaml is ignored"] }).html, /settings\.yaml is ignored/);
+  // The board draws the same found tasks and says its own counts.
+  const board = draw("view=board&owner=agent");
+  assert.deepEqual([board.count, board.rows.length, board.html.match(/class="tk-card"/g)?.length, board.chosen[2]], [undefined, 0, 2, "Status: All"]);
+});

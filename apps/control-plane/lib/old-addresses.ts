@@ -1,28 +1,29 @@
 // Old queries on addresses that stay: /tasks?scope=overdue, /system?tab=activity. The page calls these itself,
 // because only it knows which query it reads today; an address that moves as a whole is a row in lib/redirects.mjs.
-// Pure. Today's Health and System pages use healthTabRedirect and systemTabRedirect. tasksRedirect and
-// renamedQuery hold the redesign's names (page-specs, "Address"): a page calls them from the slice that rebuilds it.
+// Pure. Tasks uses tasksRedirect, today's Health and System pages healthTabRedirect and systemTabRedirect.
+// renamedQuery holds the redesign's names (page-specs, "Address"): a page calls it from the slice that rebuilds it.
 // Pinned by scripts/old-urls.selftest.ts and scripts/detail-param.selftest.ts.
 
 import type { WorkScope } from "@dodd/tasks/selectors";
 
 /**
- * What each old `scope=` says in the new address. Section 2.1 names open, overdue
- * and ready; the rest are the other work scopes that links use today, with the
- * built-in status ids. "planned" has no filter of its own and shows the open tasks.
+ * What each old `scope=` says in the new address, with the built-in status ids. Section 2.1 names open, overdue and ready; the rest are the
+ * other work scopes that links use today. The list shows as many tasks as the count beside the link says, so a scope that leaves out
+ * what waits names the statuses, and `only` holds the two rules that no filter of section 2.1 can say.
+ * Pinned against the scopes themselves by scripts/today.selftest.ts.
  */
-export const SCOPE_REDIRECTS: Record<WorkScope, Partial<Record<"due" | "owner" | "status", string>>> = {
+export const SCOPE_REDIRECTS: Record<WorkScope, Partial<Record<"due" | "owner" | "status" | "only", string>>> = {
   open: {},
   overdue: { due: "overdue" },
-  ready: { owner: "agent", status: "todo" },
-  "overdue-ready": { due: "overdue", owner: "agent", status: "todo" },
-  "overdue-workable": { due: "overdue" },
+  ready: { owner: "agent", status: "todo", only: "ready" },
+  "overdue-ready": { due: "overdue", owner: "agent", status: "todo", only: "ready" },
+  "overdue-workable": { due: "overdue", status: "todo,doing" },
   "due-today": { due: "today" },
-  "due-week": { due: "week" },
+  "due-week": { due: "week", status: "todo,doing" },
   "in-progress": { status: "doing" },
   waiting: { status: "waiting" },
   blocked: { status: "blocked" },
-  planned: {},
+  planned: { only: "planned" },
 };
 
 /** The new address for an old Tasks query, or null when it needs no change. Other parameters are kept. */
@@ -49,7 +50,8 @@ export function tasksRedirect(query: string | URLSearchParams): string | null {
 
   const after = q.toString();
   if (after === before) return null;
-  return after ? `/tasks?${after}` : "/tasks";
+  // As lib/filter-params.ts writes it: status=todo,doing.
+  return after ? `/tasks?${after.replace(/%2C/g, ",")}` : "/tasks";
 }
 
 type Params = Record<string, string | string[] | undefined>;

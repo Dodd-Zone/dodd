@@ -3,10 +3,11 @@
 // another field saves. V60-12: a save after a conflict never overwrites notes saved elsewhere. V60-80: one tap
 // on Done from dirty notes saves and closes. V60-82: an empty title is refused visibly, never "Saved".
 import assert from "node:assert/strict";
+import { rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,[role=dialog]";
+const DETAIL = ".c-inspector,[role=dialog]";
 
 flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async ({ page, kind, phone, base, go, write }) => {
   let n = 0;
@@ -25,7 +26,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
         await route.fulfill({ response: answer }).catch(() => {}); // the page reloaded meanwhile: the reply is lost
       });
     }
-    await go(`/tasks?view=list&task=${task.id}`);
+    await go(`/tasks?task=${task.id}`);
     await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).click();
     await page.getByLabel("Notes").waitFor();
     return task;
@@ -122,7 +123,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     const other = await page.request.patch(`${api}/${t.id}`, { data: { body: "theirs", ifUpdated: t.updated } });
     assert.ok(other.ok(), "the other tab's save");
     assert.equal((await write(() => notes.press("Control+s"))).status(), 409);
-    await go(`/tasks?view=list&task=${t.id}`);
+    await go(`/tasks?task=${t.id}`);
     await page.getByLabel("Notes").waitFor();
     assert.equal(await page.getByLabel("Notes").inputValue(), "mine", "the draft did not survive the reload");
     await page.getByRole("alert").filter({ hasText: "changed somewhere else while you were editing" }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail("the conflict was forgotten after a reload"));
@@ -230,20 +231,20 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     await notes.fill("alpha");
     await notes.press("Control+s");
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
-    await go(`/tasks?view=list&task=${t.id}`);
+    await go(`/tasks?task=${t.id}`);
     await eventually(async () => assert.equal(await state(), "Saved", "notes already saved show as a conflict after a reload"));
     await readMode().catch(() => assert.fail("notes already saved reopened the form after a reload"));
   }
 
-  // V60-12, away and back during a slow notes save (desktop register): the draft that already saved is no conflict.
+  // V60-12, away and back during a slow notes save (desktop): the draft that already saved is no conflict.
   if (!phone) {
     const t = await open(2_500);
     const notes = page.getByLabel("Notes");
     await notes.fill("alpha");
     await notes.press("Control+s");
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
-    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
-    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await rows(page).filter({ hasText: "Write the runbook section" }).first().click();
+    await rows(page).filter({ hasText: t.title }).first().click();
     await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
     await eventually(async () => assert.equal(await state(), "Saved", "returning to the task shows its saved notes as a conflict"));
   }
@@ -255,8 +256,8 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     const late = patched(t.id);
     await page.getByLabel("Notes").press("Control+s");
     await eventually(async () => assert.equal((await read(t.id)).body, "\nalpha\n"));
-    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click();
-    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await rows(page).filter({ hasText: "Write the runbook section" }).first().click();
+    await rows(page).filter({ hasText: t.title }).first().click();
     await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
     await eventually(async () => assert.equal(await state(), "Saved"));
     const edit = page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ });
@@ -300,13 +301,13 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     const t = await open(2_500);
     await page.getByLabel("Notes").fill("alpha");
     const late = patched(t.id);
-    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click(); // the blur saves; this editor closes
+    await rows(page).filter({ hasText: "Write the runbook section" }).first().click(); // the blur saves; this editor closes
     await late;
     const key = `dodd.task-draft.${t.id}`;
     await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the saved draft stayed in storage after its editor closed"));
     const now = await read(t.id);
     assert.ok((await page.request.patch(`${api}/${t.id}`, { data: { body: "agent notes", ifUpdated: now.updated } })).ok(), "the agent's save");
-    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await rows(page).filter({ hasText: t.title }).first().click();
     await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
     await eventually(async () => {
       assert.equal(await page.locator("textarea[aria-label=Notes]").count(), 0, "a leftover draft reopened the form");
@@ -332,7 +333,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     const t = await open();
     const key = `dodd.task-draft.${t.id}`;
     await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, text: "start", base: "older notes" })), key);
-    await go(`/tasks?view=list&task=${t.id}`);
+    await go(`/tasks?task=${t.id}`);
     await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the leftover draft was not dropped"));
     await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 }).catch(() => assert.fail("a leftover draft equal to the saved notes opened the form"));
   }
@@ -342,11 +343,11 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     const t = await open();
     const key = `dodd.task-draft.${t.id}`;
     await page.evaluate((k) => localStorage.setItem(k, "start"), key);
-    await go(`/tasks?view=list&task=${t.id}`);
+    await go(`/tasks?task=${t.id}`);
     await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 });
     await eventually(async () => assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), null, "the old-format draft equal to the saved notes stayed in storage"));
     assert.ok((await page.request.patch(`${api}/${t.id}`, { data: { body: "agent notes", ifUpdated: (await read(t.id)).updated } })).ok(), "the agent's save");
-    await go(`/tasks?view=list&task=${t.id}`);
+    await go(`/tasks?task=${t.id}`);
     await eventually(async () => {
       assert.equal(await page.locator("textarea[aria-label=Notes]").count(), 0, "the stale draft reopened the form over the agent's notes");
       assert.equal(await state(), "Saved");
@@ -366,13 +367,13 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     await notes.fill("alpha");
     const first = patched(t.id);
     await notes.press("Control+s");
-    await page.locator(".tk-row", { hasText: "Write the runbook section" }).first().click(); // the blur queues the same notes again
+    await rows(page).filter({ hasText: "Write the runbook section" }).first().click(); // the blur queues the same notes again
     await first;
     await page.waitForTimeout(2_000); // a second save would have gone out by now
     page.off("request", count);
     assert.equal(sent, 1, "notes that were already saved were saved again");
     // Reopened, the task edits and closes with one Done.
-    await page.locator(".tk-row", { hasText: t.title }).first().click();
+    await rows(page).filter({ hasText: t.title }).first().click();
     await page.locator(DETAIL).last().getByText(t.title).first().waitFor();
     await page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).click();
     await page.getByLabel("Estimate").fill("1h");

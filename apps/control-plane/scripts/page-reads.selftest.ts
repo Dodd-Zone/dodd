@@ -180,6 +180,20 @@ void (async () => {
   await page();
   assert.ok(tasks <= 2, "and the next one at most once");
 
+  // The Tasks list: however many parts ask, a request reads each task file once, and a broken one is a row.
+  put("content/tasks/T-0001-ship.md", "---\nid: T-0001\ntitle: Ship it today\nstatus: todo\n---\n");
+  put("content/tasks/T-0002-broken.md", "---\nid: T-0002\n<<<<<<< HEAD\ntitle: [\n");
+  const { loadTasksPage } = await import("../lib/pages/tasks");
+  const Tasks = async () => {
+    const { rows, error, projects } = await loadTasksPage();
+    return h("p", null, error?.reason ?? `${rows.map((t) => `${t.title}${t.broken ? " broken" : ""}`).sort()} of ${projects.length}`);
+  };
+  tasks = 0;
+  let list = "";
+  for await (const part of renderToPipeableStream(h("div", null, h(Tasks), h(Tasks)), {}).pipe(new PassThrough())) list += part;
+  assert.equal(list.match(/T-0002-broken\.md broken,Ship it today of/g)?.length, 2, list);
+  assert.equal(tasks, 1, "one read of the task store per request");
+
   feed.close();
   console.log("page-reads selftest: ok");
   process.exit(0);

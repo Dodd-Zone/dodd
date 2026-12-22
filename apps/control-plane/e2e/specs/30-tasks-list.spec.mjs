@@ -1,0 +1,342 @@
+// The Tasks list on the page kit (what every list does is spec 27), over a workspace of its own whose files change here.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { fileOf, writeMany, writeTask, writeTasks } from "../fixtures/tasks.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-tasks-list-")));
+const ws = path.join(root, "ws");
+const desktop = { server: "empty", kinds: ["desktop"] };
+let dashboard;
+let numbers;
+before(async () => {
+  numbers = writeTasks(ws);
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (query = "") => `${dashboard.base}/tasks${query}`;
+const id = (key) => `T-${String(numbers[key]).padStart(4, "0")}`;
+const asked = (page, name) => new URL(page.url()).searchParams.get(name);
+const query = (page) => decodeURIComponent(new URL(page.url()).search);
+const row = (page, words) => rows(page).filter({ hasText: words });
+const panel = (page) => page.locator(".c-inspector");
+const search = (page) => page.getByRole("searchbox", { name: "Search tasks" });
+const headers = (page) => page.locator(".dodd-page details > summary h2").allInnerTexts();
+const RETRY = "Retry failed payouts after bank timeout";
+
+flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  await openList(page, go, url());
+  assert.deepEqual(await expectCount(page), [24, 61]);
+  const shift = await page.evaluate(() => globalThis.shift);
+  assert.ok(shift < 0.05, `layout shift ${shift}`);
+  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  assert.match(await page.locator(".dodd-page details > summary").first().innerText(), /4 of 13/);
+  assert.deepEqual((await links(page).allTextContents()).slice(0, 4), ["Audit idempotency key TTL in webhook worker", "Verify dead-letter queue alert threshold", "Rotate staging gateway signing secret", RETRY]);
+  const said = async (words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
+  for (const words of ["ATLAS-143", "Agent", "3 days overdue", "P1", "Waiting"]) assert.ok((await said("ATLAS-143")).includes(words), `"${words}" in "${await said("ATLAS-143")}"`);
+  assert.match(await said("NOVA-89"), /3 days overdue.*Late|Late.*3 days overdue/, "not started and past its day");
+  assert.match(await said("ATLAS-148"), /Today/);
+  assert.equal(await rows(page).locator("a, button").count(), 24, "one row is one link");
+  await expectAccessible(page);
+
+  // A row opens its task; it is chosen in the list, and closing goes back to it.
+  const first = await links(page).first().textContent();
+  if (phone) await rows(page).first().tap();
+  else {
+    // With the keys only: from the search to the first row and into it.
+    await search(page).focus();
+    for (let i = 0; i < 14 && (await focused(page)) !== first; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await focused(page), "focus is never lost on the way");
+    }
+    assert.equal(await focused(page), first, "Tab reaches the first row");
+    await page.keyboard.press("Enter");
+  }
+  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  assert.equal(query(page), `?task=${id("ATLAS-143")}`);
+  if (phone) {
+    const box = await panel(page).boundingBox();
+    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the task takes the whole screen");
+    await page.goBack();
+  } else {
+    await expectAccessible(page);
+    assert.equal(await rows(page).first().getAttribute("data-selected") !== null, true, "the open row is marked");
+    await page.keyboard.press("Escape");
+  }
+  await panel(page).waitFor({ state: "detached" });
+  assert.equal(page.url(), url());
+  await eventually(async () => assert.equal(await focused(page), first, "focus is back on the row"));
+});
+
+flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await go(url());
+    await expectNotClipped(page);
+    await expectTargets(page, { scope: "main" });
+    const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
+    assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
+    const tops = await page.locator(".dodd-toolbar [data-part='tools'] :is(input, button)").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
+    assert.ok(tops.length >= 3 && Math.max(...tops) - Math.min(...tops) < 8, `one row of controls at ${width}px: ${tops}`);
+  }
+  // The line beside the title: every link in it is whole, and opens as many tasks as it says.
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [words, n] of [["3 overdue", 3], ["3 due today", 3]]) {
+      await go(url());
+      const link = page.locator(".topbar p").getByRole("link", { name: words });
+      const [box, line] = [await link.boundingBox(), await page.locator(".topbar p").boundingBox()];
+      assert.ok(box.x >= line.x - 1 && box.x + box.width <= Math.min(line.x + line.width, width) + 1, `"${words}" is whole at ${width}px`);
+      await link.tap();
+      await eventually(async () => assert.equal((await expectCount(page))[0], n, words));
+    }
+    assert.equal(await page.locator(".topbar p").getByText("due this week").isVisible(), false);
+  }
+  await go(url());
+  // The filters unfold; Back closes nothing but the page.
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Owner" }).getByText("Agent", { exact: true }).click();
+  await eventually(() => assert.equal(asked(page, "owner"), "agent"));
+  await expectCount(page);
+  await page.getByRole("button", { name: "Filters · 1" }).waitFor();
+
+  // Several of a kind from a link, and what has no control: named, and one tap takes it away.
+  await go(url("?due=overdue&project=NOVA,ORBIT"));
+  assert.deepEqual(await expectCount(page), [2, 61]);
+  await page.getByRole("button", { name: "Due: overdue, remove this filter" }).tap();
+  await eventually(() => assert.equal(query(page), "?project=NOVA,ORBIT"));
+  assert.deepEqual(await expectCount(page), [15, 61]);
+});
+
+// Check 1 to 4 of the brief: every parameter from a link and from the page, a reload shows the same, and several values can be cleared.
+flow("tasks.address", desktop, async ({ page, go }) => {
+  for (const [q, n] of [
+    ["?q=payout", 2], ["?q=atlas+key", 1], ["?project=ATLAS", 9], ["?project=ATLAS,NOVA", 16], ["?project=none", 0], ["?owner=me", 12], ["?owner=agent", 12],
+    ["?status=doing", 4], ["?status=doing,waiting", 6], ["?status=done", 37], ["?status=done&project=KITE", 26], ["?due=overdue", 3], ["?due=today", 3], ["?due=none", 2],
+    ["?label=urgent", 5], ["?status=done&closed=7d&project=ATLAS", 2], ["?only=ready", 0],
+    // Addresses from before this page: the same tasks as the count beside the link says.
+    ["?scope=overdue&view=list", 3], ["?unfiled=1", 0],
+  ]) {
+    await go(url(q));
+    assert.equal((await expectCount(page))[0], n, q);
+  }
+  await go(url("?view=today"));
+  assert.deepEqual([query(page), await expectCount(page)], ["?due=today", [3, 61]]);
+
+  // From the page: what is due by the line beside the title, the rest by the toolbar.
+  await go("about:blank");
+  await go(url());
+  const lines = page.locator(".topbar p").getByRole("link");
+  assert.deepEqual(await lines.allInnerTexts(), ["3 overdue", "3 due today", "14 due this week"]);
+  await lines.nth(2).click();
+  await eventually(() => assert.equal(query(page), "?due=week"));
+  assert.equal((await expectCount(page))[0], 14);
+  await page.goBack();
+  await eventually(() => assert.equal(query(page), ""));
+  const choose = async (filter, value) => {
+    await page.getByRole("button", { name: new RegExp(`^${filter}`) }).click();
+    await page.getByRole("option", { name: value, exact: true }).click();
+  };
+  await choose("Project", "ORBIT");
+  await choose("Owner", "Agent");
+  await choose("Status", "To do");
+  await choose("Sort", "Title");
+  await eventually(() => assert.equal(query(page), "?project=ORBIT&owner=agent&status=todo&sort=title"));
+  const found = await links(page).allTextContents();
+  assert.deepEqual(found, ["Compare delivery times by region", "Replay events lost in the queue move"]);
+  assert.deepEqual(await headers(page), ["ORBIT · 8"], "the header counts the whole group");
+  await page.reload();
+  await settle(page);
+  assert.deepEqual(await links(page).allTextContents(), found, "a reload shows the same");
+  await page.goBack();
+  await eventually(() => assert.equal(page.url(), "about:blank", "filters are no steps of Back"));
+
+  // Several projects and statuses from a link, cleared one by one and all at once.
+  await go(url("?project=ATLAS,NOVA&status=doing,waiting&label=urgent"));
+  assert.deepEqual(await expectCount(page), [2, 61]);
+  await page.getByRole("button", { name: /^Project.*ATLAS, NOVA/ }).waitFor();
+  await page.getByRole("button", { name: "Label: urgent, remove this filter" }).click();
+  await eventually(() => assert.equal(query(page), "?project=ATLAS,NOVA&status=doing,waiting"));
+  await choose("Project", "All");
+  await eventually(() => assert.equal(query(page), "?status=doing,waiting"));
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await eventually(() => assert.equal(query(page), ""));
+  assert.deepEqual(await expectCount(page), [24, 61]);
+
+  // Groups, by the menu; the whole group is counted, and one of many rows is not lost with Show more.
+  await page.locator(".dodd-toolbar [aria-haspopup='menu']").click();
+  await page.getByRole("menuitem", { name: "Group by owner" }).click();
+  await eventually(() => assert.equal(query(page), "?group=owner"));
+  assert.deepEqual(await headers(page), ["Me · 12", "Agent · 12"]);
+  await go(url("?status=all&group=status"));
+  assert.deepEqual(await expectCount(page), [50, 61]);
+  assert.deepEqual(await headers(page), ["To do · 17", "Doing · 4", "Blocked · 1", "Waiting · 2", "Done · 36"], "a header counts all of its tasks, also those not drawn yet");
+  await page.getByRole("button", { name: /Show .*more/ }).click();
+  assert.deepEqual(await expectCount(page), [61, 61]);
+  assert.equal((await headers(page)).at(-1), "Dropped · 1");
+});
+
+// Check 6: what changes in the open task or on the disk shows in the list, and nothing the owner is in the middle of is lost.
+flow("tasks.panel", desktop, async ({ page, go }) => {
+  await go("about:blank");
+  await go(url());
+  const top = () => page.locator("main").evaluate((e) => Math.round(Math.max(e.scrollTop, e.closest(".page-container")?.scrollTop ?? 0)));
+  await row(page, "NOVA-84").scrollIntoViewIfNeeded();
+  await row(page, "NOVA-84").click();
+  await panel(page).getByText("Notes of NOVA-84").waitFor();
+  const [length, was] = [await page.evaluate(() => history.length), await top()];
+
+  // A write from the panel: the row follows, the list does not move, and a comment that is being typed stays.
+  const comment = page.getByPlaceholder(/Add a comment/i);
+  await comment.fill("Half a sent");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: /^Status:/ }).click();
+  await afterWrite(page, dashboard.base, () => page.getByRole("option", { name: /Waiting/ }).click());
+  await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Waiting/));
+  await afterWrite(page, dashboard.base, async () => {
+    await page.getByLabel("Due").fill("today");
+    await page.getByLabel("Due").press("Tab");
+  });
+  await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Today/));
+  assert.deepEqual([await comment.inputValue(), await top()], ["Half a sent", was]);
+
+  // Notes that are not saved yet: another task changes, then this very file. The text stays, and the page says there is a newer one.
+  const notes = page.getByLabel("Notes");
+  await notes.fill("My own unsaved words");
+  writeTask(ws, numbers["NOVA-95"], { key: "NOVA-95", title: "Renamed outside", project: "NOVA", priority: "p2", due: 6 });
+  await page.getByRole("link", { name: "Renamed outside" }).waitFor();
+  assert.deepEqual([await notes.inputValue(), await notes.evaluate((e) => e === document.activeElement), await top()], ["My own unsaved words", true, was]);
+  writeTask(ws, numbers["NOVA-84"], { key: "NOVA-84", title: "Backfill, by somebody else", project: "NOVA", priority: "p2", due: 3, body: "Their words.\n" });
+  await page.getByRole("link", { name: "Backfill, by somebody else" }).waitFor();
+  assert.equal(await notes.inputValue(), "My own unsaved words", "a newer file does not replace what is typed");
+  // Away to the next row and back, and after a reload, it is still there.
+  await row(page, "Renamed outside").click();
+  await panel(page).getByText("Renamed outside").first().waitFor();
+  await row(page, "Backfill, by somebody else").click();
+  await eventually(async () => assert.equal(await notes.inputValue(), "My own unsaved words"));
+  await page.reload();
+  await settle(page);
+  await eventually(async () => assert.equal(await page.getByLabel("Notes").inputValue(), "My own unsaved words", "typed text survives a reload"));
+  assert.equal(await page.evaluate(() => history.length), length, "going from task to task is no step of Back");
+
+  // The keys: ↑ and ↓ from a row, j and k from anywhere, one after the other, in the same entry.
+  await go(url(`?task=${id("ATLAS-143")}`));
+  await panel(page).getByText("Notes of ATLAS-143").waitFor();
+  const entries = await page.evaluate(() => history.length);
+  const names = await links(page).allTextContents();
+  await links(page).first().focus();
+  for (const [key, at] of [["ArrowDown", 1], ["j", 2], ["j", 3], ["k", 2], ["ArrowUp", 1]]) {
+    await page.keyboard.press(key);
+    await eventually(async () => assert.equal(await focused(page), names[at], key));
+    await eventually(async () => assert.equal(await panel(page).getByText(names[at], { exact: true }).count() > 0, true, `${key} opens "${names[at]}"`));
+  }
+  assert.deepEqual([asked(page, "task"), await page.evaluate(() => history.length)], [id("ATLAS-148"), entries]);
+  await page.keyboard.press("Escape");
+  await eventually(() => assert.equal(asked(page, "task"), null));
+  assert.equal(writeTasks(ws)["NOVA-84"], numbers["NOVA-84"]); // as it was
+});
+
+// Check 7: groups stay open or closed in this browser, and a link to a task in a closed one shows it.
+flow("tasks.groups", desktop, async ({ page, go }) => {
+  const group = (name) => page.locator(".dodd-page details", { has: page.locator("summary", { hasText: name }) });
+  const open = (name) => group(name).evaluate((e) => e.open);
+  await go(url());
+  await group("ATLAS").locator("summary").click();
+  await eventually(async () => assert.equal(await open("ATLAS"), false));
+  await page.reload();
+  await settle(page);
+  assert.deepEqual([await open("ATLAS"), await open("NOVA"), new URL(page.url()).search], [false, true, ""], "kept in the browser, not in the address");
+  assert.equal((await expectCount(page))[0], 24, "a closed group is still counted");
+  await go(url(`?task=${id("ATLAS-142")}`));
+  assert.equal(await open("ATLAS"), true, "a link to a task in a closed group shows it");
+  assert.ok(await row(page, RETRY).isVisible());
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.equal(await open("ATLAS"), false, "and leaves it as it was kept"));
+  await group("ATLAS").locator("summary").click();
+  await eventually(async () => assert.equal(await open("ATLAS"), true));
+});
+
+// Check 5: a file that can't be read is a row that says so. No project counts it.
+flow("tasks.broken", desktop, async ({ page, go }) => {
+  const file = fileOf(ws, 900);
+  try {
+    fs.writeFileSync(file, "---\nid: T-0900\ntitle: [\n<<<<<<< HEAD\ndue: 2026-01-01\n---\n");
+    await go(url());
+    assert.deepEqual([await expectCount(page), (await headers(page))[0]], [[25, 62], "Can't be read · 1"]);
+    const said = await rows(page).first().innerText();
+    assert.match(said, /content\/tasks\/T-0900-task\.md/);
+    assert.match(said, /File can't be read/);
+    assert.doesNotMatch(said, /overdue|Late|Jan|Me\b|To do/);
+    await expectAccessible(page);
+    await rows(page).first().click();
+    await panel(page).getByText(/Repair the file by hand/).first().waitFor();
+    await go(url("?unfiled=1"));
+    assert.deepEqual(await expectCount(page), [0, 62], "nobody knows that it has no project");
+    await page.getByText("1 task file can't be read: content/tasks/T-0900-task.md").waitFor();
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+  await eventually(async () => assert.equal(await page.getByText("task file can't be read").count(), 0, "the page follows the repair"));
+});
+
+// Check 8 and the widths of the design: the list alone, and with a task beside it.
+flow("tasks.widths", desktop, async ({ page, go }) => {
+  await go(url("?status=all"));
+  await expectWidths(page);
+  await go(url(`?task=${id("ATLAS-142")}`));
+  for (const width of [1280, 1440, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 1080 });
+    await expectNotClipped(page);
+    const at = await page.evaluate(() => {
+      const [list, side] = ["list", "panel"].map((part) => document.querySelector(`.dodd-page > [data-part='${part}']`).getBoundingClientRect());
+      return { apart: side.left - list.right, end: innerWidth - side.right, top: side.top, bottom: innerHeight - side.bottom, over: document.documentElement.scrollWidth - innerWidth };
+    });
+    assert.ok(at.apart >= 0 && Math.abs(at.end) < 1 && Math.abs(at.top - 103) < 2 && Math.abs(at.bottom) < 2 && at.over < 1, `at ${width}px: ${JSON.stringify(at)}`);
+  }
+});
+
+// Check 9: as many tasks as a real workspace has, over 430.
+flow("tasks.many", desktop, async ({ page, go, t }) => {
+  const clean = writeMany(ws, 400);
+  try {
+    await page.addInitScript(() => {
+      const look = new MutationObserver(() => {
+        if (!document.querySelector(".dodd-page .dodd-row")) return;
+        globalThis.firstRow = performance.now();
+        look.disconnect();
+      });
+      look.observe(document, { childList: true, subtree: true });
+    });
+    const times = [];
+    for (let i = 0; i < 4; i++) {
+      await go(url("?status=all"));
+      times.push(Math.round(await page.evaluate(() => globalThis.firstRow)));
+    }
+    assert.deepEqual(await expectCount(page), [50, 461]);
+    t.diagnostic(`461 tasks, first rows after ${times.join(", ")} ms`);
+    assert.ok(Math.min(...times) < 1500, `first rows after ${times} ms`);
+    const before = Date.now();
+    await search(page).fill("task 399 of");
+    await eventually(async () => assert.equal(await count(page), "1 of 461"));
+    t.diagnostic(`a search over them: ${Date.now() - before} ms`);
+  } finally {
+    clean();
+  }
+});

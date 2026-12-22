@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
-import { ALL, choose, everything, isSet, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
+import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
 import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
 
 interface Item { title: string; project: string; state: string }
@@ -35,6 +35,10 @@ test("the address says which rows a list has, and in which order", () => {
   assert.deepEqual(titles("?status=nonsense&project=GONE&q=++"), ["Retry", "Write"], "what the page doesn't know is dropped");
   assert.deepEqual(matching(FIELDS, everything(FIELDS), ITEMS).length, 3);
   assert.equal(FIELDS.project.options.at(-1)!.label, "No project");
+  // A field that only a link sets: it filters as the others do, has no "all" of its own, and a changed one is drawn as a chip.
+  const withLink = { ...FIELDS, letter: linked<Item>("Letter", { r: "r", w: "w" }, (r) => r.title[0]!.toLowerCase()) };
+  const found = (address: string) => matching(withLink, readFilters(specOf(withLink), address), ITEMS).map((r) => r.title.split(" ")[0]);
+  assert.deepEqual([found("?letter=w"), found("?letter=x"), isSet(withLink.letter, readFilters(specOf(withLink), "").letter!)], [["Write"], ["Retry", "Write"], false]);
   assert.deepEqual([isSet(FIELDS.status, "open"), isSet(FIELDS.status, ALL), isSet(FIELDS.project, []), isSet(FIELDS.project, ["ATLAS"]), isSet(FIELDS.q, "a")], [false, true, false, true, true]);
 });
 

@@ -264,10 +264,11 @@ const TASKS = {
   owner: many(["me", "agent"]),
   status: many(["todo", "doing", "waiting", "blocked", "done", "dropped", "open", "all"], ["open"]),
   due: one(["overdue", "today", "week", "none"]),
+  only: one(["ready", "planned"]),
   q: text(),
   sort: one(["due", "priority", "updated", "created", "title"], "due"),
 };
-const DEFAULTS = { view: "list", group: "project", project: [], owner: [], status: ["open"], due: "", q: "", sort: "due" };
+const DEFAULTS = { view: "list", group: "project", project: [], owner: [], status: ["open"], due: "", only: "", q: "", sort: "due" };
 
 check("filters read from the address: comma lists, none for unfiled, defaults filled in", () => {
   assert.deepEqual(readFilters(TASKS, ""), DEFAULTS);
@@ -312,21 +313,21 @@ const REDIRECTS: [string, string | null][] = [
   ["view=list", "/tasks"],
   ["scope=overdue&view=list", "/tasks?due=overdue"],
   ["view=list&scope=open", "/tasks"],
-  ["view=list&scope=ready", "/tasks?owner=agent&status=todo"],
-  ["view=list&scope=overdue-ready", "/tasks?due=overdue&owner=agent&status=todo"],
-  ["view=list&scope=overdue-workable", "/tasks?due=overdue"],
+  ["view=list&scope=ready", "/tasks?owner=agent&status=todo&only=ready"],
+  ["view=list&scope=overdue-ready", "/tasks?due=overdue&owner=agent&status=todo&only=ready"],
+  ["view=list&scope=overdue-workable", "/tasks?due=overdue&status=todo,doing"],
   ["view=list&scope=due-today", "/tasks?due=today"],
-  ["view=list&scope=due-week", "/tasks?due=week"],
+  ["view=list&scope=due-week", "/tasks?due=week&status=todo,doing"],
   ["view=list&scope=in-progress", "/tasks?status=doing"],
   ["view=list&scope=waiting", "/tasks?status=waiting"],
   ["view=list&scope=blocked", "/tasks?status=blocked"],
-  ["view=list&scope=planned", "/tasks"],
+  ["view=list&scope=planned", "/tasks?only=planned"],
   ["scope=nonsense", "/tasks"],
   ["unfiled=1", "/tasks?project=none"],
   ["view=list&scope=overdue&unfiled=1", "/tasks?due=overdue&project=none"],
   ["show=all", "/tasks?status=all"],
   ["view=list&show=done&task=T-0003", "/tasks?task=T-0003&status=done"],
-  ["view=list&scope=ready&show=all", "/tasks?owner=agent&status=todo"],
+  ["view=list&scope=ready&show=all", "/tasks?owner=agent&status=todo&only=ready"],
   ["view=today&scope=overdue", "/tasks?due=overdue"],
   ["owner=ai&label=ui&q=run&group=priority&project=CSA", "/tasks?owner=agent&label=ui&q=run&group=priority&project=CSA"],
   ["", null],

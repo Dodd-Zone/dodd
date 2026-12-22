@@ -246,8 +246,8 @@ The look is Carbon, the v0.50 design system.
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
   dropped, and a change replaces the address (no history entry) and keeps the open record.
-  No page uses it yet; the rebuilt pages do. `lib/old-addresses.ts` holds the old
-  queries of Tasks and the other pages with their new names; a page calls it once it is rebuilt.
+  The rebuilt pages use it. `lib/old-addresses.ts` holds the old queries with their new
+  names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
@@ -328,8 +328,7 @@ open status, with a planned day on or before today, never cut to the top picks),
 "2 waiting · 0 blocked", from the same `waiting` and `blocked` scopes as the Board's
 columns), each with its count, and "Open Tasks" for the full list. Under the switch,
 the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, later
-this week, dated after the window) links to the weekly plan,
-which lives on Tasks (Tasks > Week). Under All open:
+this week, dated after the window) links to Tasks, to what is due this week. Under All open:
 - **Now**: the task to start with (the first overdue, else the first started, else the
   first pick), with Mark as Doing, Reschedule and Skip, and the tasks a Claude session is working
   on (presence, active in the last 10 minutes).
@@ -518,38 +517,29 @@ them on a timer.
 
 ### Tasks `/tasks`
 
-The page uses the shared page frame (frames 0113 and 0117): the heading row with the
-open, overdue and ready counts under the title, then the view tabs (Today, Board, List:
-links, so `?view=` and every filter stay in the address; a fourth, Week, is the weekly plan
-below) with quick add on one row, then the filter bar and the register: two control rows above the first task, whether or not a task is open. A list row reads status, key, title, then priority, project, labels,
-checklist progress and due date; on a phone the key sits on the first line, the title
-under it and the facts under that. A task opens in the page frame's inspector
-beside the register (`?task=`): a side panel above 1240px, a sheet over the page below
-that, a full page with Back on a phone. The old `?full=1` is ignored.
+The list (`components/tasks/TasksList.tsx`, frames 0035 and 0036) is built with the page kit: one toolbar row, the
+tasks in groups, and the open task beside them (`?task=`): a panel above 1240px, a sheet over the page below that, the
+whole screen with Back on a phone. The line beside the title says how many tasks are overdue, due today and due this
+week (on a phone and a small tablet only the first two), and each number opens exactly those tasks.
 
-| View | Shows |
-| --- | --- |
-| Today (default) | Overdue, Doing, Due this week (a deadline within 7 days), Planned for today, Blocked, Ready for an agent, Up next (10), Waiting on others. Each task appears once, in the Today page's order (deadline first, plan second). The buckets follow the status categories. |
-| Board | A column per status in the task settings (closed ones show the last 14 days). Drag a card to change its status; grouped, each group is a lane, and dragging a card to another lane moves it to that project, priority or owner. |
-| List | Open, finished or all, in sections when grouped. |
+A row shows the key, the title, the owner, when it is due, its priority and its status. A task that is not started and
+past its day says **Late**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
+read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
+status, so no filter counts it: where one is set, a line above the rows names the file instead.
 
-**The filter bar** above every view is one row: the scope chips (Open, Overdue, Ready, with
-counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
-is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
-project"), label, owner, grouping by project, status (not on the board), priority or owner,
-the List's Open, Finished or All, and Clear filters. The search is written to the address as you type
-(`?q=`), so a view switch, a task opening or a reload keeps it; the box needs no Enter. Clear filters also resets the List's Finished or All. On a phone one **Add & filter** button opens quick
-add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
-its project's name and color.
+The groups are by project; **More** in the toolbar groups by status, priority or owner, or not at all, and leads to
+Task settings. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
+some of them. Which groups are closed is kept in the browser; a link to a task in a closed one opens it. 50 rows are
+drawn at first, then Show more.
 
-The List's Plan / Due column shows while the list pane is 800px wide or more; beside the inspector,
-when it is narrower, the due or late text goes under the title instead. The Board's columns are at least
-200px wide; when they still do not fit, an edge fade and a line of text under the board say it scrolls sideways.
+With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
+the next or previous task and replace the address. Without one, they move the focus only. **Create task** shows
+the add line with its shortcuts.
 
-The counts for open, overdue and ready-for-an-agent tasks open the corresponding
-filtered list and keep the current project, label, owner and search filters.
-Tasks counts overdue records in all open statuses, including waiting and blocked.
-Under any other scope the overdue and ready counts are left out, since no one scope matches them.
+**Board** (`?view=board`) draws the same found tasks as a column per status in the task settings (closed ones show the
+last 14 days). Drag a card to change its status; with `?group=`, each group is a lane, and dragging a card to another
+lane moves it to that project, priority or owner. The columns are at least 200px wide; when they do not fit, an edge
+fade and a line of text under the board say it scrolls sideways.
 
 **Work scopes.** One module, `@dodd/tasks/selectors` (`packages/tasks/src/selectors.ts`), says which tasks
 each displayed count stands for. A scope is a rule over one task and today's date, never over what another list
@@ -574,30 +564,34 @@ add's `today` and weekdays, Inbox capture times and the Sessions day groups all 
 | `overdue-ready` | Overdue and ready. |
 
 Open tasks per project (the project table on Tasks, Settings, the brief's "Open by project" line) count the
-`open` scope; the table's link is `?scope=open&project=<key>`, and its tooltip gives the total with finished tasks.
+`open` scope; the table's link is `scopeHref("open", { project })`, and its tooltip gives the total with finished tasks.
 A project's count, its filter, its group lane and MCP `task_list` `project` go through one resolver
 (`projectResolver` in `packages/tasks/src/settings.ts`, `projectKeyOfChoices` in the browser): a label a
 registered project claims as its name or an alias (a former key such as `OLDAPP` under `APP`) counts and
 lists under that project's key. A label whose project identity is broken (an invalid manifest), or that
 matches more than one project, stays as stored. Tasks with no project are their own row ("(no project)" in
-the brief) with their own parameter, `?unfiled=1` (MCP `unfiled: true`); a project named `none` is a project.
+the brief) with their own parameter, `?project=none` (MCP `unfiled: true`).
 
-URL parameters:
-- `?view=today|week|board|list`;
-- `?task=T-0042` opens a task in the inspector;
-- `?scope=` one of the work scopes above (`open`, `overdue`, `overdue-workable`, `due-today`, `due-week`, `in-progress`, `waiting`, `blocked`, `planned`, `ready`, `overdue-ready`) filters the records by task scope;
-- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`;
-- `?show=done|all` is the List's Finished or All tasks (open tasks when it is absent), so a reload or a shared link keeps the list a task was chosen from.
+URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left out):
 
-**Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
-counts, over the tasks the filter bar lets through. A dated grid of at most seven columns
-(Overdue, Today, each later day with something on it up to seven days ahead) is followed by a
-labelled section, **Not on a day**: Later (dated beyond that), Waiting or blocked
-(every waiting or blocked task, dated or not, with its status; it is not work for a day) and
-No dates (open, no deadline, no planned day). The summary line links each of those counts to its
-column. Every open task is in exactly one column, so they add up to the open count under the title. A task sits on its deadline when it is close,
-else on its planned day (marked "planned day"). Nothing is capped; the page scrolls. A task button opens it in the inspector. A phone gets one
-column.
+| Parameter | Values |
+| --- | --- |
+| `view` | `list` (first), `board` |
+| `group` | `project` (first), `status`, `priority`, `owner`, `none` |
+| `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
+| `owner` | `me`, `agent` |
+| `status` | `open` (first), `done` (every closed status), `all`, or one or more status ids |
+| `sort` | `due` (first), `priority`, `updated`, `created`, `title` |
+| `q` | words in the id, key, title, project, labels or notes |
+| `task` | the open task |
+| `due` | `overdue`, `today`, `week` (today to 7 days ahead), `none` |
+| `closed` | `7d`, `14d`, `30d`: closed in the last days, with `status=done` |
+| `label` | one label |
+| `only` | `ready` (has a `## Brief` for an agent), `planned` (planned for today or earlier) |
+
+`due`, `closed`, `label` and `only` have no control: a link sets them, and the page shows each as a chip that takes it
+away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view=week`, `owner=ai`) lead to these
+(`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
 
 **The task inspector** (the shared Inspector, `components/ui/Inspector.tsx`): the title and
 the key, id and status under it; the fields, notes, comments and facts in the body; Edit
@@ -878,8 +872,7 @@ date and time on the workspace's clock (the zone is in the row's tooltip and the
   page with Back on a phone. A link to a note that has since been archived or deleted
   says so instead of opening nothing. Opening a note changes nothing. A note that
   cannot be read (a hand-written title with an unquoted colon, say) is skipped on its
-  own: one warning row names the file, on Inbox and on Tasks, and the other notes
-  still show.
+  own: one warning row on Inbox names the file, and the other notes still show.
 - **Process note** turns the inspector into the preview: the original text, **Process
   as** (Task, or another kind), **Resulting task title**, and a sentence saying nothing
   is made yet. **Create task** (or File item) is the one committing action; the

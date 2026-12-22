@@ -16,9 +16,19 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   main > .dodd-page { padding-inline-end: calc(var(--frame-px) + 100% - 100cqi); }
 }
 
+/* The open record: beside the list, against the edge of the window, as high as the page's part of it, and it scrolls by itself. */
 @media (min-width: 1241px) {
-  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--dodd-space-lg); align-items: start; }
+  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) 520px; column-gap: var(--dodd-space-lg); align-items: start; }
+  main > .dodd-page[data-panel] { padding-inline-end: 0; }
+  .dodd-page > [data-part='panel'] { --page-top: 103px; /* the top bar and the tabs, e2e spec 16 */ position: sticky; top: 0; height: calc(100dvh - var(--page-top)); margin-block: calc(-1 * var(--frame-pt)) calc(-1 * var(--dodd-space-xxl)); }
+  .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
 }
+
+/* ---- The filters that only a link sets, each with a cross ---- */
+.dodd-page [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-md); }
+
+/* ---- What stands in the toolbar only where it does not fold ---- */
+.dodd-page [data-part='wide'] { display: contents; }
 
 /* ---- A filter: "Status: Open" ---- */
 .dodd-filter { --filter-name: ''; }
@@ -39,6 +49,7 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
+  .dodd-page [data-part='wide'] { display: none; }
   /* The rows are cards there, each in a frame of its own. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom: 0; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
