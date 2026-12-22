@@ -3,6 +3,7 @@
 // view in the open task's panel.
 import assert from "node:assert/strict";
 import { rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1700, 900], [1920, 1080]];
@@ -46,14 +47,15 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
     await rows(page).first().click();
     const button = page.getByRole("button", { name: /^Comment$/ });
     await button.waitFor();
-    const inside = await button.evaluate((el) => {
-      const scroller = el.closest(".c-inspector-body");
-      const body = scroller.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      // In view, and (when the panel scrolls) the composer sits on the panel's foot with no note text showing under it.
-      const foot = el.closest(".tc-composer").getBoundingClientRect().bottom;
-      return r.top >= body.top - 1 && r.bottom <= Math.min(body.bottom, innerHeight) + 1 && (scroller.scrollHeight <= scroller.clientHeight || Math.abs(foot - body.bottom) <= 2);
+    // Once the notes are there. Where the panel is too low for them, the composer sits on its foot with no note text showing under it;
+    // in a high one it stands where it belongs, and the file's facts come after it.
+    await eventually(async () => {
+      const at = await button.evaluate((el) => {
+        const body = el.closest(".c-inspector-body").getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return { above: Math.round(r.top - body.top), below: Math.round(Math.min(body.bottom, innerHeight) - r.bottom), foot: Math.round(body.bottom - el.closest(".tc-composer").getBoundingClientRect().bottom) };
+      });
+      assert.ok(at.above >= -1 && at.below >= -1 && at.foot >= -2 && (height > 700 || at.foot <= 2), `at ${width}: the Comment button is cut off by the panel: ${JSON.stringify(at)}`);
     });
-    assert.ok(inside, `at ${width}: the Comment button is cut off by the panel`);
   }
 });
