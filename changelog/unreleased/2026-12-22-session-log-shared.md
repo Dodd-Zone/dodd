@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A shared session log keeps its sessions — session_log_write no longer replaces a summary or handoff with a text that leaves out sessions the file names."
+summary: "Shared summaries and handoffs keep their session list — session_log_write refuses a rewrite that leaves out a session the file names."
 ---
 
 ## What changed
@@ -13,3 +13,6 @@ summary: "A shared session log keeps its sessions — session_log_write no longe
 - A `home` written in another letter case than the mission folder (Windows, macOS) now takes the
   folder's own name, so a second write is no longer refused as another mission.
 - A short name or a stream suffix in `home` is still refused, and no longer called a link.
+
+## Upgrade steps
+- **After:** restart sessions that run their own Dodd MCP server (`dodd-mcp --stdio`); `dodd update` restarts the shared one.
