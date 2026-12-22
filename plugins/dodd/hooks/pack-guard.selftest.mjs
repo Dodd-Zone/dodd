@@ -194,19 +194,51 @@ try {
   names("the file beside a very long argument", ["lock"], "mcp__filesystem__write_file", { path: path.join(ws, "dodd.packs.lock.json"), content: long });
   names("the folder of a path longer than any file system takes", ["lessons"], "mcp__filesystem__write_file", { path: path.join(ws, ".dodd", "lessons", long) });
   {
-    // Counted, not timed: the number of lookups does not grow with the names in an argument.
-    const native = fs.realpathSync.native;
-    let lookups = 0;
-    fs.realpathSync.native = (...args) => (lookups++, native(...args));
+    // Counted, not timed: which paths an MCP call looks up. A network path is noted and never opened.
+    // `slow`: by the clock of the test, each lookup of notes.txt takes this many milliseconds.
+    const lookedUp = (tool_input, slow = 0) => {
+      const native = fs.realpathSync.native;
+      const { now } = Date;
+      let waited = 0;
+      Date.now = () => now() + waited;
+      const paths = [];
+      fs.realpathSync.native = (p, ...rest) => {
+        paths.push(String(p));
+        if (/notes\.txt$/.test(p)) waited += slow;
+        if (/^\\\\(?![?.]\\[a-z]:)/i.test(p)) throw Object.assign(new Error("a network path in a test"), { code: "UNKNOWN" });
+        return native(p, ...rest);
+      };
+      try {
+        const out = hookModule.runLessons("tool", { session_id: "pg", cwd: ws, tool_name: "mcp__filesystem__write_file", tool_input }, { env: { ...ENV, DODD_HOME: ws }, guardsOnly: true });
+        return { paths, out: JSON.stringify(out ?? "") };
+      } finally {
+        fs.realpathSync.native = native;
+        Date.now = now;
+      }
+    };
     const names16k = "a/".repeat(16000);
-    let out;
-    try {
-      out = hookModule.runLessons("tool", { session_id: "pg", cwd: ws, tool_name: "mcp__filesystem__write_file", tool_input: { path: "dodd.packs.lock.json", other: [names16k, names16k, names16k, names16k] } }, { env: { ...ENV, DODD_HOME: ws }, guardsOnly: true });
-    } finally {
-      fs.realpathSync.native = native;
+    const many = lookedUp({ path: "dodd.packs.lock.json", other: [names16k, names16k, names16k, names16k] });
+    check("the lock beside four arguments of 16,000 names each", many.out.includes("writes the pack lock"), many.out);
+    check("few lookups for them", many.paths.length > 0 && many.paths.length < 500, many.paths.length);
+    // In Windows such a text is a path on another machine; elsewhere it is a folder of this one.
+    const shares = ["//host.invalid/x/app.js", "\\\\host.invalid\\x\\app.js", "\\\\?\\UNC\\host.invalid\\x\\app.js", "//./unc/host.invalid/x/app.js", `//# ${"a/".repeat(400)}`];
+    for (const file of ["dodd.packs.lock.json", ".dodd/lessons/activations.json"]) {
+      const beside = lookedUp({ path: file, edits: shares });
+      check(`${file} beside texts that name another machine: asks, without a lookup there`, /"ask"/.test(beside.out) && beside.paths.length > 0 && beside.paths.every((p) => !/host\.invalid|^\\\\#/.test(p) || process.platform !== "win32"), JSON.stringify([beside.out, beside.paths.slice(-3)]));
     }
-    check("the lock beside four arguments of 16,000 names each", JSON.stringify(out ?? "").includes("writes the pack lock"), JSON.stringify(out));
-    check("few lookups for them", lookups > 0 && lookups < 500, lookups);
+    const alone = lookedUp({ path: "notes.txt", edits: shares });
+    check("such texts alone ask nothing", alone.out === '""', alone.out);
+    const notes = Array.from({ length: 40 }, () => "notes.txt");
+    const inTime = lookedUp({ paths: notes }, 10);
+    check("forty paths looked up in time ask nothing", inTime.out === '""' && inTime.paths.filter((p) => p.endsWith("notes.txt")).length === 40, inTime.out);
+    for (const [name, paths] of [["", notes], [", the protected file last", [...notes, ".dodd/lessons/activations.json"]]]) {
+      const late = lookedUp({ paths }, 1000);
+      check(`time is up before every path is looked up${name}: asks and looks no further`, /"ask"/.test(late.out) && late.paths.filter((p) => p.endsWith("notes.txt")).length <= 4, JSON.stringify([late.out.slice(0, 120), late.paths.length]));
+    }
+    if (process.platform === "win32") {
+      const device = lookedUp({ path: `\\\\?\\${path.join(ws, ".dodd", "lessons", "activations.json")}` });
+      check("a device path of a drive is still looked up", /"ask"/.test(device.out), device.out);
+    }
   }
   names("the commands of an MCP shell", ["grant", "lock", "trust"], "mcp__shell__run", { command: `${LOCK} && dodd packs trust acme/pack --write ${PLAN} && ${GRANT}` });
   names("the page, the switch and the file of a browser tool", ["lessonsPage", "activationPage", "switch", "lock"], "mcp__playwright__browser_run", { url: "http://localhost:38472/review/lessons", next: "/review/activation", element: "Turn off", save: path.join(ws, "dodd.packs.lock.json") });

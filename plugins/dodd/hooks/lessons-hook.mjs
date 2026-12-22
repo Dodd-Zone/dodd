@@ -617,6 +617,8 @@ const PATH_LIMIT = 32767;
 /** Errors that every longer path below the same name gives too: the name is missing, or the text is no path. */
 const NO_PATH = new Set(["ENOENT", "ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE"]);
 const WALK_LIMIT = 256;
+/** How long one call may look up its paths. A hook that passes its own limit (10 seconds) is stopped, and its question is lost. */
+const LOOKUP_MS = 3000;
 /** A path as the file system sees it: resolved, the deepest existing folder's real
  *  path (symlinks and junctions followed), lower-cased where names are case-insensitive.
  *  Throws when more than WALK_LIMIT names in a row can't be read for another reason. */
@@ -656,24 +658,29 @@ function realTarget(p) {
   return process.platform === "win32" || process.platform === "darwin" ? dir.toLowerCase() : dir;
 }
 
+/** Whether a resolved path stands on a network share: \\server\share\..., also as \\?\UNC\server\share\... */
+const onNetwork = (full) => process.platform === "win32" && /^\\\\(?:[?.]\\UNC\\|(?![?.]\\))/i.test(full);
+
 const within = (target, root) => target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
 /** Every reason that applies to one of `files`, in this order: a file under .dodd/lessons/, .dodd/knowledge-updates/ (the
  *  service's fixed folder) or .dodd/activation/, the private machine registry (the pack switch's file), the pack lock, the
  *  pack trust record, the pack grant store and its lock, or the project grants. */
 function approvalStateReasons(files, ws, cwd) {
+  const given = files.filter((file) => typeof file === "string" && file.trim());
+  if (!given.length) return [];
+  const until = Date.now() + LOOKUP_MS;
   // Each path is resolved once, whatever its length; one that cannot be resolved (null) counts as every one of them.
-  const real = (...parts) => {
+  const real = (skip, ...parts) => {
     try {
-      return realTarget(path.resolve(...parts));
+      const full = path.resolve(...parts);
+      return skip(full) ? full : realTarget(full);
     } catch {
       return null;
     }
   };
-  const targets = files.filter((file) => typeof file === "string" && file.trim()).map((file) => real(cwd, file));
-  if (!targets.length) return [];
   const state = stateDirOf(ws);
-  const hits = [
+  const table = [
     [path.join(state, "lessons"), STATE_REASON],
     [path.join(ws, ".dodd", "knowledge-updates"), KNOWLEDGE_STATE_REASON],
     [path.join(state, "activation"), ACTIVATION_STATE_REASON],
@@ -683,10 +690,13 @@ function approvalStateReasons(files, ws, cwd) {
     [path.join(state, "pack-grants.json"), GRANT_STATE_REASON],
     [path.join(state, "locks", "pack-grants.lock"), GRANT_STATE_REASON],
     [path.join(state, "project-grants.json"), PROJECT_GRANT_REASON],
-  ].filter(([file]) => {
-    const own = real(file);
-    return targets.some((target) => target === null || own === null || within(target, own));
-  });
+  ].map(([file, reason]) => [real(() => false, file), reason]);
+  // A text such as "//host/x" is a network path in Windows, and a lookup there can wait for seconds. It can only be
+  // one of these files when they are on a share themselves.
+  const shared = table.some(([own]) => own === null || onNetwork(own));
+  // When the time is up, a path that is left counts as every one of them too, so the guard asks.
+  const targets = given.map((file) => (Date.now() > until ? null : real((full) => !shared && onNetwork(full), cwd, file)));
+  const hits = table.filter(([own]) => targets.some((target) => target === null || own === null || within(target, own)));
   return [...new Set(hits.map(([, reason]) => reason))];
 }
 /** The same for shell text: what names each state file, in the same order. */
