@@ -32,9 +32,12 @@ const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter
 const expectTasks = (page, n) => eventually(async () => assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), n));
 const line = (page) => page.locator(".topbar p");
 const loose = (page) => line(page).getByRole("link", { name: "6 tasks without a project" });
-/** With focus on the link in the line, no box around it cuts its ring, and it is underlined without it. */
+/** With focus on the link in the line, no box around it cuts its ring. With the key: after a click, focus set by a script draws none. */
 const expectRing = async (page, at) => {
   await loose(page).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  assert.ok(await loose(page).evaluate((a) => a === document.activeElement), `${at}: Tab leads to the link`);
   const ring = await loose(page).evaluate((a) => {
     const css = getComputedStyle(a);
     const out = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
@@ -116,20 +119,23 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
 
 flow("projects.widths", desktop, async ({ page, go }) => {
   const clean = writeLabels(ws, ["OLD", "OLD", "MISC", "a-label-that-somebody-typed-in-full-a-long-time-ago", "2026-01-01-notes"]);
-  await go(url("?status=all"));
-  await page.getByText("5 tasks use project labels that are not projects").waitFor();
-  // Three have their link in the alert, and every one has it in the fold.
-  await page.locator("summary").filter({ hasText: "4 labels" }).click();
-  const fold = page.locator(".dodd-page .dodd-disclosure li");
-  assert.deepEqual(await fold.getByRole("link").count(), 4);
-  assert.ok((await fold.filter({ hasText: "Open OLD" }).innerText()).includes("2 open tasks"));
-  await expectAccessible(page);
-  await expectWidths(page);
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expectRing(page, `at ${width}px`);
+  try {
+    await go(url("?status=all"));
+    await page.getByText("5 tasks use project labels that are not projects").waitFor();
+    // Three have their link in the alert, and every one has it in the fold.
+    await page.locator("summary").filter({ hasText: "4 labels" }).click();
+    const fold = page.locator(".dodd-page .dodd-disclosure li");
+    assert.deepEqual(await fold.getByRole("link").count(), 4);
+    assert.ok((await fold.filter({ hasText: "Open OLD" }).innerText()).includes("2 open tasks"));
+    await expectAccessible(page);
+    await expectWidths(page);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectRing(page, `at ${width}px`);
+    }
+  } finally {
+    clean();
   }
-  clean();
 });
 
 // Wider than a phone, and still used with a finger.
