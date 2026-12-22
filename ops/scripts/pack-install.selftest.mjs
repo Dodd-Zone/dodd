@@ -16,8 +16,8 @@ import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
 import { flipLink, readState, samePath, writeState } from './lib/versions.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
 import { yamlLib } from './lib/migrations.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { spawnSync } from 'node:child_process';
-import net from 'node:net';
 import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
 import http from 'node:http';
 import { dashboardBlocks, main as packsMain } from './packs.mjs';
@@ -153,7 +153,7 @@ try {
   check('the install move\'s selection names every registered repo, not only the moved pack',
     ['dodd-core', 'dodd-pack-fx', 'dodd-pack-fy'].every((n) => saved.repos.some((r) => r.name === n)), JSON.stringify(saved.repos.map((r) => r.name)));
   const stateBefore = fs.readFileSync(path.join(V, 'state.json'));
-  const vPort = await new Promise((resolve) => { const s0 = net.createServer().listen(0, '127.0.0.1', () => { const p = s0.address().port; s0.close(() => resolve(String(p))); }); });
+  const vPort = String(await freePort());
   const rb = spawnSync(process.execPath, [path.join(HERE, 'versions.mjs'), 'rollback', '--ws', ws, '--core', core, '--port', vPort, '--yes'], { encoding: 'utf8', env: process.env });
   check('versions.mjs rollback after an install refuses (the previous selection has the pack with no link); state.json and the link are unchanged',
     rb.status !== 0 && /from before dodd-pack-fx moved into the versions layout/.test(rb.stderr) && fs.readFileSync(path.join(V, 'state.json')).equals(stateBefore) && samePath(fx, release12), rb.stdout + rb.stderr);
@@ -186,7 +186,7 @@ try {
   const ws2 = path.join(org2, 'dodd');
   put(ws2, 'content/.keep', '');
   put(ws2, 'dodd.config.yaml', 'moduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules\n  - ../packages/dodd-pack-fz/modules\n');
-  const port = await new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(String(p))); }); });
+  const port = String(await freePort());
   // What doctor lists (lib/pack-moves.mjs), then the packs.mjs commands it names, adds first.
   const ctx = { core: core2, ws: ws2, yaml: yamlLib(CORE) };
   const m1 = packMoves(ctx);

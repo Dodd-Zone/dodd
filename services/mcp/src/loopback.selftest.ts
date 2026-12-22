@@ -3,6 +3,7 @@ import { createServer, request } from "node:http";
 import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { freePort } from "../../../ops/scripts/lib/free-port.mjs";
 import { startLoopbackProxy, validateBridgeConfig, type LoopbackOptions } from "./loopback.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -143,10 +144,7 @@ assert.doesNotMatch(output, /secret-marker/);
 const deadParent = spawn(process.execPath, ["--version"], { stdio: "ignore", windowsHide: true });
 const deadPid = deadParent.pid!;
 await once(deadParent, "close");
-const reservation = createServer();
-await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
-const childPort = (reservation.address() as { port: number }).port;
-await new Promise<void>((resolve) => reservation.close(() => resolve()));
+const childPort = await freePort();
 const orphan = spawn(process.execPath, [bridgeScript], {
   env: { ...bridgeEnv, DODD_MCP_BRIDGE_PORT: String(childPort), DODD_MCP_BRIDGE_PARENT_PID: String(deadPid) },
   stdio: ["ignore", "ignore", "pipe"], windowsHide: true,
