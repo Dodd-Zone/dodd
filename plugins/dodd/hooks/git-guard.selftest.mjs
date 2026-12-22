@@ -323,6 +323,8 @@ check("repoOfUrl: ssh alias, https, scp", repoOfUrl("git@github-personal:dodd-zo
   const other = [
     "/srv/git/dodd-zone/dodd.git", "../dodd-zone/dodd", "C:/tmp/github/dodd-zone/dodd.git", "'C:\\tmp\\github.com\\dodd-zone\\dodd'", "file:///srv/github/dodd-zone/dodd", "file://github/dodd-zone/dodd", "./github:dodd-zone/dodd",
     "https://gitlab.com/dodd-zone/dodd", "https://gitlab.com:443/github/dodd-zone/dodd", `ssh://git${"@"}github.example.org:22/dodd-zone/dodd`, "https://github.com.example.org/dodd-zone/dodd", "https://notgithub.com:443/dodd-zone/dodd", `https://github.com${"@"}example.org/dodd-zone/dodd`,
+    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "notgithub.com:dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
+    "/srv/github.com/dodd-zone/dodd", "../github.com/dodd-zone/dodd", "file:///srv/github.com/dodd-zone/dodd",
     "https://GitHub.com/someone/dodd", "ssh://git@github.com:22/dodd-zone/dodd-cli", "https://github.com:443/dodd-zone/dodd.wiki.git", "github-work:someone/dodd",
   ];
   const short = (list) => list.map((u) => u.slice(0, 60)).join(", ");
@@ -372,7 +374,7 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("outward: a repo written with a trailing slash is still the protected one", ask(`gh pr create --repo dodd-zone/dodd/ --body-file C:\\w\\body.md`)?.decision === "ask");
   check("outward: every spelling of the protected repo is recognised", ["/", "//", ".git", ".git/", ".git//", "/.git", "//.git/"].every((end) => ["", "https://github.com/"].every((host) => ask(`gh pr create --repo ${host}dodd-zone/dodd${end} --body-file C:\\w\\body.md`)?.decision === "ask")));
   check("outward: a GitHub address as --repo or -R is the same repo", REPO_VALUES.every((v) => [`--repo ${v}`, `--repo=${v}`, `-R ${v}`].every((flag) => ask(`gh pr create ${flag} --body-file C:\\w\\body.md`)?.decision === "ask")), REPO_VALUES.join(", "));
-  check("outward: another repo's address, or another host's, is not scanned", ["github.com/dodd-zone/dodd-cli", "git@github.com:someone/dodd.git", "ghe.example.org/dodd-zone/dodd", "https://gitlab.com/dodd-zone/dodd"].every((v) => ask(`gh pr create --repo ${v} --body-file C:\\w\\body.md`) === null));
+  check("outward: another repo's address, or another host's, is not scanned", ["github.com/dodd-zone/dodd-cli", "git@github.com:someone/dodd.git", "ghe.example.org/dodd-zone/dodd", "https://gitlab.com/dodd-zone/dodd", "notgithub.com/dodd-zone/dodd", "https://notgithub.com/dodd-zone/dodd"].every((v) => ask(`gh pr create --repo ${v} --body-file C:\\w\\body.md`) === null));
   check("outward: a clean --body-file is allowed", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\clean.md`) === null);
   check("outward: inline --body with a path is asked about", ask(`gh pr edit 5 --repo dodd-zone/dodd --body "see ${P}"`)?.decision === "ask");
   check("outward: --body=<text> form", ask(`gh issue comment 3 --repo=dodd-zone/dodd --body="${P}"`)?.decision === "ask");

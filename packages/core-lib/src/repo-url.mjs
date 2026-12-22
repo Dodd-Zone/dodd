@@ -1,7 +1,7 @@
 // The repo a git remote URL names, for everything that compares or shows one: gh-accounts.mjs (and
 // through it presence and releases), the lessons' proposals, the git guard hook and the release
-// publisher. No imports, so a hook can load it. Linear in the text; repo-url.selftest.mjs keeps the
-// former pattern as a reference.
+// publisher. No imports, so a hook can load it. Linear in the text; repo-url.selftest.mjs compares it
+// with reference patterns.
 
 /** Longer texts are not a repo URL (GitHub allows 39 characters for an owner, 100 for a name). */
 export const REPO_URL_MAX = 2048;
@@ -31,11 +31,11 @@ export function remoteParts(address) {
   const to = isUrl ? text.indexOf("/", from) : colon;
   if (to === -1) return null;
   const place = text.slice(from, to).toLowerCase();
-  const [host, port = ""] = place.slice(place.lastIndexOf("@") + 1).replace(/[[\]]/g, "").split(":");
-  return { scheme: isUrl ? text.slice(0, colon).toLowerCase() : "ssh", host: host.replace(/\.$/, ""), port, path: text.slice(to + 1) };
+  const [host, ...port] = place.slice(place.lastIndexOf("@") + 1).replace(/[[\]]/g, "").split(":");
+  return { scheme: isUrl ? text.slice(0, colon).toLowerCase() : "ssh", host: host.replace(/\.$/, ""), port: port.join(":"), path: text.slice(to + 1) };
 }
 
-const GITHUB_SCHEMES = new Set(["https", "http", "ssh", "git+ssh", "ssh+git", "git"]);
+const GITHUB_SCHEMES = new Set(["https", "http", "git+https", "ssh", "git+ssh", "ssh+git", "git"]);
 /** The hosts GitHub serves repos from; ssh.github.com is its ssh on port 443. */
 const GITHUB_HOSTS = new Set(["github.com", "www.github.com", "ssh.github.com"]);
 
@@ -50,25 +50,17 @@ function repoOnGitHub(text) {
 /**
  * owner/name from a git remote URL, or null. Takes https and ssh forms, and an
  * ssh host alias (git@github-work:owner/name.git), which a url.<x>.insteadOf
- * rewrite makes `git remote get-url` return. It never guesses: a caller may open
- * an issue or make a release in the repo it names.
+ * rewrite makes `git remote get-url` return. Every other address needs one of GitHub's
+ * own hosts, compared as a whole. It never guesses: a caller may open an issue or make
+ * a release in the repo it names.
  */
 export function repoFromRemoteUrl(url) {
   const whole = String(url ?? "").trim();
   if (whole.length > REPO_URL_MAX) return null;
   const text = trimRepoEnding(whole);
-  const slash = text.lastIndexOf("/");
-  const name = text.slice(slash + 1);
-  if (slash < 1 || !name || /\s/.test(name)) return null;
-  // The owner is what stands between "github.com/" or "github.com:" and the name.
-  const before = text.slice(0, slash);
-  const from = before.lastIndexOf("/") + 1;
-  const part = before.slice(from);
-  if (part && !/\s/.test(part) && before.slice(0, from).endsWith("github.com/")) return `${part}/${name}`;
-  const word = part.split(/\s/).pop();
-  const host = word.indexOf("github.com:");
-  const owner = host === -1 ? "" : word.slice(host + "github.com:".length);
-  if (owner) return `${owner}/${name}`;
-  const alias = /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+)$/.exec(before);
-  return alias ? `${alias[1]}/${name}` : repoOnGitHub(text);
+  // Any machine name can be an alias: only the ssh configuration knows what it stands for.
+  const alias = /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([\w.-]+\/[\w.-]+)$/.exec(text);
+  if (alias) return alias[1];
+  // Without a scheme the host comes first, as in `gh --repo`: host/owner/name or //host/owner/name.
+  return repoOnGitHub(remoteParts(text) ? text : `https://${text.replace(/^\/\//, "")}`);
 }
