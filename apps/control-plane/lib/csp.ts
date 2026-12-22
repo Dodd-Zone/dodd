@@ -10,8 +10,10 @@
 //                blocked. 'unsafe-eval' only in `next dev` (React's dev tools need it).
 //   style-src    'self' 'unsafe-inline': React sets style="..." attributes all over the UI and
 //                the CSS files are self-hosted. A style cannot run script.
-//   img-src      'self' data: blob: https: because rendered Markdown may embed remote images
-//                (the renderer already allows https and data:image only).
+//   img-src      'self' data: blob: https: because a picture from another website may be loaded
+//                from rendered Markdown, though only after a click: until then the page holds a
+//                button and no address to fetch (lib/outside-pictures.ts). One listener set by our
+//                own script answers it, so it works in "enforce" too; an http: picture does not load there.
 //   connect-src  'self': every fetch goes to the dashboard's own API.
 //   object-src 'none', base-uri 'self', form-action 'self', frame-ancestors 'none'.
 //

@@ -1,6 +1,6 @@
 // A stand-in for gh (DODD_GH_BIN) over a JSON state file (STUB_STATE), for the
 // council-status and council-gate self-tests. Serves (query strings ignored):
-//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, headRepo?, headRef? (default branch-<n>), baseRepo?, body?, changedFiles?, headSeq?, baseSeq? }; headSeq and baseSeq = the
+//   GET repos/<o>/<r>/pulls/<n>                state.prs[n] = { state, head, base?, baseSha?, headRepo?, headRef? (default branch-<n>), baseRepo?, body?, changedFiles?, headSeq?, baseSeq?, title?, association? (default MEMBER) }; headSeq and baseSeq = the
 //                                              head or base to answer on the 1st, 2nd, ... read (the last one sticks): a PR that moves
 //   GET .../commits/<sha>/statuses             state.statuses[sha], newest first, each { context, state,
 //                                              description, creator: { login, id } }
@@ -91,7 +91,7 @@ if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
     [head, baseSha] = [at(p.headSeq, head), at(p.baseSeq, baseSha)];
     fs.writeFileSync(file, JSON.stringify(st));
   }
-  out({ number: Number(m[2]), state: p.state, head: { sha: head, ref: p.headRef ?? `branch-${m[2]}`, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, body: p.body ?? '', changed_files: p.changedFiles });
+  out({ number: Number(m[2]), state: p.state, head: { sha: head, ref: p.headRef ?? `branch-${m[2]}`, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, title: p.title ?? `Pull request ${m[2]}`, author_association: p.association ?? 'MEMBER', body: p.body ?? '', changed_files: p.changedFiles });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/statuses$/.exec(endpoint))) out(st.statuses[m[1]] ?? []);
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint))) {
