@@ -17,34 +17,48 @@ function mayAskOthers(name: string, raw: string): boolean {
   return /&(?:#|\w+;)/.test(value) || addressesIn(name, value).some((address) => outsideAddress(address) !== null);
 }
 
+/** The space of HTML. `\s` holds more, such as the no-break space, which is part of a name or a value there. */
+const WS = '\\t\\n\\f\\r ';
+/** A comment, in the four ways to end one, or what a browser takes for one; or the start of a tag. */
+const MARKUP = new RegExp(`<!--(?:-?>|[^]*?(?:--!?>|$))|<(?:[!?]|/(?![a-z]))[^>]*>?|<(/?)([a-z][^${WS}/>]*)`, 'gi');
+/** One attribute. A value may hold brackets, and text that looks like a tag. */
+const ATTRIBUTE = new RegExp(`[${WS}/]*([^${WS}/>][^${WS}/>=]*)(?:[${WS}]*=[${WS}]*("[^"]*"|'[^']*'|[^${WS}>]*))?`, 'y');
+
+/**
+ * What stands in these is text in one place and markup in another (SVG, a list of options, a page without a script), and cleaned HTML has
+ * none of them. From the first one on nobody can say for sure where a tag begins, so nothing is added any more, and every attribute that
+ * fetches is held by its name alone, wherever it stands. The browser puts back what belongs to its own host.
+ */
+const UNSURE = new Set(['svg', 'math', 'select', 'textarea', 'title', 'style', 'script', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
+const BY_NAME = new RegExp(`(?<=[${WS}/"'])(?=(?:${[...FETCHES].join('|')})[${WS}/=>])`, 'gi');
+
 /**
  * Cleaned HTML, made ready for a page: addresses of other websites are renamed, and code and tables get what they need to scroll inside
- * themselves. Only constant text is added, and only around and inside real tags, so it can't open markup that the cleaner had closed.
+ * themselves. It reads tags and comments the way a browser does. Only constant text without a quote is added, so it can't end a value.
  */
 export function holdPictures(html: string): string {
   let out = '';
   let from = 0;
   let tables = 0;
-  const add = (at: number, text: string, next = at) => { out += html.slice(from, at) + text; from = next; };
-  const tag = /<(\/?)([a-z][^\s/>]*)/gi;
-  for (let m = tag.exec(html); m; m = tag.exec(html)) {
+  const add = (at: number, text: string) => { out += html.slice(from, at) + text; from = at; };
+  MARKUP.lastIndex = 0;
+  for (let m = MARKUP.exec(html); m; m = MARKUP.exec(html)) {
     const [, end, name] = m;
+    if (!name) continue; // a comment
     const kind = name.toLowerCase();
-    if (kind === 'table' && !end) { tables += 1; add(m.index, '<div data-part="table" tabindex="0">'); }
-    if (kind === 'pre' && !end) add(tag.lastIndex, ' tabindex="0"');
-    // The attributes, as a browser reads them: a value may hold brackets, and text that looks like a tag.
-    const attribute = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?/y;
-    let last = tag.lastIndex;
-    attribute.lastIndex = last;
-    for (let a = attribute.exec(html); a; a = attribute.exec(html)) {
-      last = attribute.lastIndex;
-      const at = a.index + a[0].indexOf(a[1]);
+    if (!end && UNSURE.has(kind)) return out + html.slice(from, m.index) + html.slice(m.index).replace(BY_NAME, HELD);
+    if (kind === 'table' && !end) { tables += 1; add(m.index, '<div data-part=table tabindex=0>'); }
+    // With a space after it, or an unquoted value would go on into what follows.
+    if (kind === 'pre' && !end) add(MARKUP.lastIndex, ' tabindex=0 ');
+    let last = ATTRIBUTE.lastIndex = MARKUP.lastIndex;
+    for (let a = ATTRIBUTE.exec(html); a; a = ATTRIBUTE.exec(html)) {
+      last = ATTRIBUTE.lastIndex;
       const what = a[1].toLowerCase();
-      if (FETCHES.has(what) && mayAskOthers(what, a[2] ?? '')) add(at, HELD);
+      if (FETCHES.has(what) && mayAskOthers(what, a[2] ?? '')) add(a.index + a[0].indexOf(a[1]), HELD);
     }
     const close = html.indexOf('>', last);
-    tag.lastIndex = close < 0 ? html.length : close + 1;
-    if (kind === 'table' && end && tables > 0) { tables -= 1; add(tag.lastIndex, '</div>'); }
+    MARKUP.lastIndex = close < 0 ? html.length : close + 1;
+    if (kind === 'table' && end && tables > 0) { tables -= 1; add(MARKUP.lastIndex, '</div>'); }
   }
   return out + html.slice(from);
 }

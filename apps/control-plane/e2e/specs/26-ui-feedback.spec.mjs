@@ -376,6 +376,23 @@ describe("Feedback and forms", { concurrency: true }, () => {
     assert.equal(await name.inputValue(), "Atlas 3");
   });
 
+  check("save bar: in the form of the README, Discard goes back to what was saved last", async ({ page, ex }) => {
+    await standStill(page);
+    const form = ex("save-bar", "the-form-of-the-readme");
+    const name = form.getByRole("textbox", { name: "Project name" });
+    const discard = async () => { await form.getByRole("button", { name: "Discard" }).click(); await settled(page); };
+    await name.fill("Atlas");
+    await discard();
+    assert.equal(await name.inputValue(), "Payments platform");
+    await name.fill("Atlas 2");
+    await name.press("Enter");
+    await form.getByText("Saving…").waitFor();
+    await answer(page, "doddSend", "saved");
+    await name.fill("Atlas 3");
+    await discard();
+    assert.equal(await name.inputValue(), "Atlas 2");
+  });
+
   check("save bar: Saved goes after a moment, and a new change does not wait for that", async ({ page, ex }) => {
     await standStill(page);
     const form = ex("save-bar", "the-form-of-the-readme");

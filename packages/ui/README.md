@@ -311,6 +311,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
   const [name, setName] = useState('Payments platform');
   const [state, setState] = useState<SaveState>('clean');
   const edits = useRef(0);
+  const stored = useRef(name);
   const changed = () => {
     edits.current += 1;
     // While it saves, a second save would overtake the first; a conflict is settled in the comparison.
@@ -320,6 +321,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
     const sent = edits.current;
     setState('saving');
     const end = await send(name).catch(() => 'error' as const);
+    if (end === 'saved') stored.current = name;
     // What was typed in the meantime is not saved yet.
     setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
   };
@@ -336,7 +338,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
           <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName('Payments platform'); setState('clean'); }} onReview={compare} />
+      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={compare} />
     </>
   );
 }
@@ -390,6 +392,10 @@ import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
   nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
+- **What the cleaner must take out, because the document does not hold it:** `image` and `feImage` in SVG, `url()` and `@import` in CSS, `<link>`, `<base>`, `<meta http-equiv="refresh">`, `<object>` and
+  `<embed>`, and frames with `srcdoc` or a `data:` address. Each of them can ask another website, or run something, without a press.
+- If SVG, MathML, a form list, a text box, `<style>` or another element whose content is not plain markup was left in, every address after it is held until the browser puts back its own, and code and
+  tables after it get no stop for the Tab key.
 - **Pictures from other websites are not asked for until their button is pressed** (D48), because asking tells the website who reads what, and when. A renderer writes `pictureHtml` for such a picture
   (`outsideAddress` finds them). A plain `<img>` that was left in the HTML is held back too: its address is renamed before a browser sees it, then it becomes the same button. A second address
   (`srcset`, `poster`) on another website is dropped for good. Pictures of the page's own host, which only the browser knows, are put back.

@@ -32,6 +32,7 @@
   padding: var(--dodd-space-lg);
   overflow: auto;
   border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md);
+  --_digits: 1; /* of the last line's number; the code sets its own */
   counter-reset: line;
   tab-size: 4;
 }
@@ -43,7 +44,7 @@
   content: counter(line) / '';
   counter-increment: line;
   display: inline-block;
-  min-width: 2ch;
+  min-width: max(2ch, var(--_digits) * 1ch);
   margin-inline-end: var(--dodd-space-lg);
   color: var(--dodd-color-text-muted);
   text-align: end;

@@ -29,7 +29,7 @@ export function codeBlockTree({ code, name, numbers, className }: CodeBlockOptio
       ...(some ? [copy(code, title ? `Copy ${title}` : 'Copy code')] : []),
     ]),
     some
-      ? el('pre', [['class', 'dodd-focus'], ['data-part', 'code'], ['dir', 'ltr'], ['role', 'group'], ['aria-label', title || 'Code'], ['tabindex', '0'], ...(counted ? [['data-numbers', ''] as const] : [])], [
+      ? el('pre', [['class', 'dodd-focus'], ['data-part', 'code'], ['dir', 'ltr'], ['role', 'group'], ['aria-label', title || 'Code'], ['tabindex', '0'], ...(counted ? [['data-numbers', ''], ['style', `--_digits:${String(lines.length).length}`]] as const : [])], [
           el('code', [], lines.map((line, i) => el('span', [['data-part', 'line']], i < lines.length - 1 ? `${line}\n` : line))),
         ])
       : el('p', [['data-part', 'none']], known ? 'This file is empty.' : 'This code could not be read.'),

@@ -9,6 +9,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
   const [name, setName] = useState('Payments platform');
   const [state, setState] = useState<SaveState>('clean');
   const edits = useRef(0);
+  const stored = useRef(name);
   const changed = () => {
     edits.current += 1;
     // While it saves, a second save would overtake the first; a conflict is settled in the comparison.
@@ -18,6 +19,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
     const sent = edits.current;
     setState('saving');
     const end = await send(name).catch(() => 'error' as const);
+    if (end === 'saved') stored.current = name;
     // What was typed in the meantime is not saved yet.
     setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
   };
@@ -34,7 +36,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
           <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName('Payments platform'); setState('clean'); }} onReview={compare} />
+      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={compare} />
     </>
   );
 }
