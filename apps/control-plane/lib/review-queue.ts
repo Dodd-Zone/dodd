@@ -343,20 +343,17 @@ export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?
   };
 }
 
-/** `project` and `streamErrors` are absent until a roadmap has them. */
-type Roadmap = Pick<RoadmapSummary, "slug" | "title" | "status" | "mtime" | "waiting" | "error"> & { project?: string; streamErrors?: unknown[] };
-
 /** What the owner still has to do in the roadmaps that count, the most recently changed roadmap first. Two that name the
  *  same task with the same title give one entry, under the more recent one. `load` gives a roadmap's resolved copy,
  *  `taskId` the id behind the id or key a roadmap names (the Tasks page opens an id only), or null. */
-export function roadmapOwnerActions(roadmaps: Roadmap[], load: (slug: string) => Pick<ResolvedRoadmap, "waitingOnOwner" | "streams"> | null, taskId: (ref: string) => string | null): { ownerActions: ReviewOwnerAction[]; unread: ReviewUnread[] } {
+export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: string) => Pick<ResolvedRoadmap, "waitingOnOwner"> | null, taskId: (ref: string) => string | null): { ownerActions: ReviewOwnerAction[]; unread: ReviewUnread[] } {
   const ownerActions: ReviewOwnerAction[] = [], unread: ReviewUnread[] = [], seen = new Set<string>();
   for (const r of roadmaps.filter(countsAsWaiting).sort((a, b) => b.mtime - a.mtime)) {
     let full: ReturnType<typeof load> = null;
     try {
       full = r.waiting.actions ? load(r.slug) : null;
     } catch { /* named below */ }
-    if (r.error || r.streamErrors?.length || (r.waiting.actions && !full) || full?.streams.some((s) => s.error)) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
+    if (r.error || r.streamErrors?.length || (r.waiting.actions && !full)) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
     for (const w of full?.waitingOnOwner ?? []) {
       const id = w.task ? taskId(w.task) : null, key = w.task && `${id ?? w.task}\n${w.title}`;
       if (w.kind !== "action" || (key && seen.has(key))) continue;

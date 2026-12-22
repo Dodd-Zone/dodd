@@ -118,7 +118,7 @@ async function main() {
 
   const roadmap = (slug: string, more: object) => put(`content/roadmaps/${slug}/roadmap.json`, { title: slug, ...more });
   roadmap("r-old", { owner_actions: [{ title: "Sign", task: asking.id }, { title: "Finished", task: closed.id }] });
-  roadmap("r-new", { owner_actions: [{ title: "Sign", task: asking.key, why: "It blocks the port" }] });
+  roadmap("r-new", { project: "Atlas", owner_actions: [{ title: "Sign", task: asking.key, why: "It blocks the port" }] });
   roadmap("r-done", { owner_actions: [{ title: "Left over" }], phases: [{ id: "1", title: "One", items: [{ id: "a", title: "A", status: "done" }] }] });
   roadmap("r-gone", { status: "archived", owner_actions: [{ title: "Archived" }] });
   fs.utimesSync(at("content/roadmaps/r-old/roadmap.json"), 1_700_000_000, 1_700_000_000);
@@ -198,7 +198,7 @@ async function main() {
     assert.deepEqual(of("inbound:feed/deploy-1"), [null, { kind: "source", ref: "feed", label: "The feed", href: "/inbound?tab=feed" }]);
   });
   await check("owner actions: a shared one once under the newer roadmap; a closed task's, complete and archived roadmaps' not at all", () => {
-    assert.deepEqual(queue.ownerActions, [{ title: "Sign", why: "It blocks the port", project: null, roadmap: { slug: "r-new", title: "r-new", href: "/roadmaps/r-new" }, task: { key: asking.key, title: "Which port", href: `/tasks?task=${asking.id}` } }]);
+    assert.deepEqual(queue.ownerActions, [{ title: "Sign", why: "It blocks the port", project: "AA", roadmap: { slug: "r-new", title: "r-new", href: "/roadmaps/r-new" }, task: { key: asking.key, title: "Which port", href: `/tasks?task=${asking.id}` } }]);
   });
 
   // ---- check 4: today's page
@@ -294,6 +294,7 @@ async function main() {
       ["update", "The knowledge updates can't be read.", () => put("project-context.yaml", "version: [")],
       ["inbound", "The feed can't be read.", () => put(".dodd/cache/feed.json", "{")],
       ["roadmap", "The roadmap r-new can't be read in full.", () => put("content/roadmaps/r-new/roadmap.json", "{")],
+      ["roadmap", "The roadmap r-new can't be read in full.", () => put("content/roadmaps/r-new/roadmap.json", { title: "r-new", streams: [{ file: "lost.json" }] })],
     ];
     for (const [source, reason, breakIt] of cases) {
       breakIt();
