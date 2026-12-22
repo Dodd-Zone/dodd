@@ -4,8 +4,8 @@ The Dodd component library: one package that the dashboard (React) and the View 
 elements for sandboxed project reports and apps) both build from, so they share tokens, CSS and
 `data-part` names. Its home is this package so neither host owns the components (decisions D31 and
 D32 in the redesign plan). It holds the
-design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, the status and label
-components, and the action components. More land here as they are approved. Examples and tests
+design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, the status, label
+and number components, and the action components. More land here as they are approved. Examples and tests
 use made-up data only: the repository is public.
 
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
