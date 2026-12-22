@@ -24,7 +24,7 @@
   border-bottom: var(--_line);
 }
 .dodd-log > [data-part='header'] > [data-part='status'] { min-width: 0; overflow-wrap: anywhere; }
-.dodd-log > [data-part='note'] { margin: 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-bottom: var(--_line); color: var(--dodd-color-amber); }
+.dodd-log > [data-part='note'] { margin: 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-bottom: var(--_line); color: var(--dodd-color-amber); overflow-wrap: anywhere; }
 
 .dodd-log > [data-part='none']:not(:empty) { display: grid; place-content: center; gap: var(--dodd-space-xs); box-sizing: border-box; min-height: 96px; padding: var(--dodd-space-lg); text-align: center; overflow-wrap: anywhere; }
 .dodd-log > [data-part='none'] > [data-part='reason'] { color: var(--dodd-color-text-muted); }

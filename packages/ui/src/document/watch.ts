@@ -129,7 +129,12 @@ export function watchScrollers(boxes: Iterable<HTMLElement>): () => void {
     if (box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight || box === document.activeElement) box.tabIndex = 0;
     else box.removeAttribute('tabindex');
   };
-  const sizes = new ResizeObserver((entries) => { for (const { target } of entries) fit((watched.has(target) ? target : target.parentElement) as HTMLElement); });
+  const sizes = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const box = watched.has(target) ? target as HTMLElement : target.parentElement;
+      if (box) fit(box); // what was inside may have been taken out by now
+    }
+  });
   for (const box of watched as Set<HTMLElement>) {
     fit(box);
     sizes.observe(box);

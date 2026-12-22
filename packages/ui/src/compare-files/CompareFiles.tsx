@@ -5,7 +5,7 @@ import { Options } from '../choice/Options.tsx';
 import { watchScrollers } from '../document/watch.ts';
 import { InlineAlert } from '../inline-alert/InlineAlert.tsx';
 import { refuseSecondPress } from '../second-press.ts';
-import { textOf, textOr, visible } from '../text.ts';
+import { codeOf, textOf, textOr, visible } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { diffLines, sideBySide, stretches, type DiffLine, type LineDiff, type LineKind, type Pair } from './diff.ts';
 
@@ -32,8 +32,12 @@ export type CompareLayout = 'unified' | 'split';
 export const COMPARE_LAYOUTS: readonly CompareLayout[] = ['unified', 'split'];
 
 export interface CompareFilesProps {
-  /** `null`: they could not be read. */
+  /** `undefined`: they are being fetched. `null`, or a `reason` without files: they could not be read. */
   files: readonly ComparedFile[] | null | undefined;
+  /** Why the files could not be read, and what to do. */
+  reason?: string | null;
+  /** Fetches them again. */
+  onRetry?: () => void;
   /** Controlled: which file shows, from 0. One that is not there gives way to the first. */
   file?: number;
   /** Uncontrolled: the file at first. */
@@ -68,11 +72,14 @@ const faultOf = ({ before, after, fault }: ComparedFile): string =>
 const nameOf = (file: ComparedFile): string => textOr(file.path, 'Unnamed file');
 
 /** What to say where the lines alone would leave a question. */
-function noteOf({ before, after }: ComparedFile, { added, removed, lines, exact }: LineDiff): string {
-  if (!exact) return 'Too much has changed to compare line by line: all old lines are shown as removed, then all new ones as added.';
-  if (added + removed > 0) return '';
+function noteOf({ before, after }: ComparedFile, { added, removed, lines, exact, ends }: LineDiff): string {
   if (before === after) return 'The text of this file is the same.';
-  return !lines.length && (before === null || after === null) ? 'This file is empty.' : 'No line differs, only the ends of lines or an empty line at the end.';
+  if (!lines.length) return 'This file is empty.';
+  return [
+    exact ? '' : 'Too much has changed to compare line by line: all old lines are shown as removed, then all new ones as added.',
+    exact && !(added + removed) ? 'No text differs.' : '',
+    ends.count ? `Line ends change on ${ends.count === 1 ? '1 line that looks' : `${ends.count} lines that look`} the same: ${ends.changes.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
 }
 
 /** The differences of all files. One is worked out again only when a text of it changes, not with every drawing of the page. */
@@ -103,6 +110,8 @@ function useNarrow(box: RefObject<HTMLElement | null>): boolean {
 
 /** What can't be seen shows as its code: a change must not hide from the one who approves it. */
 const shownText = (text: string) => text.replace(/[^\t]+/g, visible);
+/** On a line that changed, so do spaces that are not the usual one. */
+const changedText = (text: string) => shownText(text).replace(/(?! )\p{Zs}/gu, codeOf);
 
 function Line({ line, side }: { line: DiffLine | null; side?: 'before' | 'after' }): ReactElement {
   if (!line) return <div data-part="line" data-kind="none" />;
@@ -111,7 +120,7 @@ function Line({ line, side }: { line: DiffLine | null; side?: 'before' | 'after'
       <span data-part="number">{line[side ?? 'after'] ?? line.before}</span>
       {/* The sign is a drawing with a name, so it is read out and not copied with the text. */}
       {line.kind === 'same' ? <span data-part="sign" /> : <span data-part="sign" role="img" aria-label={WORD[line.kind]}>{SIGN[line.kind]}</span>}
-      <span data-part="text">{shownText(line.text)}</span>
+      <span data-part="text">{line.kind === 'same' ? shownText(line.text) : changedText(line.text)}</span>
     </div>
   );
 }
@@ -155,7 +164,7 @@ const Lines = memo(function Lines({ diff, split, name }: { diff: LineDiff; split
   }
   const highest = diff.lines.reduce((most, line) => Math.max(most, line.before ?? 0, line.after ?? 0), 0);
   return (
-    <div ref={box} {...focus} className="dodd-focus" data-part="lines" role="group" aria-label={`Lines of ${name}`} dir="ltr" style={{ '--_digits': String(highest).length } as object}>
+    <div ref={box} {...focus} className="dodd-focus" data-part="lines" role="group" aria-label={`Lines of ${name}`} dir="ltr" style={{ '--_digits': String(highest).length, '--_rows': Math.min(rows.length, 5) } as object}>
       <div>{drawn}</div>
     </div>
   );
@@ -167,21 +176,21 @@ function Count({ kind, count }: { kind: 'added' | 'removed'; count: number }): R
 
 function FileName({ file, diff }: { file: ComparedFile; diff: LineDiff | null }): ReactElement {
   const change = changeOf(file);
+  const warnings = [file.stale ? 'out of date' : '', file.cut && diff ? 'cut off' : ''].filter(Boolean).join(', ');
   return (
     <>
       <span data-part="name" dir="ltr">{nameOf(file)}</span>
       <span data-part="counts">
         {change ? <span data-part="change" data-kind={change}>{change}</span> : null}
         {diff ? <>{change === 'removed' ? null : <Count kind="added" count={diff.added} />}{change === 'added' ? null : <Count kind="removed" count={diff.removed} />}</> : <span data-part="change">not shown</span>}
-        {file.stale ? <span data-part="warning">out of date</span> : null}
-        {file.cut && diff ? <span data-part="warning">cut off</span> : null}
+        {warnings ? <span data-part="warning">{warnings}</span> : null}
       </span>
     </>
   );
 }
 
 /** Compare files: what changed in each file, line by line. Style it with `compare-files.css`, `button.css`, `inline-alert.css`, `disclosure.css` and `focus.css`. */
-export function CompareFiles({ files, file, defaultFile = 0, onFileChange, layout, defaultLayout = 'unified', onLayoutChange, sides = ['Before', 'After'], className }: CompareFilesProps): ReactElement {
+export function CompareFiles({ files, reason, onRetry, file, defaultFile = 0, onFileChange, layout, defaultLayout = 'unified', onLayoutChange, sides = ['Before', 'After'], className }: CompareFilesProps): ReactElement {
   const root = useRef<HTMLElement>(null);
   const narrow = useNarrow(root);
   const [ownFile, setOwnFile] = useState(defaultFile);
@@ -202,7 +211,11 @@ export function CompareFiles({ files, file, defaultFile = 0, onFileChange, layou
     onLayoutChange?.(next as CompareLayout);
   };
 
-  let content: ReactNode = <p data-part="none">{files ? 'There is nothing to compare.' : 'The changed files could not be read.'}</p>;
+  const unread = !files && (files === null || Boolean(textOf(reason)));
+  const words = shown ? '' : files ? 'There is nothing to compare.' : unread ? 'The changed files could not be read.' : 'Fetching the changed files…';
+  const stale = known.filter((f) => f.stale).length;
+
+  let content: ReactNode = null;
   if (shown) {
     const name = nameOf(shown);
     content = (
@@ -235,11 +248,17 @@ export function CompareFiles({ files, file, defaultFile = 0, onFileChange, layou
   return (
     <section ref={root} className={className ? `dodd-compare ${className}` : 'dodd-compare'} data-layout={split ? 'split' : 'unified'} aria-label="Compare files">
       <div data-part="header">
-        <span data-part="total">{files ? `${known.length || 'No'} file${known.length === 1 ? '' : 's'} changed` : 'Changed files'}</span>
+        <span data-part="total">{files ? `${known.length || 'No'} file${known.length === 1 ? '' : 's'} changed` : 'Changed files'}{stale ? <>, <span data-part="warning">{`${stale} out of date`}</span></> : null}</span>
         {diffs.some(Boolean) && !narrow ? (
           <Options component="CompareFiles" className="dodd-compare-layouts" option="dodd-compare-layout" aria-label="Layout" options={LAYOUTS} value={split ? 'split' : 'unified'} onValueChange={changeLayout} />
         ) : null}
       </div>
+      {/* Always there, so that a change of it is announced. */}
+      <div data-part="none" role="status">
+        {words ? <span data-part="words">{words}</span> : null}
+        {unread && textOf(reason) ? <span data-part="reason" dir="auto">{textOf(reason)}</span> : null}
+      </div>
+      {unread && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
       {content}
     </section>
   );

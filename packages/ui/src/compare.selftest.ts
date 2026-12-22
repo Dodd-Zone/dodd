@@ -5,7 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { linesOf, MOST_CHANGES, sideBySide, stretches } from './compare-files/diff.ts';
 import { compareExamples, STATES } from './examples/compare.tsx';
 import { CompareFiles, diffLines, Log, type ComparedFile, type CompareFilesProps, type LogProps } from './index.ts';
-import { logLines } from './log/lines.ts';
+import { linesGone, logLines } from './log/lines.ts';
 import { textInMarkup } from './markup-text.ts';
 
 let passed = 0;
@@ -31,7 +31,11 @@ test('lines: removed before added, with their numbers before and after', () => {
   assert.deepEqual(shape('a\nold\nc', 'a\nnew\nc', 12), [' 12:12 a', '-13:. old', '+.:13 new', ' 14:14 c']);
   assert.deepEqual([shape('', ''), shape('', 'x\ny'), shape('x\ny', '')], [[], ['+.:1 x', '+.:2 y'], ['-1:. x', '-2:. y']]);
   assert.deepEqual([linesOf('a\r\nb\r\n'), linesOf('a\n\n'), linesOf('')], [['a', 'b'], ['a', ''], []]);
-  assert.equal(diffLines('a\r\nb\r\n', 'a\nb').lines.every((l) => l.kind === 'same'), true, 'the ends of lines are no change');
+  assert.equal(diffLines('a\r\nb\r\n', 'a\nb').lines.every((l) => l.kind === 'same'), true, 'a line end alone changes no line');
+  const ends = (before: string, after: string) => { const { count, changes } = diffLines(before, after).ends; return [count, ...changes]; };
+  assert.deepEqual([ends('a\r\nb\r\n', 'a\nb'), ends('a\nb', 'a\nb\n'), ends('a\nb\n', 'a\r\nb\n')], [[2, 'CRLF to LF', 'CRLF to none'], [1, 'none to LF'], [1, 'LF to CRLF']]);
+  assert.deepEqual([ends('a\nb', 'a\nb\nc'), ends('a\nb\nc', 'a\nb'), ends('a\n', 'a\n'), ends('', 'x\r\n')], [[0], [0], [0], [0]], 'a last line that is not the last one any more is no change');
+  assert.deepEqual(ends('old\nkept\r\nend\n', 'new\nkept\nend\n'), [1, 'CRLF to LF'], 'beside other changes too');
   // A blank line that could be the one before or the one after: one change, not two.
   assert.deepEqual(shape('old\n\nend', 'new\n\nmore\n\nend').map((l) => l[0]).join(''), '-+++  ');
   assert.deepEqual(shape('new\n\nmore\n\nend', 'old\n\nend').map((l) => l[0]).join(''), '---+  ');
@@ -64,6 +68,9 @@ test('lines: thousands of them take no time, and too many changes are said to be
   const all = diffLines(['same', ...lines, 'end'].join('\n'), ['same', ...lines.map((line) => `${line}!`), 'end'].join('\n'));
   assert.ok(performance.now() - start < 3_000);
   assert.ok(5_000 * 2 > MOST_CHANGES);
+  // A new or a removed text leaves nothing to find out, however long it is.
+  for (const [before, after] of [['', lines.join('\n')], [lines.join('\n'), ''], ['line 0\nline 4999', lines.join('\n')]]) assert.equal(diffLines(before, after).exact, true);
+  assert.doesNotMatch(textInMarkup(one({ before: null, after: lines.join('\n') })), /Too much has changed/);
   assert.deepEqual([all.exact, all.added, all.removed, all.lines[0].kind, all.lines.at(-1)?.kind, all.lines[1].kind, all.lines[5_001].kind], [false, 5_000, 5_000, 'same', 'same', 'removed', 'added']);
 });
 
@@ -96,6 +103,8 @@ test('Compare files: a changed line has a sign with a name, and its text is neve
   assert.match(html, /data-kind="added"><span data-part="number">1<\/span><span data-part="sign" role="img" aria-label="Added">\+<\/span><span data-part="text">&lt;img src=x onerror=1&gt; \*\*new\*\*</);
   assert.doesNotMatch(html, /<img|<b>/);
   assert.match(textInMarkup(one({ after: 'a\u202eb\u200b\tc\n' })), /a\[U\+202E\]b\[U\+200B\]\tc/, 'what can not be seen is shown');
+  // An unusual space is marked where the line changed, and left alone where it did not.
+  assert.match(textInMarkup(one({ before: 'a b\nc\u00a0d\n', after: 'a\u00a0b\nc\u00a0d\n' })), /a\[U\+00A0\]b.*c\u00a0d/);
   assert.match(one({}, { defaultLayout: 'split' }), /data-layout="split".*<span dir="auto">Before<\/span><span dir="auto">After<\/span>.*data-part="pair"/);
 });
 
@@ -110,12 +119,30 @@ test('Compare files: every state of a file says so in words', () => {
   assert.match(by('knowledge/very-long.md'), /cut off.*Warning: This change is too long to show in full\./);
   assert.match(by('assets/retry-chart.png'), /not shown.*A picture has no lines to compare\.$/);
   assert.match(by('knowledge/locked.md'), /not shown.*This file could not be read\.$/);
-  assert.match(by('knowledge/line-ends.md'), /\+0−0.*No line differs, only the ends of lines or an empty line at the end\./);
+  assert.match(by('knowledge/old-and-long.md'), /out of date, cut off/);
+  assert.match(by('knowledge/line-ends.md'), /\+0−0.*No text differs\. Line ends change on 2 lines that look the same: CRLF to LF, CRLF to none\./);
+  assert.match(textInMarkup(one({ before: 'a\r\nb\n', after: 'a\nc\n' })), /\+1−1Line ends change on 1 line that looks the same: CRLF to LF\./);
   assert.match(by('knowledge/moved/same.md'), /renamed\+0−0.*The text of this file is the same\./);
   assert.match(by('knowledge/empty.md'), /added\+0.*This file is empty\.$/);
   assert.match(textInMarkup(one({ stale: 'Newer in NOVA.' })), /Newer in NOVA\./);
   assert.match(textInMarkup(compare({ files: [] })), /No files changed.*There is nothing to compare\.$/);
-  for (const files of [null, undefined]) assert.match(textInMarkup(compare({ files })), /Changed files.*could not be read\.$/);
+});
+
+test('Compare files: being fetched is not the same as not readable, which has a reason and a way on', () => {
+  const words = (props: CompareFilesProps) => textInMarkup(compare(props));
+  const retry = { reason: 'It was moved.', onRetry: () => {} };
+  assert.equal(words({ files: undefined }), 'Changed filesFetching the changed files…');
+  assert.equal(words({ files: undefined, onRetry: () => {} }), 'Changed filesFetching the changed files…', 'nothing to try again yet');
+  assert.equal(words({ files: null }), 'Changed filesThe changed files could not be read.');
+  for (const files of [null, undefined]) assert.equal(words({ files, ...retry }), 'Changed filesThe changed files could not be read.It was moved.Try again');
+  for (const files of [[], [{ path: 'a', before: 'a', after: 'b' }]]) assert.doesNotMatch(words({ files, ...retry }), /It was moved|Try again/, 'what is there shows');
+  assert.match(compare({ files: STATES }), /<div data-part="none" role="status"><\/div>/, 'the place for it is there before it speaks');
+});
+
+test('Compare files: the header counts the files that are out of date', () => {
+  assert.match(textInMarkup(compare({ files: STATES })), /^12 files changed, 2 out of date/);
+  assert.match(textInMarkup(one({ stale: true })), /^1 file changed, 1 out of date/);
+  assert.doesNotMatch(textInMarkup(one({})), /out of date/);
 });
 
 test('Compare files: a value of the wrong type never throws, and never looks like an empty file', () => {
@@ -147,6 +174,10 @@ test('Log: its end alone is never offered to copy, and says what it is', () => {
     assert.match(textInMarkup(log({ whole })), /Only the end of this log: its last 2 lines\. What came before is not shown\./);
   }
   assert.match(textInMarkup(log({ whole: false, text: 'a' })), /its last line\./);
+  // The host may say it in its own words, but not leave it out.
+  assert.match(textInMarkup(log({ whole: false, note: 'The whole log is in logs/a.log.' })), /^The whole log is in logs\/a\.log\./);
+  for (const note of ['', ' ', null, undefined, false, true]) assert.match(textInMarkup(log({ whole: false, note })), /Only the end of this log/, String(note));
+  assert.doesNotMatch(log({ note: 'The whole log is in logs/a.log.' }), /logs\/a/, 'the whole log needs no such words');
   for (const text of [undefined, null, '']) assert.doesNotMatch(log({ text }), /data-copy/);
   // A page shows the last lines first, but copies all.
   const long = Array.from({ length: 4_500 }, (_, i) => `n${i + 1}`).join('\n');
@@ -160,15 +191,31 @@ test('Log: every state says so in words', () => {
   assert.equal(words({ text: undefined }), 'Fetching the log…');
   assert.equal(words({ text: null }), 'Log unavailable');
   assert.equal(words({ text: null, reason: 'This run kept no log.', onRetry: () => {} }), 'Log unavailableThis run kept no log.Try again');
-  assert.equal(words({ text: undefined, reason: 'x', onRetry: () => {} }), 'Fetching the log…', 'nothing to try again yet');
+  assert.equal(words({ text: undefined, onRetry: () => {} }), 'Fetching the log…', 'nothing to try again yet');
+  assert.equal(words({ text: undefined, reason: 'It was moved.', onRetry: () => {} }), 'Log unavailableIt was moved.Try again');
   assert.equal(words({ text: '' }), 'This log is empty.');
   assert.match(words({ text: '', status: 'Running' }), /^RunningNothing written yet\.$/);
   assert.match(words({ status: 'Failed' }), /^Failed/);
-  assert.match(log({ status: { kind: 'done', label: 'Success' } }), /data-kind="done".*Success</);
+  for (const status of ['Success', 'success', { kind: 'done', label: 'Success' } as const]) assert.match(log({ status }), /data-kind="done".*success</i);
+  assert.match(log({ label: 'Log of nightly' }), /<section class="dodd-log" aria-label="Log of nightly">.*role="group" aria-label="Log of nightly, lines"/s);
   assert.match(words({ status: null }), /^\?Unknown/);
   assert.match(log({ status: 'Running' }), /<div data-part="line" data-now="true"><span data-part="text">b</);
   assert.doesNotMatch(log({ status: 'Failed' }), /data-now/);
   for (const odd of [NaN, {}, 5, true] as never[]) assert.match(words({ text: odd }), /^Log unavailable/);
+});
+
+test('Log: how many lines a later reading has lost at its beginning', () => {
+  const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `n${from + i}\n`).join('');
+  assert.deepEqual([linesGone(lines(1, 30), lines(1, 35)), linesGone(lines(1, 30), lines(6, 35)), linesGone('a\nb\nc', 'b\nc\nd'), linesGone('a\nb', 'a\nbc\n')], [0, 5, 1, 0]);
+  assert.deepEqual([linesGone(lines(1, 30), `${lines(6, 35).slice(1)}`), linesGone(lines(1, 30), `\ufffd${lines(6, 35).slice(1)}`)], [5, 5], 'cut in the middle of a line, and of a character');
+  assert.equal(linesGone('a\nsame\nsame\nsame\n', 'same\nsame\nsame\nb\n'), 1, 'lines that repeat');
+  assert.equal(linesGone(lines(6, 35), lines(1, 40)), -5, 'the host has more of it than before');
+  assert.equal(linesGone(lines(1, 30), lines(31, 60)), null, 'nothing in common');
+  const long = lines(1, 5_000);
+  const start = performance.now();
+  assert.equal(linesGone(long, long.slice(long.indexOf('n101\n')) + 'more\n'), 100);
+  assert.equal(linesGone('\n'.repeat(5_000), `${'\n'.repeat(4_000)}x\n`), 1_000);
+  assert.ok(performance.now() - start < 1_000);
 });
 
 test('Log: times and errors are told apart, colours of a terminal go, and nothing is markup', () => {
