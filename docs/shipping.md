@@ -335,7 +335,21 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 
 - It refuses unless `--sha` is the PR's current head and the PR is open, so a verdict never
   lands on a commit the council did not review; a new push gives the PR a new head with no
-  status, which has to be reviewed again.
+  status, which has to be reviewed again, unless it is a clean merge of `stage` (next point).
+- **A PASS survives a clean merge of `stage`** (`council-carry.mjs`, run by the reporter job after the queue).
+  When an approved PR only gets `stage` merged into it, the reporter posts the PASS on the new head by itself:
+  `PASS T1 carried from <sha> pr=<n> base=stage@<sha>`. The new head must be a commit with two parents: the
+  first holds a trusted PASS for this PR, the second is a commit `refs/heads/stage` itself pointed at (on its first-parent
+  chain; unfinished commits of merged branches don't count). Its tree must be exactly the one
+  `git merge-tree --write-tree` gives for the two (no conflict, nothing added), and merged into the tip of `stage` it must
+  give the same tree as the approved commit. A head that has any `dodd/council` status keeps it. To withdraw an approval,
+  post the FIX on the approved commit too, or push a new commit: a FIX only on the merge commit is gone
+  when the same merge is made again. A PR that changes `ci.yml`, or whose tier is heavier now than the one
+  reviewed, is reviewed again, and so is a rebase, a squash or a conflict solved by hand. CI runs on the new head as always;
+  the evidence pack stays the one of the reviewed commit. After a release, a merge of a `stage` commit from before it needs a review.
+  When a lookup fails, nothing is posted and the next run tries again. The reasons are in the job's log and under
+  `carries` in its `last-run.json`. The commits are fetched, never checked out, into
+  `.dodd/cache/council-queue-reporter/repo.git`, which can be deleted at any time. It needs git 2.38 or newer.
 - **A PASS is recorded only for a PR that targets `stage`** (the branch is not configurable).
   A stacked PR is reviewed against its lower layer; a PASS recorded then would approve the
   same commit once it is retargeted. Stacked PRs get their PASS status after they are retargeted
@@ -425,7 +439,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
-   waits for a new review: the pin that `train.mjs` keeps as `<pr>@<sha>` is now the
+   waits for a new review (a clean merge of `stage` keeps the PASS, see there): the pin that `train.mjs` keeps as `<pr>@<sha>` is now the
    status itself. Only the app can post it (the ruleset pins the context to it), so a status from a
    PR's own workflow or from a user with write access never makes a PR eligible.
 4. **The queue** (merge commit method, up to 5 groups built in parallel, group size 1 to 6,
@@ -460,7 +474,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    group (every page of entries is read; a queue too long to read fails closed), because a merge
    commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
    chain that does not reach the base, a commit that is not a PR merge and a group with no PR
-   fail too), and nothing on a PR head. A failed lookup posts nothing and the next run retries; a
+   fail too); on a PR head it posts only a carried PASS. A failed lookup posts nothing and the next run retries; a
    permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
    it already posted is not posted again, and a failure the app has already posted on the group is never
    flipped back to success by a second run (the status is read again right before posting); the reverse is allowed on

@@ -166,7 +166,8 @@ with its reason.
   `HEAD:main`, `x:refs/heads/main`, `+x:main`, `:main` and `--delete main`,
   `--all`/`--mirror`, and a bare `git push` or `git push <remote> HEAD` from `main`.
   The repo comes from the remote's URL (`git remote get-url --push`, so insteadOf
-  aliases resolve; a URL given as the remote is read as is). Pushing a
+  aliases resolve; a URL given as the remote is read as is), and every usual form
+  of a GitHub address names the same repo. Pushing a
   `v<X.Y.Z>` tag to Dodd-Zone/dodd (any spelling, `--tags`, `--follow-tags`) is
   denied too: only `release.mjs --finish` pushes a release tag. Any other branch
   or tag is allowed, and so is another repo's `main` (the workspace pushes
@@ -206,7 +207,8 @@ with its reason.
   `gh issue create|edit|comment` and `gh release create|edit` (`--title`, `--body`,
   `--notes`, `--subject` and the `--body-file` / `--notes-file` / `-F` file),
   `gh api` (`-f` / `-F` fields, `key=@file`, `--input`) and `git commit -m` / `-F`.
-  The repo is `--repo` / `-R`, the `repos/<owner>/<name>` path of `gh api`, else
+  The repo is `--repo` / `-R` (`owner/name` or a GitHub address), the
+  `repos/<owner>/<name>` path of `gh api`, else
   the `origin` of the directory the call runs in; text to any other repo is not
   scanned, so org terms in work repos pass. The rules are the leak scan's text
   rules (`scanOutward` in `ops/scripts/lib/leak-rules.mjs`): any absolute path

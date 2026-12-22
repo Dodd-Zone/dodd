@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
-import { repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
+import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -674,6 +674,29 @@ export function repoOfUrl(url) {
   return repoFromRemoteUrl(url)?.toLowerCase() ?? null;
 }
 
+/**
+ * The owner/name an address on GitHub ends in, lower case, whatever stands before it and however
+ * long it is; null for a local path and for another host. An ssh host alias counts when it names
+ * GitHub: github-work, github.com-work.
+ */
+function repoAtEnd(url) {
+  const at = remoteParts(trimRepoEnding(String(url ?? "").trim().toLowerCase()));
+  if (!at || at.scheme === "file") return null;
+  const { host } = at;
+  const alias = at.scheme.includes("ssh") && (/^github\.com[-_]/.test(host) || (host.includes("github") && !host.includes(".")));
+  if (host !== "github.com" && !host.endsWith(".github.com") && !alias) return null;
+  return at.path.split("/").filter(Boolean).slice(-2).join("/");
+}
+
+/**
+ * The repos a push to `url` may reach: the one it reads as and the one it ends in. Only the push
+ * rules use the second: they compare it with the protected repos, where a wrong guess costs a
+ * refusal and not a push.
+ */
+export function pushRepos(url) {
+  return [repoOfUrl(url), repoAtEnd(url)].filter(Boolean);
+}
+
 /** `git push` options that take a separate value. */
 const PUSH_WITH_VALUE = new Set(["--repo", "-o", "--push-option", "--receive-pack", "--exec"]);
 
@@ -752,10 +775,9 @@ export function protectedPush(inv, branchesList, gitQuery = gitQueryReal) {
   }
   const looksLikeUrl = /[:/\\]/.test(remote);
   const url = looksLikeUrl ? remote : gitQuery(inv.dir, ["remote", "get-url", "--push", remote]);
-  const repo = repoOfUrl(url);
-  if (!repo) return null;
+  const repos = pushRepos(url);
   for (const pb of branchesList) {
-    if (pb.repo !== repo) continue;
+    if (!repos.includes(pb.repo)) continue;
     if (t.all || dests.includes(pb.branch)) return { ...pb, remote, url };
   }
   return null;
@@ -837,8 +859,8 @@ export function releaseTagPush(inv, tagRepos = RELEASE_TAG_REPOS, gitQuery = git
     remote = slash > 0 ? up.slice(0, slash) : "origin";
   }
   const url = /[:/\\]/.test(remote) ? remote : gitQuery(inv.dir, ["remote", "get-url", "--push", remote]);
-  const repo = repoOfUrl(url);
-  if (!repo || !tagRepos.includes(repo)) return null;
+  const repo = pushRepos(url).find((r) => tagRepos.includes(r));
+  if (!repo) return null;
   return { repo, remote, url, tags: t.tags, all: t.all };
 }
 
@@ -983,7 +1005,12 @@ export function outwardRepos(env = process.env) {
   return new Set(["dodd-zone/dodd", ...extra]);
 }
 
-const normRepo = (r) => (r ? trimRepoEnding(String(r).toLowerCase().replace(/^https?:\/\/github\.com\//, "")) : null);
+/** owner/name, lower case, from a --repo value (owner/name, github.com/owner/name or a URL); null for none. */
+function normRepo(value) {
+  if (!value) return null;
+  const text = trimRepoEnding(String(value).trim().toLowerCase());
+  return repoOfUrl(text) ?? text;
+}
 
 // gh <group> <action>: the flags that carry text inline and the ones that name a file.
 const GH_TEXT = {
