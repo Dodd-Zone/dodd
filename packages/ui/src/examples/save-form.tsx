@@ -1,0 +1,40 @@
+// The form in the README's "Feedback and forms", word for word (feedback.selftest.ts compares them).
+import { useEffect, useRef, useState } from 'react';
+import { Field } from '../field/Field.tsx';
+import { FormSection } from '../form-section/FormSection.tsx';
+import { SaveBar, type SaveState } from '../save-bar/SaveBar.tsx';
+import { TextField } from '../text-field/TextField.tsx';
+
+export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: () => void }) {
+  const [name, setName] = useState('Payments platform');
+  const [state, setState] = useState<SaveState>('clean');
+  const edits = useRef(0);
+  const changed = () => {
+    edits.current += 1;
+    // While it saves, a second save would overtake the first; a conflict is settled in the comparison.
+    setState((now) => (now === 'saving' || now === 'conflict' ? now : 'dirty'));
+  };
+  const save = async () => {
+    const sent = edits.current;
+    setState('saving');
+    const end = await send(name).catch(() => 'error' as const);
+    // What was typed in the meantime is not saved yet.
+    setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
+  };
+  useEffect(() => {
+    if (state !== 'saved') return;
+    const timer = setTimeout(() => setState('clean'), 4000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return (
+    <>
+      {/* Enter in a field submits the form in every state. */}
+      <form id="project" onChange={changed} onSubmit={(e) => { e.preventDefault(); if (state === 'dirty' || state === 'error') void save(); }}>
+        <FormSection title="Identity">
+          <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        </FormSection>
+      </form>
+      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName('Payments platform'); setState('clean'); }} onReview={compare} />
+    </>
+  );
+}

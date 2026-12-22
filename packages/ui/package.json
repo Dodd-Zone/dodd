@@ -83,6 +83,8 @@
     "./form-section.css": "./src/form-section/form-section.css",
     "./save-bar": "./src/save-bar/SaveBar.tsx",
     "./save-bar.css": "./src/save-bar/save-bar.css",
+    "./second-press": "./src/second-press.ts",
+    "./use-press-guard": "./src/use-press-guard.ts",
     "./focus.css": "./src/focus/focus.css",
     "./button": "./src/button/Button.tsx",
     "./button.css": "./src/button/button.css",

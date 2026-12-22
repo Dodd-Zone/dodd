@@ -1,5 +1,6 @@
 // Self-test of the feedback and form components: what each state says, and what missing or broken data says.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { feedbackExamples } from './examples/feedback.tsx';
@@ -122,7 +123,8 @@ test('Save bar: what each state says and offers', () => {
 
 test('Save bar: missing words and handlers', () => {
   assert.equal(words(bar({ change: ' ', onDiscard: undefined, saveLabel: ' ' })), 'Unsaved changes|Save');
-  assert.equal(words(bar({ state: 'conflict', change: null, onReview: undefined })), 'Changed elsewhere');
+  assert.equal(words(bar({ state: 'conflict', change: null, onReview: undefined })), 'Changed elsewhere|Discard', 'there is always a way out');
+  assert.equal(words(bar({ state: 'conflict', onReview: undefined, onDiscard: undefined })), 'Changed elsewhere|1 change: name');
   assert.equal(words(bar({ state: 'error', message: 'The file is locked' })).split('|')[0], 'The file is locked');
   for (const odd of ODD) assert.ok(bar({ state: 'error', change: odd, message: odd, saveLabel: odd }));
 });
@@ -135,8 +137,22 @@ test('Save bar: the button submits only without onSave, and Discard never resets
 });
 
 test('Save bar: only what became of saving is announced, not every change', () => {
-  const status = (state: SaveBarProps['state']) => words(/<span data-part="status" role="status">(.*?)<\/span>(?=<span data-part="change"|<\/div>)/.exec(bar({ state }))![1]);
+  const status = (state: SaveBarProps['state']) => words(/<span data-part="status" role="status">(.*?)<\/span>(?=<span data-part="change"|<span data-part="consequence")/.exec(bar({ state }))![1]);
   assert.deepEqual(SAVE_STATES.map(status), ['', '', 'Saving…', 'Saved', 'Changed elsewhere', 'Could not save changes']);
+});
+
+test('Save bar: Save says what it saves, and a consequence is announced', () => {
+  const id = /<span id="([^"]+)" data-part="change"/.exec(bar())![1];
+  assert.match(bar(), new RegExp(`<button type="button" aria-describedby="${id}"[^>]*>(?:(?!<button).)*Save<`));
+  assert.match(bar(), /<span data-part="consequence" role="status"><\/span>/);
+  assert.match(bar({ warns: true }), /<span data-part="consequence" role="status"><span id="[^"]+" data-part="change" data-tone="attention" dir="auto">1 change: name</);
+});
+
+test('README: its form is the one the browser tests use, and every table is in one piece', () => {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const form = read('./examples/save-form.tsx');
+  assert.ok(read('../README.md').includes(form.slice(form.indexOf('export function')).trim()));
+  assert.doesNotMatch(read('../README.md'), /^\|.*\|\n\n\|/m);
 });
 
 console.log(`${passed} tests passed`);
