@@ -1,0 +1,181 @@
+// Carry a council PASS over a clean merge of `stage` (docs/shipping.md, "A PASS survives a clean merge of stage"). A pull request that
+// was approved and then only got `stage` merged into it lands as the council approved it. council-queue-reporter.mjs calls carryOnce
+// after it judged the merge queue.
+//
+// The new head gets the PASS only when all of this holds; anything else, and any lookup that fails, posts nothing and says why:
+//   - the pull request is open, targets `stage` and its head carries no dodd/council status at all (a FIX or HOLD stays);
+//   - the head is a commit with exactly two parents, and the first one carries a trusted PASS for this pull request (trustedCouncilPass);
+//   - the second parent is a commit refs/heads/stage itself pointed at: it is on the first-parent chain of the tip. The rest of the
+//     history does not count: it holds the unfinished states of every merged branch, which nobody approved;
+//   - the head's tree is exactly what `git merge-tree --write-tree` gives for the two parents, with no conflict: an edit slipped
+//     into the merge commit, or a conflict solved by hand, gives another tree;
+//   - merged into the tip of `stage`, the head gives the same tree as the approved commit does: with several merge bases, git can bring
+//     back an old line that both of them had left behind;
+//   - the pull request does not change ci.yml (council-status lints that file against the base; here nothing does);
+//   - the tier computed now is not heavier than the tier that was reviewed;
+//   - head, base and the old PASS are unchanged when they are read again right before the post.
+// All of it runs in the installed core. Nothing of the pull request is checked out or run: its commits are only fetched, as objects,
+// into a bare repository under the workspace's .dodd/cache, and git reads no system, user or repository-provided configuration.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CI_FILE } from './lib/ci-attest.mjs';
+import { computeTier, lighter } from './lib/council-pass.mjs';
+import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
+import { runGh } from './lib/gh.mjs';
+
+/** No new proof starts this long after the first one: the reporter's job ends after two minutes, and the queue comes first. */
+export const PROOF_WINDOW_MS = 40_000;
+const QUERY = 'query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(first:100,states:OPEN,baseRefName:$branch,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number headRefOid commits(last:1){nodes{commit{oid parents(first:3){nodes{oid}}}}}}}}}';
+
+/** The open pull requests into `stage` whose head is a two-parent commit: [{ number, head, parents }] (the 100 changed last). Throws when gh fails. */
+export function mergedHeads(repo, env) {
+  const [owner, name] = repo.split('/');
+  const r = runGh(['api', 'graphql', '-f', `query=${QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `branch=${INTEGRATION_BRANCH}`], { env, timeoutMs: 30_000 });
+  if (r.status !== 0) throw new Error(`cannot list the open pull requests: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
+  let data;
+  try {
+    data = JSON.parse(r.stdout);
+  } catch {
+    throw new Error('cannot list the open pull requests: unreadable output');
+  }
+  if (data?.errors?.length) throw new Error(`cannot list the open pull requests: ${String(data.errors[0]?.message ?? 'GraphQL error').slice(0, 200)}`);
+  const out = [];
+  for (const n of data?.data?.repository?.pullRequests?.nodes ?? []) {
+    const c = n?.commits?.nodes?.[0]?.commit;
+    const parents = (c?.parents?.nodes ?? []).map((p) => p?.oid);
+    if (!Number.isInteger(n?.number) || c?.oid !== n.headRefOid || !SHA_RE.test(c?.oid ?? '') || parents.length !== 2 || !parents.every((p) => SHA_RE.test(p ?? ''))) continue;
+    out.push({ number: n.number, head: c.oid, parents });
+  }
+  return out;
+}
+
+/** Does <sha> carry no dodd/council status at all? Throws when GitHub's page is full: an older FIX could be on the next one. */
+function noVerdict(repo, sha, env) {
+  const list = ghApi(`repos/${repo}/commits/${sha}/statuses?per_page=100`, { env });
+  if (!Array.isArray(list)) throw new Error('unreadable list of statuses');
+  if (list.some((s) => s.context === COUNCIL_CONTEXT)) return false;
+  if (list.length >= 100) throw new Error('the head has too many statuses to know whether the council judged it');
+  return true;
+}
+
+/** The tier a PASS was given for, from its description ("PASS T1 ..."; "T1 (computed T2)" was reviewed as T1). Null when it names none. */
+export const reviewedTier = (description) => /^PASS (T[123])\b/.exec(String(description ?? ''))?.[1] ?? null;
+
+const NO_CONFIG = '/dev/null'; // git for Windows knows this name; it refuses os.devNull
+function git(dir, args, { timeoutMs = 30_000 } = {}) {
+  const env = { ...process.env };
+  // Nothing from the caller's git setup: no GIT_DIR, no injected or user config, no credentials, no prompt.
+  for (const k of Object.keys(env)) if (/^(GIT_|SSH_ASKPASS$|GH_TOKEN$|GITHUB_TOKEN$)/i.test(k)) delete env[k];
+  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: NO_CONFIG, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:file', GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' });
+  const r = spawnSync('git', ['--git-dir', dir, '-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', '-c', `core.attributesFile=${NO_CONFIG}`, ...args], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26, windowsHide: true });
+  if (r.error) throw new Error(`git ${args[0]} could not run (${r.error.code ?? r.error.message})`);
+  return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim().split('\n')[0] ?? '' };
+}
+const must = (dir, args, opts) => {
+  const r = git(dir, args, opts);
+  if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.err || `exit ${r.status}`}`);
+  return r.out;
+};
+
+/** The tree of merging <b> into <a>, or null when they conflict. */
+function mergedTree(dir, a, b) {
+  const r = git(dir, ['merge-tree', '--write-tree', '--no-messages', a, b]);
+  if (r.status === 1) return null;
+  if (r.status !== 0 || !SHA_RE.test(r.out)) throw new Error(`git merge-tree failed: ${r.err || `exit ${r.status}`} (it needs git 2.38 or newer)`);
+  return r.out;
+}
+
+/**
+ * Is <head> exactly the clean merge of a commit `stage` pointed at into its first parent <reviewed>? Returns { ok, why }. Reads the commits
+ * from <url> into the bare repository <dir> (made when missing; removed when a fetch fails, since a damaged copy would fail for ever).
+ * Throws when git or the fetch fails: nothing is known then.
+ */
+export function cleanStageMerge({ dir, url, head, reviewed }) {
+  for (const s of [head, reviewed]) if (!SHA_RE.test(s ?? '')) throw new Error('a full commit SHA is needed');
+  if (!fs.existsSync(path.join(dir, 'HEAD'))) {
+    fs.mkdirSync(dir, { recursive: true });
+    must(dir, ['init', '--quiet', '--bare', '--template=']);
+  }
+  const STAGE = 'refs/carry/stage';
+  try {
+    must(dir, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: 40_000 });
+  } catch (e) {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    throw e;
+  }
+  const parents = must(dir, ['rev-list', '--no-walk', '--parents', head]).split(' ').slice(1);
+  if (parents.length !== 2) return { ok: false, why: `the head has ${parents.length} parent(s), not two` };
+  if (parents[0] !== reviewed) return { ok: false, why: `the head's first parent is ${parents[0].slice(0, 7)}, not the approved ${reviewed.slice(0, 7)}` };
+  if (!must(dir, ['rev-list', '--first-parent', STAGE]).split('\n').includes(parents[1])) return { ok: false, why: `it merges ${parents[1].slice(0, 7)}, which ${INTEGRATION_BRANCH} never pointed at` };
+  const merged = mergedTree(dir, parents[0], parents[1]);
+  if (!merged) return { ok: false, why: `${INTEGRATION_BRANCH} does not merge into the approved commit without a conflict` };
+  const tree = must(dir, ['rev-parse', '--verify', `${head}^{tree}`]);
+  if (tree !== merged) return { ok: false, why: `the merge commit holds more than the clean merge of ${INTEGRATION_BRANCH}` };
+  const approvedLands = mergedTree(dir, STAGE, reviewed);
+  if (!approvedLands || mergedTree(dir, STAGE, head) !== approvedLands) return { ok: false, why: `it would not land in ${INTEGRATION_BRANCH} as the approved commit does` };
+  return { ok: true, why: '' };
+}
+
+/**
+ * One pass over the open pull requests. Returns [{ number, head, from, outcome, reason }], one per head that could carry a PASS:
+ * carried | would-carry (dry run) | refused (a review is needed) | retry (a lookup failed; the next run tries again). A head that has a
+ * status, or whose first parent has no PASS, is an ordinary pull request and gives no row. Throws only when the listing fails.
+ */
+export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = `https://github.com/${repo}.git`, tierOf = computeTier, prove = cleanStageMerge, now: clock = Date.now }) {
+  const rows = [];
+  const until = clock() + PROOF_WINDOW_MS;
+  for (const { number, head, parents: [reviewed] } of mergedHeads(repo, env)) {
+    let row = null;
+    try {
+      if (!noVerdict(repo, head, env)) continue;
+      const passOf = () => {
+        const status = councilStatusOf(repo, reviewed, env);
+        return { status, ...trustedCouncilPass(status, posters, number) };
+      };
+      const old = passOf();
+      if (!old.ok) continue;
+      row = { number, head, from: reviewed, outcome: 'refused', reason: null };
+      rows.push(row);
+      if (clock() > until) {
+        Object.assign(row, { outcome: 'retry', reason: 'no time left in this run' });
+        continue;
+      }
+      const before = prNow(repo, number, env);
+      const proof = before.state !== 'open' || before.base !== INTEGRATION_BRANCH || before.head !== head || !SHA_RE.test(before.baseSha ?? '')
+        ? { ok: false, why: 'the pull request changed while it was read' }
+        : prove({ dir, url, head, reviewed });
+      if (!proof.ok) {
+        row.reason = proof.why;
+        continue;
+      }
+      const tier = reviewedTier(old.status.description);
+      const now = tierOf(repo, number, env);
+      if (now.headSha !== head || now.baseSha !== before.baseSha) row.reason = 'the pull request changed while its tier was computed';
+      else if (!tier) row.reason = 'the PASS names no tier';
+      else if (lighter(tier, now.tier)) row.reason = `it was reviewed as ${tier}, but is ${now.tier} now`;
+      else if (now.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) row.reason = `it changes ${CI_FILE}`;
+      if (row.reason) continue;
+      // The last look: a push, a retarget or a FIX that came meanwhile wins.
+      const last = prNow(repo, number, env);
+      const again = passOf();
+      if (last.state !== 'open' || last.head !== head || last.base !== before.base || last.baseSha !== before.baseSha || !again.ok || again.status.description !== old.status.description || !noVerdict(repo, head, env)) {
+        row.reason = 'the pull request or its approval changed right before the post';
+        continue;
+      }
+      if (dryRun) {
+        row.outcome = 'would-carry';
+        continue;
+      }
+      const tail = bindingSuffix(number, last.base, last.baseSha);
+      postCouncilStatus(repo, head, 'success', `PASS ${tier} carried from ${reviewed.slice(0, 7)}${tail}`, { env, url: old.status.target_url });
+      const mine = councilStatusOf(repo, head, env);
+      if (mine?.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
+      row.outcome = 'carried';
+    } catch (e) {
+      if (!row) rows.push(row = { number, head, from: reviewed, outcome: 'retry', reason: null });
+      Object.assign(row, { outcome: 'retry', reason: String(e?.message ?? e).split('\n')[0] });
+    }
+  }
+  return rows;
+}
