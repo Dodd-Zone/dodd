@@ -169,12 +169,15 @@ describe("Side panel", { concurrency: true }, () => {
   });
 
   const QUESTIONS = { footer: ["Delete", "Move", "delete"], body: ["Stop", "Stop it", "stop"] };
-  /** Asks about one record, opens another one, and answers there. The host holds whether the question is open, and does nothing about it by itself. */
-  const askThenMove = async ({ page, ex, events }, where, slow) => {
+  /**
+   * Asks about one record, opens another one, and answers there. The host holds whether the question is open, and does nothing about it by itself.
+   * `slow`: the next record is read first. `late`: the host closes a question a second after it has heard of it.
+   */
+  const askThenMove = async ({ page, ex, events }, where, { slow = false, late = false } = {}) => {
     const { panel, title, row, close } = parts(ex);
     const [ask, answer, done] = QUESTIONS[where];
     const button = (name) => panel.getByRole("button", { name, exact: true });
-    await set(page, { slow });
+    await set(page, { slow, late });
     const open = async (n) => {
       await row(n).click();
       if (slow) {
@@ -196,7 +199,7 @@ describe("Side panel", { concurrency: true }, () => {
     await asks();
     await close.click();
     await panel.waitFor({ state: "detached" });
-    await settled(page);
+    await page.clock.runFor(2000); // a late host has heard of it
     await open(2);
     const answers = async () => (await events()).filter((e) => e.startsWith(done));
     assert.deepEqual(await answers(), []);
@@ -205,10 +208,10 @@ describe("Side panel", { concurrency: true }, () => {
     assert.deepEqual(await answers(), [`${done} ATLAS-142`]);
   };
   for (const where of Object.keys(QUESTIONS)) {
-    for (const slow of [false, true]) {
-      check(`a question in the ${where} closes when another record opens${slow ? ", also when that one is read first" : ""}: the answer reaches no other record`, async (on) => {
+    for (const [when, how] of [["", {}], [", also when that one is read first", { slow: true }], [", also when the host closes it late", { late: true }], [", also when both are slow", { slow: true, late: true }]]) {
+      check(`a question in the ${where} closes when another record opens${when}: the answer reaches no other record`, async (on) => {
         await standStill(on.page);
-        await askThenMove(on, where, slow);
+        await askThenMove(on, where, how);
       });
     }
   }
@@ -216,13 +219,221 @@ describe("Side panel", { concurrency: true }, () => {
     const { page, ex, events } = on;
     const body = await examplesPage({ strict: true });
     await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
-    // The development build also comments on how other examples are drawn, such as one that takes over changed HTML on purpose. An exception still fails.
-    await page.addInitScript(() => { console.error = () => {}; });
+    // The development build has two things to say about one other example, "Opened early", which takes over changed HTML on purpose. Everything else fails.
+    await page.addInitScript(() => {
+      const say = console.error;
+      console.error = (...words) => {
+        const text = words.join(" ");
+        const known = text.startsWith("You are calling ReactDOMClient.createRoot() on a container that has already been passed") || (text.startsWith("A tree hydrated but some attributes") && text.includes("Opened early"));
+        if (!known) say(...words);
+      };
+    });
     await standStill(page);
     await page.reload();
     await ex("inline-confirm", "cost").getByRole("button", { name: "Cancel" }).waitFor();
     assert.deepEqual(await events(), []);
-    await askThenMove(on, "body", false);
+    await askThenMove(on, "body");
+  });
+
+  check("typed text stays while its record is read again, also when that fails, and the reading is shown another way", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, row } = parts(ex);
+    const [comment, answer, title] = ["Comment", "Answer", "Title"].map((name) => panel.getByRole("textbox", { name, exact: true }));
+    const [skeleton, reading, alert] = [panel.locator(".dodd-skeleton"), panel.locator("[data-part=reading]"), panel.getByRole("alert")];
+    await set(page, { answer: true });
+    await row(1).click();
+    await answer.fill("Next business day");
+    await comment.fill("Half a thought");
+    const still = async (what, busy) => {
+      await panel.locator(`> [data-part=body]${busy ? "[aria-busy=true]" : ":not([aria-busy])"}`).waitFor();
+      assert.deepEqual([await comment.inputValue(), await focused(comment), await answer.inputValue(), await skeleton.count(), await reading.count()], ["Half a thought", true, "Next business day", 0, busy ? 1 : 0], what);
+    };
+    await set(page, { state: "loading" });
+    await panel.locator("[data-part=spoken]").filter({ hasText: "Reading" }).waitFor({ state: "attached" });
+    await still("read again", true);
+    await set(page, { state: "error" });
+    await alert.waitFor();
+    await still("could not be read again", false);
+    assert.ok((await box(alert)).bottom <= (await box(panel.locator(".dodd-panel-section").first())).y, "the notice stands above the content");
+    await set(page, { state: "loading" });
+    await still("the next try", true);
+    await set(page, { state: "ready" });
+    await still("read", false);
+    // A title that is being typed is no less than a comment.
+    await settled(page);
+    await panel.getByRole("button", { name: "Rotate the staging tokens" }).click();
+    await title.fill("Rotate the tokens");
+    for (const state of ["loading", "error", "ready"]) {
+      await set(page, { state });
+      await panel.and(page.locator(`[data-state="${state}"]`)).waitFor();
+      assert.deepEqual([await title.inputValue(), await focused(title)], ["Rotate the tokens", true], state);
+    }
+    // Another record that is not there yet has its skeleton, and nothing of this one.
+    await set(page, { slow: true });
+    await row(2).click();
+    await skeleton.waitFor();
+    assert.deepEqual([await comment.count(), await answer.count(), await reading.count()], [0, 0, 0]);
+    await set(page, { state: "ready" });
+    await comment.waitFor();
+    assert.deepEqual([await comment.inputValue(), await answer.inputValue()], ["", ""]);
+  });
+
+  check("Back while a record is read again closes it at once, and what comes next is empty", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, row, title } = parts(ex);
+    const [comment, answer] = ["Comment", "Answer"].map((name) => panel.getByRole("textbox", { name, exact: true }));
+    await set(page, { answer: true, back: true });
+    await row(1).click();
+    await answer.fill("Next business day");
+    await comment.fill("Half a thought");
+    await set(page, { state: "loading" });
+    await panel.locator("> [data-part=body][aria-busy=true]").waitFor();
+    assert.equal(await comment.inputValue(), "Half a thought");
+    await page.goBack();
+    await panel.waitFor({ state: "detached" });
+    await hasFocus(row(1), "the row");
+    assert.equal(await page.evaluate(() => location.hash), "", "one press, and the page is still there");
+    await row(2).click();
+    await hasFocus(title, "the heading of the other record");
+    assert.deepEqual([await comment.inputValue(), await answer.inputValue()], ["", ""]);
+  });
+
+  /** The ways to leave a title that is being typed. Only a press takes the focus out of the field first. */
+  const LEAVES = {
+    "a press on another row": (page, row) => row(2).click(),
+    "another record that comes by itself": (page, row) => row(2).evaluate((e) => e.click()),
+    Back: (page) => page.goBack(),
+  };
+  for (const [way, leave] of Object.entries(LEAVES)) {
+    check(`a title that is half typed goes to its own record once: ${way}`, async ({ page, ex, events }) => {
+      await standStill(page);
+      const { panel, row, title } = parts(ex);
+      const [field, other] = [panel.getByRole("textbox", { name: "Title" }), "Check dead-letter alerts"];
+      await set(page, { back: true });
+      const renames = async () => (await events()).filter((e) => e.startsWith("rename"));
+      const begin = async (name, text) => {
+        await row(1).click();
+        await settled(page);
+        await panel.getByRole("button", { name, exact: true }).click();
+        await field.fill(text);
+      };
+      // What was dropped on purpose is not sent.
+      await begin("Rotate the staging tokens", "Dropped");
+      await page.keyboard.press("Escape");
+      await leave(page, row);
+      await field.waitFor({ state: "detached" });
+      assert.deepEqual(await renames(), []);
+      await settled(page);
+      await begin("Rotate the staging tokens", "Rotate the tokens");
+      await leave(page, row);
+      await row(1).filter({ hasText: "Rotate the tokens" }).waitFor();
+      if (way === "Back") {
+        await panel.waitFor({ state: "detached" });
+        await row(2).click();
+      }
+      await title.filter({ hasText: other }).waitFor();
+      assert.deepEqual([await renames(), await field.count(), await row(2).textContent()], [["rename ATLAS-141 Rotate the tokens"], 0, other]);
+    });
+  }
+
+  check("a title field in which nobody typed sends nothing, also when the record got another title meanwhile", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { panel, row, title } = parts(ex);
+    const [field, comment] = ["Title", "Comment"].map((name) => panel.getByRole("textbox", { name, exact: true }));
+    await row(1).click();
+    for (const [before, after, leave] of [["Rotate the staging tokens", "Renamed  elsewhere", () => page.keyboard.press("Enter")], ["Renamed elsewhere", "And once more", () => row(2).click()]]) {
+      await settled(page);
+      await panel.getByRole("button", { name: before, exact: true }).click();
+      await field.waitFor();
+      // The comment comes or goes with the new title, which the open field does not show.
+      const there = await comment.count() === 1;
+      await set(page, { title: after, field: !there });
+      await comment.waitFor({ state: there ? "detached" : "attached" });
+      await leave();
+      await field.waitFor({ state: "detached" });
+    }
+    await title.filter({ hasText: "Check dead-letter alerts" }).waitFor();
+    assert.deepEqual((await events()).filter((e) => e.startsWith("rename")), []);
+  });
+
+  check("a phone, far down a record: that it is read again, and that this failed, stays in view", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, row } = parts(ex);
+    await row(1).tap();
+    const stop = panel.getByRole("button", { name: "Stop", exact: true });
+    await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    assert.ok((await box(panel)).y < -100, "far down");
+    await set(page, { state: "loading" });
+    const reading = panel.locator("[data-part=reading]");
+    await reading.waitFor({ state: "attached" });
+    assert.ok(near((await box(reading)).y, 0), "the line stands at the upper edge");
+    await set(page, { state: "error" });
+    const alert = panel.getByRole("alert");
+    await alert.waitFor();
+    const { y, bottom } = await box(alert);
+    assert.ok(y >= 0 && bottom <= 400, `the notice stands from ${y} to ${bottom}`);
+    const notice = panel.locator("> [data-part=body] > [data-part=notice]");
+    const covered = await panel.evaluate((root) => {
+      const out = [];
+      for (const e of [...root.querySelectorAll(".dodd-panel-section :is(a, button, input, textarea)")].reverse()) {
+        e.focus();
+        const [at, over, under] = [e, root.querySelector("[data-part=notice]"), root.querySelector(":scope > [data-part=footer]")].map((el) => el.getBoundingClientRect());
+        if (document.activeElement === e && (at.y < over.bottom - 1 || at.bottom > under.y + 1)) out.push(e.outerHTML.slice(0, 80));
+      }
+      return out;
+    });
+    assert.deepEqual(covered, [], "a focused control stands under the notice or the footer");
+    // The same with the keyboard, from the field below; and a button of the notice moves nothing.
+    const field = panel.getByRole("textbox", { name: "Comment", exact: true });
+    await panel.getByRole("button", { name: "Send", exact: true }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await hasFocus(field, "the comment");
+    assert.ok((await box(field)).y >= (await box(notice)).bottom, "the comment stands below the notice");
+    await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    const { y: stood } = await box(panel);
+    await panel.getByRole("button", { name: "Retry", exact: true }).focus();
+    assert.ok(near((await box(panel)).y, stood), "Retry is in view already");
+    // Retry takes the notice away: the focus stays in the record, and so does the place.
+    await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await set(page, { state: "loading" });
+    await notice.waitFor({ state: "detached" });
+    assert.ok((await box(panel)).y < -100, "still far down");
+  }, { view: "phone" });
+
+  check("a menu that is drawn at the end of the page never counts as what opened a sheet", async ({ page, ex }) => {
+    await standStill(page);
+    const over = ex("side-panel", "over-the-page-live");
+    const sheet = page.getByRole("dialog", { name: "Verify webhook retry backoff limits" });
+    const item = (name) => page.getByRole("menuitem", { name });
+    // The item goes away with the press that opens the sheet: the focus goes back to the button of the menu.
+    const more = over.getByRole("button", { name: "More of ATLAS-142" });
+    await more.click();
+    await item("Open it").click();
+    await hasFocus(sheet.getByRole("heading", { level: 2 }), "the heading");
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(more, "the button of the menu");
+    // The host reads first and opens the sheet later: nobody can tell what was pressed, and there is no list.
+    await settled(page);
+    await more.click();
+    await item("Read it first").click();
+    await item("Read it first").waitFor({ state: "detached" });
+    await settled(page);
+    await hasFocus(sheet.getByRole("heading", { level: 2 }), "the heading, later");
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(page.locator("main"), "the content of the page");
+    // A menu of the record itself, whose last item closes the sheet too.
+    const open = over.getByRole("button", { name: "Open ATLAS-142" });
+    await settled(page);
+    await open.click();
+    await settled(page);
+    await sheet.getByRole("button", { name: "Actions, 0 seen" }).click();
+    await item("Seen").click();
+    await sheet.getByRole("button", { name: "Actions, 1 seen" }).waitFor();
+    await item("Archive").click();
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(open, "what opened the sheet");
   });
 
   check("a held Escape leaves the field and goes no further", async ({ page, ex, events }) => {
@@ -319,6 +530,33 @@ describe("Side panel", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["close sheet"]);
   });
 
+  check("two sheets: Escape closes the one on top, also with the focus in the one under it, then the other", async ({ page, ex, events }) => {
+    await standStill(page);
+    const over = ex("side-panel", "over-the-page-live");
+    await over.getByRole("button", { name: "Open ATLAS-142" }).click();
+    const lower = page.getByRole("dialog", { name: "Verify webhook retry backoff limits" });
+    const upper = page.getByRole("dialog", { name: "Rotate the staging tokens" });
+    const link = lower.getByRole("button", { name: "Open ATLAS-143" });
+    const opens = async () => {
+      await settled(page);
+      await link.click();
+      await hasFocus(upper.getByRole("heading", { level: 2 }), "the heading of the upper sheet");
+    };
+    await opens();
+    await page.keyboard.press("Escape");
+    await upper.waitFor({ state: "detached" });
+    await hasFocus(link, "what opened the upper sheet");
+    await opens();
+    await lower.getByRole("heading", { level: 2 }).focus();
+    await page.keyboard.press("Escape");
+    await upper.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["close linked", "close linked"]);
+    await page.keyboard.press("Escape");
+    await lower.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["close linked", "close linked", "close sheet"]);
+    assert.equal(await page.locator("[inert]").count(), 0);
+  });
+
   check("a double click opens, closes and decides once, whatever stands under the second press", async ({ page, ex, events }) => {
     await page.setViewportSize(WINDOW.sheet);
     await standStill(page);
@@ -346,6 +584,7 @@ describe("Side panel", { concurrency: true }, () => {
   check("loading, missing, failed and loaded share one frame: the panel stays, focus and scroll with it", async ({ page, ex, events }) => {
     await standStill(page);
     const { panel, title, row } = parts(ex);
+    await set(page, { slow: true });
     await row(2).click();
     await panel.evaluate((e) => { e.dataset.seen = "yes"; e.querySelector("h2").dataset.seen = "yes"; });
     const frame = await box(panel);
@@ -353,8 +592,10 @@ describe("Side panel", { concurrency: true }, () => {
       assert.deepEqual([await panel.getAttribute("data-seen"), await title.getAttribute("data-seen")], ["yes", "yes"], what);
       const now = await box(panel);
       assert.deepEqual([now.x, now.width, now.height], [frame.x, frame.width, frame.height], what);
+      // Nobody decides on, or writes into, a record that could not be read.
+      const drawn = what === "loaded" ? 1 : 0;
+      assert.deepEqual([await panel.locator("> [data-part=footer]").count(), Math.min(1, await panel.locator(".dodd-panel-section").count())], [drawn, drawn], what);
     };
-    await set(page, { state: "loading" });
     await panel.getByRole("status").filter({ hasText: "Loading" }).waitFor();
     assert.equal(await panel.locator(".dodd-panel-section").count(), 0);
     await same("loading");
@@ -399,7 +640,7 @@ describe("Side panel", { concurrency: true }, () => {
     await hasFocus(title, "a part has taken its own button away");
     await row(4).focus();
     await set(page, { state: "loading" });
-    await panel.locator(".dodd-skeleton").waitFor();
+    await panel.locator("[data-part=reading]").waitFor({ state: "attached" });
     assert.equal(await focused(row(4)), true, "focus in the list is left alone");
     // Panels that stand on the page from the start took no focus.
     await page.reload();
@@ -557,6 +798,24 @@ describe("Side panel", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     await button("Retry once more").waitFor();
     assert.equal((await events()).length, 2, "a blank title is not sent");
+    // Another mission of the same project: the same key, but not the same record.
+    await page.keyboard.press("Enter");
+    await field.fill("For the first mission");
+    await page.evaluate(() => globalThis.doddMission("two"));
+    await hasFocus(button("Retry once more"), "the title of the other mission");
+    assert.deepEqual((await events()).slice(2), ["rename For the first mission"], "sent for the mission that it was typed for");
+    await end("saved");
+    assert.equal(await button("Retry once more").count(), 1, "the other mission keeps its own");
+    // A save that fails too late says so in a message, not under the title of the other mission.
+    await page.evaluate(() => globalThis.doddMission("one"));
+    await button("For the first mission").click();
+    await field.fill("Too late");
+    await page.evaluate(() => globalThis.doddMission("two"));
+    await button("Retry once more").waitFor();
+    await end("Could not save the title: the file is locked");
+    await page.locator("[data-part=toast]").filter({ hasText: "the file is locked" }).waitFor();
+    assert.deepEqual([await button("Retry once more").count(), await page.locator('[data-example="title-live"] .dodd-record-header [role=alert]').count()], [1, 0]);
+    await button("Retry once more").focus();
     await page.keyboard.press("Enter");
     await field.fill("From the next field");
     await ex("section-header", "with-a-link").getByRole("link").focus();
