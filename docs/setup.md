@@ -412,8 +412,8 @@ written. A dashboard started without `--background` prints in its own window ins
 
 When the dashboard crashes, the stock launcher restarts it up to five times and then ends; a
 launch adapter ends by its own rules. The background process ends with the launcher, and the log
-says so. `dodd update` restarts the dashboard its own way, not in the background: run
-`dodd start --background --restart` afterwards. A background start does not come back after a
+says so. **Update now**, a restart from the dashboard and `dodd update` start a dashboard that ran
+in the background in the background again. A background start does not come back after a
 reboot or a sign-out.
 
 **What it survives.** The end of the command, of the terminal it was typed in, and a kill of the
@@ -453,7 +453,9 @@ The window stays open after the dashboard stops or fails, so its last lines stay
 readable. After `dodd update` restarts the dashboard, it runs in a minimised window
 that closes when the dashboard stops, and its output (the launcher's checks,
 `ensure-native`, the dashboard) goes to `.dodd/updates/<time>-restart-<n>.log` instead,
-one file per attempt, which the update names when the start fails (the newest 10 are kept). When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
+one file per attempt, which the update names when the start fails (the newest 10 are kept). A
+dashboard that ran [in the background](#in-the-background) starts there again, without a
+window, and `dodd logs` shows its output. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
 with `ignore-scripts=true` never gets its native binary), the script runs pnpm's
 Node entry point instead.
 

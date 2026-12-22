@@ -194,6 +194,24 @@ async function unit() {
   process.kill = (pid) => { ended.push(pid - 5_000_000); now.delete(pid); };
   try { check("an end leaves out a process that got an ended one's number, and what it started", await endTree(root, { seen: [root, early], graceMs: 0, snapshot: () => new Map(now) }) && [...new Set(ended)].sort().join() === '2,3,4', ended); } finally { process.kill = kill; }
 
+  // ---- the process group: 1 is the runner and has ended, 2 lost its parent and is still in the group
+  const grouped = (r, leader) => ({ ...r, pgid: leader });
+  const endIn = async (rows, options, extra = () => []) => {
+    const live = new Map(rows.map((r) => [r.pid, r])), hit = [];
+    process.kill = (pid) => { hit.push(pid); live.delete(pid); };
+    try { return { gone: await endTree(root, { graceMs: 0, ...options, snapshot: () => new Map([...live.values(), ...extra()].map((r) => [r.pid, r])) }), hit }; } finally { process.kill = kill; }
+  };
+  const orphan = grouped(row(2, 0, 11), root.pid);
+  let end = await endIn([orphan], { seen: [root] });
+  check('an end reaches what is left of the process group', end.gone && [...new Set(end.hit)].join() === String(orphan.pid), end);
+  end = await endIn([orphan, grouped(row(1, 8, 50, 'another process'), root.pid)], { seen: [root] });
+  check('a group whose number belongs to another process is left alone', end.gone && !end.hit.length, end);
+  // On macOS the runner's own `ps` is in the runner's group, a new one in every list.
+  const me = { pid: process.pid, ppid: 0, pgid: process.pid, birth: 'me', born: 1 };
+  let lists = 0;
+  end = await endIn([me, grouped({ ...root, ppid: me.pid }, me.pid)], { leader: me, seen: [root] }, () => [grouped({ ...row(100 + ++lists, 0, 70), ppid: me.pid }, me.pid)]);
+  check('the runner does not take its own process list for something left over', end.gone && [...new Set(end.hit)].join() === String(root.pid), end);
+
   // ---- arguments
   const args = ['-d', '--port', '1234', '--timeout', '30', '--restart'];
   const flags = takeStartFlags(args);
@@ -217,14 +235,24 @@ const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^
 const env = { ...clean, DODD_NO_BROWSER: '1', DODD_SCHEDULER: '0', DODD_MCP_HTTP: '0', FIXTURE_API_KEY: envValue };
 const argv = (core, ws, args) => [path.join(core, 'ops/scripts/dodd.mjs'), ...args, '--ws', ws, '--core', core];
 /** Run a command to its end. Its pipes matter: a background start that kept them open would hang here. */
-async function dodd(core, ws, args, { timeoutMs = 180_000 } = {}) {
-  const c = spawn(process.execPath, argv(core, ws, args), { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+const dodd = (core, ws, args, opts) => node(argv(core, ws, args), opts);
+async function node(args, { timeoutMs = 180_000, env: more } = {}) {
+  const c = spawn(process.execPath, args, { cwd: tmp, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   for (const stream of [c.stdout, c.stderr]) stream.on('data', (d) => { output += d; });
   const status = await Promise.race([new Promise((resolve) => c.once('close', resolve)), sleep(timeoutMs, 'timed out', { ref: false })]);
   if (status === 'timed out') c.kill();
   return { status, output };
 }
+/** A restart from the dashboard: the updater, copied outside the core. It gives a background start 15 s here. */
+async function restartOnly(core, ws, port) {
+  const copy = path.join(tmp, 'updater.mjs');
+  fs.copyFileSync(path.join(core, 'ops/scripts/update.mjs'), copy);
+  const r = await node([copy, '--restart-only', '--ws', ws, '--core', core, '--port', String(port)], { env: { DODD_UPDATE_START_WAIT_MS: '2500' } });
+  return { ...r, state: readJson(path.join(ws, '.dodd/updates/status.json'))?.state };
+}
+/** What the updater asks before it stops: was this dashboard a background start? */
+const selects = async (core, ws, port) => JSON.parse((await node([path.join(core, 'ops/scripts/adapter-action.mjs'), 'select', '', ws, core, String(port)])).output).background;
 /** Everything below the live runner now, by OS identity. */
 function tree(ws) {
   const rows = processSnapshot();
@@ -384,6 +412,19 @@ async function adapter() {
   r = await run('start', '-d', '--restart', ...at);
   check('--restart stops, then starts again', r.status === 0 && facts().pid !== first.pid && await gone(up.rows), r);
 
+  const old = tree(ws);
+  r = await restartOnly(CORE, ws, port);
+  const again = tree(ws);
+  check('adapter: a restart from the dashboard keeps a background start in the background', r.status === 0 && r.state === 'restarted' && await listening(port) && await gone(old.rows) &&
+    again?.rows.some((x) => x.pid === facts().pid), { ...r, log: logText(ws).slice(-1500) });
+  if (process.platform === 'win32') check('... and without a window', visibleWindows(again.rows).length === 0, visibleWindows(again.rows));
+  write(path.join(ws, 'mode'), 'fail');
+  r = await restartOnly(CORE, ws, port);
+  check('adapter: one that fails says so and names the output', r.status === 1 && r.state === 'failed' && /start --background ended with 3; its output is in /.test(r.output) && !liveBackground(ws) && !await listening(port) && await gone(again.rows) &&
+    /the fixture build is missing/.test(fs.readFileSync(/its output is in (.*\.log)/.exec(r.output)[1], 'utf8')), r);
+  fs.rmSync(path.join(ws, 'mode'));
+  r = await run('start', '-d', ...at);
+
   const before = tree(ws);
   r = await run('stop', ...at);
   check('adapter: stop ends the dashboard, MCP, the helper and the runner', r.status === 0 && await gone(before.rows) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
@@ -442,6 +483,7 @@ async function adapter() {
   const foreground = run('start', ...at);
   await until(() => listening(port));
   r = await run('start', '-d', ...at);
+  check('the updater does not take a foreground start for a background one', await selects(CORE, ws, port) === false);
   check('a background start beside a foreground one starts nothing', r.status === 0 && /already runs/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
   s = await status(...at);
   check('status works for a foreground start', s.code === 0 && s.mode === 'foreground' && !part(s, 'runner'), s);
@@ -464,6 +506,34 @@ async function adapter() {
     const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)) && !sameProcess(x, old.get(x.pid)));
     const later = await until(() => backgroundRecord(ws), 6000);
     check(`an end ${when} leaves nothing running`, code === 1 && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
+  }
+
+  // The start brings up its launcher after it was asked to end, and ends itself. macOS and Linux then give the
+  // launcher another parent, so its parent no longer says whose it is. (Windows has no such request.)
+  if (process.platform !== 'win32') {
+    const late = path.join(tmp, 'late-start.mjs'), ready = path.join(tmp, 'late-ready'), started = path.join(tmp, 'late-pid');
+    write(late, `import fs from 'node:fs'; import { spawn } from 'node:child_process';
+      process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(started)}, String(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid)); process.exit(1); });
+      setInterval(() => {}, 1000); fs.writeFileSync(${JSON.stringify(ready)}, '');`);
+    const start = [ws, String(port), 'adapter/fixture-launch', late];
+    const direct = async (ask) => {
+      const runner = spawn(process.execPath, [path.join(CORE, 'ops/scripts/lib/background-runner.mjs')], { cwd: ws, env: { ...env, DODD_RUNNER_START: JSON.stringify(start) }, detached: true, stdio: 'ignore' });
+      const over = new Promise((resolve) => runner.once('exit', () => resolve(true)));
+      await until(() => fs.existsSync(ready));
+      ask(runner);
+      if (!await Promise.race([over, sleep(20_000, false, { ref: false })])) { process.kill(-runner.pid, 'SIGKILL'); throw new Error('the background process did not end within 20 s'); }
+    };
+    for (const [who, end] of [
+      ['the start command', () => startBackground({ ws, port, strategy: start[2], env, timeoutS: 0, command: [late], stop: () => until(() => fs.existsSync(ready)) })],
+      ['the background process, asked directly', () => direct((runner) => runner.kill('SIGTERM'))],
+      ['the background process, asked together with its start', () => direct((runner) => process.kill(-runner.pid, 'SIGTERM'))],
+    ]) {
+      for (const file of [ready, started]) fs.rmSync(file, { force: true });
+      await end();
+      const pid = Number(fs.readFileSync(started, 'utf8')), row = processSnapshot().get(pid);
+      if (row) process.kill(pid, 'SIGKILL');
+      check(`${who} also ends what was started after the request to end`, pid > 1 && !row && !fs.existsSync(backgroundFile(ws)), row);
+    }
   }
 
   // What cannot be written is said, and never with the log of an earlier start.
@@ -538,6 +608,12 @@ async function stock() {
 
   process.kill(first.pid, 'SIGKILL');
   check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
+  const old = tree(ws);
+  check('stock: the updater knows a background start', await selects(core, ws, port) === true);
+  r = await restartOnly(core, ws, port);
+  check('stock: a restart from the dashboard keeps a background start in the background', r.status === 0 && r.state === 'restarted' && await listening(port) && await gone(old.rows) &&
+    tree(ws)?.rows.some((x) => x.pid === facts().pid), { ...r, log: logText(ws).slice(-1500) });
+
   const before = tree(ws);
   r = await run('stop', ...at);
   check('stock: stop ends everything', r.status === 0 && await gone([...up.rows, ...before.rows]) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);

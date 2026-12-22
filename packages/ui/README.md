@@ -131,10 +131,14 @@ Only links in them are tab stops. Everything drawn has its text: run dots are na
 
 - A run that never started, or was refused, is `skipped`. A state the component does not know is drawn as a dash and called unknown; it never counts as ok.
   Use `dense` for a day or more of runs: the text then counts them ("47 runs: 46 ok, 1 failed"). `runs={null}` is "Runs unavailable", an empty list "No runs yet".
-- A health line without a `state`, and a strip without lines, are unavailable, never healthy. `loading` is a state of a line, so each keeps its place.
+  A short row is read out from the oldest to the newest run, and says so.
+- A health line without a `state` or with one the component does not know, an empty line and a strip without lines are unavailable, never healthy. Such a line
+  says "status unavailable" before its `text`, which may be the last good answer. `loading` is a state of a line, so each keeps its place.
+  With an `href` but no `detail`, the words of the line are the link.
   When all is quiet, pass one line: `{ name: 'All healthy', state: 'healthy' }`.
-- The flow chart is drawn for 14 days, up to 680px wide. The host gives the days, zeros included; a day with `null` is marked with a dash and counted in
-  the heading ("1 without a number"). Opened is an outline and closed is filled, so the two differ without colour.
+- The flow chart is drawn for 14 days, up to 680px wide. The host gives the days, zeros included; a day with `null`, one left out between two others and one
+  given twice are marked with a dash and counted in the heading ("1 without a number"); a row whose `date` can't be read is only counted there. The chart runs from the
+  first to the last day given, in any order, so pass both ends. Days more than a year apart are "Numbers unavailable". Opened is an outline and closed is filled, so the two differ without colour.
 - A summary of streams is no component of its own: a list of Progress bars with `showLabel` and an `href`, with one `--progress-label-width` (the example "a list of streams").
 
 ## Action components

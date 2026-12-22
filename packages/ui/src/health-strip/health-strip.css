@@ -53,7 +53,9 @@
 }
 
 /* Underlined at rest: without it only the colour would tell a link from a detail. */
-.dodd-health-strip a[data-part='detail'] { color: var(--dodd-color-text-secondary); border-radius: var(--dodd-radius-sm); text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+.dodd-health-strip a { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+.dodd-health-strip a[data-part='text'] { color: inherit; }
+.dodd-health-strip a[data-part='detail'] { color: var(--dodd-color-text-secondary); }
 .dodd-health-strip > [data-state='failed'] a[data-part='detail'] { color: var(--dodd-color-coral); }
 
 /* Under the words, not under the glyph, also for a detail that wraps. */
@@ -61,9 +63,10 @@
 .dodd-health-strip [data-part='below'] { flex: 1 0 100%; min-width: 0; }
 
 @media (hover: hover) {
-  .dodd-health-strip a[data-part='detail']:hover { text-decoration-thickness: var(--dodd-border-selected-bar); }
+  .dodd-health-strip a:hover { text-decoration-thickness: var(--dodd-border-selected-bar); }
 }
 
 @media (max-width: 760px), (pointer: coarse) {
-  .dodd-health-strip a[data-part='detail'] { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+  .dodd-health-strip [data-part='source']:has(> a) { align-items: center; }
+  .dodd-health-strip a { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
 }
