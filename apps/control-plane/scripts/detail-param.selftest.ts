@@ -18,6 +18,7 @@
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_SETTINGS } from "@dodd/tasks";
 import { WORK_SCOPES } from "@dodd/tasks/selectors";
 import { filterHref, many, one, projectFilter, readFilters, text, writeFilters } from "../lib/filter-params";
 import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/old-addresses";
@@ -262,12 +263,13 @@ const TASKS = {
   group: one(["project", "status", "priority", "owner", "none"], "project"),
   project: projectFilter(["CSA", "META"]),
   owner: many(["me", "agent"]),
-  status: many(["todo", "doing", "waiting", "blocked", "done", "dropped", "open", "all"], ["open"]),
+  status: many(["todo", "doing", "waiting", "blocked", "done", "dropped", "open", "closed", "all"], ["open"]),
   due: one(["overdue", "today", "week", "none"]),
+  only: one(["ready", "planned"]),
   q: text(),
   sort: one(["due", "priority", "updated", "created", "title"], "due"),
 };
-const DEFAULTS = { view: "list", group: "project", project: [], owner: [], status: ["open"], due: "", q: "", sort: "due" };
+const DEFAULTS = { view: "list", group: "project", project: [], owner: [], status: ["open"], due: "", only: "", q: "", sort: "due" };
 
 check("filters read from the address: comma lists, none for unfiled, defaults filled in", () => {
   assert.deepEqual(readFilters(TASKS, ""), DEFAULTS);
@@ -312,21 +314,21 @@ const REDIRECTS: [string, string | null][] = [
   ["view=list", "/tasks"],
   ["scope=overdue&view=list", "/tasks?due=overdue"],
   ["view=list&scope=open", "/tasks"],
-  ["view=list&scope=ready", "/tasks?owner=agent&status=todo"],
-  ["view=list&scope=overdue-ready", "/tasks?due=overdue&owner=agent&status=todo"],
-  ["view=list&scope=overdue-workable", "/tasks?due=overdue"],
+  ["view=list&scope=ready", "/tasks?owner=agent&status=todo&only=ready"],
+  ["view=list&scope=overdue-ready", "/tasks?due=overdue&owner=agent&status=todo&only=ready"],
+  ["view=list&scope=overdue-workable", "/tasks?due=overdue&status=todo,doing"],
   ["view=list&scope=due-today", "/tasks?due=today"],
-  ["view=list&scope=due-week", "/tasks?due=week"],
+  ["view=list&scope=due-week", "/tasks?due=week&status=todo,doing"],
   ["view=list&scope=in-progress", "/tasks?status=doing"],
   ["view=list&scope=waiting", "/tasks?status=waiting"],
   ["view=list&scope=blocked", "/tasks?status=blocked"],
-  ["view=list&scope=planned", "/tasks"],
+  ["view=list&scope=planned", "/tasks?only=planned"],
   ["scope=nonsense", "/tasks"],
   ["unfiled=1", "/tasks?project=none"],
   ["view=list&scope=overdue&unfiled=1", "/tasks?due=overdue&project=none"],
   ["show=all", "/tasks?status=all"],
-  ["view=list&show=done&task=T-0003", "/tasks?task=T-0003&status=done"],
-  ["view=list&scope=ready&show=all", "/tasks?owner=agent&status=todo"],
+  ["view=list&show=done&task=T-0003", "/tasks?task=T-0003&status=closed"],
+  ["view=list&scope=ready&show=all", "/tasks?owner=agent&status=todo&only=ready"],
   ["view=today&scope=overdue", "/tasks?due=overdue"],
   ["owner=ai&label=ui&q=run&group=priority&project=CSA", "/tasks?owner=agent&label=ui&q=run&group=priority&project=CSA"],
   ["", null],
@@ -336,10 +338,10 @@ const REDIRECTS: [string, string | null][] = [
 
 check("old Tasks addresses have their new ones, once, and the new page reads them in full", () => {
   for (const [from, to] of REDIRECTS) {
-    assert.equal(tasksRedirect(from), to, from || "(bare)");
+    assert.equal(tasksRedirect(from, DEFAULT_SETTINGS.statuses), to, from || "(bare)");
     if (to === null) continue;
     const query = to.split("?")[1] ?? "";
-    assert.equal(tasksRedirect(query), null, `${to} redirects again`);
+    assert.equal(tasksRedirect(query, DEFAULT_SETTINGS.statuses), null, `${to} redirects again`);
     const kept = new URL(filterHref(TASKS, to), ORIGIN).searchParams;
     for (const [name, value] of new URLSearchParams(query)) assert.equal(kept.get(name), value, `${to}: ${name} is not read`);
   }

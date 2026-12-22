@@ -29,7 +29,7 @@ const url = (query = "") => `${dashboard.base}/projects${query}`;
 /** With the key: a click right after the button appeared is taken for the second half of a double click. */
 const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
 /** The list behind a number has as many tasks as the number says. */
-const expectTasks = (page, n) => eventually(async () => assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), n));
+const expectTasks = (page, n) => eventually(async () => assert.equal(await page.getByRole("group", { name: "Tasks", exact: true }).locator(".dodd-row").count(), n));
 const line = (page) => page.locator(".topbar p");
 const loose = (page) => line(page).getByRole("link", { name: "6 tasks without a project" });
 /** With focus on the link in the line, no box around it cuts its ring. With the key: after a click, focus set by a script draws none. */
@@ -102,7 +102,7 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(box.height >= 44, `the link is ${box.height}px high`);
     await page.touchscreen.tap(box.x + box.width / 2, box.y + 4);
   } else await loose(page).click();
-  await page.waitForURL("**/tasks?**unfiled=1");
+  await page.waitForURL("**/tasks?project=none");
   await expectTasks(page, 6);
   // More of them than the first view of Tasks shows.
   const clean = writeLabels(ws, Array(12).fill("OLD"));
