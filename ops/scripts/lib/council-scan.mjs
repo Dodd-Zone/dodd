@@ -247,10 +247,11 @@ function save(file, result) {
 
 /**
  * The one call for other scripts: check <head> of pull request <pr> of <repo> and return the result that was saved. The work runs in a child
- * process with a time limit, so nothing in a pull request can hold up the caller, and the child's error output is dropped. Never throws.
+ * process with a time limit, so nothing in a pull request can hold up the caller, and the child's error output is dropped. It runs in the core's own folder,
+ * so the settings that name a file or folder have to be full paths. Never throws.
  */
 export function scanPullRequest({ repo, pr, head, env = process.env, timeoutMs = LIMITS.runMs + 30_000 }) {
-  const r = spawnSync(process.execPath, [path.join(CORE_ROOT, 'ops', 'scripts', 'council-scan.mjs'), '--worker', '--repo', repo, '--pr', String(pr), '--sha', head], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(CORE_ROOT, 'ops', 'scripts', 'council-scan.mjs'), '--worker', '--repo', repo, '--pr', String(pr), '--sha', head], { cwd: CORE_ROOT, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   try {
     const result = JSON.parse(r.stdout);
     if (!r.error && validResult(result) && result.repo === repo && result.pr === Number(pr) && result.head === head) return result;

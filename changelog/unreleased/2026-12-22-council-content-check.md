@@ -10,5 +10,5 @@ summary: "A council PASS now also needs a clean check of the pull request's cont
 - **Leak scan:** an invalid line in the word list is reported without quoting it.
 
 ## Upgrade steps
-- **Before:** only on a machine that records council verdicts with `council-status.mjs`: set `LEAK_SCAN_DENYLIST_FILE` to the path of your private word list (a UTF-8 text file outside every repository, one word per line) and `LEAK_SCAN_DENYLIST_MIN_TERMS` to the number of words in it, for example as user environment variables. `DODD_HOME` must name the workspace. Without them `council-status.mjs` refuses a PASS and says which setting is missing.
+- **Before:** only on a machine that records council verdicts with `council-status.mjs`: set `LEAK_SCAN_DENYLIST_FILE` to the full path of your private word list (a UTF-8 text file outside every repository, one word per line) and `LEAK_SCAN_DENYLIST_MIN_TERMS` to the number of words in it, for example as user environment variables. `DODD_HOME` must name the workspace. Without them `council-status.mjs` refuses a PASS and says which setting is missing.
 - **Verify:** on such a machine, `node <core>/ops/scripts/council-scan.mjs --repo <owner/name> --pr <n> --sha <head>` for an open pull request of yours prints `clean`.

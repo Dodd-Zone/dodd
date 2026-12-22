@@ -217,8 +217,8 @@ for (const [name, bad] of [
 }
 
 // --- the command and the call for other scripts
-const cli = (args, e = {}) => {
-  const c = spawnSync(process.execPath, [path.join(HERE, 'council-scan.mjs'), ...args], { env: { ...env, ...e }, encoding: 'utf8', windowsHide: true });
+const cli = (args, e = {}, cwd = undefined) => {
+  const c = spawnSync(process.execPath, [path.join(HERE, 'council-scan.mjs'), ...args], { cwd, env: { ...env, ...e }, encoding: 'utf8', windowsHide: true });
   heard.push(c.stdout, c.stderr, onDisk());
   return c;
 };
@@ -235,6 +235,15 @@ check('the command: not checked is exit 3, with the reason', c.status === 3 && c
 check('the command: a usage error is exit 2', cli(['--repo', REPO, '--pr', '7']).status === 2 && cli([...args('clean'), '--force']).status === 2);
 c = cli([...args('clean'), '--worker'], { LEAK_SCAN_DENYLIST_FILE: at('bad.txt') });
 check('an invalid list line is not quoted by the child process', JSON.parse(c.stdout).reason === 'list-invalid' && c.stderr === '', c);
+// Windows looks for a program in the folder of the process too, unless this variable is set, as an agent's shell does.
+const started = at('started');
+fs.mkdirSync(started);
+if (process.platform === 'win32') fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'hostname.exe'), path.join(started, 'git.exe'));
+const searched = Object.fromEntries(Object.keys(env).filter((k) => /^NoDefaultCurrentDirectoryInExePath$/i.test(k)).map((k) => [k, undefined]));
+forget();
+pull('clean');
+c = cli(args('clean'), searched, started);
+check('the installed git is used, whatever the folder holds in which the command is started', c.status === 0 && /: clean\n/.test(c.stdout), c);
 pull('file');
 const called = scanPullRequest({ repo: REPO, pr: 7, head: SHA.file, env });
 check('scanPullRequest returns the result it saved', called.verdict === 'found' && JSON.stringify(called) === JSON.stringify(readResult(file)), called);

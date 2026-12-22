@@ -346,7 +346,8 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   post the FIX on the approved commit too, or push a new commit: a FIX only on the merge commit is gone
   when the same merge is made again. A PR that changes `ci.yml`, or whose tier is heavier now than the one
   reviewed, is reviewed again, and so is a rebase, a squash or a conflict solved by hand. CI runs on the new head as always;
-  the evidence pack stays the one of the reviewed commit. After a release, a merge of a `stage` commit from before it needs a review.
+  the evidence pack stays the one of the reviewed commit, and
+  so does the content check: the new head does not get one of its own yet. After a release, a merge of a `stage` commit from before it needs a review.
   When a lookup fails, nothing is posted and the next run tries again. The reasons are in the job's log and under
   `carries` in its `last-run.json`. The commits are fetched, never checked out, into
   `.dodd/cache/council-queue-reporter/repo.git`, which can be deleted at any time. It needs git 2.38 or newer.
@@ -422,7 +423,7 @@ It reads GitHub, posts nothing, and exits 0 (clean), 1 (found), 2 (usage) or 3 (
 CI stays as it is.
 
 - **Setting it up (once per machine that records a PASS).** Without these a PASS is refused, and the message names the missing one:
-  - `LEAK_SCAN_DENYLIST_FILE`: the path of the word list, a UTF-8 text file outside every repository, in the format the leak
+  - `LEAK_SCAN_DENYLIST_FILE`: the full path of the word list, a UTF-8 text file outside every repository, in the format the leak
     scan reads. Only this file counts here, not `LEAK_SCAN_DENYLIST` and not a list in a pack folder.
   - `LEAK_SCAN_DENYLIST_MIN_TERMS`: the number of words the list must at least have, so that a shortened list is noticed.
   - `DODD_HOME`: the workspace that keeps the results (a scheduled job uses its `DODD_WORKSPACE_ROOT`).
