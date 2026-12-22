@@ -429,7 +429,7 @@ async function adapter() {
 async function stock() {
   // The stock launcher and its supervisor from a copy of the scripts; install steps and Next are stand-ins.
   const core = path.join(tmp, 'fixture core');
-  for (const dir of ['ops/scripts', 'packages/core-lib/src']) fs.cpSync(path.join(CORE, dir), path.join(core, dir), { recursive: true });
+  for (const dir of ['ops/scripts', 'packages/core-lib/src', 'packages/lessons/src']) fs.cpSync(path.join(CORE, dir), path.join(core, dir), { recursive: true });
   for (const f of ['stop-running.mjs', 'stop-running.ps1']) write(path.join(core, 'apps/control-plane', f), fs.readFileSync(path.join(CORE, 'apps/control-plane', f), 'utf8'));
   write(path.join(core, 'package.json'), '{"type":"module","name":"fixture","version":"0.50.1","packageManager":"pnpm@9.15.0"}');
   write(path.join(core, 'ops/scripts/ensure-native.mjs'), '');
