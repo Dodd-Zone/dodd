@@ -1,0 +1,50 @@
+/* The page kit's list page (components/page/ListPage.tsx): its width, the room between its parts, the filters' dropdown and the place of
+   the side panel. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
+.dodd-page { --input-height: var(--dodd-size-control); min-width: 0; }
+.dodd-page > [data-part='list'] { container-type: inline-size; min-width: 0; }
+/* The toolbar's line is the first row's, too. */
+.dodd-page .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows']) { margin-top: calc(-1 * var(--dodd-border-width)); }
+.dodd-page .dodd-alert { margin-block: var(--dodd-space-md); }
+.dodd-page [data-part='rows'] > .dodd-empty { margin-top: var(--dodd-space-md); }
+
+/* The page itself; the same list inside another page brings no room of its own. */
+main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xxl); }
+@media (min-width: 761px) {
+  main:has(> .dodd-page) { overflow-y: auto; }
+  /* The scrollbar takes its width from the page's own room, so the rows end in line with the top bar with and without it. */
+  .canvas:has(> main > .dodd-page) { container-type: inline-size; }
+  main > .dodd-page { padding-inline-end: calc(var(--frame-px) + 100% - 100cqi); }
+}
+
+@media (min-width: 1241px) {
+  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--dodd-space-lg); align-items: start; }
+}
+
+/* ---- A filter: "Status: Open" ---- */
+.dodd-filter { --filter-name: ''; }
+.dodd-filter > button {
+  min-height: var(--dodd-size-control);
+  border-color: var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+}
+.dodd-filter > button > :first-child::before { color: var(--dodd-color-text-secondary); content: var(--filter-name); white-space: pre; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-page { --input-height: var(--dodd-size-control-phone); }
+  .dodd-filter > button { min-height: var(--dodd-size-control-phone); }
+}
+
+/* ---- Where the toolbar folds, as in toolbar.css ---- */
+@container (max-width: 750px) {
+  /* The rows are cards there, each in a frame of its own. */
+  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom: 0; }
+  /* The open filters stand under the buttons that come after them, so Tab goes there last. */
+  .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
+  /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a
+     moment later, so that a press on what moved still lands. */
+  .dodd-page .dodd-toolbar > [data-part='tools']:has([data-part='end'] button) > [data-part='search'] { transition: flex-basis 0s 300ms; }
+  .dodd-page .dodd-toolbar > [data-part='tools']:has([data-part='end'] button) > [data-part='search']:focus-within { flex-basis: 100%; transition: none; }
+}

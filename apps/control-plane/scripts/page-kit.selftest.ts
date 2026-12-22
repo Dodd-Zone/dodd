@@ -1,0 +1,104 @@
+// Self-test: the parts of the page kit that need no browser (lib/pages, frames of components/page).
+//   - a page's loader never throws: a failed read has the page's own fields blank, and says what failed and why;
+//   - it lets the page go out before it reads;
+//   - the fields of a list say which rows match, and a link with several projects or an unknown value still works;
+//   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
+//   - the example page is no route of a normal build.
+// The rest is in e2e/specs/27-page-kit.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NONE, readFilters } from "../lib/filter-params";
+import { ALL, choose, everything, isSet, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
+import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
+
+interface Item { title: string; project: string; state: string }
+const ITEMS: Item[] = [
+  { title: "Retry failed payouts", project: "ATLAS", state: "doing" },
+  { title: "Write the notes", project: "BOREAL", state: "todo" },
+  { title: "Close the ledger", project: NONE, state: "done" },
+];
+const FIELDS = {
+  q: search<Item>("Search", (r) => [r.title, r.project]),
+  project: choose<Item>("Project", ["ATLAS", "BOREAL", NONE], (r) => r.project, "No project"),
+  status: pick<Item>("Status", { open: "Open", done: "Done" }, (r) => (r.state === "done" ? "done" : ["open", r.state]), "open"),
+  sort: order<Item>({ title: ["Title", (a, b) => a.title.localeCompare(b.title)], last: ["Last", (a, b) => b.title.localeCompare(a.title)] }, "title"),
+};
+const titles = (address: string) => matching(FIELDS, readFilters(specOf(FIELDS), address), ITEMS).map((r) => r.title.split(" ")[0]);
+
+test("the address says which rows a list has, and in which order", () => {
+  assert.deepEqual(titles(""), ["Retry", "Write"], "Open is the first value");
+  assert.deepEqual(titles("?status=all&sort=last"), ["Write", "Retry", "Close"]);
+  assert.deepEqual(titles("?status=all&project=ATLAS,none"), ["Close", "Retry"]);
+  assert.deepEqual(titles("?status=all&q=FAILED+atlas"), ["Retry"], "every word, in any of the row's words");
+  assert.deepEqual(titles("?status=nonsense&project=GONE&q=++"), ["Retry", "Write"], "what the page doesn't know is dropped");
+  assert.deepEqual(matching(FIELDS, everything(FIELDS), ITEMS).length, 3);
+  assert.equal(FIELDS.project.options.at(-1)!.label, "No project");
+  assert.deepEqual([isSet(FIELDS.status, "open"), isSet(FIELDS.status, ALL), isSet(FIELDS.project, []), isSet(FIELDS.project, ["ATLAS"]), isSet(FIELDS.q, "a")], [false, true, false, true, true]);
+});
+
+test("a loader never throws, and a failed read is not an empty one", async () => {
+  const good = await pageLoader("items", { rows: [] as Item[] }, () => ({ rows: ITEMS, counts: { waiting: null } }))();
+  assert.deepEqual([good.rows.length, good.partial, good.counts, good.error], [3, [], { waiting: null }, undefined]);
+  const bad = await pageLoader("items", { rows: [] as Item[] }, () => { throw new Error("no such folder"); })();
+  assert.deepEqual([bad.rows, bad.error], [[], { name: "items", reason: "no such folder" }]);
+  assert.ok(Date.parse(bad.asOf) > 0);
+  const gone = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+  await assert.rejects(pageLoader("items", {}, () => { throw gone; })(), "notFound() reaches a page that awaits its loader");
+});
+
+test("a loader that reads without giving way starts once the page had its turns", async () => {
+  let turns = 0;
+  let at = -1;
+  const count = () => { turns += 1; if (at < 0) setImmediate(count); };
+  setImmediate(count);
+  const view = pageLoader("items", {}, () => { at = turns; return {}; })();
+  assert.equal(at, -1);
+  await view;
+  assert.ok(at >= 30, `it began after ${at} turns`);
+});
+
+test("a number without an earlier one says so", () => {
+  assert.deepEqual(sinceYesterday(5, 3), { change: { by: 2, since: "since yesterday" } });
+  assert.deepEqual([sinceYesterday(5, null), sinceYesterday(null, 3)], [{ note: "No comparison yet" }, {}]);
+});
+
+test("a list says whether it is empty, filtered away, failed or read in part", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { ListPage } = await import("../components/page/ListPage");
+  const { Row } = await import("@dodd/ui");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
+  const draw = (over: Partial<PageView<{ rows: Item[] }>>, query = "", more = {}) => {
+    const view = { rows: ITEMS, partial: [], counts: {}, asOf: "2026-12-22T10:00:00Z", ...over };
+    const list = h(ListPage<{ rows: Item[] }>, { view, noun: ["item", "items"], layout: { status: 80 }, fields: FIELDS, row: (r) => h(Row, { key: r.title, title: r.title, href: "/x" }), ...more });
+    const html = renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, list)));
+    return { rows: html.match(/class="dodd-row"/g)?.length ?? 0, count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1], html };
+  };
+  const full = draw({});
+  assert.deepEqual([full.rows, full.count], [2, "2 of 3"]);
+  const inside = draw({}, "?project=BOREAL&status=all", { fixed: { project: "ATLAS" } });
+  assert.deepEqual([inside.rows, inside.count, inside.html.includes("Project: ")], [1, "1 of 1", false], "a fixed project is not the address's");
+  const first = draw(undefined as never, "?project=GONE", { view: undefined });
+  assert.match(first.html, /dodd-skeleton.*Loading items/s);
+  assert.match(first.html, /aria-label="Project: GONE"/, "the toolbar is there before the rows, with the project of the link");
+  assert.deepEqual([first.count, /No items/.test(first.html)], [undefined, false]);
+  assert.match(draw({ rows: [] }).html, /No items yet/);
+  assert.match(draw({}, "?q=zzz").html, /No items match these filters.*Clear filters/s);
+  assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");
+  const failed = draw({ rows: [], error: { name: "items", reason: "no such folder" } });
+  assert.match(failed.html, /Items could not be read.*no such folder/s);
+  assert.deepEqual([failed.count, /No items/.test(failed.html)], ["–", false]);
+  const part = draw({ partial: [{ name: "a.md", reason: "bad header", item: true }, { name: "b.md", reason: "bad header", item: true }] });
+  assert.match(part.html, /2 items could not be read/);
+  assert.equal(part.rows, 2);
+  assert.doesNotMatch(draw({ rows: [], partial: [{ name: "a.md", reason: "bad header", item: true }] }).html, /No items/);
+});
+
+test("the example page is no route of a normal build", async () => {
+  delete process.env.DODD_EXAMPLE_PAGES;
+  const { default: config } = (await import("../next.config.mjs")) as { default: { pageExtensions?: string[] } };
+  assert.equal(config.pageExtensions, undefined);
+});

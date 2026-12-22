@@ -4,8 +4,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-page-reads-")));
 process.env.DODD_HOME = root;
@@ -134,6 +136,24 @@ void (async () => {
   assert.deepEqual(one, two);
   assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 13, "each pull request was asked for once");
   assert.equal(cached().length, 13, "both roadmaps' states are kept");
+
+  // A page of the kit: its heading and its list ask for the same data, which is read once per request.
+  const { createElement: h } = await import("react");
+  // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+  const { pageLoader } = await import("../lib/pages/page-view");
+  const { renderToPipeableStream } = createRequire(import.meta.url)("next/dist/compiled/react-server-dom-webpack/server.node") as { renderToPipeableStream: (el: unknown, map: object) => { pipe: (to: PassThrough) => PassThrough } };
+  let reads = 0;
+  const load = pageLoader("reads", { rows: [] as string[] }, (scope: string) => ({ rows: [`${scope} read ${++reads}`] }));
+  const Part = async ({ scope }: { scope: string }) => h("p", null, (await load(scope)).rows[0]);
+  const request = async () => {
+    let sent = "";
+    for await (const part of renderToPipeableStream(h("div", null, h(Part, { scope: "a" }), h(Part, { scope: "a" })), {}).pipe(new PassThrough())) sent += part;
+    return sent;
+  };
+  assert.equal((await request()).match(/a read 1/g)?.length, 2, "both parts have the one read");
+  assert.match(await request(), /a read 2/, "the next request reads again");
+  assert.equal(reads, 2);
 
   feed.close();
   console.log("page-reads selftest: ok");
