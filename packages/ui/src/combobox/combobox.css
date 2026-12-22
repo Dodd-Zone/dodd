@@ -12,17 +12,14 @@
   --_inset: calc(var(--dodd-space-md) - var(--dodd-border-width));
   position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--_gap);
-  height: auto;
-  min-height: var(--_height);
   /* Room for the icon at the end, also beside a second line of chips. */
   padding: 0 calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)) 0 var(--_inset);
   cursor: text;
 }
 .dodd-combobox:dir(rtl) > [data-part='frame'] { padding: 0 var(--_inset) 0 calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)); }
-.dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { padding-block: calc(var(--dodd-space-xs) + var(--dodd-border-width)); }
+.dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { flex-wrap: wrap; height: auto; padding-block: calc(var(--dodd-space-xs) + var(--dodd-border-width)); }
 
 .dodd-combobox > [data-part='frame'] > svg {
   position: absolute;
@@ -41,7 +38,7 @@
   box-sizing: border-box;
   min-width: 0;
   /* As high as the frame with its edge, so that the target is the whole height. */
-  height: var(--_height);
+  align-self: stretch;
   margin: calc(-1 * var(--dodd-border-width)) 0;
   padding: 0;
   border: 0;
@@ -50,7 +47,7 @@
   font: inherit;
   text-overflow: ellipsis;
 }
-.dodd-combobox [data-part='chip'] ~ [data-part='control'] { height: var(--dodd-space-xl); }
+.dodd-combobox [data-part='chip'] ~ [data-part='control'] { align-self: center; height: var(--dodd-space-xl); }
 .dodd-combobox [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
 .dodd-combobox > [data-part='frame']:has(> [data-part='control'][aria-expanded='false']:focus-visible) {
   outline: var(--dodd-focus-width) solid var(--dodd-focus-color);

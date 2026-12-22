@@ -8,6 +8,7 @@ import { Row, RowList } from '../row/Row.tsx';
 import type { ListOption } from '../select/options.ts';
 import { Select } from '../select/Select.tsx';
 import { emit, type Example } from './actions.tsx';
+import { posted } from './inputs.tsx';
 
 const LONG = 'Check idempotency keys before retrying webhook deliveries to every connected workspace and its archived projects';
 const named = (...labels: string[]): ListOption[] => labels.map((label) => ({ value: label.toLowerCase(), label }));
@@ -78,8 +79,6 @@ function InDialog(): ReactElement {
     </>
   );
 }
-
-const posted = (form: HTMLFormElement): string => Array.from(new FormData(form), ([k, v]) => `${k}=${String(v)}`).join('&');
 
 function NativeForm(): ReactElement {
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); emit(posted(e.currentTarget)); };

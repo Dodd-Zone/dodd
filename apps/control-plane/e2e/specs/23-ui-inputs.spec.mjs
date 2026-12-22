@@ -258,7 +258,7 @@ describe("Choice chips", { concurrency: true }, () => {
     await press("Load the default");
     assert.equal(await chosen(), "owner=all", "nobody has picked: the default counts");
     await press("Take it away");
-    await example.getByText("Me", { exact: true }).click();
+    await example.getByRole("radio", { name: "Me", exact: true }).check();
     await press("Load the default");
     assert.equal(await chosen(), "owner=me");
     await press("Reset");

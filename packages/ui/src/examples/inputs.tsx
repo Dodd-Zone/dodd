@@ -76,7 +76,8 @@ function RevertingSwitch(): ReactElement {
   );
 }
 
-const posted = (form: HTMLFormElement): string => {
+/** What a form sends, in one text. */
+export const posted = (form: HTMLFormElement): string => {
   const all: string[] = [];
   new FormData(form).forEach((v, k) => all.push(`${k}=${String(v)}`));
   return all.join('&');

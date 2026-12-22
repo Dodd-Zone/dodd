@@ -382,7 +382,8 @@ describe("on a phone", { concurrency: true }, () => {
   }, { view: "phone" });
 
   check("44px targets, 16px text, nothing cut or wider than the screen", async ({ page }) => {
-    for (const c of FAMILY) await expectTargets(page, { min: 44, scope: `[data-component="${c}"]` });
+    // The title of a row is a stretched link: its target is the row, which 24-ui-rows measures.
+    for (const c of FAMILY) await expectTargets(page, { min: 44, scope: `[data-component="${c}"]`, allow: ".dodd-row a[data-part=title]" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     const sizes = await page.locator(FAMILY.map((c) => `[data-component="${c}"] [data-part=control]`).join()).evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
