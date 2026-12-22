@@ -10,7 +10,7 @@ import { publishOutcome } from "@dodd/core-lib/outcomes";
 import { folderState } from "@dodd/core-lib/state-layout";
 import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { TextDecoder } from "node:util";
-import { loadTaskSettings, openTaskStore, recordActivity, type TaskProject } from "@dodd/tasks";
+import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type TaskProject } from "@dodd/tasks";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { discoveryBudget } from "./discovery.ts";
@@ -82,6 +82,8 @@ export interface ProjectIdentity {
   key: string; name: string; status: "registered" | "legacy"; purpose?: string; kind?: string;
   aliases: string[]; description?: string; link?: string;
   repositories?: { id: string; remote: string }[];
+  /** On a legacy identity: IDs of broken task files that were left out of the old-label lookup. */
+  unreadTasks?: string[];
 }
 export interface ProjectSignals {
   project?: string;
@@ -135,7 +137,9 @@ export interface KnowledgeRead {
 }
 type Source = KnowledgeSource & { origin: SourceDescriptor["origin"]; external?: { dir: string; id: string }; rootPrimary?: number };
 type ProjectRoot = { p: TaskProject; dir: string; repoId?: string; contentDir?: string };
-interface Snapshot { projects: TaskProject[]; manifests: Map<string, ManifestRecord>; registry: ProjectContextRegistry; registryPresent: boolean; areas: Set<string>; sources: Source[]; discoveryTruncated: boolean }
+interface Snapshot { projects: TaskProject[]; manifests: Map<string, ManifestRecord>; registry: ProjectContextRegistry; registryPresent: boolean; areas: Set<string>; sources: Source[]; discoveryTruncated: boolean;
+  /** Broken task files the last old-label lookup left out. */
+  unreadTasks?: string[] }
 interface LoadedSource { descriptor: SourceDescriptor; text?: string }
 interface ReadBudget { remaining: number }
 const digest = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
@@ -384,9 +388,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       s.sources.push(source);
     }
   }
-  function legacyLabels(): string[] {
+  /** `unread` names the broken task files: their labels are unknown, and they do not stop the others' lookup. */
+  function legacyLabels(): { labels: string[]; unread: string[] } {
     const content = path.join(root, "content");
     const legacy = new Set<string>();
+    const unread = new Set<string>();
     let remainingBytes = MAX_SOURCE_READ_BYTES;
     // Discover only historical project labels, never use defaultProject as a grant.
     const tasks = path.join(content, "tasks");
@@ -400,15 +406,15 @@ export function createProjectContextService(options: { workspaceRoot: string; no
           const size = fs.statSync(file).size;
           if (size > remainingBytes) throw new Error("task label read budget");
           remainingBytes -= size;
-          const text = textOf(readBounded(file, 128 * 1024).bytes);
-          const head = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-          if (!head) continue;
-          const data = parseYaml(head[1]) as { project?: unknown } | null;
-          if (typeof data?.project === "string" && data.project.trim()) legacy.add(data.project.trim());
+          const { bytes } = readBounded(file, 128 * 1024);
+          let data: Record<string, unknown>;
+          try { data = taskFileData(textOf(bytes)); }
+          catch { unread.add(/^T-\d+/i.exec(name)![0].toUpperCase()); continue; }
+          if (typeof data.project === "string" && data.project.trim()) legacy.add(data.project.trim());
         }
       } catch { throw new ProjectContextError("settings_invalid", "Historical task project labels cannot be read safely."); }
     }
-    return [...legacy];
+    return { labels: [...legacy], unread: [...unread] };
   }
   function identity(s: Snapshot, p: TaskProject): ProjectIdentity {
     const profile = s.registry.projects[p.key], manifest = s.manifests.get(p.key)?.manifest;
@@ -421,12 +427,26 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function explicitMatches(s: Snapshot, query: string): ProjectIdentity[] {
     if (typeof query !== "string" || !norm(query) || query.length > 200) throw new ProjectContextError("input_invalid", "A project key, name, or alias is required.");
     const hits = projectMatches(s.projects.map((p) => identity(s, p)), query);
-    if (!hits.length) for (const label of legacyLabels()) if (norm(label) === norm(query)) hits.push({ key: label, name: label, status: "legacy", aliases: [] });
+    if (!hits.length) {
+      const { labels, unread } = legacyLabels();
+      s.unreadTasks = unread.length ? unread : undefined;
+      for (const label of labels) if (norm(label) === norm(query)) hits.push({ key: label, name: label, status: "legacy", aliases: [], ...(unread.length ? { unreadTasks: unread } : {}) });
+    }
     return hits;
+  }
+  /** For a refusal after an old-label lookup: the name may be in a task file that was left out. */
+  function leftOut(s: Snapshot): { note: string; details?: { unreadTasks: string[] } } {
+    const unread = s.unreadTasks;
+    if (!unread) return { note: "" };
+    const what = unread.length === 1 ? "1 task file" : `${unread.length} task files`;
+    return { note: ` ${what} could not be read and was left out: ${unread.slice(0, 10).join(", ")}${unread.length > 10 ? ", ..." : ""}.`, details: { unreadTasks: unread } };
   }
   function resolveIn(s: Snapshot, query: string): ProjectIdentity {
     const hits = explicitMatches(s, query);
-    if (!hits.length) throw new ProjectContextError("project_unknown", "No registered or historical task project matches this name.");
+    if (!hits.length) {
+      const { note, details } = leftOut(s);
+      throw new ProjectContextError("project_unknown", `No registered or historical task project matches this name.${note}`, details);
+    }
     if (hits.length > 1) throw new ProjectContextError("project_ambiguous", "This project name is ambiguous; use a unique project identity.", { candidates: hits.map(({ key, name, status }) => ({ key, name, status })) });
     return hits[0];
   }
@@ -509,13 +529,13 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (unresolvable) return { status: "conflict" as const, candidates: choices };
     if (choices.length > 1 || (candidate && unrecognized) || (candidate && candidate.repos.size > 1)) {
       const sameSignal = choices.every(({ reasons }) => reasons.length === 1 && reasons[0] === choices[0].reasons[0]);
-      return { status: ambiguous && sameSignal && !unrecognized ? "ambiguous" as const : "conflict" as const, candidates: choices };
+      return { status: ambiguous && sameSignal && !unrecognized ? "ambiguous" as const : "conflict" as const, candidates: choices, ...leftOut(s).details };
     }
     if (!candidate) {
       const text = signals.text?.slice(0, 1000).toLocaleLowerCase("en-US");
       const suggestions = text ? s.projects.map((p) => identity(s, p)).filter((p) => [p.name, ...p.aliases].some((name) => text.includes(norm(name))))
         .slice(0, 10).map(({ key, name }) => ({ key, name })) : [];
-      return { status: "unknown" as const, candidates: choices, suggestions };
+      return { status: "unknown" as const, candidates: choices, suggestions, ...leftOut(s).details };
     }
     const publicProject = candidate.project;
     const repositoryId = [...candidate.repos][0];
@@ -523,8 +543,12 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   }
   function resolveForWrite(project: string, signals: Omit<ProjectSignals, "project">) {
     if (signals.localPath === undefined && signals.linkedProjects === undefined) return project;
-    const result = resolveSignals(snapshot(), { ...signals, project }, undefined, true);
-    if (result.status !== "resolved") throw new ProjectContextError("project_conflict", "Project signals do not identify one write target.", { candidates: result.candidates });
+    const s = snapshot();
+    const result = resolveSignals(s, { ...signals, project }, undefined, true);
+    if (result.status !== "resolved") {
+      const { note, details } = leftOut(s);
+      throw new ProjectContextError("project_conflict", `Project signals do not identify one write target.${note}`, { candidates: result.candidates, ...details });
+    }
     return result.project.key;
   }
   function selectReadProject(s: Snapshot, args: ReadSignals, roots?: ProjectRoot[]): ProjectIdentity {
@@ -547,7 +571,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const selection = resolveSignals(s, { project, localPath, linkedProjects }, roots);
     if (selection.status === "resolved") return selection.project;
     const code = selection.status === "ambiguous" ? "project_ambiguous" : selection.status === "conflict" ? "project_conflict" : "project_unknown";
-    throw new ProjectContextError(code, "The supplied signals must identify one project.", { candidates: selection.candidates });
+    const { note, details } = leftOut(s);
+    throw new ProjectContextError(code, `The supplied signals must identify one project.${note}`, { candidates: selection.candidates, ...details });
   }
 
   function addRootSources(s: Snapshot, p: ProjectIdentity, roots: ProjectRoot[]) {
@@ -848,7 +873,10 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     for (const query of record.evidence?.projects ?? []) {
       const hits = explicitMatches(s, query);
       if (hits.length !== 1 || hits[0].key !== record.project) conflicts.push(...hits.map(({ key, name, status }) => ({ key, name, status })));
-      if (!hits.length) throw new ProjectContextError("project_conflict", "The project named when this proposal was made no longer resolves.", { candidates: [] });
+      if (!hits.length) {
+        const { note, details } = leftOut(s);
+        throw new ProjectContextError("project_conflict", `The project named when this proposal was made no longer resolves.${note}`, { candidates: [], ...details });
+      }
     }
     for (const linked of record.evidence?.linkedProjects ?? []) {
       const hits = linkedMatches(s, linked);

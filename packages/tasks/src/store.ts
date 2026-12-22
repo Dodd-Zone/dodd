@@ -176,12 +176,24 @@ function damageOf(text: string): string | null {
   const t = text.replace(/^\uFEFF/, "");
   if (!t.trim()) return "the file is empty";
   if (t.includes("\0")) return "it holds zero bytes, as after a power cut";
-  if (/^<{7}(?:\s|$)/.test(t)) return "it starts with a Git conflict";
+  // Blank lines first hide the frontmatter: every reader of a task file looks for --- on the first line only.
+  const lines = t.split("\n");
+  const first = lines.findIndex((l) => l.trim());
+  if (/^<{7}(?:\s|$)/.test(lines[first])) return "it starts with a Git conflict";
+  if (first > 0 && /^\uFEFF?---[ \t]*(?:ya?ml|json)?[ \t\r]*$/i.test(lines[first])) return "its frontmatter does not start on the first line";
   if (!/^---(?!-)/.test(t)) return null;
   const parts = frontmatterParts(t);
   if (!parts) return "its frontmatter has no closing ---";
   const data = readData(parts);
   return data == null || (typeof data === "object" && !Array.isArray(data)) ? null : "its frontmatter has no fields (name: value)";
+}
+
+/** A task file's frontmatter, for a reader that does not open the store. Throws where the store would show the file
+ *  as broken. */
+export function taskFileData(text: string): Record<string, unknown> {
+  const damage = damageOf(text);
+  if (damage) throw new Error(damage);
+  return splitFrontmatter(text).data;
 }
 
 /** The first key in a broken file's frontmatter: up to the closing ---, or the first empty line without one. The
