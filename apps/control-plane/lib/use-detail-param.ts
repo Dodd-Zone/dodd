@@ -10,9 +10,11 @@
 //   close()    the ✕, Escape and the phone's Back (D17): when the entry before
 //              this one is a page of this app, go back to it, so a task opened
 //              from a mission closes onto the mission and a later Back does not
-//              reopen what was just closed. Otherwise (a deep link, a new tab,
-//              an entry from another site) replace the address with this page
-//              without the record, so closing never leaves the app.
+//              reopen what was just closed. An entry of this same page counts
+//              only when it is this address without the record, so a filter
+//              changed while the record was open stays. Otherwise (also a deep
+//              link, a new tab, an entry from another site) replace the address
+//              with this page without the record, so closing never leaves the app.
 //
 // "The entry before" is read from the Navigation API (navigation.entries()),
 // which lists this origin's entries only. A browser without it gets replace.
@@ -34,6 +36,13 @@ type NavigationLike = {
   traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
 };
 
+/** A comparable form of an address: the path and the sorted query. */
+function key(u: URL): string {
+  const q = new URLSearchParams(u.search);
+  q.sort();
+  return `${u.pathname}?${q.toString()}`;
+}
+
 /** `href` (absolute or relative to the page) without the record's parameter(s), as path and query. */
 export function withoutParam(href: string, param: string | string[], base = "http://x/"): string {
   const u = new URL(href, base);
@@ -44,8 +53,9 @@ export function withoutParam(href: string, param: string | string[], base = "htt
 
 /**
  * The entry that closing the record goes back to, or null when the address is to be replaced instead: no
- * record in the address, no earlier entry of this app (/api/ answers are not pages), or an earlier entry
- * that is this page with the same record still open (a view switch kept it), where Back would not close it.
+ * record in the address, or no earlier entry of this app (/api/ answers are not pages). An earlier entry of
+ * this same page counts only when it is this address without the record: where anything else differs (a
+ * filter changed while the record was open, another record, the record still open) Back would undo it.
  */
 export function backEntry(param: string | string[], nav: NavigationLike | undefined, here: string): Entry | null {
   const names = [param].flat();
@@ -55,7 +65,7 @@ export function backEntry(param: string | string[], nav: NavigationLike | undefi
   if (!entry?.url) return null;
   const prev = new URL(entry.url);
   if (prev.origin !== now.origin || prev.pathname.startsWith("/api/")) return null;
-  if (prev.pathname === now.pathname && names.every((p) => prev.searchParams.get(p) === now.searchParams.get(p))) return null;
+  if (prev.pathname === now.pathname && key(prev) !== key(new URL(withoutParam(here, param, here), here))) return null;
   return entry;
 }
 

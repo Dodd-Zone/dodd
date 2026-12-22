@@ -2,10 +2,11 @@
 // (lib/filter-params.ts), the old Tasks addresses (lib/tasks-redirects.ts) and
 // the Inspector's overlay form (the v0.52 phone bug hunt, B01 to B03).
 //   - withoutParam drops the record's parameter(s) and keeps the rest of the query;
-//   - close goes Back to the entry before when it is any page of this app (a task
-//     opened from a mission closes onto the mission, D17); after a deep link, in
-//     a new tab, after another site and without the Navigation API it replaces,
-//     so closing never leaves the app;
+//   - close goes Back to the entry before when it is another page of this app (a
+//     task opened from a mission closes onto the mission, D17), or this page's
+//     own address without the record; after a filter change, a deep link, in a
+//     new tab, after another site and without the Navigation API it replaces, so
+//     a changed filter stays and closing never leaves the app;
 //   - opening from the list pushes one entry, moving between records replaces it;
 //   - filters: comma lists, `none`, defaults left out, unknown values dropped,
 //     written with replaceState, the open record kept;
@@ -123,6 +124,18 @@ check("an entry that still shows the record is replaced, or ✕ would not close 
   assert.deepEqual(close(["/?task=T-0003", "/tasks?task=T-0003"]), ["back to /?task=T-0003"]);
 });
 
+check("a filter changed while the record was open stays: replace, not Back", () => {
+  assert.deepEqual(close(["/tasks?view=list", "/tasks?view=list&q=run&task=T-0003"]), ["replace /tasks?view=list&q=run"]);
+  assert.deepEqual(close(["/tasks?q=old&view=list", "/tasks?view=list&q=new&task=T-0003"]), ["replace /tasks?view=list&q=new"]);
+  assert.deepEqual(close(["/system?status=failing", "/system?job=notes-digest"], "job", { shallow: true }), ["replaceState /system"]);
+  // Unchanged, in another order and encoding, is still the list.
+  assert.deepEqual(close(["/tasks?status=todo,doing&view=list", "/tasks?view=list&status=todo%2Cdoing&task=T-0003"]), ["back to /tasks?status=todo,doing&view=list"]);
+});
+
+check("another record on the same page is not gone back to", () => {
+  assert.deepEqual(close(["/tasks?task=T-0001", "/tasks?task=T-0002"]), ["replace /tasks"]);
+});
+
 check("an address that names no record is never a reason to leave the page", () => {
   // The Inbox shows its first note beside the list with no ?note= in the address.
   assert.deepEqual(close(["/", "/inbox"], "note"), ["replace /inbox"]);
@@ -132,6 +145,8 @@ check("the array form: any of the names counts, all of them are dropped", () => 
   assert.deepEqual(close(["/review", "/review/activation?group=a&state=new"], ["group", "state"]), ["back to /review"]);
   assert.deepEqual(close(["/review/activation?group=a&state=new"], ["group", "state"]), ["replace /review/activation"]);
   assert.deepEqual(close(["/review/activation?group=a&state=new", "/review/activation?group=a&state=new"], ["group", "state"]), ["replace /review/activation"]);
+  assert.deepEqual(close(["/review/activation", "/review/activation?group=a&state=new"], ["group", "state"]), ["back to /review/activation"]);
+  assert.deepEqual(close(["/review/activation", "/review/activation?kind=skill&group=a&state=new"], ["group", "state"]), ["replace /review/activation?kind=skill"]);
 });
 
 check("a second press before the first lands asks for the same entry, not one further", () => {

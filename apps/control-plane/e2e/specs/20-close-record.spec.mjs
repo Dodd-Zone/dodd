@@ -69,6 +69,23 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
 
   if (phone) return; // the record covers the list, so there is no moving between records
 
+  // A filter changed while the record is open stays when it closes: the list's old entry is not gone back to.
+  await go("/tasks?view=list");
+  await page.locator(`[data-register-row="${id}"] a.rg-row-link`).click();
+  await opened();
+  const search = page.getByRole("searchbox", { name: "Search tasks" });
+  await search.fill(title);
+  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
+  await page.locator("button.rg-ins-close").filter({ visible: true }).first().click();
+  const searchKept = async () => {
+    const url = new URL(page.url());
+    assert.deepEqual([url.pathname, url.searchParams.get("task"), url.searchParams.get("q")], ["/tasks", null, title]);
+    assert.equal(await search.inputValue(), title);
+  };
+  await eventually(searchKept);
+  await page.waitForTimeout(500); // a navigation back would have landed by now
+  await searchKept();
+
   // Moving between records replaces the entry: one close (and one Back) returns to the list.
   for (const [list, row, close] of [
     ["/tasks?view=list", "[data-register-row] a.rg-row-link", "button.rg-ins-close"],

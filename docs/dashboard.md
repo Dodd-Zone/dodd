@@ -201,9 +201,10 @@ The look is Carbon, the v0.50 design system.
   the list adds a history entry, so Back (a phone's back gesture) closes it; switching to
   another record replaces it, so one Back still returns to the list. The ✕ and Escape go
   back to the page of the dashboard you came from: the list, or the mission a task was
-  opened from. After a deep link, in a new tab, after another site, and in a browser without
-  the Navigation API, they replace the address with the list instead, so closing never
-  leaves the dashboard. Today, a
+  opened from. They stay on the page and only drop the record when the entry before is the
+  same page with anything else in its address (a filter or search changed while the record
+  was open is kept), after a deep link, in a new tab, after another site, and in a browser
+  without the Navigation API, so closing never leaves the dashboard. Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
