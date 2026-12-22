@@ -116,7 +116,7 @@ List every proposal in the report's "Proposed promotions" section. The user appr
 This step covers the items this period's sessions added or changed. **The full pass** (both queues whole, every lesson's validity, the rules and memories, project knowledge and its shared sources, stale content, cleanup) **is `dodd:maintain`**, run monthly from the `maintenance-review` job's report. Point the user to it when the queues are large or the report lists many findings.
 
 - Read the new items: `node <core>/ops/scripts/lessons.mjs queue` and `node <core>/ops/scripts/proposals.mjs list`.
-- An item with "the user asks for changes" waits for you first: do what the note says. For a candidate, edit its source, and the next intake shows the new version; for an idea, or when the source can't be edited, suggest the improved draft or write a new candidate, and say so in your suggestion.
+- An item with "the user asks for changes" waits for you first: do what the note says. For a candidate, edit its source, and the next intake shows the new version; for an idea, or when the source can't be edited, suggest the improved draft or write a new candidate, and say so in your suggestion. Answer a note once: it stays on the item, so skip an item whose suggestion does already what the note says.
 - Cluster them with each other and with what is already queued or already a lesson.
 - Check whether a proposal is already built (the CHANGELOGs, the code) before suggesting done; cite where.
 

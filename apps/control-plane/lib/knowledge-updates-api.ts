@@ -31,7 +31,10 @@ const BROWSER_ONLY: Record<string, string> = {
  */
 export function knowledgeUpdateResponse(input: unknown, workspaceRoot: string, options: { ownerClick?: boolean } = {}): { status: number; body: unknown } {
   const parsed = Input.safeParse(input);
-  if (!parsed.success) return { status: 400, body: { code: "input_invalid", error: "Invalid update request. Review the proposal before explicitly confirming application." } };
+  if (!parsed.success) {
+    const declines = (input as { action?: unknown } | null)?.action === "decline";
+    return { status: 400, body: { code: "input_invalid", error: declines ? "Invalid decline. It needs the project, the update's id and the digest it was shown with; the reason is optional." : "Invalid update request. Review the proposal before explicitly confirming application." } };
+  }
   const ownersOnly = BROWSER_ONLY[parsed.data.action];
   if (ownersOnly && options.ownerClick !== true) return { status: 403, body: { code: "browser-only", error: ownersOnly } };
   try {

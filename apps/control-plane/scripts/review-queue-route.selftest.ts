@@ -370,6 +370,25 @@ async function main() {
       assert.deepEqual([again.status, again.body.alreadyDeclined, again.body.declined], [200, true, first]);
       const q = await loadReviewQueue();
       assert.deepEqual([q.items.some((i) => i.id === label), q.unread, await loadReviewItem(label)], [false, [], { status: "decided", id: label, decidedAt: new Date(first.at).toISOString() }]);
+      // It opens from the history, also without its file, and stays closed.
+      const opened = (await send({ path: "/api/knowledge-updates", body: { action: "get", project: "AA", proposalId: id } }));
+      assert.deepEqual([opened.status, opened.body.status, opened.body.currentDigest === ""], [200, "declined", gone]);
+      const apply = await send({ path: "/api/knowledge-updates", body: { action: "apply", project: "AA", proposalId: id, reviewedDigest: call.body.expected, confirmed: true } });
+      assert.deepEqual([apply.status, apply.body.reason, apply.body.at], [409, "decided", new Date(first.at).toISOString()]);
+      restore(clean);
+    }
+    // Applying it was interrupted: Decline closes it once Apply can't finish it any more.
+    const label = `update:AA/${proposed.id}`, inList = async () => (await loadReviewQueue()).items.find((i) => i.id === label)!, choices = async () => (await inList()).actions.map((a) => a.id);
+    for (const [write, word, holds] of [[() => put(file, "# Notes\nAnother edit.\n"), "Interrupted: the file changed since", "other"], [() => fs.rmSync(at(file)), "A file isn't available", "unknown"], [() => put(file, "x".repeat(1_048_577)), "A file is too large", "unknown"]] as [() => void, string, string][]) {
+      put(`.dodd/knowledge-updates/${proposed.id}.receipt.json`, { status: "intent", nextDigest: proposed.nextDigest });
+      assert.deepEqual(await choices(), ["apply"], "the file is as it was: Apply finishes it");
+      write();
+      const v = await full(label), call = reviewRequest(v.item.actions[0], { reason: "No." }), before = snapshot();
+      assert.deepEqual([v.item.state.word, v.item.actions.map((a) => a.id), v.files.map((f) => f.holds)], [word, ["decline"], [holds]]);
+      const done = await send(call), declined = done.body.declined as { by: string; warning: string };
+      assert.deepEqual([done.status, declined.by, declined.warning], [200, "me", "Applying it had begun, so part of it may be written."]);
+      assert.deepEqual(changed(before, snapshot()), [`.dodd/knowledge-updates/${proposed.id}.receipt.json`], "the file stays as it is");
+      assert.equal((await loadReviewItem(label)).status, "decided");
       restore(clean);
     }
     const interrupted = { path: "/api/knowledge-updates", body: { action: "decline", project: "BB", id: set.id, expected: set.revisionSetDigest } };
@@ -425,6 +444,45 @@ async function main() {
     assert.doesNotMatch(JSON.stringify(broken.body), /\.dodd|[A-Za-z]:[\\/]/);
     restore(clean);
   });
+  await check("Reject several: done means stored with this reason by the owner; one rejected before in another way is refused, the same request twice isn't", async () => {
+    const clean = snapshot(), path = "/api/review/reject-several", items = ["candidate:c-new", "proposal:p-1"].map(shown), body = { items, reason: "Not this month." };
+    type Refused = { id: string; reason: string; message: string }[];
+    for (const [note, decidedBy] of [[undefined, undefined], ["Not this month.", undefined], ["Another reason.", "me"]] as const) {
+      lessons.rejectCandidate(workspace, "c-new", { note, decidedBy });
+      lessons.rejectProposal(workspace, "p-1", note, { decidedBy });
+      const before = snapshot(), r = await send({ path, body }), refused = r.body.refused as Refused;
+      assert.deepEqual([r.status, r.body.done, refused.map((x) => [x.id, x.reason])], [200, [], items.map((i) => [i.id, "decided"])], `${note} ${decidedBy}`);
+      assert.ok(refused.every((x) => /already decided \(rejected\)\. Nothing was done\.$/.test(x.message)));
+      assert.deepEqual(changed(before, snapshot()), []);
+      restore(clean);
+    }
+    assert.deepEqual((await send({ path, body })).body, { done: items.map((i) => i.id), refused: [], outcomeFailed: [] });
+    const once = snapshot();
+    assert.deepEqual((await send({ path, body })).body, { done: items.map((i) => i.id), refused: [], outcomeFailed: [] }, "the very same request");
+    assert.deepEqual(changed(once, snapshot()), []);
+    restore(clean);
+  });
+  await check("Reject several names a rejection whose tracked outcome couldn't be written; the same request writes it later", async () => {
+    const clean = snapshot(), call = { path: "/api/review/reject-several", body: { items: ["candidate:c-new", "proposal:p-1"].map(shown), reason: "No." } };
+    put("content/outcomes", "a file where the folder belongs");
+    const failed = await send(call);
+    assert.deepEqual([failed.body.done, failed.body.outcomeFailed, stored("candidate:c-new").status], [["candidate:c-new", "proposal:p-1"], ["candidate:c-new"], "rejected"]);
+    fs.rmSync(at("content/outcomes"));
+    const again = await send(call);
+    assert.deepEqual([again.body.done, again.body.outcomeFailed, [...snapshot().keys()].filter((f) => f.startsWith("content/outcomes/")).length], [["candidate:c-new", "proposal:p-1"], [], 1]);
+    restore(clean);
+  });
+  await check("Reject several waits once for a list that stays locked: the rest isn't tried, and every one is named with \"Try again\"", async () => {
+    const { rejectSeveral } = await import("../lib/review-decisions");
+    const clean = snapshot(), items = ["proposal:p-1", "candidate:c-new", "candidate:c-known", "proposal:p-2"].map(shown), waitMs = 300;
+    fs.writeFileSync(at(".dodd/lessons/queue.json.lock"), "{}");
+    const before = snapshot(), from = Date.now(), r = rejectSeveral({ items, reason: "No." }, { waitMs }), took = Date.now() - from;
+    assert.deepEqual([r.done, r.refused.map((x) => [x.id, x.reason])], [["proposal:p-1"], items.slice(1).map((i) => [i.id, "error"])]);
+    assert.ok(r.refused.every((x) => /Try again\.$/.test(x.message)));
+    assert.ok(took >= waitMs && took < 2 * waitMs, `one wait, not one per item: ${took} ms`);
+    assert.deepEqual(changed(before, snapshot()), [".dodd/proposals/queue.json"], "only the one before it");
+    restore(clean);
+  });
   await check("Reject several takes 1 to 50 candidates and ideas, each once, and a reason within the limit; anything else writes nothing", async () => {
     const one = shown("proposal:p-1"), before = snapshot();
     for (const [body, error] of [
@@ -457,10 +515,10 @@ async function main() {
       const now = await of();
       assert.deepEqual([now.count, { ...now.item, changesAsked: null }], [before.count, before.item], "the same item, the same version, still waiting");
       assert.deepEqual([now.item.changesAsked, (await full(id)).item.changesAsked], [first, first]);
-      if (id !== "candidate:c-held") assert.match(seen(), /Name the file\./);
+      assert.match(seen(), /Name the file\./, `an agent reads it, a held back candidate's too: ${id}`);
       assert.equal((await send(reviewRequest(ask, { note: "Shorter, please." }))).status, 200, "it is still the version that was shown");
       assert.equal((await of()).item.changesAsked?.note, "Shorter, please.");
-      if (id !== "candidate:c-held") assert.ok(!seen().includes("Name the file."), "agents get the last one");
+      assert.ok(!seen().includes("Name the file."), "agents get the last one");
       assert.ok([...snapshot()].some(([f, { bytes }]) => f.startsWith(".dodd/") && bytes.includes("Name the file.") && bytes.includes("Shorter, please.")), "both are kept");
       if (!id.startsWith("update")) {
         editItem(id.startsWith("proposal") ? ".dodd/proposals/queue.json" : ".dodd/lessons/queue.json", ref(before.item), (x) => { x.draft.summary += " In a.md."; });
@@ -475,7 +533,11 @@ async function main() {
       assert.match(String(r.body.error), error);
     }
     const interrupted = await send({ path: "/api/review/ask-for-changes", body: { id: `update:BB/${set.id}`, expected: set.revisionSetDigest, note: "x" } });
-    assert.deepEqual([interrupted.status, interrupted.body.reason, /finish it first/.test(String(interrupted.body.error))], [409, undefined, true]);
+    assert.deepEqual([interrupted.status, interrupted.body.reason, /Decide on it in Review\.$/.test(String(interrupted.body.error))], [409, undefined, true]);
+    assert.ok(!cli("lessons.mjs", "queue").includes("c-held"), "a held back one without a note isn't offered");
+    const long = spawnSync(process.execPath, [path.join(APP, "..", "..", "ops", "scripts", "proposals.mjs"), "reject", "p-1", "--note", "x".repeat(801), "--ws", workspace], { encoding: "utf8", windowsHide: true });
+    assert.deepEqual([long.status !== 0, long.stderr.trim().split("\n").length], [true, 1], long.stderr);
+    assert.match(long.stderr, /The reason must be at most 800 characters; this one has 801\./);
     assert.deepEqual(changed(clean, snapshot()), []);
   });
   await check("no other caller writes there: no browser, another origin, another site, a host that isn't trusted", async () => {
@@ -852,7 +914,7 @@ async function main() {
       closeContentWatchers();
     }
   });
-  await check("an undecided update that can't be shown any more is named: its record is damaged, or its project renamed; an applied one isn't", async () => {
+  await check("an undecided update that can't be shown any more is named: its record is damaged, its project renamed, or a file of an interrupted set gone; an applied one isn't", async () => {
     const clean = snapshot(), gone = (id: string) => queue.items.map((i) => i.id).filter((x) => x !== id);
     const moveFile = () => fs.renameSync(at("content/projects/aa/a-new.md"), at("content/projects/aa/a-other.md"));
     // Without its file it can still be declined, unless its record isn't whole either.
@@ -864,6 +926,7 @@ async function main() {
     for (const [act, id, reason] of [
       [damage, `update:AA/${proposed.id}`, "1 undecided knowledge update can't be shown: its record is damaged."],
       [renameProject, `update:BB/${set.id}`, "1 undecided knowledge update can't be shown: the project was renamed or removed."],
+      [() => fs.renameSync(at("content/projects/bb/b-one.md"), at("content/projects/bb/b-other.md")), `update:BB/${set.id}`, "1 interrupted knowledge update can't be shown: a file of it can't be read here now. Bring it back, then reconcile the update."],
     ] as [() => void, string, string][]) {
       act();
       const q = await loadReviewQueue();

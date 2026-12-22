@@ -158,8 +158,12 @@ if (cmd === 'intake') {
   const r = L.mergeProposal(WS, resolveCid(rest[0]), resolveCid(rest[1]));
   console.log(`Merged into "${r.draft.title}" (${r.mentions.length} mention(s) now).`);
 } else if (cmd === 'reject') {
-  L.rejectProposal(WS, resolveCid(rest[0]), opt('--note') ?? '');
-  console.log('Rejected.');
+  try {
+    L.rejectProposal(WS, resolveCid(rest[0]), opt('--note') ?? '');
+    console.log('Rejected.');
+  } catch (e) {
+    fail(e.message);
+  }
 } else if (cmd === 'done') {
   try {
     const r = L.markProposalDone(WS, resolveCid(rest[0]), { ref: opt('--ref') ?? '', note: opt('--note') ?? '' });

@@ -154,7 +154,7 @@ check("Ask for changes: on a candidate, an idea and an update that an agent can 
     assert.match(a.effect, /^Keeps your note with it for the next agent that .*\. It waits here as before\.$/);
   }
   const memory = { source: { kind: "memory", path: "m.md" } };
-  for (const r of [question(), lesson(), group("change"), inbound(), update("interrupted", {}), update("interrupted", { set: true }), update("unavailable", undefined, { declinable: { digest: D("c"), set: false } }), candidate(memory, { staging: true, held: true })]) assert.equal(offered(r), undefined, reviewItem(r).id);
+  for (const r of [question(), lesson(), group("change"), inbound(), update("interrupted", {}), update("interrupted", { set: true }), update("unavailable", undefined, { declinable: { digest: D("c"), set: false, file: "gone" } }), candidate(memory, { staging: true, held: true })]) assert.equal(offered(r), undefined, reviewItem(r).id);
   const asked = { note: "Name the log.", at: DAY(8) };
   for (const r of [candidate({}, { changesAsked: asked }), proposal({}, { changesAsked: asked }), update("proposed", {}, { changesAsked: asked })]) assert.deepEqual([reviewItem(r).changesAsked, reviewItem(r).decidable, buildReviewQueue({ records: [r] }).count], [asked, true, 1]);
 });
@@ -174,21 +174,30 @@ check("lessons: more reach is called an escalation; a file that isn't valid or i
   assert.equal(action(lesson({ kind: "removal", current: null, currentDigest: null }), "approve").label, "Approve removal");
 });
 
-check("updates: Apply only what was shown in full and still fits; Decline also when it doesn't, never an interrupted one", () => {
-  const decline = { action: "decline", project: "AA", id: "u-1", expected: D("c") }, gone = update("unavailable", undefined, { declinable: { digest: D("c"), set: false } });
-  assert.deepEqual([ids(update("proposed", {})), ids(update("interrupted", {}))], [["apply", "decline"], ["apply"]]);
-  for (const [r, why] of [[update("proposed", { complete: false }), /longer than Review shows/], [update("conflict", { changedElsewhere: true }), /^A file changed since/], [gone, /^A file it changes isn't available/]] as [ReviewRecord, RegExp][]) {
+check("updates: Apply only what was shown in full and still fits; Decline also when it doesn't, an interrupted one only when Apply can't finish it", () => {
+  const decline = { action: "decline", project: "AA", id: "u-1", expected: D("c") }, out = (file: string, more: object = {}) => update("unavailable", undefined, { declinable: { digest: D("c"), set: false, file, ...more } }), gone = out("gone");
+  assert.deepEqual([ids(update("proposed", {})), ids(update("interrupted", {})), ids(update("interrupted", { complete: false }))], [["apply", "decline"], ["apply"], []], "Decline would be refused while Apply can finish it");
+  const changedSince = update("interrupted", { changedElsewhere: true });
+  for (const [r, why, word, begun] of [
+    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Pending/], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^Blocked/],
+    [gone, /^A file it changes isn't available any more/, /^A file isn't available$/], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/],
+    [changedSince, /A file changed since/, /^Interrupted: the file changed since$/, true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, true],
+  ] as [ReviewRecord, RegExp, RegExp, boolean?][]) {
     const i = reviewItem(r);
     assert.deepEqual([ids(r), i.decidable, bodyOf(i.actions[0]), i.actions[0].optional], [["decline"], true, decline, ["reason"]]);
     assert.match(i.effect, why);
-    assert.match(i.effect, /Closes it for good without applying it: nothing in the project's knowledge changes\.$/);
+    assert.match(i.state.word, word);
+    assert.equal(i.effect.startsWith("Applying it was interrupted, so part of it may be written. "), !!begun, i.effect);
+    assert.match(i.effect, begun ? /Closes it for good: the file stays as it is now\.$/ : /Closes it for good without applying it: nothing in the project's knowledge changes\.$/);
   }
+  assert.ok(!reviewItem(changedSince).actions.some((a) => a.id === "ask-changes"), "a note on it would be refused");
   assert.match(action(update("proposed", { set: true }, { paths: ["a.md", "b.md"] }), "decline").effect, /all 2 files together/);
   assert.equal(reviewRequest(action(gone, "decline"), { reason: " Old " }).body.reason, "Old");
   assert.ok(!("reason" in reviewRequest(action(gone, "decline"), { reason: " " }).body), "a reason is the owner's to give");
   assert.deepEqual(bodyOf(action(update("proposed", {}), "apply")), { action: "apply", project: "AA", proposalId: "u-1", reviewedDigest: D("c"), confirmed: true });
   assert.deepEqual(ids(update("interrupted", { set: true })), ["reconcile"]);
-  for (const r of [update("interrupted", { changedElsewhere: true }), update("proposed", undefined)]) assert.deepEqual([ids(r), reviewItem(r).decidable], [[], false]);
+  assert.deepEqual(ids(update("interrupted", { set: true, changedElsewhere: true })), ["reconcile"], "a set is never declined once applying it has begun");
+  assert.deepEqual([ids(update("proposed", undefined)), reviewItem(update("proposed", undefined)).decidable], [[], false]);
   const q = buildReviewQueue({ records: [gone, update("applied", {}, { id: "u-2" }), update("conflict", { changedElsewhere: true }, { id: "u-3", receipt: "applied" }), update("declined", undefined, { id: "u-4" }), update("unavailable", undefined, { id: "u-5" })] });
   assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 1], "applied and declined ones and sets changed after applying aren't waiting");
 });

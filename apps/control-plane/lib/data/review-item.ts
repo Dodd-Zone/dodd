@@ -139,7 +139,7 @@ function updatePanel({ update: u }: UpdateRecord): Panel | null {
   let reason: string, digest: string, files: ReviewFile[];
   if (u.declinable) {
     const stored = readStoredUpdate(WORKSPACE_ROOT, u.project, u.id);
-    if (stored.digest !== u.declinable.digest || stored.receipt || stored.declined) return null;
+    if (stored.digest !== u.declinable.digest || stored.declined || (stored.receipt?.status ?? null) !== (u.declinable.begun ? "intent" : null)) return null;
     ({ reason, digest } = stored);
     files = stored.files.map((f) => file(f, "unknown"));
   } else {

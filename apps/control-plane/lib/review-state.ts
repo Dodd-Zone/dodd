@@ -93,8 +93,9 @@ export function reviewState(m: Pick<ReviewModel, "status" | "receipt" | "files">
   }
 }
 
-/** The word for one file in a set. */
-export function fileOutcomeWord(file: Pick<ReviewFile, "outcome">, receipt: ReviewModel["receipt"]): string {
+/** The word for one file in a set. A file that is gone has an empty digest (a declined update still opens then). */
+export function fileOutcomeWord(file: Pick<ReviewFile, "outcome"> & Partial<Pick<ReviewFile, "currentDigest">>, receipt: ReviewModel["receipt"]): string {
+  if (file.currentDigest === "") return "Not available any more";
   if (file.outcome === "conflict") return "Changed elsewhere";
   if (receipt?.status === "intent") return file.outcome === "applied" ? "Written" : "Unknown: the write may have started";
   if (receipt) return file.outcome === "applied" ? "Written" : "Original kept";

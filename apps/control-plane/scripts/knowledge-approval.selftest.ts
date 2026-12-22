@@ -111,6 +111,8 @@ async function main() {
   } finally {
     delete process.env.DODD_ALLOW_REMOTE_WRITES;
   }
+  const invalid = await post(BROWSER, { ...decline, expected: "x" });
+  assert.deepEqual([invalid.status, /^Invalid decline\./.test(invalid.body.error), /apply|application/.test(invalid.body.error)], [400, true, false], "an invalid decline is told about a decline");
   assert.equal(stateFiles(), undecided, "a refused decline writes nothing");
   assert.equal((await post(BROWSER, decline)).status, 200);
   assert.equal((await post(BROWSER, { action: "apply", project: "AA", proposalId: next.body.id, reviewedDigest: next.body.nextDigest, confirmed: true })).body.reason, "decided", "a declined update is never applied");

@@ -350,7 +350,7 @@ const update: Adapter<UpdateRecord> = {
     const origin = u.review?.origin;
     return {
       title: `Apply ${quote(u.reason)} to the knowledge of ${project}?`, project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
-      state: u.declinable ? { word: "A file isn't available", role: "warn" } : { word, role },
+      state: u.declinable ? { word: OUT_OF_REACH[u.declinable.file].word, role: "warn" } : declineBegun(u) ? { word: "Interrupted: the file changed since", role } : { word, role },
       askedBy: origin ? { kind: "source", ref: origin, label: `The app ${origin.slice(origin.indexOf("/") + 1)}`, href: null } : null,
       blocked: whyNotApplied(u) ?? undefined,
     };
@@ -361,24 +361,33 @@ const update: Adapter<UpdateRecord> = {
     if (u.status === "interrupted" && r?.set) {
       return [act("reconcile", "Reconcile", "Checks which files were written. It is done when all of them were, and waits here again when none was.", post(route, { action: "reconcile", ...body }), { primary: true })];
     }
-    const why = whyNotApplied(u), files = u.paths.length;
+    const why = whyNotApplied(u), files = u.paths.length, begun = declineBegun(u);
     return [
       ...(why ? [] : [act("apply", "Apply", `Writes ${files === 1 ? "the file" : `the ${files} files`} as shown.`, post(route, { action: "apply", ...body, reviewedDigest: shown, confirmed: true }), { primary: true, needs: ["reviewed"] })]),
-      // An interrupted one may be written in part: it is finished first.
-      ...(u.status === "interrupted" ? [] : [act("decline", "Decline", `${why ? `${why} ` : ""}Closes it for good without applying it${files === 1 ? "" : `, all ${files} files together`}: nothing in the project's knowledge changes.`,
+      // An interrupted one is declined only when Apply can't finish it any more.
+      ...(u.status === "interrupted" && !begun ? [] : [act("decline", "Decline", begun ? `Applying it was interrupted, so part of it may be written. ${why} Closes it for good: the file stays as it is now.`
+        : `${why ? `${why} ` : ""}Closes it for good without applying it${files === 1 ? "" : `, all ${files} files together`}: nothing in the project's knowledge changes.`,
         post(route, { action: "decline", project: u.project, id: u.id, expected: shown }), { primary: !!why, optional: ["reason"] })]),
       // An agent can't read the update itself once a file of it is gone.
       ...(u.status === "interrupted" || !r ? [] : [askChanges(`update:${u.project}/${u.id}`, shown, "reads this project's updates")]),
     ];
   },
 };
+/** A file of an update can't be used from here: what the item's state and its Decline say. */
+const OUT_OF_REACH: Record<NonNullable<ProjectUpdateSummary["declinable"]>["file"], { word: string; why: string }> = {
+  gone: { word: "A file isn't available", why: "A file it changes isn't available any more, so it can't be applied." },
+  large: { word: "A file is too large", why: "A file it changes is larger than 1 MiB now, so it can't be applied." },
+  other: { word: "A file can't be changed here", why: "A file it changes can't be read or changed here now, so it can't be applied." },
+};
+/** Applying its one file was interrupted, and Apply can't finish it any more: the file is neither the old nor the new one. */
+const declineBegun = (u: ProjectUpdateSummary) => !!u.declinable?.begun || (u.status === "interrupted" && !!u.review?.changedElsewhere && !u.review.set);
 /** Why an update that waits can't be applied now, or null when it can. */
 function whyNotApplied(u: ProjectUpdateSummary): string | null {
-  if (!u.review) return "A file it changes isn't available any more, so it can't be applied.";
+  if (!u.review) return OUT_OF_REACH[u.declinable?.file ?? "gone"].why;
   if (u.status === "conflict" || u.review.changedElsewhere) return "A file changed since this was proposed, so it can't be applied. Ask for a new proposal.";
   return u.review.complete ? null : "A change in it is longer than Review shows, so it can't be approved here.";
 }
-/** Waits for the owner: open, or undecided with a file that is gone, which can still be declined. */
+/** Waits for the owner: open, or undecided with a file that can't be used here, which can still be declined. */
 export const updateWaits = (u: ProjectUpdateSummary) => isOpen(u) || !!u.declinable;
 
 const activation: Adapter<ActivationRecord> = {
