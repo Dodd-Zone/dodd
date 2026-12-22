@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addLinkFrom, getInboxNote, saveInboxNote, type InboxNoteDoc } from "@/lib/api-client";
 import { KindDot } from "@/components/ui/Chips";
 import { ItemPicker } from "@/components/library/ItemPicker";
+import { withoutLink, withRelated } from "@/lib/related-text";
 import type { Item, BacklinkItem } from "@/lib/types";
 import { askConfirm } from "@/components/shell/AppDialog";
 
@@ -23,27 +24,6 @@ const WIKI = /\[\[([^\]|\n]+?)(?:\|([^\]\n]+))?\]\]/g;
 function wikiTo(id: string, title: string): string {
   const label = title.replace(/[\]|\n]/g, " ").trim();
   return `[[${id.replace(/\.md$/i, "")}${label ? `|${label}` : ""}]]`;
-}
-
-/** Add "- [[link]]" to the "## Related" list at the end, starting one if needed. */
-function withRelated(body: string, link: string): string {
-  const text = body.replace(/\s+$/, "");
-  const lines = text.split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (/^##\s+Related\s*$/i.test(lines[i])) return `${text}\n- ${link}\n`;
-    if (/^#{1,2}\s/.test(lines[i])) break;
-  }
-  return `${text}${text ? "\n\n" : ""}## Related\n\n- ${link}\n`;
-}
-
-/** Remove one link: its whole line when it is a list item of its own. */
-function withoutLink(body: string, raw: string): string {
-  const lines = body.split("\n");
-  const i = lines.findIndex((l) => l.includes(raw));
-  if (i < 0) return body;
-  if (lines[i].trim().replace(/^[-*]\s+/, "") === raw) lines.splice(i, 1);
-  else lines[i] = lines[i].replace(raw, "").replace(/\s{2,}/g, " ");
-  return lines.join("\n").replace(/## Related\s*$/i, "").replace(/\s+$/, "\n");
 }
 
 function valueText(v: unknown): string {

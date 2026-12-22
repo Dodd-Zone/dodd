@@ -139,6 +139,7 @@ const suites = [
   { name: 'control-plane page frame selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/page-frame.selftest.ts'] },
   { name: 'control-plane Carbon theme selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/theme.selftest.ts'] },
   { name: 'control-plane inbox selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/inbox.selftest.ts'] },
+  { name: 'control-plane related list selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/related-text.selftest.ts'] },
   { name: 'control-plane old urls selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/old-urls.selftest.ts'] },
   { name: 'control-plane inbound archive selftest', cwd: '../../apps/control-plane', args: ['--conditions=react-server', '--import', 'tsx', 'scripts/inbound-archive.selftest.ts'] },
   '../../packages/core-lib/src/pack-tools.selftest.mjs',
