@@ -32,6 +32,13 @@ export function putChangesAsked(kind, item, text) {
   (item.history ??= []).push({ event: "changes-asked", at, note });
 }
 
+/** Merge another item into this one with `change`: a note about it as it was stays one about what it is then. */
+export function keepChangesAsked(kind, item, change) {
+  const asked = changesAskedOf(kind, item);
+  change();
+  if (asked) item.changesAsked.shown = shownDigest(kind, item);
+}
+
 /** What the owner asked to change in the item as it is now; null once it is another version, which then reads as new. */
 export function changesAskedOf(kind, item) {
   const c = item?.changesAsked;

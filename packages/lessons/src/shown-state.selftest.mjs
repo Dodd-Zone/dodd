@@ -303,6 +303,30 @@ try {
     assert.equal(changesAskedOf("candidate", next), null, "the note was about the earlier version");
     assert.deepEqual([next.changesAsked.note, next.changesAsked.shown, next.history.map((e) => e.note)], ["Say which log.", shownDigest("candidate", first), ["Say which log."]]);
   });
+  check("merging another idea into one with a note keeps the note; one about an earlier version stays that", () => {
+    const w = workspace(), before = shownDigest("proposal", w.p());
+    askProposalChanges(w.ws, "p", "Say why.");
+    mergeProposal(w.ws, "q", "p");
+    assert.notEqual(shownDigest("proposal", w.p()), before, "it is another version now");
+    assert.equal(changesAskedOf("proposal", w.p()).note, "Say why.");
+    const old = workspace();
+    askProposalChanges(old.ws, "p", "Say why.");
+    old.edit("proposals", "p", (i) => { i.draft.summary = "Another."; });
+    mergeProposal(old.ws, "q", "p");
+    assert.equal(changesAskedOf("proposal", old.p()), null);
+  });
+
+  check("a queue that stays locked is an error with a code, after the wait the caller gave", () => {
+    const w = workspace();
+    for (const [dir, reject] of [["lessons", () => rejectCandidate(w.ws, "c", { waitMs: 30 })], ["proposals", () => rejectProposal(w.ws, "p", "", { waitMs: 30 })]]) {
+      const lock = path.join(w.ws, ".dodd", dir, "queue.json.lock"), from = Date.now();
+      fs.writeFileSync(lock, "{}");
+      assert.throws(reject, { code: "QUEUE_LOCKED" });
+      assert.ok(Date.now() - from < 5000);
+      fs.rmSync(lock);
+      reject();
+    }
+  });
   console.log(`shown state: ${passed} passed`);
 } finally {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

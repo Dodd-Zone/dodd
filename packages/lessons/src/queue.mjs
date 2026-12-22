@@ -560,8 +560,9 @@ export function mergeCandidate(ws, cid, into, { expected, expectedInto } = {}) {
 }
 
 /** Reject once, with the owner's reason (`note`); retries reuse the private receipt without rewriting the queue, so the
- *  first decision stays as it was taken. `decidedBy`: "me" only from the dashboard's own route, after its check. */
-export function rejectCandidate(ws, cid, { expected, note, decidedBy } = {}) {
+ *  first decision stays as it was taken. `decidedBy`: "me" only from the dashboard's own route, after its check.
+ *  `waitMs`: how long to wait for the queue's lock. */
+export function rejectCandidate(ws, cid, { expected, note, decidedBy, waitMs } = {}) {
   const decisionNote = ownerNote(note, "reason"), by = takenBy(decidedBy);
   return withQueueLock(queueFile(ws), () => {
     const q = readQueue(ws);
@@ -582,7 +583,7 @@ export function rejectCandidate(ws, cid, { expected, note, decidedBy } = {}) {
     delete item.suggestion;
     saveQueue(ws, q);
     return { cid };
-  });
+  }, { waitMs });
 }
 
 /** The owner asks for changes to a candidate that waits, held back ones too. It decides nothing: it waits as before. */

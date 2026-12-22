@@ -27,7 +27,7 @@ import { extractImprovements, intakeProblems, listLogs, parseLog } from "./logs.
 import { beginIdentityIntake, draftDigest, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
 import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
-import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
+import { NOTE_MAX, keepChangesAsked, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { ShownStateError, assertShown, assertTarget } from "./shown-state.mjs";
 import { writeFileAtomic } from "./store.mjs";
 
@@ -46,7 +46,7 @@ export function readProposals(ws) {
   return readQueueState(queueFile(ws), VERSION, () => ({ version: VERSION, seen: {}, items: [], backfilled: null }));
 }
 
-function mutate(ws, fn) {
+function mutate(ws, fn, { waitMs } = {}) {
   return withQueueLock(queueFile(ws), () => {
     const q = readProposals(ws);
     const r = fn(q);
@@ -54,7 +54,7 @@ function mutate(ws, fn) {
     q.updated = new Date().toISOString();
     writeFileAtomic(queueFile(ws), JSON.stringify(q, null, 1));
     return r;
-  });
+  }, { waitMs });
 }
 
 /** The words of a title, for spotting the same idea twice. */
@@ -256,7 +256,7 @@ function pendingIdea(q, cid, expected) {
 }
 
 /** `outcome`: what to record, or a function that makes it from the stored idea, in the queue's lock. */
-function decide(ws, cid, status, outcome = {}, { expected, decidedBy } = {}) {
+function decide(ws, cid, status, outcome = {}, { expected, decidedBy, waitMs } = {}) {
   const by = takenBy(decidedBy);
   return mutate(ws, (q) => {
     const item = pendingIdea(q, cid, expected);
@@ -267,7 +267,7 @@ function decide(ws, cid, status, outcome = {}, { expected, decidedBy } = {}) {
     Object.assign(item, by);
     delete item.suggestion;
     return item;
-  });
+  }, { waitMs });
 }
 
 /** `note`: the owner's reason, kept in the outcome. `opts.decidedBy`: "me" only from the dashboard's own route, after its check. */
@@ -293,7 +293,7 @@ export function mergeProposal(ws, cid, into, { expected, expectedInto } = {}) {
     assertTarget("proposal-target", q.items.find((i) => i.cid === into), expectedInto);
     const target = find(q, into);
     if (item.status !== "pending") throw new Error(`proposal ${cid} is already ${item.status}`);
-    (target.mentions ??= []).push({ cid: item.cid, path: item.source.path, date: item.source.date ?? null }, ...(item.mentions ?? []));
+    keepChangesAsked("proposal", target, () => (target.mentions ??= []).push({ cid: item.cid, path: item.source.path, date: item.source.date ?? null }, ...(item.mentions ?? [])));
     item.status = "merged";
     item.decided = new Date().toISOString();
     item.outcome = { ref: into };

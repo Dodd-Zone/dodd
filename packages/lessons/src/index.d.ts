@@ -309,7 +309,7 @@ export function expireCandidates(ws: string, opts?: { now?: number }): number;
 export function lessonFromCandidate(item: QueueItem, edits?: Partial<CandidateDraft>): { id: string; fm: Record<string, unknown>; body: string };
 export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>, opts?: ExpectedItem): { lesson: string; file: string; memoryError?: string; digest: string };
 export function mergeCandidate(ws: string, cid: string, into: string, opts?: ExpectedMerge): { lesson: string; file: string; memoryError?: string };
-export function rejectCandidate(ws: string, cid: string, opts?: { note?: string } & ExpectedItem & DecidedBy): { cid: string };
+export function rejectCandidate(ws: string, cid: string, opts?: { note?: string } & ExpectedItem & DecidedBy & QueueWait): { cid: string };
 export function askCandidateChanges(ws: string, cid: string, note: string, opts?: ExpectedItem): QueueItem;
 /** The shareable outcome input of a rejection with a private receipt (publish it with @dodd/core-lib/outcomes), or null. */
 export function rejectionOutcomeOf(ws: string, cid: string): { store: "lesson"; id: string; seq: number; effect: "rejected"; at: string; subject: string; summary: string } | null;
@@ -527,7 +527,7 @@ export function readProposals(ws: string): ProposalQueue;
 export function ideaKey(title: string): string;
 export function summaryImprovements(text: string): { title: string; summary: string }[];
 export function runProposalsIntake(ws: string, opts?: { backfill?: boolean; openIssues?: ({ title: string; url?: string; number?: number }[] & { lookup?: IssueLookup }) | null }): { read: number; added: number; mentions: number; fromSummaries: number; errors: IntakeError[] };
-export function rejectProposal(ws: string, cid: string, note?: string, opts?: ExpectedItem & DecidedBy): ProposalItem;
+export function rejectProposal(ws: string, cid: string, note?: string, opts?: ExpectedItem & DecidedBy & QueueWait): ProposalItem;
 export function askProposalChanges(ws: string, cid: string, note: string, opts?: ExpectedItem): ProposalItem;
 export function mergeProposal(ws: string, cid: string, into: string, opts?: ExpectedMerge): ProposalItem;
 export function proposalToLesson(ws: string, cid: string, edits?: { title?: string; summary?: string }, opts?: ExpectedItem): ProposalItem;
@@ -587,6 +587,8 @@ export function assertTarget(kind: "proposal-target", stored: ProposalItem | und
 export const NOTE_MAX: number;
 /** Only the dashboard's own route gives it, after its check that the request is the owner's click. */
 export interface DecidedBy { decidedBy?: "me" }
+/** How long to wait for the queue's lock (10 seconds when left out). Still locked then: an error with the code "QUEUE_LOCKED". */
+export interface QueueWait { waitMs?: number }
 /** What the owner asked to change in the item as it is now; null once it is another version. */
 export function changesAskedOf(kind: "candidate", item: QueueItem | undefined): { note: string; at: string } | null;
 export function changesAskedOf(kind: "proposal", item: ProposalItem | undefined): { note: string; at: string } | null;
