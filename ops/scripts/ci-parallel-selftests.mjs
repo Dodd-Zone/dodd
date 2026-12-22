@@ -94,6 +94,7 @@ const suites = [
   { name: 'control-plane review destination selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/review-index.selftest.ts'] },
   { name: '@dodd/roadmaps selftest', cwd: '../../packages/roadmaps', args: ['--import', 'tsx', 'src/selftest.ts'] },
   '../../packages/core-lib/src/outward-action.selftest.mjs',
+  '../../packages/core-lib/src/write-whole.selftest.mjs',
   {
     name: 'control-plane knowledge approval selftest',
     cwd: '../../apps/control-plane',
