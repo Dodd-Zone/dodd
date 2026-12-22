@@ -28,6 +28,7 @@ import { useTasksFilters } from "@/components/tasks/filters/use-tasks-filters";
 import { TasksHeading } from "@/components/tasks/TasksHeading";
 import { TasksNotices } from "@/components/tasks/TasksNotices";
 import { TaskDetail } from "@/components/tasks/TaskDetail";
+import { RecordTitle } from "@/components/shell/RecordTitle";
 import { RegisterLayout } from "@/components/ui/PageFrame";
 import type { TaskMeta } from "@/lib/tasks-view";
 import { useDetailParam } from "@/lib/use-detail-param";
@@ -79,7 +80,12 @@ export function TasksView({ data }: { data: TasksPageData }) {
   // On a phone the controls are one row (DESIGN.md: at most one control row before the first record):
   // the views and an "Add & filter" button; quick add, the filters and Task settings open under it.
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const heading = <TasksHeading data={data} filters={filters} page={page} filtered={filtered} />;
+  const heading = (
+    <>
+      <RecordTitle />
+      <TasksHeading data={data} filters={filters} page={page} filtered={filtered} />
+    </>
+  );
   const controls = (
     <TasksControls data={data} filters={filters} unscoped={unscoped} clearable={clearable} shownCount={rows.listRows.length} filtersOpen={filtersOpen} setFiltersOpen={setFiltersOpen} refresh={refresh} open={open} />
   );

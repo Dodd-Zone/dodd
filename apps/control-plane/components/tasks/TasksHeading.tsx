@@ -3,7 +3,6 @@
 // The heading row: the title and the counts under it, each a link to the list it counts.
 
 import Link from "next/link";
-import { RecordTitle } from "@/components/shell/RecordTitle";
 import { PageHeading } from "@/components/ui/PageFrame";
 import type { TasksFilters } from "@/components/tasks/filters/use-tasks-filters";
 import type { useFilteredTasks } from "@/components/tasks/filters/use-filtered-tasks";
@@ -21,8 +20,6 @@ export function TasksHeading({ data, filters, page, filtered }: { data: TasksPag
   const counts = page;
 
   return (
-    <>
-    <RecordTitle />
     <PageHeading
       title="Tasks"
       sub={
@@ -35,6 +32,5 @@ export function TasksHeading({ data, filters, page, filtered }: { data: TasksPag
         </>
       }
     />
-    </>
   );
 }
