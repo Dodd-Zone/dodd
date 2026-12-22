@@ -158,7 +158,9 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
-  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. A button that opens a popup
+  (`aria-haspopup`), such as a menu button, gives its tip up while the popup is open; one that only stays open (`aria-expanded`), such as
+  "Collapse sidebar", keeps it.
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
@@ -175,7 +177,9 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
-  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
+  Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. One confirm for
+  several rows also needs `key={record}`: without it, asking about the next row while a question is open closes the new question too. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
 
 `src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests

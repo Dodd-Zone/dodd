@@ -24,8 +24,8 @@ function Row({ children }: { children: ReactNode }): ReactElement {
   return <div className="ex-row"><span>Record</span>{children}</div>;
 }
 
-/** One question kept mounted while the record under it changes. `controlled`: the host holds the open state. `deaf`: and never closes it when asked to. */
-function Records({ name, controlled = false, deaf = false }: { name: string; controlled?: boolean; deaf?: boolean }): ReactElement {
+/** One question kept mounted while the record under it changes. `controlled`: the host holds the open state. `deaf`: and never closes it when asked to. `keyed`: a new question for each record, as in a list. */
+function Records({ name, controlled = false, deaf = false, keyed = false }: { name: string; controlled?: boolean; deaf?: boolean; keyed?: boolean }): ReactElement {
   const [record, setRecord] = useState('A');
   const [open, setOpen] = useState(false);
   useHostAction(name, (next: { record: string; open?: boolean }) => {
@@ -36,6 +36,7 @@ function Records({ name, controlled = false, deaf = false }: { name: string; con
   return (
     <Row>
       <InlineConfirm
+        key={keyed ? record : undefined}
         question="Delete it?" confirmLabel="Delete" tone="destructive" record={record} {...(controlled ? { open } : {})}
         onOpenChange={change} onConfirm={() => emit(`delete ${record}`)} trigger={<Button variant="destructive">Remove</Button>}
       />
@@ -79,6 +80,12 @@ function ChangesContent(): ReactElement {
   return icon ? <Button icon="refresh" label="Refresh" /> : <Button icon="refresh">Refresh</Button>;
 }
 
+/** An icon button that stays open: it opens no popup, so nothing takes the place of its tooltip. */
+function StaysOpen(): ReactElement {
+  const [open, setOpen] = useState(true);
+  return <Button icon="chevron-left" label="Collapse sidebar" aria-expanded={open} onClick={() => setOpen(!open)} />;
+}
+
 /** The host's own handler and ref on a trigger, and refs into the other components. */
 function Refs(): ReactElement {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -113,10 +120,12 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   record: <Records name="record" />,
   'record-controlled': <Records name="recordControlled" controlled />,
   'record-kept-open': <Records name="recordKeptOpen" controlled deaf />,
+  'record-keyed': <Records name="recordKeyed" controlled keyed />,
   menu: <HostMenu />,
   row: <ClickableRow />,
   swap: <Tooltip text="Opens the panel" className="mine"><Swaps /></Tooltip>,
   content: <ChangesContent />,
+  'stays-open': <StaysOpen />,
   panel: <div className="ex-panel" onKeyDown={(e) => { if (e.key === 'Escape') emit('panel closes'); }}><Button icon="x" label="Close" /></div>,
   refs: <Refs />,
   'path-hebrew': <Path path="/srv/atlas/ראשון/שני/report.md" />,
