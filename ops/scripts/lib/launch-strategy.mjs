@@ -34,6 +34,38 @@ function containedEntry(dir, rel) {
   return file;
 }
 
+const DECLARATION = 'launch-adapter.json';
+
+/**
+ * Whether `start` may skip the separate `check`: the adapter's own `launch-adapter.json`, beside its entry, says
+ * its `start` makes the same checks, and both that file and the entry are among the bytes the pack lock pins.
+ * So a launcher outside a contract pack, without a lock, or with a pin that does not cover the two keeps the
+ * separate round. The gate has already admitted the module (not held). Any doubt or error: false.
+ */
+async function pinnedChecksOnStart(ws, root, entry) {
+  try {
+    const file = path.join(path.dirname(entry), DECLARATION);
+    const stat = fs.lstatSync(file); // never follows a link
+    if (!stat.isFile() || stat.size > 4096) return false;
+    const said = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (said?.schema !== 'dodd.launch-adapter/1' || said.checksOnStart !== true) return false;
+    const gateFile = createRequire(path.join(runtime, 'packages/job-config/package.json')).resolve('@dodd/core-lib/pack-gate');
+    const gate = await import(pathToFileURL(gateFile).href);
+    const host = await import(pathToFileURL(path.join(path.dirname(gateFile), 'pack-host.mjs')).href);
+    const pack = gate.packDirOf(root);
+    const manifest = pack && gate.classifyPackFolder(pack).manifest;
+    if (!manifest) return false;
+    // With a pin, the gate above has already compared the installed bytes with it; without one, nothing is pinned.
+    const lock = host.readPacksLockFile(path.join(ws, host.LOCK_FILE_NAME));
+    if (!lock.ok || !lock.lock.packs.has(manifest.id)) return false;
+    const covered = new Set(gate.identityFiles(pack, manifest).files);
+    const real = fs.realpathSync(pack);
+    return [entry, file].every(f => covered.has(path.relative(real, f).split(path.sep).join('/')));
+  } catch {
+    return false;
+  }
+}
+
 export async function launchStrategy(ws, core, { allowWorkspaceShim = false, target } = {}) {
   const cfgPath = configFileOf(ws);
   let cfg;
@@ -90,9 +122,12 @@ export async function launchStrategy(ws, core, { allowWorkspaceShim = false, tar
     throw new Error(target ? problem?.message ?? `launch strategy '${name}' has no valid adapter in the planned modules` : 'invalid-launch-adapter');
   }
   const { entry, buildEntry } = mod.manifest.launchAdapter;
+  const adapter = containedEntry(mod.dir, entry);
   return {
     name: 'adapter/' + name,
-    entry: containedEntry(mod.dir, entry),
+    entry: adapter,
     ...(buildEntry !== undefined ? { buildEntry: containedEntry(mod.dir, buildEntry) } : {}),
+    // The updater's preflight (`target`) reads planned copies and starts nothing.
+    ...(!target && await pinnedChecksOnStart(ws, mod.root, adapter) ? { checksOnStart: true } : {}),
   };
 }

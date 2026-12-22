@@ -6,12 +6,29 @@ import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { spawnSync } from 'node:child_process';
 import { installPath } from './lib/versions.mjs';
 
-export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = [], env }) {
+/** Why a start was refused, for the person at the terminal. stdout keeps the state word alone. */
+const REFUSALS = {
+  busy: 'its workspace or port is already in use. Stop the Dodd that runs (dodd stop) or free the port',
+  'receipt-missing': 'there is no verified dashboard build yet. Build it (dodd update, or the launch adapter\'s build)',
+  'receipt-stale': 'the recorded dashboard build does not match the installed files. Build it again (dodd update, or the launch adapter\'s build)',
+  'config-error': 'the launch adapter could not accept this setup. Fix what it names',
+};
+function sayRefusal(state, check) {
+  const why = check.error || check.signal ? 'the launch adapter\'s check did not finish (15 seconds at most). Try'
+    : state === 'ready' ? `the launch adapter's check said ready but ended with code ${check.status}. Look at its setup`
+      : REFUSALS[state];
+  console.error(`Dodd was not started: ${why}, then start again.`);
+  const own = String(check.stderr ?? '').trim();
+  if (own) console.error(own.slice(0, 4000));
+}
+
+export function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core, port, args = [], env }) {
   const context = ['--ws', ws, '--core', core, '--port', String(port)];
   const childEnv = withoutMcpBridgeCredentials(env);
-  if (['start', 'check', 'prepare'].includes(verb)) {
+  // Only `start` may skip it, and only on the word of pinned files (lib/launch-strategy.mjs).
+  if (['start', 'check', 'prepare'].includes(verb) && !(verb === 'start' && checksOnStart === true)) {
     const check = spawnSync(process.execPath, [entry, 'check', ...context], {
-      env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, windowsHide: true,
+      env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', verb === 'start' ? 'pipe' : 'ignore'], timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
     });
     const state = check.stdout?.trim();
     const result = ['ready', 'receipt-missing', 'receipt-stale', 'busy', 'config-error'].includes(state) ? state : 'config-error';
@@ -20,6 +37,7 @@ export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = 
     }
     if (result !== 'ready' || check.status !== 0 || verb !== 'start') {
       console.log(result);
+      if (verb === 'start') sayRefusal(result, check);
       return check.status || (result === 'ready' && !check.error && !check.signal ? 0 : 1);
     }
   }
