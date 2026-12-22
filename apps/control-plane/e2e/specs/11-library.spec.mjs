@@ -222,6 +222,23 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     }
     await stayed();
 
+    // The results of a typed search change too: the report's button, and the mission's row.
+    if (!phone) {
+      const search = (term) =>
+        Promise.all([page.waitForResponse((r) => r.url().includes("/api/search?")), page.locator("#library-search").fill(term)]);
+      await search(`Own change report ${kind}`);
+      await textIn(page.locator("#toggle-read"), /Mark read/);
+      await page.locator("#toggle-read").click();
+      await textIn(page.locator("#toggle-read"), /Mark unread/);
+      await go(at(missionId));
+      await search(`Own change ${kind}`);
+      await textIn(row(missionId), /on-hold/);
+      await choose("draft");
+      await confirm("draft");
+      await textIn(row(missionId), /draft/);
+      await textIn(badge, /draft/);
+    }
+
     // What is typed in the note editor stays through a refresh. The note is only read: nothing is saved.
     const note = fs.readdirSync(path.join(content, "inbox")).filter((f) => /-note-\d+\.md$/.test(f)).sort()[0];
     await go(at(`inbox/${note}`));

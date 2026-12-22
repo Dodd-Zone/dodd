@@ -41,6 +41,9 @@ import { dateInZone } from "@/lib/zone-time";
 
 const SEARCH_DEBOUNCE_MS = 180;
 
+const findItems = (term: string): Promise<ScanItem[]> =>
+  searchItems(term).then((res) => res.results.map((r) => ({ ...r.item, snippet: r.snippet, matchCount: r.matchCount }) as ScanItem));
+
 export function LibraryShell({
   data,
   job,
@@ -83,12 +86,14 @@ export function LibraryShell({
     return () => mq.removeEventListener("change", sync);
   }, []);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typedTerm = useRef(""); // what is typed in the search now, for refreshList
 
   // Search is the one list source that stays client-side: it is user-typed,
   // per-keystroke, and must not cost a page navigation. Everything else
   // (view / job / tag) is a URL change served by the server.
   useEffect(() => {
     const term = q.trim();
+    typedTerm.current = term;
     if (!term) {
       setSearchResults(null);
       setSearching(false);
@@ -97,12 +102,8 @@ export function LibraryShell({
     setSearching(true);
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(() => {
-      searchItems(term)
-        .then((res) =>
-          setSearchResults(
-            res.results.map((r) => ({ ...r.item, snippet: r.snippet, matchCount: r.matchCount }) as ScanItem),
-          ),
-        )
+      findItems(term)
+        .then(setSearchResults)
         .catch(() => setSearchResults([]))
         .finally(() => setSearching(false));
     }, SEARCH_DEBOUNCE_MS);
@@ -193,7 +194,12 @@ export function LibraryShell({
 
   // The list comes with the server's render. Alone, for a note that was deleted or moved: the open
   // document is not asked for again.
-  const refreshList = useCallback(() => router.refresh(), [router]);
+  const refreshList = useCallback(() => {
+    router.refresh();
+    // The results of a typed search are the browser's own copy: found again in place, and kept if that fails.
+    const term = typedTerm.current;
+    if (term) findItems(term).then((found) => typedTerm.current === term && setSearchResults(found)).catch(() => {});
+  }, [router]);
   // "This document changed" (saved here, or the page is refreshed): the open document and the list.
   const refreshAll = useCallback(() => {
     setRenderNonce((n) => n + 1);
