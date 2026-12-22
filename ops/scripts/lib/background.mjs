@@ -163,11 +163,15 @@ function lastLines(ws, pid, since, count = 20) {
  * Add to `known` (pid -> row, the tree's root among them) what its processes have started, and return whether
  * that is this process too. Another process can have an ended one's number by now: it and what it starts are
  * not part of the tree, and what the ended one had started still is. The start times tell them apart.
+ * macOS and Linux give a process whose parent has ended to another parent, but it stays in its process group: the
+ * group of `leader` (the runner has its own) belongs to the tree too. Its number is not given out while the group lives.
+ * What this process started itself is left out: in the runner, that is the `ps` of macOS that lists the processes.
  */
-function growTree(known, rows) {
+function growTree(known, rows, leader) {
+  const inGroup = (row) => row.pgid === leader?.pid && row.pid !== leader.pid && row.ppid !== process.pid && (!rows.has(leader.pid) || sameProcess(leader, rows.get(leader.pid)));
   const ours = (row) => {
     for (let cur = row, passed = new Set(); cur && !passed.has(cur.pid); passed.add(cur.pid), cur = rows.get(cur.ppid)) {
-      if (sameProcess(cur, known.get(cur.pid))) return true;
+      if (sameProcess(cur, known.get(cur.pid)) || inGroup(cur)) return true;
       const parent = rows.get(cur.ppid);
       if (!parent || parent.born > cur.born) return known.get(cur.ppid)?.born <= cur.born; // its parent has ended
     }
@@ -181,9 +185,9 @@ function growTree(known, rows) {
 /**
  * End `root` and its descendants, each proven by its OS identity at every step; never this process or an
  * ancestor of it. True when all are gone. POSIX first gets one SIGTERM where `ask` says (a second one would
- * cut the launcher's own graceful stop short); Windows has no such signal.
+ * cut the launcher's own graceful stop short); Windows has no such signal. `leader`: whose process group is part of it.
  */
-export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid === root.pid), graceMs = 15_000, snapshot = processSnapshot, seen = [] } = {}) {
+export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid === root.pid), graceMs = 15_000, snapshot = processSnapshot, seen = [], leader = root } = {}) {
   const known = new Map(seen.map((row) => [row.pid, row])); // of an earlier look at this tree: found even when root is gone
   const survivors = () => {
     const rows = snapshot();
@@ -191,14 +195,21 @@ export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid =
       if (!sameProcess(root, rows.get(root.pid))) return [];
       known.set(root.pid, root);
     }
-    if (growTree(known, rows)) throw new Error('refused: this command runs inside the background start');
+    if (growTree(known, rows, leader)) throw new Error('refused: this command runs inside the background start');
     return [...known.values()].filter((row) => sameProcess(row, rows.get(row.pid))).sort((a, b) => a.born - b.born);
   };
   const signal = (rows, name) => { for (const row of rows) { try { process.kill(row.pid, name); } catch { /* gone */ } } };
   let left = survivors();
   if (left.length && process.platform !== 'win32') {
-    signal(ask(left), 'SIGTERM');
-    for (const end = Date.now() + graceMs; left.length && Date.now() < end;) { await delay(200); left = survivors(); }
+    const asked = new Set();
+    const request = (rows) => { signal(rows, 'SIGTERM'); for (const row of rows) asked.add(row.pid); };
+    request(ask(left));
+    for (const end = Date.now() + graceMs; left.length && Date.now() < end;) {
+      await delay(200);
+      left = survivors();
+      // What came up after the request and has lost its parent was asked by nobody. While root lives, that is its task.
+      if (!left.some((row) => row.pid === root.pid)) request(left.filter((row) => !asked.has(row.pid) && !left.some((p) => p.pid === row.ppid)));
+    }
   }
   for (let round = 0; left.length && round < 5; round++) { signal(left, 'SIGKILL'); await delay(200); left = survivors(); }
   return left.length === 0;
@@ -259,7 +270,7 @@ function watchTree(child, ended) {
     try {
       const rows = processSnapshot();
       if (!root && !ended() && rows.get(child.pid)?.ppid === process.pid) seen.set(child.pid, root = rows.get(child.pid));
-      if (root) growTree(seen, rows);
+      if (root) growTree(seen, rows, root);
       return [...seen.values()].some((row) => sameProcess(row, rows.get(row.pid)));
     } catch { return false; /* processes cannot be read: the child's handle is what is left */ }
   };

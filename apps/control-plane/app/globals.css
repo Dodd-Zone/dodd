@@ -602,10 +602,11 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
 :is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
-/* The staging dashboard (ops/scripts/staging.mjs start): a badge at the top, and an
-   accent edge, so it is never mistaken for prod. */
+/* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
+   accent edge at the top, so it is never mistaken for prod. It ends above every page
+   header's text, also on a phone. */
 .staging-badge {
-  position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 1000; pointer-events: auto;
-  padding: 2px 8px; border-radius: var(--radius-sm); background: var(--warn); color: #111; font: 600 12px var(--font-mono);
+  position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 1000; pointer-events: auto;
+  padding: 0 8px; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: var(--warn); color: #111; font: 600 12px/14px var(--font-mono);
 }
 body[data-staging] { box-shadow: inset 0 3px 0 var(--warn); }

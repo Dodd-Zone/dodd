@@ -18,7 +18,7 @@ const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;
 export const sameProcess = (a, b) => !!a && !!b && validPid(a.pid) && a.pid === b.pid &&
   typeof a.birth === 'string' && a.birth.length > 0 && a.birth === b.birth;
 
-/** OS identities, never inferred from command lines. Failure refuses a stop. */
+/** OS identities, never inferred from command lines. Failure refuses a stop. `pgid`, the process group, only on macOS and Linux. */
 export function processSnapshot() {
   const rows = new Map();
   if (process.platform === 'win32') {
@@ -33,15 +33,15 @@ export function processSnapshot() {
         const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
         if (fields[0] === 'Z') continue;
         const pid = Number(dir), born = Number(fields[19]);
-        rows.set(pid, { pid, ppid: Number(fields[1]), birth: `${boot}:${fields[19]}`, born });
+        rows.set(pid, { pid, ppid: Number(fields[1]), pgid: Number(fields[2]), birth: `${boot}:${fields[19]}`, born });
       } catch { /* exited or unavailable: cannot establish ownership through it */ }
     }
   } else {
-    const text = run('ps', ['-axo', 'pid=,ppid=,lstart=']);
+    const text = run('ps', ['-axo', 'pid=,ppid=,pgid=,lstart=']);
     for (const line of text.split('\n')) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
-      const born = m ? Date.parse(m[3]) : NaN;
-      if (Number.isFinite(born)) rows.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), birth: String(born), born });
+      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+      const born = m ? Date.parse(m[4]) : NaN;
+      if (Number.isFinite(born)) rows.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), birth: String(born), born });
     }
   }
   return rows;
