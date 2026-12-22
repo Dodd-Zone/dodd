@@ -478,20 +478,39 @@ fs.rmSync(pack);
       assert.equal(startWith().status, 7, 'the start after the build runs');
       assert.deepEqual(seen(), ['check', 'start']);
     }
-    // A path that a shell would read differently: no command, the script is named in words.
-    const odd = path.join(tmp, 'ws $(echo x)');
-    for (const file of ['dodd.config.yaml', 'dodd.packs.lock.json']) write(path.join(odd, file), fs.readFileSync(path.join(madeWs, file), 'utf8'));
-    write(refusal, 'receipt-missing');
-    const r = cli('start', '--port', String(made), '--core', root, '--ws', odd);
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr.split(/\r?\n/)[0], yaml === withBuild
-      ? /No command is shown.+build script \(.+build\.mjs\) for this workspace, then start again\.$/
-      : /No command is shown.+check \(.+adapter\.mjs\) for how to build for this workspace, then start again\.$/);
-    assert.doesNotMatch(r.stderr, /^\s+node /m);
-    fs.rmSync(refusal);
+    // A path that a shell would read differently: no command, the script is named in words. The second name has
+    // the curly quotes PowerShell takes for double quotes.
+    for (const name of ['ws $(echo x)', 'ws \u201ex\u201c \u201d']) {
+      const odd = path.join(tmp, name);
+      for (const file of ['dodd.config.yaml', 'dodd.packs.lock.json']) write(path.join(odd, file), fs.readFileSync(path.join(madeWs, file), 'utf8'));
+      write(refusal, 'receipt-missing');
+      const r = cli('start', '--port', String(made), '--core', root, '--ws', odd);
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr.split(/\r?\n/)[0], yaml === withBuild
+        ? /No command is shown.+build script \(.+build\.mjs\) for this workspace, then start again\.$/
+        : /No command is shown.+check \(.+adapter\.mjs\) for how to build for this workspace, then start again\.$/, name);
+      assert.doesNotMatch(r.stderr, /^\s+node /m);
+      fs.rmSync(refusal);
+    }
   }
   write(moduleYaml, withBuild);
   pin();
+
+  // A backslash beside the closing quote garbles the printed line. No folder has to exist for this: a drive's
+  // root and a share on Windows, a name with a backslash elsewhere.
+  write(refusal, 'receipt-missing');
+  for (const at of process.platform === 'win32' ? [path.parse(tmp).root, '\\\\server\\share\\ws'] : [path.join(tmp, 'ws\\'), path.join(tmp, 'a\\b')]) {
+    const said = [];
+    const { log, error } = console;
+    console.log = () => {};
+    console.error = (...words) => said.push(words.join(' '));
+    try {
+      assert.equal(await adapterAction({ entry: adapter, buildEntry: build, verb: 'start', ws: at, core: root, port: made, env }), 1);
+    } finally { Object.assign(console, { log, error }); }
+    assert.match(said[0], /No command is shown/, at);
+    assert.doesNotMatch(said.join('\n'), /^\s+node /m, at);
+  }
+  fs.rmSync(refusal);
 
   // A `check` that ends badly: words about the time only when it ran out of it.
   for (const [mode, words] of [['floods', /check printed too much/], ['sleeps', /check did not finish within 15 seconds/], ['dies', /check was ended by SIGKILL/]]) {
