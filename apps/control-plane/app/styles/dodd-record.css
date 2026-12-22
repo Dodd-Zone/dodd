@@ -19,12 +19,25 @@
   /* The record is the page: its list waits behind it. */
   .dodd-page:has(> [data-part='panel'] > .dodd-panel) > [data-part='list'] { display: none; }
   main > .dodd-page:has(> [data-part='panel'] > .dodd-panel) { padding: 0; }
-  .dodd-page .dodd-panel { --panel-bottom: var(--phone-clearance, 0px); }
+  /* On the tab bar, or on the keyboard. The app's own padding, --phone-clearance, is a part of the way already. */
+  .dodd-panel > [data-part='footer'], .dodd-draft-bar { bottom: calc(max(53px + max(var(--dodd-space-xs), env(safe-area-inset-bottom)), var(--keyboard, 0px)) - var(--phone-clearance, 0px)); }
 }
 
 /* The record as a page of its own: the header's ground and lines go from edge to edge, what is in them stands in line with the top bar. */
 main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-space-xxl); }
 .dodd-record > [data-part='all'] { margin: 0; padding-inline: var(--frame-px); }
+
+/* While it is read: the room of a header with one line of facts and a title of one line, so that what stands below does not jump. */
+.dodd-panel { --title-button: 0px; --title-room: max(var(--dodd-type-section-title-line), var(--title-button)); --header-room: calc(2 * var(--dodd-space-lg) + var(--dodd-type-meta-line) + var(--dodd-space-sm) + var(--title-room)); }
+.dodd-panel.dodd-renamable { --title-button: calc(var(--dodd-type-section-title-line) + 2 * var(--dodd-space-xs)); }
+.dodd-panel[data-state='loading'] > [data-part='header'] { min-height: var(--header-room); }
+@media (min-width: 761px) {
+  .dodd-record > .dodd-panel { --title-button: var(--dodd-type-page-title-line); --header-room: calc(2 * (var(--dodd-space-lg) + var(--dodd-space-xs)) + var(--title-button) + var(--dodd-space-xs) + var(--dodd-type-meta-line)); }
+  .dodd-record > .dodd-panel.dodd-renamable { --title-button: calc(var(--dodd-type-page-title-line) + 2 * var(--dodd-space-xs)); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-panel.dodd-renamable { --title-button: var(--dodd-size-control-phone); }
+}
 
 /* The footer is there for whoever needs it, and takes no room before that. */
 .dodd-panel > [data-part='footer']:has(> [data-part='slot']:empty) { display: none; }
@@ -32,4 +45,5 @@ main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-
 .dodd-panel > [data-part='footer'] .dodd-save-bar { position: static; min-height: 0; padding: 0; border-width: 0; background: none; }
 
 /* The Save bar of a page without a record. */
-.dodd-draft-bar { position: sticky; z-index: 3; bottom: var(--phone-clearance, 0px); }
+.dodd-draft-bar { position: sticky; z-index: 3; }
+@media (min-width: 761px) { .dodd-draft-bar { bottom: 0; } }

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { expectRecord, heading, openRow, panel, query, scrolled, whileFailing } from "../lib/record.mjs";
+import { expectRecord, heading, openRow, panel, query, scrolled, settled, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const URL_ = "/page-kit-record";
@@ -21,6 +21,8 @@ flow("record.open", {}, async ({ page, phone, go }) => {
   await go(`${URL_}?task=T-0004`);
   await panel(page).getByText("Some of this task could not be read").waitFor();
   await panel(page).getByText("Step 30").waitFor();
+  const [alert, text] = await panel(page).evaluate((e) => [".dodd-alert", "h2, h3"].map((s) => Math.round(e.querySelector(s).getBoundingClientRect().left)));
+  assert.equal(alert, text, "the warning stands in line with the title");
   await expectAccessible(page);
 });
 
@@ -32,7 +34,7 @@ flow("record.sheet", { kinds: ["laptop"] }, async ({ page, go }) => {
   const at = await panel(page).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.top, innerWidth - b.right, innerHeight - b.bottom]; });
   assert.deepEqual(at, [0, 0, 0], "the sheet stands at the edge of the window, not inside the page");
   assert.equal(await page.locator(".dodd-panel-scrim").evaluate((e) => e.getBoundingClientRect().left), 0, "and what is behind it is all covered");
-  await page.waitForTimeout(550);
+  await settled(page);
   await page.mouse.click(120, 400);
   await panel(page).waitFor({ state: "detached" });
   await eventually(async () => assert.deepEqual([page.url(), await focused(page)], [list, await opened.textContent()], "a press beside it closes it"));
@@ -72,6 +74,38 @@ flow("record.window", { kinds: ["desktop"] }, async ({ page, go }) => {
   }
 });
 
+flow("record.room", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(`${URL_}?task=T-0009`);
+  const ends = () => page.evaluate(() => [".dodd-panel", "main"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().bottom)).concat(innerHeight));
+  assert.equal(new Set(await ends()).size, 1, "the panel ends with the window");
+  await page.locator("main").evaluate((main) => {
+    const warning = document.createElement("div");
+    warning.style.cssText = "flex: none; height: 90px";
+    main.before(warning);
+  });
+  const [record, main, windowEnd] = await ends();
+  assert.deepEqual([record, main], [windowEnd, windowEnd], "also below something that nobody has counted");
+});
+
+flow("record.scrolled", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(URL_);
+  const name = "Retry failed payouts, part 5";
+  const row = links(page).filter({ hasText: name }).first();
+  const y = () => row.evaluate((a) => a.closest(".dodd-row").getBoundingClientRect().top);
+  await row.scrollIntoViewIfNeeded();
+  const before = await y();
+  await openRow(page, name);
+  assert.ok(Math.abs((await y()) - before) <= 1, "the open row stays where it was pressed");
+  // Whoever scrolls the list meanwhile stays where they went.
+  await page.locator(".page-container").evaluate((e) => { e.scrollTop -= 200; });
+  const moved = await y();
+  await page.mouse.move(0, 0);
+  await settled(page);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.ok(Math.abs((await y()) - moved) <= 1, "and the list does not jump back"));
+});
+
 flow("record.change", {}, async ({ page, phone, go }) => {
   const id = phone ? "T-0010" : "T-0011";
   await go(`${URL_}?status=open&task=${id}`);
@@ -88,8 +122,10 @@ flow("record.change", {}, async ({ page, phone, go }) => {
   assert.match(await panel(page).locator("[data-part=status]").first().textContent(), /Done/);
 
   // The same record at its own address, and back.
-  if (!phone) await panel(page).getByRole("link", { name: "Open full page" }).click();
-  else await go(`${URL_}/${id}`);
+  if (!phone) {
+    await settled(page);
+    await panel(page).getByRole("link", { name: "Open full page" }).click();
+  } else await go(`${URL_}/${id}`);
   await page.waitForURL(`**${URL_}/${id}`);
   await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
   await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
@@ -109,8 +145,10 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   await bar(page).getByText("1 unsaved change: note").waitFor();
   const save = bar(page).getByRole("button", { name: /Save|Retry/ });
   if (phone) {
-    const edge = await page.locator(".dodd-phone-tabs").evaluate((e) => e.getBoundingClientRect().top);
-    assert.ok((await save.evaluate((e) => e.getBoundingClientRect().bottom)) <= edge, "the bar stands above the tab bar");
+    const gap = await page.evaluate(() => document.querySelector(".dodd-phone-tabs").getBoundingClientRect().top - document.querySelector(".dodd-panel > [data-part=footer]").getBoundingClientRect().bottom);
+    assert.ok(Math.abs(gap) <= 1, `the bar stands on the tab bar, not ${gap}px from it`);
+    const middles = await page.evaluate(() => [".topbar [data-part=back]", ".topbar h1"].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top + b.height / 2; }));
+    assert.ok(Math.abs(middles[0] - middles[1]) <= 1, `Back and the title stand at one height: ${middles}`);
   }
   await save.press("Enter");
   await bar(page).getByText("Could not save: The file is locked").waitFor();

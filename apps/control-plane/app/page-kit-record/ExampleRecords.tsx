@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Field, PanelSection, TaskRow, TextField } from "@dodd/ui";
+import { Button, Field, InlineAlert, PanelSection, TaskRow, TextField } from "@dodd/ui";
 import { DraftBar } from "@/components/page/DraftBar";
 import { ListPage } from "@/components/page/ListPage";
 import { useChange } from "@/components/page/record-context";
@@ -44,10 +44,10 @@ function Finish({ task }: { task: ExampleRecord }) {
   const { change, busy, error } = useChange();
   const done = task.status === "done";
   return (
-    <p>
-      <Button busy={busy} onClick={() => void change(() => send({ id: task.id, status: done ? "todo" : "done" }))}>{done ? "Open again" : "Mark as done"}</Button>
-      {error ? <span role="alert">{error}</span> : null}
-    </p>
+    <>
+      <div><Button busy={busy} onClick={() => void change(() => send({ id: task.id, status: done ? "todo" : "done" }))}>{done ? "Open again" : "Mark as done"}</Button></div>
+      {error ? <InlineAlert tone="error" text={error} /> : null}
+    </>
   );
 }
 

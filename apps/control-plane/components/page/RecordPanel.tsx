@@ -74,7 +74,13 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
         },
       },
     }),
-    panel: id ? <RecordPanel kind={kind} id={id} listHref={hrefWith()} takeFocus={!stepped} onClose={() => leave(close)} /> : null,
+    panel: id ? <RecordPanel kind={kind} id={id} listHref={hrefWith()} takeFocus={!stepped} onClose={() => leave(() => {
+      // Focus on something that goes away with the record (Back on a phone), or on the page around a sheet that was pressed beside:
+      // without this it would stay there, and the panel would not give it back to the row.
+      const at = document.activeElement;
+      if (at instanceof HTMLElement && !at.closest(".dodd-panel, .dodd-page [data-part='rows']")) at.blur();
+      close();
+    })} /> : null,
   };
 }
 
@@ -82,11 +88,7 @@ function RecordPanel<T extends object>({ kind, id, listHref, takeFocus, onClose 
   const { list, rows, asOf } = useContext(ListContext);
   const read = useRecord<T>(kind.from, id, { listAsOf: asOf });
   const covers = usePanelForm() === "page";
-  usePhoneBack(covers ? listHref : null, () => {
-    // Back goes away with the record: without this the focus would go with it, and not to the row.
-    (document.activeElement as HTMLElement | null)?.blur();
-    onClose();
-  });
+  usePhoneBack(covers ? listHref : null, onClose);
   // For dodd-record.css: the width of the page's scrollbar.
   useLayoutEffect(() => {
     const page = list?.current?.closest("main");
@@ -122,14 +124,14 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id })}
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename && record ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: renaming.error } : {}) } : {})}
-        record={id} state={state} onRetry={() => void again()} retrying={reading}
+        className={rename && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
         message={state === "missing" ? `No ${noun} called “${id}”. It may have been renamed or deleted.` : record ? `This ${noun} could not be read again. What you see is from before.` : `This ${noun} could not be read`}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}
       >
         {record ? (
           <>
-            {record.partial.length ? <div data-part="partial"><InlineAlert tone="partial" text={`Some of this ${noun} could not be read`} sources={record.partial} onRetry={() => void again()} retrying={reading} focusAfter={sections} /></div> : null}
+            {record.partial.length ? <div className="dodd-panel-section"><InlineAlert tone="partial" text={`Some of this ${noun} could not be read`} sources={record.partial} onRetry={() => void again()} retrying={reading} focusAfter={sections} /></div> : null}
             <div ref={sections} data-part="sections" tabIndex={-1} className="dodd-focus">{kind.sections(record, { level: panel ? 3 : 2 })}</div>
           </>
         ) : null}

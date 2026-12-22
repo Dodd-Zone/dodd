@@ -10,6 +10,7 @@ export const scrolled = (page) => page.evaluate(() => [".page-container", ".app"
 export const query = (page) => new URL(page.url()).searchParams;
 /** The panel refuses a press in the half second after it appeared, which would be the second one of a double click. */
 const SETTLED_MS = 550;
+export const settled = (page) => page.waitForTimeout(SETTLED_MS);
 
 /** Counts what the page writes from now on: `const writes = watchWrites(page)`, then `writes()`. */
 export function watchWrites(page) {
@@ -52,9 +53,14 @@ export async function expectRecord(page, go, { url, param, name, noun, from, pho
   const top = await scrolled(page);
 
   const close = () => panel(page).getByRole("button", { name: "Close panel" }).click();
+  // The cross has just been pressed: its tip shows as long as the mouse rests there, and would take the key.
+  const escape = async () => {
+    await page.mouse.move(0, 0);
+    await page.keyboard.press("Escape");
+  };
   const ways = phone
     ? { "Back in the top bar": () => page.locator(".topbar [data-part='back']").click(), Back: () => page.goBack() }
-    : { "the cross": close, Escape: () => page.keyboard.press("Escape"), Back: () => page.goBack() };
+    : { "the cross": close, Escape: escape, Back: () => page.goBack() };
   let id;
   for (const [way, leave] of Object.entries(ways)) {
     await openRow(page, name);
@@ -63,7 +69,7 @@ export async function expectRecord(page, go, { url, param, name, noun, from, pho
     await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "the record has the focus"));
     if (phone) assert.equal(await row.isVisible(), false, "the record is the page");
     else assert.equal(await row.evaluate((a) => Boolean(a.closest(".dodd-row[data-selected]"))), true, "its row is marked");
-    await page.waitForTimeout(SETTLED_MS);
+    await settled(page);
     await leave();
     await panel(page).waitFor({ state: "detached" });
     await eventually(async () => assert.deepEqual([page.url(), await focused(page), await scrolled(page)], [list, await row.textContent(), top], `${way} leads to the same place`));
