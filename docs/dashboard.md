@@ -408,8 +408,9 @@ exists; a report shows its path, SHA-256, size and modified time above its frame
 used only when that tab is available now. A tab that cannot be shown names its reason: an unavailable
 report is its own error state, an app that is not approved, damaged or did not start within 5 seconds
 falls back to the overview with one notice. An unknown tab shows the overview with a notice; an
-unknown key is a 404. Reading a page changes nothing under `content/` or durable state (a feed's
-cache under `.dodd/cache/` is rebuilt). How reports and apps are isolated, their routes and the bridge:
+unknown key is a 404. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows
+its cached value and how long ago it was fetched, and only the **Refresh** button under the widgets
+fetches it again. How reports and apps are isolated, their routes and the bridge:
 [project-hub.md](project-hub.md).
 
 The heading row of a project page holds the project switcher, its status tag, "Native project
@@ -460,6 +461,13 @@ its Mission link opens the mission inspector, and Document opens the mission fil
 phone (frame `0134`) the stream cards are left out, since the stream headers repeat them,
 a step is its title and status on one row with its task under it, and the controls are
 44px.
+
+Opening a roadmap only reads. A step's GitHub pull request links show the cached state
+(`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
+says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
+(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first; a merged one
+is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
+them on a timer.
 
 ### Tasks `/tasks`
 
@@ -1420,6 +1428,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
+| 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays

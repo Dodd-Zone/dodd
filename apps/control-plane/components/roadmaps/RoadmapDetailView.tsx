@@ -26,6 +26,7 @@ import { RoadmapLive, useRoadmapLive } from "./RoadmapLive";
 import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
 import { StatusTag } from "@/components/ui/StatusTag";
+import { RefreshControl } from "@/components/ui/RefreshControl";
 
 export interface RoadmapTaskMeta {
   projects: ProjectChoice[];
@@ -170,10 +171,13 @@ export function RoadmapDetailView({
   roadmap,
   taskMeta,
   renderedSections,
+  prLine,
 }: {
   roadmap: ResolvedRoadmap;
   taskMeta: RoadmapTaskMeta;
   renderedSections: Record<string, string>;
+  /** How old the shown pull request states are; absent when the roadmap links none. */
+  prLine?: string;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterMode>("open");
@@ -232,35 +236,6 @@ export function RoadmapDetailView({
       setAnsweringId(null);
     }
   }
-
-  useEffect(() => {
-    const hasUncachedPr = roadmap.streams.some((s) =>
-      s.phases.some((p) =>
-        p.items.some((it) =>
-          (it.links ?? []).some(
-            (u) => /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(u) && !it.linkStates?.[u],
-          ),
-        ),
-      ),
-    );
-    if (!hasUncachedPr) return;
-    let cancelled = false;
-    fetch("/api/roadmaps/pr-status", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slug: roadmap.slug }),
-    })
-      .then((r) => (r.ok ? (r.json() as Promise<{ updated?: number }>) : null))
-      .then((d) => {
-        if (!cancelled && d && (d.updated ?? 0) > 0) router.refresh();
-      })
-      .catch(() => {
-        /* ignore background PR lookup errors */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [roadmap.slug, roadmap.streams, router]);
 
   const q = query.trim().toLowerCase();
   // A search or a filter decides which streams show; an earlier fold or open no longer applies.
@@ -323,6 +298,7 @@ export function RoadmapDetailView({
           ))}
         </div>
         {roadmap.summary ? <p className="rm-summary">{roadmap.summary}</p> : null}
+        {prLine ? <RefreshControl summary={prLine} url="/api/roadmaps/pr-status" body={{ slug: roadmap.slug, force: true }} label="Refresh pull request states" /> : null}
       </section>
 
       {roadmap.error ? (
