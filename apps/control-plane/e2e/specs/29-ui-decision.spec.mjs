@@ -130,7 +130,7 @@ describe("Property chip", { concurrency: true }, () => {
 });
 
 describe("Property chip in a panel", { concurrency: true }, () => {
-  check("another record takes an open question about the status with it, and an open list", async ({ page, ex, events }) => {
+  check("another record takes an open question with it, about the status or of the host, and an open list", async ({ page, ex, events }) => {
     await standStill(page);
     const panel = ex("property-chip", "in-a-panel");
     const next = (record) => page.evaluate((r) => globalThis.doddNext(r), record);
@@ -147,6 +147,14 @@ describe("Property chip in a panel", { concurrency: true }, () => {
     await panel.getByRole("option", { name: "P3" }).waitFor();
     await next("ATLAS-147");
     await panel.getByRole("option").first().waitFor({ state: "detached" });
+    // A question whose open state the host holds: the panel's header starts anew, and the host hears that it is closed.
+    const archive = panel.getByRole("button", { name: "Archive", exact: true });
+    await settled(page);
+    await archive.click();
+    await panel.getByRole("button", { name: "Archive now" }).waitFor();
+    await next("ATLAS-148");
+    await archive.waitFor();
+    assert.equal(await panel.getByRole("button", { name: "Archive now" }).count(), 0);
     assert.deepEqual(await events(), []);
   });
 });

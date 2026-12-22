@@ -5,6 +5,7 @@
   --_gap: var(--decision-gap, var(--dodd-space-md));
   --alert-padding: var(--dodd-space-md);
   --_control: var(--dodd-size-control);
+  --_columns: 2; /* the bar says how many */
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

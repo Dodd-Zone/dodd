@@ -1,9 +1,13 @@
 /** What stays within reach beside a sheet: other dialogs, what a control of the record opened at the end of the page, and what announces or shows messages. */
 const STAYS = '.dodd-panel-scrim, .dodd-toasts, [aria-live], dialog[open], [aria-modal="true"], body > [popover]:popover-open';
 
-/** Takes everything outside `panel` out of reach, for the pointer, the keyboard and assistive technology, also what comes later. Returns what undoes it. */
+/**
+ * Takes everything outside `panel` out of reach, for the pointer, the keyboard and assistive technology, also what comes later. Returns what undoes it.
+ * What is added to the end of the page later stays within reach: menus, lists and calendars that a control of the record opens are drawn there.
+ */
 export function holdBack(panel: Element): () => void {
   const held = new Set<HTMLElement>();
+  const before = new Set(Array.from(document.body.children));
   const hold = (el: Element) => {
     if (!(el instanceof HTMLElement) || el.inert || el.matches(STAYS)) return;
     if (el.querySelector(STAYS)) return Array.from(el.children).forEach(hold);
@@ -17,7 +21,7 @@ export function holdBack(panel: Element): () => void {
   const holdAll = () => {
     for (const el of held) if (el.querySelector(STAYS)) letGo(el); // a message or a dialog came into it: only what is around that is held
     for (let at = panel; at !== document.body && at.parentElement; at = at.parentElement) {
-      for (const other of Array.from(at.parentElement.children)) if (other !== at) hold(other);
+      for (const other of Array.from(at.parentElement.children)) if (other !== at && (at.parentElement !== document.body || before.has(other))) hold(other);
     }
   };
   holdAll();
