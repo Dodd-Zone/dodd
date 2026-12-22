@@ -70,8 +70,9 @@ const rules = (r) => r.map((h) => h.rule);
     const hits = scanText(text, secret);
     check(`token rules: a ${name} is one finding that shows none of it`, hits.length === 1 && hits[0].rule === (token === JWT_TOKEN ? 'token-jwt' : 'token-github') && !leftOf(token, hits[0].shown).length && hits[0].shown.includes(`(${token.length} chars)`), hits);
   }
-  check('token-github: an app token is found at every cut', cuts(APP_TOKEN).every((t) => rules(scanText(`gave ${t}`, secret)).includes('token-github')));
-  check('token-github: a name for the format in prose or docs is not a finding', scanText('a `ghs_` token, ghs_<app id>_<jwt>, ghs_07_harmful.svg', secret).length === 0);
+  check('token-github: an app token is found at every cut from ten characters after eyJ', cuts(APP_TOKEN, 10).every((t) => rules(scanText(`gave ${t}`, secret)).includes('token-github')));
+  const names = ['a `ghs_` token', 'ghs_<app id>_<jwt>', 'ghs_12345_eyJ...', 'ghs_07_harmful.svg', 'ghs_09_environmental_hazard.svg', 'highs_52_week_rolling_average', 'df.highs_20_day.rolling.mean()', 'highs_52_week.min.js'];
+  check('token rules: ordinary names and mentions of the format are not findings', scanText(names.join('\n'), secret).length === 0, scanText(names.join('\n'), secret));
   // The contract with the readers of GENERIC that build their own RegExp.
   check('every secret rule keeps a global RegExp', secret.every((r) => r.re instanceof RegExp && r.re.flags.includes('g')));
   check('the patterns alone find each token in every place', texts.every(([, text, token]) => secret.some((r) => [...text.matchAll(new RegExp(r.re.source, r.re.flags))].some((m) => m[0] === token))));

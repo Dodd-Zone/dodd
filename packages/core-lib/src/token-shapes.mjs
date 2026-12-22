@@ -1,38 +1,45 @@
-// The JWT and GitHub token shapes, found in one pass over a text. Every mask and scan of Dodd that
-// looks for them uses this file: outcomes.mjs, @dodd/lessons secrets.mjs, project-context's
-// conversion-inputs.ts, and in ops/scripts lib/leak-rules.mjs, lib/service-supervisor.mjs and
+// The JWT and GitHub token shapes, found in one pass over a text. These masks and scans use this file:
+// outcomes.mjs, @dodd/lessons secrets.mjs, project-context's conversion-inputs.ts, the dashboard's
+// sessions-shared.cjs, and in ops/scripts lib/leak-rules.mjs, lib/service-supervisor.mjs and
 // council-queue-reporter.mjs. Hooks and the leak scan load it without an install, so it imports nothing.
 //
 // A GitHub token is `gh?_` or `github_pat_` and a run of letters and digits, or an app token in the
-// current format: `ghs_`, the app's number, `_` and a JWT. An app token may also be cut off anywhere
-// after the number, since text is often shortened before it is masked.
+// current format: `ghs_`, the app's number, `_` and a JWT. A mask also finds an app token that was cut
+// off anywhere after "eyJ", since text is often shortened before it is masked.
 //
-// Two settings, because the callers differ in what a false match costs:
-//   default   the lengths of real tokens: for scans that stop a commit and for text people read
-//   loose     shorter runs count too: for logs and error lines
+// Three settings, because the callers differ in what a false match costs:
+//   default   the lengths of real tokens: for masks of text people read
+//   report    the same, but an app token needs ten characters after "eyJ", so that a mention of the
+//             format does not stop a commit: for scans (TOKEN_RULES)
+//   loose     shorter runs count too, and any value after an app's number: for logs and error lines
 //
 // token-shapes.selftest.mjs keeps the patterns the callers used before as a reference: whatever they
 // matched is still found, and the cost is linear.
 
 // A token starts at a word boundary, or right after an escape whose last character is a letter or
 // digit, where there is none: a terminal code ([32m, [K; its escape character may be raw, written out
-// or already stripped), a written-out \n, \r, \t or \u0022, or a percent-encoded character (%3D).
-const ESCAPE = String.raw`(?<=\[[0-9;:]{0,20}[mK]|\\(?:[nrt]|u[0-9A-Fa-f]{4})|%[0-9A-Fa-f]{2})`;
+// or already stripped; 60 characters hold a 24-bit text and background colour), a written-out \n, \r, \t or \u0022, or a percent-encoded character (%3D).
+const ESCAPE = String.raw`(?<=\[[0-9;:]{0,60}[mK]|\\(?:[nrt]|u[0-9A-Fa-f]{4})|%[0-9A-Fa-f]{2})`;
 const START = String.raw`(?:\b|${ESCAPE})`;
 
 // The least characters in the three parts of a JWT, the first without its "eyJ".
 const JWT_STRICT = [10, 10, 5];
 const JWT_LOOSE = [4, 4, 0];
-const JWT_RE = new RegExp(String.raw`${START}eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}`, "g");
+// A JWT may also follow "_", as it does in an app token whose start was cut off.
+const JWT_RE = new RegExp(String.raw`(?:\b|(?<=_)|${ESCAPE})eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}`, "g");
 
-// The value after the app's number: a JWT, whole or cut; any three dotted parts; or one long part.
-const APP_VALUE = String.raw`(?:eyJ[\w-]*(?:\.[\w-]+){0,2}|[\w-]+(?:\.[\w-]+){2}|[\w-]{20,}(?:\.[\w-]+)?)`;
-// It may start anywhere, even inside a word: the prefix with its number is specific enough.
-const APP = String.raw`gh[pousr]_\d+_${APP_VALUE}`;
+// An app token may start anywhere, even inside a word, because "eyJ" follows its number. Without "eyJ"
+// it could be an ordinary name (highs_52_week.min.js), so only `loose` takes one, at a token's start.
+const APP = String.raw`gh[pousr]_\d+_eyJ[\w-]*(?:\.[\w-]+){0,2}`;
+const APP_REPORT = String.raw`gh[pousr]_\d+_eyJ[\w-]{10,}(?:\.[\w-]+){0,2}`;
+const APP_LOOSE = String.raw`${START}gh[pousr]_\d+_[\w-]+(?:\.[\w-]+){0,2}`;
 const PLAIN = String.raw`${START}(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})\b`;
 const PLAIN_LOOSE = String.raw`${START}(?:gh[pousr]|github_pat)_[\w-]{8,}`;
-const APP_RE = new RegExp(APP, "g");
-const PLAIN_RE = { strict: new RegExp(PLAIN, "g"), loose: new RegExp(PLAIN_LOOSE, "g") };
+const GITHUB_RES = {
+  default: [APP, PLAIN].map((p) => new RegExp(p, "g")),
+  report: [APP_REPORT, PLAIN].map((p) => new RegExp(p, "g")),
+  loose: [APP, APP_LOOSE, PLAIN_LOOSE].map((p) => new RegExp(p, "g")),
+};
 
 const RUN = /[\w-]*/y;
 /** Where the run of [A-Za-z0-9_-] that starts at `from` ends. */
@@ -43,6 +50,7 @@ function runEnd(text, from) {
 }
 
 const atBoundary = (text, at) => at === 0 || !/\w/.test(text[at - 1]);
+const afterUnderscore = (text, at) => text[at - 1] === "_";
 const ESCAPE_AT = new RegExp(ESCAPE, "y");
 function afterEscape(text, at) {
   ESCAPE_AT.lastIndex = at;
@@ -94,16 +102,16 @@ function joined(spans) {
 
 /**
  * Every JWT in the text, as JWT_RE matches it (or the same pattern with other least lengths):
- * [{ id, start, end }]. Two scans, so that a start after an escape never hides one at a boundary.
+ * [{ id, start, end }]. One scan per kind of start, so that none hides a token of another kind.
  */
 export function findJwts(text, lengths = JWT_STRICT) {
-  return joined([...scanJwts(text, lengths, atBoundary), ...scanJwts(text, lengths, afterEscape)]);
+  return joined([atBoundary, afterUnderscore, afterEscape].flatMap((startsAt) => scanJwts(text, lengths, startsAt)));
 }
 
 /** Every GitHub token in the text: [{ id, start, end }]. */
-export function findGithubTokens(text, { loose = false } = {}) {
+export function findGithubTokens(text, { loose = false, report = false } = {}) {
   if (!/gh[pousr]_|github_pat_/.test(text)) return [];
-  return joined([...spansOf(text, APP_RE, "token-github"), ...spansOf(text, loose ? PLAIN_RE.loose : PLAIN_RE.strict, "token-github")]);
+  return joined(GITHUB_RES[loose ? "loose" : report ? "report" : "default"].flatMap((re) => spansOf(text, re, "token-github")));
 }
 
 /**
@@ -125,12 +133,21 @@ export function replaceTokens(text, replace, options) {
   return out + text.slice(from);
 }
 
+/** What a scan reports under one id. The JWT inside an app token is part of that token, not a second finding. */
+const reported = (id) => (text) => joined([...findJwts(text), ...findGithubTokens(text, { report: true })]).filter((s) => s.id === id);
+
 /**
  * The two shapes as entries for a rule table. `find` is the scan to use. `re` is the same shape as
  * one pattern, for readers of a table that build their own RegExp from `re.source` (a pack's commit
  * check does).
  */
 export const TOKEN_RULES = Object.freeze([
-  { id: "token-jwt", re: JWT_RE, find: (text) => findJwts(text) },
-  { id: "token-github", re: new RegExp(`${APP}|${PLAIN}`, "g"), find: (text) => findGithubTokens(text) },
+  { id: "token-jwt", re: JWT_RE, find: reported("token-jwt") },
+  { id: "token-github", re: new RegExp(`${APP_REPORT}|${PLAIN}`, "g"), find: reported("token-github") },
 ]);
+
+/**
+ * Whether a value is nothing but a mark a mask left ("[redacted]", "[redacted:token-jwt]") and closing
+ * punctuation. A value with more text behind the mark is not: that text may be part of a secret.
+ */
+export const isRedactionMark = (value) => /^\[redacted(?:$|[^\]]*\](?:[)\]>.:!?*_~`|\u2026]|\\[nrt]?)*$)/i.test(value);

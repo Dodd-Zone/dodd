@@ -10,7 +10,7 @@ import { join } from "node:path";
 import {
   OUTCOME_LIMITS, OUTCOME_MAX_BYTES, OUTCOME_SCHEMA, OutcomeError, buildOutcome, outcomePath, parseOutcome, pendingOutcomes, publishOutcome, readOutcome, reconcileOutcomes, renderOutcome, shortText, storeFolder,
 } from "./outcomes.mjs";
-import { APP_TOKEN, leftOf, unmasked } from "./fixtures/app-token.mjs";
+import { APP_TOKEN, besideToken, leftOf, unmasked } from "./fixtures/app-token.mjs";
 
 let n = 0;
 const ok = (c, m) => { n += 1; assert.ok(c, m); };
@@ -171,6 +171,7 @@ eq(readdirSync(join(ws5, "content", "outcomes", "decision")), ["q-abc123.md"], "
   masked("full-width ｓｋ-ant-" + "a1b2".repeat(8), "a1b2a1b2");
   eq(unmasked((text) => shortText(text, 5000)), [], "no piece of a GitHub app token is left, in any place or at any cut");
   for (let max = 10; max < 160; max++) eq(leftOf(APP_TOKEN, shortText(`gave ${APP_TOKEN} back`, max)), [], `nor when the text is cut to ${max} characters`);
+  for (const [name, text] of besideToken(APP_TOKEN)) ok(!shortText(text, 5000).includes("hunter"), `a value joined to a token goes with it: ${name}`);
   ok(shortText(`gave ${APP_TOKEN} back`, 100) === "gave [redacted:token-github] back", "one mask for the whole token, the words around it stay");
   ok(shortText("Ship it to the beta group?", 100) === "Ship it to the beta group?", "ordinary text is untouched");
   ok(shortText("see https://example.org/docs/page", 100) === "see https://example.org/docs/page", "a plain URL is untouched");

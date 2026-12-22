@@ -369,6 +369,7 @@ export function createSupervisor(options) {
   function attachOutput(r, stream, label) {
     if (!stream) return;
     let buf = "";
+    let midWord = false; // the text before buf was dropped inside a word that has not ended yet
     stream.setEncoding("utf8");
     const flush = (final) => {
       for (;;) {
@@ -379,10 +380,18 @@ export function createSupervisor(options) {
         if (line) note(r, `[${label}] ${line}`);
       }
       if (final && buf.trim()) note(r, `[${label}] ${buf.trim()}`);
-      if (buf.length > MAX_LINE * 4) buf = buf.slice(-MAX_LINE);
+      if (buf.length > MAX_LINE * 4) keepEnd(buf.slice(-MAX_LINE));
+    };
+    // Of a line that grows too long only the end is kept, from the first space on: the rest of a word
+    // cut in two could be the end of a secret, which no mask knows without its start.
+    const keepEnd = (text) => {
+      const space = text.search(/\s/);
+      midWord = space < 0;
+      buf = midWord ? "" : "\u2026" + text.slice(space);
     };
     stream.on("data", (c) => {
-      buf += c;
+      if (midWord) keepEnd(c);
+      else buf += c;
       flush(false);
     });
     stream.on("end", () => flush(true));

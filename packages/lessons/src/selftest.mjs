@@ -553,13 +553,16 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("secrets: text with nothing to find keeps its exact bytes", redactSecrets("caf\u00e9 \uff21 \u200b ok") === "caf\u00e9 \uff21 \u200b ok");
   check("secrets: ordinary prose with scheme words is not a finding", findSecrets("Basic usage of Bearer tokens in the guide").length === 0);
   check("secrets: redaction keeps the key, drops the value", redactSecrets(`token: s3cr3tvalue99 and ${ghTok}`) === "token: [redacted] and [redacted:token-github]");
-  const { APP_TOKEN, around, cuts, unmasked } = await import("../../core-lib/src/fixtures/app-token.mjs");
+  const { APP_TOKEN, around, besideToken, cuts, unmasked } = await import("../../core-lib/src/fixtures/app-token.mjs");
   const { redactForCheckpoint } = await import("./checkpoint.mjs");
   for (const [name, mask] of [["redaction", redactSecrets], ["the checkpoint", redactForCheckpoint], ["an error signature", signature]]) {
     const bad = unmasked(mask);
     check(`secrets: ${name} leaves no piece of a GitHub app token, in any place or at any cut`, bad.length === 0, bad[0]);
   }
-  check("secrets: a GitHub app token is found by rule and line in any place and at any cut", [...around(APP_TOKEN).map(([, t]) => t), ...cuts(APP_TOKEN)].every((t) => findSecrets(`ok\n${t}`).some((f) => f.rule === "token-github" && f.line === 2)));
+  check("secrets: a GitHub app token is found by rule and line in any place and at any cut from ten characters after eyJ", [...around(APP_TOKEN).map(([, t]) => t), ...cuts(APP_TOKEN, 10)].every((t) => findSecrets(`ok\n${t}`).some((f) => f.rule === "token-github" && f.line === 2)));
+  const beside = besideToken(APP_TOKEN).filter(([, t]) => redactSecrets(t).includes("hunter")).map(([n]) => n);
+  check("secrets: a value joined to a masked token goes with it", beside.length === 0, beside);
+  check("secrets: a value that is already masked is left alone and is not a finding", ["password: [redacted]", "token=[redacted:token-github].", "(secret: [redacted:token-jwt])", "the password is [redacted]."].every((t) => redactSecrets(t) === t && !findSecrets(t).length));
   check("signature: a shell failure keeps the line after Exit code, collapses paths and numbers", signature("Exit code 1\nError: cannot open C:\\Users\\x\\file.txt line 42") === "Exit code N: Error: cannot open <path> line N");
 
   const tu = (id, name, input) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });

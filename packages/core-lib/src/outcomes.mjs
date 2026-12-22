@@ -39,7 +39,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { redactLocal } from "./redact-local.mjs";
 import { replaceEmails } from "./linear-text.mjs";
-import { replaceTokens } from "./token-shapes.mjs";
+import { isRedactionMark, replaceTokens } from "./token-shapes.mjs";
 import { folderState } from "./state-layout.mjs";
 
 export const OUTCOME_SCHEMA = "dodd.outcome/1";
@@ -134,7 +134,7 @@ export function shortText(text, max) {
     const to = id === "path" ? "[path]" : `[redacted:${id}]`;
     s = typeof re === "function" ? re(s, to) : s.replace(re, to);
   }
-  s = s.replace(KEY_VALUE_RE, (all, key, keyQuote, sep, quote, value) => (value.startsWith("[redacted") || value === "[path]" ? all : `${key}${keyQuote}${sep}${quote}[redacted]`));
+  s = s.replace(KEY_VALUE_RE, (all, key, keyQuote, sep, quote, value) => ((value.startsWith("[redacted") && isRedactionMark(value)) || value === "[path]" ? all : `${key}${keyQuote}${sep}${quote}[redacted]`));
   s = s.replace(BLOB_RE, "[redacted:token]");
   for (const re of denyTerms()) s = s.replace(re, "[redacted:term]");
   s = redactLocal(s);

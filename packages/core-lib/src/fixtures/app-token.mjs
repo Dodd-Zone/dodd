@@ -9,13 +9,14 @@ const LONG = [["ey", "J", "fH0-".repeat(9)], ["ey", "J", "fP1_".repeat(60)], ["f
 export const APP_TOKEN = PREFIX + JWT.join(".");
 /** As long as a real one. */
 export const LONG_APP_TOKEN = PREFIX + LONG.join(".");
-/** Three dotted parts that do not start like a JWT. */
+/** Three dotted parts that do not start like a JWT: only the loose setting takes them, since names look the same. */
 export const PLAIN_APP_TOKEN = `${PREFIX}${["fakeAlpha-Zq01", "fakeBeta_Xw23", "fakeGamma-Ts67"].join(".")}`;
 
 /** The other two shapes: a GitHub token of letters and digits only, and a JWT by itself. */
 export const CLASSIC_TOKEN = ["gh", "p_", "fakeClassic0123Zq45Xw67Vu89Ts01Rq23Pn"].join("");
 export const JWT_TOKEN = JWT.join(".");
-export const TOKENS = [["short app", APP_TOKEN], ["long app", LONG_APP_TOKEN], ["plain app", PLAIN_APP_TOKEN], ["classic", CLASSIC_TOKEN], ["JWT", JWT_TOKEN]];
+export const TOKENS = [["short app", APP_TOKEN], ["long app", LONG_APP_TOKEN], ["classic", CLASSIC_TOKEN], ["JWT", JWT_TOKEN]];
+export const LOOSE_TOKENS = [...TOKENS, ["plain app", PLAIN_APP_TOKEN]];
 
 /** [name, text] around one token. None of the words around it makes a mask act by itself. */
 export const around = (token) => [
@@ -26,6 +27,7 @@ export const around = (token) => [
   ["in backquotes", `run \`${token}\` now`],
   ["in escaped quotes", `{\\"value\\":\\"${token}\\"}`],
   ["after a colour code", `first \u001b[32m${token}\u001b[0m last`],
+  ["after a long colour code", `first \u001b[1;38;2;255;128;64;48;2;100;120;140m${token}\u001b[0m last`],
   ["after a written-out colour code", `first \\u001b[1;32m${token}\\u001b[0m last`],
   ["after a written-out line break", `first\\n${token}\\nlast`],
   ["after a written-out tab", `first\\t${token}\\tlast`],
@@ -39,9 +41,18 @@ export const around = (token) => [
   ["in angle brackets", `see <${token}>`],
 ];
 
-/** The token cut after each character of its value, from the first that says it is a JWT. */
-export const cuts = (token) => {
-  const from = PREFIX.length + 3;
+/** [name, text]: a credential-named value that holds the token and more ("hunter..."), all of it to be masked. */
+export const besideToken = (token) => [
+  ["after a colon", `password=${token}:hunter2secret9`],
+  ["after a slash", `password: ${token}/hunter`],
+  ["on the next written-out line", `{"env":"GH_TOKEN=${token}\\nDB_PASSWORD=hunter2secret9\\n"}`],
+  ["in a sentence", `the password is ${token}:hunter`],
+  ["before the token", `the password is hunter-${token}`],
+];
+
+/** The token cut after each character of its value, from the first that says it is a JWT, or `more` later. */
+export const cuts = (token, more = 0) => {
+  const from = PREFIX.length + 3 + more;
   return Array.from({ length: token.length - from + 1 }, (_, i) => token.slice(0, from + i));
 };
 
@@ -54,9 +65,9 @@ export function leftOf(token, text) {
 }
 
 /** The cases a mask leaves a piece of a token in: every text around each token, and each cut. */
-export function unmasked(mask) {
+export function unmasked(mask, tokens = TOKENS) {
   const bad = [];
-  for (const [kind, token] of TOKENS) {
+  for (const [kind, token] of tokens) {
     for (const [name, text] of around(token)) if (leftOf(token, mask(text)).length) bad.push(`${kind} ${name}: ${mask(text)}`);
   }
   for (const cut of cuts(APP_TOKEN)) for (const text of [`gave ${cut}`, `gave ${cut}…`, `gave ${cut}... more`]) if (leftOf(APP_TOKEN, mask(text)).length) bad.push(`cut at ${cut.length}: ${mask(text)}`);

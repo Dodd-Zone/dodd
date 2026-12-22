@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { configKey, landedInStage, queueGroups, shortError, skipReason, statusFor } from './council-queue-reporter.mjs';
 import { appEnv, councilConfig } from './lib/council.mjs';
 import { world as prWorld } from './fixtures/council-pr-world.mjs';
-import { APP_TOKEN, leftOf, unmasked } from '../../packages/core-lib/src/fixtures/app-token.mjs';
+import { APP_TOKEN, leftOf, LOOSE_TOKENS, unmasked } from '../../packages/core-lib/src/fixtures/app-token.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -331,7 +331,7 @@ check('the error in the row is one short line with no token in it (and the run\'
 // --- shortError: tokens go whatever the words around them are, and a parse error stays readable
 {
   check('shortError: a bare token is masked by its shape alone', shortError(`remote said ${TOKEN}, retry`) === 'remote said <redacted>, retry', shortError(`remote said ${TOKEN}, retry`));
-  const bad = unmasked(shortError);
+  const bad = unmasked(shortError, LOOSE_TOKENS);
   check('shortError: no piece of an app token is left, in any place or at any cut', bad.length === 0, bad[0]);
   check('shortError: nor when the 200-character cap falls inside it', Array.from({ length: 100 }, (_, i) => 110 + i).every((at) => leftOf(APP_TOKEN, shortError(`${'x'.repeat(at)} ${APP_TOKEN}`)).length === 0));
   const parse = (text) => { try { JSON.parse(text); } catch (e) { return e; } return null; };
