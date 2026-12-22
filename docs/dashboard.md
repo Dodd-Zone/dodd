@@ -1346,8 +1346,11 @@ where a tool keeps its data. The page only reads, and opening it writes nothing.
   the further ones in the order of `extraHomes` in `.dodd/machine.yaml` (above, "Sessions").
 - **Each row**: the name ("Default", or the last two parts of the folder, more where two would be the same), the folder, how many
   sessions were found, the last change of one, and the state. "Folder missing": it does not exist. "Not a session folder": it
-  exists without the tool's session folder. "Can't be read": it is there and can't be listed. "Not used here": a default home that
-  does not exist, which is no fault. A count that is not known is "–", never 0.
+  exists without the tool's session folder. "Can't be read": it is there and can't be listed, or it did not answer within 5 seconds,
+  as a network folder that is gone. "Not used here": a default home that does not exist, which is no fault; one that a variable such
+  as `CLAUDE_CONFIG_DIR` puts at another place is "Folder missing". A count that is not known is "–", never 0.
+- **Each home is read by a process of its own** (`scripts/read-home.cjs`), so one that hangs holds up neither the other rows nor the
+  dashboard. Its row says "Checking" until it answers or the 5 seconds are over.
 - **Counts** are session files, as the tabs of Sessions count them: folders are listed and no transcript is opened.
 - **Alerts** above the list: `.dodd/machine.yaml` can't be read (the default homes still show), entries of the lists that were
   skipped (not an absolute path, a repeat, more than 10) and homes of which a part can't be read.

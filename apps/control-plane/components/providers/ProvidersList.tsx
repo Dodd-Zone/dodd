@@ -26,6 +26,7 @@ const STATE: Record<ListedHome["state"], { kind: StatusName; label: string }> = 
   noSessionFolder: { kind: "attention", label: "Not a session folder" },
   unreadable: { kind: "attention", label: "Can't be read" },
   unused: { kind: "off", label: "Not used here" },
+  reading: { kind: "running", label: "Checking" },
 };
 const TOOLBAR = { view: <p key="about" className="homes-about">Saved on this computer only. Each home must hold the tool&apos;s session folder.</p> };
 
@@ -44,7 +45,7 @@ const SKIPPED: Record<keyof ProvidersPage["skipped"], (n: number) => string> = {
 };
 
 /** What is wrong in the owner's private file. */
-function SettingsAlerts({ skipped, settingsUnread, focusAfter }: Omit<ProvidersPage, "rows"> & { focusAfter: RefObject<HTMLElement | null> }) {
+function SettingsAlerts({ skipped, settingsUnread, focusAfter }: Pick<ProvidersPage, "skipped" | "settingsUnread"> & { focusAfter: RefObject<HTMLElement | null> }) {
   const router = useRouter();
   const [retrying, start] = useTransition();
   const why = (Object.keys(SKIPPED) as (keyof typeof SKIPPED)[]).flatMap((reason) => (skipped[reason] ? [SKIPPED[reason](skipped[reason])] : []));
@@ -64,7 +65,16 @@ const sessionsFound = (n: number | null) => (n === null ? "–" : `${n.toLocaleS
 export function ProvidersList({ view, expected = {} }: { view?: Loading<ProvidersPage>; expected?: Partial<Record<SessionAgentId, number>> }) {
   const first = useRef<HTMLElement>(null);
   // The view is waited for here alone and goes on to the list as it is: a promise that is there already tells only the first who asks.
-  const arrived = usePageView(view, BLANK);
+  const start = usePageView(view, BLANK);
+  // A home that is slow to answer comes in a later view. If that one does not arrive, the list stays and says so.
+  const [from, setFrom] = useState(start);
+  const [latest, setLatest] = useState(start);
+  const next = usePageView(latest?.later, BLANK);
+  if (start !== from) {
+    setFrom(start);
+    setLatest(start);
+  } else if (next && next !== latest) setLatest(next);
+  const arrived = start && latest;
   // Only the first load has no rows: a refresh keeps the list, with its folds. One that fails did not check the homes.
   const [ready, setReady] = useState(Boolean(arrived));
   const [checked, setChecked] = useState<string>();
