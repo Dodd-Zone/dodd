@@ -751,7 +751,7 @@ workspace's own dashboard, `dodd start` says that it already runs; `dodd start -
 restarts it.)
 
 - Stop a dashboard with `dodd stop` (`--port <n>` for another port), or Ctrl C in its window.
-- `dodd logs` shows what a background start printed ([setup.md](setup.md#in-the-background)).
+- `dodd status` lists what runs for this workspace; `dodd logs` shows what a background start printed ([setup.md](setup.md#in-the-background)).
 - Or find the process: `netstat -ano | findstr 38472` on Windows,
   `lsof -i :38472` elsewhere.
 - Or run a second server on another port ([setup.md](setup.md)).

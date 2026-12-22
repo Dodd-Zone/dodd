@@ -78,7 +78,7 @@ export async function askDashboard(ws, port, { timeoutMs = 5000 } = {}) {
 
 /**
  * This workspace's dashboard before a start: { state, port?, pid? }.
- *   running    it answers on `port`, or its launcher provably owns the listener there
+ *   running    it answers on `port` (`answers`), or its launcher provably owns a listener there that does not
  *   elsewhere  its launcher runs on another port
  *   starting   its launcher runs, but nothing answers yet
  *   silent     what has the port did not answer in time: a busy dashboard, or another program
@@ -96,7 +96,7 @@ export async function dashboardState(ws, port) {
   };
   if (await listening(port)) {
     const answer = await askDashboard(ws, port);
-    if (answer?.ours) return { state: 'running', port, pid: answer.pid };
+    if (answer?.ours) return { state: 'running', port, pid: answer.pid, answers: true };
     let proof = null;
     try { proof = inspectDashboardOwner(ws, port); } catch { /* unproven: not ours */ }
     if (proof) return { state: 'running', port, pid: proof.root };

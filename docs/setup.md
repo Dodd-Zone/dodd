@@ -76,7 +76,7 @@ check as `not-checked-offline` and the attestation as `not-checked` (offline sou
 `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
 type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
 point, `<org>/dodd-core/ops/scripts/dodd.mjs`, for the org you are in (or `--org`):
-`dodd start`, `dodd stop`, `dodd logs`, `dodd open`, `dodd update`, `dodd rollback`,
+`dodd start`, `dodd stop`, `dodd status`, `dodd logs`, `dodd open`, `dodd update`, `dodd rollback`,
 `dodd doctor`. Read on
 from [§3](#3-create-a-workspace); §1 and §2 are for source installs.
 
@@ -397,7 +397,13 @@ leaves nothing running. `dodd stop` stops it like any other start.
 | `dodd start --background` | Starts it. 0: the dashboard answers, or already ran. 2: a port or another start is in the way. Anything else: it did not start. |
 | `dodd logs` | The last 50 lines of the background log; `--lines <n>` for more, `-f` to follow it, across log files too. |
 | `dodd logs --component <name>` | One component's log: `dashboard`, `mcp`, `scheduler`, or `pack-<id>` for a pack service. Only with the stock launcher, where the supervisor writes one log per role, for a foreground start as well. A launch adapter (remote access) and a staging copy have one log for everything. |
+| `dodd status` | What runs now: each component with its state, pid, port and uptime, and one health line. `--json` for scripts. 0: the dashboard answers for this workspace. 3: it does not run, does not answer yet, or the port is in use and nothing answers there in time. 2: the status could not be read. A component that is down is listed and does not change the 0 (`healthy` is false in the JSON). |
 | `dodd stop` | Stops the dashboard, what runs beside it and the background process. |
+
+`dodd status` works for a foreground start too. It reports only what answers now, never a
+record left by a process that has ended. For a launch adapter it adds the parts the
+adapter reports itself ([configuration.md](configuration.md)); one that has no `status` verb
+gets the dashboard, the MCP server and the scheduler.
 
 The log is `<workspace>/.dodd/logs/dodd-YYYY-MM-DD.log`. A file ends at 5 MB (the next is
 `dodd-YYYY-MM-DD.2.log`) and the newest 10 are kept; no other file is ever deleted. Tokens,

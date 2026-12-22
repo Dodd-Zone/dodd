@@ -26,6 +26,18 @@ export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = 
   return runNode(entry, [verb, ...context, ...args], childEnv);
 }
 
+/**
+ * The optional `status` verb: what the adapter printed as JSON on stdout, or null. An adapter without the verb
+ * must refuse it, as it must any verb it does not know; a non-zero exit or other output is "no report".
+ */
+export function adapterStatus({ entry, ws, core, port, env }) {
+  const r = spawnSync(process.execPath, [entry, 'status', '--ws', ws, '--core', core, '--port', String(port)], {
+    env: withoutMcpBridgeCredentials(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 256 * 1024, windowsHide: true,
+  });
+  if (r.error || r.status !== 0) return null;
+  try { return JSON.parse(r.stdout); } catch { return null; }
+}
+
 if (isMainModule(import.meta.url)) {
   const [verb, expected, ws, inputCore, port] = process.argv.slice(2);
   try {
