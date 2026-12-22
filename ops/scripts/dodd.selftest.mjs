@@ -478,6 +478,17 @@ fs.rmSync(pack);
       assert.equal(startWith().status, 7, 'the start after the build runs');
       assert.deepEqual(seen(), ['check', 'start']);
     }
+    // A path that a shell would read differently: no command, the script is named in words.
+    const odd = path.join(tmp, 'ws $(echo x)');
+    for (const file of ['dodd.config.yaml', 'dodd.packs.lock.json']) write(path.join(odd, file), fs.readFileSync(path.join(madeWs, file), 'utf8'));
+    write(refusal, 'receipt-missing');
+    const r = cli('start', '--port', String(made), '--core', root, '--ws', odd);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr.split(/\r?\n/)[0], yaml === withBuild
+      ? /No command is shown.+build script \(.+build\.mjs\) for this workspace, then start again\.$/
+      : /No command is shown.+check \(.+adapter\.mjs\) for how to build for this workspace, then start again\.$/);
+    assert.doesNotMatch(r.stderr, /^\s+node /m);
+    fs.rmSync(refusal);
   }
   write(moduleYaml, withBuild);
   pin();

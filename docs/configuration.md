@@ -153,7 +153,7 @@ request.
   refusal prints the state word (`busy`, `receipt-missing`, `receipt-stale`, `config-error`,
   or `ready` when `check` said it and then failed) on stdout, and the reason and the adapter's
   own error text on stderr, with secrets and local paths masked. For a missing or old build it
-  also prints the command that helps: the module's `buildEntry`, or without one the adapter's
+  also prints the command that helps, and does not mask that command itself: the module's `buildEntry`, or without one the adapter's
   `check`, which should say how to build. A `check` that leaves a process holding stderr makes
   `start` wait 15 seconds.
 - **Optional file `launch-adapter.json`**, beside the adapter's entry:

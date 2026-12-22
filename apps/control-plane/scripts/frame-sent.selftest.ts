@@ -15,12 +15,18 @@ import vm from "node:vm";
 import { gunzipSync } from "node:zlib";
 import { frameSent, watchResponses } from "../lib/frame-sent";
 
-type Handler = (res: http.ServerResponse, url: string) => unknown;
+/** `left` settles once a piece of the page, longer than gzip's header, has reached the connection. */
+type Handler = (res: http.ServerResponse, url: string, left: Promise<void>) => unknown;
 
 const load = createRequire(__filename);
 const compression = load("next/dist/compiled/compression") as () => (req: http.IncomingMessage, res: http.ServerResponse, next: () => void) => void;
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+const signal = () => {
+  let go!: () => void;
+  const done = new Promise<void>((resolve) => (go = resolve));
+  return { go, done };
+};
 
 /** A write as Next makes one for a page: compression holds it until it is flushed. */
 function send(res: http.ServerResponse, chunk: Buffer) {
@@ -42,21 +48,50 @@ const pieces = (body: Buffer, size: number) => Array.from({ length: Math.ceil(bo
 
 type Answer = { encoding: string; body: Buffer; reused: boolean };
 
-async function serve(handler: Handler): Promise<{ get: (url: string, agent?: http.Agent) => Promise<Answer>; stop: () => Promise<void> }> {
+async function serve(handler: Handler) {
   const compress = compression();
-  const server = http.createServer((req, res) => compress(req, res, () => void handler(res, req.url ?? "/")));
+  const server = http.createServer((req, res) => {
+    // Under the compression, so it sees what reaches the connection.
+    const left = signal();
+    const write = res.write as (...args: unknown[]) => boolean;
+    res.write = function (this: http.ServerResponse, ...args: unknown[]): boolean {
+      const flowing = write.apply(this, args);
+      if (((args[0] as { length?: number } | undefined)?.length ?? 0) > 10) left.go();
+      return flowing;
+    } as http.ServerResponse["write"];
+    compress(req, res, () => void handler(res, req.url ?? "/", left.done));
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
+  const options = (path: string, agent?: http.Agent) => ({ host: "127.0.0.1", port, path, agent: agent ?? false, headers: { "accept-encoding": "gzip" } });
   return {
-    get: (url, agent) =>
-      new Promise((resolve, reject) => {
-        const request = http.get({ host: "127.0.0.1", port, path: url, agent: agent ?? false, headers: { "accept-encoding": "gzip" } }, (res) => {
+    /** `received` is told how many bytes of the body the client has, each time more arrive. */
+    get: (url: string, agent?: http.Agent, received?: (bytes: number) => void) =>
+      new Promise<Answer>((resolve, reject) => {
+        const request = http.get(options(url, agent), (res) => {
           const chunks: Buffer[] = [];
-          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          let bytes = 0;
+          res.on("data", (chunk: Buffer) => {
+            chunks.push(chunk);
+            received?.((bytes += chunk.length));
+          });
           res.on("end", () => resolve({ encoding: String(res.headers["content-encoding"] ?? ""), body: Buffer.concat(chunks), reused: request.reusedSocket }));
           res.on("error", reject);
         });
         request.on("error", reject);
+      }),
+    /** A client that goes away before the page has ended: when `go` settles, or else on the first data. */
+    abort: (url: string, go?: Promise<void>) =>
+      new Promise<void>((resolve) => {
+        const request = http.get(options(url), (res) => {
+          res.on("error", () => {});
+          res.on("data", () => {
+            if (!go) request.destroy();
+          });
+        });
+        request.on("error", () => {});
+        request.on("close", () => resolve());
+        void go?.then(() => request.destroy());
       }),
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
@@ -90,11 +125,6 @@ async function readAll() {
 }
 
 // A page that asks for the counters beside one that does not.
-const signal = () => {
-  let go!: () => void;
-  const done = new Promise<void>((resolve) => (go = resolve));
-  return { go, done };
-};
 const frameOf = (n: number) => text(6000, 100 + n);
 const restOf = (n: number) => text(3000, 200 + n);
 const plainBody = (n: number) => Buffer.concat([frameOf(n), restOf(n), Buffer.from(`end of page ${n}`)]);
@@ -200,9 +230,14 @@ async function main() {
       res.setHeader("content-type", "text/html");
       send(res, text(4000, 4));
       await asked;
-      res.end(text(4000, 5));
+      if (!url.startsWith("/leaves")) res.end(text(4000, 5));
     });
-    for (let i = 0; i < 20; i++) assert.equal((await server.get(i % 2 ? "/held?asks" : "/held")).encoding, "gzip");
+    for (let i = 0; i < 20; i++) {
+      const query = i % 2 ? "?asks" : "";
+      // Every fifth client goes away before its page has ended.
+      if (i % 5 === 4) await server.abort(`/leaves${query}`);
+      else assert.equal((await server.get(`/held${query}`)).encoding, "gzip");
+    }
     await Promise.all(closed);
     await server.stop();
     v8.setFlagsFromString("--expose-gc");
@@ -218,6 +253,49 @@ async function main() {
     assert.equal(left, 0, `${left} of 20 closed responses are still held while their timers run`);
   }
 
+  // A page that asks late, and one whose response closes, are let go at once, so the guard never gives way.
+  // Real timers: without its branch in the hook, each of the three waits 10 s and leaves the guard's line.
+  // This stands before the guard's own case, which would have used up the one line per cause.
+  {
+    const warned: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
+    try {
+      const [received, closing, asking, afterClose, onClose] = [signal(), signal(), signal(), signal(), signal()];
+      const server = await serve(async (res, url) => {
+        res.setHeader("content-type", "text/html");
+        if (url === "/late") {
+          send(res, text(4000, 11));
+          await received.done;
+          await frameSent();
+          res.end();
+        } else if (url === "/closed") {
+          // Asks only once its client has gone, with nothing of the page written.
+          const closed = new Promise((resolve) => res.once("close", resolve));
+          closing.go();
+          await closed;
+          await frameSent();
+          afterClose.go();
+        } else {
+          // Asks, and then its client goes away with nothing of the page written.
+          const sent = frameSent();
+          asking.go();
+          await sent;
+          onClose.go();
+        }
+      });
+      await server.get("/late", undefined, (bytes) => bytes > 10 && received.go());
+      await server.abort("/closed", closing.done);
+      await afterClose.done;
+      await server.abort("/gone", asking.done);
+      await onClose.done;
+      await server.stop();
+      assert.deepEqual(warned, [], "asked after the page had begun to leave, after the close and before it");
+    } finally {
+      console.warn = warn;
+    }
+  }
+
   // The guard: a line in the log when a page waits for the counters before its first byte, one per cause.
   {
     const warned: string[] = [];
@@ -225,7 +303,7 @@ async function main() {
     console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
     mock.timers.enable({ apis: ["setTimeout"] });
     try {
-      const server = await serve(async (res, url) => {
+      const server = await serve(async (res, url, left) => {
         res.setHeader("content-type", "text/html");
         if (url === "/waits") {
           const sent = frameSent();
@@ -242,23 +320,22 @@ async function main() {
             setImmediate(more);
           };
           more();
-          for (let i = 0; i < 5; i++) await turn();
+          // Compression answers when it answers: the page has begun to leave only now.
+          await left;
           mock.timers.tick(10_000);
           await sent;
           done = true;
           res.end();
         } else {
-          // "/first" asks before anything is written, "/late" after the page has begun to leave.
-          if (url === "/late") send(res, text(4000, 9));
+          // "/first" asks before anything is written.
           const sent = frameSent();
-          if (url === "/first") send(res, text(4000, 10));
+          send(res, text(4000, 10));
           await sent;
           mock.timers.tick(10_000);
           res.end();
         }
       });
       await server.get("/first");
-      await server.get("/late");
       assert.deepEqual(warned, [], "no line when the page is sent as usual");
       await server.get("/waits");
       await server.get("/waits");

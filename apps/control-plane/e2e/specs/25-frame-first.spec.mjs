@@ -315,8 +315,10 @@ test("a slow counter holds back neither a click in the menu nor the content of t
   }
 });
 
-// Last: it reads what every dashboard above has logged.
+// Last: it reads what the dashboards above have logged.
 test("no page ever waited for the guard to give way", () => {
-  assert.ok(servers.length >= 5, "the dashboards of the cases above");
-  for (const server of servers) assert.doesNotMatch(server.log(), /frame guard/);
+  // Not `main`: its held source blocks the whole process, so another request there can reach the guard on a slow machine.
+  const checked = servers.filter((server) => server !== main);
+  assert.equal(checked.length, 4, "the dashboards of the three routes and the slow one");
+  for (const server of checked) assert.doesNotMatch(server.log(), /frame guard/);
 });

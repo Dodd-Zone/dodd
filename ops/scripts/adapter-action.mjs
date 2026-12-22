@@ -14,13 +14,23 @@ const REFUSALS = {
   'receipt-stale': 'the recorded dashboard build does not match the installed files',
   'config-error': 'the launch adapter could not accept this setup. Fix what it names',
 };
+/** What a shell reads as something else inside double quotes, and control characters. */
+const SHELL_READS = /[$`"%!\u0000-\u001f\u007f-\u009f]/;
 /**
  * What helps when the build is missing or old, with the command on a line of its own. A launcher that names a
  * build script (`buildEntry`, what `prepare` runs) is built with it. For any other, only its own `check` knows,
  * and asked at the terminal it says so with the real paths; the copy of its words below has them masked.
+ * A path that a shell would read differently gets no command, only the script's name in words.
  */
 function buildAdvice({ entry, buildEntry, ws, core, port }) {
-  const context = `--ws "${path.resolve(ws)}" --core "${path.resolve(core)}" --port ${port}`;
+  const script = buildEntry || entry;
+  const [atWs, atCore] = [path.resolve(ws), path.resolve(core)];
+  if ([script, atWs, atCore].some(p => SHELL_READS.test(p))) {
+    const named = script.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+    const what = buildEntry ? `build script (${named})` : `check (${named}) for how to build`;
+    return `No command is shown, because a shell would read one of its paths differently. Run the launch adapter's ${what} for this workspace, then start again.`;
+  }
+  const context = `--ws "${atWs}" --core "${atCore}" --port ${port}`;
   return buildEntry
     ? `Build it with the command on the next line, then start again.\n  node "${buildEntry}" ${context}`
     : `The launch adapter names no build script: the command on the next line says how to build it. Build it, then start again.\n  node "${entry}" check ${context}`;
