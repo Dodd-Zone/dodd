@@ -39,6 +39,9 @@
   .dodd-skeleton [data-part='cell'][data-holds='tag'] { height: calc(var(--dodd-type-mono-line) + 2 * var(--dodd-space-xs)); }
   .dodd-skeleton [data-part='cell'][data-holds='nothing'] { display: none; }
 }
+@container (max-width: 960px) {
+  .dodd-skeleton .dodd-rows[data-wide] [data-part='cell'][data-holds='nothing'] { display: none; }
+}
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-skeleton [data-part='cell'][data-holds='link'] { height: var(--dodd-size-control-phone); }
 }

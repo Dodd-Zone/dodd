@@ -197,7 +197,7 @@ describe("Lists", { concurrency: true }, () => {
   });
 
   // A record of each preset with a title of one line and what most of them have.
-  const USUAL = { task: 1, project: 0, agenda: 0, mission: 1 };
+  const USUAL = { task: 1, project: 0, agenda: 0, mission: 1, roadmap: 1, step: 2 };
   for (const [width, context] of [[1920, {}], [832, { viewport: { width: 832, height: 1080 } }], [360, { view: "phone" }]]) {
     check(`skeleton at ${width}px: every preset is as high as its rows, also in a narrow place`, async ({ ex }) => {
       for (const [preset, nth] of Object.entries(USUAL)) {

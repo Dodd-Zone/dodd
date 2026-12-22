@@ -7,7 +7,7 @@ import { Disclosure, GroupHeader } from '../disclosure/Disclosure.tsx';
 import { disclosureHtml, groupHeaderHtml, type DisclosureOptions, type GroupHeaderOptions } from '../disclosure/tree.ts';
 import { Button } from '../button/Button.tsx';
 import { Menu } from '../menu/Menu.tsx';
-import { AgendaRow, MissionRow, ProjectRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
+import { AgendaRow, MissionRow, ProjectRow, RoadmapRow, RoadmapStepRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
 import { Row, RowFact, RowList, type RowProps } from '../row/Row.tsx';
 import { rowListHtml, type RowListOptions, type RowOptions } from '../row/tree.ts';
 import { Switch } from '../switch/Switch.tsx';
@@ -138,12 +138,33 @@ const missions = (
     <MissionRow {...at} as={Go} recordKey="LUMEN" title="Search speed" href="#search" status={null} progress={{ total: null }} waiting={count(null, '#waiting')} />
   </RowList>
 );
+const roadmaps = (
+  <RowList label="Roadmaps" layout="roadmap">
+    <RoadmapRow {...at} as={Go} recordKey="ATLAS" title="Payments 2027" href="#payments" status="Active" progress={{ total: 56, done: 23, running: 8, waiting: 6 }} streams={5} warning="Drifting: 3 steps late" lastActivity="2026-12-22T09:53:00Z" />
+    <RoadmapRow {...at} as={Go} recordKey="NOVA" title="E-invoicing pilot" href="#pilot" status="Draft" progress={{ total: 10 }} streams={2} lastActivity="2026-12-21" />
+    <RoadmapRow {...at} as={Go} recordKey="HELIX" title="Sign-in without passwords" href="#sign-in" status="Complete" progress={{ total: 18, done: 18 }} streams={1} lastActivity="2026-12-04" />
+    <RoadmapRow {...at} title="Broken roadmap file: kite.json" recordKey="KITE" progress={{ total: null }} streams={null} fault="File can't be read" />
+    <RoadmapRow {...at} as={Go} recordKey={null} title={LONG} href="#long" status={null} progress={{ total: null }} streams={null} />
+  </RowList>
+);
+const steps = (
+  <RowList label="Steps of Payouts" layout="step">
+    <RoadmapStepRow as={Go} recordKey="ATLAS-142" title="Retry failed payouts after bank timeout" href="#atlas-142" status="Doing" pullRequest={{ label: 'PR #412 open', href: 'https://example.com/pull/412' }} />
+    <RoadmapStepRow as={Go} title="Choose the retry window" href="#window" status="Waiting" decideHref="#decide" />
+    <RoadmapStepRow as={Go} recordKey="ATLAS-150" title="Backoff limits per bank" href="#atlas-150" status="To do" />
+    <RoadmapStepRow as={Go} recordKey="ATLAS-171" title="Alert when a payout is stuck" href="#atlas-171" status="Late" warning="3 days late" />
+    <RoadmapStepRow title="Remove the manual retry script" status="Dropped" />
+    <RoadmapStepRow as={Go} recordKey={null} title=" " href="#untitled" status={null} pullRequest={{ label: 'PR merged' }} warning="No proof" />
+  </RowList>
+);
 const presets: Example[] = [
   full('Row preset', 'task', taskList('Tasks', TASKS)),
   full('Row preset', 'project', projects),
   full('Row preset', 'agenda', agenda),
   full('Row preset', 'mission', missions),
-  ...([['task', taskList('Tasks', TASKS)], ['project', projects], ['agenda', agenda], ['mission', missions]] as const).map(([name, node]) => (
+  full('Row preset', 'roadmap', roadmaps),
+  full('Row preset', 'step', steps),
+  ...([['task', taskList('Tasks', TASKS)], ['project', projects], ['agenda', agenda], ['mission', missions], ['roadmap', roadmaps], ['step', steps]] as const).map(([name, node]) => (
     { component: 'Row preset', name: `${name}, narrow`, node: <div className="ex-phone">{node}</div>, frame: 'ex-full' })),
 ];
 

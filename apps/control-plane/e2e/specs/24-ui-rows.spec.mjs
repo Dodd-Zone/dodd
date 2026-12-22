@@ -125,7 +125,7 @@ describe("Rows", { concurrency: true }, () => {
     check(`columns stand in line at ${width}px, inside a list and from group to group, and the list fills its place`, async ({ page, ex }) => {
       const context = await page.evaluate(() => innerWidth);
       assert.equal(context, width);
-      for (const name of ["task", "project", "agenda", "mission"]) {
+      for (const name of ["task", "project", "agenda", "mission", "roadmap", "step"]) {
         const list = ex("row-preset", name).locator(".dodd-rows");
         for (const part of ["key", "main", "status"]) assert.ok(same(await lefts(list, part)), `${name}: ${part} ${await lefts(list, part)}`);
         const [outer] = await boxes(list);
@@ -135,7 +135,7 @@ describe("Rows", { concurrency: true }, () => {
         const mains = await boxes(list.locator("[data-part=main]"));
         assert.ok(mains.every((main) => main.width >= 140), `${name}: ${mains.map((m) => m.width)}`);
         const under = (await boxes(list.locator("[data-part=cell]").first()))[0].y > mains[0].y + 20;
-        assert.equal(under, width <= 1024 && ["project", "mission"].includes(name), `${name}: metadata under the title`);
+        assert.equal(under, width <= 1024 && ["project", "mission", "roadmap", "step"].includes(name), `${name}: metadata under the title`);
         if (under) assert.ok(near((await boxes(list.locator(".dodd-row").last().locator("[data-part=cell]:not(:empty)").first()))[0].x, mains[0].x), `${name}: it starts where the title does`);
       }
       const bars = await boxes(ex("row-preset", "mission").locator("[data-part=bar]"));
@@ -143,6 +143,24 @@ describe("Rows", { concurrency: true }, () => {
       const groups = ex("group-header", "groups-of-tasks");
       for (const part of ["key", "main", "status"]) assert.ok(same(await lefts(groups, part)), `groups: ${part} ${await lefts(groups, part)}`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
+    }, { viewport: { width, height: 1080 } });
+  }
+
+  for (const width of [832, 1920]) {
+    check(`roadmap at ${width}px: the bar stands under its title and the number under the bar`, async ({ ex }) => {
+      const rows = ex("row-preset", "roadmap").locator(".dodd-row:not([data-fault])");
+      const [titles, bars, figures] = await Promise.all(["title", "bar", "figure"].map((part) => boxes(rows.locator(`[data-part=${part}]`))));
+      assert.equal(titles.length, 4);
+      titles.forEach((title, i) => {
+        assert.ok(bars[i].y >= title.bottom && figures[i].y >= bars[i].bottom, `row ${i}: from top to bottom`);
+        assert.ok(near(bars[i].x, title.x) && near(figures[i].x, title.x), `row ${i}: from one left edge`);
+        assert.ok(bars[i].width >= 140 && bars[i].width <= 720, `row ${i}: a bar of ${bars[i].width}px`);
+      });
+      assert.equal(await style(rows.first().locator("[data-part=figure]"), "textAlign"), "start");
+      const [[row], [key], [cell]] = await Promise.all([rows.first(), rows.first().locator("[data-part=key]"), rows.first().locator("[data-part=cell]").first()].map(boxes));
+      const centre = (b) => b.y + b.height / 2;
+      if (width === 1920) assert.ok(near(centre(key), centre(row), 2) && near(centre(cell), centre(row), 2), "the columns are centred on both lines");
+      else assert.ok(cell.y >= figures[0].bottom - 1, "the metadata stands under the number");
     }, { viewport: { width, height: 1080 } });
   }
 
@@ -164,6 +182,8 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual(task, [...task].sort((a, b) => a - b));
     const [key, main, status] = await tops(ex("row-preset", "project").locator(".dodd-row").first(), ["key", "main", "status"]);
     assert.ok(near(key, status, 4) && main > status, JSON.stringify([key, main, status]));
+    const roadmap = await tops(ex("row-preset", "roadmap").locator(".dodd-row").first(), ["key", "status", "main", "progress", "cell"]);
+    assert.ok(near(roadmap[0], roadmap[1], 4) && roadmap.slice(1).every((top, i, all) => i === 0 || top > all[i - 1]), JSON.stringify(roadmap));
     // The box of a title is as small as its text; its target is the card.
     const missed = await page.evaluate(() => {
       for (const open of document.querySelectorAll(":popover-open")) open.hidePopover(); // the examples of an open menu

@@ -25,13 +25,15 @@ const CARDS: Record<RowPreset, readonly CardEntry[]> = {
   agenda: [[56]],
   project: [[36, 'link'], [52, 'link'], [62, 'link'], [62, 'link'], [72]],
   mission: [null, [72], null],
+  roadmap: [[60], null, [56]],
+  step: [null, null, null],
 };
 const bar = el('span', [['data-part', 'bar']]);
 const part = (name: string, on: unknown, children: readonly El[] = [bar]): El[] => (on === undefined || on === false ? [] : [el('span', [['data-part', name]], children)]);
 
 /** Rows without content, in the columns of a Row list. Parts: bar, name. */
 export function skeletonTree({ label, rows = 4, layout = PLAIN, note = false, className }: SkeletonOptions): El {
-  const { lead, key, progress, cells, status } = layoutOf(layout);
+  const { lead, key, progress, progressUnder, cells, status } = layoutOf(layout);
   const card = typeof layout === 'string' ? CARDS[layout] : [];
   const cell = (_: unknown, i: number): El => {
     const usual = card[i];
@@ -41,7 +43,7 @@ export function skeletonTree({ label, rows = 4, layout = PLAIN, note = false, cl
   const row = el('li', [['class', 'dodd-row']], [
     ...part('lead', lead), ...part('key', key, [el('span', [['class', 'dodd-key']], [bar])]),
     ...part('main', true, [bar, ...part('note', note)]),
-    ...part('progress', progress), ...part('meta', cells?.length ? true : undefined, (cells ?? []).map(cell)), ...part('status', status),
+    ...part('progress', progress ?? progressUnder), ...part('meta', cells?.length ? true : undefined, (cells ?? []).map(cell)), ...part('status', status),
   ]);
   const name = textOr(label, 'Loading');
   const many = Number.isSafeInteger(rows) ? Math.min(Math.max(rows, 1), 20) : 4;

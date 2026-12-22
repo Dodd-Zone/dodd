@@ -48,7 +48,7 @@ The glyph is hidden from assistive technology because the visible word names the
 `label` keeps the default word, so a status never has an empty name.
 
 A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
-design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Complete, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
 
@@ -100,7 +100,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 | **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
 | **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
-| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`, `of` for "5 of 8"), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
+| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`, `of` for "5 of 8"), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width`, `--progress-figure-align` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
 | **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
 
 - The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
@@ -246,9 +246,10 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions` |
-| **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`) | `--row-padding`, `--row-gap` | none |
-| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `quiet`), `as` | none | `fact` |
+| **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `quiet`), `external`, `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
+| **RoadmapRow**, **RoadmapStepRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone`; `pullRequest` (`label`, `href`), `warning`, `decideHref` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 
@@ -264,13 +265,15 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
   empty entry in `meta` where a record has no value. A longer value makes its column wider; past 240px it wraps.
 - In a list narrower than 750px, which is what a 1024px window leaves beside the open menu, each row is a card. That depends on the list, not on the window: beside a
-  panel it happens on a wide screen too. Rows of a `wide` layout (project, mission) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
+  panel it happens on a wide screen too. Rows of a `wide` layout (project, mission, roadmap, step) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
 - A title has two lines at most (`--row-title-lines`); all of it is in the page for a screen reader, and the panel shows it.
 - `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
 - A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
 - Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
 - Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
+- With `progressUnder` (roadmap) the bar stands under the title and its number under the bar. On a card every progress stands there.
+- A roadmap and a step show one `warning`: the host picks the worst. A step without a task has no `recordKey`; `pullRequest` opens in a new tab.
 - A count of a project is a link to its list; a zero is text, and one that can't be read is "–".
 - A fold is a `<details>`: it works without a script (one opened before the script was ready stays open and tells the host), and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
   inside, focus goes to its header. The header is one control, so `detail` holds no link or button.

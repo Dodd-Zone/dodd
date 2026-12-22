@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef, ElementType, ReactElement, ReactNode } from 'react';
+import { Icon } from '../icons/Icon.tsx';
 import { slot, toReact } from '../react.ts';
 import { textOf } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
@@ -45,13 +46,16 @@ export interface RowFactProps {
   href?: string | null;
   /** `attention` needs the owner: amber. `quiet` is nothing to look at. */
   tone?: 'normal' | 'attention' | 'quiet';
+  /** The address leaves Dodd, such as a pull request: it opens in a new tab and says so. */
+  external?: boolean;
   as?: ElementType;
 }
 
 /** Row fact: a few words of metadata, with a link of their own if they have one. */
-export function RowFact({ text, href, tone = 'normal', as: Link = 'a' }: RowFactProps): ReactElement | null {
+export function RowFact({ text, href, tone = 'normal', external = false, as: Link = 'a' }: RowFactProps): ReactElement | null {
   const words = textOf(text);
   if (!words) return null;
   if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{words}</span>;
+  if (external) return <a data-part="fact" data-tone={tone} className="dodd-focus" href={href} target="_blank" rel="noopener noreferrer">{words}<Icon name="external-link" label=", opens in a new tab" /></a>;
   return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{words}</Link>;
 }

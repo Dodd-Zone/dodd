@@ -116,6 +116,7 @@
 .dodd-row [data-part='fact'][data-tone='quiet'] { color: var(--dodd-color-text-muted); }
 /* Underlined at rest: it leads somewhere else than the row around it. */
 .dodd-row a[data-part='fact'] { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-decoration-color: var(--dodd-color-outline); text-underline-offset: var(--dodd-space-xs); }
+.dodd-row a[data-part='fact'][target] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); }
 
 /* A bar of its own, not a border: the line between two rows can't colour it. */
 .dodd-row[data-selected] { background: var(--dodd-color-selected); }
@@ -137,6 +138,14 @@
   .dodd-rows[data-wide] > .dodd-row > [data-part='meta'] { display: flex; flex-wrap: wrap; grid-row: 2; grid-column: main / actions; min-height: 0; padding: 0; }
   .dodd-rows[data-wide] .dodd-row [data-part='cell']:nth-child(n) { justify-content: start; min-height: 0; }
   .dodd-rows[data-wide] .dodd-row [data-part='cell']:empty { display: none; }
+}
+
+/* The bar under the title and its number under the bar; what stands beside them is centred on all of it. */
+@container (width > 750px) {
+  .dodd-rows[data-progress-under] > .dodd-row { --progress-figure-width: 100%; --progress-figure-align: start; }
+  .dodd-rows[data-progress-under] > .dodd-row > [data-part='progress'] { grid-row: 2; grid-column: main; max-width: 720px; min-height: calc(var(--dodd-space-xs) + var(--dodd-space-sm) + var(--dodd-type-mono-line)); }
+  .dodd-rows[data-progress-under] > .dodd-row > [data-part='meta'] { grid-row: 3; margin-block-start: var(--dodd-space-xs); }
+  .dodd-rows[data-progress-under] > .dodd-row:has(> [data-part='progress']) :is([data-part='lead'], [data-part='key'], [data-part='cell'], [data-part='status'], [data-part='actions']) { grid-row: 1 / span 2; align-self: center; }
 }
 
 @container (max-width: 750px) {
