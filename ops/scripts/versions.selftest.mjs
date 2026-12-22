@@ -288,6 +288,7 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
     put('package.json', `${JSON.stringify({ name: 'dodd', version })}\n`);
     put('CHANGELOG.md', `# Changelog\n\n## ${version}\n\nFixture release.\n`);
     put('packages/x/package.json', '{"name":"@dodd/x"}\n');
+    put('apps/control-plane/.next/server/app/icon.svg.body', 'runtime');
     put('packages/x/index.mjs', `export const v = ${JSON.stringify(version)};\n`);
     put(REPAIRABLE_NATIVE, 'abi-build');
     put('node_modules/other/other.node', 'other-native');
@@ -357,8 +358,13 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   check('artifact install: better-sqlite3\'s binary changed from its recorded repair is not reused', e?.code === 'verify' && /better_sqlite3\.node changed \(native\)/.test(e.message), e?.message);
   fs.writeFileSync(path.join(a110.dir, ...REPAIRABLE_NATIVE.split('/')), 'abi-here');
   // What the running core writes into its own folder (doctor's rule) is no change: a folder that ran is reused.
-  for (const f of ['apps/control-plane/.next/trace', 'apps/control-plane/.next/cache/webpack/x.pack', 'apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.body', 'apps/control-plane/..next.dodd-owners/.gitignore', 'apps/control-plane/..next.dodd-owners/owner-1/state.json']) { fs.mkdirSync(path.dirname(path.join(a110.dir, f)), { recursive: true }); fs.writeFileSync(path.join(a110.dir, f), 'runtime'); }
+  const routeCopy = `apps/control-plane/.next/server/route-cache/APP_ROUTE/${'0a'.repeat(32)}/$/icon.svg.body`;
+  for (const f of ['apps/control-plane/.next/trace', 'apps/control-plane/.next/cache/webpack/x.pack', routeCopy, 'apps/control-plane/..next.dodd-owners/.gitignore', 'apps/control-plane/..next.dodd-owners/owner-1/state.json']) { fs.mkdirSync(path.dirname(path.join(a110.dir, f)), { recursive: true }); fs.writeFileSync(path.join(a110.dir, f), 'runtime'); }
   check('artifact install: a folder that ran (.next/cache, trace, route cache, owner records) is still reused', (await prep('1.1.0')).reused === true);
+  fs.writeFileSync(path.join(a110.dir, routeCopy), 'changed later');
+  e = await refused(() => prep('1.1.0'));
+  check('artifact install: a route cache entry that is not a copy of the shipped file stops the reuse', e?.code === 'verify' && /icon\.svg\.body not in the release/.test(e.message), e?.message);
+  fs.writeFileSync(path.join(a110.dir, routeCopy), 'runtime');
   // The reuse check trusts this run's fetch, not the folder's own receipt.
   const rcFile = path.join(a110.dir, '.dodd-release-receipt.json');
   const rcGood = fs.readFileSync(rcFile, 'utf8');

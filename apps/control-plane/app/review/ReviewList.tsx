@@ -57,7 +57,7 @@ export function ReviewList({ items, empty, emptyNote, label, now = new Date(), h
           <li key={i.key} className="rv-row" data-kind={i.kind} data-item-id={i.key} data-selected={selected === i.key ? "" : undefined}>
             <span className="rv-row-kind"><span className="rv-tag" data-kind={FILTER_OF[i.kind]}>{KIND_LABEL[i.kind]}</span></span>
             {i.ref ? <code className="rv-row-ref">{i.ref}</code> : null}
-            <Link href={hrefOf ? hrefOf(i) : i.href} className="rv-row-title" aria-current={selected === i.key ? "true" : undefined}>{i.title}</Link>
+            <Link href={hrefOf ? hrefOf(i) : i.href} replace={Boolean(hrefOf && selected)} className="rv-row-title" aria-current={selected === i.key ? "true" : undefined}>{i.title}</Link>
             <span className="rv-row-detail">
               {statusTag(i) === i.word ? i.detail : `${i.word} · ${i.detail}`}
               {i.action ? <Link href={i.href} className="rv-row-action">{i.action} →</Link> : null}

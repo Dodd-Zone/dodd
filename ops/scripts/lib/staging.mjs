@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { claudeKey, makeRewriter } from './path-rewrite.mjs';
+import { instanceValue } from '../../../packages/core-lib/src/linear-text.mjs';
 import { isVolumeFolder, isVolumeRoot } from '../../../packages/core-lib/src/volume-folders.mjs';
 import { installPath, versionInfo } from './versions.mjs';
 
@@ -505,8 +506,9 @@ export const KEEP_FILE = 'staging-keep.txt';
  * .staging-dropped/ in the new copy, so nothing made on staging disappears silently.
  */
 export function stagingOwnFiles(stagingWs, prodWs) {
-  const keep = {}, dropped = [];
-  if (!fs.existsSync(stagingWs)) return { keep, dropped };
+  const keep = {}, dropped = [], refused = [];
+  if (!fs.existsSync(stagingWs)) return { keep, dropped, refused };
+  const root = fs.realpathSync.native(stagingWs);
   const listFile = path.join(stagingWs, KEEP_FILE);
   const listed = fs.existsSync(listFile)
     ? fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((l) => l.replace(/#.*/, '').trim()).filter(Boolean)
@@ -515,7 +517,12 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     const norm = path.normalize(rel);
     if (path.isAbsolute(norm) || norm.startsWith('..')) continue;
     const f = path.join(stagingWs, norm);
-    if (fs.existsSync(f) && fs.statSync(f).isFile()) keep[norm] = fs.readFileSync(f);
+    if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
+    // Judged by the listed name and by the file it really is: a link, or a Windows short name,
+    // can lead to a machine-only folder, and a link can lead out of the copy.
+    const target = path.relative(root, fs.realpathSync.native(f));
+    if (target.split(path.sep)[0] === '..' || path.isAbsolute(target) || machineOnly(norm) || machineOnly(target)) refused.push(norm);
+    else keep[norm] = fs.readFileSync(f);
   }
   for (const e of fs.readdirSync(stagingWs, { withFileTypes: true })) {
     if (!e.isFile() || keep[e.name] || fs.existsSync(path.join(prodWs, e.name))) continue;
@@ -523,7 +530,7 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     keep[`.staging-dropped/${e.name}`] = fs.readFileSync(path.join(stagingWs, e.name));
     dropped.push(e.name);
   }
-  return { keep, dropped };
+  return { keep, dropped, refused };
 }
 
 /** The folders around a core: whichever of prod or dev it is. `ws` names the prod
@@ -560,7 +567,7 @@ export function layoutOf(core, ws, opts = {}) {
 export function isStagingWorkspace(ws) {
   if (fs.existsSync(path.join(ws, MARKER))) return true;
   try {
-    return /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+staging:\s*true\b/m.test(fs.readFileSync(path.join(ws, 'dodd.config.yaml'), 'utf8'));
+    return instanceValue(fs.readFileSync(path.join(ws, 'dodd.config.yaml'), 'utf8'), 'staging', /(true)\b/, { acrossLines: true }) !== undefined;
   } catch {
     return false;
   }
@@ -578,13 +585,26 @@ const DB_FILE = /\.(db|sqlite3?)$/i;
  *  these out too, and their paths nest deeper than the copy can always write. */
 const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.config.yaml'].some((n) => fs.existsSync(path.join(dir, n)));
 
-/** Copy a workspace. Returns { files, dbs, skipped, nested }. `backupDb(src, dest)` copies one
+/** State folders that belong to the running workspace on this machine and never go into a
+ *  copy: remote/ holds its remote access; run/ and services/ hold what its processes write
+ *  about themselves (owner, control, lease and process ID files), so a command on the copy
+ *  could stop the real ones. Dodd creates run/ and services/ again when it needs them. */
+const MACHINE_ONLY = new Set(['remote', 'run', 'services']);
+
+/** Is this path one of those folders, or inside one? At any depth: a workspace can hold
+ *  an older copy of itself. */
+export const machineOnly = (file) => {
+  const names = path.normalize(file).toLowerCase().split(path.sep);
+  return names.some((name, i) => (name === '.dodd' || name === '.jarvis') && MACHINE_ONLY.has(names[i + 1]));
+};
+
+/** Copy a workspace. Returns { files, dbs, skipped, nested, machine }. `backupDb(src, dest)` copies one
  *  database consistently while another process writes it (better-sqlite3's backup).
  *  Nested workspace copies under .dodd/ (upgrade-backups/ and the like) are not copied;
- *  `nested` lists them. */
+ *  `nested` lists them. `machine` lists the machine-only state folders left out. */
 export async function copyWorkspace(src, dest, { backupDb } = {}) {
   const mounted = isVolumeRoot(src);
-  const stats = { files: 0, dbs: 0, skipped: [], nested: [] };
+  const stats = { files: 0, dbs: 0, skipped: [], nested: [], machine: [] };
   const walk = async (from, to) => {
     fs.mkdirSync(to, { recursive: true });
     for (const e of fs.readdirSync(from, { withFileTypes: true })) {
@@ -601,6 +621,10 @@ export async function copyWorkspace(src, dest, { backupDb } = {}) {
           continue;
         }
         const rel = path.relative(src, a).split(path.sep);
+        if (machineOnly(rel.join(path.sep))) {
+          stats.machine.push(rel.join('/'));
+          continue;
+        }
         if (rel[0] === '.dodd' && rel.length > 1 && (e.name === 'upgrade-backups' || isNestedCopy(a))) {
           stats.nested.push(rel.join('/'));
           continue;

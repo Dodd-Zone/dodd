@@ -131,6 +131,9 @@ The look is Carbon, the v0.50 design system.
   own names (`--surface-*`, `--fg-*`, `--accent`, `--primary`, `--ok`, `--warn`,
   `--danger`, `--info`, `--protected`) pointing at them. Change a color there;
   `scripts/theme.selftest.ts` pins the values.
+- **Lint gates** stop new raw colors, raw controls and legacy classes; today's
+  violations are counted, and no rule's total may go up. `apps/control-plane/gates/README.md` lists the
+  rules and the `gates` and `gates:prune` commands.
 - **Fonts** ship with the dashboard (`app/fonts/`, declared in
   `app/styles/fonts.css`): Space Grotesk for titles, Inter for text, JetBrains Mono
   for ids, digests, code and key hints. Each is under the SIL Open Font License
@@ -198,13 +201,25 @@ The look is Carbon, the v0.50 design system.
 - **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
   `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
-  the list adds a history entry, so Back (a phone's back gesture) closes it; switching to
-  another record replaces it, so one Back still returns to the list. The ✕ and Escape go
-  back to the list's entry when that is the one before, so a later Back does not reopen
-  what was just closed; after a deep link they replace the address instead. Today, a
+  the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
+  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  record replaces it, so one Back still returns to the list. The ✕ and Escape go
+  back to the page of the dashboard you came from: the list, or the mission a task was
+  opened from. They stay on the page and only drop the record when the entry before is the
+  same page with anything else in its address (a filter or search changed while the record
+  was open is kept), after a deep link, in a new tab, after another site, and in a browser
+  without the Navigation API, so closing never leaves the dashboard. The page you land on
+  is read again, so a delete or a status change made just before closing shows (Today is
+  the exception: it shows such a change after a reload). Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
+- **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
+  parameters once and reads and writes them through the module: several values are comma
+  separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
+  dropped, and a change replaces the address (no history entry) and keeps the open record.
+  No page uses it yet; the rebuilt pages do. `lib/tasks-redirects.ts` holds the old Tasks
+  addresses and their new ones; it is not switched on until the Tasks page is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
@@ -408,8 +423,9 @@ exists; a report shows its path, SHA-256, size and modified time above its frame
 used only when that tab is available now. A tab that cannot be shown names its reason: an unavailable
 report is its own error state, an app that is not approved, damaged or did not start within 5 seconds
 falls back to the overview with one notice. An unknown tab shows the overview with a notice; an
-unknown key is a 404. Reading a page changes nothing under `content/` or durable state (a feed's
-cache under `.dodd/cache/` is rebuilt). How reports and apps are isolated, their routes and the bridge:
+unknown key is a 404. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows
+its cached value and how long ago it was fetched, and only the **Refresh** button under the widgets
+fetches it again. How reports and apps are isolated, their routes and the bridge:
 [project-hub.md](project-hub.md).
 
 The heading row of a project page holds the project switcher, its status tag, "Native project
@@ -448,8 +464,9 @@ first stream whose step uses its task. Across roadmaps (the heading, the list, t
 a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
 and page still show them. A roadmap opens under a heading with a record key line (slug
 and kind) and, on a phone, Back. Under it a summary card shows done, total and
-percent, the status, drift and ready counts, and a stacked progress bar with a
-count for each status. Streams follow as panels with their own header bar. Steps,
+percent, the status, drift and ready counts, the done steps without proof, and a stacked
+progress bar with a count for each status. Dropped steps have their own count, outside done
+and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
 filters, the phases, "Waiting on you" and
 the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
 Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
@@ -459,6 +476,13 @@ its Mission link opens the mission inspector, and Document opens the mission fil
 phone (frame `0134`) the stream cards are left out, since the stream headers repeat them,
 a step is its title and status on one row with its task under it, and the controls are
 44px.
+
+Opening a roadmap only reads. A step's GitHub pull request links show the cached state
+(`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
+says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
+(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it says how many
+are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
+them on a timer.
 
 ### Tasks `/tasks`
 
@@ -1272,7 +1296,7 @@ closes the detail; a name with no job shows "Job not found".
     recorded for one of those runs);
   - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
+    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
     asks first, in the footer, for a Claude job. A job another scheduler runs has none
     of these.
@@ -1419,6 +1443,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
+| 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays

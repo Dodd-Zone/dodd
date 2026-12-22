@@ -91,7 +91,7 @@ function RoadmapHealthSection({ state }: { state: AsyncState<RoadmapHealthProble
       countTone="warn"
       attention={edge(state, "warn")}
       emptyBrief="Roadmaps are consistent"
-        emptyText="No broken task links, parse errors, or stale active streams in content/roadmaps/."
+        emptyText="No broken task links, parse errors, owner actions for closed tasks, or stale active streams in content/roadmaps/."
     >
       {(rows) => (
         <MoreRows limit={12}>

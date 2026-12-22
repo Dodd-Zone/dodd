@@ -15,7 +15,7 @@ import { InspectorFacts, InspectorSection, RegisterInspector } from "@/component
 import { MissionStatus, keyLine } from "@/components/missions/MissionRegister";
 import type { MissionCard } from "@/lib/data/missions";
 import { EmptyBlock, PartialBlock } from "@/components/ui/StateBlocks";
-import { dependencyPath, unresolved, type Checkpoint, type MissionInspect } from "@/lib/mission-checkpoints";
+import { countCheckpoints, dependencyPath, unresolved, type Checkpoint, type MissionInspect } from "@/lib/mission-checkpoints";
 
 const STATUS: Record<Checkpoint["status"], { glyph: string; word: string }> = {
   done: { glyph: "✓", word: "Done" },
@@ -23,6 +23,7 @@ const STATUS: Record<Checkpoint["status"], { glyph: string; word: string }> = {
   waiting: { glyph: "◌", word: "Waiting" },
   blocked: { glyph: "■", word: "Blocked" },
   todo: { glyph: "○", word: "To do" },
+  dropped: { glyph: "–", word: "Dropped" },
 };
 
 const word = (c: Checkpoint) => (c.ready ? "Ready" : STATUS[c.status].word);
@@ -68,7 +69,7 @@ export function inspectorParts(inspect: MissionInspect, closeHref: string): { ti
     };
   }
 
-  const done = checkpoints.filter((c) => c.status === "done").length;
+  const { done, total } = countCheckpoints(checkpoints);
   const open = unresolved(checkpoints);
   const waiting = dependencyPath(checkpoints);
   const streams = [...new Map(checkpoints.map((c) => [`${c.roadmap}:${c.stream}`, c])).values()];
@@ -92,7 +93,7 @@ export function inspectorParts(inspect: MissionInspect, closeHref: string): { ti
       ) : null}
 
       <section className="mi-sec" aria-labelledby="mi-cp-h">
-        <h3 id="mi-cp-h">Checkpoints <small>{checkpoints.length ? `${done} of ${checkpoints.length} done` : "none"}</small></h3>
+        <h3 id="mi-cp-h">Checkpoints <small>{checkpoints.length ? `${done} of ${total} done` : "none"}</small></h3>
         {checkpoints.length ? (
           streams.map((s) => (
             <div key={`${s.roadmap}:${s.stream}`} className="mi-stream">
@@ -132,20 +133,22 @@ export function inspectorParts(inspect: MissionInspect, closeHref: string): { ti
         </section>
       ) : null}
 
-      <section className="mi-sec mi-preview" aria-labelledby="mi-prev-h" data-ready={checkpoints.length > 0 && !open.length ? "" : undefined}>
+      <section className="mi-sec mi-preview" aria-labelledby="mi-prev-h" data-ready={total > 0 && !open.length ? "" : undefined}>
         <h3 id="mi-prev-h">Completion preview</h3>
         {!checkpoints.length ? (
           <p>Cannot be previewed: the mission has no checkpoints.</p>
         ) : open.length ? (
           <>
-            <p><b>Not ready:</b> {open.length} of {checkpoints.length} checkpoints are not done.</p>
+            <p><b>Not ready:</b> {open.length} of {total} checkpoints are not done.</p>
             <ul className="mi-unresolved">
               {open.slice(0, 5).map((c) => <li key={c.id}>{c.title} <small>({word(c).toLowerCase()})</small></li>)}
             </ul>
             {open.length > 5 ? <p className="mi-note">and {open.length - 5} more</p> : null}
           </>
+        ) : !total ? (
+          <p><b>Nothing to finish:</b> every checkpoint was dropped. Completing or archiving the mission is still your decision.</p>
         ) : (
-          <p><b>Ready:</b> all {checkpoints.length} checkpoints are done. Completing the mission is still your decision.</p>
+          <p><b>Ready:</b> all {total} checkpoints are done. Completing the mission is still your decision.</p>
         )}
       </section>
 

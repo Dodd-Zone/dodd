@@ -12,13 +12,68 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.65.0 (2026-12-22)
+
+- **Added:** Run Dodd without a terminal: `dodd start --background` and `dodd logs` — works with every launch strategy, a pack's launch adapter included.
+- **Added:** `dodd status`: each running component with its pid, port, uptime and health — `--json` for scripts, exit 0 when Dodd runs and 3 when it does not.
+- **Added:** A job's schedule can be set in your own time zone.
+- **Added:** The brief says which active roadmaps have stalled.
+- **Added:** Reset times in the status line — Dodd's short status line shows the time left on the 5-hour and 7-day limits.
+- **Added:** Shared UI package: Copy button, Path, Menu and Inline confirm — nothing in an install changes: no host uses @dodd/ui yet.
+- **Added:** Shared UI package: Button, Text link and Tooltip — nothing in an install changes: no host uses @dodd/ui yet.
+- **Added:** Shared UI package: Run dots, Health strip and Flow chart — nothing in an install changes: no host uses @dodd/ui yet.
+- **Added:** Shared UI package: the first input components — Field, Text field, Textarea, Search field, Checkbox, Radio group, Choice chips and Switch. Nothing in an install changes: no host uses @dodd/ui yet.
+- **Added:** Shared UI package: number components — Metric, Sparkline, Value widget, Progress bar and Steps. Nothing in an install changes: no host uses @dodd/ui yet.
+- **Added:** The @dodd/ui package gains Row with its first presets, Disclosure and Group header. Nothing in an install changes: no host uses the package yet.
+- **Added:** Shared UI package: status and label components — status tones, Count badge, Key, Tag, Owner mark, Working now, Risk mark and Time. Nothing in an install changes: no host uses @dodd/ui yet.
+- **Added:** Shared UI package: hover, outline and tint colours and one focus style — nothing in an install changes: no host uses @dodd/ui yet.
+- **Changed:** Closing a record goes back to the page you opened it from — a task opened from a mission closes onto that mission.
+- **Changed:** An approved pull request stays approved when only stage is merged into it
+- **Changed:** Dashboard gates can only tighten, and new coloured left edges are refused.
+- **Changed:** Dashboard lint gates: new code cannot add raw colors, raw controls or legacy classes.
+- **Changed:** Known issues: a refused rollback can hang on Linux, and --allow-stopped fails for a pinned pack — nothing is changed in either case, and both have a way out.
+- **Changed:** The dodd plugin is now 0.17.3 — its hooks and its admin agent changed in this release.
+- **Changed:** Roadmaps show dropped steps apart from done ones, and done asks for proof.
+- **Fixed:** One broken task file no longer hides every task, and comments written at the same moment are all kept.
+- **Fixed:** Blank lines before a task's frontmatter no longer let a tool write over it — such a file now shows as a broken task file, and one broken task file no longer stops the lookup of a project by an old label.
+- **Fixed:** Status line and hooks work in folders with special characters in their names — Claude Code, Codex and Antigravity receive the paths and the wrapped status line command exactly as they are.
+- **Fixed:** The council reporter reads large GitHub answers — the merge queue no longer stands still
+- **Fixed:** Ending a background start early leaves no dashboard running on macOS and Linux.
+- **Fixed:** The Git guard reads more forms of a GitHub address — its push rules, the release hold and the outward-text check recognise a repo by its address in every usual form.
+- **Fixed:** The dashboard's menu and tab icon show the Dōdd logo with the green macron
+- **Fixed:** Dates written at night use your local day, and three quiet failures now show or clear up.
+- **Fixed:** Refresh on a roadmap page says how many pull requests are left — and only a plain feed name is accepted for the feed cache.
+- **Fixed:** Opening a roadmap or project page only reads — a Refresh button fetches pull request states and feed values
+- **Fixed:** A second click on a task on the board always opens it — and a roadmap no longer shows a merged pull request as open.
+- **Fixed:** Three rare gaps in the shared session log rule are closed — session_log_write reads the caller's id in the whole frontmatter, asks to keep the old text for more forms of broken YAML, and takes back an unreadable old text.
+- **Fixed:** Shared summaries and handoffs keep their session list — session_log_write refuses a rewrite that leaves out a session the file names.
+- **Fixed:** The staging copy leaves out this PC's remote-access folder — `staging.mjs refresh` no longer copies `.dodd/remote/`, or `.dodd/run/` and `.dodd/services/` (what the running programs write about themselves) into the staging workspace, and `staging-keep.txt` cannot bring them back.
+- **Fixed:** Owner actions for closed tasks and work planned for later no longer count as waiting or ready.
+- **Fixed:** Timing self-tests stay steady on a busy machine — one stall no longer fails them, and their limits are unchanged.
+- **Fixed:** A number shared by two steps no longer updates the wrong one — and a Codex session no longer gets Claude's resume command.
+- **Fixed:** Text helpers read their input once — session logs, repo URLs, the instance block and the Related list give the same results in linear time, and Windows line endings and URL endings are understood everywhere.
+- **Fixed:** A job in an unknown time zone never keeps the scheduler from starting — and its details on System > Jobs say why it doesn't run.
+- **Fixed:** The STAGING badge no longer covers text — on the staging copy it is now a small tab on the top edge, above the page header. The Today page also no longer shows "1 Issue" when the dashboard runs in development mode; it was a harmless warning.
+- **Fixed:** Shared UI package: charts say when data is missing or old — Health strip, Flow chart and Run dots. Nothing in an install changes: no host uses @dodd/ui yet.
+- **Fixed:** A time zone Dodd doesn't know takes only that job off the schedule.
+- **Fixed:** An update or a restart from the dashboard keeps a background start in the background.
+- **Fixed:** Update now no longer asks you to close the dashboard's own launcher programs — on Windows, a program the launcher started beside the dashboard (a pack's service) no longer counts as blocking the update, and the updater waits up to about 20 seconds for an agent's Stop-hook verify to end before it refuses. It takes effect from the update after the one that installs it.
+- **Fixed:** Clearer upgrade steps and plugin update advice — A release lists a repeated upgrade step once, and doctor says what a plugin update really brings.
+- **Fixed:** A repository is read only from an address on GitHub's own host — Dodd compares the host as a whole.
+- **Security:** Doctor checks the dashboard's route cache — an entry passes only as a copy of a file the release ships
+- **Security:** Secret masks and the leak scan know GitHub's current app token format — one shared, linear-time scan for GitHub tokens and JWTs replaces the separate patterns.
+
+### Upgrade notes
+
+See [`changelog/0.65.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.65.0/changelog/0.65.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.64.1 (2026-12-22)
 
 - **Added:** Doctor spots an outdated dodd plugin — It warns when Claude Code's copy differs from the core's, and shows the update command.
 - **Added:** New shared UI package for the dashboard redesign — packages/ui holds the design tokens (Dodd Carbon v2, dark only), a vendored subset of Tabler icons and Dodd's eight status glyphs with a Status component, for the dashboard and the View Kit to share. Nothing in an install changes until the dashboard adopts it.
 - **Changed:** Shared UI icons follow the design map — The @dodd/ui icon subset drops the bare arrow icons, and the package's generators refuse unsafe icon names and token values. Nothing in an install changes: no host uses the package yet.
 - **Changed:** Known issue on Linux: a refused rollback can hang — dodd rollback prints why it refuses and that nothing was changed, and then sometimes does not end. Ctrl+C is safe.
-- **Changed:** The dodd plugin is now 0.17.2 — its git guard hook changed in this release, so installed copies need the update.
+- **Changed:** The dodd plugin is now 0.17.2 — its session-summary skill changed in this release, so installed copies need the update.
 - **Fixed:** pack-batch can release merged packs again — pack-batch --release no longer refuses every merged release PR with "unexpected merge parents or tree".
 - **Fixed:** The scheduled content commit skips unfinished files — It leaves files still being written and scratch folders for the next run.
 - **Fixed:** The council reporter skips failures for landed merge groups — It no longer posts a failure on a merge group commit that it finds is already in stage.
@@ -26,7 +81,7 @@ lines written before fragments, which the release keeps.
 - **Fixed:** Editing an idea's text no longer proposes it twice — Proposals intake recognises it by its source and title.
 - **Fixed:** More reliable rollback tests — release rehearsals capture nested CLI output without waiting for inherited pipes and identify the failed step before running dependent checks.
 - **Fixed:** The council reporter checks the real stage branch — Its landed check compares against the SHA of refs/heads/stage, not the bare name stage, and records why a check failed.
-- **Fixed:** No false integrity alarm after running the dashboard — Doctor and the updater no longer report Next's route cache and the launcher's owner records as files missing from the release.
+- **Fixed:** No false integrity alarm after running the dashboard — Doctor and the updater no longer report Next's route cache and the launcher's owner records as extra files that are not in the release.
 - **Fixed:** PR evidence check ignores replaced runs — a cancelled check no longer fails the pull request once a newer run of the same check on the same commit succeeded.
 - **Fixed:** pack-batch tags releases with the owner's login — pack-batch --release creates release tags with the owner's gh login and checks it before it writes anything.
 - **Security:** Crafted links, notes and comments slow Dodd down less — Bound regex cost on untrusted content in Markdown and wiki link extraction, task comment and inbox note trimming, and the improvement-bullet backfill reader.

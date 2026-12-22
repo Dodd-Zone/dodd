@@ -61,9 +61,16 @@ export function parseSvg(name, svg) {
 // so "__proto__", a path or any other text is refused before it is used.
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+// No bare arrow icons (owner, 2026-12-21), and "arrows-maximize" replaces "maximize" (D36): a name with one of
+// these words anywhere (circle-arrow-up, window-maximize) is drawn only when listed here.
+export const ALLOWED_ARROWS = ['arrow-bar-to-down', 'arrows-maximize'];
+const REFUSED_WORD = /(?:^|-)(arrows?|maximize)(?=-|$)/;
+
 export function renderIcons({ names, version, svgFor }) {
   for (const name of names) {
     if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`icon-subset.json: ${JSON.stringify(name)} is not a valid icon name (lower-case words joined by dashes)`);
+    const word = ALLOWED_ARROWS.includes(name) ? null : REFUSED_WORD.exec(name)?.[1];
+    if (word) throw new Error(`icon-subset.json: ${name} has the word "${word}", which is not allowed (only ${ALLOWED_ARROWS.join(', ')})`);
   }
   const sorted = [...names].sort();
   if (new Set(sorted).size !== sorted.length) throw new Error('icon-subset.json lists a name twice');

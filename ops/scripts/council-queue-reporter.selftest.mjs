@@ -9,9 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { configKey, landedInStage, queueGroups, skipReason, statusFor } from './council-queue-reporter.mjs';
+import { configKey, landedInStage, queueGroups, shortError, skipReason, statusFor } from './council-queue-reporter.mjs';
 import { appEnv, councilConfig } from './lib/council.mjs';
 import { world as prWorld } from './fixtures/council-pr-world.mjs';
+import { APP_TOKEN, leftOf, LOOSE_TOKENS, unmasked } from '../../packages/core-lib/src/fixtures/app-token.mjs';
+import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -93,6 +95,14 @@ check('the output names each group, the outcome and the latency after the group 
 // idempotent: the next run posts nothing
 r = run(['--repo', REPO]);
 check('a second run posts nothing (the app already reported the same verdict)', r.status === 0 && get().posts.length === 2 && /unchanged success/.test(r.stdout), { r, posts: get().posts.length });
+
+// GitHub's comparison of an old base with stage: over 1 MB, the default limit of spawnSync
+const LARGE = { STUB_COMPARE_BYTES: String(3 * 1024 * 1024) };
+put(world());
+r = run(['--repo', REPO], LARGE);
+check('a comparison of 3 MB: both groups are judged and get their success', r.status === 0 && get().posts.length === 2 && get().posts.every((p) => p.state === 'success'), { out: r.stdout, posts: get().posts });
+put(world({ compare: { [`${TIP}...${G1}`]: 'behind' } }));
+check('a comparison of 3 MB: the landed check reads its answer', (() => { try { return landedInStage(REPO, G1, { ...env, ...LARGE }); } catch (e) { return e.message; } })() === true);
 
 // --- a failure: PR 9 was pushed after its PASS
 put(world({ prs: { 12: w12.pr, 9: { ...w9.pr, head: sha('7') } } }));
@@ -325,6 +335,24 @@ check('a branch ref that is not the branch: the row says so', r.status === 0 && 
 put(world({ ...bad9, canned: { ...bad9.canned, [`repos/${REPO}/git/ref/heads/stage`]: { fail: `HTTP 500: token ${TOKEN} rejected ${'x'.repeat(400)}\nsecond line` } } }));
 r = run(['--repo', REPO], { DODD_WORKSPACE_ROOT: ws4 });
 check('the error in the row is one short line with no token in it (and the run\'s output carries none either)', r.status === 0 && /landed check failed: /.test(row4()?.description) && !row4()?.description.includes(TOKEN) && !/ghs_/.test(row4()?.description) && !/second line/.test(row4()?.description) && row4()?.description.length <= 400 && !r.stdout.includes(TOKEN) && !r.stderr.includes(TOKEN), { r, row: row4() });
+
+// --- shortError: tokens go whatever the words around them are, and a parse error stays readable
+{
+  check('shortError: a bare token is masked by its shape alone', shortError(`remote said ${TOKEN}, retry`) === 'remote said <redacted>, retry', shortError(`remote said ${TOKEN}, retry`));
+  const bad = unmasked(shortError, LOOSE_TOKENS);
+  check('shortError: no piece of an app token is left, in any place or at any cut', bad.length === 0, bad[0]);
+  check('shortError: nor when the 200-character cap falls inside it', Array.from({ length: 100 }, (_, i) => 110 + i).every((at) => leftOf(APP_TOKEN, shortError(`${'x'.repeat(at)} ${APP_TOKEN}`)).length === 0));
+  const parse = (text) => { try { JSON.parse(text); } catch (e) { return e; } return null; };
+  const errors = ['<!DOCTYPE html>', 'undefined', "{'a': 1}", '{"a": 1,}', '{"a": tru}', '', '{', '"""'].map((t) => parse(t));
+  check('shortError: a JSON parse error keeps its first line', errors.every((e) => shortError(e) === e.message.split('\n')[0]), errors.map((e) => [e.message, shortError(e)]));
+  check('shortError: so do the older forms of it', ['Unexpected token < in JSON at position 0', 'invalid character: Unexpected token }'].every((t) => shortError(t) === t));
+  for (const [text, want] of [
+    ['bad token abc123 given', 'bad token <redacted> given'], ['Token: x, token  a', 'Token: x, token <redacted>'], ['Authorization: Bearer abc.def', 'Authorization: Bearer <redacted>'],
+    ['Unexpected token abc123 given', 'Unexpected token <redacted> given'], [`Unexpected token 'B', "Bad token abc123" is not valid JSON`, `Unexpected token 'B', "Bad token <redacted> is not valid JSON`],
+  ]) check(`shortError: ${text}`, shortError(text) === want, shortError(text));
+  const r2 = scaling(shortError, (n) => 'eyJ-'.repeat(n / 4), 1 << 12);
+  check(`shortError: cost of a long run of token characters scales linearly (${r2.text})`, r2.linear);
+}
 
 // --- the wrong token: posts by another creator stop the run, once, and are not retried until the configuration changes
 const ws2 = path.join(tmp, 'ws2');

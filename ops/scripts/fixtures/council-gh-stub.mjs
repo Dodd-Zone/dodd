@@ -16,6 +16,7 @@
 //                                              state.queuePages = [[nodes], [nodes], ...] pages them (cursor "p<k>", -f after=p<k>)
 //                                              state.queueSeq = [[nodes], [nodes], ...] answers the 1st listing with the 1st, the 2nd with the 2nd, ... (the last sticks); an entry null = a queue with
 //                                              no merge queue, 'fail' = the listing fails (HTTP 500): a queue that changes between two runs' reads (a group that merges while it is judged)
+//   graphql (open pull requests)               state.openPrs = [{ number, head, parents: [..] }] (council-carry.mjs)
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } (the bare name: what a tag named stage could answer)
@@ -27,6 +28,7 @@
 //                                              JSON object per line (a --jq listing); { seq: [v1, v2, ..] } v1 on the 1st read, v2 on the 2nd, ...
 //                                              (the last one sticks); { fail: "text" } fails with that text. Every canned read is logged in state.calls.
 // STUB_FAIL=<substring> fails any call whose endpoint contains it.
+// STUB_COMPARE_BYTES=<n> puts a patch of n characters into every comparison read without --jq.
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const file = process.env.STUB_STATE;
@@ -59,6 +61,7 @@ if (hit !== undefined) {
 let m;
 if (endpoint === 'graphql') {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
+  if (/\bpullRequests\(/.test(f.query ?? '')) out({ data: { repository: { pullRequests: { nodes: (st.openPrs ?? []).map((p) => ({ number: p.number, headRefOid: p.head, commits: { nodes: [{ commit: { oid: p.head, parents: { nodes: p.parents.map((oid) => ({ oid })) } } }] } })) } } } });
   if (st.queuePages) {
     const k = f.after ? Number(f.after.slice(1)) : 0;
     st.graphqlCalls = (st.graphqlCalls ?? 0) + 1;
@@ -105,7 +108,12 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40}|stage\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
   if (args.includes('--jq')) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(',')}\t${c.subject}`).join('\n') + '\n');
-  out({ status: st.compare?.[m[1]] ?? 'ahead' });
+  const answer = { status: st.compare?.[m[1]] ?? 'ahead' };
+  if (!process.env.STUB_COMPARE_BYTES) out(answer);
+  // written before the exit: process.stdout.write to a pipe is asynchronous on Windows, and exit would cut it off
+  const bytes = Buffer.from(JSON.stringify({ ...answer, files: [{ patch: 'x'.repeat(Number(process.env.STUB_COMPARE_BYTES)) }] }));
+  for (let at = 0; at < bytes.length;) at += fs.writeSync(1, bytes, at);
+  process.exit(0);
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/git\/ref\/(heads\/[^/]+)$/.exec(endpoint))) {
   const v = st.refs?.[m[1]];

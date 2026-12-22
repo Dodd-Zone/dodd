@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as delay } from "node:timers/promises";
+import { onOneLine } from "@dodd/core-lib/linear-text";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { trackWindowsTree } from "@dodd/core-lib/windows-process-tree";
 import type { JobConfig } from "@dodd/job-config";
@@ -355,7 +356,7 @@ export function interpretSpawnResult(res: SpawnResult, harness: "claude-code" | 
     p.parsed = Boolean(turn);
     p.isError = events.some((event) => event.type === "turn.failed" || event.type === "error");
     p.tokensEstimate = turn?.usage ? (turn.usage.input_tokens ?? 0) + (turn.usage.output_tokens ?? 0) : null;
-    if (/exec_command failed:.*Rejected\(/.test(res.stderr)) p.denials.push("exec_command");
+    if (onOneLine(res.stderr, "exec_command failed:", "Rejected(")) p.denials.push("exec_command");
   }
   const ok = !res.timedOut && !res.cancelled && !res.cleanupError && !res.spawnError && res.exitCode === 0 && p.isError !== true;
   // An exit-0 run whose stdout did NOT parse as the json envelope is degraded:

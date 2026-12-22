@@ -222,12 +222,12 @@ try {
   r = await result(shim(b, process.platform === 'win32' ? 'open.bat' : 'open.sh', ['--port', String(pb)], { DODD_NO_BROWSER: '1' }, true));
   check('legacy application opener delegates selected port', r.status === 0 && r.output.includes(`http://localhost:${pb}`), r.output);
   const oldPid = readJson(trace(a)).pid;
-  const restart = cli(a, ['start', '--port', String(pa)]); await until(() => readJson(trace(a))?.pid !== oldPid);
+  const restart = cli(a, ['start', '--restart', '--port', String(pa)]); await until(() => readJson(trace(a))?.pid !== oldPid);
   await ready(a, pa, restart);
   check('graceful restart preserves selected port and other workspace', readJson(trace(a)).pid !== oldPid && await listening(pb));
   const token = path.join(a, '.dodd/run/control-token'); fs.rmSync(token);
   const fallbackPid = readJson(trace(a)).pid;
-  const fallback = cli(a, ['start', '--port', String(pa)]); await until(() => readJson(trace(a))?.pid !== fallbackPid);
+  const fallback = cli(a, ['start', '--restart', '--port', String(pa)]); await until(() => readJson(trace(a))?.pid !== fallbackPid);
   await ready(a, pa, fallback);
   check('unreachable-control restart uses ownership fallback on selected port', readJson(trace(a)).pid !== fallbackPid && await listening(pb));
 

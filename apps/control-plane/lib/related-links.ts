@@ -11,6 +11,7 @@ import { writeFileAtomic } from "@dodd/core-lib";
 import { CONTENT_ROOT } from "@/lib/config";
 import { safeResolveItem } from "@/lib/fs-utils";
 import { getLinkIndex } from "@/lib/links";
+import { withRelatedLine } from "@/lib/related-text";
 
 export class RelatedLinkError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -118,19 +119,6 @@ export function addRelatedLink(fromId: string, toId: string): { added: boolean; 
   const target = toId.replace(/\.md$/i, "").toLowerCase();
   if (raw.toLowerCase().includes(`[[${target}|`) || raw.toLowerCase().includes(`[[${target}]]`)) return { added: false, line };
 
-  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
-  const text = raw.replace(/\s+$/, "");
-  // An existing "## Related" section that is the last one: add to its list.
-  const lines = text.split(/\r?\n/);
-  let heading = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (/^##\s+Related\s*$/i.test(lines[i])) {
-      heading = i;
-      break;
-    }
-    if (/^#{1,2}\s/.test(lines[i])) break;
-  }
-  const out = heading >= 0 ? `${text}${eol}${line}${eol}` : `${text}${eol}${eol}## Related${eol}${eol}${line}${eol}`;
-  writeFileAtomic(file, out);
+  writeFileAtomic(file, withRelatedLine(raw, line));
   return { added: true, line };
 }

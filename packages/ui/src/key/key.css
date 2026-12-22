@@ -1,0 +1,13 @@
+/* Key: a record's short name. Needs tokens.css. Knobs: --key-width (one width for a list, so titles line up). Parts: none.
+   A key moves to the next line whole; only one longer than the line breaks. */
+.dodd-key {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  min-width: var(--key-width, 0);
+  max-width: 100%;
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}

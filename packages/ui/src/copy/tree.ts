@@ -1,0 +1,54 @@
+import { iconTree } from '../icons/svg.ts';
+import { el, toHtml, type El } from '../markup.ts';
+import { glyphTree } from '../status/glyphs.ts';
+import { tipTree } from '../tooltip/tip.ts';
+
+export const COPY_STATES = ['idle', 'copied', 'failed'] as const;
+export type CopyState = (typeof COPY_STATES)[number];
+export type CopyResult = Exclude<CopyState, 'idle'>;
+
+/** What a press did, in words. A failure is said as loudly as a success. */
+const WORDS: Record<CopyState, string> = { idle: '', copied: 'Copied', failed: 'Copy failed' };
+
+/** The result in place of the icon. Hidden from assistive technology, which hears it from the live region. */
+export function copyResult(state: CopyResult): El {
+  return el('span', [['class', 'dodd-copy-result'], ['data-part', 'result'], ['data-result', state], ['aria-hidden', 'true']], [
+    ...(state === 'copied' ? [glyphTree('done')] : []),
+    el('span', [], WORDS[state]),
+  ]);
+}
+
+/** Always present, so a change of its text is announced; it sits outside the button, whose content is not live. */
+export function copyLive(state: CopyState): El {
+  return el('span', [['class', 'dodd-copy-hidden'], ['data-part', 'live'], ['role', 'status']], WORDS[state]);
+}
+
+export interface CopyButtonOptions {
+  /** The whole value that is copied. */
+  value: string;
+  /** The button's name and tooltip: "Copy path". */
+  label?: string;
+  state?: CopyState;
+  className?: string;
+}
+
+/** Parts: control, label, result, tip, live. The value is in `data-copy`, where a plain host's script reads it. */
+export function copyButtonTree({ value, label = 'Copy', state = 'idle', className }: CopyButtonOptions): El {
+  const name = label.trim();
+  if (!name) throw new Error('a copy button needs a label');
+  if (!COPY_STATES.includes(state)) throw new Error(`unknown copy state: ${String(state)}`);
+  return el('span', [['class', className ? `dodd-copy ${className}` : 'dodd-copy'], ['data-state', state]], [
+    el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['data-copy', value]], [
+      // The name is hidden text, so it stays the same while the result is shown.
+      el('span', [['class', 'dodd-copy-hidden'], ['data-part', 'label']], name),
+      state === 'idle' ? iconTree('copy') : copyResult(state),
+    ]),
+    tipTree(name),
+    copyLive(state),
+  ]);
+}
+
+/** The copy button as plain HTML for the View Kit; pair it with copy.css and tooltip.css. Its press is the host's to handle. */
+export function copyButtonHtml(options: CopyButtonOptions): string {
+  return toHtml(copyButtonTree(options));
+}

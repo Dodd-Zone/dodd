@@ -6,9 +6,10 @@
 // a verdict flips only when a measurement is off by almost three times. Small and large samples
 // alternate, so a slow stretch of the machine lands on both, and the best of each over many rounds
 // is kept: a call can run at one of two speeds about 2x apart (core type, clock), and even a full
-// mismatch (16 for linear, 32 for quadratic) stays on the right side of the bound. A small sample repeats the call until it is long enough to time; a large one
-// makes SIZE_STEP times fewer calls, so both take about as long when the cost is linear. Only the
-// ratio decides: there is no time limit in either direction.
+// mismatch (16 for linear, 32 for quadratic) stays on the right side of the bound. A small sample
+// repeats the call until it is long enough to time; a large one makes SIZE_STEP times fewer calls,
+// so both take about as long when the cost is linear. Only the ratio decides: there is no time
+// limit in either direction.
 
 export const SIZE_STEP = 8;
 export const RATIO_BOUND = 22;
@@ -28,7 +29,9 @@ export function scaling(fn, make, smallSize, rounds = 15) {
   const large = make(smallSize * SIZE_STEP);
   const started = process.hrtime.bigint();
   let calls = 1;
-  while (calls < 1 << 24 && timeCalls(fn, small, calls) < MIN_SAMPLE_MS) calls *= 2;
+  // The smaller of two timings: one stall while the count is being found must not leave it too low.
+  const sample = () => timeCalls(fn, small, calls);
+  while (calls < 1 << 24 && Math.min(sample(), sample()) < MIN_SAMPLE_MS) calls *= 2;
   const largeCalls = Math.ceil(calls / SIZE_STEP);
   let perSmall = Infinity;
   let perLarge = Infinity;

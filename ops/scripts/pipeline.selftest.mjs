@@ -389,6 +389,11 @@ try {
   const settings = { extraKnownMarketplaces: { dodd: { source: { source: 'directory', path: path.join(org, 'dodd-core').split(path.sep).join('/') } } } };
   fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(ws, '.claude', 'settings.json'), JSON.stringify(settings, null, 2));
+  // This machine's own state, in both names of the state folder; the same names elsewhere are ordinary.
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.dodd/services/api.json', '.jarvis/remote/tunnel-token', 'content/old-ws/.dodd/remote/tunnel-token', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep']) {
+    fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+    fs.writeFileSync(path.join(ws, rel), 'x');
+  }
   const backedUp = [];
   const reserved = ['System Volume Information', '$Recycle.Bin', '_DevDrive-Check'];
   for (const name of reserved) fs.mkdirSync(path.join(ws, name));
@@ -422,6 +427,8 @@ try {
       reserved.every(name => fs.existsSync(path.join(org, 'junction-copy', name))), result.skipped.join());
   } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
+  check('the copy leaves out remote access and process state, and names them', !['.dodd/remote', '.dodd/run', '.dodd/services', '.jarvis/remote', 'content/old-ws/.dodd/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/remote,.dodd/run,.dodd/services,.jarvis/remote,content/old-ws/.dodd/remote', JSON.stringify(stats.machine));
+  check('folders named remote or run elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep'].every((f) => fs.existsSync(path.join(st, f))));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));
   // path-rewrite works on Windows path forms (move-workspace's selftest is Windows-only too).
@@ -438,16 +445,39 @@ try {
   check('all staging shortcuts select the staging workspace and leave the production port alone',
     Object.keys(launch).length === 4 && Object.values(launch).every(text => text.includes('--ws') && !text.includes('38472')));
   check('a workspace is staging by its marker or its config', !isStagingWorkspace(ws) && (fs.mkdirSync(path.join(st, '.dodd'), { recursive: true }), fs.writeFileSync(path.join(st, MARKER), '{}'), isStagingWorkspace(st)));
+  const asConfig = (text) => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'staging-config-'));
+    fs.writeFileSync(path.join(dir, 'dodd.config.yaml'), text);
+    return isStagingWorkspace(dir);
+  };
+  check('the staging mark counts anywhere in the instance block, with either line ending, and only there', ['\n', '\r\n'].every((eol) => {
+    const block = (...lines) => ['instance:', ...lines, 'jobs:', '  staging: true', ''].join(eol);
+    return asConfig(block('  staging: true', '  name: a')) && asConfig(block('  name: a', '  staging: true', '  kind: b')) && asConfig(block('  name: a', '  kind: b', '  staging: true')) && !asConfig(block('  name: a')) && !asConfig(block('  staging: false'));
+  }));
 
   // What a refresh carries over: the keep list's files, and staging-only top-level files to .staging-dropped/.
-  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n');
-  fs.writeFileSync(path.join(st, 'project-context.yaml'), 'version: 1\n');
+  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n.dodd/remote/tunnel-token\n.DODD/./Run/control-token\nlinked/tunnel-token\nto-real/tunnel-token\nto-state/remote/tunnel-token\nto-ws/.dodd/remote/tunnel-token\nto-ws/content/remote/keep\nto-notes/plan.md\nto-file.md\n');
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token']) {
+    fs.mkdirSync(path.dirname(path.join(st, rel)), { recursive: true });
+    fs.writeFileSync(path.join(st, rel), 'x');
+  }
+  // Links inside the copy, and out of it into the real workspace.
+  const links = { linked: path.join(st, '.dodd', 'remote'), 'to-real': path.join(ws, '.dodd', 'remote'), 'to-state': path.join(ws, '.dodd'), 'to-ws': ws, 'to-notes': path.join(st, 'notes') };
   fs.mkdirSync(path.join(st, 'notes'), { recursive: true });
+  for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(st, name), 'junction'); // a symlink where there are no junctions
+  // A link to a single file needs special rights on Windows.
+  if (process.platform !== 'win32') { links['to-file.md'] = path.join(ws, 'start.bat'); fs.symlinkSync(links['to-file.md'], path.join(st, 'to-file.md')); }
+  fs.writeFileSync(path.join(st, 'project-context.yaml'), 'version: 1\n');
   fs.writeFileSync(path.join(st, 'notes', 'plan.md'), 'plan\n');
   fs.writeFileSync(path.join(st, 'scratch.txt'), 'only here\n');
   const own = stagingOwnFiles(st, ws);
   const keys = Object.keys(own.keep).map((k) => k.split(path.sep).join('/')).sort();
-  check('a refresh keeps the listed files and the list, and saves other staging-only files', keys.join() === '.staging-dropped/scratch.txt,notes/plan.md,project-context.yaml,staging-keep.txt' && own.dropped.join() === 'scratch.txt', keys.join());
+  check('a refresh keeps the listed files and the list, and saves other staging-only files', keys.join() === '.staging-dropped/scratch.txt,notes/plan.md,project-context.yaml,staging-keep.txt,to-notes/plan.md' && own.dropped.join() === 'scratch.txt', keys.join());
+  // .DODD is a second folder where names are case-sensitive, and absent there.
+  const refused = own.refused.map((k) => k.split(path.sep).join('/').toLowerCase());
+  check('the keep list cannot bring back remote access or process state, by name or through a link', ['.dodd/remote/tunnel-token', 'linked/tunnel-token', 'to-real/tunnel-token', 'to-state/remote/tunnel-token', 'to-ws/.dodd/remote/tunnel-token'].every((f) => refused.includes(f)) && refused.includes('.dodd/run/control-token') === fs.existsSync(path.join(st, '.DODD')), own.refused.join());
+  check('the keep list keeps no file that a link leads to outside the copy', refused.includes('to-ws/content/remote/keep') && (process.platform === 'win32' || refused.includes('to-file.md')) && !refused.includes('to-notes/plan.md'), own.refused.join());
+  for (const name of Object.keys(links)) fs.unlinkSync(path.join(st, name));
   check('files prod also has, and the staging launchers, are not carried over', !keys.includes('.env') && !keys.some((k) => /start\.bat/.test(k)));
 
   // ---------- refresh: swap in a finished copy, long paths, no prod paths left ----------
@@ -472,6 +502,8 @@ try {
     put('content/tasks/settings.yaml', `projects:\n  META:\n    dir: ${fwd(rws)}\n`);
     put('content/projects/meta/project.yaml', `repos:\n  - base: ${fwd(rws)}/content\n`);
     put('.claude/settings.json', JSON.stringify({ note: rws }));
+    put('.dodd/remote/tunnel-token', 'x');
+    put('.dodd/run/control-token', 'x');
     makeDb(path.join(rws, '.dodd', 'run-state.db'));
     // A database whose destination is about 254 characters long (a nested backup copy's cache.db
     // in real life), once inside upgrade-backups/ (not copied) and once in a real folder.
@@ -514,6 +546,17 @@ try {
     check('the finished copy has no config file naming the prod workspace', prodPathsLeft(RL.stagingWs, RL).length === 0);
     check('the check finds the config files that still name it', prodPathsLeft(rws, RL).sort().join() === 'content/projects/meta/project.yaml,content/tasks/settings.yaml', prodPathsLeft(rws, RL).join());
     check('the deep path is long enough to break SQLite', path.join(RL.stagingWs + '.new', deep(path.join('content', 'missions'))).length >= 254);
+
+    const machineState = ['remote', 'run'].map((d) => path.join(RL.stagingWs, '.dodd', d));
+    check('refresh leaves out remote access and process state, and says so', machineState.every((d) => !fs.existsSync(d)) && /not copied, because .*: \.dodd\/remote, \.dodd\/run$/m.test(out), out.slice(0, 600));
+    // A copy an older version made still has them, even on its keep list: the next refresh drops them.
+    for (const d of machineState) {
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'old-token'), 'x');
+    }
+    fs.writeFileSync(path.join(RL.stagingWs, KEEP_FILE), '.dodd/remote/old-token\n');
+    const again = refresh();
+    check('a refresh removes them from an older copy, also when the keep list names them', again.status === 0 && machineState.every((d) => !fs.existsSync(d)) && /not kept.*old-token/.test(again.stdout), `${again.stdout}${again.stderr}`.slice(0, 600));
 
     // A failed refresh keeps the old copy: a "database" that is not SQLite stops the copy half way.
     fs.writeFileSync(path.join(RL.stagingWs, 'only-on-staging.txt'), 'old copy');
@@ -1048,6 +1091,90 @@ try {
     }
   }
 
+  // ---------- what holds the checkouts: the dashboard's launcher, and short agent-hook jobs ----------
+  if (process.platform === 'win32') {
+    // PowerShell takes typographic quotes for an apostrophe: names with them must reach it as text.
+    const hCore = path.join(TMP, 'holder core\u2019s');
+    const hWs = path.join(TMP, 'holder ws \u201a\u0442\u2018');
+    fs.mkdirSync(path.join(hWs, 'content'), { recursive: true });
+    const stand = (file, lines) => {
+      const at = path.join(hCore, file);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.writeFileSync(at, lines.join('\n'));
+      return at;
+    };
+    const updater = path.join(CORE, 'ops', 'scripts', 'update.mjs');
+    const checkArgs = (port) => [updater, '--check', '--restart-only', '--ws', hWs, '--core', hCore, '--port', String(port)];
+    const service = stand('service.mjs', ['setInterval(() => {}, 1000);']);
+    // The dashboard listens on a free port and, like the Update now route, runs --check as its own child.
+    const dashboard = stand('dashboard.mjs', [
+      "import net from 'node:net'; import { execFile } from 'node:child_process';",
+      'const server = net.createServer((s) => s.destroy());',
+      "server.listen(0, '127.0.0.1', () => {",
+      "  const args = process.argv.slice(2).map((a) => (a === 'PORT' ? String(server.address().port) : a));",
+      "  execFile(process.execPath, args, { encoding: 'utf8' }, (e, out) => { process.stdout.write(out); server.close(); });",
+      '});',
+    ]);
+    // A pack's launcher: its own service beside the dashboard.
+    const launcher = stand('launcher.mjs', [
+      "import { spawn } from 'node:child_process';",
+      `const service = spawn(process.execPath, [${JSON.stringify(service)}], { stdio: 'ignore' });`,
+      `const dashboard = spawn(process.execPath, [${JSON.stringify(dashboard)}, ...process.argv.slice(2)], { stdio: ['ignore', 'pipe', 'inherit'] });`,
+      "let out = ''; dashboard.stdout.on('data', (d) => { out += d; });",
+      "dashboard.on('close', () => { service.kill(); process.stdout.write(JSON.stringify({ sibling: service.pid, check: JSON.parse(out) })); });",
+    ]);
+    const running = [];
+    const start = (args, env = {}) => {
+      const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, ...env } });
+      running.push(child);
+      let out = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { out += d; });
+      child.done = new Promise((r) => child.on('close', (code) => r({ code, out })));
+      return child;
+    };
+    const json = async (child) => { const { out } = await child.done; try { return JSON.parse(out); } catch { return { raw: out.slice(0, 300) }; } };
+    const names = (result, pid) => result?.blockers?.some((b) => b.includes(`(pid ${pid})`));
+    try {
+      // This process (node, naming neither folder) starts both the launcher and another program, as an agent would.
+      const outside = start([service]);
+      const seen = await json(start([launcher, ...checkArgs('PORT')]));
+      check("Update now's own check: a service the launcher runs beside the dashboard does not block", seen.check && !names(seen.check, seen.sibling), JSON.stringify(seen).slice(0, 300));
+      check('…the same service outside the launcher blocks, also when one node process started both', names(seen.check, outside.pid) && seen.check.blockers.length === 1 && !seen.check.waited, JSON.stringify(seen).slice(0, 300));
+
+      // Hook jobs: the Stop-hook script waiting on `wt hook-stop`, ended after some seconds.
+      // The job runs a helper from the core, as tsx does with esbuild; the helper ends with it.
+      const helper = stand('node_modules/helper.mjs', ["process.stdin.resume(); process.stdin.on('end', () => process.exit()); process.stdin.on('error', () => process.exit());"]);
+      const job = stand('ops/scripts/wt.mjs', [
+        "import { spawn } from 'node:child_process';",
+        `spawn(process.execPath, [${JSON.stringify(helper)}], { stdio: ['pipe', 'ignore', 'ignore'] });`,
+        'setTimeout(() => process.exit(), Number(process.argv[3]));',
+      ]);
+      const hook = stand('plugins/dodd/hooks/codex-hook.mjs', [
+        "import { spawnSync } from 'node:child_process';",
+        `spawnSync(process.execPath, [${JSON.stringify(job)}, 'hook-stop', process.argv[3]]);`,
+      ]);
+      const mixed = start([hook, 'verify', '8000']);
+      await new Promise((r) => setTimeout(r, 500));
+      const both = await json(start(checkArgs(1)));
+      check('a hook job beside another program refuses at once', names(both, mixed.pid) && names(both, outside.pid) && !both.waited, JSON.stringify(both).slice(0, 300));
+      outside.kill();
+      await mixed.done;
+
+      const ending = start([hook, 'verify', '8000']);
+      await new Promise((r) => setTimeout(r, 500));
+      const ended = await json(start(checkArgs(1)));
+      check('a hook job that ends is waited for, and the output says so', ended.blockers?.length === 0 && /^waited \d+ s for agent hook jobs$/.test(ended.waited ?? '') && ending.exitCode === 0, JSON.stringify(ended).slice(0, 300));
+
+      const stuck = start([job, 'hook-verify', '60000']);
+      await new Promise((r) => setTimeout(r, 500));
+      const refused = await start(checkArgs(1).filter((a) => a !== '--check'), { DODD_UPDATE_HOOK_WAIT_MS: '3000' }).done;
+      check('a hook job that does not end refuses after the wait, and nothing is stopped', refused.code === 3 && /This update waited \d+ s for agent hook jobs\./.test(refused.out) && refused.out.includes(`(pid ${stuck.pid})`) && stuck.exitCode === null, `${refused.code} ${refused.out.slice(0, 300)}`);
+    } finally {
+      for (const child of running) child.kill();
+    }
+  }
+
   // ---------- independent CLI completion receipts ----------
   {
     const receiptCore = path.join(TMP, 'receipt-core');
@@ -1093,6 +1220,10 @@ try {
     const beforeCheck = fs.readFileSync(cliFile, 'utf8');
     const historyCount = history().length;
     const checked = invoke('--check', '--json');
+    fs.writeFileSync(path.join(receiptWs, 'dodd.config.yaml'), 'instance:\r\n  kind: work\r\n  name: home-pc\r\n');
+    const named = invoke('--check').stdout;
+    fs.rmSync(path.join(receiptWs, 'dodd.config.yaml'));
+    check('upgrade.mjs --check names the instance of a config with Windows line endings', named.includes('(instance home-pc)'), named.slice(0, 300));
     check('CLI --check remains receipt-read-only', checked.status === 0 && JSON.parse(checked.stdout).upToDate === true && fs.readFileSync(cliFile, 'utf8') === beforeCheck && history().length === historyCount, checked.stderr.slice(0, 200));
     // The Node floor: a Node below 24 warns on stderr (--json stays clean) and the upgrade goes on.
     const asOld = path.join(TMP, 'as-node-22.mjs');

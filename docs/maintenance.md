@@ -13,7 +13,7 @@
 | A Jira description from markdown | `node ops/scripts/jira-markdown.mjs <file.md> [--out f] [--drop-code]`: removes backticks from link labels, rewrites table cells that start with `0.`/`1.`, shortens SHAs, and exits 1 over the ~31K budget. Jira's import loses those otherwise; re-fetch the issue afterwards to check the round trip. |
 | Token use per session | `node ops/scripts/session-usage.mjs --ws <workspace> [--days 14] [--session <id>] [--json]`: API calls, input, cache-write, cache-read and output tokens per session from Claude Code's transcripts, a weighted total (cache read 0.1, output 5, input 1), and what the Stop-hook continuations cost. Subagent transcripts are not counted. |
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
-| Installed Claude plugin | Claude Code runs a cached copy of the `dodd` plugin, so a core upgrade fixes no hook until `claude plugin update dodd@dodd --scope <scope>` refreshes it. `doctor.mjs` reads `installed_plugins.json` in `CLAUDE_CONFIG_DIR` (else `~/.claude`) and warns, as `dodd plugin version`, when the installed version differs from `plugins/dodd/.claude-plugin/plugin.json`, or the version matches but the hooks (`hooks/` and `run-hook.mjs`) do not; the warning carries the update command. It never writes, and skips the check when no version can be read. |
+| Installed Claude plugin | Claude Code keeps a cached copy of the `dodd` plugin. Its skills, agents, hook list (`hooks.json`) and `run-hook.mjs` come from that copy, so a core upgrade changes them only after `claude plugin update dodd@dodd --scope <scope>`. The hook code itself runs from the core ([Where the hooks run](lessons.md#where-the-hooks-run)). `doctor.mjs` reads `installed_plugins.json` in `CLAUDE_CONFIG_DIR` (else `~/.claude`) and warns, as `dodd plugin version`, when the installed version differs from `plugins/dodd/.claude-plugin/plugin.json`, or the version matches but the hooks (`hooks/` and `run-hook.mjs`) do not; the warning carries the update command. It never writes, and skips the check when no version can be read. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
 | Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
@@ -45,7 +45,7 @@ pnpm --filter @dodd/project-context selftest
 pnpm --filter @dodd/mcp selftest
 pnpm --filter @dodd/lessons selftest
 pnpm --filter @dodd/activation selftest     # approved skill, check and app revisions (docs/activation.md)
-pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status (packages/ui/README.md)
+pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status, the action, status, label, number and chart components (packages/ui/README.md)
 node ops/scripts/migrations.selftest.mjs
 node packages/core-lib/src/inbound-contract.selftest.mjs   # Inbound row and decision identity, cache ownership, saved links, outward target recheck (synthetic)
 node packages/core-lib/src/outward-action.selftest.mjs   # outward action: account and repository rechecked right before the write (fake gh, fake write)
@@ -57,6 +57,7 @@ node ops/scripts/scratch.selftest.mjs   # scratch root: cleanup on exit, signal 
 node ops/scripts/changelog.selftest.mjs
 node ops/scripts/release-notes.selftest.mjs
 node ops/scripts/move-workspace.selftest.mjs
+node packages/core-lib/src/command-quote.selftest.mjs   # quoted command arguments through cmd.exe, PowerShell, Git Bash and sh (docs/agent-integration.md)
 node ops/scripts/move-content.selftest.mjs
 pnpm --filter @dodd/control-plane selftest   # what reaches innerHTML from markdown is safe
 node ops/scripts/jira-markdown.selftest.mjs
@@ -105,7 +106,7 @@ blocks `release.mjs`. Either way `.github/workflows/ci.yml` keeps runs short:
 | Self-test jobs | All jobs use Node 26. Pushes, merge queue runs and manual runs also run `checks` on the Node 24 floor. `checks` (typecheck, package and hook self-tests), `checks-scripts` (the parallel suite and script self-tests) and `checks-dashboard` (control-plane build and the rest) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order, and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Most self-tests are not `- run:` lines of their own but entries in a parallel runner's list (next row): add a new self-test to the runner of the job with the least time in the CI log. Give it its own `- run:` line only when `ci-select.selftest.mjs` pins its direct command. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
 | Browser job | `dashboard-e2e` runs the dashboard [end-to-end suite](dashboard.md#end-to-end-suite) (15 flow cases in headless Chrome, a production build, about 3 minutes plus the build, a cached Next build). It runs when the `dashboard` group is selected, so a docs-only PR skips it, and on GitHub-hosted `ubuntu-latest` like the self-test jobs; if the image ever lacks Google Chrome it fetches Playwright's Chromium. Its steps are named steps with a `run:` key, not `- run:` lines, so `release.mjs` and `ci-local.mjs` do not replay it. A failing run uploads its screenshots and server logs as the `e2e-output` artifact. |
 | Short jobs | `leak-scan`, `changelog`, `changes` and `pr-text.yml` take seconds and run on `ubuntu-latest`, so they never queue behind a self-test job. Each hosted job bills at least one minute, about 4 per PR push. |
-| Parallel self-tests | Five runners start self-tests concurrently in one bounded worker pool each (`ops/scripts/lib/parallel-runner.mjs`), longest first: `ci-parallel-packages.mjs` (the nine packages' `selftest` scripts, expanded from each `package.json`, plus the core-lib quota and outcome tests), `ci-parallel-hooks.mjs` and `ci-parallel-checks-scripts.mjs` in `checks`, `ci-parallel-selftests.mjs` (versions, pipeline, train and the other script self-tests) in `checks-scripts`, and `ci-parallel-dashboard-scripts.mjs` in `checks-dashboard`. A multi-part script is listed one `--part` per entry, so the pool bounds every process; `ci-parallel-selftests.selftest.mjs` fails when a runner's part list differs from the parts the script fans out to itself. The pool size is the CPU count, at least 4 and at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners); `DODD_SELFTEST_CONCURRENCY` overrides it. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. A suite stopped at its limit first has its process tree (pid, parent, age, command) listed in the log. A suite known to end in seconds can carry its own shorter `timeoutMs` (`upgrade-txn.selftest.mjs --part 4`: 5 minutes); when `DODD_SELFTEST_TIMEOUT_MS` is set it decides instead, up or down. In `update-acceptance.mjs --artifacts` and `--faults`, a command that has not exited in 3 minutes (`DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS`) is stopped and fails its row by name. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
+| Parallel self-tests | Five runners start self-tests concurrently in one bounded worker pool each (`ops/scripts/lib/parallel-runner.mjs`), longest first: `ci-parallel-packages.mjs` (the nine packages' `selftest` scripts, expanded from each `package.json`, plus the core-lib quota, outcome, text and command-quoting tests), `ci-parallel-hooks.mjs` and `ci-parallel-checks-scripts.mjs` in `checks`, `ci-parallel-selftests.mjs` (versions, pipeline, train and the other script self-tests) in `checks-scripts`, and `ci-parallel-dashboard-scripts.mjs` in `checks-dashboard`. A multi-part script is listed one `--part` per entry, so the pool bounds every process; `ci-parallel-selftests.selftest.mjs` fails when a runner's part list differs from the parts the script fans out to itself. The pool size is the CPU count, at least 4 and at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners); `DODD_SELFTEST_CONCURRENCY` overrides it. They share the install and all must pass. Each suite has a time limit (15 minutes, `DODD_SELFTEST_TIMEOUT_MS`): one still running then has its process tree killed and fails as timed out, so a suite that never exits cannot hold the job until the GitHub job limit. A suite stopped at its limit first has its process tree (pid, parent, age, command) listed in the log. A suite known to end in seconds can carry its own shorter `timeoutMs` (`upgrade-txn.selftest.mjs --part 4`: 5 minutes); when `DODD_SELFTEST_TIMEOUT_MS` is set it decides instead, up or down. In `update-acceptance.mjs --artifacts` and `--faults`, a command that has not exited in 3 minutes (`DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS`) is stopped and fails its row by name. It exits 1 when a suite fails, 130 when stopped with Ctrl-C and 143 on SIGTERM. |
 
 **The runner.** Every Linux job runs on GitHub-hosted `ubuntu-latest`. No workflow reads a runner
 variable or names a self-hosted runner, and `release.selftest.mjs` fails if one does. Never
@@ -195,8 +196,11 @@ It checks:
   the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
   other changed native binary (sharp's, for example), or better-sqlite3's with the
   build's own ABI, is a changed file and fails. What the running dashboard writes into
-  the folder (`.next/cache/`, `.next/trace`, `.next/server/route-cache/`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
+  the folder (`.next/cache/`, `.next/trace`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
   `ensure-native` leaves beside the binary it replaced) is not counted as a change.
+  A file in `.next/server/route-cache/` passes only as a copy of a prerendered file the
+  release ships in `.next/server/app/`: the same bytes for a `.body`, the same status and
+  headers for a `.meta`. Any other file there is reported as not in the release.
   Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
   exist;
@@ -267,7 +271,8 @@ again. It prints where its log is when it begins, and its outcome when it ends: 
 state (updated, up to date, rolled back, failed), what moved from which version to
 which, the core folder now in use, the log, and how to roll back. The same outcome is
 in `<workspace>/.dodd/updates/status.json`, which the Status page reads. On Windows
-the restarted dashboard runs in a minimised window that closes when it stops. Its
+the restarted dashboard runs in a minimised window that closes when it stops, or without a
+window when it ran in the background before (`dodd logs` shows its output then). Its
 startup output goes to `<workspace>/.dodd/updates/<time>-restart-<n>.log`, one file per
 attempt (`-restart-previous-<n>.log` for the start after a rollback), on every platform; the
 outcome names the last one. The file keeps the dashboard's output for as long as it runs;
@@ -285,6 +290,16 @@ the core's release comes from depends on how it was installed:
   core's update needs Node and the platform's tools to stop the dashboard
   (PowerShell on Windows), not pnpm or git.
 - **A clone:** the newest release tag fetched from `origin`, then `pnpm install`.
+
+**What blocks an update (Windows).** Before anything stops, the updater looks for programs
+that run from the core or pack folders, and refuses while one does (`blockers` in `dodd update
+--check`; "Close these first" on the Status page). The dashboard and what its launcher started,
+a pack's own service included, do not count. The launcher is found by going up from the program
+on the dashboard's port to the highest `node`, `pnpm` or `cmd` parent whose command line names
+the core, a pack, the workspace or `start.bat`; what an agent or a terminal above it started
+separately still blocks, unless its own command line names one of them. When all that blocks is
+an agent's Stop-hook verify (`wt hook-stop`, `wt hook-verify`), the updater looks again for up to
+about 20 seconds and says that it waited. On macOS and Linux the updater does not check this.
 
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**
@@ -346,9 +361,9 @@ closing sessions").
 workspace migrations this core has that the workspace lacks; `--apply` applies
 them ([shipping.md](shipping.md), "Workspace migrations").
 
-Then restart the dashboard (`dodd start`). In a clone on Windows, running `start.bat`
-again does the same: it stops the running dashboard first and does the install steps
-on every start.
+Then restart the dashboard: `dodd start --restart` stops the running one, does the install
+steps and starts it again. Without `--restart` a start only says that Dodd already runs.
+Add `--background` to need no window.
 
 **Pack (a single checkout, added by hand as in [setup.md](setup.md#4-optional-a-pack)):** `git pull` in the pack, then
 `pnpm install` if it has a `package.json`. Restart the dashboard.
@@ -559,7 +574,13 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move ...] [--
      a moved checkout needs it before the dashboard starts.
    - `--junction` leaves a link at an old path for anything it missed. Start Claude
      Code and Codex from the new path, because starting them from the old one
-     files new sessions under the old name.
+     files new sessions under the old name. A path that another folder moves into can't
+     have a link: `--junction` for it is refused before anything moves.
+   - `--rollback` removes the link and never the folder behind it. If a real folder has
+     taken the link's place, it says so and changes nothing. If the link was never made
+     because a folder was already there, the rollback restores the files and stops with an
+     error at that folder, which it leaves alone. Move that folder away, or close what holds
+     a folder open, and run `--rollback` again: it goes on where it stopped.
 3. **Reopen:** open the desktop app's Code tab on the new folder with its folder
    picker, not from the recent list.
 
@@ -725,11 +746,13 @@ Symptoms:
 
 ### The dashboard will not start: port 38472 in use
 
-Another dashboard (or a stale one) is running. On Windows, `start.bat` stops a
-running dashboard itself, so this means something else holds the port: the
-window says which process.
+Something else holds the port, and the message says what it can tell: the Dodd dashboard of
+another workspace, another program, or something that did not answer in time. (When it is this
+workspace's own dashboard, `dodd start` says that it already runs; `dodd start --restart`
+restarts it.)
 
 - Stop a dashboard with `dodd stop` (`--port <n>` for another port), or Ctrl C in its window.
+- `dodd status` lists what runs for this workspace; `dodd logs` shows what a background start printed ([setup.md](setup.md#in-the-background)).
 - Or find the process: `netstat -ano | findstr 38472` on Windows,
   `lsof -i :38472` elsewhere.
 - Or run a second server on another port ([setup.md](setup.md)).

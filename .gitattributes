@@ -2,3 +2,14 @@
 # packages/ui compares generated files byte for byte (check:generated, self-test): never CRLF.
 # text=auto (not text) lets Git detect a binary file, such as a font or an image, and leave it alone.
 packages/ui/** text=auto eol=lf
+# Font and image types are never converted, even when Git's detection would take one for text.
+packages/ui/**/*.woff -text
+packages/ui/**/*.woff2 -text
+packages/ui/**/*.ttf -text
+packages/ui/**/*.otf -text
+packages/ui/**/*.png -text
+packages/ui/**/*.jpg -text
+packages/ui/**/*.jpeg -text
+packages/ui/**/*.gif -text
+packages/ui/**/*.webp -text
+packages/ui/**/*.ico -text

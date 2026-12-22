@@ -1,0 +1,31 @@
+/* Run dots: the last runs of a job, one shape and colour per state. Needs tokens.css.
+   Knobs: --run-dots-size, --run-dots-gap. Parts: dot, empty. The row keeps the height of one line of text without runs and while loading. */
+.dodd-run-dots {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--run-dots-gap, var(--dodd-space-sm));
+  max-width: 100%;
+  min-height: var(--dodd-type-meta-line);
+}
+
+.dodd-run-dots[data-dense] { gap: var(--run-dots-gap, var(--dodd-space-xs)); }
+
+.dodd-run-dots > [data-part='dot'] {
+  flex: none;
+  width: var(--run-dots-size, 10px);
+  height: var(--run-dots-size, 10px);
+  color: var(--dodd-color-text-muted);
+}
+
+.dodd-run-dots[data-dense] > [data-part='dot'] { width: var(--run-dots-size, 6px); height: var(--run-dots-size, 6px); }
+
+.dodd-run-dots > [data-state='ok'] { color: var(--dodd-color-emerald); }
+.dodd-run-dots > [data-state='failed'] { color: var(--dodd-color-coral); }
+.dodd-run-dots > [data-state='degraded'] { color: var(--dodd-color-amber); }
+.dodd-run-dots > [data-state='running'] { color: var(--dodd-color-blue); }
+
+.dodd-run-dots > [data-part='empty'] {
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}

@@ -1,0 +1,43 @@
+/* Steps: ordered stages in one line that wraps. Needs tokens.css. Knobs: --steps-gap.
+   Parts: step, glyph, name, spoken (for assistive technology). */
+.dodd-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-sm) var(--steps-gap, var(--dodd-space-sm));
+  margin: 0;
+  padding: 0;
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  list-style: none;
+}
+
+.dodd-steps > [data-part='step'] { position: relative; display: inline-flex; align-items: center; gap: var(--dodd-space-xs); min-width: 0; max-width: 100%; }
+.dodd-steps [data-part='glyph'] { display: inline-flex; flex: none; }
+.dodd-steps [data-part='name'] { min-width: 0; overflow-wrap: break-word; }
+.dodd-steps > [data-state='done'] { color: var(--dodd-color-emerald); }
+
+/* The dash leads to the next stage; the order of the list says the same. */
+.dodd-steps > [data-part='step']:not(:last-child)::after {
+  flex: none;
+  width: var(--dodd-space-md);
+  height: var(--dodd-border-width);
+  margin-inline-start: var(--dodd-space-xs);
+  background: var(--dodd-color-separator);
+  content: '';
+}
+
+.dodd-steps > [data-state='current'] { color: var(--dodd-color-text); }
+.dodd-steps > [data-state='current'] > [data-part='glyph'] { color: var(--dodd-color-blue); }
+.dodd-steps > [data-state='current'] > :is([data-part='glyph'], [data-part='name']) { padding-block: var(--dodd-space-xs); background: var(--dodd-color-selected); }
+.dodd-steps > [data-state='current'] > [data-part='glyph'] { box-sizing: content-box; height: var(--dodd-type-row-title-line); align-items: center; margin-inline-end: calc(-1 * var(--dodd-space-xs)); padding-inline: var(--dodd-space-sm) var(--dodd-space-xs); border-radius: var(--dodd-radius-md) 0 0 var(--dodd-radius-md); }
+.dodd-steps > [data-state='current'] > [data-part='name'] { padding-inline-end: var(--dodd-space-sm); border-radius: 0 var(--dodd-radius-md) var(--dodd-radius-md) 0; font-weight: inherit; }
+
+.dodd-steps [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

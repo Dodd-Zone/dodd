@@ -35,6 +35,19 @@ const read = (f) => fs.readFileSync(f, 'utf8');
 const bytes = (f) => fs.statSync(f).size;
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-move-'));
+/** A preload under which one folder cannot be renamed, as when a program holds it open. */
+const heldOpen = (name, folder) => {
+  const file = path.join(T, name);
+  put(file, `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    fs.renameSync = (src, dst) => {
+      if (src === ${JSON.stringify(folder)}) throw Object.assign(new Error('held open'), { code: 'EBUSY' });
+      return rename(src, dst);
+    };
+  `);
+  return file;
+};
 try {
   const home = path.join(T, 'home');
   const oldWs = path.join(T, 'Lab', 'jarvis');
@@ -253,6 +266,9 @@ try {
     const dry3 = mv3();
     check(`${label}: a dry run accepts the chained moves and changes nothing`, dry3.status === 0 && fs.existsSync(ws) && fs.existsSync(core) && !fs.existsSync(newCore), dry3.stdout + dry3.stderr);
 
+    const filled = mv3('--apply', '--junction', core);
+    check(`${label}: a link where another folder moves to is refused before anything changes`, filled.status === 2 && filled.stderr.includes(`--junction ${core}`) && Object.entries(before).every(([f, t]) => fs.existsSync(f) && read(f) === t) && !fs.existsSync(newCore) && !fs.existsSync(path.join(T, `bk-${path.basename(L)}`)), filled.stdout + filled.stderr);
+
     const run3 = mv3('--apply');
     const at = (f) => read(f);
     check(`${label}: the folders land in the org folder`, run3.status === 0 && fs.existsSync(path.join(newWs, 'content', 'x.md')) && fs.existsSync(path.join(newCore, 'CLAUDE.core.md')) && !fs.existsSync(ws) && (!withPack || fs.existsSync(path.join(newPack, 'modules', 'm.yaml'))), run3.stdout + run3.stderr);
@@ -281,9 +297,81 @@ try {
     const again3 = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...moveArgs3, '--home', home3, '--allow-running', '--already-moved'], { encoding: 'utf8', cwd: T });
     check(`${label}: a second pass changes no file`, again3.status === 0 && /files that name these folders\s+0/.test(again3.stdout), again3.stdout + again3.stderr);
 
-    const rb3 = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
+    const undo3 = (...preload) => spawnSync(process.execPath, [...preload, path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
+    if (!withPack) {
+      const stopped = undo3('--require', heldOpen('held-core.cjs', newCore));
+      check(`${label}: --rollback stops where a folder is held open, after the workspace is back`, stopped.status !== 0 && stopped.stderr.includes('EBUSY') && fs.existsSync(path.join(ws, 'CLAUDE.md')) && fs.existsSync(newCore) && !fs.existsSync(core), stopped.stdout + stopped.stderr);
+      // An older version leaves no note that the files are restored: then they are again, where they are now.
+      const record = path.join(T, `bk-${path.basename(L)}`, 'manifest.json');
+      put(record, JSON.stringify({ ...JSON.parse(read(record)), filesRestored: undefined }));
+    }
+    const rb3 = undo3();
     check(`${label}: --rollback puts every folder and file back, and removes the folders it made`,
       rb3.status === 0 && Object.entries(before).every(([f, t]) => fs.existsSync(f) && read(f) === t) && !fs.existsSync(newCore) && !fs.existsSync(path.join(org, 'packages')) && fs.existsSync(path.join(projects, claudeKey(ws), 'w.jsonl')), rb3.stdout + rb3.stderr);
+
+    put(path.join(ws, 'CLAUDE.md'), 'edited since\n');
+    const later = undo3();
+    check(`${label}: --rollback once more changes nothing, not even a file edited since`, later.status === 0 && read(path.join(ws, 'CLAUDE.md')) === 'edited since\n' && Object.entries(before).every(([f, t]) => f === path.join(ws, 'CLAUDE.md') || read(f) === t) && !fs.existsSync(path.join(core, 'CLAUDE.md')) && !fs.existsSync(newCore), later.stdout + later.stderr);
+  }
+
+  // ---- links at the old places: any folder name, and only the link is ever removed
+  {
+    const L = path.join(T, 'Lab6');
+    const home6 = path.join(T, 'home6');
+    fs.mkdirSync(path.join(home6, '.claude'), { recursive: true });
+    const pairs = [['R&D', 'New R&D'], ['a b & (50%) ^x', 'c&d ^ %LINK_PROBE%']].map((names) => names.map((name) => path.join(L, name)));
+    for (const [from] of pairs) put(path.join(from, 'notes', 'keep.md'), `in ${path.basename(from)}\n`);
+    const kept = (dir, from) => fs.existsSync(path.join(dir, 'notes', 'keep.md')) && read(path.join(dir, 'notes', 'keep.md')) === `in ${path.basename(from)}\n`;
+    const isLink = (p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+    const script = (args, preload) => spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...args], { encoding: 'utf8', cwd: T, env: { ...process.env, LINK_PROBE: 'EXPANDED' } });
+    const move = (bk, preload) => script([...pairs.flatMap(([from, to]) => ['--move', `${from}=${to}`, '--junction', from]), '--home', home6, '--allow-running', '--apply', '--backup', path.join(T, bk)], preload);
+    const undo = (bk, preload) => script(['--rollback', path.join(T, bk, 'manifest.json')], preload);
+    const movedAndLinked = () => pairs.every(([from, to]) => isLink(from) && fs.realpathSync.native(from) === fs.realpathSync.native(to) && !isLink(to) && kept(from, from) && kept(to, from));
+    const back = () => pairs.every(([from, to]) => !isLink(from) && kept(from, from) && !fs.existsSync(to));
+
+    const there = move('bk-links');
+    check('a folder name with & moves, and a link at the old path opens the new folder', there.status === 0 && movedAndLinked(), there.stdout + there.stderr);
+
+    // Real folders, one of them empty, now stand where the links were.
+    const places = pairs.map(([from]) => from);
+    for (const p of places) { fs.unlinkSync(p); fs.mkdirSync(p); }
+    put(path.join(places[0], 'mine.md'), 'mine\n');
+    const manifestText = read(path.join(T, 'bk-links', 'manifest.json'));
+    const refused = undo('bk-links');
+    check('--rollback refuses a real folder where a link was, empty or not, and changes nothing', refused.status === 2 && places.every((p) => refused.stderr.includes(p)) && read(path.join(places[0], 'mine.md')) === 'mine\n' && fs.existsSync(places[1]) && pairs.every(([from, to]) => kept(to, from)) && read(path.join(T, 'bk-links', 'manifest.json')) === manifestText, refused.stdout + refused.stderr);
+
+    // One link back, the other place empty: both are fine.
+    for (const p of places) fs.rmSync(p, { recursive: true });
+    fs.symlinkSync(pairs[0][1], places[0], 'junction');
+    const undone = undo('bk-links');
+    check('--rollback removes only the link: the folder behind it comes back with its files', undone.status === 0 && back(), undone.stdout + undone.stderr);
+
+    // A rollback that stopped halfway, and one that finished: the folders that are back are not in the way.
+    move('bk-stopped');
+    const stopped = undo('bk-stopped', heldOpen('held-link.cjs', pairs[0][1]));
+    const half = stopped.status !== 0 && kept(places[1], places[1]) && kept(pairs[0][1], places[0]) && !fs.existsSync(places[0]);
+    const rerun = undo('bk-stopped');
+    check('--rollback again after a folder was held open puts back the rest', half && rerun.status === 0 && back(), stopped.stderr + rerun.stdout + rerun.stderr);
+    const finished = undo('bk-stopped');
+    check('--rollback again after it finished has nothing left to do', finished.status === 0 && back() && finished.stdout.includes('0 junction(s) removed, 0 rename(s) undone'), finished.stdout + finished.stderr);
+
+    // Something makes a folder at the old path while the move runs.
+    const preload6 = path.join(T, 'occupy.cjs');
+    put(preload6, `
+      const fs = require('node:fs');
+      const rename = fs.renameSync;
+      fs.renameSync = (src, dst) => {
+        rename(src, dst);
+        if (dst === ${JSON.stringify(pairs[0][1])}) { fs.mkdirSync(src); fs.writeFileSync(src + '/mine.md', 'mine'); }
+      };
+    `);
+    const occupied = move('bk-occupied', preload6);
+    check('a folder made at the old path during the move is left alone, and the message says how to undo', occupied.status === 2 && occupied.stderr.includes('there is no link at') && occupied.stderr.includes('--rollback') && !isLink(places[0]) && read(path.join(places[0], 'mine.md')) === 'mine' && kept(pairs[0][1], places[0]), occupied.stdout + occupied.stderr);
+    const blocked = undo('bk-occupied');
+    check('...that undo stops at the folder while it is still there, and keeps it', blocked.status !== 0 && read(path.join(places[0], 'mine.md')) === 'mine' && kept(pairs[0][1], places[0]), blocked.stdout + blocked.stderr);
+    fs.rmSync(places[0], { recursive: true });
+    const undone2 = undo('bk-occupied');
+    check('...and puts both folders back once it is gone', undone2.status === 0 && back(), undone2.stdout + undone2.stderr);
   }
 
   // ---- two folders swapping places would need a third name

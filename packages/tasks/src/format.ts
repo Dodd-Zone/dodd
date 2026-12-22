@@ -5,7 +5,7 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { joinFrontmatter as join, readData, splitFrontmatter as split } from "@dodd/core-lib/frontmatter";
 
-export { briefOf, checklistOf, localDate, slugify } from "./derive.ts";
+export { briefOf, checklistOf, localDate, localDay, slugify } from "./derive.ts";
 
 /** Frontmatter order on disk: identity, state, planning, links, bookkeeping. */
 const ORDER = [

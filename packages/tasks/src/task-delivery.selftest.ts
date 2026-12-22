@@ -9,6 +9,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 import { addComment, listComments } from "./comments.ts";
 import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, claimWithdrawal, getDecision, listDecisions, taskResolver, type Decision } from "./decisions.ts";
 import { openTaskStore } from "./store.ts";
@@ -38,9 +40,12 @@ if (mode === "deliver" || mode === "crash-before-marker") {
     }
   }
 } else if (mode === "old-comments") {
-  // An older core's comment writer: read-modify-write of <T>.jsonl, no decision lock.
-  const store = openTaskStore({ stateDir: childState, contentDir: childContent });
-  for (let i = 0; i < 15; i++) addComment(store, childContent, childState, childId, { text: `old writer ${process.pid} #${i}`, author: { kind: "agent", name: "old" } });
+  // An older core's comment writer: read-modify-write of <T>.jsonl with no lock at all.
+  const file = join(childContent, "tasks", "comments", `${childId}.jsonl`);
+  for (let i = 0; i < 15; i++) {
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trimEnd() : "";
+    writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify({ id: `C-${process.pid}-${i}`, at: new Date().toISOString(), author: { kind: "agent", name: "old" }, text: `old writer ${process.pid} #${i}` })}\n`);
+  }
 } else {
   const root = fs.mkdtempSync(join(tmpdir(), "dodd-task-delivery-"));
   const stateDir = join(root, ".dodd"), contentDir = join(root, "content"), ctx = { stateDir, contentDir };
@@ -186,13 +191,33 @@ if (mode === "deliver" || mode === "crash-before-marker") {
 
     // Settled answers with intact records need no lock: reading the task while
     // another process holds the decision lock still succeeds without waiting.
+    // Only the time is retried (one stall on a busy machine is not a lock wait, which
+    // slows all three). Every attempt's results are checked and every try at a store
+    // lock is counted, so a wait in the first attempt alone cannot hide behind a later one.
+    const sqlite = loadSqlite()!;
     const held = withStoreWrite(stateDir, "decision", () => {
-      const start = performance.now();
-      const results = deliverTaskAnswersFor(ctx, task.id);
-      return { results, ms: performance.now() - start };
+      const exec = sqlite.DatabaseSync.prototype.exec;
+      let lockTries = 0;
+      sqlite.DatabaseSync.prototype.exec = function (sql: string) {
+        if (sql.includes("BEGIN IMMEDIATE")) lockTries++;
+        return exec.call(this, sql);
+      };
+      try {
+        const reads: ReturnType<typeof deliverTaskAnswersFor>[] = [];
+        let ms = Infinity;
+        for (let attempt = 0; attempt < 3 && ms >= 450; attempt++) {
+          const start = performance.now();
+          reads.push(deliverTaskAnswersFor(ctx, task.id));
+          ms = Math.min(ms, performance.now() - start);
+        }
+        return { reads, ms, lockTries };
+      } finally {
+        sqlite.DatabaseSync.prototype.exec = exec;
+      }
     });
-    assert.ok(held.results.length > 5 && held.results.every((r) => ["delivered", "withdrawn", "no-task"].includes(r.status)), JSON.stringify(held.results));
+    assert.ok(held.reads.every((results) => results.length > 5 && results.every((r) => ["delivered", "withdrawn", "no-task"].includes(r.status))), JSON.stringify(held.reads));
     assert.ok(held.ms < 450, `no lock wait: ${Math.round(held.ms)} ms`);
+    assert.equal(held.lockTries, 0, "reading settled answers tried a store lock");
     pass("reading a task with settled, intact answers takes no lock");
 
     // An answer that reaches no task keeps being reported to every reader.
@@ -218,11 +243,11 @@ if (mode === "deliver" || mode === "crash-before-marker") {
     const deliverers = qs.map((x) => child("deliver", x.id));
     await Promise.all([...writers, ...deliverers].map(done));
     const all = listComments(contentDir, other.id);
-    // Old writers race each other (read-modify-write, as on stage); only the
-    // delivery records are under test: every one survives, and so does every
-    // line the last old writer saw.
+    // Only the delivery records are under test: every one survives. The old writers
+    // race each other with no lock and may lose each other's lines; all that is sure
+    // is that the last write of all holds its own line, some writer's last.
     assert.equal(all.filter((c) => c.decision).length, qs.length);
-    assert.ok(all.filter((c) => c.author.name === "old").length >= 15);
+    assert.ok(all.some((c) => c.author.name === "old" && c.text.endsWith("#14")));
     fs.writeFileSync(join(contentDir, "tasks", "comments", `${other.id}.jsonl`), "");
     assert.equal(listComments(contentDir, other.id).filter((c) => c.decision).length, qs.length, "an old full rewrite of the comments file cannot drop a delivered answer");
     pass("old comment writers running alongside delivery lose no delivered answer");

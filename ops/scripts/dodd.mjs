@@ -2,17 +2,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { installPath } from './lib/versions.mjs';
 import { isStagingWorkspace, MARKER, PROD_PORT, pidAlive, readServing } from './lib/staging.mjs';
 import { configFileOf } from './lib/legacy-names.mjs';
 import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
 import { available, hostTools, listening, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
-import { adapterAction } from './adapter-action.mjs';
+import { adapterAction, adapterStatus } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
-import { conflictingDashboardPort, inspectDashboardOwner } from './lib/dashboard-ownership.mjs';
+import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim } from './lib/dashboard-ownership.mjs';
+import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
+import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
+import { statusCommand } from './lib/status-command.mjs';
 import { mcpEnvironmentFor, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
@@ -20,7 +24,8 @@ const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/ac
 const sync = { 'claude-code': 'claude-sync', codex: 'codex-sync', antigravity: 'agy-sync' };
 const actions = Object.keys(scripts);
 const help = 'node <stable-core>/ops/scripts/dodd.mjs <action> [--ws <workspace>] [--core <checkout>] [--plan --json] [backend arguments]\n' +
-  actions.join(' | ') + '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.';
+  actions.join(' | ') + '\nstart [--background | -d [--timeout <seconds>]] [--restart]; logs [-f] [--lines <n>] [--component <name>]; status [--json]' +
+  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.';
 
 function parse(action, argv) {
   const end = argv.indexOf('--');
@@ -49,7 +54,7 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
   'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
-  'invalid-rollback-arguments']);
+  'invalid-rollback-arguments', 'invalid-logs-arguments', 'invalid-status-arguments']);
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no & | ^ % < > " or spaces). */
@@ -98,7 +103,7 @@ export async function main(input) {
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
     // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
-    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs'].includes(action) || ws)) {
+    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'status'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
     if (action === 'setup') {
@@ -113,8 +118,24 @@ export async function main(input) {
       const handler = hooks[host][mode];
       const prefix = ['git-guard', 'model-advisor', 'verify', 'checkpoint'].includes(mode) ? [] : [mode];
       backend(handler, path.join(core, 'plugins/dodd/hooks', handler + '.mjs'), [...prefix, ...args, ...(host !== 'claude-code' && ws ? ['--ws', ws] : [])]);
+    } else if (action === 'logs') {
+      const logs = parseLogsArgs(args);
+      report.strategy = 'logs';
+      execute = () => logsCommand({ ws, options: logs, strategy: () => launchStrategy(ws, core) });
+    } else if (action === 'status') {
+      const strategy = await launchStrategy(ws, core);
+      report.strategy = strategy.name;
+      const { port: asked, args: rest } = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
+      if (rest.some(a => a !== '--json')) throw new Error('invalid-status-arguments');
+      const port = strategy.name === 'staging' ? JSON.parse(fs.readFileSync(path.join(ws, MARKER))).port : asked;
+      report.port = port;
+      execute = () => statusCommand({ ws, port, strategy: strategy.name, env, json: rest.length > 0,
+        adapter: strategy.entry ? () => adapterStatus({ entry: strategy.entry, ws, core, port, env }) : null });
     } else if (['start', 'stop', 'open', 'update'].includes(action)) {
       if (!fs.existsSync(configFileOf(ws)) && !fs.existsSync(path.join(ws, 'content'))) throw new Error('workspace-required');
+      const flags = action === 'start' ? takeStartFlags(args) : null;
+      if (flags?.background) report.background = true;
+      const startArgs = [...args];
       const page = action === 'open' ? openPath(args) : '';
       if (page) report.path = page;
       const strategy = await launchStrategy(ws, core);
@@ -176,11 +197,21 @@ export async function main(input) {
           : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
         if (action === 'stop') {
           // The stop half of start: this workspace's owned dashboard on the selected port, nothing else.
-          execute = async () => {
+          execute = async (background = false) => {
             // This workspace's dashboard on another port (its launcher's claim), or null.
             const elsewhere = () => { try { return conflictingDashboardPort(ws, port); } catch { return null; } };
             // Nothing listens: nothing is stopped, not even pack services (they may belong to a dashboard elsewhere).
             if (!(await listening(port))) {
+              // Its launcher runs without a dashboard that answers: ask its supervisor. A background start is ended after this.
+              if (liveDashboardClaim(ws)?.port === port) {
+                const status = stopOwned();
+                for (let i = 0; !background && !status && i < 50 && liveDashboardClaim(ws); i++) await sleep(200);
+                const left = background || status ? null : liveDashboardClaim(ws);
+                if (left) console.error(`The Dodd launcher (pid ${left.owner.pid}) is still starting its dashboard. Stop it with Ctrl+C in its window.`);
+                else if (!background && !status) console.log(`Stopped the Dodd launcher for port ${port} (${ws}).`);
+                return left ? 2 : status;
+              }
+              if (background) return 1;
               const other = elsewhere();
               console.log(other === null ? `Nothing listens on port ${port}: no dashboard to stop.`
                 : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}`);
@@ -210,6 +241,23 @@ export async function main(input) {
           need('pnpm', version, version);
         }
         if (action === 'update' && coreDist(core) !== 'artifact') need('git', available(process.platform === 'win32' ? 'git.exe' : 'git', env));
+      }
+      if (action === 'stop') {
+        const stop = execute;
+        execute = () => stopBackground({ ws, port, stop });
+      }
+      if (action === 'start') {
+        const launch = execute;
+        // A staging copy's port is in its marker, never an argument.
+        const stop = () => main(['stop', '--ws', ws, '--core', core, ...(strategy.name === 'staging' ? [] : ['--port', String(port)])]);
+        execute = async () => {
+          if (flags.restart) { const status = await stop(); if (status) return status; }
+          const running = await alreadyRunning(ws, port);
+          if (running !== null) return running;
+          if (!flags.background) return launch();
+          return startBackground({ ws, port, strategy: strategy.name, env: process.env, timeoutS: flags.timeoutS, stop,
+            command: [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, ...startArgs] });
+        };
       }
       if (action === 'open' && !strategy.entry) {
         report.opener = available(tools.opener, env) ? tools.opener : 'print-url';

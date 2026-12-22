@@ -18,7 +18,7 @@ const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;
 export const sameProcess = (a, b) => !!a && !!b && validPid(a.pid) && a.pid === b.pid &&
   typeof a.birth === 'string' && a.birth.length > 0 && a.birth === b.birth;
 
-/** OS identities, never inferred from command lines. Failure refuses a stop. */
+/** OS identities, never inferred from command lines. Failure refuses a stop. `pgid`, the process group, only on macOS and Linux. */
 export function processSnapshot() {
   const rows = new Map();
   if (process.platform === 'win32') {
@@ -33,15 +33,15 @@ export function processSnapshot() {
         const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
         if (fields[0] === 'Z') continue;
         const pid = Number(dir), born = Number(fields[19]);
-        rows.set(pid, { pid, ppid: Number(fields[1]), birth: `${boot}:${fields[19]}`, born });
+        rows.set(pid, { pid, ppid: Number(fields[1]), pgid: Number(fields[2]), birth: `${boot}:${fields[19]}`, born });
       } catch { /* exited or unavailable: cannot establish ownership through it */ }
     }
   } else {
-    const text = run('ps', ['-axo', 'pid=,ppid=,lstart=']);
+    const text = run('ps', ['-axo', 'pid=,ppid=,pgid=,lstart=']);
     for (const line of text.split('\n')) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
-      const born = m ? Date.parse(m[3]) : NaN;
-      if (Number.isFinite(born)) rows.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), birth: String(born), born });
+      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+      const born = m ? Date.parse(m[4]) : NaN;
+      if (Number.isFinite(born)) rows.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), birth: String(born), born });
     }
   }
   return rows;
@@ -94,19 +94,25 @@ const definitelyGone = (pid) => {
   catch (error) { return error.code === 'ESRCH'; }
 };
 
-/** A live workspace claimant on another port must be resolved before maintenance.
+/** This workspace's launcher claim while its launcher lives (or cannot be proven gone), else null.
  * Missing OS metadata is not evidence that an existing claimant went away. */
-export function conflictingDashboardPort(workspace, port, { snapshot = processSnapshot } = {}) {
+export function liveDashboardClaim(workspace, { snapshot = processSnapshot } = {}) {
   const ws = canonical(workspace);
   const record = readJson(ownerFile(ws));
-  if (!Number.isInteger(record?.port) || record.port < 1 || record.port > 65535 ||
-      record.port === port || !ownerRecord(record, ws, record.port)) return null;
+  if (!Number.isInteger(record?.port) || record.port < 1 || record.port > 65535 || !ownerRecord(record, ws, record.port)) return null;
   let current;
   try { current = snapshot().get(record.owner.pid); } catch { /* retain unverified live claims */ }
   if (current && sameProcess(current, current) && Number.isFinite(current.born)) {
-    return sameProcess(record.owner, current) ? record.port : null;
+    return sameProcess(record.owner, current) ? record : null;
   }
-  return definitelyGone(record.owner.pid) ? null : record.port;
+  return definitelyGone(record.owner.pid) ? null : record;
+}
+
+/** A live workspace claimant on another port must be resolved before maintenance. */
+export function conflictingDashboardPort(workspace, port, options) {
+  if (readJson(ownerFile(canonical(workspace)))?.port === port) return null;
+  const other = liveDashboardClaim(workspace, options)?.port ?? null;
+  return other === port ? null : other;
 }
 
 /** Optional fallback evidence. Exactly one current claimant; startup never needs it. */
@@ -137,7 +143,8 @@ export function registerDashboardOwner(workspace, port, { snapshot = processSnap
   } catch { return skipped('process identity or ownership storage unavailable'); }
 }
 
-function chainTo(pid, root, rows) {
+/** Whether `pid` is `root` or its descendant in a process snapshot. */
+export function chainTo(pid, root, rows) {
   const seen = new Set();
   for (let cur = rows.get(pid); cur && !seen.has(cur.pid); ) {
     if (cur.pid === root) return true;

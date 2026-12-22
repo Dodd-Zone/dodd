@@ -1,0 +1,67 @@
+/* Choice chips: one of a few options, side by side. Needs tokens.css and focus.css.
+   Knobs: --chips-gap, --chips-height. Parts: box, control, label. The radio button is the chip's own frame, so the focus ring is the chip's. */
+.dodd-chips {
+  --_height: var(--chips-height, calc(var(--dodd-size-control) + var(--dodd-space-xs)));
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chips-gap, var(--dodd-space-sm));
+  min-width: 0;
+}
+
+.dodd-chip {
+  display: inline-grid;
+  max-width: 100%;
+  min-width: var(--_height);
+  min-height: var(--_height);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  cursor: pointer;
+}
+.dodd-chip > * { grid-area: 1 / 1; min-width: 0; }
+.dodd-chip > [data-part='box'] { display: grid; }
+
+.dodd-chip [data-part='control'] {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  cursor: inherit;
+  appearance: none;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+
+.dodd-chip > [data-part='label'] {
+  place-self: center;
+  padding: var(--dodd-space-xs) calc(var(--dodd-space-md) + var(--dodd-space-xs) / 2);
+  overflow-wrap: anywhere;
+  /* The radio button under the text is what is pressed, over the whole chip. */
+  pointer-events: none;
+}
+
+.dodd-chip:has(:checked) { color: var(--dodd-color-text); }
+.dodd-chip [data-part='control']:checked { border-color: var(--dodd-color-emerald); background: var(--dodd-color-selected); }
+.dodd-chips[aria-invalid='true'] [data-part='control']:not(:checked) { border-color: var(--dodd-color-coral); }
+
+@media (hover: hover) {
+  .dodd-chip:hover:not(:has(:disabled)) { color: var(--dodd-color-text); }
+  .dodd-chip:hover [data-part='control']:not(:checked, :disabled) { background: var(--dodd-color-raised); }
+}
+
+.dodd-chip:has(:disabled) { color: var(--dodd-color-text-muted); cursor: not-allowed; }
+.dodd-chip [data-part='control']:disabled { border-color: var(--dodd-color-separator); background: var(--dodd-color-canvas); }
+.dodd-chip [data-part='control']:disabled:checked { border-color: var(--dodd-color-text-muted); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-chips { --_height: var(--chips-height, var(--dodd-size-control-phone)); }
+}
+
+@media (forced-colors: active) {
+  .dodd-chip [data-part='control'] { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+  .dodd-chip [data-part='control']:checked { border-color: Highlight; background: Highlight; }
+  .dodd-chip:has(:checked) { forced-color-adjust: none; color: HighlightText; }
+  .dodd-chip [data-part='control']:disabled,
+  .dodd-chip [data-part='control']:disabled:checked { border-color: GrayText; background: Canvas; }
+  .dodd-chip:has(:disabled) { forced-color-adjust: none; color: GrayText; }
+}

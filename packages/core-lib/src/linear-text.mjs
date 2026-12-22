@@ -1,7 +1,7 @@
 // Linear-time text handling for spots that used backtracking regexes on text from any writer.
 // Each function returns what the pattern named in its comment returned, found in one pass over
-// the text. linear-text.selftest.mjs keeps every former pattern as a reference, compares on
-// random and edge input, and checks that the cost scales linearly.
+// the text. linear-text.selftest.mjs compares each with a reference pattern on random and edge
+// input, and checks that the cost scales linearly.
 
 const isLineTerminator = (c) => c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
 const WHITESPACE = /\s/;
@@ -102,4 +102,47 @@ export function lineValueAfterKey(text, key, quotes = false) {
     }
   }
   return undefined;
+}
+
+/**
+ * Where the line after the one at `at` begins, or -1 when that line does not begin with a blank or
+ * has no "\n" or "\r\n" at its end. A lone "\r", U+2028 and U+2029 end a line too, as they do for `.`.
+ */
+function afterIndentedLine(text, at) {
+  if (text[at] !== " " && text[at] !== "\t") return -1;
+  let end = at + 1;
+  while (end < text.length && !isLineTerminator(text.charCodeAt(end))) end++;
+  if (text[end] === "\r") end++;
+  return text[end] === "\n" ? end + 1 : -1;
+}
+
+/**
+ * The value of a key in the `instance:` block of a dodd.config.yaml, or undefined, without a YAML
+ * parse: the lines after `instance:` that begin with a blank are read once each, with "\n" or
+ * "\r\n" endings, up to the first `key:` whose value matches. `value` is a pattern whose group 1 is
+ * the value. With acrossLines, an empty line may follow `instance:` and the value may stand on a
+ * line below its key. On "\n" text it gives group 1 of, with S = \s* for acrossLines, else [ \t]*:
+ *   /^instance:S\n(?:[ \t].*\n)*?[ \t]+key:S<value>/m
+ */
+export function instanceValue(text, key, value, { acrossLines = false } = {}) {
+  const blanks = acrossLines ? "\\s*" : "[ \\t]*";
+  const head = new RegExp(`^instance:${blanks}${acrossLines ? "" : "\\r?"}\\n`, "gm");
+  const field = new RegExp(`[ \\t]+${key}:${blanks}(?:${value.source})`, "y");
+  while (head.test(text)) {
+    for (let at = head.lastIndex; at !== -1; at = afterIndentedLine(text, at)) {
+      field.lastIndex = at;
+      const m = field.exec(text);
+      if (m) return m[1];
+    }
+  }
+  return undefined;
+}
+
+/** /first.*second/.test(text), for two plain texts without a line break: does one line hold both, in this order? */
+export function onOneLine(text, first, second) {
+  for (const [line] of text.matchAll(/.+/g)) {
+    const at = line.indexOf(first);
+    if (at !== -1 && line.includes(second, at + first.length)) return true;
+  }
+  return false;
 }

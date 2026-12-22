@@ -166,7 +166,8 @@ with its reason.
   `HEAD:main`, `x:refs/heads/main`, `+x:main`, `:main` and `--delete main`,
   `--all`/`--mirror`, and a bare `git push` or `git push <remote> HEAD` from `main`.
   The repo comes from the remote's URL (`git remote get-url --push`, so insteadOf
-  aliases resolve; a URL given as the remote is read as is). Pushing a
+  aliases resolve; a URL given as the remote is read as is), and every usual form
+  of a GitHub address names the same repo. Pushing a
   `v<X.Y.Z>` tag to Dodd-Zone/dodd (any spelling, `--tags`, `--follow-tags`) is
   denied too: only `release.mjs --finish` pushes a release tag. Any other branch
   or tag is allowed, and so is another repo's `main` (the workspace pushes
@@ -206,7 +207,8 @@ with its reason.
   `gh issue create|edit|comment` and `gh release create|edit` (`--title`, `--body`,
   `--notes`, `--subject` and the `--body-file` / `--notes-file` / `-F` file),
   `gh api` (`-f` / `-F` fields, `key=@file`, `--input`) and `git commit -m` / `-F`.
-  The repo is `--repo` / `-R`, the `repos/<owner>/<name>` path of `gh api`, else
+  The repo is `--repo` / `-R` (`owner/name` or a GitHub address), the
+  `repos/<owner>/<name>` path of `gh api`, else
   the `origin` of the directory the call runs in; text to any other repo is not
   scanned, so org terms in work repos pass. The rules are the leak scan's text
   rules (`scanOutward` in `ops/scripts/lib/leak-rules.mjs`): any absolute path
@@ -229,7 +231,8 @@ Tests: `node plugins/dodd/hooks/git-guard.selftest.mjs` (CI runs it).
 The plugin's other Stop hook, `verify-hook.mjs`, passes the stop to the
 Worktrees pack (`dodd wt hook-stop`), which runs `wt verify --quick` in the
 session's changed worktrees and blocks the stop on a failure. Without the pack it
-allows the stop: [worktrees.md](worktrees.md). In Codex it is the `verify` mode of
+allows the stop: [worktrees.md](worktrees.md). Checks cut off after 590 s also allow
+it, with a message that the work wasn't verified. In Codex it is the `verify` mode of
 `codex-hook.mjs`, a Stop handler of its own with a 600 s timeout (docs/codex.md).
 
 ### The model advisor
@@ -406,7 +409,8 @@ Each session folder has one log: `interaction-log.md` when it exists (the full
 log, written on request, whose `summary.md` then has no YAML block), else a
 `schema: 3` `summary.md` (`listLogs` in `packages/lessons/src/logs.mjs`). The
 intakes, `lessons.mjs logs` and content health read both the same way, so a
-signal is never counted twice.
+signal is never counted twice. A YAML block of more than 100,000 characters is
+reported and skipped, in every kind of log.
 
 Older logs (no `schema: 2` or `3`) are read tolerantly by the full validator.
 Intake reports malformed YAML and invalid candidate/recurrence fields in every

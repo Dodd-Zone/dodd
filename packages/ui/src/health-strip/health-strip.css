@@ -1,0 +1,72 @@
+/* Health strip: one line per source, divided by lines. Needs tokens.css, focus.css and run-dots.css.
+   Knobs: --health-strip-padding (of a line). Parts: source, glyph, text, spoken (for assistive technology), end, detail, below. */
+.dodd-health-strip {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  list-style: none;
+}
+
+.dodd-health-strip > li {
+  --_tone: var(--dodd-color-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-sm) var(--dodd-space-lg);
+  padding: var(--health-strip-padding, var(--dodd-space-md) var(--dodd-space-lg));
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-health-strip > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+
+.dodd-health-strip > [data-state='healthy'] { --_tone: var(--dodd-color-emerald); }
+.dodd-health-strip > [data-state='failed'] { --_tone: var(--dodd-color-coral); color: var(--dodd-color-text); }
+.dodd-health-strip > [data-state='stale'] { --_tone: var(--dodd-color-amber); color: var(--dodd-color-amber); }
+.dodd-health-strip > :is([data-state='unavailable'], [data-state='loading']) { color: var(--dodd-color-text-muted); }
+
+.dodd-health-strip [data-part='source'] { display: flex; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-health-strip [data-part='glyph'] { display: inline-flex; flex: none; align-items: center; width: var(--dodd-size-icon-sm); height: var(--dodd-type-body-line); color: var(--_tone); }
+.dodd-health-strip [data-part='text'] { position: relative; min-width: 0; overflow-wrap: anywhere; }
+
+.dodd-health-strip [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dodd-health-strip [data-part='end'] { --run-dots-gap: calc(var(--dodd-space-xs) * 1.5); display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; }
+
+.dodd-health-strip [data-part='detail'] {
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* Underlined at rest: without it only the colour would tell a link from a detail. */
+.dodd-health-strip a { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+.dodd-health-strip a[data-part='text'] { color: inherit; }
+.dodd-health-strip a[data-part='detail'] { color: var(--dodd-color-text-secondary); }
+.dodd-health-strip > [data-state='failed'] a[data-part='detail'] { color: var(--dodd-color-coral); }
+
+/* Under the words, not under the glyph, also for a detail that wraps. */
+.dodd-health-strip :is([data-part='end'], [data-part='below']) { box-sizing: border-box; padding-inline-start: calc(var(--dodd-size-icon-sm) + var(--dodd-space-sm)); }
+.dodd-health-strip [data-part='below'] { flex: 1 0 100%; min-width: 0; }
+
+@media (hover: hover) {
+  .dodd-health-strip a:hover { text-decoration-thickness: var(--dodd-border-selected-bar); }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-health-strip [data-part='source']:has(> a) { align-items: center; }
+  .dodd-health-strip a { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}

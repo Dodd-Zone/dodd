@@ -109,7 +109,17 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     return null;
   }
 
-  const runId = deps.store.startRun({ jobName: cfg.name, trigger, scheduledAt: deps.scheduledAt });
+  let runId: number;
+  try {
+    runId = deps.store.startRun({ jobName: cfg.name, trigger, scheduledAt: deps.scheduledAt });
+  } catch (e) {
+    // The run was never recorded (run history locked, full or broken), so nothing below will release the
+    // lock: kept, it would refuse every other job until it goes stale.
+    try {
+      releaseLock(deps.lockPath);
+    } catch { /* the start's own error says more */ }
+    throw e;
+  }
   const logPath = join(deps.logDir, cfg.name, `${runId}.log`);
   try {
     deps.onRunStarted?.(runId);

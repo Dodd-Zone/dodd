@@ -8,6 +8,7 @@
 //   - rules/content.md  path-scoped content rule (trigger: glob, globs: "**/content/**")
 
 import { splitFrontmatter } from "../../../packages/core-lib/src/frontmatter.mjs";
+import { quoteCommandArg } from "../../../packages/core-lib/src/command-quote.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,10 +115,8 @@ export function discoverPackRoots(workspace, core, gate = packGate) {
   return found.filter((f) => !held.has(f.packDir)).map((f) => f.packDir);
 }
 
-function quoteCmd(p) {
-  const s = String(p).replace(/\\/g, "/");
-  return /[\s&|<>()^;,"']/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
-}
+/** A path in a hook command, with forward slashes. Antigravity runs it through cmd.exe on Windows, else sh. */
+const quoteCmd = (p) => quoteCommandArg(p.split(path.sep).join("/"), { quotes: "double", bare: true });
 
 /** Build the expected map of relative path -> UTF-8 content for <agy-home>/config/plugins/dodd. */
 export function buildAgyPluginFiles({

@@ -11,6 +11,8 @@
 import { spawnSync } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "./mcp-bridge-env.mjs";
 
+export { repoFromRemoteUrl } from "./repo-url.mjs";
+
 /** "owner=account" pairs separated by spaces, commas or semicolons, to a Map (owners lower-cased). */
 export function parseGhAccounts(value) {
   const map = new Map();
@@ -147,17 +149,6 @@ function lookupToken(user) {
     ? spawnSync(process.execPath, [fake, "auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env })
     : spawnSync("gh", ["auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env });
   return r.status === 0 ? String(r.stdout).trim() : "";
-}
-
-/**
- * owner/name from a git remote URL, or null. Takes https and ssh forms, and an
- * ssh host alias (git@github-work:owner/name.git), which a url.<x>.insteadOf
- * rewrite makes `git remote get-url` return.
- */
-export function repoFromRemoteUrl(url) {
-  const s = String(url ?? "").trim();
-  const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s) ?? /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s);
-  return m ? m[1] : null;
 }
 
 /** Forget cached tokens (tests). */
