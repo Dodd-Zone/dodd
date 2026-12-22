@@ -8,7 +8,7 @@
 
 import type { InvalidProjectManifest, ManifestRecord } from "@dodd/core-lib/project-identity";
 import type { ProjectKeyOf, Task, TaskProject } from "@dodd/tasks";
-import { compareTasks, isOpen, isOverdue } from "@dodd/tasks/derive";
+import { compareTasks, isOpen, isOverdue, localDate, localDay } from "@dodd/tasks/derive";
 
 export type ProjectStatus = "active" | "paused" | "archived";
 
@@ -150,13 +150,14 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     };
   };
 
-  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  // The workspace's calendar day.
+  const day = (ms: number) => localDate(new Date(ms));
   const recentWork = (key: string): ProjectRecent[] => {
     const own = missionsOf(key);
     const slugs = new Set(own.map((m) => m.slug));
     const byId = new Map(input.missions.map((m) => [m.slug, m]));
     return [
-      ...(byProject.get(key) ?? []).map((t): ProjectRecent => ({ kind: "task", id: t.id, title: `${t.key ?? t.id} ${t.title}`, meta: `${input.statusLabels[t.status] ?? t.status} · ${t.updated.slice(0, 10)}`, href: `/tasks?task=${encodeURIComponent(t.id)}`, when: Date.parse(t.updated) || 0 })),
+      ...(byProject.get(key) ?? []).map((t): ProjectRecent => ({ kind: "task", id: t.id, title: `${t.key ?? t.id} ${t.title}`, meta: `${input.statusLabels[t.status] ?? t.status} · ${localDay(t.updated)}`, href: `/tasks?task=${encodeURIComponent(t.id)}`, when: Date.parse(t.updated) || 0 })),
       ...own.map((m): ProjectRecent => ({ kind: "mission", id: m.slug, title: m.title, meta: `Mission · ${m.status} · ${day(byId.get(m.slug)?.mtime ?? 0)}`, href: m.href, when: byId.get(m.slug)?.mtime ?? 0 })),
       ...input.sessions.filter((s) => slugs.has(s.mission)).map((s): ProjectRecent => ({ kind: "session", id: s.id, title: s.title, meta: `Session · ${s.mission.replace(/^\d{4}-\d{2}-\d{2}-/, "")} · ${day(s.mtime)}`, href: `/library?item=${encodeURIComponent(s.id)}`, when: s.mtime })),
     ].sort((a, b) => b.when - a.when).slice(0, 6);

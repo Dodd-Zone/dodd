@@ -71,7 +71,7 @@ export {
   isSessionId,
 } from "./sessions.ts";
 export type { SessionRef, SessionTracking } from "./sessions.ts";
-export { findSessionLogs, sessionContinuityError, NativeHarness, ProviderInstance } from "./session-continuity.ts";
+export { findSessionLogs, sessionLogHarnesses, sessionContinuityError, NativeHarness, ProviderInstance } from "./session-continuity.ts";
 export type { SessionLogMatch } from "./session-continuity.ts";
 export {
   askDecision,
