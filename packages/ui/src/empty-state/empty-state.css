@@ -1,0 +1,22 @@
+/* Empty state: one sentence and at most one action, where the rows would be. Needs tokens.css and the CSS of its action.
+   Knobs: --empty-padding (above and below). Parts: text, action. */
+.dodd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dodd-space-md);
+  box-sizing: border-box;
+  padding: var(--empty-padding, calc(2 * var(--dodd-space-xl))) var(--dodd-space-xl);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  text-align: center;
+}
+
+.dodd-empty > [data-part='text'] {
+  max-width: 100%;
+  margin: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  overflow-wrap: anywhere;
+}
+.dodd-empty > [data-part='action'] { max-width: 100%; }

@@ -63,7 +63,8 @@
 .dodd-row > [data-part='progress'] > * { flex: 1; }
 .dodd-row > [data-part='status'] { grid-column: status; min-width: var(--_status); max-width: 200px; }
 .dodd-row > [data-part='actions'] { grid-column: actions; justify-content: end; }
-.dodd-row > [data-part='fault'] { grid-column: progress / actions; }
+/* As wide as a column may be, so that a long reason wraps and leaves the titles of the list their room. */
+.dodd-row > [data-part='fault'] { grid-column: progress / actions; max-width: 320px; }
 
 .dodd-row [data-part='cell'] { max-width: 240px; }
 .dodd-row [data-part='cell']:nth-child(1) { grid-column: cell 1; min-width: var(--_c1); justify-content: var(--_j1); }
@@ -100,16 +101,20 @@
 .dodd-row[data-read-only] > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text-secondary); }
 .dodd-row:not([data-link], [data-fault]) > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text-muted); font-weight: var(--dodd-type-body-weight); }
 
-/* The link covers the row. What has a target of its own lies above it: a whole slot of controls, so that a press beside one does not open the row. */
+/* The link covers the row. What has a target of its own lies above it: a whole slot of controls, so that a press beside one does not open the row.
+   The actions stay above it also while a button in them is only words, such as "Saved": the second press of a double click lands there. */
 .dodd-row > [data-part='main'] > a::after { position: absolute; inset: 0; border-radius: inherit; content: ''; }
-.dodd-row > :is([data-part='lead'], [data-part='actions']):has(:is(a, button, input)),
-.dodd-row :is([data-part='main'] > [data-part='note'], [data-part='progress'], [data-part='cell']) :is(a, button, label) { position: relative; z-index: 1; }
+.dodd-row > [data-part='actions'][data-own],
+.dodd-row > [data-part='lead']:has(:is(a, button, input, select, textarea, summary, [role='button'], [tabindex])),
+.dodd-row :is([data-part='main'] > [data-part='note'], [data-part='progress'], [data-part='cell']) :is(a, button, label, input, select, textarea, summary, [role='button'], [tabindex]) { position: relative; z-index: 1; }
 
 .dodd-row > [data-part='main'] > a:focus-visible { outline-color: transparent; }
 .dodd-row > [data-part='main'] > a:focus-visible::after { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
 
 .dodd-row [data-part='fact'] { color: inherit; }
-.dodd-row [data-part='fact'][data-tone='attention'] { color: var(--dodd-color-amber); }
+.dodd-row [data-part='fact']:is([data-tone='attention'], [data-tone='warning']) { color: var(--dodd-color-amber); }
+.dodd-row [data-part='fact'][data-tone='warning'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); }
+.dodd-row [data-part='fact'][data-tone='warning'] > svg { flex: none; }
 .dodd-row [data-part='fact'][data-tone='quiet'] { color: var(--dodd-color-text-muted); }
 /* Underlined at rest: it leads somewhere else than the row around it. */
 .dodd-row a[data-part='fact'] { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-decoration-color: var(--dodd-color-outline); text-underline-offset: var(--dodd-space-xs); }
@@ -134,6 +139,14 @@
   .dodd-rows[data-wide] > .dodd-row > [data-part='meta'] { display: flex; flex-wrap: wrap; grid-row: 2; grid-column: main / actions; min-height: 0; padding: 0; }
   .dodd-rows[data-wide] .dodd-row [data-part='cell']:nth-child(n) { justify-content: start; min-height: 0; }
   .dodd-rows[data-wide] .dodd-row [data-part='cell']:empty { display: none; }
+}
+
+/* The bar under the title and its number under the bar; what stands beside them is centred on all of it. */
+@container (width > 750px) {
+  .dodd-rows[data-progress-under] > .dodd-row { --progress-figure-width: 100%; --progress-figure-align: start; }
+  .dodd-rows[data-progress-under] > .dodd-row > [data-part='progress'] { grid-row: 2; grid-column: main; max-width: 720px; min-height: calc(var(--dodd-space-xs) + var(--dodd-space-sm) + var(--dodd-type-mono-line)); }
+  .dodd-rows[data-progress-under] > .dodd-row > [data-part='meta'] { grid-row: 3; margin-block-start: var(--dodd-space-xs); }
+  .dodd-rows[data-progress-under] > .dodd-row:has(> [data-part='progress']) :is([data-part='lead'], [data-part='key'], [data-part='cell'], [data-part='status'], [data-part='actions']) { grid-row: 1 / span 2; align-self: center; }
 }
 
 @container (max-width: 750px) {

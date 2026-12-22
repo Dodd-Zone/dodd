@@ -28,7 +28,18 @@ const SLOT = '#slot';
 /** A place in a tree for a React node of the host. Only React has it: the plain form puts elements there. */
 export const slot = (name: string): El => el(SLOT, [['name', name]]);
 
-export function toReact(node: El, options: ReactOptions = {}, key?: number): ReactElement {
+/** A key per child that holds when a part before it comes or goes: its part or tag, and the how manieth of them it is. */
+function keysOf(children: readonly El[]): string[] {
+  const seen = new Map<string, number>();
+  return children.map(({ tag, attrs }) => {
+    const name = attrs.find(([k]) => k === 'data-part')?.[1] ?? `<${tag}>`;
+    const nth = (seen.get(name) ?? 0) + 1;
+    seen.set(name, nth);
+    return `${name} ${nth}`;
+  });
+}
+
+export function toReact(node: El, options: ReactOptions = {}, key?: string): ReactElement {
   if (node.tag === SLOT) return createElement(Fragment, { key }, options.slots?.[node.attrs[0][1]]);
   const props: Record<string, unknown> = {};
   if (key !== undefined) props.key = key;
@@ -36,6 +47,7 @@ export function toReact(node: El, options: ReactOptions = {}, key?: number): Rea
   const { parts, link, slots } = options;
   const part = key === undefined ? 'root' : props['data-part'];
   if (parts && typeof part === 'string' && Object.hasOwn(parts, part)) Object.assign(props, parts[part]);
-  const kids = typeof node.children === 'string' ? node.children : node.children?.map((c, i) => toReact(c, { parts, link, slots }, i));
+  const keys = typeof node.children === 'object' ? keysOf(node.children) : [];
+  const kids = typeof node.children === 'string' ? node.children : node.children?.map((c, i) => toReact(c, { parts, link, slots }, keys[i]));
   return createElement(options.as ?? (key !== undefined && node.tag === 'a' && link ? link : node.tag), props, kids);
 }

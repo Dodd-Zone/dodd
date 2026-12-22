@@ -364,6 +364,8 @@ short list of attribute-free tags (`details`, `summary`, `kbd`, `b`, `i` and
 similar).
 - Links are limited to http(s), mailto, anchors and relative paths.
 - Images may also use `data:image/png|jpeg|gif|webp`.
+- A picture from another website loads only after a click ([dashboard.md](dashboard.md),
+  "Pictures from other websites").
 - Transcripts, brain-dump notes and comments are rendered as React elements,
   never as HTML.
 

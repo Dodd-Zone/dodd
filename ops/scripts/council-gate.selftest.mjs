@@ -26,7 +26,7 @@ const check = (name, cond, detail = '') => {
 
 const H = (c) => c.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-gate-selftest-'));
-process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // a failure, a throw or process.exit leaves nothing behind
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })); // a failure, a throw or process.exit leaves nothing behind
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile };
@@ -376,6 +376,22 @@ put(attested({ 'checks-scripts': 'skipped' }, { files: [{ filename: 'ops/scripts
 r = gate();
 check('CLI: an unmapped path selects every group, so it is attested', r.status === 1 && /checks-scripts: skipped/.test(r.stdout), r);
 check('CLI: exit 2 without a head, and no --dry-run any more', run('council-gate.mjs', ['--repo', REPO]).status === 2 && run('council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH, '--dry-run']).status === 2);
+
+// --- gh starts from the core's folder, whatever the folder holds in which a script is started. Here it holds a gh of its own
+// (node, which runs the api.js or auth.js beside it), and no other gh can be found.
+const started = path.join(tmp, 'started');
+const nothing = path.join(tmp, 'nothing');
+for (const dir of [started, nothing]) fs.mkdirSync(dir);
+if (process.platform === 'win32') fs.copyFileSync(process.execPath, path.join(started, 'gh.exe'));
+for (const word of ['api', 'auth']) fs.writeFileSync(path.join(started, `${word}.js`), "require('node:fs').appendFileSync(require('node:path').join(__dirname, 'ran.txt'), process.argv.slice(1).join(' ') + '\\n'); console.log('{}');");
+fs.writeFileSync(path.join(tmp, 'token.mjs'), "process.stdout.write('not-a-real-token');");
+const ownGh = { ...Object.fromEntries(Object.entries(base).filter(([k]) => !/^(path|DODD_GH_BIN|NoDefaultCurrentDirectoryInExePath)$/i.test(k))), PATH: nothing, DODD_GH_ACCOUNTS: 'o=someone', DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, path.join(tmp, 'token.mjs')]) };
+for (const [script, args] of [['council-gate.mjs', ['--repo', REPO, '--base', GB, '--head', GH]], ['council-status.mjs', ['--repo', REPO, '--pr', '12', '--sha', GH, '--state', 'HOLD']]]) {
+  r = spawnSync(process.execPath, [path.join(HERE, script), ...args], { cwd: started, encoding: 'utf8', env: ownGh });
+  const ran = path.join(started, 'ran.txt');
+  check(`${script}: gh is not taken from the folder the command is started in`, r.status === 1 && /spawnSync gh ENOENT/.test(r.stdout + r.stderr) && !fs.existsSync(ran), [r.stdout, r.stderr, fs.existsSync(ran) && fs.readFileSync(ran, 'utf8')]);
+  fs.rmSync(ran, { force: true });
+}
 
 // --- ci.yml no longer carries the gate: a job of the group's own workflow is the PR's to edit
 check('ci.yml: there is no council-gate job, no statuses: write and no poster variable', !/^  council-gate:$/m.test(ciText) && !/statuses: write/.test(ciText) && !/COUNCIL_STATUS_POSTERS/.test(ciText) && !/council-gate\.mjs/.test(ciText.replace(/#.*$/gm, '')));
