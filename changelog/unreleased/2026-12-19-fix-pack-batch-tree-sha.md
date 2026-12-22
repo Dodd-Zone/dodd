@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "pack-batch --release no longer refuses every merged release PR with unexpected merge parents or tree."
+summary: "pack-batch can release merged packs again — pack-batch --release no longer refuses every merged release PR with \"unexpected merge parents or tree\"."
 ---
 
 ## What changed

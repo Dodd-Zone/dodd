@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Doctor and the updater no longer report Next's route cache and the launcher's owner records as files missing from the release."
+summary: "No false integrity alarm after running the dashboard — Doctor and the updater no longer report Next's route cache and the launcher's owner records as files missing from the release."
 ---
 
 ## What changed

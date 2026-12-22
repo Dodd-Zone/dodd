@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Proposals intake no longer queues an idea again when its text is edited in the session log."
+summary: "Editing an idea's text no longer proposes it twice — Proposals intake recognises it by its source and title."
 ---
 
 ## What changed

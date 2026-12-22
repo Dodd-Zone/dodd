@@ -1,6 +1,6 @@
 ---
 type: Changed
-summary: "The @dodd/ui icon subset drops the bare arrow icons for the design map's icons, and the package's generators refuse unsafe icon names and token values. Nothing in an install changes: no host uses the package yet."
+summary: "Shared UI icons follow the design map — The @dodd/ui icon subset drops the bare arrow icons, and the package's generators refuse unsafe icon names and token values. Nothing in an install changes: no host uses the package yet."
 ---
 
 ## What changed

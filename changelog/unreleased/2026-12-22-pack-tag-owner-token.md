@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "pack-batch --release creates release tags with the owner's gh login and checks it before it writes anything."
+summary: "pack-batch tags releases with the owner's login — pack-batch --release creates release tags with the owner's gh login and checks it before it writes anything."
 ---
 
 ## What changed

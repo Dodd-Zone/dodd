@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "The council queue reporter's landed check compares against the SHA of refs/heads/stage, not the bare name stage, and records why a check failed."
+summary: "The council reporter checks the real stage branch — Its landed check compares against the SHA of refs/heads/stage, not the bare name stage, and records why a check failed."
 ---
 
 ## What changed

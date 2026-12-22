@@ -1,6 +1,6 @@
 ---
 type: Security
-summary: "Linear-time text handling for more places that read text from any writer."
+summary: "More text is read in linear time — Tasks, mission titles, email masks, frontmatter and memory links no longer slow down on crafted text."
 ---
 
 ## What changed

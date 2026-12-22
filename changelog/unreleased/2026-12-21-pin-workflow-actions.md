@@ -1,4 +1,4 @@
 ---
 type: Security
-summary: "Pin CI and pull request actions to reviewed revisions so a moved tag cannot change what runs."
+summary: "GitHub Actions pinned to reviewed versions — A moved tag cannot change what CI and pull request workflows run."
 ---
