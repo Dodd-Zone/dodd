@@ -18,6 +18,7 @@ import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
 import './rows.selftest.ts';
+import './lists.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -249,7 +250,7 @@ Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Rows and lists.
-Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure' });
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });

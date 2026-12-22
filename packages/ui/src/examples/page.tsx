@@ -4,6 +4,7 @@ import { actionExamples } from './actions.tsx';
 import { chartExamples } from './charts.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
+import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
 import { rowExamples } from './rows.tsx';
 import { statusExamples } from './status.tsx';
@@ -15,6 +16,7 @@ const examples = [
   ...chartExamples,
   ...inputExamples,
   ...rowExamples,
+  ...listExamples,
 ];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

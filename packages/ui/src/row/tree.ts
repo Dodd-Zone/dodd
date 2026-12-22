@@ -116,11 +116,16 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
   );
 }
 
+/** A layout by the name of its preset, or as it is given. */
+export function layoutOf(layout: RowPreset | RowLayout): RowLayout {
+  const given = typeof layout === 'string' ? (Object.hasOwn(ROW_LAYOUTS, layout) ? ROW_LAYOUTS[layout] : undefined) : layout;
+  if (!given) throw new Error(`unknown row layout: ${String(layout)}`);
+  return given;
+}
+
 /** The list around the rows; it holds the columns they share. */
 export function rowListTree({ label, layout = {}, className }: RowListOptions, rows: readonly El[]): El {
-  const given: RowLayout | undefined = typeof layout === 'string' ? (Object.hasOwn(ROW_LAYOUTS, layout) ? ROW_LAYOUTS[layout] : undefined) : layout;
-  if (!given) throw new Error(`unknown row layout: ${String(layout)}`);
-  const { lead, key, progress, figure, cells = [], status, statusFirst, wide } = given;
+  const { lead, key, progress, figure, cells = [], status, statusFirst, wide } = layoutOf(layout);
   const columns = cells.map((column) => (typeof column === 'number' ? { width: column, end: false } : column));
   const widths: [string, number | undefined][] = [['--key-width', key], ['--_lead', lead], ['--_progress', progress], ['--progress-figure-width', figure], ['--_status', status], ...columns.map((c, i): [string, number] => [`--_c${i + 1}`, c.width])];
   const style = widths.flatMap(([name, width]) => {

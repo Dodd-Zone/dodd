@@ -252,6 +252,11 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
+| **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
+| **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
+
 - The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
   and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
   form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
@@ -270,8 +275,18 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - A fold is a `<details>`: it works without a script (one opened before the script was ready stays open and tells the host), and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
   inside, focus goes to its header. The header is one control, so `detail` holds no link or button.
 - Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
+- The toolbar holds no values: the controls in it are the host's, and so are `active`, the counts and the address. Pass `onClear` only while there is something to clear, and
+  give the Search field no `results`: the toolbar announces the count.
+- In a place at most 750px wide the filters fold behind "Filters · 2". There a filter shows its `chips` under its `label`; one without them keeps its `control`. The count is not
+  on screen there, but still announced.
+- `onSelect` adds "Select". While the host passes a `selection`, "2 selected", what it holds and Cancel take the place of the tools, which stay in the page with what was typed in them.
+  Focus moves to the bar and back to "Select". The checkboxes go in the `lead` of the rows.
+- `state="end"` says "That's everything" and takes the focus of the button. A list with one page needs no Show more.
+- An empty state is for a read that worked and found nothing; one that failed is an alert. When its button brings rows back, the host gives focus to the search.
+- Give a skeleton the `layout` of its list: the rows then come in the same columns. Rows with a second line need `note`.
 
-`src/examples/rows.tsx` has the examples, `src/rows.selftest.ts` the self-test and `apps/control-plane/e2e/specs/24-ui-rows.spec.mjs` the browser tests.
+`src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
+`apps/control-plane/e2e/specs/` the browser tests.
 
 ## Tokens
 
