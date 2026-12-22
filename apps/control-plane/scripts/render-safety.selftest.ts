@@ -75,6 +75,14 @@ const attrs = html('<details open onclick="x()">x</details>');
 check("a plain tag with attributes is shown as text", !/<details /i.test(attrs), attrs);
 const anchor = html('<a href="https://example.com">site</a>');
 check("an <a href> to a safe address opens in a new tab", anchor.includes('href="https://example.com"') && anchor.includes('rel="noopener noreferrer"'), anchor);
+for (const tag of ["code", "kbd", "pre", "script"]) {
+  for (const md of [`one <${tag}><u title=a=b>x</u></${tag}> two`, `<${tag}><u title=a=b>x</u></${tag}>`, `one <${tag}> <u title=a=b>`]) {
+    const out = html(md);
+    check(`text after a raw <${tag}> is shown as text`, !/<u /i.test(out) && out.includes("&lt;u title=a=b&gt;"), out);
+  }
+}
+const kept = html("<kbd>a & b</kbd> <code>x &lt; y</code>");
+check("text inside a kept tag looks as before", kept.includes("<kbd>a &amp; b</kbd> <code>x &lt; y</code>"), kept);
 const placeholder = html("Run it with <path> and <message>.");
 check("a <placeholder> outside backticks stays visible", placeholder.includes("&lt;path&gt;") && placeholder.includes("&lt;message&gt;"), placeholder);
 
