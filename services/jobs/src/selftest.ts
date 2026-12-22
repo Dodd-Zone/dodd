@@ -45,7 +45,7 @@ import {
   cleanupNotVerified,
   type JobsService,
 } from "./service.ts";
-import { createSerialQueue, runOne, sweepShouldFire, startScheduler } from "./scheduler.ts";
+import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
 import { usageFromClaudeLog } from "./backfill.ts";
 import { askDecision, answerDecision, answerPreconditionOf, claimAnswer, getDecision } from "@dodd/tasks";
 import { isoWeekOf, shouldSkipWeek } from "./week-rules.ts";
@@ -213,15 +213,29 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   const reuser = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e6)"], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 300));
   writeFileSync(reusedLock, JSON.stringify({ pid: reuser.pid, startedAt: new Date(Date.now() - 5 * 60_000).toISOString(), label: "handled-only" }));
+  // Record the zone of each registration, and keep the 30 s schedule check to call it by hand.
+  const zones: (string | undefined)[] = [];
+  let syncSchedules: (() => void) | undefined;
+  const realInterval = globalThis.setInterval;
+  globalThis.setInterval = ((fn: () => void, ms?: number) => {
+    if (ms === SCHEDULE_SYNC_MS) syncSchedules = fn;
+    return realInterval(fn, ms);
+  }) as typeof setInterval;
   try {
     process.env.DODD_HOME = ws;
     delete process.env.JARVIS_HOME;
-    handle = await startScheduler({ repoRoot: code, dbPath });
+    handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: (_expr, _fn, opts) => (zones.push(opts.timezone), { stop() {} }) });
     check("scheduler boot clears a run lock whose pid was reused by a later process", handle.svc.lockPath === reusedLock && !existsSync(reusedLock), `${handle.svc.lockPath === reusedLock} ${existsSync(reusedLock)}`);
     const actualCfg = handle.svc.jobs[0];
     check("actual scheduler startup refreshes a handled job's stale due metadata", handle.svc.errors.length === 0 && handle.svc.jobs.length === 1 && handle.svc.store.getJobState(cfg.name)?.nextDueAt === nextFireIso(actualCfg));
     check("actual startup creates no run when repairing due metadata", handle.svc.store.recentRuns(cfg.name, 100).length === 1);
+    writeFileSync(join(ws, "dodd.config.yaml"), `jobs:\n  ${cfg.name}:\n    timezone: Europe/London\n`);
+    syncSchedules?.();
+    syncSchedules?.();
+    check("a running scheduler registers a job again, once, when only its zone changed", JSON.stringify(zones) === '["Asia/Yerevan","Europe/London"]', JSON.stringify(zones));
+    check("...and starts no run for it", handle.svc.store.recentRuns(cfg.name, 100).filter((r) => r.status !== "skipped").length === 1);
   } finally {
+    globalThis.setInterval = realInterval;
     reuser.kill("SIGKILL");
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
@@ -713,6 +727,43 @@ setJobEnabled(svc, "daily-briefing", null);
   check("a broken override is reported on the row", !!listJobsWithState(svc).find((r) => r.name === tgt.name)?.scheduleError);
   setJobSchedule(svc, tgt.name, null);
   check("clearing the override returns to the definition", !/cron:/.test(readFileSync(wsConfigPath, "utf8")) && listJobsWithState(svc).find((r) => r.name === tgt.name)?.scheduleOverride === null);
+
+  // The zone a schedule is read in: jobs.<name>.timezone, else the definition's.
+  {
+    const own = tgt.timezone;
+    const put = (job: Record<string, unknown>) => writeFileSync(wsConfigPath, JSON.stringify({ ...asJson, jobs: { [tgt.name]: { enabled: true, ...job } } }, null, 2));
+    const rowNow = () => listJobsWithState(svc).find((r) => r.name === tgt.name)!;
+    const nextAt = (now: string) => nextFireIso(findJob(svc, tgt.name)!, new Date(now));
+
+    put({ cron: "0 9 * * *" });
+    check("a schedule written without a zone keeps the definition's zone", rowNow().timezone === own && rowNow().definedTimezone === own);
+    put({ cron: "0 9 * * *", timezone: "Asia/Yerevan" });
+    check("09:00 in a zone without clock changes is the same moment all year", nextAt("2026-01-10T00:00:00Z") === "2026-01-10T05:00:00.000Z" && nextAt("2026-07-10T00:00:00Z") === "2026-07-10T05:00:00.000Z");
+    put({ cron: "0 9 * * *", timezone: "Europe/London" });
+    check("09:00 in London stays 09:00 through both clock changes",
+      nextAt("2026-03-28T00:00:00Z") === "2026-03-28T09:00:00.000Z" && nextAt("2026-03-29T00:00:00Z") === "2026-03-29T08:00:00.000Z" &&
+      nextAt("2026-10-24T00:00:00Z") === "2026-10-24T08:00:00.000Z" && nextAt("2026-10-25T00:00:00Z") === "2026-10-25T09:00:00.000Z");
+    put({ timezone: "Asia/Tokyo" });
+    check("a zone alone moves the definition's own schedule, and the row says the zone is set here", rowNow().timezoneOverride === "Asia/Tokyo" && rowNow().timezone === "Asia/Tokyo" && rowNow().cron === rowNow().definedCron && rowNow().scheduleOverride === null && rowNow().scheduleError === null);
+    put({ timezone: "Mars/Olympus" });
+    check("an unknown zone is reported on the row", /unknown time zone 'Mars\/Olympus'/.test(rowNow().scheduleError ?? ""), String(rowNow().scheduleError));
+
+    acquireLock(svc.lockPath, "held-by-test");
+    const repaired = setJobSchedule(svc, tgt.name, "0 8 * * *");
+    check("...and a new schedule repairs it with the definition's zone", repaired.timezone === own && rowNow().scheduleError === null && rowNow().timezoneOverride === own, JSON.stringify(repaired));
+    put({ cron: "0 9 * * *", timezone: "Asia/Tokyo" });
+    const kept = setJobSchedule(svc, tgt.name, "0 10 * * *");
+    const moved = setJobSchedule(svc, tgt.name, "0 10 * * *", "Europe/London");
+    releaseLock(svc.lockPath);
+    check("a new schedule keeps the zone in effect unless one is given", kept.timezone === "Asia/Tokyo" && moved.timezone === "Europe/London");
+    check("the zone is written beside the schedule", loadWorkspaceConfig(svc.workspaceRoot, wsConfigPath).config.jobs?.[tgt.name]?.timezone === "Europe/London");
+    const text = readFileSync(wsConfigPath, "utf8");
+    let refused = "";
+    try { setJobSchedule(svc, tgt.name, "0 11 * * *", "Mars/Olympus"); } catch (e) { refused = (e as Error).message; }
+    check("an unknown zone is refused and nothing is written", /unknown time zone/.test(refused) && readFileSync(wsConfigPath, "utf8") === text, refused);
+    setJobSchedule(svc, tgt.name, null);
+    check("clearing the override brings back the definition's schedule and zone", rowNow().timezone === own && !/timezone/.test(readFileSync(wsConfigPath, "utf8")));
+  }
 
   // Category: the definition's display.category, unless jobs.<name>.category overrides it.
   const savedWs = readFileSync(wsConfigPath, "utf8");

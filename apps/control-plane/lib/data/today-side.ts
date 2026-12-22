@@ -112,7 +112,11 @@ export function buildSide(input: SideInput): SideTab[] {
   const fyi: SideRow[] = [];
 
   for (const a of input.attention) {
-    if (a.source === "tasks") continue; // the plan owns tasks
+    if (a.source === "tasks") {
+      // The plan owns tasks; a broken file has no date or status left to be planned by.
+      if (a.id.endsWith(":broken")) broken.push(rowOf(a, today, "warn", "warning", { always: true }));
+      continue;
+    }
     if (a.source === "question") {
       decide.push(rowOf(a, today, "accent", "info", { always: true, sub: a.reason.replace(/^asked by (T-\d+)/, "asked by task $1"), task: /^asked by (T-\d+)/.exec(a.reason)?.[1] }));
     } else if (a.source === "jobs") {

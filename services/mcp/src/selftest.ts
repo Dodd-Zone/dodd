@@ -5,7 +5,8 @@
 //
 //   pnpm --filter @dodd/mcp selftest
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,6 +143,69 @@ try {
   check("task_link_session returns the current updated timestamp", typeof linked.updated === "string" && linked.updated === afterLink.updated);
   const updatedAfterLink = await call("task_update", { id: linked.id, if_updated: linked.updated, append: "Verified the linked session." });
   check("task_update accepts the version returned by task_link_session", !updatedAfterLink.isError && body(updatedAfterLink).body.includes("Verified the linked session."));
+  // The first read of the file fails, as while another program holds it: the paragraph is still added to the real notes.
+  const heldFile = join(contentDir, "tasks", readdirSync(join(contentDir, "tasks")).find((f) => f.startsWith("T-0002-"))!);
+  const realRead = fs.readFileSync;
+  let heldReads = 0;
+  fs.readFileSync = ((...args: Parameters<typeof realRead>) => {
+    if (args[0] === heldFile && !heldReads++) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+    return realRead(...args);
+  }) as typeof realRead;
+  syncBuiltinESMExports();
+  let held: unknown;
+  try { held = await call("task_update", { id: "T-0002", append: "After a failed read." }); } finally { fs.readFileSync = realRead; syncBuiltinESMExports(); }
+  check("an append after a failed read keeps the notes that are in the file", heldReads > 1 && ["## Brief", "Verified the linked session.", "After a failed read."].every((x) => readFileSync(heldFile, "utf8").includes(x)), JSON.stringify(body(held)));
+  // A broken file has lost its due date, so a filtered list names it beside the tasks.
+  const heldText = readFileSync(heldFile, "utf8");
+  writeFileSync(heldFile, "");
+  const lateList = body(await call("task_list", { scope: "overdue" }));
+  check("task_list names a broken task file whatever the filter", lateList.broken_files?.length === 1 && lateList.broken_files[0].startsWith("T-0002: content/tasks/T-0002-"), JSON.stringify(lateList));
+  writeFileSync(heldFile, heldText);
+  check("...and nothing once it is repaired", body(await call("task_list", {})).broken_files === undefined);
+
+  // Every way an agent writes a task, against a broken file, an empty one and one the owner repaired after the agent
+  // read it: refused with a reason and the file unchanged, or added to what is there. (The dashboard's grid is in
+  // apps/control-plane/scripts/task-writes.selftest.ts.)
+  {
+    const conflict = heldText.replace(/^status: .*$/m, "<<<<<<< HEAD\nstatus: doing\n=======\nstatus: done\n>>>>>>> other");
+    const repaired = `${heldText.trimEnd()}\n\nWritten by the owner during the repair.\n`;
+    const unstamped = repaired.replace(/^updated: .*\r?\n/m, "");
+    const states: [string, string, string, boolean][] = [
+      ["broken", conflict, conflict, true], ["broken after the read", heldText, conflict, true], ["empty", "", "", true], ["emptied after the read", heldText, "", true],
+      ["repaired after the read", conflict, repaired, false], ["repaired without `updated`", conflict, unstamped, false], ["filled in again after it was empty", "", unstamped, false],
+    ];
+    const edit = (fields: Record<string, unknown>) => (rev: string) => call("task_update", { id: "T-0002", if_updated: rev, ...fields });
+    const ways: Record<string, ["patch" | "add" | "own", (rev: string) => Promise<unknown>]> = {
+      notes: ["patch", edit({ body: "Replaced." })], title: ["patch", edit({ title: "Replaced" })], status: ["patch", edit({ status: "done" })], due: ["patch", edit({ due: "2027-03-01" })],
+      "append with a revision": ["patch", edit({ append: "More." })],
+      append: ["add", () => call("task_update", { id: "T-0002", append: "More." })],
+      "session link": ["add", () => call("task_link_session", { id: "T-0002", session_id: "aaaaaaaa-0b0a-4908-8706-050403020100", harness: "codex" })],
+      comment: ["own", () => call("task_comment", { id: "T-0002", text: "On a broken file." })],
+    };
+    const wrong: string[] = [];
+    let cells = 0;
+    for (const [state, opened, now, broken] of states) {
+      for (const [way, [kind, write]] of Object.entries(ways)) {
+        writeFileSync(heldFile, opened);
+        const seen = body(await call("task_get", { id: "T-0002" }));
+        writeFileSync(heldFile, now);
+        const result = (await write(seen.updated)) as Result;
+        const after = readFileSync(heldFile, "utf8");
+        const said = JSON.stringify(body(result));
+        const refused = result.isError === true && (broken ? said.includes("repair it by hand") : said.includes("updated_now"));
+        const lines = after.split("\n");
+        const added = !result.isError && after !== now && now.split("\n").every((l) => /^(updated|worker|  session|  harness):/.test(l) || lines.includes(l));
+        const fine = kind === "own" ? !result.isError && after === now : kind === "patch" || broken ? refused && after === now : added;
+        if (!fine) wrong.push(`${way}, ${state}: ${said.slice(0, 160)}`);
+        cells++;
+      }
+    }
+    check(`no write through MCP replaces a broken, empty or just repaired task file (${cells} cells)`, wrong.length === 0, wrong.join("\n"));
+    writeFileSync(heldFile, heldText);
+    const zero = await call("task_update", { id: "T-0002", body: "a\0b" }) as Result;
+    check("notes with a zero byte are refused", zero.isError === true && JSON.stringify(body(zero)).includes("zero byte") && readFileSync(heldFile, "utf8") === heldText, JSON.stringify(body(zero)));
+    rmSync(join(contentDir, "tasks", "comments"), { recursive: true, force: true });
+  }
   check("a non-id session is refused", (await call("task_link_session", { id: "T-0002", session_id: "../x" }) as Result).isError === true);
 
   const cm = body(await call("task_comment", { id: "t-0002", text: "Picked this up.", session_id: sid }));
@@ -244,6 +308,15 @@ try {
     const rmBrief = (((await call("dodd_brief")) as Result).content[0].text ?? "") as string;
     delete process.env.DODD_DASHBOARD_URL;
     check("dodd_brief from the files has the roadmap line with its ready step", /Roadmaps: 1 active, 1 step ready/.test(rmBrief), rmBrief);
+    const set = (args: Record<string, unknown>) => call("roadmap_step_update", { slug: "2026-ready-check", stream: "main", step_id: "1.1", ...args });
+    const refused = (await set({ status: "done", note: "Merged #12" })) as Result;
+    check("roadmap_step_update: done without proof is refused and writes nothing", refused.isError === true && /needs proof/.test(refused.content[0].text ?? "") && readFileSync(streamFile, "utf8") === streamText, JSON.stringify(refused));
+    await set({ status: "done", note: "Proof: opened it" });
+    const proven = await step();
+    check("roadmap_step_update: done with proof is written", proven.status === "done" && proven.unproven === undefined, JSON.stringify(proven));
+    await set({ status: "dropped", note: "Dropped by the owner" });
+    const droppedRm = body(await call("roadmap_get", { slug: "2026-ready-check", only_open: true }));
+    check("roadmap_get: a dropped step is not open, done or in the total", droppedRm.streams[0].phases.length === 0 && droppedRm.counts.dropped === 1 && droppedRm.counts.total === 0 && droppedRm.counts.done === 0, JSON.stringify(droppedRm.counts));
     rmSync(rmDir, { recursive: true, force: true });
     await call("task_update", { id: gate.id, status: gateBefore.status, ...(gateBefore.waiting_on ? { waiting_on: gateBefore.waiting_on } : {}) }); // put the shared fixture back
   }
@@ -518,6 +591,52 @@ try {
   check("the first general log creates the general mission's README", r.v.created_mission === "content/missions/general/README.md" && /^type: mission$/m.test(readFileSync(join(lc, "missions", "general", "README.md"), "utf8")), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: "8888abcd-0000-1111-2222-333344445555", kind: "summary", content: lean(), home: "missions/no-such-mission" }));
   check("a named mission that does not exist is refused", r.err, JSON.stringify(r.v));
+
+  // A named home is never replaced by a folder that records the session somewhere else.
+  mkdirSync(join(lc, "missions", "remote"), { recursive: true });
+  const kept = "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md";
+  const before = readFileSync(join(lw, kept), "utf8");
+  for (const kind of ["summary", "handoff"] as const) {
+    r = res(writeSessionLog(lw, { session_id: sid, kind, content: lean("\nanother text\n"), home: "missions/remote" }));
+    check(`a ${kind} for another home than the session's folder is refused, naming the folder`, r.err && r.v.session_folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd", JSON.stringify(r.v));
+  }
+  check("the refused writes changed nothing in either mission", readFileSync(join(lw, kept), "utf8") === before && !existsSync(join(lc, "missions", "remote", "sessions")));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(), home: "not-a-home" }));
+  check("a home that is not missions/<m> is refused also when the session has a folder", r.err && readFileSync(join(lw, kept), "utf8") === before, JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(), home: "content/missions/2026-11-16-review-x/" }));
+  check("naming the home the session already has reuses its folder", !r.err && r.v.path === kept && r.v.replaced === true, JSON.stringify(r.v));
+  const far = "7777abcd-0000-1111-2222-333344445555";
+  r = res(writeSessionLog(lw, { session_id: far, kind: "summary", content: lean(), home: "missions/remote", slug: "first" }, new Date("2026-11-19T10:00:00Z")));
+  check("a new session goes to the home it names", !r.err && r.v.path === "content/missions/remote/sessions/2026-11-19-first/summary.md", JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: far, kind: "handoff", content: lean(), home: "missions/remote" }));
+  check("and its next log joins that folder", !r.err && r.v.folder === "content/missions/remote/sessions/2026-11-19-first" && r.v.created === false, JSON.stringify(r.v));
+
+  // The real path stays where the log belongs: no link on the way, inside content/ or out of it.
+  const outside = join(lw, "outside");
+  mkdirSync(join(outside, "sessions"), { recursive: true });
+  const linkTo = (target: string, ...at: string[]) => { mkdirSync(dirname(join(lc, ...at)), { recursive: true }); symlinkSync(target, join(lc, ...at), "junction"); };
+  linkTo(outside, "missions", "linked");
+  linkTo(outside, "missions", "linked-sessions", "sessions");
+  linkTo(join(lc, "missions", "remote"), "missions", "linked-inside");
+  linkTo(join(lw, "nowhere"), "missions", "dangling", "sessions");
+  for (const [home, link] of [["linked", "missions/linked"], ["linked-sessions", "missions/linked-sessions/sessions"], ["linked-inside", "missions/linked-inside"], ["dangling", "missions/dangling/sessions"]]) {
+    for (const dry_run of [true, false]) {
+      r = res(writeSessionLog(lw, { session_id: "6666abcd-0000-1111-2222-333344445555", kind: "summary", content: lean(), home: `missions/${home}`, dry_run }));
+      check(`a log through the link ${link} is refused${dry_run ? " in a dry run" : ""}`, r.err && r.v.link === `content/${link}`, JSON.stringify(r.v));
+    }
+  }
+  // A folder recorded behind a link is not reused either.
+  mkdirSync(join(outside, "old"));
+  writeFileSync(join(outside, "old", "summary.md"), "---\nsession_id: 5555abcd-0000-1111-2222-333344445555\n---\n# Old\n");
+  r = res(writeSessionLog(lw, { session_id: "5555abcd-0000-1111-2222-333344445555", kind: "summary", content: lean() }));
+  check("a session folder reached through a link is not written to", r.err && readFileSync(join(outside, "old", "summary.md"), "utf8").includes("# Old"), JSON.stringify(r.v));
+  check("nothing was written outside content/ or through the inner link", readdirSync(outside).sort().join() === "old,sessions" && readdirSync(join(outside, "sessions")).length === 0 && readdirSync(join(outside, "old")).join() === "summary.md" && readdirSync(join(lc, "missions", "remote", "sessions")).join() === "2026-11-19-first" && !existsSync(join(lw, "nowhere")));
+  // The workspace's content/ itself may be a link.
+  const moved = mkdtempSync(join(tmpdir(), "dodd-mcp-log-"));
+  symlinkSync(lc, join(moved, "content"), "junction");
+  r = res(writeSessionLog(moved, { session_id: far, kind: "learnings", content: "# L\n" }));
+  check("a workspace whose content/ is itself a link still works", !r.err && existsSync(join(lc, "missions", "remote", "sessions", "2026-11-19-first", "learnings.md")), JSON.stringify(r.v));
+  rmSync(moved, { recursive: true, force: true });
   rmSync(lw, { recursive: true, force: true });
 }
 

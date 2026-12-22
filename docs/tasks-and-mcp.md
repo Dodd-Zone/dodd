@@ -173,6 +173,15 @@ rolled over to (30 February as 2 March). A task file that already holds one stil
 written; a patch that does not set `due` or `scheduled` still saves, and one that does must give a real date
 (or `null` to clear it).
 
+**A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
+an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
+The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
+"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
+Notes with a zero byte in them are refused, because the file would count as broken.
+A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
+
 **Rules**
 
 - The store sets `id`, `created`, `updated` and `done_at`. `done_at` is set when
@@ -222,7 +231,7 @@ priorities:                       # highest first
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
   `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
-  the counts, the brief and "ready for an agent" use the category, never the
+  the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
   task goes when it is created without one, from any path: the MCP
@@ -247,7 +256,8 @@ priorities:                       # highest first
 - the agent's name (`actor` query/header or harness in HTTP mode, `DODD_ACTOR` in stdio, default `claude`), from the MCP server;
 - `api`, from other HTTP callers.
 
-A comment can carry the session id (a UUID) it came from.
+A comment can carry the session id (a UUID) it came from. An add takes the same write lock as a task edit, so two at
+the same moment are both kept; when the lock stays taken, the add is refused as busy (HTTP 409) and nothing is written.
 
 ## The brain dump (inbox)
 
@@ -591,8 +601,10 @@ the workspace the server runs for (`DODD_HOME`):
   `date` and `dry_run`.
 - **The folder** (`packages/lessons/src/session-home.mjs`, shared with the
   checkpoint hook), first match wins:
-  1. the folder that already records this session;
-  2. the `home` given;
+  1. the `home` given: the folder there that already records this session, else
+     a new one. When another mission's folder records the session, the write is
+     refused and names that folder; leave out `home` to write there;
+  2. the folder that already records this session;
   3. the session's task (the presence record's `task`, else a task whose
      `sessions:` lists the id): its first `links:` entry that names a mission;
   4. the parent session's home (presence `parent`);
@@ -608,7 +620,9 @@ the workspace the server runs for (`DODD_HOME`):
     is added;
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
-    (a checkpoint 12 KB).
+    (a checkpoint 12 KB);
+  - no link on the way from `content/` to the file, whether it points outside
+    `content/` or to another folder in it (`content/` itself may be a link).
 - **A checkpoint** goes to the session's local
   `.dodd/sessions/<id>/checkpoint.md`, never into `content/`, and is never
   committed. Harnesses without the pre-compaction hook use it before `/compact`.
@@ -795,10 +809,10 @@ workspace points at the core checkout.
 | `presence_set` | This session's note in the feed (`doing`, `committed`, `next`, `task`, `parent`); leak-scanned. `next` is what the brief's "Next actions" shows, for up to 24 hours after the session was last seen. |
 | `session_find` | Find saved workspace logs by full session id, optionally filtered by native harness and logical provider instance. Returns bounded paths and continuation metadata. |
 | `session_log_write` | Write a summary, handoff or checkpoint. Summaries and handoffs can record a dated next action and evidence files. |
-| `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress, waiting-on-owner, drift and ready-step counts. |
-| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, and `ready: true` when every blocker has closed), waitingOnOwner items, and milestones. |
-| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. |
-| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed (`done`/`dropped`) to `done` in their stream file. |
+| `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, the done steps without proof (`unprovenCount`), and `stalledSince` on an active roadmap whose `updated` dates (its own, its streams' and its linked tasks') are all older than 14 days. |
+| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
+| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
+| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
 
 ### Tools from installed packs
 
@@ -852,9 +866,15 @@ its time or reply limit is stopped with the processes it started: `taskkill /T /
 (a POSIX process that starts its own session is out of reach). Pack code runs with
 the local user's privileges: grants scope host actions; they do not sandbox the pack.
 
+### Dropped steps and proof
+
+A step is `todo`, `doing`, `waiting`, `blocked`, `done` or `dropped`. **Dropped** means decided against. A step reads as dropped when its stream file says so, or when its linked task was dropped. Dropped steps are counted on their own: they are not in the total, the percentage or the open steps, and a roadmap with nothing left but done and dropped steps is complete.
+
+**Done** asks for proof: the step's note says `Proof:` and what was checked. `roadmap_step_update` refuses `done` without it. A link is not proof, because a merged pull request does not say that anyone tried the result. A step that is done because its task closed, or that an older stream file marks done without proof, still counts as done and carries `unproven: true`; the roadmap page says "No proof" until the roadmap is complete or archived. When a step has its own proof and its task is dropped, it stays done. A step stays dropped when its task is finished later, and is marked as drift: mark it done with proof, or remove the task from it. An older Dodd reads `dropped` in a stream file as `todo`.
+
 ### Roadmap steps that become ready
 
-A step in `content/roadmaps/<slug>/streams/*.yaml` (or `roadmap.yaml`) can list what it waits for in `blocked_by` and `depends_on`. An entry names a task (`T-0042` or its key `CSA-12`, any case) or another step (its `id` or `step` number, in the same stream first, then any stream; `<stream>:<step>` names a step in a given stream; an entry with a colon is first a step id as written, such as `qa:signoff`). A step linked to the task an entry names, such as a query stream's row for that task, counts as that task. An unquoted number such as `1.2` or `1.10` is read as the text written, in step ids as well as in these lists. A step's own `task:` takes an id or a key the same way. Reading the roadmap resolves each entry: a task is resolved when it is in a closed status, a step when it is done (a closed linked task makes it done). A step that was stored as `blocked` (or `todo`) with at least one entry, all of them resolved, reports `ready: true`, and a stored `blocked` step then reports `todo` as its effective status. Nothing is written to the stream file: it is derived on every read, so it follows the task the moment it closes, and a step that is started or finished is never reported ready. An entry stays unresolved, with a `reason` the roadmap page shows, when it matches no task or step, is not text or a number (a mapping or a list), names the step itself or the step's own task, matches both a task and a step, matches a step id as written and a different `<stream>:<step>`, or matches more than one step (write it as `<stream>:<step>`): a typo, a duplicate id or a misread value never releases a step. A roadmap whose blocked steps are released stays active rather than going back to draft. `roadmap_get` and `roadmap_list` return `ready`, `blockers` and `readyCount`; the roadmap page marks the step Ready and lists what was waited on; the brief's roadmap line counts ready steps, from the dashboard and in the files-only `dodd_brief` alike.
+A step in `content/roadmaps/<slug>/streams/*.yaml` (or `roadmap.yaml`) can list what it waits for in `blocked_by` and `depends_on`. An entry names a task (`T-0042` or its key `CSA-12`, any case) or another step (its `id` or `step` number, in the same stream first, then any stream; `<stream>:<step>` names a step in a given stream; an entry with a colon is first a step id as written, such as `qa:signoff`). A step linked to the task an entry names, such as a query stream's row for that task, counts as that task. An unquoted number such as `1.2` or `1.10` is read as the text written, in step ids as well as in these lists. A step's own `task:` takes an id or a key the same way. Reading the roadmap resolves each entry: a task is resolved when it is closed and was not dropped, a step when it is done (a linked task that is done makes it done). Something that was dropped stays unresolved, with that as the `reason`: whether the step can go on without it is a decision, made by removing the entry. A step that was stored as `blocked` (or `todo`) with at least one entry, all of them resolved, reports `ready: true`, and a stored `blocked` step then reports `todo` as its effective status. Nothing is written to the stream file: it is derived on every read, so it follows the task the moment it closes, and a step that is started or finished is never reported ready. An entry stays unresolved, with a `reason` the roadmap page shows, when it matches no task or step, is not text or a number (a mapping or a list), names the step itself or the step's own task, matches both a task and a step, matches a step id as written and a different `<stream>:<step>`, or matches more than one step (write it as `<stream>:<step>`): a typo, a duplicate id or a misread value never releases a step. A roadmap whose blocked steps are released stays active rather than going back to draft. `roadmap_get` and `roadmap_list` return `ready`, `blockers` and `readyCount`; the roadmap page marks the step Ready and lists what was waited on; the brief's roadmap line counts ready steps, from the dashboard and in the files-only `dodd_brief` alike.
 
 ### Content index limits and measurements
 

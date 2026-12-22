@@ -448,8 +448,9 @@ first stream whose step uses its task. Across roadmaps (the heading, the list, t
 a complete or archived roadmap's leftovers do not count (`countsAsWaiting`); its own row
 and page still show them. A roadmap opens under a heading with a record key line (slug
 and kind) and, on a phone, Back. Under it a summary card shows done, total and
-percent, the status, drift and ready counts, and a stacked progress bar with a
-count for each status. Streams follow as panels with their own header bar. Steps,
+percent, the status, drift and ready counts, the done steps without proof, and a stacked
+progress bar with a count for each status. Dropped steps have their own count, outside done
+and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
 filters, the phases, "Waiting on you" and
 the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
 Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
@@ -1272,7 +1273,7 @@ closes the detail; a name with no job shows "Job not found".
     recorded for one of those runs);
   - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
+    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
     asks first, in the footer, for a Claude job. A job another scheduler runs has none
     of these.
