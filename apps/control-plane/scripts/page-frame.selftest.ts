@@ -56,6 +56,11 @@ void (async () => {
     assert.equal(before("/projects/ATLAS?tab=context", "/projects/ATLAS"), "k0", "a tab change is a page before too");
     assert.equal(before("/projects/ATLAS"), null, "opened from a message: the link's own page");
     for (const prev of ["https://example.com/", "/api/files?path=a.md", "/projects/ATLAS", null]) assert.equal(before("/projects/ATLAS", prev), null, String(prev));
+    // Jump links on the page itself, and on the page before.
+    assert.equal(before("/tasks/settings#trash", "/tasks", "/tasks/settings", "/tasks/settings#ts-statuses"), "k0", "past every jump on this page");
+    assert.equal(before("/tasks/settings#trash", "/tasks/settings"), null, "only jumps before it: the page above");
+    assert.equal(before("/projects/ATLAS", "/tasks", "/tasks/settings", "/tasks/settings#ts-statuses", "/tasks/settings#trash"), "k1", "the entry that opened the page, not a jump on it");
+    assert.equal(before("/tasks/settings#trash", "/tasks/settings", "/missions", "/tasks/settings"), "k1", "an earlier visit of this page does not count");
     assert.equal(pageBefore(undefined, `${base}/projects/ATLAS`), null, "a browser without the Navigation API");
   });
 

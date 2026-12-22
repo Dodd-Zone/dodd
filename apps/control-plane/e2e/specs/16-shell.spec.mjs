@@ -171,6 +171,9 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   await page.locator(".dodd-phone-tabs").getByRole("button", { name: "More" }).click();
   await page.getByRole("dialog").last().getByRole("link", { name: "Task settings" }).click();
   await page.waitForURL("**/tasks/settings");
+  // A jump inside the page is not a page before.
+  await page.getByRole("navigation", { name: "Task settings sections" }).getByRole("link", { name: /^Statuses/ }).click();
+  await page.waitForURL("**/tasks/settings#ts-statuses");
   await page.locator(".topbar").getByRole("link", { name: "Back" }).click();
   await page.waitForURL("**/missions");
   const fresh = await page.context().newPage();
@@ -185,13 +188,14 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     await go("/tasks");
     const s = await page.evaluate(() => {
       const box = (q) => document.querySelector(q).getBoundingClientRect();
-      return { mark: box(".dodd-phone-brand").left, title: box(".topbar h1").right, tabs: [...document.querySelectorAll(".dodd-phone-tabs [data-part=tab]")].map((e) => e.getBoundingClientRect()).map((b) => Math.min(b.width, b.height)), wide: document.documentElement.scrollWidth };
+      return { mark: box(".dodd-phone-brand").left, title: box(".topbar h1").right, tabs: [...document.querySelectorAll(".dodd-phone-tabs [data-part=tab]")].map((e) => e.getBoundingClientRect()).map((b) => Math.min(b.width, b.height)), wide: document.documentElement.scrollWidth, app: document.querySelector(".app").scrollWidth };
     });
     assert.equal(s.mark, 16, `${width}: the mark is at the left`);
     assert.equal(s.title, width - 16, `${width}: the title is at the right`);
     assert.equal(s.tabs.length, 5);
     assert.ok(Math.min(...s.tabs) >= 44, `${width}: tabs of ${s.tabs}`);
     assert.equal(s.wide, width, `${width}: no sideways scroll`);
+    assert.equal(s.app, width, `${width}: no sideways scroll in .app, a phone's scroller`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
