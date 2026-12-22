@@ -14,10 +14,10 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { stdio: "ignore", windowsHide: true });
 
 /** A pack at `version`; `newer` is a release that its tags know already. */
-function pack(ws, id, version, { newer, host = ">=0.41.0 <1.0.0", pages = [], jobs = [] } = {}) {
+function pack(ws, id, version, { newer, label, host = ">=0.41.0 <1.0.0", pages = [], jobs = [] } = {}) {
   const dir = path.join(ws, "packs", id);
   put(path.join(dir, "package.json"), { name: id, version, private: true });
-  put(path.join(dir, "dodd.pack.yaml"), `schema: dodd.pack/1\nid: ${id}\nversion: ${version}\npackApi: 1\nhost:\n  core: "${host}"\ncontributions:${[...pages.map((page) => `\n  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }`), ...jobs.map((job) => `\n  - { id: ${job}, type: job, entry: modules/${id}/jobs/${job}/config.yaml }`)].join("") || " []"}\n`);
+  put(path.join(dir, "dodd.pack.yaml"), `schema: dodd.pack/1\nid: ${id}\n${label ? `label: ${label}\n` : ""}version: ${version}\npackApi: 1\nhost:\n  core: "${host}"\ncontributions:${[...pages.map((page) => `\n  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }`), ...jobs.map((job) => `\n  - { id: ${job}, type: job, entry: modules/${id}/jobs/${job}/config.yaml }`)].join("") || " []"}\n`);
   put(path.join(dir, "modules", id, "dodd.module.yaml"), `name: ${id}\ndescription: What ${id} does, in one sentence.\n${pages.length ? `contributes:\n  pages:\n${pages.map((page) => `    - { id: ${page}, label: ${page[0].toUpperCase()}${page.slice(1)}, snapshot: true }\n`).join("")}` : ""}`);
   for (const job of jobs) put(path.join(dir, "modules", id, "jobs", job, "run.mjs"), "");
   for (const job of jobs) put(path.join(dir, "modules", id, "jobs", job, "config.yaml"), `name: ${job}\ndescription: A made-up job.\nfrequency: daily\ntime: "09:00"\ntimezone: UTC\ndisplay: { name: "${job}", label: "FX", color: "#888888" }\nrunner: node\nexec: { command: node, args: ["run.mjs"], base: job }\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutputs: [.dodd/cache/${id}/${job}.json]\n`);
@@ -47,18 +47,20 @@ export function writeUpdate(ws, status) {
   if (status) put(file, { attempt: "fixture-1", startedAt: ago(4), at: ago(3), log: "updates/fixture-1.log", what: ["core 0.63.0 -> 0.64.0", "backups 1.4.0 -> 1.4.2"], ...status });
   else fs.rmSync(file, { force: true });
 }
+/** The packs that are off on this PC, as the switch writes them. */
+export const writeOff = (ws, ...ids) => put(state(ws, "machine.yaml"), `version: 1\npackOverrides:\n${ids.map((id) => `  ${id}: { enabled: false }\n`).join("")}`);
 export { ago };
 
 export function writeVersions(ws) {
   const roots = [
     pack(ws, "backups", "1.4.2", { newer: "1.5.0" }),
-    pack(ws, "disk-space", "0.3.0", { newer: "0.4.0" }),
+    pack(ws, "disk-space", "0.3.0", { newer: "0.4.0", label: "Disk space" }),
     pack(ws, "maps", "3.0.0", { host: ">=9.0.0" }),
     pack(ws, "notes", "1.0.0"),
     pack(ws, "worktrees", "2.1.0", { pages: ["trees"], jobs: ["tree-scan", "tree-cleanup"] }),
   ];
   put(path.join(ws, "dodd.config.yaml"), `moduleRoots:\n${roots.join("")}jobs:\n  tree-scan: { enabled: true }\n`);
-  put(state(ws, "machine.yaml"), "version: 1\npackOverrides:\n  notes: { enabled: false }\n");
+  writeOff(ws, "notes");
   put(path.join(ws, "content", "README.md"), "# Made-up workspace\n");
   writeCheck(ws);
 }

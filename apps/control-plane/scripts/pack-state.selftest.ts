@@ -111,11 +111,12 @@ async function main() {
     // Its pack page says it is turned off (not "not found"); an unknown id, or an active pack, is not that.
     assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID)?.id, CONTRACT_PACK_ID, "an off pack is known as turned off");
     assert.equal(turnedOffPack(ROOT, ws, "no-such-pack"), null);
-    // The row shows the switch's answer at once: off while the server still says active, and the server's word again once it moves.
-    const offNow = { from: "active", to: "disabled" } as const;
-    assert.equal(shownState("active", offNow), "disabled", "the row shows Off before the refreshed page arrives");
-    assert.equal(shownState("disabled", offNow), "disabled", "and the server's state after");
-    assert.equal(shownState("active", null), "active");
+    // The row shows the switch's answer at once: off while the page is the one read before it, and the server's word from the next read on.
+    const offNow = { to: "disabled", at: Date.now() } as const;
+    const readAt = (ms: number) => new Date(offNow.at + ms).toISOString();
+    assert.equal(shownState("active", readAt(-5), offNow), "disabled", "the row shows Off before the refreshed page arrives");
+    assert.equal(shownState("active", readAt(5), offNow), "active", "and the server's state after");
+    assert.equal(shownState("active", readAt(5), null), "active");
     assert.equal(snapshot(), before, "turning a pack off keeps its config, caches, state, run state and history");
 
     // On: the override goes (no lock says otherwise) and everything comes back.

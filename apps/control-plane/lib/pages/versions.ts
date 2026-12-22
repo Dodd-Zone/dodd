@@ -7,6 +7,7 @@ import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadedPacks, type LoadedPacks, type PackAboutData } from "@/lib/data/pack-about";
 import { getInstallStatus, type InstallStatus } from "@/lib/data/install";
 import { identityOf } from "@/lib/data/packs";
+import { recheckContributions } from "@/lib/data/contributions";
 import { bare, versionSources } from "@/lib/data/version-sources";
 import { packStates, type PackStateRow } from "@/lib/pack-state";
 import { entriesOf } from "@/lib/readable-roots";
@@ -59,6 +60,7 @@ const FULL_CHECK = "node ops/scripts/doctor.mjs --ws <workspace>";
 const inside = (dir: string, file: string) => !path.relative(dir, file).startsWith("..") && !path.isAbsolute(path.relative(dir, file));
 
 export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null, checkUnread: false } as VersionsPage, async () => {
+  recheckContributions(); // Retry after a repair shows it at once
   const partial: PageError[] = [];
   const read = async <T,>(name: string, use: string, work: () => T | Promise<T>, blank: T): Promise<T> => {
     try {

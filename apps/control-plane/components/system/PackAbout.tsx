@@ -26,15 +26,6 @@ function releaseLine(release: { newer: string | null; atTag: string | null; unco
   return { severity: "notice", text: releaseTagText(release) };
 }
 
-const Checkout = ({ dir, version }: { dir: string; version: string | null }) => (
-  <dl className="pk-kv">
-    <dt>Folder</dt>
-    <dd className="pk-path"><code>{dir}</code><CopyValue value={dir} label="the folder path" /></dd>
-    <dt>Version</dt>
-    <dd>{version ?? "none"}</dd>
-  </dl>
-);
-
 /** `inList`: it stands beside the list, so nothing in it leads back there. */
 export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: boolean }) {
   if (data.kind === "missing") {
@@ -44,30 +35,27 @@ export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: 
       </div>
     );
   }
-  if (data.kind === "unread") {
-    return (
-      <div className="pk-about">
-        <p className="pk-lead"><b>This pack is installed, and what it holds is not loaded.</b></p>
-        {data.why.map((text) => <p key={text}>{text}</p>)}
-        <Checkout dir={data.dir} version={data.version} />
-      </div>
-    );
-  }
-  if (data.kind === "unavailable") {
-    const off = isPackOff(data.row);
+  if (data.kind === "unread" || data.kind === "unavailable") {
+    const [it, why] = data.kind === "unread" ? [data, data.why] : [data.row, data.row.reasons.map((r) => r.message)];
+    const off = data.kind === "unavailable" && isPackOff(data.row);
     return (
       <div className="pk-about">
         <p className="pk-lead">
-          <b>{off ? "This pack is turned off." : "This pack is installed and its pages are unavailable."}</b>{" "}
-          {off ? "It keeps its settings, caches and history, and shows no pages and runs no jobs until it is turned on again." : data.row.reasons.map((r) => r.message).join(" ")}
+          <b>{off ? "This pack is turned off." : data.kind === "unread" ? "This pack is installed, and what it holds is not loaded." : "This pack is installed and its pages are unavailable."}</b>{" "}
+          {off ? "It keeps its settings, caches and history, and shows no pages and runs no jobs until it is turned on again." : why.join(" ")}
         </p>
-        {inList ? null : (
+        {inList || data.kind === "unread" ? null : (
           <p className="pulse-dim">
             {off ? "Turn it on with its switch in " : "Its row is in "}
             <Link href={inVersions(data.row.id)} className="a-link">Versions and updates</Link>.
           </p>
         )}
-        <Checkout dir={data.row.dir} version={data.row.version} />
+        <dl className="pk-kv">
+          <dt>Folder</dt>
+          <dd className="pk-path"><code>{it.dir}</code><CopyValue value={it.dir} label="the folder path" /></dd>
+          <dt>Version</dt>
+          <dd>{it.version ?? "none"}</dd>
+        </dl>
       </div>
     );
   }

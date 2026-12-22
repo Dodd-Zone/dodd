@@ -7,8 +7,9 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { ago, writeCheck, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
+import { ago, writeCheck, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -32,6 +33,7 @@ const row = (page, name) => rows(page).filter({ has: page.getByRole("link", { na
 const said = async (page, name) => (await row(page, name).innerText()).replace(/\s+/g, " ").trim();
 const panel = (page) => page.locator(".rg-inspector");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
+const updateNow = (page) => page.getByRole("button", { name: /^Update now/ });
 const alert = (page, text) => page.locator(".dodd-page .dodd-alert").filter({ hasText: text });
 const dialog = (page) => page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ has: page.getByRole("button") }).last();
 /** Presses a button whose place may just have changed: with the key, a click there is taken for the second half of a double click. */
@@ -68,7 +70,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(calls, [], "opening asks for no plan and starts nothing");
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
-  assert.deepEqual(await links(page).allTextContents(), ["Dodd core", "backups", "disk-space", "maps", "notes", "worktrees"], "the core, then every pack");
+  assert.deepEqual(await links(page).allTextContents(), ["Dodd core", "backups", "Disk space", "maps", "notes", "worktrees"], "the core, then every pack");
   assert.match(await page.title(), /^System · Versions and updates/);
 
   assert.match(await said(page, "backups"), /1\.4\.2 .*1\.5\.0 .*Update ready/);
@@ -76,8 +78,9 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "notes"), /1\.0\.0 .*Off/);
   assert.match(await said(page, "maps"), /3\.0\.0 .*Not compatible/);
   await alert(page, "are ready. The dashboard restarts after the update.").waitFor();
-  for (const name of ["backups", "disk-space"]) assert.match(await row(page, name).getByRole("button").getAttribute("aria-label"), /^Update all: .*backups 1\.5\.0, disk-space 0\.4\.0$/, "it says what it takes");
-  assert.equal(await row(page, "worktrees").getByRole("button").count(), 0);
+  assert.match(await updateNow(page).getAttribute("aria-label"), /^Update now: .*backups 1\.5\.0, Disk space 0\.4\.0$/, "it says what it takes");
+  assert.equal(await rows(page).getByRole("button").count(), 0, "one update, one button: none on a row");
+  assert.doesNotMatch(await said(page, "backups"), /\bOn\b/, "the knob alone says on or off");
   const on = async (name) => page.getByRole("switch", { name: `Pack ${name}` }).isChecked();
   assert.deepEqual([await on("backups"), await on("notes")], [true, false]);
   for (const heading of ["Migrations waiting", "Waiting for a release", "Update history", "Keyboard"]) await page.getByRole("heading", { name: heading }).waitFor();
@@ -129,6 +132,7 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
   await panel(page).getByText(/outside the tested range/).first().waitFor();
   await go(url("&pack=never-there"));
   await panel(page).getByText("Not installed").first().waitFor();
+  await panel(page).getByText('There is no pack "never-there" in this workspace.').waitFor();
   // What a pack has, with its links.
   await go(url("&pack=worktrees"));
   assert.equal(await panel(page).getByRole("link", { name: "Open page" }).getAttribute("href"), "/packs/worktrees/trees");
@@ -192,6 +196,12 @@ flow("versions.states", desktop, async ({ page, go }) => {
     await button(page, "Retry restart").waitFor();
     await again({ state: "updated" });
     assert.equal(await button(page, "Clear message").count(), 0, "an update that worked says nothing above the rows");
+    await again({ state: "failed", what: [], error: "The dashboard did not start" });
+    await alert(page, "The last restart failed: The dashboard did not start").waitFor();
+    assert.equal(await page.getByText("Update failed").count(), 0, "a restart that failed marks no row");
+    await again({ state: "rollback-incomplete", error: "1 file changed since" });
+    await alert(page, "files that changed since the update began were left alone").waitFor();
+    assert.match(await said(page, "backups"), /Update failed/);
     writeUpdate(ws, null);
 
     writeCheck(ws, { worktrees: { fetchError: "the network is down", latest: null } });
@@ -213,11 +223,15 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
   const file = path.join(ws, "dodd.config.yaml");
   const good = fs.readFileSync(file, "utf8");
   fs.writeFileSync(file, "moduleRoots: 5\n");
+  const off = path.join(ws, "packs", "notes");
+  const away = path.join(root, "notes-away");
   try {
     await go(url());
     const said = alert(page, "Some of this page could not be read: dodd.config.yaml");
     await said.waitFor();
     assert.equal(await page.getByText("No pack is installed").count(), 0, "packs that are not known are not said to be none");
+    assert.equal(await page.getByRole("heading", { name: "Notes on packs" }).count(), 0, "and nobody is told to delete the \"off\" of a pack that is installed");
+    assert.equal(await page.getByText("packOverrides").count(), 0);
     await said.getByText("Details").click();
     await said.getByText("The settings of this workspace are not valid, so its packs are not loaded.").waitFor();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
@@ -225,7 +239,15 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
     await said.getByRole("button", { name: "Retry" }).press("Enter");
     await row(page, "worktrees").waitFor();
     await said.waitFor({ state: "detached" });
+
+    // The folder of a pack that is off is gone: it is named, and its "off" is not said to be a leftover.
+    fs.renameSync(off, away);
+    await go(url());
+    await alert(page, "Some of this page could not be read: the folder of notes").waitFor();
+    assert.equal(await page.getByText("packOverrides").count(), 0);
+    await row(page, "worktrees").waitFor();
   } finally {
+    if (fs.existsSync(away)) fs.renameSync(away, off);
     fs.writeFileSync(file, good);
   }
 });
@@ -235,7 +257,7 @@ flow("versions.update", desktop, async ({ page, go }) => {
   let status = null;
   const calls = await stop(page, { "GET /api/install/update": () => ({ ...plan, status }), "POST /api/install/update": () => { status = { state: "upgrading", at: new Date().toISOString() }; return { ok: true }; } });
   await go(url());
-  const all = row(page, "backups").getByRole("button", { name: /^Update all/ });
+  const all = updateNow(page);
 
   // What blocks it is said, and nothing starts.
   plan = { ...PLAN, blockers: ["editor (412)"] };
@@ -247,7 +269,7 @@ flow("versions.update", desktop, async ({ page, go }) => {
   // The question names everything, and "no" starts nothing.
   plan = PLAN;
   await press(all);
-  await dialog(page).getByText("This updates backups from 1.4.2 to 1.5.0, disk-space from 0.3.0 to 0.4.0.").waitFor();
+  await dialog(page).getByText("This updates backups from 1.4.2 to 1.5.0, Disk space from 0.3.0 to 0.4.0.").waitFor();
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
   assert.deepEqual(calls.filter((c) => !c.startsWith("GET")), []);
@@ -256,9 +278,10 @@ flow("versions.update", desktop, async ({ page, go }) => {
   await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
   await alert(page, "An update is running").waitFor();
   assert.deepEqual(calls.filter((c) => !c.startsWith("GET")), ['POST /api/install/update {"stopMcp":false}'], "one update, not one for each pack");
+  await eventually(async () => assert.match(await focused(page), /An update is running/, "the button is gone, so the focus is on what came of it"));
   assert.equal(await button(page, "Clear message").count(), 0);
   await mark(page);
-  status = { state: "updated", at: new Date().toISOString() };
+  status = null; // it ended, and another window cleared its message already
   await loadedAgain(page);
 });
 
@@ -277,6 +300,54 @@ flow("versions.running", desktop, async ({ page, go }) => {
   } finally {
     writeUpdate(ws, null);
   }
+});
+
+flow("versions.elsewhere", desktop, async ({ page, go }) => {
+  // This page was open before another window started something: a press follows that, and starts nothing.
+  let status = null;
+  const calls = await stop(page, { "GET /api/install/update": () => ({ ...PLAN, status }) });
+  await go(url());
+  status = { state: "upgrading", at: new Date().toISOString(), what: ["disk-space 0.3.0 -> 0.4.0"] };
+  await press(updateNow(page));
+  await alert(page, "An update is running: Disk space 0.3.0 to 0.4.0.").waitFor();
+  await eventually(async () => assert.match(await focused(page), /An update is running/));
+  assert.equal(await dialog(page).count(), 0, "no question");
+  status = null;
+  await page.waitForLoadState("load");
+  await eventually(async () => assert.equal(await updateNow(page).count(), 1, "the page loads again"), { timeout: 20_000 });
+  status = { state: "stopping", at: new Date().toISOString(), what: [] };
+  await press(updateNow(page));
+  await alert(page, "The dashboard is restarting.").waitFor();
+  assert.equal(await page.getByText("An update is running").count(), 0, "a restart is not called an update");
+  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
+});
+
+flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {
+  // Back leaves the page, or on a phone only the question: in both cases nothing starts.
+  const calls = await stop(page, { "GET /api/install/update": () => ({ ...PLAN, status: null }) });
+  const asked = () => dialog(page).getByText("This updates backups").waitFor();
+  if (phone) {
+    await go(url());
+    await escapeIsBack(page);
+    await press(updateNow(page));
+    await asked();
+    await page.keyboard.press("Escape");
+    await dialog(page).waitFor({ state: "detached" });
+    assert.equal(page.url(), url(), "the page stays");
+  } else {
+    for (const [from, name] of [["/activity", "another page"], ["/system", "another tab of the same page"]]) {
+      await go(dashboard.base + from);
+      await page.evaluate(() => { globalThis.marked = true; });
+      await page.locator('a[href="/system?tab=versions"]').first().click();
+      await press(updateNow(page));
+      await asked();
+      await page.goBack();
+      await dialog(page).waitFor({ state: "detached" });
+      await page.waitForURL((u) => u.pathname === from && u.search === "");
+      assert.equal(await page.evaluate(() => globalThis.marked), true, `${name}, without a load`);
+    }
+  }
+  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
 });
 
 flow("versions.restart", desktop, async ({ page, go }) => {
@@ -302,7 +373,8 @@ flow("versions.restart", desktop, async ({ page, go }) => {
 
 flow("versions.switch", desktop, async ({ page, go }) => {
   let answer = { ok: true, services: [{ id: "worktree-watch", outcome: "restarted" }], skippedFires: [] };
-  const calls = await stop(page, { "POST /api/packs/worktrees/enabled": () => answer });
+  // The answer and what it would have written; the made-up workspace only.
+  const calls = await stop(page, { "POST /api/packs/worktrees/enabled": () => { if (answer.ok) writeOff(ws, "notes", "worktrees"); return answer; } });
   await go(url());
   const it = page.getByRole("switch", { name: "Pack worktrees" });
   await it.press("Space");
@@ -315,13 +387,45 @@ flow("versions.switch", desktop, async ({ page, go }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   assert.match(await panel(page).innerText(), /Turned off; its settings/, "what was said stays when the width changes");
 
-  answer = { http: 500, json: { error: "The registry of this PC is locked." } };
+  answer = { http: 409, json: { error: "The registry of this PC is locked." } };
   await page.setViewportSize({ width: 1440, height: 900 });
   await it.press("Space");
   await page.getByText("The registry of this PC is locked.").first().waitFor();
   assert.equal(await it.isChecked(), false, "a switch that failed stays where it was");
-  assert.deepEqual(calls, ['POST /api/packs/worktrees/enabled {"enabled":false}', 'POST /api/packs/worktrees/enabled {"enabled":true}']);
-  assert.match(fs.readFileSync(path.join(ws, ".dodd", "machine.yaml"), "utf8"), /^version: 1\npackOverrides:\n {2}notes: \{ enabled: false \}\n$/);
+  await row(page, "worktrees").getByText("Not changed").waitFor();
+  // Something broke on the way: nobody knows if it was written, and the page is read again.
+  answer = { http: 500, json: { error: "The dashboard stopped." } };
+  writeOff(ws, "notes");
+  await it.press("Space");
+  await page.getByText("The dashboard stopped. It is not known if the pack was turned on.").first().waitFor();
+  await row(page, "worktrees").getByText("Not known").waitFor();
+  await eventually(async () => assert.equal(await it.isChecked(), true, "the switch shows what was read after that"));
+  assert.deepEqual(calls, ['POST /api/packs/worktrees/enabled {"enabled":false}', 'POST /api/packs/worktrees/enabled {"enabled":true}', 'POST /api/packs/worktrees/enabled {"enabled":true}']);
+});
+
+flow("versions.switch-elsewhere", desktop, async ({ page, go }) => {
+  // What this page switched is not held against a newer read: another window turned the pack on again.
+  await stop(page, {
+    "POST /api/packs/worktrees/enabled": () => { writeOff(ws, "notes", "worktrees"); return { ok: true }; },
+    "GET /api/jobs/release-check": () => ({ config: { timeoutMin: 3 }, recent: [{ id: 9, status: "success", startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), error: null }] }),
+    "GET /api/jobs/pause": { paused: false },
+    "POST /api/jobs/release-check/trigger": { ran: true },
+  });
+  try {
+    await go(url());
+    const it = page.getByRole("switch", { name: "Pack worktrees" });
+    await it.press("Space");
+    await eventually(async () => assert.match(await said(page, "worktrees"), /Turned off;/));
+    await mark(page);
+    writeOff(ws, "notes");
+    await page.waitForTimeout(1100); // the clock of an answer counts whole seconds
+    await press(button(page, "Check for releases")); // reads the page again
+    await eventually(async () => assert.equal(await it.isChecked(), true), { timeout: 20_000 });
+    assert.doesNotMatch(await said(page, "worktrees"), /Turned off|Off/);
+    assert.equal(await page.evaluate(() => globalThis.marked), true, "without a load");
+  } finally {
+    writeOff(ws, "notes");
+  }
 });
 
 flow("versions.check", desktop, async ({ page, go }) => {

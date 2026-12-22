@@ -65,7 +65,8 @@ export function AppDialogHost() {
   const answer = (ok: boolean) => {
     if (!current) return;
     current.resolve(ok);
-    setQueue((q) => q.slice(1));
+    // By itself, not by its place: Escape can reach this twice, as a key and as the request to close.
+    setQueue((q) => q.filter((r) => r !== current));
   };
   const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
   useCloseRequest(!!current, () => answer(false));

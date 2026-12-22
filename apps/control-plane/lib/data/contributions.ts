@@ -41,9 +41,11 @@ export interface Contributions {
 
 let cached: { stamp: string; value: Contributions } | null = null;
 
+/** Also when its rights changed, which leaves the time of its content as it was. */
 const mtime = (p: string): string => {
   try {
-    return String(fs.statSync(p).mtimeMs);
+    const { mtimeMs, ctimeMs } = fs.statSync(p);
+    return `${mtimeMs}/${ctimeMs}`;
   } catch {
     return "-";
   }
