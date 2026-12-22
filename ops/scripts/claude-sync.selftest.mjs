@@ -41,7 +41,7 @@ try {
   check("buildStatuslineCommand: wraps existing command on Linux/macOS", cmdWrap === "node '/opt/dodd core/ops/scripts/statusline.mjs' --wrap 'npx -y ccstatusline@latest'", cmdWrap);
 
   // Ordinary paths and commands: what earlier cores wrote, byte for byte.
-  const earlier = (s, platform) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s) ? s : platform === "win32" ? `"${s.replace(/"/g, '\\"')}"` : `'${s.replace(/'/g, "'\\''")}'`);
+  const earlier = (s, platform) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s) ? s : platform === "win32" ? `"${s.split('"').join('\\"')}"` : `'${s.replace(/'/g, "'\\''")}'`);
   const commands = ["npx -y ccstatusline@latest", 'node "C:/Users/a b/line.mjs"', "powershell -NoProfile -File C:/Users/u/.claude/statusline.ps1", "bash ~/.claude/statusline.sh", "C:\\work\\José\\line.cmd --width 50%", "//server/share/line.cmd -x"];
   const changed = [];
   for (const platform of ["win32", "darwin", "linux"]) {

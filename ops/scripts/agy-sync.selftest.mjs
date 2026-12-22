@@ -285,7 +285,7 @@ try {
     const hooksOf = (coreRoot, workspace) => Object.values(JSON.parse(buildAgyPluginFiles({ workspace, coreRoot }).files.get("hooks.json")).hooks).flat().flatMap((h) => h.hooks ?? [h]).map((h) => h.command);
     const slashes = (p) => p.split(path.sep).join("/");
     // Ordinary paths: what earlier cores wrote, byte for byte, or doctor would report every plugin as outdated.
-    const earlier = (p) => { const s = p.replace(/\\/g, "/"); return /[\s&|<>()^;,"']/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s; };
+    const earlier = (p) => { const s = p.replace(/\\/g, "/"); return /[\s&|<>()^;,"']/.test(s) ? `"${s}"` : s; };
     const plainCore = path.join(tmp, "plain-core");
     const hook = writeArgvStub(path.join(plainCore, "plugins", "dodd", "hooks", "agy-hook.mjs"));
     const changed = [];

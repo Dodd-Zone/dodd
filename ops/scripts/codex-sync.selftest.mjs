@@ -318,7 +318,7 @@ const piece = (res, name) => res.pieces.find((p) => p.piece === name);
 {
   const commandsOf = (doc) => Object.values(doc.hooks).flat().flatMap((g) => g.hooks).map((h) => h.command);
   // Ordinary paths: what earlier cores wrote, byte for byte, or Codex would ask to trust every hook again.
-  const earlier = (p) => `"${p.replace(/"/g, '\\"')}"`;
+  const earlier = (p) => `"${p}"`;
   const changed = [];
   // On Windows only its own form: path.join puts backslashes in the script path there.
   for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'darwin', 'linux']) {
