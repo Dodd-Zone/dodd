@@ -614,7 +614,8 @@ function readRoadmapDir(
   // case-insensitive id-or-key lookup, and everything below is keyed by the resolved task id.
   const resolveTask = taskResolver(allTasks);
   const taskUse = new Map<string, number>();
-  // Tasks with a step that is not dropped: that step speaks for the task, so a dropped one beside it is a decision.
+  // Tasks with a step that speaks for them: one still open, or one that is done as the task is. A dropped step beside it
+  // is a decision. A query's row is the task itself and speaks for nothing.
   const taskHeld = new Set<string>();
   // The first stream whose step uses a task: where a question that task asked waits.
   const taskStream = new Map<string, RoadmapStream>();
@@ -623,7 +624,7 @@ function readRoadmapDir(
       for (const it of p.items) {
         const id = resolveTask(it.task)?.id;
         if (id) taskUse.set(id, (taskUse.get(id) ?? 0) + 1);
-        if (id && it.status !== "dropped") taskHeld.add(id);
+        if (id && !queryRows.has(it) && it.status !== "dropped" && (it.status !== "done" || resolveTask(id)?.category === "closed")) taskHeld.add(id);
         if (id && !taskStream.has(id)) taskStream.set(id, s);
       }
     }

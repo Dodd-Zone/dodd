@@ -451,17 +451,32 @@ phases:
       const t = store.create({ title: "Changes its mind", owner: "ai", project: "META" });
       const task = (status: string) => store.update(t.id, { status });
       const dropped = "but this step is dropped: mark it done with proof, or remove the task from it";
-      for (const steps of [[lone("doing", t.id)], [lone("doing", t.id), { ...lone("todo", t.id), step: "2", title: "Shares it" }]]) {
-        const all = (row: unknown[]) => steps.map(() => row);
-        task("dropped"); put(...steps);
-        assert.deepEqual(syncRoadmap(at), { updatedCount: steps.length, remainingDrifts: 0 });
+      const reopened = ["dropped", "Stream says dropped, task T is still doing"];
+      const finished = ["dropped", `Task T is done, ${dropped}`];
+      const two = { ...lone("doing", t.id), step: "2", title: "Shares it" };
+      const proven = lone("done", t.id, { note: "Proof: tried it" });
+      const query = (more: object = {}) => ({ id: "2", title: "Query", query: { project: "META", ...more } });
+      // What each step shows when its task is dropped and synced, then reopened, then finished, then reopened again.
+      for (const [name, steps, synced, afterReopen, afterFinish, more] of [
+        ["one step", [lone("doing", t.id)], 1, [reopened], [finished]],
+        ["two steps, both dropped", [lone("doing", t.id), two], 2, [reopened, reopened], [finished, finished]],
+        // The finished step speaks for the task only while the task is finished too.
+        ["two steps, one done with proof", [proven, two], 1, [["done", null], reopened], [["done", null], ["dropped", null]]],
+        ["a step and a query row", [lone("doing", t.id)], 1, [reopened], [finished], query()],
+        ["a step and a query row of closed tasks too", [lone("doing", t.id)], 1, [reopened], [finished], query({ includeClosed: true })],
+      ] as [string, object[], number, unknown[][], unknown[][], object?][]) {
+        const drifts = (rows: unknown[][]) => rows.filter((r) => r[1]).length;
+        const putAll = () => writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: steps }, ...(more ? [more] : [])] }));
+        task("dropped"); putAll();
+        assert.deepEqual(syncRoadmap(at), { updatedCount: synced, remainingDrifts: 0 }, name);
         task("doing");
-        assert.deepEqual(seen(), all(["dropped", "Stream says dropped, task T is still doing"]), "dropped, then reopened");
+        assert.deepEqual(seen(), afterReopen, `${name}: dropped, then reopened`);
         task("done");
-        assert.deepEqual(seen(), all(["dropped", `Task T is done, ${dropped}`]), "dropped, reopened, finished");
-        assert.deepEqual(syncRoadmap(at), { updatedCount: 0, remainingDrifts: steps.length }, "a sync does not settle it");
+        assert.deepEqual(seen(), afterFinish, `${name}: then finished`);
+        assert.deepEqual(syncRoadmap(at), { updatedCount: 0, remainingDrifts: drifts(afterFinish) }, `${name}: a sync does not settle it`);
         task("doing");
-        assert.deepEqual(seen(), all(["dropped", "Stream says dropped, task T is still doing"]), "reopened again");
+        assert.deepEqual(seen(), afterReopen, `${name}: reopened again`);
+        assert.equal(read().driftCount, drifts(afterReopen), `${name}: counted`);
       }
       task("done"); put(lone("done", t.id));
       task("dropped");
