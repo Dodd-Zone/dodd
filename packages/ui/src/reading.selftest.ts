@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
-import { LOOKALIKES, readingExamples } from './examples/reading.tsx';
+import { AFTER, LOOKALIKES, readingExamples } from './examples/reading.tsx';
 import { textInMarkup } from './markup-text.ts';
 import { asCleanHtml, CodeBlock, codeBlockHtml, Document, documentHtml, outsideAddress, pictureHtml, type DocumentOptions, type OutsidePictureOptions } from './index.ts';
 
@@ -36,7 +36,8 @@ test('Document: it takes only HTML the host calls clean, and turns nothing into 
   assert.equal(inside('# Not a heading\n\n**not bold** &lt;b&gt;'), '# Not a heading\n\n**not bold** &lt;b&gt;', 'Markdown stays text, escaped text stays escaped');
   const plain = '<h2 id="a">A &amp; B</h2>\n<p title="$& $1 <b>">x</p>';
   assert.equal(inside(plain), plain, 'nothing is changed without a reason');
-  for (const odd of [...ODD, '', ' \n']) assert.match(doc(odd as never), /<p data-part="empty">This document is empty\.<\/p>/);
+  for (const blank of ['', ' \n']) assert.match(doc(blank), /<p data-part="empty">This document is empty\.<\/p>/);
+  for (const odd of ODD) assert.match(doc(odd), /<p data-part="empty">This document could not be read\.<\/p>/);
   const html = doc('<p>x</p>', { fields: [{ name: '<b>', value: '<i>' }], source: { path: '<u>', href: 'javascript:x' } });
   assert.doesNotMatch(html, /<[biu]>|javascript/);
 });
@@ -44,7 +45,14 @@ test('Document: it takes only HTML the host calls clean, and turns nothing into 
 test('Document: details count their fields, and a missing value says so', () => {
   assert.doesNotMatch(doc('<p>x</p>', { fields: [] }), /<details/);
   assert.match(doc('<p>x</p>', { fields: [{ name: 'a', value: 0 }] }), /1 field<.*<dd dir="auto">0</);
-  for (const odd of ODD.slice(0, 5)) assert.match(doc('<p>x</p>', { fields: [{ name: odd, value: odd }, odd] }), /2 fields<.*Unnamed field<.*<dd dir="auto">–</);
+  for (const odd of ODD.slice(0, 3)) assert.match(doc('<p>x</p>', { fields: [{ name: odd, value: odd }, odd] }), /2 fields<.*Unnamed field<.*<dd dir="auto">–</);
+  const shows = (value: unknown) => /<dd dir="auto">([^<]*)</.exec(doc('<p>x</p>', { fields: [{ name: 'a', value }] }))![1];
+  const round: unknown[] = [];
+  round.push(round);
+  for (const [value, words] of [
+    [true, 'Yes'], [false, 'No'], [['a', 2, true], 'a, 2, Yes'], [['a', null], 'a, –'], [[], 'None'], [{}, 'None'], [{ team: 'Payments', on: ['Mon', 'Tue'] }, 'team: Payments, on: (Mon, Tue)'],
+    [new Date('2026-12-24'), '2026-12-24'], [new Date('2026-12-24T09:05:00Z'), '2026-12-24 09:05 UTC'], [new Date(NaN), '–'], [' ', '–'], ['<b>', '&lt;b&gt;'], [round, '((…))'],
+  ] as const) assert.equal(shows(value), words);
   assert.match(doc('<p>x</p>', { source: { path: 'a/b.md', href: '/b' } }), /Source<\/span><span data-part="path"><a [^>]*href="\/b"/);
   assert.match(doc('<p>x</p>', { source: { path: 'a/b.md' } }), /<span data-part="path">a\/b\.md<\/span>/);
 });
@@ -75,9 +83,21 @@ test('Document: pictures of the workspace stay as they are, and holding one neve
 });
 
 test('Document: code and tables can be reached with the keyboard, and tables scroll in a box of their own', () => {
-  assert.equal(inside('<pre class="x"><code>a</code></pre>'), '<pre tabindex=0  class="x"><code>a</code></pre>');
-  assert.equal(inside('<table><tr><td><table></table></td></tr></table>'), '<div data-part=table tabindex=0><table><tr><td><div data-part=table tabindex=0><table></table></div></td></tr></table></div>');
+  assert.equal(inside('<pre class="x"><code>a</code></pre>'), '<pre role=group aria-label=Code tabindex=0  class="x"><code>a</code></pre>');
+  assert.equal(inside('<table><tr><td><table></table></td></tr></table>'), '<div data-part=table role=group aria-label=Table tabindex=0><table><tr><td><div data-part=table role=group aria-label=Table tabindex=0><table></table></div></td></tr></table></div>');
   assert.equal(inside('</table>x'), '</table>x', 'an end without a start closes nothing of ours');
+});
+
+test('Document: headings count from the level the page gives, and lists take the direction of their text', () => {
+  const at = (headingLevel: DocumentOptions['headingLevel'], html: string) => doc(html, { headingLevel }).split('<div data-part="text">')[1].slice(0, -'</div></article>'.length);
+  assert.equal(at(2, '<h1>a</h1><H2 id="b">c</H2><h6>d</h6><hr><header>x</header>'), '<h1 aria-level=2 >a</h1><H2 aria-level=3  id="b">c</H2><h6 aria-level=6 >d</h6><hr><header>x</header>');
+  assert.equal(at(undefined, '<h1>a</h1>'), '<h1>a</h1>');
+  for (const odd of [1, 7, 'x', null] as never[]) assert.throws(() => doc('<p>x</p>', { headingLevel: odd }), /unknown heading level/);
+  assert.equal(render(createElement(Document, { html: asCleanHtml('<h1>a</h1>'), headingLevel: 3 })), doc('<h1>a</h1>', { headingLevel: 3 }));
+  assert.equal(inside('<ul><li>a</li></ul><ol start=3><li>b</li></ol>'), '<ul dir=auto><li>a</li></ul><ol start=3 dir=auto><li>b</li></ol>');
+  assert.equal(inside('<ul dir="rtl" title=\'a > b\' /><ul class="x">'), '<ul dir="rtl" title=\'a > b\' dir=auto /><ul class="x" dir=auto>', 'the first one counts');
+  const trap = '<p title="><ul onfocus=x">t</p>';
+  assert.equal(inside(trap), trap);
 });
 
 test('Document: comments, and texts that look like tags, never shift where a tag begins', () => {
@@ -89,7 +109,7 @@ test('Document: comments, and texts that look like tags, never shift where a tag
   for (const lead of ['<!-- <b a=" -->', '<!-- <img alt=" --!>', '<!-->', '<!--->', '<!---->', '<!--<!-->', '<!-- > -- > ->" -->', '<!x <b a=" >', '<!DOCTYPE a " >', '<![CDATA[ <b a=" >', '<?x <b a=" >', '</ <b a=" >', '</>', '</3 " >', '< b a=" ']) {
     assert.equal(inside(`${lead}${TRAP}${TABLE}`), `${lead}${TRAP}${TABLE}`, lead);
     assert.equal(inside(`${lead}${IMG}`), `${lead}<img ${HOLD}>`, lead);
-    assert.equal(inside(`${lead}<pre>a</pre>`), `${lead}<pre tabindex=0 >a</pre>`, lead);
+    assert.equal(inside(`${lead}<pre>a</pre>`), `${lead}<pre role=group aria-label=Code tabindex=0 >a</pre>`, lead);
   }
   // What a comment holds is not touched, and one without an end holds the rest.
   for (const text of [`<!-- ${IMG}<pre><table> -->x`, `<!-- ${IMG}<pre>`, `<!--- > ${IMG}`, `<?x ${IMG.slice(0, -1)}`]) assert.equal(inside(text), text);
@@ -102,9 +122,9 @@ test('Document: comments, and texts that look like tags, never shift where a tag
     assert.equal(inside(text), text, kind);
     assert.equal(inside(`${IMG}${text}${IMG}<img/SRC=a.png><img alt="x"src="b.png">`), `<img ${HOLD}>${text}<img ${HOLD}><img/data-held-SRC=a.png><img alt="x"data-held-src="b.png">`, kind);
     assert.match(inside(`<${kind} src=//example.com/a>`), / data-held-src=/, 'its own address too');
-    assert.equal(inside(`</${kind}><pre>`), `</${kind}><pre tabindex=0 >`, 'an end alone changes nothing');
+    assert.equal(inside(`</${kind}><pre>`), `</${kind}><pre role=group aria-label=Code tabindex=0 >`, 'an end alone changes nothing');
   }
-  assert.equal(inside('<pre/title="a > b">c</pre>'), '<pre tabindex=0 /title="a > b">c</pre>', 'what is added does not run into what follows');
+  assert.equal(inside('<pre/title="a > b">c</pre>'), '<pre role=group aria-label=Code tabindex=0 /title="a > b">c</pre>', 'what is added does not run into what follows');
   for (const html of LOOKALIKES) assert.doesNotMatch(inside(html), /<(?:pre|table|div)[^>]* tabindex=0 ? ?onfocus|\ssrc="/, html);
   const many = '<!-- <b a=" -->'.repeat(50_000) + '<!--'.repeat(50_000);
   const start = performance.now();
@@ -138,6 +158,29 @@ test('Picture from another website: its button names the picture and the website
   assert.equal(outsideAddress('//example.com/a b'), 'https://example.com/a%20b');
 });
 
+test('Document: a placeholder a renderer wrote changes nothing after it, and hides nothing', () => {
+  const ready = inside(AFTER);
+  assert.equal(ready.replace(' role=group aria-label=Code tabindex=0 ', '').replace('<div data-part=table role=group aria-label=Table tabindex=0>', '').replace('</div>', ''), AFTER);
+  for (const state of ['idle', 'loading', 'failed'] as const) {
+    for (const place of ['box', 'line'] as const) {
+      const lead = picture({ state, place });
+      assert.equal(inside(lead + AFTER + lead + AFTER), lead + ready + lead + ready, `${state} ${place}`);
+      for (const html of LOOKALIKES) assert.equal(inside(lead + html), lead + inside(html), html);
+      assert.equal(inside(`${lead}<img src="//example.com/a.png">`), `${lead}<img data-held-src="//example.com/a.png">`);
+      // Almost one of ours is none of ours.
+      for (const odd of [lead.replace('<svg ', '<svg id="a" '), lead.replace('</svg>', '<style><b a="</svg>')]) {
+        if (odd !== lead) assert.equal(inside(`${odd}<pre onfocus=x>`), `${odd}<pre onfocus=x>`);
+      }
+    }
+  }
+  // After a drawing of others only what can fetch changes: a name with `=`, however it is written.
+  const after = (html: string) => inside(`<svg></svg>${html}`).slice('<svg></svg>'.length);
+  assert.equal(after('<p>The src folder, <a href="/x/src/y">src</a>, poster/background</p>'), '<p>The src folder, <a href="/x/src/y">src</a>, poster/background</p>');
+  for (const way of ['src=', 'src =', 'src\n=\n', 'src\t\f\r=', 'SRC=', 'Src =', 'srcset=', 'poster =', 'background=']) {
+    for (const before of [' ', '\n', '/', ' alt="x"', " alt='x'"]) assert.equal(after(`<img${before}${way}"//example.com/a.png">`), `<img${before}data-held-${way}"//example.com/a.png">`, before + way);
+  }
+});
+
 const code = (value: unknown, options = {}) => codeBlockHtml({ code: value as string, ...options });
 const shown = (html: string) => textInMarkup(/<code>(.*)<\/code>/s.exec(html)![1]);
 
@@ -150,7 +193,7 @@ test('Code block: shown and copied to the letter; numbers are not part of the te
   assert.doesNotMatch(code('a'), /data-numbers/);
   assert.match(code('a', { numbers: true }), /data-numbers/);
   for (const [count, digits] of [[9, 1], [99, 2], [100, 3], [1000, 4]]) assert.match(code('a\n'.repeat(count)), new RegExp(`style="--_digits:${digits}"`));
-  assert.match(code('a', { name: 'x/a.ts' }), /data-part="label">Copy x\/a\.ts<.*<pre [^>]*role="group" aria-label="x\/a\.ts"/s);
+  assert.match(code('a', { name: 'x/a.ts' }), /class="dodd-copy-hidden" data-part="label">Copy x\/a\.ts<\/span><span data-part="words" aria-hidden="true">Copy<.*<pre [^>]*role="group" aria-label="x\/a\.ts"/s);
   assert.match(code('a', { name: ' ' }), /dir="ltr">Code<.*Copy code</s);
 });
 

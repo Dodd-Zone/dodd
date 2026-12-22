@@ -155,7 +155,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
-| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `glyph`, `result`, `tip`, `live` |
+| **Copy button** | `value`, `label` (its name and tooltip), `words`, `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
 | **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
@@ -304,10 +304,10 @@ const { toasts, show, dismiss } = useToasts();
 ```
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
-to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again.
+to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again, and Save and Discard are back; its next save goes over the version that was compared.
 
 ```tsx
-export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: () => void }) {
+export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: (mine: string) => Promise<{ stored: string; chosen: string } | null> }) {
   const [name, setName] = useState('Payments platform');
   const [state, setState] = useState<SaveState>('clean');
   const edits = useRef(0);
@@ -325,6 +325,14 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
     // What was typed in the meantime is not saved yet.
     setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
   };
+  // The comparison ends with what is stored now and what the reader chose, or with nothing when it was only closed.
+  const review = async () => {
+    const end = await compare(name).catch(() => null);
+    if (!end) return;
+    stored.current = end.stored;
+    setName(end.chosen);
+    setState(end.chosen === end.stored ? 'clean' : 'dirty');
+  };
   useEffect(() => {
     if (state !== 'saved') return;
     const timer = setTimeout(() => setState('clean'), 4000);
@@ -338,7 +346,7 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
           <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </FormSection>
       </form>
-      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={compare} />
+      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={review} />
     </>
   );
 }
@@ -377,10 +385,21 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 
 ## Reading
 
-```tsx
-import { asCleanHtml, CodeBlock, CompareFiles, Document, Log, Transcript } from '@dodd/ui';
+One function of the host turns Markdown into HTML, and only that one calls `asCleanHtml`. Pages call the function and never `asCleanHtml`, or each of them would vouch for its own HTML.
 
-<Document html={asCleanHtml(renderedAndCleaned)} fields={frontmatter} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
+```tsx
+import { asCleanHtml, type CleanHtml } from '@dodd/ui';
+
+export function renderMarkdown(markdown: string): CleanHtml {
+  return asCleanHtml(render(markdown)); // your renderer: it writes the author's own HTML as text
+}
+```
+
+```tsx
+import { CodeBlock, CompareFiles, Document, Log, Transcript } from '@dodd/ui';
+
+const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value }));
+<Document html={renderMarkdown(text)} fields={fields} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
 <Transcript label={session.title} entries={entries} live={session.live} defaultQuery={q} />
 <Log label="Log of maintenance-review" text={log} whole={false} status="Failed" />
@@ -389,7 +408,7 @@ import { asCleanHtml, CodeBlock, CompareFiles, Document, Log, Transcript } from 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
+| **Document** | `html` (`CleanHtml`), `headingLevel`, `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
 | **Log** (React only) | `label`, `text`, `whole`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
@@ -398,17 +417,21 @@ import { asCleanHtml, CodeBlock, CompareFiles, Document, Log, Transcript } from 
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
   nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
-- **What the cleaner must take out, because the document does not hold it:** `image` and `feImage` in SVG, `url()` and `@import` in CSS, `<link>`, `<base>`, `<meta http-equiv="refresh">`, `<object>` and
-  `<embed>`, and frames with `srcdoc` or a `data:` address. Each of them can ask another website, or run something, without a press.
-- If SVG, MathML, a form list, a text box, `<style>` or another element whose content is not plain markup was left in, every address after it is held until the browser puts back its own, and code and
-  tables after it get no stop for the Tab key.
+- **What the cleaner must take out, because the document does not hold it:** `image` and `feImage` in SVG, `url()` and `@import` in CSS, `<link>`, `<base>`, `<meta http-equiv="refresh">`, `<object>`, and
+  frames with `srcdoc` or a `data:` address. Each of them can ask another website, or run something, without a press. What is held, on every element: `src`, `srcset`, `poster` and `background`.
+- If SVG other than that of `pictureHtml`, MathML, a form list, a text box, `<style>` or another element whose content is not plain markup was left in, every address after it is held until
+  the browser puts back its own, and code and tables after it get no stop for the Tab key.
 - **Pictures from other websites are not asked for until their button is pressed** (D48), because asking tells the website who reads what, and when. A renderer writes `pictureHtml` for such a picture
   (`outsideAddress` finds them). A plain `<img>` that was left in the HTML is held back too: its address is renamed before a browser sees it, then it becomes the same button. A second address
   (`srcset`, `poster`) on another website is dropped for good. Pictures of the page's own host, which only the browser knows, are put back.
 - A picture says that it loads, for at most 30 seconds. One that fails says so and can be tried again. The website does not learn the address of the page (`no-referrer`).
 - The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
 - Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
-- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list follow the page, unless the renderer gives the list a `dir`.
+- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list stand on the side of its first text, unless the renderer gives the list a `dir`.
+- `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
+  HTML says that the document is empty.
+- A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
+  page would have two titles.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
@@ -430,7 +453,8 @@ import { asCleanHtml, CodeBlock, CompareFiles, Document, Log, Transcript } from 
 - Tool calls are folded under what ran; how many failed or were refused stands on the fold. `gap` says how many messages the host left out, `cut` that a message is only a beginning.
 - `entries` is `undefined` while they are read, and `null` when they can't be shown: with `gone` the session is not there any more, otherwise `onRetry` offers to try again. While `live`, the end stays in sight
   until the reader scrolls away or searches. Load its CSS after that of the search field.
-- `CopyButton` has `words`, which shows its label beside the icon in place of a tooltip.
+- `CopyButton` has `words`: `true` shows its label beside the icon ("Copy path"), a text shows a short form of it, as the "Copy" of a Code block. Use it wherever there is room, because a phone has no
+  tooltip.
 
 `src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
 Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`;

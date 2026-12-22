@@ -47,7 +47,7 @@ describe("Reading", { concurrency: true }, () => {
   check("comments and texts that look like tags: no handler runs and no website is asked, in React and in the plain form", async ({ page, events }) => {
     await page.evaluate(() => { location.hash = "cases"; });
     const asked = await websites(page);
-    for (const name of ["lookalikes", "lookalikes-plain"]) {
+    for (const name of ["lookalikes", "lookalikes-plain", "lookalikes-after-picture"]) {
       const it = page.locator(`[data-case=${name}]`);
       assert.equal(await it.locator(".dodd-document").count(), 20, name);
       assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example]").count(), 0, name);
@@ -158,10 +158,59 @@ describe("Reading", { concurrency: true }, () => {
     await fold.getByText("ATLAS", { exact: true }).waitFor();
   });
 
+  for (const view of ["desktop", "phone"]) {
+    check(`${view}: text after placeholders is what was written, and its table scrolls in its own box`, async ({ page, ex, plain }) => {
+      for (const it of [ex, plain].map((find) => find("document", "text-after-placeholders"))) {
+        assert.equal(await it.locator(".dodd-picture").count(), 6);
+        await it.getByText('Move the src folder, then set src="a.png" and src = b. See the src folder.', { exact: true }).waitFor();
+        assert.equal(await it.getByRole("link", { name: "the src folder" }).getAttribute("href"), "/x/src/y?src=1");
+        assert.ok((await it.locator("pre").textContent()).startsWith("cp -r src/ background/ && ls poster "));
+        const table = it.locator("[data-part=table]", { has: page.locator("table") });
+        assert.equal(await table.count(), 1);
+        if (view === "phone") assert.ok(await table.evaluate((e) => e.scrollWidth > e.clientWidth));
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
+    }, { view });
+  }
+
   check("document: right-to-left text starts at the right", async ({ ex }) => {
     const doc = ex("document", "right-to-left").locator("[data-part=text]");
     const [text, room] = await doc.locator("p").evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); return [r.getBoundingClientRect().right, p.getBoundingClientRect().right]; });
     assert.ok(near(text, room, 2), JSON.stringify([text, room]));
+    assert.equal(await style(doc.locator("ul"), "direction"), "rtl", "its bullets stand at the right too");
+    assert.equal(await style(ex("document", "with-details-and-its-source").locator("ul"), "direction"), "ltr");
+  });
+
+  check("document: code and tables have a name, headings go below the title of the page, and a box in a list has no bullet", async ({ ex }) => {
+    const doc = ex("document", "every-kind-of-block");
+    assert.deepEqual([await doc.getByRole("group", { name: "Code" }).count(), await doc.getByRole("group", { name: "Table" }).count()], [1, 1]);
+    const marks = (words) => style(doc.getByRole("listitem").filter({ hasText: words }), "listStyleType");
+    assert.deepEqual([await marks("Written"), await marks("With space around it"), await marks("Not a box")], ["none", "none", "disc"]);
+    const below = ex("document", "below-the-title-of-a-page");
+    await below.getByRole("heading", { level: 2, name: "Retry policy" }).waitFor();
+    await below.getByRole("heading", { level: 3, name: "Limits" }).waitFor();
+    assert.equal(await style(below.locator("h1"), "fontSize"), "20px");
+  });
+
+  check("pictures: what is announced is there from the start, and the edge of the button can be seen", async ({ ex }) => {
+    const luminance = (color) => { const [r, g, b] = color.match(/\d+/g).map((n) => { const c = n / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    for (const name of ["not-loaded", "in-a-line"]) {
+      const it = ex("picture-from-another-website", name);
+      const said = it.locator("[data-part=state]");
+      assert.deepEqual([await style(said, "display") === "none", await style(said, "visibility"), (await box(said)).width], [false, "visible", 1], name);
+      const ground = name === "not-loaded" ? await style(it.locator(".dodd-picture"), "backgroundColor") : rgb("canvas");
+      const [edge, under] = [luminance(await style(it.getByRole("button"), "borderTopColor")), luminance(ground)];
+      assert.ok((edge + 0.05) / (under + 0.05) >= 3, `${name}: ${(edge + 0.05) / (under + 0.05)}`);
+    }
+  });
+
+  check("code block: one that is cut at a set height can be reached and scrolled with the keyboard", async ({ page, ex }) => {
+    const code = ex("code-block", "cut-at-a-set-height").getByRole("group", { name: "cut.txt" });
+    assert.deepEqual(await code.evaluate((e) => [e.scrollWidth > e.clientWidth, e.scrollHeight > e.clientHeight, e.getAttribute("tabindex")]), [false, true, "0"]);
+    await code.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction((e) => e.scrollTop > 0, await code.elementHandle());
+    assert.equal(await ex("code-block", "without-numbers").getByRole("group").getAttribute("tabindex"), null);
   });
 
   for (const [what, options, css] of [["1920px", {}, ""], ["1024px", { viewport: { width: 1024, height: 900 } }, ""], ["390px", { view: "phone", viewport: { width: 390, height: 844 } }, ""], ["360px", { view: "phone" }, ""], ["360px and text of twice the size", { view: "phone" }, LARGE]]) {
@@ -183,7 +232,7 @@ describe("Reading", { concurrency: true }, () => {
             if (b.right > r.right + 0.5 || b.x < r.x - 0.5) wrong.push(`${name}: ${e.outerHTML.slice(0, 90)} sticks out`);
           }
           for (const e of root.querySelectorAll(scroller)) {
-            const scrolls = e.scrollWidth > e.clientWidth;
+            const scrolls = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight;
             if (scrolls !== (e.tabIndex === 0 && e.hasAttribute("tabindex"))) wrong.push(`${name}: scrolls ${scrolls}, tabindex ${e.getAttribute("tabindex")}`);
             if (scrolls) stops.push(name);
           }
@@ -203,7 +252,9 @@ describe("Reading", { concurrency: true }, () => {
   check("code block: Copy takes the whole code to the letter, and a selection has no line numbers", async ({ page, ex, events }) => {
     const CODE = "export function nextDelayMs(attempt: number): number {\n  const raw = 30_000 * Math.pow(4, attempt - 1);\n  return Math.min(raw, 900_000);\n}\n";
     const live = ex("code-block", "live");
-    await live.getByRole("button", { name: "Copy retry.ts" }).click();
+    const copy = live.getByRole("button", { name: "Copy retry.ts", exact: true });
+    assert.ok(await copy.getByText("Copy", { exact: true }).isVisible(), "in words, also where there is no tooltip");
+    await copy.click();
     await live.getByRole("status").getByText("Copied").waitFor();
     assert.deepEqual(await events(), [`copied ${JSON.stringify(CODE)}`]);
     const selected = await live.locator("code").evaluate((e) => { const s = getSelection(); s.selectAllChildren(e); return s.toString(); });

@@ -42,6 +42,7 @@ const EVERYTHING = `<h1>${LONG}</h1><h2>Every kind of block</h2>
 <h3>Lists</h3>
 <ol><li>First<ul><li>Below it</li><li>Another</li></ul></li><li><p>With a paragraph</p><p>and one more</p></li></ol>
 <ul><li><input type="checkbox" disabled="" checked="" aria-label="Done"> Written</li><li><input type="checkbox" disabled="" aria-label="Open"> Reviewed</li></ul>
+<ul><li><p><input type="checkbox" disabled="" aria-label="Open"> With space around it</p></li><li><p>Not a box</p></li></ul>
 <blockquote><p>Retry only what is safe to repeat.</p><p>Everything else waits for a person.</p></blockquote>
 <hr>
 <table><thead><tr><th>Service</th><th>Path of its settings</th><th>Owner</th><th align="right">Attempts</th></tr></thead><tbody><tr><td>Payouts</td><td><code>${LONG}</code></td><td>Payments</td><td align="right">3</td></tr></tbody></table>
@@ -54,6 +55,12 @@ const PICTURES = `<p>Before the chart.</p>
 <p><a href="#ci"><img src="${BADGE}?of=ci" alt="CI state"></a> and <a href="#docs"><img src="//badges.example.org/docs.svg" alt=""> Docs</a></p>
 <p><img src="https://charts.example.com/gone.png" alt=""></p>
 <p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Built in"> <img src="https://examples.test/own.png" alt="Own"> <img src="own.png?a=1&amp;b=2" srcset="${CHART} 2x" alt="Beside the document"></p>`;
+
+/** As a renderer writes it: placeholders in the HTML, and ordinary text after them. */
+export const AFTER = `<p>Move the src folder, then set <code>src="a.png"</code> and <code>src = b</code>. See <a href="/x/src/y?src=1">the src folder</a>.</p>
+<pre><code>cp -r src/ background/ && ls poster ${LONG} ${LONG}</code></pre>
+<table><tbody><tr><td>src</td><td>${'background_'.repeat(30)}</td></tr></tbody></table>`;
+const PLACEHOLDERS = (['idle', 'loading', 'failed'] as const).flatMap((state) => (['box', 'line'] as const).map((place) => `<p>${pictureHtml({ address: CHART, description: `${state} ${place}`, place, state })}</p>`)).join('');
 
 /** Comments and texts that look like tags. A browser runs and asks for nothing here, and must not once the document has prepared it. */
 export const LOOKALIKES = [
@@ -87,9 +94,12 @@ function Live(): ReactElement {
 const documents: Example[] = [
   doc('with details and its source', { html: asCleanHtml(POLICY), fields: FIELDS, source: { path: 'content/missions/2026-12-17-atlas/README.md', href: '#source-readme' } }),
   text('every kind of block', EVERYTHING),
+  doc('below the title of a page', { html: asCleanHtml('<h1>Retry policy</h1><p>What it covers.</p><h2>Limits</h2><p>Three attempts.</p>'), headingLevel: 2 }),
   text('pictures from other websites', PICTURES),
+  text('text after placeholders', PLACEHOLDERS + AFTER),
   text('empty', ' \n'),
-  doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }], source: { path: LONG } }),
+  doc('could not be read', { html: null, source: { path: 'content/missions/2026-12-17-atlas/README.md' } }),
+  doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }, { name: 'tags', value: ['payments', 'retries'] }, { name: 'watchers', value: [] }, { name: 'reviewed', value: false }, { name: 'due', value: new Date('2026-12-24') }], source: { path: LONG } }),
   text('right to left', `<h2>${ARABIC}</h2><p>${ARABIC}</p><ul><li>${ARABIC}</li></ul>`),
   { component: 'Document', name: 'live', frame: 'ex-full', node: <Live /> },
 ];
@@ -120,6 +130,7 @@ const codes: Example[] = [
   code('one line', { code: 'dodd doctor --ws .' }),
   code('long lines and a long name', { code: `${LONG} ${LONG} ${LONG}\n\n\t<script>alert(1)</script> &amp; ${ARABIC}\r\nlast`, name: LONG }),
   code('more than a hundred lines', { code: Array.from({ length: 101 }, (_, i) => `line ${i + 1}`).join('\n'), name: 'long.txt' }),
+  { component: 'Code block', name: 'cut at a set height', frame: 'ex-read', node: <div className="ex-code-panel"><CodeBlock code={Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n')} name="cut.txt" /></div> },
   code('without numbers', { code: RETRY, name: 'retry.ts', numbers: false }),
   code('empty', { code: '', name: 'notes.txt' }),
   code('could not be read', { code: null, name: 'services/payments/retry.ts' }),
