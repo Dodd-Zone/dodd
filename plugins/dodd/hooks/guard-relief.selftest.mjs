@@ -304,17 +304,17 @@ try {
   silent("git grep -O with a plain pager", "Bash", bash("git grep -Oless foo"));
 
   // ---- Commands that only write text or read files (Q82) -------------------------------------------
-  // The grant's source file by name, with no yes or confirm in the command.
+  // Reading the grant's source file; running it asks.
   const RUN = "node --import tsx src/pack-grant-cli";
   for (const [name, command] of [
     ["a diff of the grant source", `W=${W}; cd $W; git diff HEAD -- src/pack-grant-cli.ts src/pack-grant-cli.selftest.ts | head -20`],
     ["a search for the grant source", 'grep -rn "pack-grant-cli" --include=*.ts . | grep -v node_modules | head'],
     ["reading pack-grant.mjs from another folder", `G="git -C ${W}"; $G show HEAD:ops/scripts/pack-grant.mjs | cut -c1-80 | head -20`],
     ["lines of the grant source", "cat ops/scripts/pack-grant.mjs; sed -n 1,12p src/pack-grant-cli.ts"],
-    ["the grant source's help", `${RUN}.ts --help > "$TEMP/help.txt" 2>&1; echo "exit=$?"`],
-    ["the grant source's self-test", `export DODD_NO_BROWSER=1; ${RUN}.selftest.ts 2>&1 | tail -3`],
   ]) silent(name, "Bash", bash(command));
   for (const [name, command] of [
+    ["running the grant source, even for its help", `${RUN}.ts --help > "$TEMP/help.txt" 2>&1; echo "exit=$?"`],
+    ["running the grant source's self-test", `export DODD_NO_BROWSER=1; ${RUN}.selftest.ts 2>&1 | tail -3`],
     ["the grant beside a read of its source", "cat src/pack-grant-cli.ts; dodd pack-grant tool acme read $ARGS"],
     ["the grant source with a variable", `${RUN}.ts tool acme read $ARGS`],
     ["the grant source with a yes", `${RUN}.ts tool acme read --yes 2>&1 | head -3`],

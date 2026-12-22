@@ -833,8 +833,8 @@ other check still runs:
   script, with literal words, and none of them names the file or its folder.
 - **`dodd open` in the text** of a here-document that is saved or handed to Node, when
   no shell runs in the same command.
-- **The grant source:** the command reads `pack-grant-cli.ts`, its self-test or
-  `pack-grant.mjs`, or runs the source with literal words, and has no `yes` or `confirm`.
+- **The grant source:** the command only reads `pack-grant-cli.ts`, its self-test or
+  `pack-grant.mjs`, and has no `yes` or `confirm`. Running one of them asks.
 - **The folder `packages/activation`** in a list of packages or as its `package.json`,
   without an approve, a restore or its source.
 

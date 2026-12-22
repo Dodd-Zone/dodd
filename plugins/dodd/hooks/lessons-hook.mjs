@@ -944,9 +944,7 @@ function onlyNamesActivation(command) {
 
 /** Filters that a read may be piped into. */
 const FILTER_RE = /^(?:(?:cut|tr)(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?=\s|$)|awk(?: -F\S)? '\{print \$\d+\}'$)/;
-/** The grant source file or its self-test, run with literal words. */
-const GRANT_SOURCE_RUN_RE = /^(?:[A-Z_]+=\w+ )*node --import tsx "?(?:[\w./:-]*\/)?pack-grant-cli(?:\.selftest)?\.ts"?(?: [\w./:=+-]+)*(?: 2>&1| [12]?>{1,2} ?(?:"[\w./:$-]+"|[\w./:$-]+))*$/;
-/** Does the command only read the grant code or run its source file, with no yes or confirm and no other way to the grant? */
+/** Does the command only read the grant code, with no yes or confirm and no other way to the grant? Running it asks. */
 function onlyReadsGrantCode(command) {
   const text = command.includes("<<") ? null : withPlainVariables(command);
   const plain = (s) => s.replace(/[\\'"`^$]/g, "");
@@ -958,7 +956,7 @@ function onlyReadsGrantCode(command) {
     const parts = segmentsOf(pipeline).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git "));
     const first = parts.findIndex(named);
     return parts.every((s, i) => {
-      if (named(s)) return (reads(s) && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"))) || GRANT_SOURCE_RUN_RE.test(s);
+      if (named(s)) return reads(s) && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"));
       if (reads(s) || !s) return true;
       // Anything else comes before the read and is literal enough not to find the file by itself.
       return (first < 0 || i < first) && !/[*?[{$`~<]/.test(s.replace(/\$\?|\$\(wc -[lc] < [\w./-]+\)/g, "")) && !/[\\|#]/.test(withoutStrings(s));
