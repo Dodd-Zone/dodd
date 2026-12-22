@@ -185,6 +185,26 @@ test('contrast: the control outline and the focus ring reach 3:1 on every ground
   }
 });
 
+// The CSS of everything that is drawn: status glyphs, marks with an icon, and the lines, dots and bars of the number components.
+const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps'];
+/** The one drawn colour that may be fainter: the empty part of a bar and the dash between steps. The number, or the order, says it in text. */
+const DECORATIVE = 'separator';
+
+test('contrast: every glyph, mark, line and bar reaches 3:1 on every ground and tint', () => {
+  const colour = tokens.color as unknown as Record<string, string>;
+  const surfaces: [string, string][] = [...GROUNDS.map((g): [string, string] => [g, colour[g]]), ...TINTS.map((t): [string, string] => [`tint ${t}`, tokens.color.tint[t]])];
+  const low = (mark: string) => surfaces.filter(([, value]) => contrast(colour[mark], value) < 3).map(([name]) => `${mark} on ${name}`);
+  for (const name of GRAPHICS) {
+    const drawn = [...read(`src/${name}/${name}.css`).matchAll(/(?:color|background|border|stroke|--_tone):[^;]*?var\(--dodd-color-([a-z-]+)\)/g)].map((m) => m[1]);
+    const marks = new Set(drawn.filter((c) => c !== DECORATIVE && !(GROUNDS as readonly string[]).includes(c)));
+    assert.ok(marks.size > 0, `${name}: no colour found`);
+    assert.deepEqual([...marks].flatMap(low), [], name);
+  }
+  assert.ok(low(DECORATIVE).length > 0, 'the check does find a faint line');
+  // The done part of a bar, and each other state in it, also stands out from the empty part.
+  for (const state of ['emerald', 'blue', 'amber', 'coral']) assert.ok(contrast(colour[state], colour[DECORATIVE]) >= 3, state);
+});
+
 test('focus ring on an emerald fill: inset it vanishes, so the README asks for an outside ring or on-emerald', () => {
   const { color } = tokens;
   assert.ok(contrast(color.emerald, color.emerald) < 3, 'an inset emerald ring cannot be seen on emerald');
@@ -215,6 +235,8 @@ const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'but
 
 // Status and labels.
 Object.assign(COMPONENT_CSS, { status: 'status', 'count-badge': 'count-badge', key: 'key', tag: 'tag', 'owner-mark': 'owner-mark', 'working-now': 'working-now', 'risk-mark': 'risk-mark', time: 'time' });
+// Numbers.
+Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-widget': 'value-widget', progress: 'progress', steps: 'steps' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {

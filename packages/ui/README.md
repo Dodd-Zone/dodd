@@ -22,6 +22,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
 | `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
+| `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -77,6 +78,26 @@ The same contract as the action components below. A prop with a fixed set of val
   a button set `exact={false}`; there is no control either where the text already is the exact time.
 - `timeWords` and `elapsed` give the same words as text, for a sentence.
 
+## Numbers
+
+All five are in React and in plain HTML. None of them is a tab stop of its own: only a Metric, and a Progress bar with an `href`, is one link.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
+| **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `end`, `empty` |
+| **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
+| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
+| **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
+
+- The host counts, picks the `tone` and builds the address. With `better`, a metric calls its change better or worse to a screen reader, and shows "lower is better" where that is so.
+- A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards.
+- A number that is missing or can't be read is "–" and "unavailable", never 0, and has no change or line beside it. `stale` (the time it was last read, as for Time)
+  greys the number and says so.
+- A sparkline names its lowest, highest and latest number. A day without a number is a gap. Without data and while loading, the box keeps its size.
+- A value widget draws its value in the `ok` state only, so a revoked value is not in the page any more.
+- A progress bar always shows its number, because the empty part of the bar is faint on purpose. Percentages are rounded down.
+
 ## Action components
 
 Each one follows the same contract: colours from tokens only, documented knobs (CSS variables a host may
@@ -98,8 +119,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 
-`src/examples/actions.tsx` and `status.tsx` have one example per variant and state. The self-tests, the browser tests
-(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`) and the examples page use the same list:
+`src/examples/actions.tsx`, `status.tsx` and `numbers.tsx` have one example per variant and state. The self-tests, the browser tests
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`) and the examples page use the same list:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
 ## Tokens
@@ -127,7 +148,7 @@ JSON stops it naming the file.
 | `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
 
 The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
-`hover` and `selected`, and on every tint, and fails under 4.5:1.
+`hover` and `selected`, and on every tint, and fails under 4.5:1. Every colour a glyph, mark, line or bar is drawn in must reach 3:1 there.
 
 ## Icons: how to add one
 

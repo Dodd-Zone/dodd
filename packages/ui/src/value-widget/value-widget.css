@@ -1,0 +1,30 @@
+/* Value widget: one fact under its label. Needs tokens.css, and button.css for the spinner. Knobs: --value-widget-padding.
+   Parts: label, value, as-of, state. Every state has the same height. */
+.dodd-value-widget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-xs);
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--value-widget-padding, var(--dodd-space-md) var(--dodd-space-lg));
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  overflow-wrap: break-word;
+}
+
+.dodd-value-widget > [data-part='value'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--dodd-space-sm);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-value-widget > [data-part='value'] > span { min-width: 0; }
+.dodd-value-widget [data-part='as-of'] { color: var(--dodd-color-text-muted); }
+.dodd-value-widget > [data-part='state'] { display: inline-flex; align-items: center; gap: var(--dodd-space-sm); color: var(--dodd-color-text-muted); }
+.dodd-value-widget[data-state='invalid'] > [data-part='state'] { color: var(--dodd-color-amber); }

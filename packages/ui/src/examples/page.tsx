@@ -1,11 +1,13 @@
 // The examples page: every example with its name, then the plain HTML forms. Bundled by scripts/examples-page.mjs.
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
+import { numberExamples } from './numbers.tsx';
 import { statusExamples } from './status.tsx';
 
 const examples = [
   ...actionExamples,
   ...statusExamples,
+  ...numberExamples,
 ];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
