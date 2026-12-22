@@ -1,4 +1,4 @@
-/* Date picker: the calendar of a month. Needs typed-field.css and what that needs. Knobs: --date-picker-day (the height of a day).
+/* Date picker: the calendar of a month. Needs combobox.css and what that needs. Knobs: --date-picker-day (the height of a day).
    Parts: calendar, month, month-name, days, week, weekday, day, foot. */
 .dodd-options [data-part='calendar'] {
   --_day: var(--date-picker-day, var(--dodd-space-xl));

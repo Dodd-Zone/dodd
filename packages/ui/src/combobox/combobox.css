@@ -1,6 +1,7 @@
 /* Combobox: a text field that finds the options, with what is chosen in it. Needs tokens.css, focus.css, text-field.css (the frame),
    select.css (the list), sheet.css and button.css. Knobs: --combobox-gap (between the chips). Parts: frame, chip, chosen, remove, control, spoken;
-   the list has those of Select, and in a sheet also search. */
+   the list has those of Select, and in a sheet also search. The typed inputs (`dodd-typed`) add
+   name and error; box is as in Select, body as in Sheet. */
 .dodd-combobox {
   position: relative;
   min-width: 0;
@@ -115,3 +116,23 @@
   .dodd-combobox > [data-part='frame']:has(> :disabled) { border-color: GrayText; color: GrayText; }
   .dodd-combobox [data-part='chip'] { border: var(--dodd-border-width) solid CanvasText; }
 }
+
+/* Date picker and Time picker: the same frame, with a value that is typed. */
+.dodd-typed { display: flex; flex-direction: column; gap: calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2); }
+/* The icon says what the value is, not whether it is open. */
+.dodd-typed.dodd-combobox > [data-part='frame'] > svg { transform: none; }
+.dodd-typed > [data-part='frame'] > [data-part='name'] { flex: none; font-family: var(--dodd-type-body-family); max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dodd-typed > [data-part='frame'][data-attention],
+.dodd-typed.dodd-combobox > [data-part='frame'][data-attention] > svg { color: var(--dodd-color-amber); }
+.dodd-typed > [data-part='error'] {
+  color: var(--dodd-color-coral);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  overflow-wrap: anywhere;
+}
+
+/* A calendar or a clock is seen whole where there is room, not cut at the height of a list. */
+.dodd-typed > .dodd-options { --_room: 100vh; }
+.dodd-typed > .dodd-options[data-form='list'] > [data-part='box'] { max-height: var(--_room); overflow-y: auto; }
+.dodd-typed > .dodd-options[data-form='sheet'] > [data-part='box'] > [data-part='body'] { overflow-y: auto; }
+/* The focus goes into it, so here the field of a sheet has its ring like any other. */
+.dodd-typed > .dodd-options [data-part='search'] { --dodd-focus-width: 2px; border-color: var(--dodd-color-outline); }

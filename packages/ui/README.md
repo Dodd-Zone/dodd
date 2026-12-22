@@ -36,7 +36,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
-| `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `typed-field.css`. See "Dates and times". |
+| `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
@@ -324,7 +324,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 | | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content; when it opens without a press while somebody types, only a text field given here, else the sheet itself, so that the next space presses nothing), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
   alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
@@ -355,14 +355,16 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 | **DatePicker** (`date-picker.css`) | `value` or `defaultValue` ("2026-12-24", `''` for none), `onValueChange`, `today`, `overdue`, `label`, `name`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<input>` | `--date-picker-day`, `--input-height` | `frame`, `name`, `control`, `error`, `search`; of the calendar `calendar`, `month`, `month-name`, `days`, `week`, `weekday`, `day`, `foot` |
 | **TimePicker** (`time-picker.css`) | the same without `today` and `overdue`, with `step` (minutes in the list: 5, 10, 15 or 30); a value is "14:30" | `--time-picker-height`, `--input-height` | the same without the calendar, with `clock`, `column`, `choice` |
 
-- Both need `typed-field.css` and what a Combobox needs (`combobox.css`, `select.css`, `sheet.css`, `text-field.css`, `button.css`, `focus.css`).
+- Both need what a Combobox needs (`combobox.css`, `select.css`, `sheet.css`, `text-field.css`, `button.css`, `focus.css`).
 - A value has no zone: the day or the time that is shown is the one that is saved. Pass `today` from the server; without it, it is the day of the
   browser, which can be another one than the owner's.
-- Typed, a date may be "24 Dec", "24.12.", "24/12/2026" (the day comes first), "2026-12-24", "tomorrow" or "fri". Without a year it is the nearest
-  such day. A time may be "14:30", "1430", "9" or "2:30 pm".
+- Typed, a date may be "24 Dec", "24.12.", "24/12/2026" (the day comes first), "2026-12-24", "tomorrow" or "fri". Without a year it is the first
+  such day from two months ago on; the field shows the year wherever the short text would mean another day. A time may be "14:30", "1430", "9" or "2:30 pm".
 - `onValueChange` comes once for each value: on Enter, on going on, or with the pick. Escape brings the last value back.
-- A text that can't be read stays, with the reason under the field, and a native form is not sent with it. The error of a Field is for what the
-  host checks. A value from data that is no date is shown as it is, with the same reason, and posted unchanged.
+- A text that can't be read stays, with the reason under the field, and a native form is not sent with it. **The host hears nothing of it and still
+  has the date from before:** a page that saves without a native form first asks `checkValidity()` of the input (its `ref`), and does not save on `false`.
+  A value from data that is no date is shown as it is, with the same reason, and posted unchanged.
+- There is no `min` or `max`: check the value and say it in the `error` of the Field. "Clear" is there unless the field is `required`.
 - The focus stays in the field until an arrow key takes it into the calendar or the clock. There the arrows move, Home and End go to the ends of a
   week, Page Up and Page Down to another month, with Shift to another year. On a phone they are a sheet with a text field of its own.
 

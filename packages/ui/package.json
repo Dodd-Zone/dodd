@@ -142,7 +142,6 @@
     "./multi-select": "./src/multi-select/MultiSelect.tsx",
     "./combobox": "./src/combobox/Combobox.tsx",
     "./combobox.css": "./src/combobox/combobox.css",
-    "./typed-field.css": "./src/typed-field/typed-field.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {
