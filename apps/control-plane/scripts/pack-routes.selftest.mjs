@@ -253,7 +253,8 @@ async function checkInbound(workspace, get, origin) {
     signal: AbortSignal.timeout(120_000),
   });
   const reviewIds = (html) => [...html.matchAll(/<li[^>]*data-item-id="([^"]+)"/g)].map(match => match[1]);
-  const railCount = (html) => html.replace(/<!-- -->/g, "").match(/, (?:at least )?(\d+) waiting for a decision/)?.[1] ?? "0";
+  // "unavailable" also stands for "at least 0": nothing waits, but a source (here the broken one) could not be read.
+  const railCount = (html) => (/count waiting for a decision unavailable/.test(html) ? "unavailable" : html.match(/>(?:at least )?(\d+) waiting for a decision</)?.[1] ?? "0");
   const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
 
   assert.match(await page(BOOKMARK), /No Inbound sources are installed/);
@@ -321,7 +322,7 @@ async function checkInbound(workspace, get, origin) {
   assert.deepEqual(rowKeys(await page(BOOKMARK)), []);
   assert.deepEqual((await feed()).all.map(row => row.key), [ROUTINE_KEY]);
   assert.deepEqual(reviewIds(await page("/review")), [], "archiving the row in Inbound clears it from Review");
-  assert.equal(railCount(await page(BOOKMARK)), "0", "and from the rail count");
+  assert.equal(railCount(await page(BOOKMARK)), "unavailable", "and from the rail count, which stays open while a source is broken");
   writeGithubRows(github, "2026-01-02T00:00:00Z");
   assert.deepEqual(rowKeys(await page(BOOKMARK)), [REVIEW_KEY], "new activity resurfaces the same row");
   assert.deepEqual(reviewIds(await page("/review")), [`inbound:github:${REVIEW_KEY}`], "and the same Review item");
@@ -335,7 +336,7 @@ async function checkInbound(workspace, get, origin) {
   assert.match(fallback, /Synthetic sibling read failed/);
   assert.deepEqual(rowKeys(fallback), []);
   assert.deepEqual(reviewIds(await page("/review")), [], "a disabled provider leaves no decision request in Review");
-  assert.equal(railCount(fallback), "0", "a disabled provider is not counted in the rail");
+  assert.equal(railCount(fallback), "unavailable", "a disabled provider is not counted in the rail");
   assert.equal(fs.readFileSync(archiveFile, "utf8"), archive);
   console.log("PASS Inbound with an absent or disabled provider");
 

@@ -37,7 +37,8 @@
   .dodd-phone-tabs > [data-current] { color: var(--dodd-color-text); }
   .dodd-phone-tabs > [data-current] > svg { color: var(--dodd-color-emerald); }
   .dodd-phone-tabs [data-part='caption'] { display: flex; align-items: center; gap: var(--dodd-space-xs); }
-  .dodd-phone-tabs .dodd-count-badge { min-height: 16px; }
+  /* As tall as the word beside it, so every icon stands at one height. */
+  .dodd-phone-tabs .dodd-count-badge { min-height: 16px; margin-block: calc(-1 * var(--dodd-border-width)); }
 
   /* ---- Top bar: the mark, or Back on a detail page, and the title at the right ---- */
   .topbar { gap: var(--dodd-space-md); height: auto; min-height: 56px; padding: 6px var(--dodd-space-lg); }
@@ -92,5 +93,7 @@
   }
 
   .topbar p::before { content: none; }
+  /* Part of the line's text, so the line is cut at its end and not before the link. */
+  .topbar p a { display: inline; }
   .topbar [data-part='slot']:empty::before { flex: 1; font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family); text-align: end; }
 }

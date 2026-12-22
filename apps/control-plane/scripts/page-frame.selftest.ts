@@ -150,6 +150,7 @@ void (async () => {
     assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
     assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
     assert.match(narrow!, /\[data-part='tab'\] \{[^}]*min-height: 48px/);
+    assert.match(narrow!, /\.topbar p a \{ display: inline; \}/, "a link in the line does not cut it early");
     assert.doesNotMatch(phone, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/, "no literal colours");
   });
 
