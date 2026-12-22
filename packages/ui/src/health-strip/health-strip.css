@@ -48,6 +48,7 @@
 .dodd-health-strip [data-part='detail'] {
   color: var(--dodd-color-text-muted);
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: inherit;
   overflow-wrap: anywhere;
 }
 

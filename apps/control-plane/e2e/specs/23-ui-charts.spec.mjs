@@ -72,6 +72,13 @@ describe("Charts", { concurrency: true }, () => {
     }
   });
 
+  check("every number is set in tabular figures", async ({ page }) => {
+    const numbers = page.locator(".dodd-health-strip [data-part=text], .dodd-health-strip [data-part=detail], .dodd-flow-chart :is([data-part=total], [data-part=period], [data-part=axis] > span, [data-part=dates] > span)");
+    const variants = await numbers.evaluateAll((els) => els.map((e) => getComputedStyle(e).fontVariantNumeric));
+    assert.ok(variants.length > 60, String(variants.length));
+    assert.deepEqual(new Set(variants), new Set(["tabular-nums"]));
+  });
+
   check("phone: nothing is cut off, no bars overlap, and links are 44px targets", async ({ page, ex }) => {
     for (const component of ["run-dots", "health-strip", "flow-chart", "stream-summary"]) {
       const wide = await page.locator(`[data-component=${component}] .ex-node > *`).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().right > innerWidth || e.scrollWidth > e.clientWidth + 1).map((e) => e.outerHTML.slice(0, 90)));
