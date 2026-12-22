@@ -127,10 +127,11 @@ describe("Side panel", { concurrency: true }, () => {
   });
 
   check("a window that turns or changes its size keeps the place in the record", async ({ page, ex }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
     const { panel, row } = parts(ex);
-    await row(0).click();
+    await row(0).click(); // in the wide window: in a narrow one the open lists of other examples are sheets over the page
     await panel.waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.querySelector('[data-example="beside-a-list-live"] .dodd-panel').getAttribute("role") === "region");
     /** How far a heading in the middle of the record is from the upper edge of what is seen of it. */
     const off = () => panel.evaluate((root) => {
       const heading = [...root.querySelectorAll("[data-part=body] h3")].find((h) => h.textContent === "Checklist");
