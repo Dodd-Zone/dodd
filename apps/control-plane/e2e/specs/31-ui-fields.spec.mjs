@@ -259,6 +259,9 @@ describe("the last inputs", { concurrency: true }, () => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     const sizes = await page.locator(FAMILY.map((c) => `[data-component="${c}"] input`).join()).evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
     assert.ok(sizes.length > 15 && sizes.every((s) => s >= 16), `smallest ${Math.min(...sizes)}px`);
+    const row = ex("editable-collection", "errors-and-a-long-name").getByRole("listitem").first();
+    const [error, remove] = [await row.getByRole("alert").boundingBox(), await row.getByRole("button", { name: /^Remove/ }).boundingBox()];
+    assert.ok(error.y < remove.y + remove.height && error.x + error.width <= remove.x, "what is wrong stands beside Remove, not under it");
     assert.deepEqual(await violations(page), []);
   }, { view: "phone" });
 

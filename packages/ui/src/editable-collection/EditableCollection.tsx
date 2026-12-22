@@ -168,9 +168,9 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
             />
           </span>
           {item.fields ? <div data-part="fields">{item.fields}</div> : null}
+          {error ? <span id={`${id}-${at}`} data-part="error" role="alert">{error}</span> : null}
           {onRemove ? <Button variant="quiet" aria-label={`${open ? 'Keep' : 'Remove'} ${name}`} onClick={press}>{open ? 'Keep' : 'Remove'}</Button> : null}
         </div>
-        {error ? <span id={`${id}-${at}`} data-part="error" role="alert">{error}</span> : null}
         {open ? (
           <div data-part="replace">
             <span data-part="used">{`Used by ${usedBy || 'others'} · ${goes ? 'replaced by' : 'choose a replacement'}`}</span>
