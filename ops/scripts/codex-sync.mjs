@@ -56,6 +56,7 @@ import { definedInline, lineDiff, readTable, readTopLevel, replaceTable, setTopL
 import { DEFAULT_CAP, buildAgentsMd, compareAgentsMd, perSource } from './lib/codex-agents-md.mjs';
 import { DEFAULT_MCP_PORT, mcpEndpointUrl } from './lib/mcp-config.mjs';
 import { attachPieceResult, isAttached, planAttach } from './lib/attach.mjs';
+import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
 import { delegateToPack } from './lib/agent-integration-shim.mjs';
 
 const SCRIPT_CORE = installPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -277,8 +278,8 @@ function pieceAgentsMd(ctx) {
   };
 }
 
-/** A path in a hook command, double-quoted for cmd.exe and POSIX shells alike. */
-const quoteArg = (p) => `"${String(p).replace(/"/g, '\\"')}"`;
+/** A path in a hook command, always in double quotes: Codex runs it through cmd.exe on Windows, else the user's shell. */
+const quoteArg = (p, platform) => quoteCommandArg(p, { platform, quotes: 'double' });
 
 /** The Dodd handlers this core writes (CODEX_HOOKS, less those the capability catalog rules out here). */
 export function doddHookSpecs(core) {
@@ -287,9 +288,9 @@ export function doddHookSpecs(core) {
 }
 
 /** One Dodd handler group, as hooks.json holds it. */
-function doddGroup(spec, { core, ws }) {
+function doddGroup(spec, { core, ws, platform }) {
   const script = path.join(core, 'plugins', 'dodd', 'hooks', 'codex-hook.mjs');
-  const handler = { type: 'command', command: `node ${quoteArg(script)} ${spec.mode} --ws ${quoteArg(ws)}`, timeout: spec.timeout, statusMessage: spec.statusMessage };
+  const handler = { type: 'command', command: `node ${quoteArg(script, platform)} ${spec.mode} --ws ${quoteArg(ws, platform)}`, timeout: spec.timeout, statusMessage: spec.statusMessage };
   return spec.matcher ? { matcher: spec.matcher, hooks: [handler] } : { hooks: [handler] };
 }
 
@@ -298,7 +299,7 @@ function doddGroup(spec, { core, ws }) {
  * codex-hook.mjs) is removed from its group and groups left empty are dropped; then one group
  * per CODEX_HOOKS entry is appended to its event, in that order. Everything else is kept.
  */
-export function withDoddHooks(current, { core, ws }) {
+export function withDoddHooks(current, { core, ws, platform }) {
   const next = current && typeof current === 'object' && !Array.isArray(current) ? JSON.parse(JSON.stringify(current)) : {};
   if (!next.hooks || typeof next.hooks !== 'object' || Array.isArray(next.hooks)) next.hooks = {};
   const specs = doddHookSpecs(core);
@@ -311,7 +312,7 @@ export function withDoddHooks(current, { core, ws }) {
     const groups = next.hooks[event]
       .map((g) => (g && Array.isArray(g.hooks) ? { ...g, hooks: g.hooks.filter((h) => !DODD_HOOK_RE.test(String(h?.command ?? ''))) } : g))
       .filter((g) => !g || !Array.isArray(g.hooks) || g.hooks.length);
-    for (const spec of specs.filter((h) => h.event === event)) groups.push(doddGroup(spec, { core, ws }));
+    for (const spec of specs.filter((h) => h.event === event)) groups.push(doddGroup(spec, { core, ws, platform }));
     if (groups.length) next.hooks[event] = groups;
     else delete next.hooks[event];
   }
@@ -326,7 +327,7 @@ export function doddHandlersIn(hooksJson) {
     for (const g of Array.isArray(groups) ? groups : []) {
       for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
         const cmd = String(h?.command ?? '');
-        if (DODD_HOOK_RE.test(cmd)) out.push(`${event}:${/codex-hook\.mjs"?\s+([\w-]+)/.exec(cmd)?.[1] ?? '?'}`);
+        if (DODD_HOOK_RE.test(cmd)) out.push(`${event}:${/codex-hook\.mjs\^?"?\s+([\w-]+)/.exec(cmd)?.[1] ?? '?'}`);
       }
     }
   }
@@ -386,7 +387,7 @@ export function hookStatus(current, ctx) {
     }
     // Same index and definition as what sync writes, or it is a new handler for Codex's trust.
     const want = groupsOf(next, spec.event);
-    const i = want.findIndex((g) => (g?.hooks ?? []).some((h) => DODD_HOOK_RE.test(String(h?.command ?? '')) && new RegExp(`codex-hook\\.mjs"?\\s+${spec.mode}\\s`).test(h.command)));
+    const i = want.findIndex((g) => (g?.hooks ?? []).some((h) => DODD_HOOK_RE.test(String(h?.command ?? '')) && new RegExp(`codex-hook\\.mjs\\^?"?\\s+${spec.mode}\\s`).test(h.command)));
     const same = i >= 0 && JSON.stringify(groupsOf(current, spec.event)[i]) === JSON.stringify(want[i]);
     (same ? out.current : out.changed).push(id);
   }

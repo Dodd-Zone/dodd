@@ -19,6 +19,7 @@ import {
   quoteShellArg,
 } from "./claude-sync.mjs";
 import { formatShortStatus, recordRateLimits } from "./statusline.mjs";
+import { FOLDER_NAMES, ORDINARY_PATHS, POSIX_SHELL, VALUES, receivedArgs, runInPosixShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATUSLINE = path.join(HERE, "statusline.mjs");
@@ -38,6 +39,56 @@ try {
   check("quoteShellArg: quotes spaces on Windows and POSIX", quoteShellArg("C:/Program Files/a.mjs", "win32") === '"C:/Program Files/a.mjs"' && quoteShellArg("/Users/a b/a.mjs", "darwin") === "'/Users/a b/a.mjs'");
   const cmdWrap = buildStatuslineCommand({ coreDir: "/opt/dodd core", existingCmd: "npx -y ccstatusline@latest", platform: "linux" });
   check("buildStatuslineCommand: wraps existing command on Linux/macOS", cmdWrap === "node '/opt/dodd core/ops/scripts/statusline.mjs' --wrap 'npx -y ccstatusline@latest'", cmdWrap);
+
+  // Ordinary paths and commands: what earlier cores wrote, byte for byte.
+  const earlier = (s, platform) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s) ? s : platform === "win32" ? `"${s.replace(/"/g, '\\"')}"` : `'${s.replace(/'/g, "'\\''")}'`);
+  const commands = ["npx -y ccstatusline@latest", 'node "C:/Users/a b/line.mjs"', "powershell -NoProfile -File C:/Users/u/.claude/statusline.ps1", "bash ~/.claude/statusline.sh", "C:\\work\\José\\line.cmd --width 50%", "//server/share/line.cmd -x"];
+  const changed = [];
+  for (const platform of ["win32", "darwin", "linux"]) {
+    for (const s of [...commands, ...ORDINARY_PATHS.win32.map((p) => p.replaceAll("\\", "/")), ...ORDINARY_PATHS.posix]) {
+      const cmd = buildStatuslineCommand({ coreDir: "/opt/dodd core", existingCmd: s, platform });
+      if (cmd !== `node ${earlier("/opt/dodd core/ops/scripts/statusline.mjs", platform)} --wrap ${earlier(s, platform)}` || quoteShellArg(s, platform) !== earlier(s, platform)) changed.push([platform, s, cmd]);
+    }
+  }
+  check("buildStatuslineCommand: ordinary paths and commands are written as before", changed.length === 0, changed);
+
+  // Awkward ones: the shell Claude Code uses runs the command, and the script says what it received.
+  if (!POSIX_SHELL) console.log("SKIP the status line command in Git Bash: Git Bash was not found");
+  else {
+    const wrong = [];
+    VALUES.filter(Boolean).forEach((existingCmd, i) => {
+      const coreDir = path.join(tmp, "sl-cores", FOLDER_NAMES[i % FOLDER_NAMES.length]);
+      writeArgvStub(path.join(coreDir, "ops", "scripts", "statusline.mjs"));
+      const r = runInPosixShell(buildStatuslineCommand({ coreDir, existingCmd }));
+      if (JSON.stringify(receivedArgs(r)) !== JSON.stringify(["--wrap", existingCmd])) wrong.push({ existingCmd, coreDir, out: r.stdout, err: r.stderr });
+    });
+    check("buildStatuslineCommand: any existing command and core folder reach statusline.mjs unchanged", wrong.length === 0, wrong);
+
+    const existingCmd = 'node -e "console.log(\\"[line]\\")"';
+    const run = (command) => runInPosixShell(command, { input: "{}", env: { CLAUDE_CONFIG_DIR: path.join(tmp, "sl-claude") } }).stdout.trim();
+    const wrapped = run(buildStatuslineCommand({ existingCmd }));
+    check("an existing command with a backslash before a quote prints the same after wrapping", run(existingCmd) === "[line]" && wrapped === "[line]", wrapped);
+  }
+
+  // Wrapping twice changes nothing, whatever the existing command and the core folder are called.
+  {
+    const again = [];
+    for (const platform of ["win32", "darwin", "linux"]) {
+      for (const [i, name] of FOLDER_NAMES.entries()) {
+        const claudeDir = path.join(tmp, "sl-twice", platform, String(i));
+        const file = path.join(claudeDir, "settings.json");
+        const opts = { claudeDir, coreDir: `/opt/${name}/core`, platform };
+        fs.mkdirSync(claudeDir, { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: `tool "C:\\x\\" ${name}` } }));
+        applyStatuslinePlan(planStatuslineChange(opts));
+        const once = fs.readFileSync(file, "utf8");
+        const plan = planStatuslineChange(opts);
+        applyStatuslinePlan(plan);
+        if (plan.action !== "noop" || !checkStatusline(opts).configured || !once.includes("--wrap") || fs.readFileSync(file, "utf8") !== once) again.push([platform, name, plan.after]);
+      }
+    }
+    check("planStatuslineChange: a second run keeps the wrapped command as it is", again.length === 0, again);
+  }
 
   // 2. statusline.mjs writes rate-limits.json atomically and chains stdout
   const claude = path.join(tmp, "claude");

@@ -286,6 +286,55 @@ try {
       rb3.status === 0 && Object.entries(before).every(([f, t]) => fs.existsSync(f) && read(f) === t) && !fs.existsSync(newCore) && !fs.existsSync(path.join(org, 'packages')) && fs.existsSync(path.join(projects, claudeKey(ws), 'w.jsonl')), rb3.stdout + rb3.stderr);
   }
 
+  // ---- links at the old places: any folder name, and only the link is ever removed
+  {
+    const L = path.join(T, 'Lab6');
+    const home6 = path.join(T, 'home6');
+    fs.mkdirSync(path.join(home6, '.claude'), { recursive: true });
+    const pairs = [['R&D', 'New R&D'], ['a b & (50%) ^x', 'c&d ^ %LINK_PROBE%']].map((names) => names.map((name) => path.join(L, name)));
+    for (const [from] of pairs) put(path.join(from, 'notes', 'keep.md'), `in ${path.basename(from)}\n`);
+    const kept = (dir, from) => fs.existsSync(path.join(dir, 'notes', 'keep.md')) && read(path.join(dir, 'notes', 'keep.md')) === `in ${path.basename(from)}\n`;
+    const isLink = (p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+    const script = (args, preload) => spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...args], { encoding: 'utf8', cwd: T, env: { ...process.env, LINK_PROBE: 'EXPANDED' } });
+    const move = (bk, preload) => script([...pairs.flatMap(([from, to]) => ['--move', `${from}=${to}`, '--junction', from]), '--home', home6, '--allow-running', '--apply', '--backup', path.join(T, bk)], preload);
+    const undo = (bk) => script(['--rollback', path.join(T, bk, 'manifest.json')]);
+    const movedAndLinked = () => pairs.every(([from, to]) => isLink(from) && fs.realpathSync.native(from) === fs.realpathSync.native(to) && !isLink(to) && kept(from, from) && kept(to, from));
+    const back = () => pairs.every(([from, to]) => !isLink(from) && kept(from, from) && !fs.existsSync(to));
+
+    const there = move('bk-links');
+    check('a folder name with & moves, and a link at the old path opens the new folder', there.status === 0 && movedAndLinked(), there.stdout + there.stderr);
+
+    // Real folders, one of them empty, now stand where the links were.
+    const places = pairs.map(([from]) => from);
+    for (const p of places) { fs.unlinkSync(p); fs.mkdirSync(p); }
+    put(path.join(places[0], 'mine.md'), 'mine\n');
+    const manifestText = read(path.join(T, 'bk-links', 'manifest.json'));
+    const refused = undo('bk-links');
+    check('--rollback refuses a real folder where a link was, empty or not, and changes nothing', refused.status === 2 && places.every((p) => refused.stderr.includes(p)) && read(path.join(places[0], 'mine.md')) === 'mine\n' && fs.existsSync(places[1]) && pairs.every(([from, to]) => kept(to, from)) && read(path.join(T, 'bk-links', 'manifest.json')) === manifestText, refused.stdout + refused.stderr);
+
+    // One link back, the other place empty: both are fine.
+    for (const p of places) fs.rmSync(p, { recursive: true });
+    fs.symlinkSync(pairs[0][1], places[0], 'junction');
+    const undone = undo('bk-links');
+    check('--rollback removes only the link: the folder behind it comes back with its files', undone.status === 0 && back(), undone.stdout + undone.stderr);
+
+    // Something makes a folder at the old path while the move runs.
+    const preload6 = path.join(T, 'occupy.cjs');
+    put(preload6, `
+      const fs = require('node:fs');
+      const rename = fs.renameSync;
+      fs.renameSync = (src, dst) => {
+        rename(src, dst);
+        if (dst === ${JSON.stringify(pairs[0][1])}) { fs.mkdirSync(src); fs.writeFileSync(src + '/mine.md', 'mine'); }
+      };
+    `);
+    const occupied = move('bk-occupied', preload6);
+    check('a folder made at the old path during the move is left alone, and the message says how to undo', occupied.status === 2 && occupied.stderr.includes('there is no link at') && occupied.stderr.includes('--rollback') && !isLink(places[0]) && read(path.join(places[0], 'mine.md')) === 'mine' && kept(pairs[0][1], places[0]), occupied.stdout + occupied.stderr);
+    fs.rmSync(places[0], { recursive: true });
+    const undone2 = undo('bk-occupied');
+    check('...and that undo puts both folders back', undone2.status === 0 && back(), undone2.stdout + undone2.stderr);
+  }
+
   // ---- two folders swapping places would need a third name
   {
     const a = path.join(T, 'Lab5', 'a');
