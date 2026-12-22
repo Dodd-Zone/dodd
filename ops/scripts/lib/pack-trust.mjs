@@ -13,13 +13,13 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { type: 'json' };
 import { MAX_DOCUMENT_BYTES, TRUSTED_SOURCES, isValidPackId } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions } from '../../../packages/core-lib/src/version.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 
 export const TRUST_FILE_NAME = 'dodd.packs.trust.json';
 export const TRUST_SCHEMA = 'dodd.packs.trust/1';
-const CATALOG = new URL('../../../packages/core-lib/src/pack-catalog.json', import.meta.url);
 
 // The same names parseOriginUrl (pack-provenance.mjs) accepts, so a record can always be checked against an origin.
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!.*\.git$)[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/i;
@@ -36,7 +36,7 @@ export const isRepository = (v) => typeof v === 'string' && REPOSITORY.test(v);
 export const isDoddZone = (repository) => Object.values(TRUSTED_SOURCES).some((s) => sameName(s.owner, repository.split('/')[0]));
 
 /** The ids no other pack may use: the core's own, and every pack in the Dodd-Zone catalog. */
-export const reservedPackIds = () => new Set(['core', ...Object.keys(JSON.parse(fs.readFileSync(CATALOG, 'utf8')).packs)]);
+export const reservedPackIds = () => new Set(['core', ...Object.keys(catalog.packs)]);
 
 const FIELDS = {
   repository: [isRepository, 'must be <owner>/<repo>, not an address'],
