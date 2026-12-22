@@ -61,9 +61,17 @@ export function parseSvg(name, svg) {
 // so "__proto__", a path or any other text is refused before it is used.
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+// No bare arrow icons (owner, 2026-12-21): an "arrow" or "arrows" name is drawn only when listed here.
+export const ALLOWED_ARROWS = ['arrow-bar-to-down', 'arrows-maximize'];
+
+// Replaced by "arrows-maximize" in the D36 map, so it is refused too.
+const BANNED = ['maximize'];
+
 export function renderIcons({ names, version, svgFor }) {
   for (const name of names) {
     if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`icon-subset.json: ${JSON.stringify(name)} is not a valid icon name (lower-case words joined by dashes)`);
+    if (BANNED.includes(name)) throw new Error(`icon-subset.json: ${name} is a banned icon (use arrows-maximize)`);
+    if (/^arrows?(?:-|$)/.test(name) && !ALLOWED_ARROWS.includes(name)) throw new Error(`icon-subset.json: ${name} is an arrow icon that is not allowed (only ${ALLOWED_ARROWS.join(', ')})`);
   }
   const sorted = [...names].sort();
   if (new Set(sorted).size !== sorted.length) throw new Error('icon-subset.json lists a name twice');

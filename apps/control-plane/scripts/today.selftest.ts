@@ -67,6 +67,17 @@ check("due this week includes started and agent-ready deadlines and excludes pla
   assert.equal(scoped.load.soon, 3);
   assert.deepEqual(scoped.dueThisWeek.map((t) => t.id).sort(), [activeDue.id, agentDue.id, due19.id].sort());
 });
+check("strip: agent work planned for later is not ready today, and shows as agent work on its day", () => {
+  const laterAgent = task({ title: "agent later", owner: "ai", body: "## Brief\nRun tests", scheduled: "2026-11-17" });
+  const p = buildWorkPlan([laterAgent], TODAY, []);
+  assert.equal(p.readyTotal, 0);
+  assert.equal(p.horizon.days.find((d) => d.date === "2026-11-17")?.tasks[0]?.bucket, "agent");
+  // Due within the week it was offered to the owner, before their own work.
+  const mine = task({ title: "mine" });
+  const due = buildWorkPlan([{ ...laterAgent, due: "2026-11-18" }, mine], TODAY, []);
+  assert.deepEqual(due.open.map((t) => t.id), [mine.id]);
+  assert.equal(due.horizon.days.find((d) => d.date === "2026-11-18")?.tasks[0]?.bucket, "agent");
+});
 check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.label), ["Today", "Fri 13", "Tue 17", "Thu 19"]));
 
 // ---------------------------------------------------------------- counts and the records their links open
@@ -187,6 +198,11 @@ check("a failing job puts Broken first and turns the tab red", () => {
   const t = buildSide({ ...base, attention: [...base.attention, att({ id: "job:ci:failing", source: "jobs", severity: "critical" })] });
   assert.equal(t[0].groups[0].id, "broken");
   assert.equal(t[0].tone, "danger");
+});
+check("a broken task file is the one task row the panel shows", () => {
+  const rows = ["task:T-0099:broken", "task:T-0098:overdue"].map((id) => att({ id, source: "tasks", severity: "attention" }));
+  const t = buildSide({ ...base, attention: rows });
+  assert.deepEqual(t.flatMap((x) => x.groups.flatMap((g) => g.rows.filter((r) => r.id.startsWith("task:")).map((r) => `${g.id} ${r.id}`))), ["broken task:T-0099:broken"]);
 });
 check("dodd: release ready, cleanup, learning loop, FYI folded", () => {
   // Cleanup holds untracked sessions only: worktrees are the Worktrees pack's (Needs you, when one needs the owner).

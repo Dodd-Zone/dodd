@@ -26,7 +26,7 @@ If `<workspace>/.dodd/sessions/<session_id>/checkpoint.md` exists, the session w
 
 ## 3. Where it goes
 
-Prefer the Dodd MCP tool **`session_log_write`** (`kind: "summary"`): it finds the folder from the session's existing folder, its task's linked mission, or its parent session (else the general mission), and works from any working folder (a worktree, Codex, Antigravity). Pass `task` when the session worked on one, `home` when you know better, and `slug` (2-4 words) for a new folder.
+Prefer the Dodd MCP tool **`session_log_write`** (`kind: "summary"`): it finds the folder from the session's existing folder, its task's linked mission, or its parent session (else the general mission), and works from any working folder (a worktree, Codex, Antigravity). Pass `task` when the session worked on one, `home` to name the mission yourself (refused when the session already has a folder in another mission), and `slug` (2-4 words) for a new folder.
 
 Without the tool, write it yourself:
 

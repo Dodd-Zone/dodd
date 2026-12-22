@@ -60,8 +60,8 @@ export const SCOPE_DEFS: Record<WorkScope, ScopeDef> = {
   blocked: { label: "Blocked", test: (t) => cat(t) === "blocked" },
   // Any open task, started, waiting or blocked included: Today, the brief and /tasks?scope=planned list the same records.
   planned: { label: "Planned for today or earlier", test: (t, today) => isScheduledNow(t, today) },
-  ready: { label: "Ready for an agent", test: (t) => isOpen(t) && isReadyForAgent(t) },
-  "overdue-ready": { label: "Overdue and ready for an agent", test: (t, today) => isOverdue(t, today) && isReadyForAgent(t) },
+  ready: { label: "Ready for an agent", test: (t, today) => isOpen(t) && isReadyForAgent(t, today) },
+  "overdue-ready": { label: "Overdue and ready for an agent", test: (t, today) => isOverdue(t, today) && isReadyForAgent(t, today) },
 };
 
 export function inScope(t: WorkTask, scope: WorkScope, today = localDate()): boolean {

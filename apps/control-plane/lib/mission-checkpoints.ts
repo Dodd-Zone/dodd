@@ -76,19 +76,22 @@ export function checkpointsBySlug(roadmaps: ResolvedRoadmap[]): Map<string, Chec
   return out;
 }
 
+/** Dropped checkpoints count for neither number. */
 export const countCheckpoints = (list: Checkpoint[] | undefined): CheckpointCounts => ({
   done: (list ?? []).filter((c) => c.status === "done").length,
-  total: list?.length ?? 0,
+  total: (list ?? []).filter((c) => c.status !== "dropped").length,
 });
+
+const isOpen = (c: Checkpoint) => c.status !== "done" && c.status !== "dropped";
 
 /** The checkpoints still open, and what each waits on: the completion preview and the dependency path. */
 export function unresolved(list: Checkpoint[]): Checkpoint[] {
-  return list.filter((c) => c.status !== "done");
+  return list.filter(isOpen);
 }
 
 /** Open checkpoints with a blocker that has not resolved, in checkpoint order. */
 export function dependencyPath(list: Checkpoint[]): Checkpoint[] {
-  return list.filter((c) => c.status !== "done" && c.blockers.some((b) => !b.resolved));
+  return list.filter((c) => isOpen(c) && c.blockers.some((b) => !b.resolved));
 }
 
 // ---- Joining checkpoints to the missions page ----

@@ -49,6 +49,7 @@
 .rm-g-waiting { background: var(--warn); }
 .rm-g-blocked { background: var(--danger); }
 .rm-g-todo { background: var(--fg-4); }
+.rm-g-dropped { background: none; border: 1px solid var(--fg-3); }
 
 /* ---- Stream Cards ---- */
 .rm-scards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin: 16px 0; }
@@ -131,7 +132,7 @@
 .rm-items { list-style: none; margin: 0; padding: 0; }
 .rm-item { display: grid; grid-template-columns: 108px 1fr auto; gap: 10px; align-items: start; padding: 8px 6px; border-radius: 8px; }
 .rm-item:hover { background: var(--surface-2); }
-.rm-item[data-status="done"] .rm-item-title { color: var(--fg-3); }
+.rm-item:is([data-status="done"], [data-status="dropped"]) .rm-item-title { color: var(--fg-3); }
 
 /* A step's status is the kit StatusTag (its tone from the tone map, v0.61 S4). */
 .rm-pill { justify-self: start; }

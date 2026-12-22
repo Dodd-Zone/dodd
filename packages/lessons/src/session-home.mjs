@@ -4,9 +4,11 @@
 // imports (the hooks load it); every function fails soft.
 //
 // The home, first match wins:
-//   1. a session folder that already records this session (summary.md, handoff.md or
+//   1. an explicit home from the caller (missions/<m>): the folder there that already records
+//      this session, else a new one. A folder elsewhere that records it never replaces the
+//      named home; it is returned as `elsewhere`, and the caller refuses the write;
+//   2. a session folder that already records this session (summary.md, handoff.md or
 //      interaction-log.md with its id): that folder;
-//   2. an explicit home from the caller (missions/<m>);
 //   3. the session's task: the presence record's `task`, else a task whose `sessions:`
 //      lists the id. Its `links:` resolve to a mission (by folder name, the date-less
 //      slug, or the README's aliases/slug);
@@ -62,10 +64,12 @@ function readJson(file) {
   }
 }
 
-/** The session folder whose log files record this id, or null: { rel, abs, name, parent }. */
-export function findSessionFolder(contentDir, sessionId) {
+/** The session folder whose log files record this id, or null: { rel, abs, name, parent }.
+ *  With `home` (missions/<m>), only a folder of that home. */
+export function findSessionFolder(contentDir, sessionId, { home = null } = {}) {
   if (!ID_RE.test(String(sessionId ?? ""))) return null;
   for (const s of listSessionFolders(contentDir)) {
+    if (home && s.parent.home !== home) continue;
     for (const f of SESSION_FILES_WITH_ID) {
       const h = head(path.join(s.abs, f));
       if (h && sessionIdsInHead(h).includes(sessionId)) return s;
@@ -163,18 +167,22 @@ function homeOfTask(contentDir, taskId) {
 
 /**
  * Resolve where this session's log goes. Returns
- * { kind, home, sessions, folder?: { rel, abs, name }, general?: true, why }: `folder` when
- * a folder already records the session (reuse it), else the caller creates one under
- * `sessions`. `general` marks the fallback (the general mission, which may not exist yet).
+ * { kind, home, sessions, folder?: { rel, abs, name }, elsewhere?, general?: true, why }: `folder`
+ * when a folder already records the session (reuse it), else the caller creates one under
+ * `sessions`. `elsewhere` is the folder that records the session outside the home the caller named.
+ * `general` marks the fallback (the general mission, which may not exist yet).
  */
 export function resolveSessionHome(ws, { sessionId, home = null, task = null, depth = 0 } = {}) {
   const contentDir = path.join(ws, "content");
+  const named = home ? parseHome(home) : null;
+  if (named) {
+    const folder = findSessionFolder(contentDir, sessionId, { home: named.home });
+    if (folder) return { ...named, folder, why: "a folder in the named home already records this session" };
+    const elsewhere = findSessionFolder(contentDir, sessionId);
+    return { ...named, ...(elsewhere ? { elsewhere } : {}), why: "named by the caller" };
+  }
   const existing = findSessionFolder(contentDir, sessionId);
   if (existing) return { kind: existing.parent.kind, home: existing.parent.home, sessions: existing.parent.sessions, folder: existing, why: "a folder already records this session" };
-  if (home) {
-    const h = parseHome(home);
-    if (h) return { ...h, why: "named by the caller" };
-  }
   const presence = ID_RE.test(String(sessionId ?? "")) ? readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) : null;
   const taskId = [task, presence?.task, taskListing(contentDir, sessionId)].find((t) => TASK_RE.test(String(t ?? "")));
   if (taskId) {

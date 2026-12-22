@@ -12,7 +12,7 @@ import type { JobConfig } from "./schema.ts";
 import {
   effectiveEnabled,
   loadWorkspaceConfig,
-  writeJobCron,
+  writeJobSchedule,
   writeJobEnabled,
   writeJobNote,
   writeSchedulerPaused,
@@ -58,14 +58,19 @@ try {
   check("refusal leaves the file untouched", read() === GOOD);
   check("the file still loads cleanly after the refusal", !loadWorkspaceConfig(dir, file).error);
   check("number enabled is refused", throws(() => writeJobEnabled(dir, "digest", 1 as unknown as boolean, file)) !== null && read() === GOOD);
-  check("number cron is refused", throws(() => writeJobCron(dir, "digest", 5 as unknown as string, file)) !== null && read() === GOOD);
+  check("number cron is refused", throws(() => writeJobSchedule(dir, "digest", { cron: 5 as unknown as string, timezone: "UTC" }, file)) !== null && read() === GOOD);
 
   // --- valid writes still work and keep comments and layout ---
   writeJobEnabled(dir, "digest", false, file);
   check("valid enabled write lands", loadWorkspaceConfig(dir, file).config.jobs?.digest?.enabled === false);
   check("comments survive an edit", read().includes("# owner's notes") && read().includes("# keep paused") && read().includes("# Claude job"));
-  writeJobCron(dir, "digest", "0 9 * * 1", file);
-  check("cron write lands", loadWorkspaceConfig(dir, file).config.jobs?.digest?.cron === "0 9 * * 1");
+  writeJobSchedule(dir, "digest", { cron: "0 9 * * 1", timezone: "Asia/Tokyo" }, file);
+  const digest = loadWorkspaceConfig(dir, file).config.jobs?.digest;
+  check("a schedule is written with its zone", digest?.cron === "0 9 * * 1" && digest.timezone === "Asia/Tokyo");
+  writeJobSchedule(dir, "digest", null, file);
+  check("clearing a schedule removes both and keeps the rest", !/cron:|timezone:/.test(read()) && loadWorkspaceConfig(dir, file).config.jobs?.digest?.enabled === false);
+  writeJobSchedule(dir, "nojob", null, file);
+  check("clearing a schedule nobody set adds nothing", !read().includes("nojob"));
   writeJobNote(dir, "digest", "costs a run", file);
   check("note write lands", loadWorkspaceConfig(dir, file).config.jobs?.digest?.note === "costs a run");
   writeJobEnabled(dir, "digest", null, file);
