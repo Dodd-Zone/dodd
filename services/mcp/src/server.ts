@@ -542,6 +542,8 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         options: z.array(z.string().min(1).max(120)).min(2).max(6).describe("Short answers, e.g. ['Ship Friday', 'Wait for QA']."),
         allow_other: z.boolean().optional().describe("Accept a free-text answer too (default true)."),
         context: z.string().max(2000).optional().describe("What the user needs to know to answer, a few lines."),
+        references: z.array(z.string().min(1).max(300)).max(10).optional().describe("Paths of the files the question rests on, at most 10. They are shown as text and never opened."),
+        sessions: z.array(z.string().min(1).max(120)).max(10).optional().describe("Ids of the sessions it rests on, at most 10."),
         asked_by: z.object({ kind: z.enum(["task", "job", "session"]), ref: z.string().min(1).max(120) }),
       },
     },
