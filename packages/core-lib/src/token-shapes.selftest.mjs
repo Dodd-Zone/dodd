@@ -81,7 +81,7 @@ for (const [name, options] of [["default", {}], ["loose", { loose: true }], ["se
   check(`${name}: no piece of an app token is left, in any place or at any cut`, !bad.length, bad);
 }
 check("an app token is one finding, and the text around it stays", mask()(`It printed "${APP_TOKEN}".`) === 'It printed "[token-github]".', mask()(`It printed "${APP_TOKEN}".`));
-check("a rule's `re` alone finds an app token whole, and at every cut", [APP_TOKEN, ...cuts(APP_TOKEN)].every((t) => same(matches(TOKEN_RULES[1].re, `x ${t} y`), [[2, 2 + t.length]])));
+check("a rule's `re` alone finds an app token whole, and at every cut", [APP_TOKEN, ...cuts(APP_TOKEN)].every((t) => same(matches(TOKEN_RULES[1].re, `x ${t} y`), [[2, 2 + t.replace(/\.$/, "").length]])));
 check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`) === "[token-github].git");
 {
   const others = ["ghs_12", "ghs_12_", "ghs_07_harmful.svg", "the ghs_ prefix", "ghs_<app id>_<jwt>", "eyJ", "eyJ.a.b", "gh_1_eyJab.c.d", "see a.b.c"];
