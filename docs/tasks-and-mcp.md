@@ -173,6 +173,15 @@ rolled over to (30 February as 2 March). A task file that already holds one stil
 written; a patch that does not set `due` or `scheduled` still saves, and one that does must give a real date
 (or `null` to clear it).
 
+**A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
+an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
+The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
+"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
+Notes with a zero byte in them are refused, because the file would count as broken.
+A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
+
 **Rules**
 
 - The store sets `id`, `created`, `updated` and `done_at`. `done_at` is set when
@@ -222,7 +231,7 @@ priorities:                       # highest first
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
   `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
-  the counts, the brief and "ready for an agent" use the category, never the
+  the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
   task goes when it is created without one, from any path: the MCP
@@ -247,7 +256,8 @@ priorities:                       # highest first
 - the agent's name (`actor` query/header or harness in HTTP mode, `DODD_ACTOR` in stdio, default `claude`), from the MCP server;
 - `api`, from other HTTP callers.
 
-A comment can carry the session id (a UUID) it came from.
+A comment can carry the session id (a UUID) it came from. An add takes the same write lock as a task edit, so two at
+the same moment are both kept; when the lock stays taken, the add is refused as busy (HTTP 409) and nothing is written.
 
 ## The brain dump (inbox)
 
@@ -794,7 +804,7 @@ workspace points at the core checkout.
 | --- | --- |
 | `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
 | `task_list` | Filtered task list. `scope` (the work scopes in [dashboard.md](dashboard.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
-| `task_get` | One task with its comments. |
+| `task_get` | One task with its comments. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, the session's log or its presence record; with no record, Claude Code). A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |
 | `task_update` | Update fields. Takes `if_updated`. |
 | `task_comment` | Add a comment, optionally with the session id. |
@@ -814,10 +824,10 @@ workspace points at the core checkout.
 | `presence_set` | This session's note in the feed (`doing`, `committed`, `next`, `task`, `parent`); leak-scanned. `next` is what the brief's "Next actions" shows, for up to 24 hours after the session was last seen. |
 | `session_find` | Find saved workspace logs by full session id, optionally filtered by native harness and logical provider instance. Returns bounded paths and continuation metadata. |
 | `session_log_write` | Write a summary, handoff or checkpoint. Summaries and handoffs can record a dated next action and evidence files. |
-| `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, and the done steps without proof (`unprovenCount`). |
-| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, and milestones. |
-| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. |
-| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. |
+| `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, the done steps without proof (`unprovenCount`), and `stalledSince` on an active roadmap whose `updated` dates (its own, its streams' and its linked tasks') are all older than 14 days. |
+| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
+| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
+| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
 
 ### Tools from installed packs
 

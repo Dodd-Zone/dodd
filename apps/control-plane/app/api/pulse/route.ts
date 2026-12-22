@@ -12,6 +12,7 @@ import { frameworkSignals } from "@/lib/data/framework-signals";
 import { loadJobsConfig, reportsList } from "@/lib/scan";
 import { jobsWithState, recentRunsFor } from "@/lib/jobs";
 import { lockBusy } from "@dodd/jobs";
+import { daySpark } from "@/lib/day-spark";
 import { makeLogger } from "@/lib/logger";
 import { schedulerRunning } from "@/lib/scheduler-state";
 import { cachedSessionList } from "@/lib/data/sessions";
@@ -162,8 +163,7 @@ function schedulerTimeline(): SchedulerEntry[] {
 // ---------- Claude usage ----------
 function bucketSessions(sessions: unknown): UsageBuckets | null {
   if (!Array.isArray(sessions)) return null;
-  const day = 86_400_000;
-  const byDay: Record<string, number> = {};
+  const times: number[] = [];
   const byProject: Record<string, number> = {};
   let total = 0;
   for (const raw of sessions) {
@@ -171,25 +171,15 @@ function bucketSessions(sessions: unknown): UsageBuckets | null {
     const t = s.mtime ? Date.parse(String(s.mtime)) : 0;
     if (!t) continue;
     total++;
-    const ageDays = Math.floor((Date.now() - t) / day);
-    if (ageDays <= 14) {
-      const key = new Date(t).toISOString().slice(0, 10);
-      byDay[key] = (byDay[key] || 0) + 1;
-    }
+    times.push(t);
     const proj = (typeof s.cwd === "string" ? s.cwd : "").split(/[\\/]/).filter(Boolean).pop() || "?";
     byProject[proj] = (byProject[proj] || 0) + 1;
-  }
-  // Convert byDay to a chronological 14-day sparkline.
-  const spark: { day: string; count: number }[] = [];
-  for (let i = 13; i >= 0; i--) {
-    const key = new Date(Date.now() - i * day).toISOString().slice(0, 10);
-    spark.push({ day: key, count: byDay[key] || 0 });
   }
   const topProjects = Object.entries(byProject)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
     .map(([proj, count]) => ({ proj, count }));
-  return { total, spark, byProject: topProjects };
+  return { total, spark: daySpark(times), byProject: topProjects };
 }
 
 // ---------- Dashboard self stats ----------

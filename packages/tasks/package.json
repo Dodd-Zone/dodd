@@ -12,6 +12,7 @@
     "./installed-grants": "./src/installed-grants.ts",
     "./private-store": "./src/private-store.ts",
     "./derive": "./src/derive.ts",
+    "./session-agents": "./src/session-agents.ts",
     "./selectors": "./src/selectors.ts",
     "./decisions": "./src/decisions.ts"
   },
