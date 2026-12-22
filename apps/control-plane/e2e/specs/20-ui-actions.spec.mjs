@@ -295,6 +295,66 @@ describe("Text link", { concurrency: true }, () => {
   });
 });
 
+describe("Link button", { concurrency: true }, () => {
+  for (const view of ["desktop", "phone"]) {
+    check(`has the box of a Button with the same words, variant and size (${view})`, async ({ ex }) => {
+      for (const name of ["primary", "secondary", "quiet", "44px", "icon", "long-label"]) {
+        const example = ex("link-button", `beside-a-button-${name}`);
+        const measure = (control) => control.evaluate((el) => {
+          const [outer, label] = [el, el.querySelector("[data-part=label]")].map((e) => e.getBoundingClientRect());
+          const s = getComputedStyle(el);
+          return [outer.width, outer.height, label.x - outer.x, label.y - outer.y, label.width, label.height, s.color, s.backgroundColor, s.font, s.textAlign, s.textDecorationLine];
+        });
+        const [button, link] = [await measure(example.getByRole("button")), await measure(example.getByRole("link"))];
+        assert.deepEqual(link, button, name);
+        if (view === "phone" && name !== "long-label") assert.equal(link[1], 44, name);
+        if (view === "phone" && name === "long-label") assert.ok(link[1] > 44 && link[0] <= 360, `${link[0]} x ${link[1]}`);
+      }
+    }, { view });
+  }
+
+  check("Enter follows it, Space does not, Ctrl and middle click open a new tab, and the ring is the button's", async ({ page, ex }) => {
+    const link = ex("link-button", "secondary").getByRole("link", { name: "Open", exact: true });
+    await tabTo(page, link);
+    const ring = await link.evaluate((el) => { const s = getComputedStyle(el); return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset]; });
+    assert.deepEqual(ring, ["solid", "2px", rgb("emerald"), "2px"]);
+    await page.keyboard.press("Space");
+    assert.equal(new URL(page.url()).hash, "");
+    for (const press of [{ modifiers: ["ControlOrMeta"] }, { button: "middle" }]) {
+      const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click(press)]);
+      await tab.close(); // that it came is the proof; it loads the whole examples page again, which can take longer than a test has
+      assert.equal(new URL(page.url()).hash, "", "this tab stays");
+    }
+    await link.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(new URL(page.url()).hash, "#open");
+  });
+
+  check("an external link says that it opens a new tab; a refused address cannot be followed", async ({ page, ex }) => {
+    const external = ex("link-button", "external").getByRole("link", { name: "Repository, opens in a new tab", exact: true });
+    assert.equal(await external.locator("svg").count(), 1);
+    assert.equal(await external.getAttribute("target"), "_blank");
+    await ex("link-button", "external-longer-name").getByRole("link", { name: "Open the NOVA board, opens in a new tab", exact: true }).waitFor();
+    const refused = ex("link-button", "refused-address").locator("a");
+    assert.equal(await refused.getAttribute("href"), null);
+    assert.equal(await ex("link-button", "refused-address").getByRole("link").count(), 0);
+    assert.equal(await style(refused, "color"), rgb("text-muted"));
+    assert.equal(await style(refused, "cursor"), "not-allowed");
+    await refused.click();
+    assert.equal(page.url(), `${ORIGIN}/`);
+  });
+
+  check("forced colours keep an edge around every link button", async ({ ex }) => {
+    const edge = async (name) => { const a = ex("link-button", name).locator("a"); return [await style(a, "borderTopWidth"), await style(a, "borderTopStyle"), await style(a, "borderTopColor")]; };
+    for (const name of ["primary", "secondary", "quiet", "refused-address"]) {
+      const [width, line, colour] = await edge(name);
+      assert.deepEqual([width, line], ["1px", "solid"], name);
+      assert.notEqual(colour, "rgba(0, 0, 0, 0)", name);
+    }
+    assert.notEqual((await edge("refused-address"))[2], (await edge("quiet"))[2]);
+  }, { forcedColors: "active" });
+});
+
 const FILE = "~/work/atlas-studio/content/projects/atlas/project.yaml";
 const said = (locator, text) => eventually(async () => assert.equal(await locator.getByRole("status").textContent(), text), { timeout: 8000 });
 

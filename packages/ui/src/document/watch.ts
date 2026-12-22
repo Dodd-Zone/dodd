@@ -124,12 +124,18 @@ function watchPictures(root: HTMLElement): () => void {
 
 /** Boxes with `tabindex` are a stop for the Tab key only while there is something to scroll. */
 export function watchScrollers(boxes: Iterable<HTMLElement>): () => void {
+  const watched = new Set<Element>(boxes);
   const fit = (box: HTMLElement) => {
-    if (box.scrollWidth > box.clientWidth || box === document.activeElement) box.tabIndex = 0;
+    if (box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight || box === document.activeElement) box.tabIndex = 0;
     else box.removeAttribute('tabindex');
   };
-  const sizes = new ResizeObserver((entries) => { for (const { target } of entries) fit((target.closest('pre, [data-part="table"]') ?? target) as HTMLElement); });
-  for (const box of boxes) {
+  const sizes = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const box = watched.has(target) ? target as HTMLElement : target.parentElement;
+      if (box) fit(box); // what was inside may have been taken out by now
+    }
+  });
+  for (const box of watched as Set<HTMLElement>) {
     fit(box);
     sizes.observe(box);
     if (box.firstElementChild) sizes.observe(box.firstElementChild);

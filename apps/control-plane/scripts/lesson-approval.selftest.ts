@@ -1,3 +1,4 @@
+// @selftest react-server
 // Lesson approval through the dashboard routes (docs/lessons.md, "Approving lesson
 // changes"): only a same-origin browser request approves; accept from the page is
 // active at once, from anything else it waits; escalate refuses a pending lesson.

@@ -1,3 +1,4 @@
+// @selftest react-server
 // /api/items/render and /api/reports/render serve Markdown only, and only from inside
 // the content and code roots (follow-up to S-01 in the security review). Other
 // extensions are refused with 400 before the file is read; traversal and links that
