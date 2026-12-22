@@ -3,11 +3,11 @@ import { textOf, textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 
 export interface RenameProps {
-  /** Makes the title a button that turns into a field. Gets the new title, in one line and never blank. */
+  /** Makes the title a button that turns into a field. Gets the new title, in one line and never blank; also one that is still being typed when the record changes or the header goes away, so save it for the record it was given with. */
   onRename?: (title: string) => void;
   /** The new title is being saved. The field stays until this ends, or until `title` is the new one. */
   renaming?: boolean;
-  /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins. */
+  /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins, and pass it, like `renaming`, only for the record it is about: a save can fail after another record has come. */
   renameError?: string | null;
 }
 
@@ -19,12 +19,13 @@ const fit = (field: HTMLTextAreaElement) => {
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** The title of a record that can be renamed in place, and what went wrong with it. `record` changing drops an open field. */
+/** The title of a record that can be renamed in place, and what went wrong with it. `record` changing closes an open field, and what was typed goes to the record that it was typed for. */
 export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement | null } | undefined {
-  const [edit, setEdit] = useState<{ record: unknown; text: string; saving: boolean } | null>(null);
+  const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const sent = useRef<string | null>(null);
+  const leave = useRef<(() => void) | null>(null);
   const keepFocus = useLostFocus(() => button.current);
   const id = useId();
   const failed = textOf(renameError);
@@ -54,17 +55,20 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     sizes.observe(el);
     return () => sizes.disconnect();
   }, [open]);
+  // A press on another row takes the focus out of the field, and that saves. Back, and a record that comes by itself, do the same here: the host's function is still the one of the record that goes.
+  useLayoutEffect(() => { leave.current = edit && onRename ? () => save(false) : null; });
+  useLayoutEffect(() => () => leave.current?.(), [record]);
 
-  if (!onRename) return undefined;
   const begin = () => {
     sent.current = null; // or the title that was saved last would close the field at once
-    setEdit({ record, text: now, saving: renaming });
+    setEdit({ record, before: oneLine(now), text: now, saving: renaming });
   };
   /** `again` sends a title once more that could not be saved. */
   const save = (again: boolean) => {
     const next = oneLine(text);
-    if (renaming || (!again && next === sent.current)) return;
-    if (!next || next === now) return setEdit(null);
+    if (!onRename || renaming || (!again && next === sent.current)) return;
+    // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
+    if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
     sent.current = next;
     onRename(next);
   };
@@ -74,8 +78,12 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Enter') save(true);
-    else if (!renaming) setEdit(null);
+    else if (!renaming) {
+      leave.current = null;
+      setEdit(null);
+    }
   };
+  if (!onRename) return undefined;
   const error = failed ? <p key="error" data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null;
   if (!edit) {
     return {
