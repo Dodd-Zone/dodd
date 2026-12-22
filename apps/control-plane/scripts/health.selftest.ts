@@ -145,9 +145,25 @@ async function main() {
       "content/top.md": "x\n",
       "content/a/_template/t.md": "[t](nope-5.md)\n",
       "content/a/tool/node_modules/pkg/README.md": "[t](nope-6.md)\n",
+      "content/a/evidence/copy.md": "[t](nope-7.md)\n",
     });
     const got = brokenMarkdownLinks(ws).broken.map((b) => [b.target, b.kind]).sort();
     assert.deepEqual(got, [["#nowhere", "heading"], ["Other.md", "case"], ["absent-ref.md", "missing"], ["absent.md", "missing"], ["lost.png", "missing"], ["other.md#third", "heading"]].sort());
+  });
+
+  await check("the dashboard's form lets other work through and two calls share one run", async () => {
+    const { brokenMarkdownLinks, brokenMarkdownLinksAsync } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
+    let turns = 0, done = false;
+    const tick = () => { turns += 1; if (!done) setImmediate(tick); };
+    setImmediate(tick);
+    const first = brokenMarkdownLinksAsync(broken, { sliceMs: 0 });
+    assert.equal(brokenMarkdownLinksAsync(broken), first, "one run");
+    assert.deepEqual(await first, brokenMarkdownLinks(broken));
+    done = true;
+    assert.ok(turns > 5, `${turns} turns`);
+    const again = brokenMarkdownLinksAsync(broken);
+    assert.notEqual(again, first, "a later call reads again");
+    await again;
   });
 
   await check("more than 7 days: by the calendar for a date, by the clock for a time", async () => {

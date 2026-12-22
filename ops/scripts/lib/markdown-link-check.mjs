@@ -4,6 +4,7 @@
 // comments, _template, node_modules and dot folders, and report files under ops-runs/ that the content rules leave
 // out.
 // It only reads. A `cache` map kept by the caller spares parsing a file again until its date or size changes.
+// The dashboard uses the Async form, which lets other requests through between short pieces of the work.
 import fs from "node:fs";
 import path from "node:path";
 import { markdownTargets, relativeMarkdownTarget } from "../../../packages/core-lib/src/content-links.mjs";
@@ -95,8 +96,8 @@ function parse(text) {
   return { title, anchors, targets: [...new Set(markdownTargets(prose))] };
 }
 
-/** { broken: [{ file, title, target, kind: "missing" | "case" | "heading", anchor, targetTitle }], files } */
-export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
+/** The check in steps: it yields after each folder, file and link, and returns the result. */
+function* check(ws, cache) {
   const root = path.resolve(ws, "content");
   const modelFile = path.join(ws, "content.yaml");
   const { model } = readContentModel(modelFile, fs.existsSync(modelFile));
@@ -121,16 +122,18 @@ export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
     return hit.parsed;
   };
   const files = [];
-  const walk = (dir, rel) => {
+  const walk = function* (dir, rel) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      // node_modules: a tool kept with a mission brings its packages' own pages.
-      if (entry.name.startsWith(".") || entry.name === "_template" || entry.name === "node_modules") continue;
+      // node_modules: a tool kept with a mission brings its packages' own pages. evidence/: copies of outside
+      // material, which nobody should edit.
+      if (entry.name.startsWith(".") || entry.name === "_template" || entry.name === "node_modules" || (entry.name === "evidence" && entry.isDirectory())) continue;
       const at = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(path.join(dir, entry.name), at);
+      if (entry.isDirectory()) yield* walk(path.join(dir, entry.name), at);
       else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md") && !(at.startsWith("ops-runs/") && !classifyPath(at, model))) files.push(at);
     }
+    yield;
   };
-  walk(root, "");
+  yield* walk(root, "");
 
   const broken = [];
   for (const file of files.sort()) {
@@ -138,6 +141,7 @@ export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
     let doc;
     try { doc = read(abs); } catch { continue; } // gone or locked since the walk
     for (const target of doc.targets) {
+      yield;
       const here = target.startsWith("#");
       const link = here ? { tail: target } : relativeMarkdownTarget(target, file);
       if (!link) continue;
@@ -156,6 +160,38 @@ export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
         found("heading", anchor); // a folder with no README has no heading
       }
     }
+    yield;
   }
   return { broken, files: files.length };
+}
+
+/** { broken: [{ file, title, target, kind: "missing" | "case" | "heading", anchor, targetTitle }], files } */
+export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
+  const steps = check(ws, cache);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** How long one piece of the Async form runs before it gives the turn back. */
+const SLICE_MS = 20;
+const running = new Map();
+
+async function inSlices(steps, sliceMs) {
+  let from = performance.now();
+  for (let step = steps.next(); ; step = steps.next()) {
+    if (step.done) return step.value;
+    if (performance.now() - from >= sliceMs) {
+      await new Promise((resolve) => setImmediate(resolve));
+      from = performance.now();
+    }
+  }
+}
+
+/** The same result without holding the process; calls made while one is running share it. */
+export function brokenMarkdownLinksAsync(ws, { cache = new Map(), sliceMs = SLICE_MS } = {}) {
+  const key = path.resolve(ws);
+  let run = running.get(key);
+  if (!run) running.set(key, run = inSlices(check(ws, cache), sliceMs).finally(() => running.delete(key)));
+  return run;
 }

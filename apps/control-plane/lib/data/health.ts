@@ -8,7 +8,7 @@ import path from "node:path";
 import { pendingGroups } from "@dodd/activation";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
 import { localDate } from "@dodd/tasks/derive";
-import { brokenMarkdownLinks } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
+import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { getContentHealth } from "@/lib/data/content-health";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
@@ -80,8 +80,8 @@ function knowledgeChecks(titles: Map<string, string>): Found & { logs: HealthIte
   };
 }
 
-function fileLinks(): HealthItem[] {
-  return brokenMarkdownLinks(WORKSPACE_ROOT, { cache: linkCache }).broken.map((b) =>
+async function fileLinks(): Promise<HealthItem[]> {
+  return (await brokenMarkdownLinksAsync(WORKSPACE_ROOT, { cache: linkCache })).broken.map((b) =>
     item(b.title, library(b.file), b.kind === "heading"
       ? `No heading "${b.anchor}" in ${b.targetTitle ? `"${b.targetTitle}"` : b.target}`
       : b.kind === "case" ? `${b.target} differs in upper and lower case` : `${b.target} isn't there`));
@@ -117,16 +117,16 @@ export async function loadHealth(now = new Date()): Promise<Health> {
   } catch {
     failed("knowledge", "The lessons and session logs can't be checked.", "lessons-unverified", "lessons", "vault-sources", "known-issues", "loaded-size", "session-logs");
   }
-  const single = (id: CheckId, source: string, reason: string, run: () => HealthItem[]) => {
+  const single = async (id: CheckId, source: string, reason: string, run: () => HealthItem[] | Promise<HealthItem[]>) => {
     try {
-      found[id] = run();
+      found[id] = await run();
     } catch {
       failed(source, reason, id);
     }
   };
-  single("file-links", "links", "The links between files can't be checked.", fileLinks);
-  single("project-files", "projects", "The project files can't be checked.", projectFiles);
-  single("activation", "activation", "The activation state can't be read.", () =>
+  await single("file-links", "links", "The links between files can't be checked.", fileLinks);
+  await single("project-files", "projects", "The project files can't be checked.", projectFiles);
+  await single("activation", "activation", "The activation state can't be read.", () =>
     pendingGroups(WORKSPACE_ROOT).held.map((h) => item(h.name, "/review?tab=history&kind=activation", HELD[h.reason] ?? h.reason)));
   return buildHealth(found, unread);
 }

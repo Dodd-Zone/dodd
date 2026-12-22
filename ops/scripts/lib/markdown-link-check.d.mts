@@ -8,4 +8,7 @@ export interface BrokenMarkdownLink {
   targetTitle: string | null;
 }
 
-export function brokenMarkdownLinks(ws: string, opts?: { cache?: Map<string, unknown> }): { broken: BrokenMarkdownLink[]; files: number };
+export interface MarkdownLinkCheck { broken: BrokenMarkdownLink[]; files: number }
+
+export function brokenMarkdownLinks(ws: string, opts?: { cache?: Map<string, unknown> }): MarkdownLinkCheck;
+export function brokenMarkdownLinksAsync(ws: string, opts?: { cache?: Map<string, unknown>; sliceMs?: number }): Promise<MarkdownLinkCheck>;
