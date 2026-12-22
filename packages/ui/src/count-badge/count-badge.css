@@ -1,0 +1,36 @@
+/* Count badge: the only filled count, for things that need the owner. Needs tokens.css.
+   Knobs: --count-badge-padding. Parts: value, name (for assistive technology).
+   The transparent border shows the badge's edge under forced colours. */
+.dodd-count-badge {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--dodd-size-icon-md);
+  min-height: var(--dodd-size-icon-md);
+  padding: 0 var(--count-badge-padding, calc(var(--dodd-space-xs) + var(--dodd-border-width)));
+  border: var(--dodd-border-width) solid transparent;
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-amber);
+  color: var(--dodd-color-on-emerald);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-count-badge[data-tone='coral'] { background-color: var(--dodd-color-coral); }
+
+.dodd-count-badge[data-state='unavailable'] {
+  background: none;
+  color: var(--dodd-color-text-muted);
+}
+
+.dodd-count-badge > [data-part='name'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

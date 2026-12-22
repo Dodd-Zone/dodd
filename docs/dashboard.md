@@ -131,6 +131,9 @@ The look is Carbon, the v0.50 design system.
   own names (`--surface-*`, `--fg-*`, `--accent`, `--primary`, `--ok`, `--warn`,
   `--danger`, `--info`, `--protected`) pointing at them. Change a color there;
   `scripts/theme.selftest.ts` pins the values.
+- **Lint gates** stop new raw colors, raw controls and legacy classes; today's
+  violations are counted, and no rule's total may go up. `apps/control-plane/gates/README.md` lists the
+  rules and the `gates` and `gates:prune` commands.
 - **Fonts** ship with the dashboard (`app/fonts/`, declared in
   `app/styles/fonts.css`): Space Grotesk for titles, Inter for text, JetBrains Mono
   for ids, digests, code and key hints. Each is under the SIL Open Font License
@@ -477,8 +480,8 @@ a step is its title and status on one row with its task under it, and the contro
 Opening a roadmap only reads. A step's GitHub pull request links show the cached state
 (`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
 says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
-(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first; a merged one
-is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
+(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it says how many
+are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
 them on a timer.
 
 ### Tasks `/tasks`

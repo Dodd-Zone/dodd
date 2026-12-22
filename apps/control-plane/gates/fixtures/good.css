@@ -1,0 +1,3 @@
+.dodd-x { color: var(--dodd-color-text); background: transparent; }
+.dodd-y { --local-gap: 4px; gap: var(--local-gap); border-color: currentcolor; }
+.c-btn { color: color-mix(in srgb, var(--accent) 40%, transparent); }

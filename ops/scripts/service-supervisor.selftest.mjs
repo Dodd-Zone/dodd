@@ -36,9 +36,12 @@ import {
   sleep,
   logDirOf,
   writeJsonAtomic,
+  MAX_LINE,
 } from "./lib/service-supervisor.mjs";
 import { SCHEDULER_BOOTSTRAP, mcpRole, schedulerRole, standinRole, webPlan, writeFixtureWorkspace } from "./lib/service-roles.mjs";
 import { isPidAlive } from "./pack-services.mjs";
+import { APP_TOKEN, CLASSIC_TOKEN, JWT_TOKEN, leftOf, LOOSE_TOKENS, unmasked } from "../../packages/core-lib/src/fixtures/app-token.mjs";
+import { scaling } from "../../packages/core-lib/src/scaling-cost.mjs";
 import { buildRoles } from "./service-supervisor.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -131,6 +134,13 @@ try {
     check("redactLine removes keys, bearer values, tokens, JWTs and home paths", !/SECRETVALUE123|abcdef123456|quoted-secret|sk-ant-abc|sigpart/.test(red.join("\n")) && !red[5].includes(os.homedir()), red.join(" | "));
     check("redactLine removes a known launch token and caps line length", !redactLine("x PLANTED-LAUNCH-TOKEN y", { secrets: ["PLANTED-LAUNCH-TOKEN"] }).includes("PLANTED") && redactLine("a".repeat(5000)).length <= 1001);
 
+    const bad = unmasked((line) => redactLine(line), LOOSE_TOKENS);
+    check("redactLine leaves no piece of a GitHub app token, in any place or at any cut", bad.length === 0, bad[0]);
+    check("redactLine masks an app token that crosses the line cap", [900, 940, 960, 980, 995].every((at) => leftOf(APP_TOKEN, redactLine(`${"x".repeat(at)} ${APP_TOKEN}`)).length === 0));
+    check("redactLine masks a key joined to an app token, and every GitHub prefix", redactLine(`sk-fake12345-${APP_TOKEN} end`) === "<redacted-key> end" && ["p", "o", "u", "s", "r"].every((c) => redactLine(`gave gh${c}_${"fake1234"} back`) === "gave <redacted-key> back"));
+    const cost = scaling((line) => redactLine(line), (n) => "eyJ-".repeat(n / 4), 1 << 12);
+    check(`redactLine: cost of a long run of token characters scales linearly (${cost.text})`, cost.linear);
+
     const logFile = path.join(tmpRoot, "bounded", "x.log");
     const log = new BoundedLog(logFile, 4096);
     for (let i = 0; i < 400; i++) log.write(`line ${i} ${"y".repeat(60)}`);
@@ -164,6 +174,29 @@ try {
     // held is a stale record (for example pid reuse after a crash).
     check("lease: a record whose live pid holds no lock is stale and recovered", acquireSchedulerLease(lease, { instanceId: "d" }).ok && readJson(lease).instanceId === "d");
     releaseSchedulerLease(lease, "d");
+  }
+
+  // A line that grows too long loses its start: whatever that cut leaves of a token must not reach the log.
+  {
+    const { workspace: ws } = newWorkspace();
+    const words = "word ".repeat(700);
+    const parts = [];
+    // The log keeps the last MAX_LINE characters: the cut falls `left` characters before the token's end.
+    for (const [token, step] of [[APP_TOKEN, 2], [`\u001b[38;2;10;20;30m${CLASSIC_TOKEN}`, 5], [JWT_TOKEN, 5]]) {
+      for (let left = 1; left <= token.length + 4; left += step) parts.push([`${words}and ${token}${" end".repeat(300).slice(0, MAX_LINE - left)}`, "\n"]);
+    }
+    // The cut and the end of the word in different chunks.
+    for (const at of [20, 40, 60]) parts.push([`${words}${"x".repeat(1200)}${APP_TOKEN.slice(0, at)}`, `${APP_TOKEN.slice(at)} after the word\n`]);
+    const file = path.join(ws, "lines.json");
+    fs.writeFileSync(file, JSON.stringify(parts));
+    const script = "const w = (ms) => new Promise((r) => setTimeout(r, ms)); (async () => { for (const l of JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))) for (const p of l) { process.stdout.write(p); await w(12); } process.stdout.write('all lines written\\n'); setInterval(() => {}, 1000); })()";
+    const lines = [];
+    await supervise({ workspace: ws, echo: (_, line) => lines.push(line), roles: [{ name: "lines", kind: "mcp", stop: "kill", verifiable: false, build: () => ({ command: process.execPath, args: ["-e", script, file], cwd: ws, env: {} }), probe: async () => ({ ok: true }) }] });
+    await eventually(() => lines.some((l) => l.includes("all lines written")), 20000);
+    const left = lines.filter((l) => [APP_TOKEN, CLASSIC_TOKEN, JWT_TOKEN].some((t) => leftOf(t, l).length));
+    check("a long line cut inside a token leaves no piece of it in the log", lines.some((l) => l.includes("all lines written")) && left.length === 0, `${left.length} lines, ${left[0]?.slice(0, 120)}`);
+    const cutLines = lines.filter((l) => l.startsWith("[out] \u2026"));
+    check("the end of a long line stays in the log, marked as cut", cutLines.length > parts.length / 2 && cutLines.some((l) => l.endsWith("after the word")) && cutLines.some((l) => l.includes(" end end end")), `${cutLines.length} of ${parts.length}`);
   }
 
   // ---------------------------------------------------------------- tier 2 ----

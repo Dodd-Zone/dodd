@@ -1,9 +1,10 @@
 import { createElement, type ElementType, type ReactElement } from 'react';
 import type { El } from './markup.ts';
 
-/** An attribute name as a React prop: `class` and the SVG presentation names change; aria-*, data-* stay. */
+/** An attribute name as a React prop: `class`, `tabindex` and the SVG presentation names change; aria-*, data-* stay. */
 export function reactName(name: string): string {
   if (name === 'class') return 'className';
+  if (name === 'tabindex') return 'tabIndex';
   if (name.startsWith('aria-') || name.startsWith('data-')) return name;
   return name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 }

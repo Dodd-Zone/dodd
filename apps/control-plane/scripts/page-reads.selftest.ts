@@ -63,8 +63,20 @@ void (async () => {
   const view = () => withPrStates(path.join(root, ".dodd"), getRoadmap(path.join(root, "content"), path.join(root, ".dodd"), "reads")!);
   const link = () => view().roadmap.streams[0].phases[0].items[0].linkStates?.[PR];
   assert.equal(prSummary(view().prs, () => "x"), "Pull request states not checked yet");
-  put(".dodd/cache/github-inbound.json", JSON.stringify({ fetchedAt: "2026-12-01T00:00:00Z", data: { rows: [{ type: "pr", url: PR, meta: { state: "open", ci: "success" } }] } }));
+  // The Inbound file as dodd-pack-github writes it.
+  const inbound = (data: unknown) => put(".dodd/cache/github-inbound.json", JSON.stringify({ key: "github", data }));
+  const row = { source: "github", type: "pr-mine", url: PR, title: "Change", meta: { repo: "acme/reads", pr: "1", state: "OPEN", draft: false, ci: "SUCCESS", comments: 0, unresolved: 0 } };
+  inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [{ source: "github", type: "issue", url: PR, meta: { state: "closed" } }, row] });
   assert.equal(view().prs.checkedAt, "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(link(), { state: "open", draft: false, ci: "SUCCESS" });
+  // A file that is not in that shape is ignored: the page renders, and a file without its own time never looks fresh.
+  for (const data of [null, 3, { fetchedAt: "2026-12-01T00:00:00Z", rows: { 0: row } }, { rows: [row] }, { fetchedAt: "soon", rows: [row] }, { fetchedAt: "2026-12-01T00:00:00Z", rows: [null, 5, { ...row, url: 7 }, { ...row, type: {} }, { ...row, meta: null }, { ...row, meta: { state: 1 } }] }]) {
+    inbound(data);
+    assert.equal(prSummary(view().prs, () => "x"), "Pull request states not checked yet", JSON.stringify(data));
+  }
+  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: 1, checkedAt: 2 }, other: null }));
+  assert.equal(view().prs.known, 0, "a damaged entry was never checked");
+  inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [row] });
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-12-02T00:00:00Z" } }));
   assert.equal(link()?.state, "merged", "a later check wins over the older Inbound row");
   assert.equal(prSummary(view().prs, () => "3d ago"), "Pull requests merged, checked 3d ago");
@@ -77,11 +89,42 @@ void (async () => {
   process.env.PATH = path.join(root, "no-bin");
   try {
     const answer = await (await prStatus.POST(new Request("http://localhost/api/roadmaps/pr-status", { method: "POST", body: JSON.stringify({ slug: "reads", force: true }) }))).json();
-    assert.deepEqual(answer, { updated: 0, total: 1, failed: 1, error: "GitHub CLI (gh) is not installed, so nothing could be checked." });
+    assert.deepEqual(answer, { updated: 0, total: 1, failed: 1, left: 0, error: "GitHub CLI (gh) is not installed, so nothing could be checked." });
   } finally {
     process.env.PATH = saved;
   }
   assert.equal(fs.readFileSync(path.join(root, ".dodd", "cache", "roadmap-prs.json"), "utf8"), "{}");
+
+  // A long roadmap: 26 links that always fail and 30 that answer. Every press says what it left, and the
+  // failing ones do not keep the others from being reached. gh writes down each call.
+  const calls = path.join(root, "calls.txt");
+  put("gh.mjs", `import fs from "node:fs";\nconst n = Number(process.argv[4]);\nfs.appendFileSync(${JSON.stringify(calls)}, n + "\\n");\nif (n >= 100 && n < 200) process.exit(1);\nconsole.log(JSON.stringify({ state: "OPEN", isDraft: false }));\n`);
+  process.env.DODD_GH_BIN = path.join(root, "gh.mjs");
+  const url = (n: number) => `https://github.com/acme/reads/pull/${n}`;
+  const roadmapOf = (slug: string, numbers: number[]) => put(`content/roadmaps/${slug}/streams/a.yaml`, `stream: a\ntitle: Work\nphases:\n  - id: "1"\n    title: Ship\n    items:\n      - { step: "1.1", title: Change, status: doing, links: [${numbers.map((n) => JSON.stringify(url(n))).join(", ")}] }\n`);
+  const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+  const refresh = async (slug: string) => (await prStatus.POST(new Request("http://localhost/api/roadmaps/pr-status", { method: "POST", body: JSON.stringify({ slug, force: true }) }))).json();
+  const cached = () => Object.keys(JSON.parse(fs.readFileSync(path.join(root, ".dodd", "cache", "roadmap-prs.json"), "utf8")));
+  roadmapOf("long", [...range(100, 26), ...range(200, 30)]);
+  roadmapOf("short", [300]);
+  const first = await refresh("long");
+  assert.deepEqual([first.updated, first.failed, first.left], [0, 25, 31]);
+  assert.equal(first.note, "Checked 25 pull requests, 31 left: press Refresh again.");
+  const second = await refresh("long");
+  assert.deepEqual([second.updated, second.failed, second.left], [24, 1, 6]);
+  const third = await refresh("long");
+  assert.equal(third.left, 0, "the third press reaches the last ones");
+  assert.equal(third.note, undefined);
+  assert.equal(cached().filter((u) => /\/2\d\d$/.test(u)).length, 30, "every one that answers has a state");
+
+  // Two tabs share one run, and a Refresh of another roadmap at the same time loses nothing.
+  put(".dodd/cache/roadmap-prs.json", "{}");
+  roadmapOf("wide", range(400, 12));
+  fs.writeFileSync(calls, "");
+  const [one, two] = await Promise.all([refresh("wide"), refresh("wide"), refresh("short")]);
+  assert.deepEqual(one, two);
+  assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 13, "each pull request was asked for once");
+  assert.equal(cached().length, 13, "both roadmaps' states are kept");
 
   feed.close();
   console.log("page-reads selftest: ok");

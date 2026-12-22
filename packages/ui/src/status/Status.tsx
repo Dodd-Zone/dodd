@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
 import { toReact } from '../react.ts';
-import { statusTree, type StatusKind, type StatusOptions } from './glyphs.ts';
+import { statusTree, type StatusName, type StatusOptions } from './glyphs.ts';
 
 export interface StatusProps extends StatusOptions {
-  kind: StatusKind;
+  /** One of the eight statuses, or a tone that borrows a glyph. A label from data goes through `statusOf` first. */
+  kind: StatusName;
 }
 
 /** Status: glyph plus word in its colour, no fill (D33). Style it with `status.css`. */

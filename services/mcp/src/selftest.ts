@@ -695,6 +695,67 @@ try {
     check(`and a text that keeps its body replaces it`, !r.err && readFileSync(file, "utf8").includes("And mine."), JSON.stringify(r.v));
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "A log only this session is named in.") }));
     check(`a ${kind} only this session is named in is rewritten`, !r.err && r.v.replaced === true, JSON.stringify(r.v));
+    // The caller's own id is read in the whole frontmatter, in any list form.
+    writeFileSync(file, sharedText);
+    const pastHead = `notes: "${"x".repeat(2100)}"\nsession_ids: [${a2}, ${a3}]\n`;
+    for (const dry_run of [true, false]) {
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(pastHead, "Without me."), dry_run }));
+      check(`a ${kind} whose list past 2000 characters leaves out the caller is refused${dry_run ? " in a dry run" : ""}`, r.err && /names another session/.test(r.v.error) && readFileSync(file, "utf8") === sharedText, JSON.stringify(r.v));
+    }
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_ids: [${a2},\n  ${a3},\n  ${a1}]\n`, "All three.") }));
+    check(`a ${kind} naming the caller further down a list over several lines is accepted, with a row every reader sees`, !r.err && readFileSync(file, "utf8").startsWith(`---\nsession_id: ${a1}\n`), JSON.stringify(r.v));
+    writeFileSync(file, covers(`session_id: ${a1}\n`, "Mine."));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id:\n- ${a1}\n`, "A list under the single key.") }));
+    check(`a ${kind} listing the caller under session_id gets no second session_id key`, !r.err && readFileSync(file, "utf8").startsWith(`---\nsession_ids: [${a1}]\ntype: session\nsession_id:\n`), JSON.stringify(r.v));
+    // Both keys are taken and the caller stands in neither, or only where YAML alone finds it.
+    const mine = readFileSync(file, "utf8");
+    for (const [form, rows] of Object.entries({
+      "both id keys empty": "session_id:\nsession_ids: []\n",
+      "the caller only in a list without indent": `session_id: ${a2}\nsession_ids:\n- ${a2}\n- ${a1}\n`,
+    })) {
+      for (const dry_run of [true, false]) {
+        r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(rows, "Who am I?"), dry_run }));
+        check(`a ${kind} with ${form} is refused, saying which row to add${dry_run ? " in a dry run" : ""}`, r.err && r.v.error.includes(`session_id: ${a1}`) && readFileSync(file, "utf8") === mine, JSON.stringify(r.v));
+      }
+    }
+    // A text that opens with a rule: closed or not, the caller can be read and the text stays.
+    rmSync(file);
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: "---\n\nNo second rule.\n" }));
+    check(`a ${kind} that opens with a rule nothing closes gets frontmatter above it`, !r.err && readFileSync(file, "utf8") === `---\nsession_id: ${a1}\n---\n\n---\n\nNo second rule.\n`, JSON.stringify(r.v));
+    rmSync(file);
+    const prose = "---\nSome words.\n---\n\nMore words.\n";
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: prose }));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
+    check(`a ${kind} that opens with prose between rules can be sent again with an addition`, !r.err && ["Some words.", "More words.", "And an addition."].every((x) => readFileSync(file, "utf8").includes(x)), JSON.stringify(r.v));
+    // Broken YAML: any other row that can name a session makes the list incomplete.
+    for (const [form, rows] of Object.entries({
+      "an indented key": `session_id: ${a1}\ntitle: Fix: x\n  session_id: ${a2}\n`,
+      "a quoted key": `title: Fix: x\nsession_id: ${a1}\n"session_id": ${a2}\n`,
+      "a spaced colon": `title: Fix: x\nsession_id: ${a1}\nsession_ids : [${a2}]\n`,
+      "list rows below an inline id": `title: Fix: x\nsession_id: ${a1}\n\n  - ${a2}\n`,
+      "list rows without indent below an inline id": `title: Fix: x\nsession_ids: ${a1}\n# others\n- ${a2}\n`,
+    })) {
+      const hidden = covers(rows, "Notes of two.");
+      writeFileSync(file, hidden);
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Only mine.") }));
+      check(`a ${kind} with broken YAML and a second session under ${form} is not replaced without its text`, r.err && readFileSync(file, "utf8") === hidden, JSON.stringify(r.v));
+    }
+    writeFileSync(file, covers(`title: Fix: x\nsession_id: ${a1}\ndate: 2026-11-19\n`, "Mine alone."));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Mine again.") }));
+    check(`a ${kind} with broken YAML and one plain row of the caller is rewritten without the old text`, !r.err && !readFileSync(file, "utf8").includes("Mine alone."), JSON.stringify(r.v));
+    // Frontmatter that cannot be read: what the refusal asks for is accepted.
+    const broken = "---\ntitle: Fix: x\n---\n\n# Old\n\nSomebody's notes.\n";
+    writeFileSync(file, broken);
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "Only mine.") }));
+    check(`the refusal of a ${kind} with unreadable frontmatter asks for new frontmatter above the old text`, r.err && /new frontmatter first/.test(r.v.error) && /whole text/.test(r.v.error) && readFileSync(file, "utf8") === broken, JSON.stringify(r.v));
+    for (const dry_run of [true, false]) {
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: `${broken}\nAnd mine.\n`, dry_run }));
+      check(`a ${kind} that sends the unreadable old text first and adds to it is accepted${dry_run ? " in a dry run" : ""}`, !r.err, JSON.stringify(r.v));
+    }
+    check(`and every old line of that ${kind} is still there`, readFileSync(file, "utf8") === `---\nsession_id: ${a1}\n${broken.slice(4)}\nAnd mine.\n`);
+    writeFileSync(file, broken);
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: `---\ntype: session\nschema: 3\nharness: claude-code\ndate: 2026-11-19\nstatus: complete\nsession_ids: [${a1}]\n---\n\n${broken}\nAnd mine.\n` }));
+    check(`a ${kind} with new schema 3 frontmatter above the unreadable old text is accepted`, !r.err && readFileSync(file, "utf8").includes(broken), JSON.stringify(r.v));
   }
   const many = Array.from({ length: 60 }, (_, i) => `cccc${String(i).padStart(4, "0")}-0000-1111-2222-333344445555`);
   r = res(writeSessionLog(lw, { session_id: a1, kind: "summary", content: covers(`session_id: ${a1}\nsession_ids: [${many.join(", ")}]\n`, "Many.") }));

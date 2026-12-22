@@ -39,7 +39,7 @@ packages/run-state/      SQLite run history (better-sqlite3 + drizzle)
 packages/claude-runner/  builds and runs `claude -p` for Claude jobs
 packages/tasks/          tasks, brain dump, comments, decisions, activity, session tracking
 packages/view-kit/       the plain script and stylesheet inlined into sandboxed project reports and apps (no build step)
-packages/ui/             component library foundation: design tokens, a vendored Tabler icon subset, the status glyphs and the first action components, shared by the dashboard (React) and the View Kit (plain HTML); TS source, committed generated files (packages/ui/README.md)
+packages/ui/             component library foundation: design tokens, a vendored Tabler icon subset, the status glyphs and the action components, shared by the dashboard (React) and the View Kit (plain HTML); TS source, committed generated files (packages/ui/README.md)
 packages/roadmaps/       dynamic roadmaps (content/roadmaps/) joined with tasks, presence, and decisions
 packages/lessons/        lessons, the lesson queue, session-log checks, knowledge health, sources (plain ESM; docs/lessons.md)
 modules/                 core modules: briefing, github, inbound, dodd-improve, notify, upstream-watch

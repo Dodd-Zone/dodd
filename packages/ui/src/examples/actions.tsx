@@ -2,6 +2,13 @@
 // The self-test, the browser tests and the examples page all draw from this list.
 import { useState, type ReactElement } from 'react';
 import { Button, BUTTON_VARIANTS, type ButtonVariant } from '../button/Button.tsx';
+import { InlineConfirm, type InlineConfirmProps } from '../confirm/InlineConfirm.tsx';
+import { CopyButton } from '../copy/CopyButton.tsx';
+import { copyButtonHtml, copyButtonTree, type CopyButtonOptions } from '../copy/tree.ts';
+import { Menu } from '../menu/Menu.tsx';
+import { Path } from '../path/Path.tsx';
+import { pathHtml, pathTree, type PathOptions } from '../path/tree.ts';
+import { toReact } from '../react.ts';
 import { textLinkHtml, type TextLinkOptions } from '../text-link/tree.ts';
 import { TextLink } from '../text-link/TextLink.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
@@ -12,6 +19,8 @@ export interface Example {
   node: ReactElement;
   /** The plain form, for a component the View Kit uses too: the same markup as `node`. */
   html?: string;
+  /** A class for the box around it on the examples page. */
+  frame?: string;
 }
 
 /** What an example reports when it is used; the browser tests read the list. */
@@ -72,4 +81,103 @@ const tooltips: Example[] = [
   },
 ];
 
-export const actionExamples: readonly Example[] = [...buttons, ...links, ...tooltips];
+const FILE = '~/work/atlas-studio/content/projects/atlas/project.yaml';
+const refuse = () => Promise.reject(new Error('no clipboard'));
+
+const copies: Example[] = [
+  { name: 'idle', options: { value: FILE, label: 'Copy path' } },
+  { name: 'copied', options: { value: FILE, label: 'Copy path', state: 'copied' as const } },
+  { name: 'failed', options: { value: FILE, label: 'Copy path', state: 'failed' as const } },
+].map(({ name, options }: { name: string; options: CopyButtonOptions }) => ({
+  component: 'Copy button',
+  name,
+  // A state that only a press leads to is drawn from the same tree.
+  node: options.state ? toReact(copyButtonTree(options)) : <CopyButton {...options} onResult={emit} />,
+  html: copyButtonHtml(options),
+}));
+copies.push(
+  { component: 'Copy button', name: 'beside its value', node: <span className="ex-field"><code>pnpm --filter atlas build</code><CopyButton value="pnpm --filter atlas build" label="Copy command" /></span> },
+  { component: 'Copy button', name: 'clipboard refused', node: <CopyButton value={FILE} label="Copy path" write={refuse} onResult={emit} /> },
+);
+
+const path = (name: string, options: PathOptions, frame = ''): Example => ({
+  component: 'Path',
+  name,
+  node: options.state ? toReact(pathTree(options)) : <Path {...options} onResult={emit} />,
+  html: pathHtml(options),
+  frame,
+});
+
+const paths: Example[] = [
+  path('file', { path: FILE }),
+  path('copied', { path: FILE, state: 'copied' }),
+  path('copy failed', { path: FILE, state: 'failed' }),
+  path('folder', { path: '~/work/atlas-studio/content/projects/atlas' }),
+  path('folder with a trailing separator', { path: '/srv/atlas/content/projects/' }),
+  path('short, shown whole', { path: 'atlas/project.yaml' }),
+  path('Windows', { path: 'D:\\work\\atlas-studio\\projects\\atlas\\project.yaml' }),
+  path('network share', { path: '\\\\studio\\shared\\atlas\\reports\\week 51.md' }),
+  path('root', { path: '/' }),
+  path('without copy', { path: FILE, copy: false }),
+  path('missing', { path: '~/work/atlas-studio/content/projects/atlas/old-notes.md', missing: true }),
+  path('long name', { path: '/srv/atlas/content/reports/2026-12-weekly-payout-report-for-every-region-final.md' }, 'ex-narrow'),
+  { component: 'Path', name: 'clipboard refused', node: <Path path={FILE} write={refuse} onResult={emit} /> },
+];
+
+export const ITEMS = [
+  { id: 'settings', label: 'Task settings', icon: 'settings' },
+  { id: 'link', label: 'Copy link', icon: 'copy' },
+  { id: 'trash', label: 'Move to trash', icon: 'trash', destructive: true },
+] as const;
+
+const menus: Example[] = [
+  { component: 'Menu', name: 'closed', node: <Menu items={ITEMS} onSelect={emit} /> },
+  { component: 'Menu', name: 'open', node: <Menu items={ITEMS} onSelect={emit} defaultOpen label="Task actions" />, frame: 'ex-tall' },
+];
+
+/** A record row with the confirm at its end. `busyOnConfirm`: the work runs until the page's `doddDone` is called. */
+function ConfirmRow({ code, title, busyOnConfirm, ...confirm }: Omit<InlineConfirmProps, 'onConfirm'> & { code: string; title: string; busyOnConfirm?: boolean }): ReactElement {
+  const [busy, setBusy] = useState(confirm.busy ?? false);
+  const run = () => {
+    emit(`confirm ${code}`);
+    if (!busyOnConfirm) return;
+    setBusy(true);
+    (globalThis as { doddDone?: () => void }).doddDone = () => setBusy(false);
+  };
+  return (
+    <div className="ex-row">
+      <span><code>{code}</code> {title}</span>
+      <InlineConfirm {...confirm} busy={busy} onConfirm={run} onOpenChange={(open) => emit(`${code} ${open ? 'opens' : 'closes'}`)} />
+    </div>
+  );
+}
+
+const run = { question: 'Run now? This spends Claude tokens.', confirmLabel: 'Run', busyLabel: 'Starting…', trigger: <Button>Run now</Button> };
+const trash = { question: 'Move to trash? You can restore it in Task settings.', confirmLabel: 'Confirm', tone: 'destructive' as const };
+
+/** The host opens the question from a menu, so there is no trigger of its own. */
+function TrashFromMenu(): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ex-row">
+      <Menu items={ITEMS} onSelect={(id) => setOpen(id === 'trash')} />
+      <InlineConfirm {...trash} open={open} onOpenChange={setOpen} onConfirm={() => emit('trash')} />
+    </div>
+  );
+}
+
+const confirms: Example[] = [
+  { name: 'idle', node: <ConfirmRow code="ATLAS" title="night-reconcile" {...run} tone="cost" busyOnConfirm /> },
+  { name: 'cost', node: <ConfirmRow code="ORBIT" title="night-reconcile" {...run} tone="cost" defaultOpen /> },
+  { name: 'busy', node: <ConfirmRow code="NOVA" title="night-reconcile" {...run} busy /> },
+  { name: 'plain', node: <ConfirmRow code="LYRA" title="dodd-core v2.4.1" question="Update now? The dashboard restarts for about 30 seconds." confirmLabel="Update" defaultOpen trigger={<Button>Update now</Button>} /> },
+  { name: 'destructive', node: <ConfirmRow code="ATLAS-142" title="Retry failed payouts" {...trash} defaultOpen trigger={<Button variant="destructive">Delete</Button>} /> },
+  { name: 'opened from a menu', node: <TrashFromMenu /> },
+].map((e) => ({ component: 'Inline confirm', frame: 'ex-wide', ...e }));
+confirms.push({
+  component: 'Inline confirm',
+  name: 'in a side panel',
+  node: <div className="ex-panel"><InlineConfirm {...run} question="Run now? Each run spends tokens (last run: 0.4M)" tone="cost" layout="stacked" defaultOpen onConfirm={() => emit('panel')} /></div>,
+});
+
+export const actionExamples: readonly Example[] = [...buttons, ...copies, ...links, ...confirms, ...menus, ...tooltips, ...paths];

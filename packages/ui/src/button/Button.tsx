@@ -1,5 +1,5 @@
 'use client';
-import { Children, useId, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { Children, isValidElement, useId, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { Icon } from '../icons/Icon.tsx';
 import type { IconName } from '../icons/svg.ts';
 import { toReact } from '../react.ts';
@@ -12,8 +12,14 @@ export type ButtonVariant = (typeof BUTTON_VARIANTS)[number];
 
 /** Text, icon and text, or an icon alone, which needs a name. */
 type ButtonContent =
-  | { children: Exclude<ReactNode, null | undefined | boolean>; icon?: IconName; label?: never }
-  | { icon: IconName; label: string; children?: never };
+  | {
+      children: Exclude<ReactNode, null | undefined | boolean>;
+      icon?: IconName;
+      label?: never;
+      /** A longer name for a button repeated in rows: "Run now, night-reconcile". It must contain the visible text. While `busyLabel` shows, that is the name. */
+      'aria-label'?: string;
+    }
+  | { icon: IconName; label: string; children?: never; 'aria-label'?: never };
 
 type NativeProps = Omit<ComponentPropsWithRef<'button'>, 'children' | 'disabled' | 'title' | 'aria-label' | 'aria-disabled' | 'aria-busy'>;
 
@@ -30,6 +36,11 @@ export type ButtonProps = NativeProps & ButtonContent & {
   disabledReason?: string;
 };
 
+const plain = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+/** The pieces of visible text in a node, as far as they are written there. */
+const textsIn = (node: ReactNode): string[] =>
+  Children.toArray(node).flatMap((c) => (isValidElement<{ children?: ReactNode }>(c) ? textsIn(c.props.children) : [plain(String(c))]));
+
 const hasText = (node: ReactNode): boolean => Children.toArray(node).some((c) => typeof c !== 'string' || c.trim() !== '');
 
 /**
@@ -37,7 +48,7 @@ const hasText = (node: ReactNode): boolean => Children.toArray(node).some((c) =>
  * keep keyboard focus (aria-disabled, not the disabled attribute), so the reason can be reached and focus is not lost.
  */
 export function Button(props: ButtonProps): ReactElement {
-  const { variant = 'secondary', size = 'control', icon, label, children, busy = false, busyLabel, disabledReason, className, onClick, type = 'button', ...rest } = props;
+  const { variant = 'secondary', size = 'control', icon, label, children, busy = false, busyLabel, disabledReason, className, onClick, type = 'button', 'aria-label': longName, ...rest } = props;
   const iconOnly = !hasText(children);
   const name = label?.trim();
   if (iconOnly && !(icon && name)) throw new Error('Button: an icon-only button needs an icon and a label (its accessible name)');
@@ -53,6 +64,10 @@ export function Button(props: ButtonProps): ReactElement {
     e.stopPropagation();
   };
   const showsBusyLabel = busy && Boolean(busyLabel);
+  // Someone who speaks the words on the button must reach it, so a longer name has to hold them.
+  if (!iconOnly && longName !== undefined && !textsIn(children).every((text) => plain(longName).includes(text))) {
+    throw new Error(`Button: the aria-label "${longName}" must contain the visible text of the button`);
+  }
   return (
     <span
       className={className ? `dodd-button ${className}` : 'dodd-button'}
@@ -67,7 +82,7 @@ export function Button(props: ButtonProps): ReactElement {
         type={type}
         className="dodd-focus"
         data-part="control"
-        aria-label={iconOnly ? name : undefined}
+        aria-label={iconOnly ? name : showsBusyLabel ? undefined : longName}
         aria-busy={busy || undefined}
         aria-disabled={refused || undefined}
         aria-describedby={[rest['aria-describedby'], disabledReason && reasonId].filter(Boolean).join(' ') || undefined}

@@ -27,24 +27,25 @@ function readJson(file: string): unknown {
 
 export function readPrCacheFile(stateDir: string): Record<string, CachedPr> {
   const doc = readJson(prCacheFile(stateDir));
-  return doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as Record<string, CachedPr>) : {};
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return {};
+  // An entry someone or something else damaged is one that was never checked.
+  return Object.fromEntries(Object.entries(doc as Record<string, CachedPr | null>).filter((e): e is [string, CachedPr] => typeof e[1]?.state === "string" && typeof e[1].checkedAt === "string"));
 }
 
-/** When each pull request of the Inbound GitHub cache was fetched. */
-function inboundTimes(stateDir: string): Map<string, string> {
-  const file = path.join(stateDir, "cache", "github-inbound.json");
-  const doc = readJson(file) as { fetchedAt?: unknown; data?: { rows?: { type?: string; url?: string }[] } } | null;
-  const out = new Map<string, string>();
-  if (!doc?.data?.rows) return out;
-  let at = typeof doc.fetchedAt === "string" ? doc.fetchedAt : "";
-  if (!at) {
-    try {
-      at = fs.statSync(file).mtime.toISOString();
-    } catch {
-      return out;
-    }
+/**
+ * The pull requests of the Inbound cache as the GitHub pack writes it: { key, data: { fetchedAt, rows } }, a row's type
+ * `pr-mine` or `pr-review`. Another module's file, so nothing in it is trusted; without its own time no row counts
+ * (the file's modified time would make a copied file look fresh).
+ */
+function readInbound(stateDir: string): Record<string, CachedPr & { ci?: string }> {
+  const data = (readJson(path.join(stateDir, "cache", "github-inbound.json")) as { data?: { fetchedAt?: unknown; rows?: unknown } } | null)?.data;
+  const at = data?.fetchedAt;
+  if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || !Array.isArray(data?.rows)) return {};
+  const out: Record<string, CachedPr & { ci?: string }> = {};
+  for (const row of data.rows as ({ type?: unknown; url?: unknown; meta?: { state?: unknown; ci?: unknown; draft?: unknown } | null } | null)[]) {
+    if (typeof row?.type !== "string" || !/^pr(-|$)/.test(row.type) || typeof row.url !== "string" || typeof row.meta?.state !== "string") continue;
+    out[row.url.toLowerCase()] = { state: row.meta.state.toLowerCase(), draft: row.meta.draft === true, checkedAt: at, ...(typeof row.meta.ci === "string" ? { ci: row.meta.ci } : {}) };
   }
-  for (const row of doc.data.rows) if (row?.type === "pr" && row.url) out.set(row.url.toLowerCase(), at);
   return out;
 }
 
@@ -65,33 +66,25 @@ export interface PrFreshness {
 
 /**
  * The roadmap with the newer of the two cached states on each link, and the age of what it shows.
- * The roadmap store prefers the Inbound cache, so a later Refresh would not show without this.
+ * The roadmap store knows neither the times nor the pack's row types, so it can't choose.
  * The given roadmap is not changed (it is memoized).
  */
 export function withPrStates(stateDir: string, roadmap: ResolvedRoadmap): { roadmap: ResolvedRoadmap; prs: PrFreshness } {
   const urls = roadmapPrUrls(roadmap);
   const cache = readPrCacheFile(stateDir);
-  const inbound = inboundTimes(stateDir);
-  const newer = new Map<string, CachedPr>();
-  const shownAt = new Map<string, { at: string; state: string }>();
-  const linked = new Map<string, PrStatusSnapshot>();
-  for (const s of roadmap.streams) for (const p of s.phases) for (const it of p.items) for (const [u, v] of Object.entries(it.linkStates ?? {})) linked.set(u, v);
+  const inbound = readInbound(stateDir);
+  const newer = new Map<string, CachedPr & { ci?: string }>();
   for (const url of urls) {
     const own = cache[url.toLowerCase()];
-    const inboundAt = inbound.get(url.toLowerCase());
-    if (own?.state && (!inboundAt || Date.parse(own.checkedAt) > Date.parse(inboundAt))) {
-      newer.set(url, own);
-      shownAt.set(url, { at: own.checkedAt, state: own.state });
-    } else {
-      const state = linked.get(url)?.state;
-      if (inboundAt && state) shownAt.set(url, { at: inboundAt, state });
-    }
+    const other = inbound[url.toLowerCase()];
+    const hit = own && other ? (Date.parse(own.checkedAt) > Date.parse(other.checkedAt) ? own : other) : (own ?? other);
+    if (hit) newer.set(url, hit);
   }
   const overlay = (states: Record<string, PrStatusSnapshot> | undefined, links: string[]) => {
     const out = { ...states };
     for (const u of links) {
       const hit = newer.get(u);
-      if (hit) out[u] = { state: hit.state, draft: hit.draft, ci: states?.[u]?.state === hit.state ? states[u].ci : undefined };
+      if (hit) out[u] = { state: hit.state, draft: hit.draft, ci: hit.ci ?? (states?.[u]?.state === hit.state ? states[u].ci : undefined) };
     }
     return Object.keys(out).length ? out : undefined;
   };
@@ -102,13 +95,13 @@ export function withPrStates(stateDir: string, roadmap: ResolvedRoadmap): { road
       phases: s.phases.map((p) => ({ ...p, items: p.items.map((it) => ({ ...it, linkStates: overlay(it.linkStates, it.links ?? []) })) })),
     })),
   };
-  const shown = [...shownAt.values()].filter((v) => Number.isFinite(Date.parse(v.at)));
+  const shown = [...newer.values()].filter((v) => Number.isFinite(Date.parse(v.checkedAt)));
   const open = shown.filter((v) => v.state !== "merged");
-  const times = (open.length ? open : shown).map((v) => Date.parse(v.at));
+  const times = (open.length ? open : shown).map((v) => Date.parse(v.checkedAt));
   const at = times.length ? (open.length ? Math.min(...times) : Math.max(...times)) : null;
   return {
     roadmap: merged,
-    prs: { total: urls.length, known: shownAt.size, checkedAt: at === null ? null : new Date(at).toISOString(), allMerged: shown.length > 0 && !open.length },
+    prs: { total: urls.length, known: shown.length, checkedAt: at === null ? null : new Date(at).toISOString(), allMerged: shown.length > 0 && !open.length },
   };
 }
 
