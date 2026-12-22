@@ -40,7 +40,8 @@ const DECLARATION = 'launch-adapter.json';
  * Whether `start` may skip the separate `check`: the adapter's own `launch-adapter.json`, beside its entry, says
  * its `start` makes the same checks, and both that file and the entry are among the bytes the pack lock pins.
  * So a launcher outside a contract pack, without a lock, or with a pin that does not cover the two keeps the
- * separate round. The gate has already admitted the module (not held). Any doubt or error: false.
+ * separate round. The bytes are compared with the pin here again, after the file was read: the gate compares
+ * nothing for a pack that is also the core folder, and a file can change after it. Any doubt or error: false.
  */
 async function pinnedChecksOnStart(ws, root, entry) {
   try {
@@ -55,9 +56,10 @@ async function pinnedChecksOnStart(ws, root, entry) {
     const pack = gate.packDirOf(root);
     const manifest = pack && gate.classifyPackFolder(pack).manifest;
     if (!manifest) return false;
-    // With a pin, the gate above has already compared the installed bytes with it; without one, nothing is pinned.
     const lock = host.readPacksLockFile(path.join(ws, host.LOCK_FILE_NAME));
-    if (!lock.ok || !lock.lock.packs.has(manifest.id)) return false;
+    const pinned = lock.ok ? lock.lock.packs.get(manifest.id)?.artifact : undefined;
+    const installed = pinned && gate.installedIdentity(pack, manifest);
+    if (!installed || !['algorithm', 'digest', 'bytes'].every(k => installed[k] === pinned[k])) return false;
     const covered = new Set(gate.identityFiles(pack, manifest).files);
     const real = fs.realpathSync(pack);
     return [entry, file].every(f => covered.has(path.relative(real, f).split(path.sep).join('/')));

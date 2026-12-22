@@ -208,7 +208,7 @@ write(path.join(ws, 'dodd.config.yaml'), [
 ].join('\n') + '\n');
 const strategy = await launchStrategy(ws, root);
 assert.equal(strategy.name, 'adapter/fixture-launch');
-assert.equal(adapterAction({ ...strategy, verb: 'start', ws, core: root, port: 38472, env: process.env }), 7);
+assert.equal(await adapterAction({ ...strategy, verb: 'start', ws, core: root, port: 38472, env: process.env }), 7);
 
 const pack = path.join(ws, 'dodd.pack.yaml');
 const machine = path.join(ws, '.dodd', 'machine.yaml');
@@ -396,6 +396,14 @@ fs.rmSync(pack);
   pin();
   write(declaration, yes);
   held('a changed declaration fails the pin check');
+  // A pack that is also the core folder: the gate compares nothing there, so the declaration's own check must.
+  write(path.join(packDir, 'package.json'), '{"name":"made-up","version":"1.0.0"}');
+  write(path.join(madeWs, 'dodd.config.yaml'), 'instance:\n  kind: personal\nlaunch:\n  strategy: made-launch\n');
+  assert.equal((await launchStrategy(madeWs, packDir)).checksOnStart, undefined, 'changed after the pin, in a pack that is the core folder');
+  pin();
+  assert.equal((await launchStrategy(madeWs, packDir)).checksOnStart, true, 'the same pack with the bytes the lock pins');
+  fs.rmSync(path.join(packDir, 'package.json'));
+  write(path.join(madeWs, 'dodd.config.yaml'), goodConfig);
   // A pack that is not under the contract has no pin, whatever its launcher says.
   write(path.join(module, 'launch-adapter.json'), yes);
   assert.equal((await launchStrategy(ws, root)).checksOnStart, undefined);
@@ -419,6 +427,14 @@ fs.rmSync(pack);
       await new Promise(resolve => after.close(resolve));
     }
   }
+  // The launcher's own words are printed without secrets and control codes; the updater keeps them in a log.
+  fs.rmSync(declaration, { force: true });
+  pin();
+  const madeUpSecret = 'made-up-value-4711';
+  write(refusal, `busy TUNNEL_TOKEN=${madeUpSecret} \u001b[31mred`);
+  const masked = startWith();
+  assert.match(masked.stderr, /made-up reason: busy/);
+  assert.equal(masked.stderr.includes(madeUpSecret) || masked.stderr.includes('\u001b'), false, 'masked');
   fs.rmSync(refusal);
 
   // A port another program has: refused in words before any launcher runs, the same both ways.

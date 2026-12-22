@@ -13,16 +13,29 @@ const REFUSALS = {
   'receipt-stale': 'the recorded dashboard build does not match the installed files. Build it again (dodd update, or the launch adapter\'s build)',
   'config-error': 'the launch adapter could not accept this setup. Fix what it names',
 };
-function sayRefusal(state, check) {
-  const why = check.error || check.signal ? 'the launch adapter\'s check did not finish (15 seconds at most). Try'
+/** The adapter's own words, without secrets and control codes: the updater keeps them in its log. */
+async function ownWords(stderr, ws, env) {
+  const lines = [];
+  try {
+    // Loaded only here: a refusal is rare, and without the mask nothing of it is printed.
+    const { lineMasker, secretValues } = await import('./lib/log-mask.mjs');
+    const masker = lineMasker(line => lines.push(line), { secrets: secretValues(env), roots: [[ws, '<workspace>']] });
+    masker.push(Buffer.from(String(stderr ?? '')));
+    masker.end();
+  } catch { return ''; }
+  return lines.join('\n').trim().slice(0, 4000);
+}
+async function sayRefusal(state, check, ws, env) {
+  const why = check.error?.code === 'ENOBUFS' ? 'the launch adapter\'s check printed too much (16 MB at most). Look at its setup'
+    : check.error || check.signal ? 'the launch adapter\'s check did not finish within 15 seconds. Wait a moment'
     : state === 'ready' ? `the launch adapter's check said ready but ended with code ${check.status}. Look at its setup`
       : REFUSALS[state];
   console.error(`Dodd was not started: ${why}, then start again.`);
-  const own = String(check.stderr ?? '').trim();
-  if (own) console.error(own.slice(0, 4000));
+  const own = await ownWords(check.stderr, ws, env);
+  if (own) console.error(own);
 }
 
-export function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core, port, args = [], env }) {
+export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core, port, args = [], env }) {
   const context = ['--ws', ws, '--core', core, '--port', String(port)];
   const childEnv = withoutMcpBridgeCredentials(env);
   // Only `start` may skip it, and only on the word of pinned files (lib/launch-strategy.mjs).
@@ -37,7 +50,7 @@ export function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core
     }
     if (result !== 'ready' || check.status !== 0 || verb !== 'start') {
       console.log(result);
-      if (verb === 'start') sayRefusal(result, check);
+      if (verb === 'start') await sayRefusal(result, check, ws, env);
       return check.status || (result === 'ready' && !check.error && !check.signal ? 0 : 1);
     }
   }
@@ -77,7 +90,7 @@ if (isMainModule(import.meta.url)) {
         conflictingPort, background }));
     } else {
       if (!strategy.entry || !expected || !['stop', 'start', 'check', 'prepare'].includes(verb)) throw new Error();
-      process.exitCode = adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
+      process.exitCode = await adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
     }
   } catch (error) {
     const held = error instanceof HeldLaunchAdapterError;

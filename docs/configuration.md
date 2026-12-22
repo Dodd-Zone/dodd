@@ -151,7 +151,8 @@ request.
 - **`dodd start`** prints `Starting Dodd` before it reads the config (not with `--plan` or
   `--json`). It runs the adapter's `check` first and runs `start` only after `ready`. A
   refusal prints the state word (`busy`, `receipt-missing`, `receipt-stale`,
-  `config-error`) on stdout, and the reason and the adapter's own error text on stderr.
+  `config-error`) on stdout, and the reason and the adapter's own error text on stderr, with
+  secrets masked. A `check` that leaves a process holding stderr makes `start` wait 15 seconds.
 - **Optional file `launch-adapter.json`**, beside the adapter's entry:
   `{"schema":"dodd.launch-adapter/1","checksOnStart":true}`. `dodd start` then runs the
   adapter once, without the separate `check`. Core reads it only when the pack is a
