@@ -658,7 +658,7 @@ export function protectedBranches({ home, env = process.env, win = process.platf
     for (const { file, repo: r } of profileEntries(home, { win, readDir, readFile, parseYaml })) {
       const list = Array.isArray(r.protectedBranches) ? r.protectedBranches : r.protectedBranches ? [r.protectedBranches] : [];
       if (!r.remote || typeof r.remote !== "string") continue;
-      const repo = repoOfUrl(r.remote) ?? r.remote.toLowerCase(); // owner/name or a GitHub URL
+      const repo = pushRepos(r.remote)[0] ?? r.remote.toLowerCase(); // owner/name or a GitHub URL
       for (const b of list) if (typeof b === "string" && b) out.push({ repo, branch: b, source: `profiles/${file}` });
     }
   }
@@ -677,21 +677,23 @@ export function repoOfUrl(url) {
 /**
  * The owner/name an address on GitHub ends in, lower case, whatever stands before it and however
  * long it is; null for a local path and for another host. An ssh host alias counts when it names
- * GitHub: github-work, github.com-work.
+ * GitHub: github-work, github.com-work. GitHub's host counts anywhere before the repo, as a whole name.
  */
 function repoAtEnd(url) {
   const at = remoteParts(trimRepoEnding(String(url ?? "").trim().toLowerCase()));
   if (!at || at.scheme === "file") return null;
   const { host } = at;
+  const isGitHub = (name) => name === "github.com" || name.endsWith(".github.com");
   const alias = at.scheme.includes("ssh") && (/^github\.com[-_]/.test(host) || (host.includes("github") && !host.includes(".")));
-  if (host !== "github.com" && !host.endsWith(".github.com") && !alias) return null;
-  return at.path.split("/").filter(Boolean).slice(-2).join("/");
+  const names = `${host}/${at.path}`.split(/[^\w.\\-]+/).filter(Boolean); // A path with "\" is one name.
+  if (!alias && !names.slice(0, -2).some(isGitHub)) return null;
+  return names.slice(-2).join("/");
 }
 
 /**
- * The repos a push to `url` may reach: the one it reads as and the one it ends in. Only the push
- * rules use the second: they compare it with the protected repos, where a wrong guess costs a
- * refusal and not a push.
+ * The repos a push to `url` may reach: the one it reads as and the one it ends in. Only the guard
+ * uses the second: it compares it with the protected repos, where a wrong guess costs a refusal or
+ * a question and not a push.
  */
 export function pushRepos(url) {
   return [repoOfUrl(url), repoAtEnd(url)].filter(Boolean);
@@ -1009,7 +1011,7 @@ export function outwardRepos(env = process.env) {
 function normRepo(value) {
   if (!value) return null;
   const text = trimRepoEnding(String(value).trim().toLowerCase());
-  return repoOfUrl(text) ?? text;
+  return repoOfUrl(text) ?? repoAtEnd(remoteParts(text) ? text : `https://${text}`) ?? text;
 }
 
 // gh <group> <action>: the flags that carry text inline and the ones that name a file.
