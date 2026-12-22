@@ -1,5 +1,5 @@
 'use client';
-import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { cloneElement, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from 'react';
 import { Button, type ButtonProps } from '../button/Button.tsx';
 import { spinnerTree } from '../button/spinner.ts';
 import { ownPresses, useMergedRef } from '../host-events.ts';
@@ -39,6 +39,23 @@ function useSameRecord(asked: boolean, record: string | undefined, close: () => 
   return asked && !seen.stale;
 }
 
+/** True while React puts up what came with one change of the page, when an open question went away with that change and its host was only just told. */
+let justTold = false;
+
+/** A question that goes away while it is open, such as with the record it stood in, tells its host that it is closed. Otherwise the next one would come up open, and its answer would reach another record. */
+function useToldWhenGone(root: RefObject<HTMLElement | null>, asked: boolean, close: () => void): void {
+  const last = useRef<{ element: HTMLElement | null; asked: boolean; close: () => void }>({ element: null, asked, close });
+  useLayoutEffect(() => { last.current = { element: root.current, asked, close }; });
+  useEffect(() => () => {
+    const { element, asked, close } = last.current;
+    // Strict mode runs this once for a question that stays on the page.
+    if (!asked || !element || element.isConnected) return;
+    justTold = true;
+    queueMicrotask(() => { justTold = false; });
+    close();
+  }, []);
+}
+
 /**
  * One question before a costly or risky action. Focus goes to Cancel when it opens and back to where it came
  * from when it closes. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
@@ -59,9 +76,13 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   const pressed = useRef(false);
   const tooSoon = usePressGuard(view === 'confirming');
   const triggerRef = useMergedRef(button, trigger?.props.ref);
+  const [looked, lookAgain] = useReducer((n: number) => n + 1, 0);
+  useToldWhenGone(root, asked, () => setOpen(false));
 
   useEffect(() => {
     if (shown.current === view) return;
+    // It came up open in place of one that went away open. Its host has just been told, and closes it with the next drawing: no focus before that.
+    if (view === 'confirming' && justTold) return lookAgain();
     shown.current = view;
     const active = document.activeElement;
     if (view === 'confirming') {
@@ -78,7 +99,7 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
     const back = button.current ?? from.current?.element;
     from.current = null;
     if (ours && back instanceof HTMLElement && back.isConnected) back.focus();
-  }, [view]);
+  }, [view, looked]);
 
   const confirm = (e: MouseEvent) => {
     if (tooSoon(e)) return cancel.current?.focus(); // the press moved focus here: back to the safe choice

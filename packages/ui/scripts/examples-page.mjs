@@ -23,7 +23,8 @@ const CSS = [
   'examples/examples',
 ];
 
-export async function examplesPage() {
+/** `strict`: with React's development build, whose strict mode runs every effect twice. */
+export async function examplesPage({ strict = false } = {}) {
   const require = createRequire(import.meta.url);
   const from = (pkg) => createRequire(require.resolve(`${pkg}/package.json`));
   const esbuild = from('tsx')('esbuild');
@@ -32,7 +33,7 @@ export async function examplesPage() {
     bundle: true, write: false, minify: true, format: 'iife', platform: 'browser', target: 'es2022', jsx: 'automatic',
     // esbuild does not follow pnpm's junctions on Windows, so react-dom's own dependency is named here.
     alias: { scheduler: from('react-dom').resolve('scheduler') },
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NODE_ENV': strict ? '"development"' : '"production"' },
     logLevel: 'error',
   });
   const css = CSS.map((name) => readFileSync(join(root, 'src', `${name}.css`), 'utf8')).join('\n');

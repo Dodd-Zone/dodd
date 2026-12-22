@@ -185,6 +185,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
+  One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
 `src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
@@ -389,7 +390,8 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`; the host changes its address and takes the panel away.
 - **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
   them. While it loads, the sections are not drawn.
-- **Another `record`** starts at its top, with `children` and `footer` drawn anew: what somebody typed for one record does not stand under the next. Keep a draft in the host if it has to come back.
+- **Another `record`** starts at its top, with `children` drawn anew: what somebody typed for one record does not stand under the next. Keep a draft in the host if it has to come back.
+  The `footer` stays: give a question in it the `record` as well, so that it closes and its answer cannot reach another record.
 - **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
   to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.

@@ -21,7 +21,7 @@ export const PANEL_STATES = ['ready', 'loading', 'missing', 'error'] as const;
 export type PanelState = (typeof PANEL_STATES)[number];
 
 export interface SidePanelProps extends RecordHeaderProps {
-  /** The id of the record that is open. When it changes, the panel shows another one: it goes to its top, and takes focus. `children` and `footer` start anew, so nothing typed for one record stands under the next. */
+  /** The id of the record that is open. When it changes, the panel shows another one: it goes to its top, and takes focus. `children` start anew, so nothing typed for one record stands under the next; `footer` stays. */
   record: string;
   /** How it stands. `auto` follows the window; `sheet` is for a page without a list, `page` for a record at an address of its own. */
   form?: PanelForm;
@@ -44,7 +44,7 @@ export interface SidePanelProps extends RecordHeaderProps {
   takeFocus?: boolean;
   /** The list beside the panel. Focus goes back to the record's row in it, or to what remains. */
   list?: RefObject<HTMLElement | null>;
-  /** Stays in view at the lower edge: the decision, or Delete. */
+  /** Stays in view at the lower edge: the decision, or Delete. It stays when `record` changes, so a question in it needs the `record` too: that closes it. */
   footer?: ReactNode;
   /** PanelSections. While the record loads they are not drawn. */
   children?: ReactNode;
@@ -126,7 +126,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
           {state === 'error' ? <div data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={target} /></div> : null}
           {state === 'loading' ? null : <Fragment key={record}>{children}</Fragment>}
         </div>
-        {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}
+        {hasFooter ? <div ref={bottom} data-part="footer">{footer}</div> : null}
         <span data-part="spoken" role="status">{read.said}</span>
       </div>
     </>
