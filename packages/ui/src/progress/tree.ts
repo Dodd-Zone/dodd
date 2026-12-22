@@ -5,7 +5,7 @@ import { isSafeHref } from '../text-link/tree.ts';
 
 /** The states a bar shows, in the order it shows them; the rest is still to do. */
 const STATES = ['done', 'running', 'waiting', 'blocked'] as const;
-const FIGURES = ['fraction', 'percent'] as const;
+const FIGURES = ['fraction', 'percent', 'of'] as const;
 
 /** A count left out is 0. When one that is given can't be read, or they exceed the total, the whole bar is unavailable. */
 export interface ProgressOptions extends Partial<Record<(typeof STATES)[number], number | null>> {
@@ -15,7 +15,7 @@ export interface ProgressOptions extends Partial<Record<(typeof STATES)[number],
   total: number | null | undefined;
   /** Shows the label before the bar; it is always read out. */
   showLabel?: boolean;
-  /** The number beside the bar: "5/8" or "62%". */
+  /** The number beside the bar: "5/8", "62%" or, with `of`, "5 of 8". */
   figure?: (typeof FIGURES)[number];
   /** Says under the bar how many are in each state. */
   legend?: boolean;
@@ -37,7 +37,7 @@ export function progressTree({ label, total, showLabel = false, figure = 'fracti
   const shown = known ? [...STATES.map((state, i) => ({ state, count: given[i] })), { state: 'todo' as const, count: all - begun }].filter((p) => p.count > 0) : [];
   const name = textOf(label) || NO_TEXT;
   // Rounded down: 199 of 200 is not 100%.
-  const text = !known || (figure === 'percent' && all === 0) ? '–' : figure === 'percent' ? `${Math.floor((100 * done) / all)}%` : `${done}/${all}`;
+  const text = !known || (figure === 'percent' && all === 0) ? '–' : figure === 'percent' ? `${Math.floor((100 * done) / all)}%` : figure === 'of' ? `${done} of ${all}` : `${done}/${all}`;
   const others = shown.filter((p) => p.state !== 'done').map((p) => `, ${p.count} ${STATUS_LABEL[p.state].toLowerCase()}`);
   const link = isSafeHref(href);
   return el(

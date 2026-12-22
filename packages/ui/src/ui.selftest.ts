@@ -17,6 +17,7 @@ import './status.selftest.ts';
 import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
+import './rows.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -246,6 +247,9 @@ Object.assign(COMPONENT_CSS, { status: 'status', 'count-badge': 'count-badge', k
 Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-widget': 'value-widget', progress: 'progress', steps: 'steps' });
 // Charts.
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
+
+// Rows and lists.
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
