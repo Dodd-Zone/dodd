@@ -602,9 +602,15 @@ the workspace the server runs for (`DODD_HOME`):
 - **The folder** (`packages/lessons/src/session-home.mjs`, shared with the
   checkpoint hook), first match wins:
   1. the `home` given: the folder there that already records this session, else
-     a new one. When another mission's folder records the session, the write is
-     refused and names that folder; leave out `home` to write there;
-  2. the folder that already records this session;
+     a new one. The mission's name is taken as it is on disk, also when the file
+     system ignores letter case. When another mission's folder records the session,
+     the write is refused and names that folder. Leaving out `home` writes to that
+     folder and **replaces** the file of this kind there, so read the file first and
+     carry over its content; a summary or handoff that names other sessions is
+     refused unless the new text names them too (see "Checks");
+  2. the folder that already records this session. A folder reached through a link
+     counts only when there is no other; nothing is written to it, so name a mission
+     without a link as `home`;
   3. the session's task (the presence record's `task`, else a task whose
      `sessions:` lists the id): its first `links:` entry that names a mission;
   4. the parent session's home (presence `parent`);
@@ -621,8 +627,19 @@ the workspace the server runs for (`DODD_HOME`):
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
     (a checkpoint 12 KB);
+  - **a shared summary or handoff keeps its sessions.** When the file there names
+    sessions besides the caller (`session_id`, `session_ids`), the new text must
+    name all of them, or the write is refused, in a dry run too, and lists the
+    missing ids. When the sessions of the file there cannot all be read, the new text
+    must also hold everything below that file's frontmatter, unchanged (the whole old
+    text when its frontmatter cannot be read either). A text this tool cannot take
+    (too long, or it looks like a credential) has to be edited in the file by hand. The check covers who is
+    named, not what the text says: carrying over the content is the caller's job.
+    An `interaction-log.md` that names only other sessions is refused outright;
   - no link on the way from `content/` to the file, whether it points outside
-    `content/` or to another folder in it (`content/` itself may be a link).
+    `content/` or to another folder in it (`content/` itself may be a link). On
+    Windows a short name or a stream suffix in place of the folder's name is
+    refused as well.
 - **A checkpoint** goes to the session's local
   `.dodd/sessions/<id>/checkpoint.md`, never into `content/`, and is never
   committed. Harnesses without the pre-compaction hook use it before `/compact`.

@@ -64,18 +64,34 @@ function readJson(file) {
   }
 }
 
+/** Is the folder reached through a link below content/? Nothing is written to such a folder.
+ *  content/ itself may be a link. */
+function behindLink(contentDir, s) {
+  try {
+    const at = path.join(fs.realpathSync.native(contentDir), ...s.rel.split("/"));
+    return path.relative(at, fs.realpathSync.native(s.abs)) !== "";
+  } catch {
+    return true;
+  }
+}
+
 /** The session folder whose log files record this id, or null: { rel, abs, name, parent }.
- *  With `home` (missions/<m>), only a folder of that home. */
-export function findSessionFolder(contentDir, sessionId, { home = null } = {}) {
+ *  With `home` (missions/<m>), only a folder of that home. A folder not behind a link wins;
+ *  one behind a link is returned only when there is no other, and never with `noLinks`. */
+export function findSessionFolder(contentDir, sessionId, { home = null, noLinks = false } = {}) {
   if (!ID_RE.test(String(sessionId ?? ""))) return null;
+  let linked = null;
   for (const s of listSessionFolders(contentDir)) {
     if (home && s.parent.home !== home) continue;
     for (const f of SESSION_FILES_WITH_ID) {
       const h = head(path.join(s.abs, f));
-      if (h && sessionIdsInHead(h).includes(sessionId)) return s;
+      if (!h || !sessionIdsInHead(h).includes(sessionId)) continue;
+      if (!behindLink(contentDir, s)) return s;
+      linked ??= s;
+      break;
     }
   }
-  return null;
+  return noLinks ? null : linked;
 }
 
 /** A home as the caller may name it: "missions/<m>". */
@@ -83,6 +99,22 @@ export function parseHome(home) {
   const h = trimTrailingSlashes(String(home ?? "").replace(/\\/g, "/").replace(/^content\//, ""));
   if (/^missions\/[^/._][^/]*$/.test(h)) return { kind: "mission", home: h, sessions: `${h}/sessions` };
   return null;
+}
+
+/** A named home with the mission folder's name as it is on disk. A file system that ignores
+ *  letter case takes `missions/Remote` for `remote`, and the folder's own records must match. */
+function asOnDisk(contentDir, named) {
+  if (!named) return null;
+  const given = named.home.slice("missions/".length);
+  const missions = path.join(contentDir, "missions");
+  try {
+    const names = fs.readdirSync(missions);
+    if (names.includes(given) || !fs.existsSync(path.join(missions, given))) return named;
+    const real = names.find((n) => n.toLowerCase() === given.toLowerCase());
+    return real ? parseHome(`missions/${real}`) : named;
+  } catch {
+    return named;
+  }
 }
 
 function frontmatterOf(text) {
@@ -169,16 +201,17 @@ function homeOfTask(contentDir, taskId) {
  * Resolve where this session's log goes. Returns
  * { kind, home, sessions, folder?: { rel, abs, name }, elsewhere?, general?: true, why }: `folder`
  * when a folder already records the session (reuse it), else the caller creates one under
- * `sessions`. `elsewhere` is the folder that records the session outside the home the caller named.
+ * `sessions`. `elsewhere` is the folder that records the session outside the home the caller named
+ * (a folder behind a link does not count: nothing can be written there).
  * `general` marks the fallback (the general mission, which may not exist yet).
  */
 export function resolveSessionHome(ws, { sessionId, home = null, task = null, depth = 0 } = {}) {
   const contentDir = path.join(ws, "content");
-  const named = home ? parseHome(home) : null;
+  const named = home ? asOnDisk(contentDir, parseHome(home)) : null;
   if (named) {
     const folder = findSessionFolder(contentDir, sessionId, { home: named.home });
     if (folder) return { ...named, folder, why: "a folder in the named home already records this session" };
-    const elsewhere = findSessionFolder(contentDir, sessionId);
+    const elsewhere = findSessionFolder(contentDir, sessionId, { noLinks: true });
     return { ...named, ...(elsewhere ? { elsewhere } : {}), why: "named by the caller" };
   }
   const existing = findSessionFolder(contentDir, sessionId);
