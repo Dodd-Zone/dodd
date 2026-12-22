@@ -190,7 +190,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
   "Copied" and "Copy failed" are shown and announced. A clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
   script handles the press; the tooltip works without one.
-- Neither changes size when it says so, and nothing beside it moves. The copy button shows the words in a box under it, in the place of its
+- A copy button and a Path keep their size while they say it, so nothing beside them moves. The copy button shows the words in a box under it, in the place of its
   tooltip, so Escape goes to what is around the button. Path shows them over the end of its own line.
 - In the plain form, without a script, the copy button's box starts at the button's left edge. It ends at the right edge with `align="end"`
   (`data-align="end"`), which a host sets for a button at the right end of its place; among a row's actions and in a code block's header it
