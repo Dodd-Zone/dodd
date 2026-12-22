@@ -221,7 +221,7 @@ const logText = (ws) => startLogs(logDirOf(ws)).map((f) => fs.readFileSync(f.fil
 /** Processes of the tree that own a visible window (Windows). */
 function visibleWindows(rows) {
   const script = `Add-Type -TypeDefinition 'using System;using System.Collections.Generic;using System.Runtime.InteropServices;public static class W{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);public static string All(){var s=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){uint p;GetWindowThreadProcessId(h,out p);s.Add(p.ToString());}return true;},IntPtr.Zero);return String.Join(",",s);}}'; [W]::All()`;
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);
   const pids = r.stdout.trim().split(',').map(Number);
   return rows.filter((row) => pids.includes(row.pid));
@@ -345,6 +345,18 @@ async function adapter() {
   r = await run('stop', ...at);
   check('adapter: a second stop is a no-op', r.status === 0, r);
 
+  // Called through a shell by a program that reads its output until everything has closed it, as agents and
+  // installers do: it gets control back while Dodd runs, and Dodd outlives that shell.
+  const quoted = argv(CORE, ws, ['start', '-d', ...at]).map((a) => `'${a}'`).join(' ');
+  const from = Date.now(), [shell, ...shellArgs] = process.platform === 'win32' ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', `& '${process.execPath}' ${quoted}; exit $LASTEXITCODE`] : ['sh', '-c', `'${process.execPath}' ${quoted}; exit $?`];
+  const caller = spawnSync(shell, shellArgs, { cwd: tmp, env, encoding: 'utf8', windowsHide: true, timeout: 90_000 });
+  check('a program that reads the output of the start gets control back, and Dodd goes on', caller.status === 0 && !caller.error && /runs in the background/.test(caller.stdout) && await listening(port) && tree(ws), { ms: Date.now() - from, status: caller.status, error: caller.error?.code, out: caller.stdout, err: caller.stderr });
+  await sleep(1000);
+  const called = tree(ws), helper = process.platform === 'win32' ? processSnapshot().get(called?.record.runner.ppid) : null;
+  check('nothing of that call is left but the runner and what it runs', called?.rows.some((x) => x.pid === facts().pid) && !(helper && helper.born <= called.record.runner.born) && await listening(port), called?.rows);
+  r = await run('stop', ...at);
+  check('stop ends it', r.status === 0 && await gone(called.rows) && !await listening(port), r);
+
   // Started by a program that ends everything it has started as one group: its process group on POSIX, its tree on
   // Windows. (A Windows job object that kills its members is the documented exception: nothing leaves that one.)
   const holder = spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, JSON.parse(process.argv[1]), { stdio: 'inherit', windowsHide: true }).once('close', (code) => console.log('start ended with ' + code)); setInterval(() => {}, 1000);`,
@@ -353,7 +365,7 @@ async function adapter() {
   holder.stdout.on('data', (d) => { told += d; });
   await until(() => /start ended with/.test(told), 60_000);
   const ending = new Promise((resolve) => holder.once('exit', resolve));
-  if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(holder.pid), '/T', '/F'], { windowsHide: true });
+  if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(holder.pid), '/T', '/F'], { windowsHide: true, timeout: 60_000 });
   else process.kill(-holder.pid, 'SIGKILL');
   await ending;
   await sleep(1000);
@@ -387,8 +399,9 @@ async function adapter() {
     const code = await startBackground({ ws, port, strategy: 'adapter/fixture-launch', env, timeoutS: 0, command: argv(CORE, ws, ['start', ...at]), stop: async () => {
       had = !!backgroundRecord(ws);
       const rows = processSnapshot();
-      mine = [...rows.values()].filter((x) => x.ppid === process.pid);
-      if (claimed) await until(() => backgroundRecord(ws));
+      const below = (all) => [...all.values()].filter((x) => x.pid !== process.pid && chainTo(x.pid, process.pid, all));
+      mine = below(rows);
+      if (claimed) { await until(() => backgroundRecord(ws)); mine.push(...below(processSnapshot())); }
       return 0;
     } });
     const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)));

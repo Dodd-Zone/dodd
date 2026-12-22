@@ -386,7 +386,7 @@ a pack launch adapter gets its own `stop`.
 ### In the background
 
 `dodd start --background` (or `-d`) runs the dashboard without a terminal. It returns 0
-once the dashboard answers as this workspace's, so you can close the window. It works with
+once the dashboard answers as this workspace's, so you can close the window ("What it survives", below, has one exception). It works with
 every launch strategy, a pack's launch adapter included, and shows no console window on
 Windows. A start that fails, or that does not answer within ten minutes
 (`--timeout <seconds>` changes that), returns non-zero with the last lines of its log and
@@ -409,6 +409,26 @@ launch adapter ends by its own rules. The background process ends with the launc
 says so. `dodd update` restarts the dashboard its own way, not in the background: run
 `dodd start --background --restart` afterwards. A background start does not come back after a
 reboot or a sign-out.
+
+**What it survives.** The end of the command, of the terminal it was typed in, and a kill of the
+process group or process tree it was started from. A script or program that runs the command and
+reads its output gets control back when the command returns. **What it does not survive on
+Windows:** a program that keeps everything it starts in one job object which ends its members
+when it closes. Agent sessions and some CI and automation tools can work like that. The start
+then returns 0, and Dodd ends together with the session. Start it from a terminal you opened
+yourself instead, or, from such a program, let Windows start it outside the session
+(PowerShell):
+
+```powershell
+Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+  CurrentDirectory = '<workspace>'
+  CommandLine = 'cmd.exe /d /c node "<core>\ops\scripts\dodd.mjs" start --background --ws "<workspace>"'
+}
+```
+
+This returns at once: `dodd logs` shows how the start went. It runs with your account's environment
+and not the session's, a console window can show while Dodd starts, and some security
+software blocks it.
 
 The launcher attempts an exclusive private, transient ownership claim in
 `.dodd/run/dashboard-owner.json` for both supervised and direct starts. A

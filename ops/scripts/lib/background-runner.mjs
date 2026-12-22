@@ -2,8 +2,9 @@
 // The process behind `dodd start --background` (background.mjs explains the chain). It has no console and no
 // parent to outlive; it owns the log and the claim, and ends when the foreground start it runs ends.
 //
-//   node background-runner.mjs <workspace> <port> <strategy> <dodd.mjs> start ...
+//   DODD_RUNNER_START='["<workspace>", "<port>", "<strategy>", "<dodd.mjs>", "start", ...]' node background-runner.mjs
 //
+// (Not in argv: on Windows it is started through ShellExecute, which cuts a long command line.)
 // A console process started by a process without a console opens a window on Windows. So the child gets a
 // hidden console (windowsHide), and everything below it shares that one.
 import crypto from 'node:crypto';
@@ -14,7 +15,8 @@ import { processSnapshot, sameProcess } from './dashboard-ownership.mjs';
 import { lineMasker, secretValues } from './log-mask.mjs';
 import { StartLog, logDirOf } from './start-log.mjs';
 
-const [ws, port, strategy, ...command] = process.argv.slice(2);
+const [ws, port, strategy, ...command] = JSON.parse(process.env.DODD_RUNNER_START);
+delete process.env.DODD_RUNNER_START; // not for what it starts
 let runner;
 try { runner = processSnapshot().get(process.pid); } catch { /* refused below */ }
 if (!sameProcess(runner, runner)) process.exit(EXIT_NO_IDENTITY);

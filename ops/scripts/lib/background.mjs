@@ -1,7 +1,8 @@
 // `dodd start --background`: this workspace's dashboard without a terminal.
 //
 //   dodd start --background        waits until the dashboard answers as this workspace's, then returns
-//     └ background-runner.mjs      detached, no console; writes the log (start-log.mjs, log-mask.mjs)
+//     └ background-runner.mjs      no terminal; writes the log (start-log.mjs, log-mask.mjs). On Windows a
+//         │                        helper starts it, so it holds nothing of the caller's (startRunner)
 //         └ dodd start             the same foreground start, so every launch strategy works: stock,
 //                                  staging and a pack's launch adapter
 //
@@ -204,33 +205,65 @@ export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
   return await listening(port) ? status || 1 : 0;
 }
 
+// Windows gives a new process every inheritable handle of its parent, and Node cannot limit that. Run from a
+// PowerShell whose output a program reads, the runner and the dashboard would hold that program's pipe, and it
+// would wait for them. Start-Process without redirection (ShellExecute) hands no handle on. The helper stays to
+// pass the exit code back, and never longer than this command: it does hold the pipe.
+const HELPER = `$ErrorActionPreference = 'Stop'; $starter = Get-Process -Id $env:DODD_STARTER_PID; $file = $env:DODD_RUNNER_NODE; $line = $env:DODD_RUNNER_LINE
+Remove-Item Env:DODD_STARTER_PID, Env:DODD_RUNNER_NODE, Env:DODD_RUNNER_LINE
+$runner = Start-Process -FilePath $file -ArgumentList $line -WindowStyle Hidden -PassThru; $runner.Id
+while (-not $runner.HasExited -and -not $starter.HasExited) { Start-Sleep -Milliseconds 200 }
+if ($runner.HasExited) { exit $runner.ExitCode }`;
+
+/** Start the runner: { child, pid() }. `child` ends with the runner's exit code; on Windows it is the helper above it. */
+function startRunner({ ws, args, env }) {
+  const own = { ...env, DODD_RUNNER_START: JSON.stringify(args) };
+  if (process.platform !== 'win32') {
+    const child = spawn(process.execPath, [RUNNER], { cwd: ws, env: own, detached: true, stdio: 'ignore' });
+    return { child, pid: () => child.pid };
+  }
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', HELPER], { cwd: ws, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...own, DODD_STARTER_PID: String(process.pid), DODD_RUNNER_NODE: process.execPath, DODD_RUNNER_LINE: `"${RUNNER}"` } });
+  let told = '';
+  child.stdout?.on('data', (d) => { told += d; });
+  return { child, pid: () => Number(/^(\d+)\r?\n/.exec(told)?.[1]) || null };
+}
+
 /**
- * End the runner this command spawned and everything below it, claimed or not. `runner` is a child this
- * process has not seen exit, so its pid cannot be another process's: that is the proof of its identity.
+ * The processes of this start as they are seen: `child` and everything below it. `child` has not exited, so
+ * its pid cannot be another process's: that is the proof of its identity, and of what is found under it.
  */
-async function endSpawned({ ws, runner, ended, stop }) {
-  let root = null;
+function watchTree(child, ended) {
   const seen = new Map();
+  let root = null;
   const look = () => {
     try {
       const rows = processSnapshot();
-      if (!root && !ended() && rows.get(runner.pid)?.ppid === process.pid) seen.set(runner.pid, root = rows.get(runner.pid));
+      if (!root && !ended() && rows.get(child.pid)?.ppid === process.pid) seen.set(child.pid, root = rows.get(child.pid));
       const all = new Map([...seen, ...rows]);
       if (root) for (const row of rows.values()) if (chainTo(row.pid, root.pid, all)) seen.set(row.pid, row);
-    } catch { /* processes cannot be read: the child's handle is what is left */ }
+      return [...seen.values()].some((row) => sameProcess(row, rows.get(row.pid)));
+    } catch { return false; /* processes cannot be read: the child's handle is what is left */ }
   };
+  return { look, seen, root: () => root };
+}
+
+/** End what this command spawned and everything below it, claimed or not. */
+async function endSpawned({ ws, child, tree: { look, seen, root }, ended, stop }) {
   look();
   // The strategy's own stop first, for a launcher that can end in good order. What starts meanwhile is watched.
   let over = false;
   stop().catch(() => {}).finally(() => { over = true; });
   while (!over) { await delay(300); look(); }
-  if (!root) {
-    if (!ended()) runner.kill('SIGKILL');
+  if (!root()) {
+    if (!ended()) child.kill('SIGKILL');
     for (let i = 0; i < 25 && !ended(); i++) await delay(200);
     return ended();
   }
-  const gone = await endTree(root, { seen: [...seen.values()] });
-  if (gone) dropClaim(ws, (r) => sameProcess(r.runner, root));
+  const gone = await endTree(root(), { seen: [...seen.values()] });
+  let now = null;
+  try { now = processSnapshot(); } catch { /* the claim of a dead runner is stale anyway */ }
+  if (gone && now) dropClaim(ws, (r) => !sameProcess(r.runner, now.get(r.runner.pid)));
   return gone;
 }
 
@@ -241,47 +274,57 @@ export async function startBackground({ ws, port, strategy, command, env, timeou
   process.on('SIGINT', interrupt); // before the spawn: from here on, an end is an end of the runner too
   try {
     const since = Date.now() - 1000;
-    const runner = spawn(process.execPath, [RUNNER, ws, String(port), strategy, ...command], { cwd: ws, env, detached: true, windowsHide: true, stdio: 'ignore' });
-    await new Promise((resolve, reject) => { runner.once('spawn', resolve); runner.once('error', reject); });
-    runner.unref();
+    const { child, pid } = startRunner({ ws, args: [ws, String(port), strategy, ...command], env });
+    await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+    child.unref();
     const dir = logDirOf(ws);
     console.log(`Starting Dodd in the background (log: ${dir}) ...`);
     const url = `http://localhost:${port}`;
-    const ended = () => runner.exitCode !== null || runner.signalCode !== null;
+    const ended = () => child.exitCode !== null || child.signalCode !== null;
+    const tree = watchTree(child, ended);
     const answers = async () => {
       const answer = await askDashboard(ws, port, { timeoutMs: 30_000 }); // `next dev` compiles each route on its first request
       if (!answer?.ours) return false;
-      try { return chainTo(answer.pid, runner.pid, processSnapshot()); } catch { return false; }
+      try { return chainTo(answer.pid, child.pid, processSnapshot()); } catch { return false; }
     };
     const end = Date.now() + timeoutS * 1000;
+    let looked = false;
     while (!ended() && !interrupted && Date.now() < end) {
+      if (!looked && pid()) { tree.look(); looked = true; }
       if (await listening(port) && await answers() && !ended()) {
-        console.log(`Dodd runs in the background: ${url} (runner pid ${runner.pid})\nSee its log with dodd logs -f; stop it with dodd stop.`);
+        if (pid() !== child.pid) { // the helper: gone before this command is, so nothing holds the caller's output
+          const over = new Promise((resolve) => child.once('exit', resolve));
+          child.ref();
+          child.kill('SIGKILL');
+          await over;
+        }
+        console.log(`Dodd runs in the background: ${url} (runner pid ${pid()})\nSee its log with dodd logs -f; stop it with dodd stop.`);
         return 0;
       }
       await delay(300);
     }
-    const alone = ended();
-    if (alone && !lastLines(ws, runner.pid, since).length) {
-      if (runner.exitCode === EXIT_HELD) {
+    const alone = ended() && !tree.look(); // else: ended from outside, while the runner goes on
+    if (alone && !lastLines(ws, pid(), since).length) {
+      if (child.exitCode === EXIT_HELD) {
         const code = await alreadyRunning(ws, port);
         if (code === null) console.error('Dodd did not start: another start for this workspace was in the way, and it is over now. Try again.');
         return code ?? 1;
       }
       const reason = { [EXIT_NO_IDENTITY]: 'this system does not let it read process identities, which a background start needs. Use dodd start.',
         [EXIT_NO_CLAIM]: `it cannot write in ${path.dirname(backgroundFile(ws))}. Check that this is a folder you may write to.`,
-        [EXIT_NO_LOG]: `it cannot make its log folder ${dir}. Check that nothing else has that name and that you may write there.` }[runner.exitCode];
+        [EXIT_NO_LOG]: `it cannot make its log folder ${dir}. Check that nothing else has that name and that you may write there.` }[child.exitCode] ??
+        (pid() ? null : 'Windows PowerShell could not start its process. Use dodd start.');
       if (reason) { console.error(`Dodd did not start: ${reason}`); return 1; }
     }
-    const why = interrupted ? 'interrupted' : alone ? `the start ended with ${runner.exitCode ?? runner.signalCode}` : `no answer on ${url} within ${timeoutS} s`;
-    if (!alone && !await endSpawned({ ws, runner, ended, stop })) {
-      console.error(`The background start (${why}) could not be ended: runner pid ${runner.pid} or something it started still runs. Try dodd stop --port ${port}.`);
+    const why = interrupted ? 'interrupted' : alone ? `the start ended with ${child.exitCode ?? child.signalCode}` : `no answer on ${url} within ${timeoutS} s`;
+    if (!alone && !await endSpawned({ ws, child, tree, ended, stop })) {
+      console.error(`The background start (${why}) could not be ended: runner pid ${pid() ?? 'unknown'} or something it started still runs. Try dodd stop --port ${port}.`);
       return 1;
     }
-    const lines = lastLines(ws, runner.pid, since);
+    const lines = lastLines(ws, pid(), since);
     console.error(`Dodd did not start in the background: ${why}. ${lines.length ? 'The last lines of its log:' : `It wrote nothing to its log in ${dir}.`}`);
     for (const line of lines) console.error(`  ${line}`);
     // One stopped here ends with the stop's code or signal; only a start that ended by itself has its own.
-    return alone && runner.exitCode > 0 ? runner.exitCode : 1;
+    return alone && child.exitCode > 0 ? child.exitCode : 1;
   } finally { process.off('SIGINT', interrupt); }
 }
