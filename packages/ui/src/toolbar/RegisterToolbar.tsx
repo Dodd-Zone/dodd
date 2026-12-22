@@ -92,7 +92,7 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
     const now = document.activeElement;
     const lost = !now || now === document.body || (root.current?.contains(now) && !isShown(now));
     if (!held.current || !lost) return;
-    const next = selecting ? bar.current : [done ? select.current : null, toggle.current, ...(root.current?.querySelectorAll<HTMLElement>('input, button') ?? [])].find(isShown);
+    const next = selecting ? bar.current : [done ? select.current : null, toggle.current, ...Array.from(root.current?.querySelectorAll<HTMLElement>('input, button') ?? [])].find(isShown);
     next?.focus({ preventScroll: true });
   });
 
