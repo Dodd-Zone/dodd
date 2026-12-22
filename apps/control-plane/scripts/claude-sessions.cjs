@@ -31,7 +31,6 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const readline = require('readline');
 
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
@@ -39,7 +38,7 @@ const FAST_READ_BYTES = 65536;
 // A long handover can push the first message past the fast read.
 const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, finishList,
   startedBy, wantedBy, withoutT3Note, ranIn,
 } = require('./sessions-shared.cjs');
 
@@ -371,9 +370,6 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
 
-  const fileStream = fs.createReadStream(filePath, { encoding: 'utf8' });
-  const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
-
   let sessionId = null, cwd = null, startTime = null, endTime = null, entrypoint = null;
   let who = null;
   let firstAssistantModel = null;
@@ -401,7 +397,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   let turn = null;
   let turnCount = 0;
 
-  for await (const line of rl) {
+  for await (const line of linesOf(filePath)) {
     if (!line.trim()) continue;
     totalLines++;
     let obj;
@@ -440,7 +436,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
       if (who === null && c && !obj.isMeta) {
         who = startedBy(c);
         // The search leaves a session it is not asked about here, not at the end of the file.
-        if (!wantedBy(who, by)) { fileStream.destroy(); return null; }
+        if (!wantedBy(who, by)) return null;
       }
       if (search) {
         if (!obj.isMeta) searchChunk(search, 'you', textBlocks(obj.message.content).replace(INJECTED_BLOCKS, ''));

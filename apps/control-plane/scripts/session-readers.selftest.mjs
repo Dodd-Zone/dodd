@@ -227,17 +227,34 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
 {
   const THREAD = `[T3 Code: the agent in T3 thread "mcp:launch:0a1b [x]" sent this message, not the user.]`;
   const SCHEDULE = `[T3 Code: scheduled task "Nightly tidy" sent this prompt, not the user typing in this chat.]`;
-  const handover = (thread) => `Context handoff (previous session):\nThread: ${thread}.\n\nThe ibis importer is half done, go on with step two`;
+  const TOOLS = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]";
+  // The three forms of T3 Code (deliverContextHandoffs), and the one without its sentence.
+  const more = "\n\nThe ibis importer is half done, go on with step two";
+  const read = (thread) => `t3_thread_read({threadId:"${thread}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000})`;
+  const handover = (thread) => `Context handoff (full_thread_summary):\nProvider context handoff. Thread: ${thread}. Covered app runs: 1-3.\nSource item range: item:1 through item:9.\nRecover an omitted item only when the request needs it, with ${read(thread)}; continue long text with textOffset=nextTextOffset until null.${more}`;
+  const handoverPlain = (thread) => `Context handoff (merge_back / fork_delta_summary):\nFrom thread ${thread}, runs 1-3. Recover history with t3_thread_read, view=activity, afterPosition=-1.${more}`;
+  const handoverShort = (thread) => `Context handoff (full_thread_summary, fork_delta_summary). 12 handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with ${read(thread)}.${more}`;
+  const handoverBare = (thread) => `Context handoff (full_thread_summary):\nThread: ${thread}.${more}`;
+  const CHILD = "thread:delegated-task:0a1b";
+  const OWN = "0a1b2c3d-0000-4000-8000-00000000000a";
   const ask = "Please look at why the ibis importer drops its last row";
   // name: [first message, a later message, who started it, the title]
   const cases = {
     thread: [`${THREAD}\n\n${ask}`, null, "agent", ask],
     schedule: [`${SCHEDULE}\n\n${ask}`, null, "agent", ask],
-    child: [handover("thread:delegated-task:0a1b"), null, "agent", null],
+    tools: [`${TOOLS}\n\n${ask}`, null, "agent", ask],
+    child: [handover(CHILD), null, "agent", null],
+    childPlain: [handoverPlain(CHILD), null, "agent", null],
+    childShort: [handoverShort(CHILD), null, "agent", null],
+    childBare: [handoverBare(CHILD), null, "agent", null],
+    // Two signs that end a line for JavaScript and not for JSON.
+    separators: [`${THREAD}\n\n${ask}\u2028and\u2029its first`, null, "agent", `${ask} and its first`],
     plain: [ask, null, "me", ask],
     later: [ask, `${THREAD}\n\n${ask}, and this later message is the longest one of them all`, "me", `${ask}, and this later message is the longest one of them all`],
-    handover: [handover("0a1b2c3d-0000-4000-8000-00000000000a"), null, "me", null],
-    quoted: [`${handover("0a1b2c3d-0000-4000-8000-00000000000b")}\nThread: thread:delegated-task:0a1b`, null, "me", null],
+    handover: [handover(OWN), null, "me", null],
+    handoverPlain: [handoverPlain(OWN), null, "me", null],
+    handoverShort: [handoverShort(OWN), null, "me", null],
+    quoted: [`${handover(OWN)}\nThread: ${CHILD}\n${handoverShort(CHILD)}`, null, "me", null],
   };
   const names = Object.keys(cases);
   const both = [
@@ -276,6 +293,8 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
     };
 
     names.forEach((n, i) => write(home("marks"), id(i), cases[n].slice(0, 2).filter(Boolean)));
+    const separated = write(home("marks"), id(names.indexOf("separators")), [cases.separators[0]]);
+    check(`${tool}: the two signs stand unescaped in the file`, /\u2028and\u2029/.test(fs.readFileSync(separated, "utf8")));
     const rows = new Map(list("marks").map((r) => [r.sessionId, r]));
     check(`${tool}: without --by everything is listed`, rows.size === names.length, rows.size);
     names.forEach((n, i) => {
@@ -292,6 +311,7 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
     check(`${tool} --by agents`, got("--by", "agents") === ids("agent"), got("--by", "agents"));
     check(`${tool} --by all`, list("marks", "--by", "all").length === names.length);
     check(`${tool} search: every session says the word`, list("marks", "--filter", "ibis").length === names.length);
+    check(`${tool} search: the words around the two signs`, got("--filter", "its first") === id(names.indexOf("separators")), got("--filter", "its first"));
     check(`${tool} search --by me`, got("--filter", "ibis", "--by", "me") === ids("me"), got("--filter", "ibis", "--by", "me"));
     check(`${tool} search --by agents`, got("--filter", "ibis", "--by", "agents") === ids("agent"), got("--filter", "ibis", "--by", "agents"));
 
@@ -326,11 +346,13 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   // Claude alone: a first message past the first 64 KB is still read when somebody asks who started it.
   const far = path.join(tmp, "claude-far");
   const farFile = claude.write(far, claude.id(1), [`${THREAD}\n\n${ask}`], { lead: [{ type: "attachment", sessionId: claude.id(1), text: "x".repeat(100_000) }] });
+  claude.write(far, claude.id(2), [ask], { lead: [{ type: "attachment", sessionId: claude.id(2), text: "x".repeat(100_000) }] });
   check("claude: the message lies past the fast read", fs.readFileSync(farFile, "utf8").indexOf(THREAD.slice(0, 20)) > 65536);
   const farRows = (...args) => run(claude.script, args, { CLAUDE_CONFIG_DIR: far }).json || [];
-  check("claude: --by agents finds it", farRows("--by", "agents").length === 1 && farRows("--by", "agents")[0].label === ask, farRows("--by", "agents"));
-  check("claude: --by me leaves it out", farRows("--by", "me").length === 0);
-  check("claude: --all says who started it", farRows("--all")[0]?.startedBy === "agent", farRows("--all"));
+  const farOf = (who) => farRows("--by", who).map((r) => [r.sessionId, r.startedBy, r.label].join()).join(" | ");
+  check("claude: --by agents finds the worker's, and only it", farOf("agents") === [claude.id(1), "agent", ask].join(), farOf("agents"));
+  check("claude: --by me finds the owner's, and only it", farOf("me") === [claude.id(2), "me", ask].join(), farOf("me"));
+  check("claude: --all says who started each", farRows("--all").map((r) => r.startedBy).sort().join() === "agent,me", farRows("--all"));
   check("claude: the plain list is the one of before", farRows().length === 0, farRows());
 }
 

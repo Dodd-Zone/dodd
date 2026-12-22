@@ -26,9 +26,8 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const readline = require('readline');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, finishList,
   startedBy, wantedBy, withoutT3Note, ranIn,
 } = require('./sessions-shared.cjs');
 
@@ -262,9 +261,6 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
 
-  const fileStream = fs.createReadStream(filePath, { encoding: 'utf8' });
-  const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
-
   let meta = null, model = null, endTime = null;
   let totalLines = 0, userMessageCount = 0, assistantMessageCount = 0, compactionCount = 0, toolUseCount = 0, errorCount = 0;
   let usage = null;
@@ -285,7 +281,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
     return turn;
   };
 
-  for await (const line of rl) {
+  for await (const line of linesOf(filePath)) {
     if (!line.trim()) continue;
     totalLines++;
     let obj;
@@ -298,7 +294,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       if (!meta) {
         meta = metaFields(p);
         // The search leaves a session it is not asked about here or at its first message, not at the end of the file.
-        if (meta.startedBy && !wantedBy(meta.startedBy, by)) { fileStream.destroy(); return null; }
+        if (meta.startedBy && !wantedBy(meta.startedBy, by)) return null;
       }
       continue;
     }
@@ -324,7 +320,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
         const t = typedText(text);
         if (t && meta && !meta.startedBy) {
           meta.startedBy = startedBy(text.trim());
-          if (!wantedBy(meta.startedBy, by)) { fileStream.destroy(); return null; }
+          if (!wantedBy(meta.startedBy, by)) return null;
         }
         if (search && t) searchChunk(search, 'you', t);
         if (!t) {
