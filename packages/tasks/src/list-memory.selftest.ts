@@ -150,7 +150,8 @@ try {
     const [before] = readsOf(applied.list);
     saveTaskSettings(applied.contentDir, {
       ...DEFAULT_SETTINGS,
-      statuses: DEFAULT_SETTINGS.statuses.map((s) => (s.id === "todo" ? { ...s, category: "waiting" as const } : s)),
+      // "todo" becomes a waiting status; the settings need another open one then.
+      statuses: [...DEFAULT_SETTINGS.statuses.map((s) => (s.id === "todo" ? { ...s, category: "waiting" as const } : s)), { id: "later", label: "Later", category: "open" as const }],
       priorities: [...DEFAULT_SETTINGS.priorities].reverse(),
     });
     const [after, n] = readsOf(applied.list);
