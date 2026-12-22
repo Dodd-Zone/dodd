@@ -1,3 +1,4 @@
+// @selftest react-server
 // The Review page's one list on a made-up workspace with every kind (lib/data/review-queue.ts):
 //   - loading it only reads: it changes no file, and neither new file imports a function that decides or writes;
 //   - order, count, project and "asked by"; paused notices, held candidates and owner actions aren't counted;

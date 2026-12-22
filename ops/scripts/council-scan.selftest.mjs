@@ -53,10 +53,11 @@ fs.mkdirSync(at('remote'));
 git(['init', '--quiet', '--bare']);
 const stream = [];
 const data = (v) => stream.push(Buffer.from(`data ${Buffer.byteLength(v)}\n`), Buffer.from(v), Buffer.from('\n'));
-function commit(branch, { from = null, files = {}, message = 'A change\n', author = 'Ann Example <ann@example.com>', committer = author } = {}) {
+function commit(branch, { from = null, merge = null, files = {}, message = 'A change\n', author = 'Ann Example <ann@example.com>', committer = author } = {}) {
   stream.push(Buffer.from(`commit refs/heads/${branch}\nauthor ${author} 1700000000 +0000\ncommitter ${committer} 1700000000 +0000\n`));
   data(message);
   if (from) stream.push(Buffer.from(`from refs/heads/${from}\n`));
+  if (merge) stream.push(Buffer.from(`merge refs/heads/${merge}\n`));
   for (const [file, v] of Object.entries(files)) {
     if (v === null) { stream.push(Buffer.from(`D ${file}\n`)); continue; }
     stream.push(Buffer.from(`M ${v.target ? '120000' : '100644'} inline ${file}\n`));
@@ -64,8 +65,9 @@ function commit(branch, { from = null, files = {}, message = 'A change\n', autho
   }
 }
 const ALLOW = [{ path: 'fixtures/**', rule: 'denylist', reason: 'invented words for a test' }];
+const STAGE = { 'old.md': 'one\nzorblaxcorp\n', 'gone.md': 'zorblaxcorp\n', '.leak-scan-allow.json': JSON.stringify(ALLOW) };
 commit('main', { files: { 'README.md': 'hello\n' } });
-commit('stage', { from: 'main', files: { 'old.md': 'one\nzorblaxcorp\n', 'gone.md': 'zorblaxcorp\n', '.leak-scan-allow.json': JSON.stringify(ALLOW) } });
+commit('stage', { from: 'main', files: STAGE });
 commit('clean', { from: 'stage', files: { 'docs/a.md': 'fine\n', 'gone.md': null, 'fixtures/x.txt': 'zorblaxcorp\n' } });
 commit('clean', { files: { 'pic.png': Buffer.from('\x89PNG\0\0zorblaxcorp', 'latin1'), 'docs/fake.png': 'text\n' } });
 commit('file', { from: 'stage', files: { 'docs/a.md': 'one\ntwo\nat ZORBLAXCORP and quuxhost.test\nplonk12z\n', 'fake.png': 'zorblaxcorp\n' } });
@@ -80,8 +82,32 @@ commit('config', { from: 'stage', files: { '.gitattributes': '* filter=x diff=x\
 commit('badallow', { from: 'stage', files: { '.leak-scan-allow.json': '[{ "path": "zorblaxcorp" ' } });
 commit('onbad', { from: 'badallow', files: { 'a.md': 'a\n' } });
 commit('alone', { files: { 'a.md': 'a\n' } });
-git(['fast-import', '--quiet'], Buffer.concat(stream));
+commit('earlier', { from: 'stage', files: { 'docs/a.md': 'one\nzorblaxcorp\n', 'b.md': 'b\n' } });
+commit('earlier', { files: { 'docs/a.md': 'one\ntwo\n' } });
+commit('renamed', { from: 'stage', files: { 'a.md': 'a\n', 'docs/zorblaxcorp.md': 'x\n' } });
+commit('renamed', { files: { 'docs/zorblaxcorp.md': null, 'docs/b.md': 'x\n' } });
+// stage goes on, with a listed word where the allowlist permits it, and two branches from main take it in: `from` plus the files of the other side
+const NEXT = { 'fixtures/new.txt': 'zorblaxcorp\n', 'c.md': 'c\n' };
+commit('next', { from: 'stage', files: NEXT });
+for (const [branch, byHand] of [['merged', {}], ['byhand', { 'c.md': 'c\nzorblaxcorp\n', 'd.md': 'quuxhost.test\n' }]]) {
+  commit(branch, { from: 'main', files: { 'a.md': 'a\n' } });
+  commit(branch, { merge: 'next', files: { ...STAGE, ...NEXT, ...byHand } });
+}
+commit('byhand', { files: { 'd.md': null } });
+// stage changes a file; one branch takes that in but keeps the file as it was, another is taken in by stage while it takes in stage
+commit('later', { from: 'next', files: { 'old.md': 'one\ntwo\n', 'late.md': 'zorblaxcorp\n' } });
+commit('kept', { from: 'stage', files: { 'a.md': 'a\n' } });
+commit('kept', { merge: 'later', files: { ...NEXT, 'late.md': 'zorblaxcorp\n' } });
+commit('crossed', { from: 'stage', files: { 'a.md': 'a\n' } });
+commit('target', { from: 'later', merge: 'crossed', files: { 'a.md': 'a\n' } });
+commit('crossed', { merge: 'later', files: { ...NEXT, 'old.md': 'one\ntwo\n', 'late.md': 'zorblaxcorp\n' } });
+git(['-c', 'fastimport.unpackLimit=1000', 'fast-import', '--quiet'], Buffer.concat(stream)); // loose objects: one of them is removed below
 const SHA = Object.fromEntries(git(['for-each-ref', '--format=%(refname:short) %(objectname)']).trim().split('\n').map((l) => l.split(' ')));
+const before = (branch) => git(['rev-parse', `${branch}~1`]).trim();
+// a copy of the remote without one content, which only the first commit of 'earlier' has
+fs.cpSync(at('remote'), at('partial'), { recursive: true });
+const lost = git(['rev-parse', 'earlier~1:docs/a.md']).trim();
+fs.rmSync(at('partial', 'objects', lost.slice(0, 2), lost.slice(2)), { force: true, maxRetries: 3 });
 
 // --- one pull request per run, always number 7
 const pull = (branch, o = {}) => {
@@ -116,14 +142,19 @@ for (const [name, reason, branch, o] of [
   ['the pull request has another head now', 'moved', 'clean', { o: { head: SHA.file } }],
   ['GitHub fails', 'api', 'clean', { e: { STUB_FAIL: 'pulls/7' } }],
   ['the answer is cut off', 'api', 'clean', { o: { canned: { [`repos/${REPO}/pulls/7`]: '{"number":7,"title":"zorblaxcorp' } } }],
-  ['the answer has no title', 'api', 'clean', { o: { canned: { [`repos/${REPO}/pulls/7`]: { number: 7, head: { sha: SHA.clean }, base: { sha: SHA.stage, ref: 'stage', repo: { full_name: REPO } }, body: null } } } }],
+  ['the answer has no head branch', 'api', 'clean', { o: { canned: { [`repos/${REPO}/pulls/7`]: { number: 7, title: 't', head: { sha: SHA.clean }, base: { sha: SHA.stage, ref: 'stage', repo: { full_name: REPO } }, body: null } } } }],
+  ['the answer has no title', 'api', 'clean', { o: { canned: { [`repos/${REPO}/pulls/7`]: { number: 7, head: { sha: SHA.clean, ref: 'feat/a' }, base: { sha: SHA.stage, ref: 'stage', repo: { full_name: REPO } }, body: null } } } }],
   ['the answer is about another repository', 'api', 'clean', { o: { baseRepo: 'o/other' } }],
   ['the target branch has a listed word in its name', 'base', 'clean', { o: { base: 'feat/zorblaxcorp', baseSha: SHA.stage } }],
+  ['the head branch has a listed word in its name', 'branch', 'clean', { o: { headRef: 'feat/zorblaxcorp-login' } }],
+  ['...in any letter case, and as an expression', 'branch', 'clean', { o: { headRef: 'fix/PLONK12Z' } }],
   ['the fetch fails', 'fetch', 'clean', { e: BROKEN }],
+  ['a content of an earlier commit is missing', 'fetch', 'earlier', { e: { STUB_GIT_URL: at('partial') } }],
   ['the base commit is unknown to the remote', 'fetch', 'clean', { o: { baseSha: 'd'.repeat(40) } }],
   ['head and base have no common commit', 'history', 'alone', {}],
   ['the allowlist of the base commit is broken', 'allowlist', 'onbad', { o: { base: 'badallow' } }],
   ['too many files', 'limit', 'clean', { limits: { ...LIMITS, files: 1 } }],
+  ['too many contents of the same files', 'limit', 'earlier', { limits: { ...LIMITS, files: 2 } }],
   ['too many commits', 'limit', 'clean', { limits: { ...LIMITS, commits: 1 } }],
   ['a file is too large', 'limit', 'clean', { limits: { ...LIMITS, fileBytes: 4 } }],
   ['the files are too large together', 'limit', 'clean', { limits: { ...LIMITS, totalBytes: 40 } }],
@@ -146,6 +177,13 @@ for (const [name, reason, branch, o] of [
   const cut = (text) => { try { parseEntries(text); return false; } catch (e) { return e instanceof NotChecked && e.code === 'listing'; } };
   const whole = `:000000 100644 ${'0'.repeat(40)} ${'1'.repeat(40)} A\0docs/a.md\0`;
   check('a file listing that is cut off anywhere is not read', parseEntries(whole).length === 1 && [...whole].every((_, i) => i === 0 || cut(whole.slice(0, i))));
+  const [one, two] = ['a'.repeat(40), 'b'.repeat(40)];
+  const listing = `${one}\0${whole}${two}\0::100644 100644 100644 ${'1'.repeat(40)} ${'2'.repeat(40)} ${'3'.repeat(40)} MM\0b.md\0`;
+  const parsed = parseEntries(listing, [one, two]);
+  check('a listing of commits gives each entry its commit and place, and of a merge commit its own content', parsed.map((e) => [e.commit[0], e.n, e.oid[0], e.path].join()).join(' ') === 'a,1,1,docs/a.md b,1,3,b.md', parsed);
+  const cutList = (text, commits) => { try { parseEntries(text, commits); return false; } catch (e) { return e instanceof NotChecked && e.code === 'listing'; } };
+  // Only the end of the last commit's list cannot be seen here: git's exit code tells that.
+  check('a listing of commits without one of them, or cut off in one, is not read', [...listing].every((_, i) => i === listing.indexOf(two) + 41 || cutList(listing.slice(0, i), [one, two])) && cutList(listing, [two, one]) && cutList(listing, [one]) && cutList(whole, [one]));
   pull('clean');
   scan('clean');
   const late = scanPullRequest({ repo: REPO, pr: 7, head: SHA.clean, env, timeoutMs: 1 });
@@ -178,6 +216,21 @@ r = scan('config');
 check('attributes, configuration and submodules of the pull request, and a caller\'s git configuration, run nothing', r.verdict === 'clean' && !fs.existsSync(marker), r);
 r = scan('stage', { o: { base: 'main' } });
 check('a pull request from stage into main covers everything between them', places(r).includes('old.md:2') && r.base.ref === 'main' && r.counts.commits === 1, r);
+r = scan('earlier');
+check('every commit is read: a content that a later commit replaced is found, with its commit', r.verdict === 'found' && places(r) === `/commit/${before('earlier')}/tree/docs/a.md:2` && JSON.stringify(r.counts) === '{"files":3,"binary":0,"commits":2}', r);
+r = scan('renamed');
+check('every commit is read: so is a file name that a later commit changed, and it is not written down', r.verdict === 'found' && places(r) === `/commit/${before('renamed')}/file/2:0`, r);
+check('...the number is the line of the command in docs/shipping.md', git(['diff-tree', '-c', '--root', '-r', '--no-commit-id', '--name-only', '--no-renames', before('renamed')]).split('\n')[1] === 'docs/zorblaxcorp.md');
+r = scan('merged', { o: { baseSha: SHA.next } });
+check('a branch that takes in the target branch is clean: the files of the other side are not its own', r.verdict === 'clean' && JSON.stringify(r.counts) === '{"files":1,"binary":0,"commits":2}', r);
+r = scan('merged');
+check('...also when the base commit is older than the one that was taken in: an allowed word stays allowed', r.verdict === 'clean' && r.counts.commits === 3, r);
+r = scan('byhand', { o: { baseSha: SHA.next } });
+check('what somebody changes while merging is read, also when a later commit takes it out', r.verdict === 'found' && places(r) === `c.md:2 /commit/${before('byhand')}/tree/d.md:1`, r);
+r = scan('kept', { o: { baseSha: SHA.later } });
+check('an old version that a merge kept is read: it is a change to the target branch', r.verdict === 'found' && places(r) === 'old.md:2' && r.counts.files === 2, r);
+r = scan('crossed', { o: { baseSha: SHA.target } });
+check('after merges in both directions the files of the target branch are not read either', r.verdict === 'clean' && JSON.stringify(r.counts) === '{"files":0,"binary":0,"commits":1}', r);
 r = scan('file', { limits: { ...LIMITS, findings: 1 } });
 check('a long list is capped and stays found', r.verdict === 'found' && r.findings.length === 1, r);
 
@@ -205,11 +258,11 @@ fs.utimesSync(LIST, new Date(), new Date(Date.now() - 60_000));
 check('the saved result is not used after the word list changed', refused(scan('clean', { keep: true, e: BROKEN }), 'fetch'));
 scan('clean');
 const good = JSON.parse(onDisk());
-check('a saved result that this code wrote is valid', validResult(good));
+check('a saved result that this code wrote is valid', validResult(good) && good.scanner.startsWith('council-scan/2 core/'), good.scanner);
 for (const [name, bad] of [
   ['cut off', onDisk().slice(0, -20)], ['empty', ''], ['another schema', { ...good, schema: 2 }], ['an unknown field', { ...good, note: 'x' }], ['a missing field', { ...good, counts: undefined }],
   ['clean with findings', { ...good, findings: [{ rule: 'denylist', file: 'a', line: 1 }] }], ['found without findings', { ...good, verdict: 'found' }], ['clean with a reason', { ...good, reason: 'time' }],
-  ['no words in the list', { ...good, list: { ...good.list, terms: 0 } }], ['another scanner', { ...good, scanner: 'council-scan/0' }], ['a text in a finding', { ...good, verdict: 'found', findings: [{ rule: 'denylist', file: 'a', line: 1, shown: 'x' }] }],
+  ['no words in the list', { ...good, list: { ...good.list, terms: 0 } }], ['another scanner', { ...good, scanner: 'council-scan/0' }], ['the scanner before this one', { ...good, scanner: good.scanner.replace('council-scan/2 ', 'council-scan/1 ') }], ['a text in a finding', { ...good, verdict: 'found', findings: [{ rule: 'denylist', file: 'a', line: 1, shown: 'x' }] }],
   ['an unknown reason', { ...good, verdict: 'not-checked', reason: 'fine' }], ['not checked', { ...good, verdict: 'not-checked', reason: 'time' }],
 ]) {
   fs.writeFileSync(file, typeof bad === 'string' ? bad : JSON.stringify(bad));
@@ -227,6 +280,9 @@ forget();
 pull('clean');
 let c = cli(args('clean'));
 check('the command: clean is exit 0 and names what was read', c.status === 0 && /: clean\n/.test(c.stdout) && /4 changed file\(s\) \(1 binary, not searched\), 2 commit\(s\)/.test(c.stdout), c);
+pull('clean', { headRef: 'feat/zorblaxcorp-login' });
+c = cli(args('clean'));
+check('the command: a branch name with a listed word is exit 3, with a fixed text and without the name', c.status === 3 && c.stdout.includes(`NOT CHECKED, ${REASONS.branch}`) && !/login/.test(c.stdout + c.stderr + onDisk()), c);
 pull('file');
 c = cli(args('file'));
 check('the command: found is exit 1, with file and line', c.status === 1 && /FOUND a listed word in 3 place/.test(c.stdout) && /^ {2}docs\/a\.md:3$/m.test(c.stdout), c);
