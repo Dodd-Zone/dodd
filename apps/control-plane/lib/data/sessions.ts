@@ -94,20 +94,21 @@ const sameDir = (a: string, b: string) => (process.platform === "win32" ? path.r
  *  absolute folders that hold the agent's transcript folder count; the primary
  *  home and repeats are dropped. Unset, unreadable or invalid: none. */
 function extraHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] {
-  return configuredHomes(agent, primary, workspaceScoped).filter((dir) => fs.existsSync(path.join(dir, TRANSCRIPT_DIR[agent]))).slice(0, EXTRA_HOMES_MAX);
+  return (configuredHomes(agent, primary, workspaceScoped) ?? []).filter((dir) => fs.existsSync(path.join(dir, TRANSCRIPT_DIR[agent]))).slice(0, EXTRA_HOMES_MAX);
 }
 
-/** The same before looking at the disk: also a folder that is not there right now. */
-function configuredHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] {
+/** The same before looking at the disk: also a folder that is not there right now. Null: the list itself cannot be read. */
+function configuredHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] | null {
   if (workspaceScoped || agent === "antigravity") return [];
   let listed: unknown;
   try {
     const homes = readMachineRegistry(WORKSPACE_ROOT).registry.agentHomes as Record<string, Record<string, unknown>> | undefined;
     listed = homes?.[agent]?.extraHomes;
   } catch {
-    return [];
+    return null;
   }
-  if (!Array.isArray(listed)) return [];
+  if (listed === undefined || listed === null) return [];
+  if (!Array.isArray(listed)) return null;
   const out: string[] = [];
   for (const value of listed) {
     if (typeof value !== "string" || !isMachinePath(value)) continue;
@@ -171,8 +172,9 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
       child.kill("SIGKILL");
       reject(new Error(`session reader timed out after ${timeoutMs}ms`));
     }, timeoutMs);
-    child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
-    child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+    // Decoded across the pieces: a character can lie in two of them.
+    child.stdout.setEncoding("utf8").on("data", (d: string) => { stdout += d; });
+    child.stderr.setEncoding("utf8").on("data", (d: string) => { stderr += d; });
     child.on("error", (err) => { clearTimeout(timer); reject(err); });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -266,10 +268,13 @@ export interface SessionTreeRow extends TreeFile, SessionOrigin {
 /** One transcript home as the readers' --tree gives it. */
 export interface SessionTree {
   tool: "claude" | "codex";
+  /** "" stands for the further homes when their list (machine.yaml) cannot be read: which ones they are is not known. */
   home: string;
   rows: SessionTreeRow[];
   /** Files and folders in it that could not be read. */
   unreadable: number;
+  /** Files that were read and hold no session that can be told. */
+  broken: number;
   /** The home could not be read at all: `rows` are the ones of the last time. */
   failed: boolean;
 }
@@ -284,7 +289,7 @@ export function sessionTreeHomes() {
     return [
       // No primary home: this agent was never used here. A home the owner has listed should be there.
       { tool, home: primary, away: false, scoped },
-      ...configuredHomes(tool, primary, scoped).slice(0, EXTRA_HOMES_MAX).map((home) => ({ tool, home, away: !fs.existsSync(home), scoped })),
+      ...(configuredHomes(tool, primary, scoped) ?? [""]).slice(0, EXTRA_HOMES_MAX).map((home) => ({ tool, home, away: !home || !fs.existsSync(home), scoped })),
     ];
   });
 }
@@ -297,11 +302,11 @@ export async function sessionTrees(homes: ReturnType<typeof sessionTreeHomes>): 
       if (away || homeUnreadable(home, TRANSCRIPT_DIR[tool])) throw new Error("unreadable");
       const read = await runSessionsScript(["--tree"], SCRIPT_TIMEOUT_MS, tool, home, scoped);
       // No transcript folder yet answers with an empty list.
-      const { rows, unreadable } = Array.isArray(read) ? { rows: [], unreadable: 0 } : (read as Pick<SessionTree, "rows" | "unreadable">);
+      const { rows, unreadable, broken } = Array.isArray(read) ? { rows: [], unreadable: 0, broken: 0 } : (read as Pick<SessionTree, "rows" | "unreadable" | "broken">);
       lastTree.set(key, rows);
-      return { tool, home, rows, unreadable, failed: false };
+      return { tool, home, rows, unreadable, broken, failed: false };
     } catch {
-      return { tool, home, rows: lastTree.get(key) ?? [], unreadable: 0, failed: true };
+      return { tool, home, rows: lastTree.get(key) ?? [], unreadable: 0, broken: 0, failed: true };
     }
   }));
 }
@@ -316,25 +321,22 @@ export async function sessionTrees(homes: ReturnType<typeof sessionTreeHomes>): 
 const DETAIL_KEEP = 8;
 const detailCache = new Map<string, { stamp: string; data: ScriptResult }>();
 
-function transcriptFile(sessionId: string, agent: SessionAgentId, home: string): string | null {
-  if (!/^[\w-]{8,80}$/.test(sessionId)) return null;
-  if (agent === "codex") return codexFiles(home).find((f) => path.basename(f, ".jsonl").endsWith(`-${sessionId}`)) ?? null;
+const transcriptFile = (sessionId: string, agent: SessionAgentId, home: string): string | null => transcriptFiles(sessionId, agent, home)[0] ?? null;
+
+/** The session's file, and its copies in other folders of the same home. */
+function transcriptFiles(sessionId: string, agent: SessionAgentId, home: string): string[] {
+  if (!/^[\w-]{8,80}$/.test(sessionId)) return [];
+  if (agent === "codex") return codexFiles(home).filter((f) => path.basename(f, ".jsonl").endsWith(`-${sessionId}`));
   if (agent === "antigravity") {
     const f = path.join(home, "antigravity", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl");
-    return fs.existsSync(f) ? f : null;
+    return fs.existsSync(f) ? [f] : [];
   }
   const projects = path.join(home, "projects");
-  let dirs: string[];
   try {
-    dirs = fs.readdirSync(projects);
+    return fs.readdirSync(projects).map((d) => path.join(projects, d, `${sessionId}.jsonl`)).filter((f) => fs.existsSync(f));
   } catch {
-    return null;
+    return [];
   }
-  for (const d of dirs) {
-    const f = path.join(projects, d, `${sessionId}.jsonl`);
-    if (fs.existsSync(f)) return f;
-  }
-  return null;
 }
 
 /** The file of a Claude Code subagent (agent-<id>): below <project>/<session>/subagents, in any folder. */
@@ -371,19 +373,28 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
   const homes = sessionHomes(agent, workspaceScoped);
   // The first root that holds the transcript; none: the primary one answers (and says not found).
   let home = homes[0];
-  let file: string | null = null;
-  for (const candidate of homes) {
-    file = transcriptFile(sessionId, agent, candidate) ?? (args.includes("--tree") ? subagentFile(sessionId, agent, candidate) : null);
-    if (file) { home = candidate; break; }
-  }
   let stamp = "";
-  if (file) {
+  let newest = -1;
+  const tree = args.includes("--tree");
+  for (const candidate of homes) {
+    const files = transcriptFiles(sessionId, agent, candidate);
+    const sub = tree && !files.length ? subagentFile(sessionId, agent, candidate) : null;
+    if (sub) files.push(sub);
+    if (!files.length) continue;
     try {
-      const st = fs.statSync(file);
-      stamp = `${args.join(" ")}|${st.size}|${st.mtimeMs}`;
+      const stats = files.map((f) => fs.statSync(f));
+      const time = Math.max(...stats.map((s) => s.mtimeMs));
+      // The list over all agents shows the copy that was written last, so that one opens.
+      if (time <= newest) continue;
+      newest = time;
+      home = candidate;
+      stamp = [args.join(" "), ...stats.flatMap((s) => [s.size, s.mtimeMs])].join("|");
     } catch {
       /* gone between the lookup and the stat: read it the slow way */
+      home = candidate;
+      stamp = "";
     }
+    if (!tree) break;
   }
   const key = JSON.stringify([agent, workspaceScoped, home, sessionId]);
   const hit = stamp ? detailCache.get(key) : undefined;

@@ -49,15 +49,16 @@ const claudeLine = (s: Said) => (s.me !== undefined
   ? { type: "user", message: { role: "user", content: s.me } }
   : { type: "assistant", message: { role: "assistant", model: "claude-opus-5-6", stop_reason: "end_turn", content: [{ type: "text", text: s.agent }], usage: { input_tokens: 10, output_tokens: 5 } }, ...s.record });
 
-function subagent(parent: string, folder: string, name: string, said: Said[], meta: object | null) {
-  const base = path.join(claudeA, "projects", "C--work", parent, "subagents", folder);
+function subagent(parent: string, folder: string, name: string, said: Said[], meta: object | null, home = claudeA) {
+  const base = path.join(home, "projects", "C--work", parent, "subagents", folder);
   fs.mkdirSync(base, { recursive: true });
   fs.writeFileSync(path.join(base, `${name}.jsonl`), lines(said.map((s) => ({ sessionId: parent, isSidechain: true, agentId: name.slice(6), cwd: tmp, timestamp: at(s.m), ...claudeLine(s) }))));
   if (meta) fs.writeFileSync(path.join(base, `${name}.meta.json`), JSON.stringify(meta));
+  return path.join(base, `${name}.jsonl`);
 }
 
-function codexFile(id: string, meta: object, records: object[]) {
-  const file = path.join(codex, "sessions", "2026", "12", "10", `rollout-2026-12-10T08-00-00-${id}.jsonl`);
+function codexFile(id: string, meta: object, records: object[], home = codex) {
+  const file = path.join(home, "sessions", "2026", "12", "10", `rollout-2026-12-10T08-00-00-${id}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, lines([{ type: "session_meta", timestamp: at(0), ordinal: 0, payload: { id, cwd: tmp, timestamp: at(0), originator: "codex-tui", source: "cli", ...meta } }, ...records]));
   return file;
@@ -75,7 +76,7 @@ function writeHomes() {
   claude(claudeA, ID.inT3, [{ m: 100, me: "Please draw the auk colony as a small map" }], { entrypoint: "t3-code" });
   claude(claudeA, ID.worker, [{ m: 100, me: `${NOTE}Please review the auk map for mistakes` }], { entrypoint: "t3-code" });
   claude(claudeA, ID.jobByRun, [{ m: 100, me: "Write the morning report about the auk colony please" }], { entrypoint: "sdk-cli" });
-  claude(claudeA, ID.jobByPrompt, [{ m: 101, me: "Read the file C:\\ws\\.dodd\\jobs\\prompts\\tidy-nests.md and follow all instructions in it" }], { entrypoint: "sdk-cli" });
+  claude(claudeA, ID.jobByPrompt, [{ m: 101, me: "Read the file C:\\ws\\.dodd\\jobs\\prompts\\tidy-nests.md and follow all instructions in it exactly. Today's date is 2026-12-10 (use it wherever the prompt says <today> or YYYY-MM-DD)." }], { entrypoint: "sdk-cli" });
   claude(claudeA, ID.twice, [{ m: 50, me: "Why does the gannet feed stop at noon on sundays" }]);
   claude(claudeB, ID.twice, [{ m: 50, me: "Why does the gannet feed stop at noon on sundays" }]);
   claude(claudeA, ID.command, [{ m: 30, me: "<command-name>/survey</command-name>" }]);
@@ -91,6 +92,215 @@ function writeHomes() {
   codexFile(ID.guardian, { ...spawned(ID.codex), thread_source: "guardian_review" }, [cx(22, "user", "May this command run"), ended(23)]);
   codexFile(ID.orphan, spawned(codexId(99)), [cx(22, "user", "A child without its parent")]);
   codexFile(ID.codexT3, { originator: "T3 Code" }, [cx(10, "user", "Sort the shearwater notes by island")]);
+}
+
+/** Nothing gets lost, or stands under somebody else, without a word. Homes of its own; every case is tried, so that one run names all that fail. */
+async function nothingLost() {
+  const listRoute = await import("../app/api/sessions/list/route");
+  const { GET } = await import("../app/api/sessions/route");
+  const { forgetSessions } = await import("../lib/data/session-list");
+  const [homeA, homeB, homeC] = ["lost-a", "lost-b", "lost-codex"].map(dir);
+  const machine = path.join(workspace, ".dodd", "machine.yaml");
+  const before = fs.readFileSync(machine, "utf8");
+  const homes = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  const registry = `version: 1\nagentHomes:\n  claude:\n    extraHomes: [${JSON.stringify(homeB)}]\n`;
+  fs.writeFileSync(machine, registry);
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: homeA, CODEX_HOME: homeC });
+
+  const list = async (query = "?by=all"): Promise<SessionList> => {
+    const res = await listRoute.GET(new Request("http://localhost/api/sessions/list" + query));
+    const body = (await res.json()) as SessionList & { error?: string };
+    assert.equal(res.status, 200, `${query}: ${body.error}`);
+    return body;
+  };
+  const detail = async (address: string) => {
+    const res = await GET(new Request("http://localhost/api/sessions?detail=" + address));
+    return { status: res.status, d: (await res.json()) as SessionDetail & { error?: string } };
+  };
+  const find = async (word: string) => (await list(`?by=all&q=${word}`)).rows.map((r) => r.id);
+  const indexed = async () => {
+    for (let i = 0; i < 200; i++) {
+      const { search } = await list("?by=all&q=anything");
+      if (search && !search.building && search.searched === search.of) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail("the index is complete at some point");
+  };
+  const failed: string[] = [];
+  const test = async (name: string, body: () => Promise<void> | void) => {
+    try {
+      await body();
+      console.log(`ok ${name}`);
+    } catch (error) {
+      failed.push(name);
+      console.error(`FAILED ${name}\n${(error as Error).message}`);
+    }
+  };
+
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(300_000) } };
+  const pictured = (text: string) => [picture, { type: "text", text }] as unknown as string;
+  const n = (i: number) => claudeId(500 + i);
+  const agents = ["1", "2", "3"].map((i) => `agent-ccc000000000000${i}`);
+  try {
+    claude(homeA, n(1), [{ m: 1, me: pictured("What does the cormorant on this picture hold") }, { m: 2, agent: "A fish." }]);
+    claude(homeA, n(2), [{ m: 2, me: pictured(`${NOTE}Describe the pelican on this picture`) }, { m: 3, agent: "It is asleep." }], { entrypoint: "t3-code" });
+    claude(homeA, n(3), [{ m: 3, me: "Look after the three helpers of the heron" }, { m: 4, agent: "They are at work." }]);
+    subagent(n(3), "", agents[0], [{ m: 3, me: `Count the bitterns ${"and so on ".repeat(8000)}` }, { m: 4, agent: "Two bitterns." }], null, homeA);
+    for (const [i, meta] of [[1, { description: "Watch the egret" }], [2, null]] as const) {
+      const file = subagent(n(3), "", agents[i], [], meta, homeA);
+      fs.writeFileSync(file, '{"type":"user","mess');
+      fs.utimesSync(file, new Date(at(4)), new Date(at(4)));
+    }
+    claude(homeA, n(4), [{ m: 5, me: "fix the login bug" }, { m: 6, agent: "The lapwing form works again." }]);
+    claude(homeA, n(5), [{ m: 7, me: "hi, look at this" }, { m: 8, agent: "word ".repeat(16_000) }, { m: 9, me: "Now write the whole dunlin report from it, please" }]);
+    claude(homeA, n(6), [{ m: 10, me: "<command-name>/survey</command-name><command-args>the coots</command-args>" }, { m: 11, agent: "Nine coots." }]);
+    claude(homeA, n(7), [{ m: 11, me: "<command-name>/clear</command-name>" }]);
+    claude(homeA, n(8), [{ m: 12, me: "Why did the run of C:\\ws\\.dodd\\jobs\\prompts\\tidy-nests.md stop last night" }]);
+    claude(homeA, n(9), [{ m: 13, me: "Which copy of the grebe notes is the right one" }]);
+    subagent(n(9), "", "agent-ddd0000000000001", [{ m: 13, me: "Only the older copy has the smew" }], null, homeA);
+    claude(homeB, n(9), [{ m: 13, me: "Which copy of the grebe notes is the right one" }, { m: 20, agent: "The newer one, with the wigeon." }]);
+    fs.copyFileSync(claude(homeA, n(10), [{ m: 14, me: "A session that somebody copied in the Explorer" }]), path.join(homeA, "projects", "C--work", `${n(10)} - Copy.jsonl`));
+    claude(homeA, n(11), [{ m: 15, me: "Wait for the helper who counts the godwits" }]);
+    const working = subagent(n(11), "", "agent-eee0000000000001", [{ m: 15, me: "Count the godwits" }], null, homeA);
+    fs.writeFileSync(working, lines([{ sessionId: n(11), isSidechain: true, timestamp: new Date().toISOString(), ...claudeLine({ m: 0, me: "Count the godwits" }) }]));
+    claude(homeB, n(12), [{ m: 16, me: "The second home alone knows the turnstone" }]);
+    codexFile(codexId(501), {}, [cx(17, "user", "fix it"), cx(18, "assistant", "The ruff is fixed."), ended(18)], homeC);
+    forgetSessions();
+    const all = await list();
+    await indexed();
+    const row = (id: string) => all.rows.find((r) => r.id.endsWith(id));
+
+    await test("a session that starts with a picture has its title, its starter and its words", async () => {
+      assert.deepEqual([1, 2].map((i) => [row(n(i))?.title, row(n(i))?.startedBy]), [["What does the cormorant on this picture hold", "me"], ["Describe the pelican on this picture", "agent"]]);
+      assert.deepEqual([await find("cormorant"), await find("pelican")], [[`claude-code:${n(1)}`], [`t3:${n(2)}`]]);
+    });
+    await test("a subagent with a long or a broken first line stays below its session, and what can't be read is named", async () => {
+      const children = row(n(3))!.children;
+      assert.deepEqual(new Map(children.map((c) => [c.id, c.title.slice(0, 18)])), new Map([[agents[0], "Count the bitterns"], [agents[1], "Watch the egret"], [agents[2], "(empty session)"]]));
+      assert.deepEqual(all.sources, [{ where: "claude-code", reason: "2 files or folders can't be read." }]);
+      assert.deepEqual(await find("bitterns"), [`claude-code:${n(3)}`]);
+    });
+    await test("a session with only short messages is listed and found", async () => {
+      assert.deepEqual([row(n(4))?.title, row(codexId(501))?.title], ["fix the login bug", "fix it"]);
+      assert.deepEqual([await find("lapwing"), await find("ruff"), await find("login")], [[`claude-code:${n(4)}`], [`codex:${codexId(501)}`], [`claude-code:${n(4)}`]]);
+    });
+    await test("a short greeting, a long answer and then the request are one session", async () => {
+      assert.ok(row(n(5)));
+      assert.deepEqual(await find("dunlin"), [`claude-code:${n(5)}`]);
+    });
+    await test("a command that was answered is listed as it was typed, a command alone is not", () => {
+      assert.deepEqual([row(n(6))?.title, row(n(7))], ["/survey the coots", undefined]);
+    });
+    await test("a person who names a job's prompt is no job", async () => {
+      assert.deepEqual([row(n(8))?.id, row(n(8))?.startedBy], [`claude-code:${n(8)}`, "me"]);
+      assert.deepEqual([(await detail(`claude-code:${n(8)}`)).d].map((d) => [d.where, d.startedBy]), [["claude-code", "me"]]);
+    });
+    await test("of two copies the newer one shows, is searched and opens", async () => {
+      assert.deepEqual([row(n(9))?.lastAt, row(n(9))?.children.map((c) => c.title)], [at(20), ["Only the older copy has the smew"]]);
+      assert.deepEqual([await find("wigeon"), await find("smew")], [[`claude-code:${n(9)}`], [`claude-code:${n(9)}`]]);
+      assert.equal((await detail(`claude-code:${n(9)}`)).d.messages?.length, 2);
+    });
+    await test("a file copied under another name has no row", () => {
+      assert.deepEqual(all.rows.filter((r) => r.id.includes(n(10))).map((r) => r.id), [`claude-code:${n(10)}`]);
+    });
+    await test("a cursor leads through all rows", async () => {
+      const seen: string[] = [];
+      for (let next: string | null = ""; next !== null;) {
+        const page: SessionList = await list(`?by=all&limit=1${next && `&before=${encodeURIComponent(next)}`}`);
+        seen.push(...page.rows.map((r) => r.id));
+        next = page.next;
+      }
+      assert.deepEqual(seen, all.rows.map((r) => r.id));
+    });
+    await test("a session whose subagent works is active", async () => {
+      const active = await list("?by=all&status=active");
+      assert.deepEqual(active.rows.map((r) => [r.id, r.live, r.children[0].live]), [[`claude-code:${n(11)}`, true, true]]);
+    });
+
+    // No permission can't be made the same way on every system, so the file system says it.
+    const denied = (home: string) => {
+      const refuse = (at: unknown) => { if (String(at).startsWith(home)) throw Object.assign(new Error(`EACCES: permission denied, '${at}'`), { code: "EACCES" }); };
+      const stat = fs.statSync, dirs = fs.readdirSync;
+      const mocks = [
+        mock.method(fs, "statSync", ((p: string, o: object) => { refuse(p); return stat(p, o); }) as typeof fs.statSync),
+        mock.method(fs, "readdirSync", ((p: string, o: object) => { refuse(p); return dirs(p, o as never); }) as unknown as typeof fs.readdirSync),
+      ];
+      return () => mocks.forEach((m) => m.mock.restore());
+    };
+    for (const [name, home, word, reason] of [
+      ["first", homeA, "heron", "1 of its 2 folders can't be read."],
+      ["second", homeB, "turnstone", "1 of its 2 folders can't be read. 2 files or folders can't be read."],
+    ]) {
+      await test(`the ${name} folder without permission is named, and its text stays`, async () => {
+        assert.equal((await find(word)).length, 1, "it was there");
+        const allow = denied(home);
+        try {
+          forgetSessions();
+          assert.deepEqual((await list()).sources, [{ where: "claude-code", reason }]);
+          await indexed();
+        } finally {
+          allow();
+        }
+        forgetSessions();
+        // The first question after it is answered from what the index held all the time.
+        assert.equal((await find(word)).length, 1, "it is still there");
+      });
+      forgetSessions();
+      await indexed();
+    }
+    await test("a machine.yaml that can't be read is named, and the text of its folders stays", async () => {
+      assert.equal((await find("turnstone")).length, 1, "it was there");
+      fs.writeFileSync(machine, "version: 1\nagentHomes: [");
+      forgetSessions();
+      const { sources } = await list();
+      assert.deepEqual(sources.map((s) => [s.where, s.reason.includes("The list of its further folders can't be read.")]), [["claude-code", true], ["codex", true]]);
+      await indexed();
+      fs.writeFileSync(machine, registry);
+      forgetSessions();
+      assert.equal((await find("turnstone")).length, 1, "it is still there");
+    });
+    fs.writeFileSync(machine, registry);
+    forgetSessions();
+    await indexed();
+    await test("a session log that can't be read is named, and the list is whole", async () => {
+      const { bumpContentGeneration } = await import("../lib/content-watch");
+      const { sessionTracking } = await import("../lib/data/tasks");
+      // A folder where the file should be fails on every system.
+      const log = path.join(workspace, "content", "missions", "2026-12-10-cliff", "sessions", "2026-12-11-broken", "summary.md");
+      fs.mkdirSync(log, { recursive: true });
+      bumpContentGeneration();
+      try {
+        assert.throws(() => sessionTracking(), "the logs can't be read");
+        const l = await list();
+        assert.equal(l.all, all.all);
+        assert.deepEqual(l.sources.filter((s) => s.where === "logs"), [{ where: "logs", reason: "A session log can't be read, so the missions are missing." }]);
+      } finally {
+        fs.rmSync(path.dirname(log), { recursive: true });
+        bumpContentGeneration();
+      }
+    });
+    await test("a reader that fails tells no path, neither in the answer nor in the log", async () => {
+      const said: string[] = [];
+      const exists = fs.existsSync;
+      const noReader = mock.method(fs, "existsSync", (p: string) => !/claude-sessions\.cjs$/.test(String(p)) && exists(p));
+      const out = [process.stdout, process.stderr].map((s) => mock.method(s, "write", ((text: string) => { said.push(String(text)); return true; }) as typeof s.write));
+      let answer: Awaited<ReturnType<typeof detail>>;
+      try {
+        answer = await detail(`claude-code:${n(12)}`);
+      } finally {
+        out.forEach((o) => o.mock.restore());
+        noReader.mock.restore();
+      }
+      assert.ok(noReader.mock.calls.some((c) => /claude-sessions\.cjs$/.test(String(c.arguments[0]))), "the reader was looked for");
+      assert.deepEqual([answer.status, answer.d], [500, { error: "The session can't be read." }]);
+      assert.ok(!said.join("").includes("claude-sessions.cjs"), said.join(""));
+    });
+    assert.deepEqual(failed, []);
+  } finally {
+    Object.assign(process.env, homes);
+    fs.writeFileSync(machine, before);
+    forgetSessions();
+  }
 }
 
 async function main() {
@@ -305,6 +515,7 @@ async function main() {
     assert.equal((await loadSessionList({ limit: 500 })).rows.length, 117);
     assert.equal((await list()).rows.length, 50);
     await indexed();
+    await nothingLost();
     console.log("session list: passed");
   } finally {
     const { closeContentWatchers } = await import("../lib/content-watch");

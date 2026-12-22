@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { messageText, codexTyped } = require('./sessions-said.cjs');
@@ -191,7 +191,7 @@ function readSessionFast(filePath, names) {
   if (!meta || !meta.sessionId) return null;
   // The first message can be longer than the fast read (a picture stands in it as text). Read on to it, and
   // no further: once Codex answered, nothing is missing.
-  if (!typed.length && !answered && !meta.subagent && stat.size > FAST_READ_BYTES) {
+  if (!typed.length && !answered && !meta.subagent && stat.size >= FAST_READ_BYTES) {
     try {
       for (const line of linesAfter(filePath, lines.length)) {
         take(line);
@@ -209,19 +209,24 @@ function readSessionFast(filePath, names) {
     label: pickLabel(threadName, typed),
     job: null,
     // A subagent thread belongs to its parent; an empty one is noise. A long
-    // file whose first message lies past the fast read is not empty.
-    isJunk: meta.subagent || (!threadName && wholeFile && !typed.some(isGenuine)),
+    // file whose first message lies past the fast read is not empty. --tree leaves out only a file in which nobody said anything.
+    isJunk: meta.subagent || (!threadName && wholeFile && !(opts.tree ? typed.length || answered : typed.some(isGenuine))),
   });
 }
 
+const hasBytes = (file) => { try { return fs.statSync(file).size > 0; } catch { return false; } };
+
 /** Every session with the subagents it started, also those a subagent started: one level, as the list shows them. */
 function readTree(names) {
-  let blocked = 0;
+  let blocked = 0, broken = 0;
   const found = new Map();
   for (const file of listSessionFiles(() => { blocked++; })) {
     const row = readSessionFast(file, names);
-    if (row) found.set(row.sessionId, { row, file });
-    else if (unreadable(file)) blocked++;
+    if (row) {
+      const other = found.get(row.sessionId);
+      if (!other || newestOf([other.file, file]) === file) found.set(row.sessionId, { row, file });
+    } else if (unreadable(file)) blocked++;
+    else if (hasBytes(file)) broken++;
   }
   const rootOf = (id) => {
     const seen = new Set();
@@ -251,7 +256,7 @@ function readTree(names) {
     if (row.subagent || row.meta.parent || (row.isJunk && !own.length)) continue;
     try { rows.push(treeRow(row, id, file, own)); } catch { /* gone in the meantime */ }
   }
-  return { rows, unreadable: blocked };
+  return { rows, unreadable: blocked, broken };
 }
 
 /** Name of a tool call, with an MCP namespace joined the way Claude names MCP tools. */
@@ -461,7 +466,8 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
   const files = listSessionFiles();
 
   if (detailId) {
-    const match = files.find((f) => path.basename(f, '.jsonl').endsWith(`-${detailId}`));
+    const copies = files.filter((f) => path.basename(f, '.jsonl').endsWith(`-${detailId}`));
+    const match = opts.tree ? newestOf(copies) : copies[0];
     if (!match) {
       process.stderr.write(`Session ${detailId} not found under ${SESSIONS_DIR}\n`);
       process.exit(2);

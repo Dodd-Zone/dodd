@@ -8,12 +8,12 @@ import "server-only";
 // The rows are chosen and ordered in lib/session-list.ts.
 
 import path from "node:path";
-import { loadTaskSettings, projectResolver, type SessionRef } from "@dodd/tasks";
+import { loadTaskSettings, projectResolver, tasksBySession, type SessionRef, type SessionTracking } from "@dodd/tasks";
 import { CONTENT_ROOT, SESSIONS_INDEX_SCRIPT, STATE_ROOT } from "@/lib/config";
 import { runsBySessionId } from "@/lib/jobs";
 import { itemsList } from "@/lib/scan";
 import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
-import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree } from "@/lib/data/sessions";
+import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree, type SessionTreeChild, type SessionTreeRow } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { buildSessionList, NO_INDEX, sessionWhere, type FoundSession, type IndexFacts, type SessionList, type SessionListQuery } from "@/lib/session-list";
 import type { SessionOrigin } from "@/lib/session-origin";
@@ -65,12 +65,20 @@ export interface SessionLinks {
   log: string | null;
 }
 
-function linkReader(): (sessionId: string) => SessionLinks {
+/** `unread`: a session log can't be read, so no session has a mission. */
+function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: boolean } {
   const tasks = new Map(taskStore().list().map((t) => [t.id, t]));
-  const tracking = sessionTracking([...tasks.values()]);
+  let unread = false;
+  let tracking: Pick<SessionTracking, "tasks" | "missions">;
+  try {
+    tracking = sessionTracking([...tasks.values()]);
+  } catch {
+    unread = true;
+    tracking = { tasks: tasksBySession([...tasks.values()]), missions: new Map() };
+  }
   const projectOf = projectResolver(loadTaskSettings(CONTENT_ROOT));
   const missionProject = new Map(itemsList().filter((i) => i.kind === "mission").map((i) => i as typeof i & { slug?: string; project?: string }).map((i) => [i.slug, i.project]));
-  return (sessionId) => {
+  const linksOf = (sessionId: string) => {
     const own = tracking.tasks.get(sessionId) ?? [];
     // Several tasks can list a session: an open one says more than a closed one.
     const ref: SessionRef | undefined = own.find((r) => tasks.get(r.id)?.category !== "closed") ?? own[0];
@@ -78,6 +86,7 @@ function linkReader(): (sessionId: string) => SessionLinks {
     const project = (ref && tasks.get(ref.id)?.project) || (log && missionProject.get(log.id));
     return { project: projectOf(project || undefined) ?? null, task: ref?.id ?? null, mission: log?.id ?? null, log: log?.path ?? null };
   };
+  return { linksOf, unread };
 }
 
 const TOOL_WHERE = { claude: "claude-code", codex: "codex" } as const;
@@ -94,7 +103,7 @@ export async function loadSessionDetail(id: string) {
     ...data,
     where: sessionWhere(tool, data.ranIn, job),
     startedBy: job ? "agent" as const : data.startedBy,
-    ...linkReader()(id),
+    ...linkReader().linksOf(id),
     parent: typeof data.parent === "string" ? `${TOOL_WHERE[tool]}:${data.parent}` : null,
   };
 }
@@ -103,16 +112,40 @@ export async function loadSessionDetail(id: string) {
 function unread(all: SessionTree[]): SessionList["sources"] {
   const out: SessionList["sources"] = [];
   for (const tool of ["claude", "codex"] as const) {
-    const mine = all.filter((t) => t.tool === tool);
+    const mine = all.filter((t) => t.tool === tool && t.home);
     const failed = mine.filter((t) => t.failed).length;
-    const parts = mine.reduce((n, t) => n + t.unreadable, 0);
+    const parts = mine.reduce((n, t) => n + t.unreadable + t.broken, 0);
     const reasons = [
+      all.some((t) => t.tool === tool && !t.home) && "The list of its further folders can't be read.",
       failed && (mine.length === 1 ? "Its folder can't be read." : `${failed} of its ${mine.length} folders can't be read.`),
       parts && `${parts} ${parts === 1 ? "file or folder" : "files or folders"} can't be read.`,
     ].filter(Boolean);
     if (reasons.length) out.push({ where: TOOL_WHERE[tool], reason: reasons.join(" ") });
   }
   return out;
+}
+
+interface Copy<T> { tree: SessionTree; of: T }
+
+/** Every session once. One that lies in two folders (a copy, a link) is the file written last, and a subagent that
+ *  only the other copy has stays; of equals the first folder's. */
+function newestCopies(all: SessionTree[]) {
+  const sessions = new Map<string, Copy<SessionTreeRow>>();
+  const children = new Map<string, Map<string, Copy<SessionTreeChild>>>();
+  const put = <T extends { mtimeMs: number }>(into: Map<string, Copy<T>>, key: string, tree: SessionTree, of: T) => {
+    const other = into.get(key);
+    if (!other || of.mtimeMs > other.of.mtimeMs) into.set(key, { tree, of });
+  };
+  for (const tree of all) {
+    for (const row of tree.rows) {
+      const key = `${tree.tool}:${row.sessionId}`;
+      put(sessions, key, tree, row);
+      const own = children.get(key) ?? new Map<string, Copy<SessionTreeChild>>();
+      for (const child of row.children) put(own, child.id, tree, child);
+      children.set(key, own);
+    }
+  }
+  return { sessions, children };
 }
 
 export async function loadSessionList(query: SessionListQuery): Promise<SessionList> {
@@ -125,7 +158,9 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
     sources.push({ where: "job", reason: "The history of the job runs can't be read, so some runs are listed under their tool." });
   }
 
-  const linksOf = linkReader();
+  const { linksOf, unread: logsUnread } = linkReader();
+  if (logsUnread) sources.push({ where: "logs", reason: "A session log can't be read, so the missions are missing." });
+  const { sessions, children } = newestCopies(all);
   const found = new Map<string, FoundSession>();
   const files: IndexFile[] = [];
   const seen = new Set<string>();
@@ -136,27 +171,25 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
     seen.add(key);
     return key;
   };
-  for (const tree of all) {
+  for (const [key, { tree, of: r }] of sessions) {
     const { tool } = tree;
-    for (const r of tree.rows) {
-      // The same session in two folders (a link, a copy) is one session: the first folder's.
-      if (found.has(`${tool}:${r.sessionId}`)) continue;
-      const job = !!r.job || !!runs?.has(r.sessionId);
-      const { log: _log, ...links } = linksOf(r.sessionId);
-      found.set(`${tool}:${r.sessionId}`, {
-        key: offer(tree, r.sessionId, false, r),
-        sessionId: r.sessionId,
-        where: sessionWhere(tool, r.ranIn, job),
-        tool,
-        title: r.label,
-        // Nobody typed a scheduled run's prompt.
-        startedBy: job ? "agent" : r.startedBy,
-        startedAt: r.startTime,
-        lastAt: r.mtime,
-        ...links,
-        children: r.children.map((c) => ({ key: offer(tree, c.id, true, c), id: c.id, title: c.title, startedAt: c.startedAt, lastAt: c.lastAt, outcome: c.outcome })),
-      });
-    }
+    const job = !!r.job || !!runs?.has(r.sessionId);
+    const { log: _log, ...links } = linksOf(r.sessionId);
+    found.set(key, {
+      key: offer(tree, r.sessionId, false, r),
+      sessionId: r.sessionId,
+      where: sessionWhere(tool, r.ranIn, job),
+      tool,
+      title: r.label,
+      // Nobody typed a scheduled run's prompt.
+      startedBy: job ? "agent" : r.startedBy,
+      startedAt: r.startTime,
+      lastAt: r.mtime,
+      ...links,
+      children: [...children.get(key)!.values()]
+        .sort((a, b) => (a.of.startedAt ?? "").localeCompare(b.of.startedAt ?? ""))
+        .map(({ tree: home, of: c }) => ({ key: offer(home, c.id, true, c), id: c.id, title: c.title, startedAt: c.startedAt, lastAt: c.lastAt, outcome: c.outcome })),
+    });
   }
   files.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
@@ -176,7 +209,10 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
       }),
     };
   });
-  index.update(files, all.filter((t) => t.failed || t.unreadable).map((t) => t.home), answer?.known ?? null);
+  const keep = new Set(all.filter((t) => t.failed || t.unreadable).map((t) => t.home));
+  // The list of the further homes can't be read: what the index holds of a home that is not known now stays.
+  if (all.some((t) => !t.home)) for (const { home } of answer?.known.values() ?? []) if (!all.some((t) => t.home === home)) keep.add(home);
+  index.update(files, [...keep], answer?.known ?? null);
 
   const { searched, of, ...list } = answer?.list ?? page(NO_INDEX);
   const reason = index.reason() ?? (terms.length ? null : "Type a letter or a number to search for.");

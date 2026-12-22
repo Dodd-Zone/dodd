@@ -69,9 +69,16 @@ export async function GET(req: Request) {
       const t0 = Date.now();
       const address = parseSessionAddress(query.detail);
       if (address) {
-        const data = await loadSessionDetail(address.id);
-        log.info("detail", { where: address.where, id: address.id, ms: Date.now() - t0 });
-        return NextResponse.json(data);
+        try {
+          const data = await loadSessionDetail(address.id);
+          log.info("detail", { where: address.where, id: address.id, ms: Date.now() - t0 });
+          return NextResponse.json(data);
+        } catch (err) {
+          if (err instanceof SessionNotFoundError) throw err;
+          // A reader names folders in its errors: they go neither into the answer nor into the log.
+          log.warn("detail failed", { where: address.where, id: address.id, error: (err as Error).name });
+          return NextResponse.json({ error: "The session can't be read." }, { status: 500 });
+        }
       }
       const raw = await sessionDetail(String(query.detail), buildArgs(query, { allowDetail: true }), agent);
       const data = tracked ? withTracking(withRuns(raw)) : raw;

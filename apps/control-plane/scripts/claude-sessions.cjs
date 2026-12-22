@@ -41,7 +41,7 @@ const FAST_READ_BYTES = 65536;
 // A long handover can push the first message past the fast read.
 const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, readTail, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
@@ -111,6 +111,13 @@ function jobFromPrompt(content) {
     content.match(/(?:services[/\\]jobs[/\\]definitions|[/\\]jobs)[/\\]([\w-]+)[/\\]prompt\.md/i) ||
     content.match(/\.dodd[/\\]jobs[/\\]prompts[/\\]([\w-]+)\.md/i);
   return m ? m[1] : null;
+}
+
+/** The job of the list over all agents: only when the first message is the scheduler's own line (claude-runner's
+ *  build-args.ts), not when somebody names such a file. A run with another text is known by the run store. */
+function scheduledJob(content) {
+  const m = /^Read the file .*?jobs[/\\](?:prompts[/\\]([\w-]+)|(?:definitions[/\\])?([\w-]+)[/\\]prompt)\.md and follow all instructions in it exactly\. Today's date is \d{4}-\d\d-\d\d /i.exec(content || '');
+  return m ? m[1] || m[2] : null;
 }
 
 // A tool result that says the call never ran because permission was refused:
@@ -216,7 +223,7 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
 
   // Fallbacks
   if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
-  if (userMessages.length) return titleOf(userMessages[0].content);
+  if (userMessages.length) return titleOf(((opts.tree && firstMessage(userMessages)) || userMessages[0]).content);
   return '(empty session)';
 }
 
@@ -278,7 +285,7 @@ function subagentFiles(sessionFolder, blocked = () => {}) {
     for (const e of entries) {
       // model-calls holds the requests of a workflow, not agents.
       if (e.isDirectory() && e.name !== 'model-calls' && depth < 4) walk(path.join(dir, e.name), depth + 1);
-      else if (e.isFile() && /^agent-.+\.jsonl$/.test(e.name)) out.push(path.join(dir, e.name));
+      else if (e.isFile() && /^agent-[\w-]+\.jsonl$/.test(e.name)) out.push(path.join(dir, e.name));
     }
   };
   walk(path.join(sessionFolder, 'subagents'), 0);
@@ -290,21 +297,26 @@ function subagentMeta(file) {
   try { return JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) || {}; } catch { return {}; }
 }
 
-/** One subagent of --tree, or null for a file without a record. */
-function readSubagent(file) {
+/** One subagent of --tree, or null for an empty file and one that can't be read. `broken` is told of a file without a readable line. */
+function readSubagent(file, broken) {
   let stat;
   try { stat = fs.statSync(file); } catch { return null; }
   const meta = subagentMeta(file);
-  let startedAt = null, asked = '', records = 0;
-  for (const line of readHead(file, FAST_READ_BYTES) || []) {
+  let startedAt = null, asked = '', records = 0, answered = false;
+  const take = (line) => {
     let obj;
-    try { obj = JSON.parse(line); } catch { continue; }
+    try { obj = JSON.parse(line); } catch { return; }
     records++;
+    if (obj.type === 'assistant') answered = true;
     if (!startedAt && obj.timestamp) startedAt = obj.timestamp;
     if (!asked && obj.type === 'user' && obj.message && !obj.isMeta) asked = flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
-    if (startedAt && asked) break;
-  }
-  if (!records) return null;
+  };
+  const lines = readHead(file, FAST_READ_BYTES);
+  if (!lines || !stat.size) return null;
+  lines.forEach(take);
+  // The task can be longer than the fast read.
+  readOn(file, stat.size, lines, take, () => asked || answered);
+  if (!records) broken();
   const last = readTail(file, stat.size).find((o) => o.type === 'user' || o.type === 'assistant');
   // Claude Code marks an agent that ended. How: its last reply is an error, or a finished turn.
   let outcome = null;
@@ -324,16 +336,29 @@ function readSubagent(file) {
 
 const subagentTitle = (meta, asked) => titleOf(withoutT3Note(String(meta.description || '')) || withoutT3Note(asked) || String(meta.agentType || '') || '(empty session)');
 
+/** After the fast read: the lines behind it, until `enough` says so. */
+function readOn(file, size, lines, take, enough) {
+  if (enough() || size < FAST_READ_BYTES) return;
+  try {
+    for (const line of linesAfter(file, lines.length)) {
+      take(line);
+      if (enough()) return;
+    }
+  } catch { /* gone in the meantime */ }
+}
+
 function readTree() {
-  let blocked = 0;
+  let blocked = 0, broken = 0;
   const block = () => { blocked++; };
+  const spoil = () => { broken++; };
   const rows = [];
   for (const folder of projectFolders()) {
     let entries;
     try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { block(); continue; }
     for (const e of entries) {
       // An older Claude Code kept subagents beside the sessions, without a way to tell whose they are.
-      if (!e.isFile() || !e.name.endsWith('.jsonl') || e.name.startsWith('agent-')) continue;
+      // A name that is no id is a copy somebody made ("<id> - Copy.jsonl"): it has no address.
+      if (!e.isFile() || !/^[\w-]+\.jsonl$/.test(e.name) || e.name.startsWith('agent-')) continue;
       const file = path.join(folder, e.name);
       const row = readSessionFast(file);
       if (!row) {
@@ -342,13 +367,22 @@ function readTree() {
       }
       // The file's name is the session's id. A resumed session can begin with records of the one before it.
       const id = path.basename(e.name, '.jsonl');
-      const children = subagentFiles(path.join(folder, id), block).map((f) => readSubagent(f) || (unreadable(f) ? block() : null)).filter(Boolean);
-      // A command alone is no conversation, unless agents worked on it.
+      const children = subagentFiles(path.join(folder, id), block).map((f) => readSubagent(f, spoil) || (unreadable(f) ? block() : null)).filter(Boolean);
+      if (row.broken) spoil();
+      // A command alone is no conversation, unless somebody worked on it.
       if (row.isJunk && !children.length) continue;
       try { rows.push(treeRow(row, id, file, children)); } catch { /* gone in the meantime */ }
     }
   }
-  return { rows, unreadable: blocked };
+  return { rows, unreadable: blocked, broken };
+}
+
+/** The text of a user line, for titles: without the blocks the harness injects (a linked session's first message
+ *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed. */
+function userText(obj) {
+  const typed = opts.tree && claudeTyped(obj);
+  if (typed && typed.command) return typed.text;
+  return flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
 }
 
 function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
@@ -362,21 +396,23 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   let firstAssistantModel = null;
   let renameLabel = null, summaryLabel = null;
   const userMessages = [];
+  // For --tree: whether somebody typed a message, and whether Claude answered.
+  let typed = false, answered = false, records = 0;
 
-
-  for (const line of lines) {
-    if (!line.trim()) continue;
+  const take = (line) => {
+    if (!line.trim()) return;
     let obj;
-    try { obj = JSON.parse(line); } catch { continue; }
+    try { obj = JSON.parse(line); } catch { return; }
+    records++;
 
     const r = detectRename(obj);
     if (r && !renameLabel) renameLabel = r;
 
     if (obj.type === 'summary' && obj.summary && !summaryLabel) {
       summaryLabel = String(obj.summary);
-      continue;
+      return;
     }
-    if (shouldSkip(obj)) continue;
+    if (shouldSkip(obj)) return;
 
     if (!sessionId && obj.sessionId) sessionId = obj.sessionId;
     if (!cwd && obj.cwd) cwd = obj.cwd;
@@ -384,25 +420,30 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
     if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.type === 'user' && obj.message) {
-      // Without the blocks the harness injects (a linked session's first message
-      // starts with a system-reminder, which became its title).
-      const c = flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+      const c = userText(obj);
       if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
-    } else if (obj.type === 'assistant' && obj.message && !firstAssistantModel) {
-      if (obj.message.model) firstAssistantModel = obj.message.model;
+      const own = obj.isSidechain === true || obj.isCompactSummary ? null : claudeTyped(obj);
+      if (own && !own.command) typed = true;
+    } else if (obj.type === 'assistant' && obj.message) {
+      if (!firstAssistantModel && obj.message.model) firstAssistantModel = obj.message.model;
+      if (obj.isSidechain !== true && !obj.isApiErrorMessage && obj.message.model !== '<synthetic>') answered = true;
     }
-  }
+  };
+  lines.forEach(take);
+  // The first message can be longer than the fast read (a picture stands in it as text).
+  if (opts.tree) readOn(filePath, stat.size, lines, take, () => typed || answered);
 
   const first = firstMessage(userMessages);
   // Who started it needs the first message. The plain list hides a session
   // without one in the fast read, as it always did.
-  if (!first && (opts.by || opts.includeJunk || opts.tree) && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
-  if (!sessionId) return null;
+  if (!first && (opts.by || opts.includeJunk) && !opts.tree && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
+  // --tree knows a session by the name of its file.
+  if (!sessionId && !opts.tree) return null;
 
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
-  const job = jobFromPrompt(userMessages[0] && userMessages[0].content);
-  // A scheduled run's prompt is one line, which the junk heuristic would hide.
-  const isJunk = job ? false : isJunkSession({ userMessages });
+  const job = opts.tree ? scheduledJob(first && first.content) : jobFromPrompt(userMessages[0] && userMessages[0].content);
+  // A scheduled run's prompt is one line, which the junk heuristic would hide. --tree leaves out only a file in which nobody said anything.
+  const isJunk = opts.tree ? !typed && !answered : job ? false : isJunkSession({ userMessages });
 
   return {
     sessionId,
@@ -418,6 +459,7 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
     label,
     job,
     isJunk,
+    ...(opts.tree ? { broken: !records && stat.size > 0 } : {}),
   };
 }
 
@@ -486,9 +528,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
 
     if (obj.type === 'user' && obj.message) {
       userMessageCount++;
-      // Without the blocks the harness injects (a linked session's first message
-      // starts with a system-reminder, which became its title).
-      const c = flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+      const c = userText(obj);
       if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
       if (who === null && c && !obj.isMeta) {
         who = startedBy(c);
@@ -597,7 +637,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   if (!sessionId) return null;
 
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
-  const job = jobFromPrompt(userMessages[0] && userMessages[0].content);
+  const job = opts.tree ? scheduledJob((firstMessage(userMessages) || {}).content) : jobFromPrompt(userMessages[0] && userMessages[0].content);
   const isJunk = job ? false : isJunkSession({ userMessages });
 
   // toolCalls keeps the first MAX_TOOL_CALLS calls; the failed and blocked ones
@@ -652,17 +692,19 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
   };
 }
 
-/** The file of a subagent by its id, in all sessions. */
+/** The file of a subagent by its id, in all sessions; of several copies the newest. */
 function findSubagent(id) {
+  const parents = new Map();
   for (const folder of projectFolders()) {
     let entries;
     try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
       const found = e.isDirectory() && subagentFiles(path.join(folder, e.name)).find((f) => path.basename(f, '.jsonl') === id);
-      if (found) return { file: found, parent: e.name };
+      if (found) parents.set(found, e.name);
     }
   }
-  return null;
+  const file = newestOf([...parents.keys()]);
+  return file && { file, parent: parents.get(file) };
 }
 
 (async () => {
@@ -674,7 +716,8 @@ function findSubagent(id) {
 
   if (detailId) {
     const sub = opts.tree && detailId.startsWith('agent-') ? findSubagent(detailId) : null;
-    const match = sub ? sub.file : files.find(f => path.basename(f, '.jsonl') === detailId);
+    const copies = files.filter(f => path.basename(f, '.jsonl') === detailId);
+    const match = sub ? sub.file : opts.tree ? newestOf(copies) : copies[0];
     if (!match) {
       process.stderr.write(`Session ${detailId} not found under ${PROJECTS_DIR}\n`);
       process.exit(2);

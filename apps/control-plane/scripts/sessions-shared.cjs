@@ -256,7 +256,7 @@ function readHead(filePath, bytes) {
     const buf = Buffer.alloc(bytes);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const lines = buf.slice(0, n).toString('utf8').split('\n');
-    if (lines.length > 1) lines.pop();
+    if (lines.length > 1 || n === bytes) lines.pop();
     return lines;
   } catch {
     return null;
@@ -305,6 +305,12 @@ function readTail(filePath, size) {
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch {}
   }
+}
+
+/** The copy of a session that was written last, as the list over all agents shows it; the first of equals. */
+function newestOf(files) {
+  const time = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
+  return files.reduce((best, file) => (best && time(best) >= time(file) ? best : file), null);
 }
 
 /** The file is there and this process may not read it. */
@@ -380,6 +386,7 @@ module.exports = {
   readHead,
   linesAfter,
   readTail,
+  newestOf,
   unreadable,
   treeRow,
   finishList,

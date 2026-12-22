@@ -54,7 +54,7 @@ export interface SessionList {
   /** All sessions, whatever the filters say. */
   all: number;
   /** What could not be read; the rest is shown. */
-  sources: { where: SessionWhere; reason: string }[];
+  sources: { where: SessionWhere | "logs"; reason: string }[];
   /** "Searched N of M sessions", over the sessions the filters show. Null without a search. */
   search: { searched: number; of: number; building: boolean; reason: string | null } | null;
 }
@@ -151,11 +151,14 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
   const searching = !!query.q;
   const by = query.by ?? "me";
   const isLive = (at: string | null) => !!at && now - Date.parse(at) < LIVE_MS;
+  const childLive = (c: Pick<FoundChild, "lastAt" | "outcome">) => c.outcome === null && isLive(c.lastAt);
+  // A session whose subagent works is at work, also when it only waits for it.
+  const live = (s: Pick<FoundSession, "lastAt" | "children">) => isLive(s.lastAt) || s.children.some(childLive);
   const shown = found.filter((s) =>
     (by === "all" || s.startedBy === (by === "agents" ? "agent" : "me"))
     && (!query.where?.length || query.where.includes(s.where))
     && (!query.project?.length || query.project.includes(s.project ?? "none"))
-    && (!query.status || isLive(s.lastAt) === (query.status === "active")));
+    && (!query.status || live(s) === (query.status === "active")));
   const hits = searching ? shown.filter((s) => index.matches(s.key) || s.children.some((c) => index.matches(c.key))) : shown;
   const ordered = [...hits].sort((a, b) => compare(placeOf(a), placeOf(b)));
   const cursor = query.before ? readCursor(query.before) : null;
@@ -166,10 +169,10 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
     rows: page.map(({ key, sessionId, children, ...s }) => ({
       ...s,
       id: `${s.where}:${sessionId}`,
-      live: isLive(s.lastAt),
+      live: live({ lastAt: s.lastAt, children }),
       activeMs: index.activeMs(key),
       parent: null,
-      children: children.map(({ key: childKey, ...c }) => ({ ...c, live: c.outcome === null && isLive(c.lastAt), activeMs: index.activeMs(childKey), ...hit(childKey) })),
+      children: children.map(({ key: childKey, ...c }) => ({ ...c, live: childLive(c), activeMs: index.activeMs(childKey), ...hit(childKey) })),
       ...hit(key),
     })),
     next: rest.length > page.length ? writeCursor(placeOf(page[page.length - 1])) : null,
