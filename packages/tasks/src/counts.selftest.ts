@@ -131,9 +131,62 @@ ok(partial.projects.every((p) => p.open.partial && p.waiting.partial), "the rows
 
 // Not read at all: null, never 0.
 const none = buildCounts({ ...input, tasks: { items: null, unread: [{ source: "tasks", reason: "The folder can't be read." }] }, waiting: { items: null }, jobs: { items: null } });
-for (const s of Object.values(none.total)) eq(s, { now: null, yesterday: null, days: Array(COUNT_DAYS).fill(null), partial: false }, "unknown");
+for (const s of Object.values(none.total)) eq(s, { now: null, yesterday: null, days: Array(COUNT_DAYS).fill(null), partial: false, pastPartial: false }, "unknown");
 eq(none.unread.map((u) => u.source), ["tasks", "waiting", "jobs"], "each source named");
 eq([none.flow, none.detail.oldestOverdue, none.detail.latestFailure, none.detail.waitingByKind], [null, null, null, []], "details are empty");
 eq([...none.detail.perDay.due, ...none.detail.perDay.failedRuns], Array(2 * COUNT_DAYS).fill(null), "and the lines are unknown");
+eq([none.detail.dueToday, ...none.projects.map((p) => [p.decided, p.score])], [null, [null, 0], [null, 0], [null, 0]], "no sure 0 for what can't be read");
+
+// A past that rests on an assumption says so: an item without an opening time, or a source that drops closed items.
+const past = (x: ReturnType<typeof buildCounts>) => [x.total.waiting.pastPartial, ...["WEB", "OPS", "IDLE"].map((k) => x.projects.find((p) => p.key === k)!.waiting.pastPartial)];
+eq(past(c), [true, false, true, false], "the undated item is OPS's");
+eq(past(buildCounts({ ...input, waiting: { items: waiting, dropsClosed: true } })), [true, true, true, true], "a source that drops closed items");
+eq(past(buildCounts({ ...input, waiting: { items: waiting.filter((w) => w.opened) } })), [false, false, false, false], "all dated");
+eq([c.total.open, c.total.overdue, c.total.dueToday, c.total.failingJobs, ...c.projects.flatMap((p) => [p.open, p.overdue, p.dueToday])].filter((x) => x.pastPartial), [], "false elsewhere");
+
+// A job that fails every night over midnight (23:50 to 00:10 in Berlin, UTC+1 until the clocks move, then UTC+2)
+// is failing on every past day, and now, asked just after local midnight.
+const nightly = Array.from({ length: COUNT_DAYS + 1 }, (_, i) => {
+  const d = addDays(today, i - COUNT_DAYS);
+  const offset = d > "2027-03-28" ? "+02:00" : "+01:00";
+  return run(i + 1, "failed", `${addDays(d, -1)}T23:50:00${offset}`, `${d}T00:10:00${offset}`);
+});
+const night = buildCounts({ ...input, now: new Date("2027-04-01T22:30:00Z"), jobs: { items: [{ job: "night", label: "Night", enabled: true, runs: nightly }] } });
+eq(night.total.failingJobs.days, Array(COUNT_DAYS).fill(1), "failing on every day");
+eq(night.detail.perDay.failedRuns, Array(COUNT_DAYS).fill(1), "one failed run ended on each");
+eq(night.flow![13].day, today, "half past midnight is already the new day");
+eq(night.total.dueToday.now, 2, "with its due tasks");
+const running = buildCounts({ ...input, jobs: { items: [{ job: "night", label: "Night", enabled: true, runs: [...nightly, run(99, "running", "2027-04-02T09:00:00Z", null)] }] } });
+eq([running.total.failingJobs.now, running.total.failingJobs.yesterday], [0, 1], "a run under way isn't failing now; yesterday's end is judged by the last ended one");
+const skipped = buildCounts({ ...input, jobs: { items: [{ job: "weekly", label: "Weekly", enabled: true, runs: [run(1, "failed", "2027-03-30T06:00:00Z"), run(2, "skipped", "2027-04-01T06:00:00Z")] }] } });
+eq([skipped.total.failingJobs.now, skipped.total.failingJobs.days[index("2027-03-31")], skipped.total.failingJobs.yesterday], [0, 1, 0], "a skipped run after a failure hides it, as in System > Jobs");
+
+// Only refused runs are held and the real ones are cut off: unknown, never a sure 0.
+const refused = buildCounts({ ...input, jobs: { items: [{ job: "busy", label: "Busy", enabled: true, older: true, runs: [run(9, "failed", "2027-04-02T07:00:00Z", undefined, true)] }] } });
+eq([refused.total.failingJobs.now, refused.total.failingJobs.partial, refused.total.failingJobs.yesterday], [0, true, null], "at least 0, and no past");
+eq(refused.detail.perDay.failedRuns, Array(COUNT_DAYS).fill(null), "nor failed runs");
+eq(refused.unread, [{ source: "jobs", reason: "The last run of 1 job isn't known." }], "named");
+
+// West of UTC, and a plain day: it is the owner's day, from the owner's midnight.
+const west = buildCounts({ ...input, zone: "America/Los_Angeles", tasks: { items: [task({ project: "WEB", due: today }), task({ project: "OPS", status: "done", done_at: "2027-04-01T05:00:00.000Z" })] }, waiting: { items: [] }, activity: [{ project: "IDLE", at: today }] });
+eq(west.flow!.find((f) => f.closed)!.day, "2027-03-31", "05:00 UTC on the 1st is still the 31st there");
+eq([west.total.dueToday.now, west.total.overdue.now], [1, 0], "due today there");
+eq(west.projects.find((p) => p.key === "IDLE")!.lastActivity, "2027-04-02T07:00:00.000Z", "a plain day starts at local midnight, west of UTC");
+eq(buildCounts({ ...input, activity: [{ project: "IDLE", at: today }] }).projects.find((p) => p.key === "IDLE")!.lastActivity, "2027-04-01T22:00:00.000Z", "and east of it");
+
+// Speed, counted and not timed: a time is named per quarter hour, however many runs there are.
+const many: CountJob[] = Array.from({ length: 200 }, (_, j) => ({
+  job: `job-${j}`, label: `Job ${j}`, enabled: true,
+  runs: Array.from({ length: 500 }, (_, i) => run(j * 500 + i + 1, "success", new Date(now.getTime() - (500 - i) * 2_400_000 - j * 1000).toISOString())),
+}));
+const formats = Intl.DateTimeFormat.prototype.formatToParts;
+let named = 0;
+Intl.DateTimeFormat.prototype.formatToParts = function (when) { named += 1; return formats.call(this, when); };
+try {
+  buildCounts({ ...input, jobs: { items: many } });
+} finally {
+  Intl.DateTimeFormat.prototype.formatToParts = formats;
+}
+ok(named < 16 * 96 + 100, `100,000 runs name ${named} times, at most one per quarter hour of the days they span`);
 
 console.log(`counts.selftest: ${n} checks passed`);

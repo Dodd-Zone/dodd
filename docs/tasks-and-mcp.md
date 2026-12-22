@@ -274,26 +274,38 @@ owner's zone, worked out from stored times:
 | open | `created`, until `done_at` of a closed task, else its `updated` |
 | overdue, due today | open on that day, with `due` before it or on it |
 | waiting | each item's opening and closing time |
-| failing jobs | the latest run that had started by then failed, and had ended by then |
+| failing jobs | the latest run that had ended by the end of that day failed |
 
 **What the stored times can't tell**, so the counter assumes:
 
 - A due date and a project are today's, on every day: edits and moves aren't recorded.
 - A reopened task counts as open all along. A deleted task and a removed job are gone from the past too.
+- Every change of status sets `done_at` anew: a task changed from done to dropped counts as open in between.
 - A task or waiting item without a readable opening time was there all along.
-- A source that drops items once they are closed under-counts the past days.
+- A waiting source that drops items once they are closed (`dropsClosed`) under-counts the past days.
 - Whether a job was switched on in the past isn't stored: today's switch is used.
+- A run that was skipped after a failure hides the failure, as in System > Jobs.
+
+`pastPartial: true` on a number says that its days before today rest on such an assumption, so a page shows no
+"since yesterday". It is set for waiting when an item has no opening time or the source drops closed items.
+
+**Job runs.** For each job, load every run that ended in the 14 days and the last real run (not one refused by the
+run lock) before them. If earlier runs exist that aren't loaded, set `older: true`.
 
 **Reading in part.** A source read in part gives numbers with `partial: true` ("at least"); one that can't be read
-at all gives `null`, never 0. Both are named in `unread`. A task file that can't be read counts as open, as on the
-Tasks page, and makes the numbers partial. Days that older job runs cover, when they aren't there, are `null`.
+at all gives `null`, never 0, also for `decided` and `detail.dueToday`. Both are named in `unread`. A task file that
+can't be read counts as open, as on the Tasks page, and makes the numbers partial. A job of which only refused runs
+are loaded, with older ones missing, makes failing jobs partial. Past days that runs not loaded would decide are
+`null`.
 
-**Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity. `decided` counts the
-decisions the owner made that name the project: answered questions, and lesson and knowledge update decisions.
+**Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
+known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that
+name the project: answered questions, and lesson and knowledge update decisions.
 
-**Besides the history**, `detail.perDay` has two lines of their own: `due`, the tasks due on each day (finished ones
-included, dropped ones not), and `failedRuns`, the runs that ended failed on each day. `flow` is the tasks opened
-(`created`) and closed (`done_at`, else `updated`) per day.
+**Besides the history**, `detail.perDay` has two lines of their own: `due`, the tasks due on each day, finished ones
+included, and `failedRuns`, the runs that ended failed on each day. `due` leaves out only the status `dropped`: the
+task settings can't tell another closed status that means "not done" from one that means done. `flow` is the tasks
+opened (`created`) and closed (`done_at`, else `updated`) per day.
 
 ## The brain dump (inbox)
 
