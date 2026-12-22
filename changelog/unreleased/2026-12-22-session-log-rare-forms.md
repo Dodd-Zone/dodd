@@ -6,7 +6,8 @@ summary: "Three rare gaps in the shared session log rule are closed — session_
 ## What changed
 - A frontmatter longer than 2000 characters that lists sessions without the caller was written
   without the caller's id. It is now refused. A list without indent, over several lines or with
-  comments that holds the caller is accepted.
+  comments that holds the caller is accepted, unless `session_id` names somebody else: then the
+  refusal asks for a row with the caller's id.
 - When the frontmatter of the file there is broken YAML, a session under an indented or quoted key,
   under `session_ids :` or in list rows below an inline id was not seen, and its text could be
   replaced. The old text now has to be kept.

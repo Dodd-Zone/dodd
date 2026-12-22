@@ -36,11 +36,12 @@ function fail(message: string, extra: Record<string, unknown> = {}): CallToolRes
 }
 
 /** Put the caller's id into the frontmatter when the line reader every walker uses does not see
- *  it there; a text without frontmatter gets one. A key that is already there is not repeated,
- *  which would break the YAML. Returns the new text. */
+ *  it there; a text without frontmatter gets one, also when it opens with a rule that nothing closes.
+ *  A key that is already there is not repeated, which would break the YAML: with both keys taken the
+ *  text comes back as it is, and the caller has to check. Returns the new text. */
 export function withSessionId(text: string, sessionId: string): string {
   if (sessionIdsInHead(text).includes(sessionId)) return text;
-  if (!/^---\r?\n/.test(text)) return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
+  if (!/^---\r?\n[\s\S]*?\r?\n---/.test(text)) return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
   const taken = parseFrontmatter(text) ?? {};
   const row = !("session_id" in taken) ? `session_id: ${sessionId}` : !("session_ids" in taken) ? `session_ids: [${sessionId}]` : null;
   return row ? text.replace(/^---\r?\n/, (m) => `${m}${row}\n`) : text;
@@ -100,7 +101,7 @@ function namedSessions(text: string): { ids: string[]; complete: boolean; frontm
  *  cover several sessions, so a new text has to name every session the old one names. When the old
  *  one's sessions cannot all be read, it can be anyone's: the new text also has to hold all of its
  *  body, or the whole old text when its frontmatter cannot be told from its body. That is looked for
- *  in the text as it was `sent`: a `session_id` row added on top of it takes nothing away. */
+ *  in the text as it was `sent` too: a `session_id` row added inside it takes nothing away. */
 function wouldDrop(file: string, text: string, sent: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
   const old = lines(readFileSync(file, "utf8"));
   const next = lines(text);
@@ -112,7 +113,7 @@ function wouldDrop(file: string, text: string, sent: string, sessionId: string):
   }
   if (has.complete) return null;
   const kept = (has.frontmatter ? old.replace(/^---\n[\s\S]*?\n---/, "") : old).trim();
-  return lines(sent).includes(kept)
+  return next.includes(kept) || lines(sent).includes(kept)
     ? null
     : { why: `does not say in a readable way which sessions it covers, so it can be any session's log. Read it and write again with ${has.frontmatter ? "everything below its frontmatter kept unchanged in your text" : "new frontmatter first, naming your session and any it mentions in `session_ids: [<id>, <id>]`, and below that its whole text, the first lines included, unchanged"}. If this tool refuses that text (too long, or it looks like a credential), the file has to be edited by hand`, extra: {} };
 }
@@ -152,6 +153,10 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   const { ids } = namedSessions(lines(a.content));
   if (ids.length && !ids.includes(a.session_id)) return fail(`the frontmatter names another session (${ids[0].slice(0, 8)}…), not ${a.session_id.slice(0, 8)}…`);
   const text = withSessionId(a.content, a.session_id);
+  // The folder lookup reads ids line by line: a log it cannot find the caller in would lose its session.
+  if (!sessionIdsInHead(text).includes(a.session_id)) {
+    return fail(`your session id cannot be found in the frontmatter the way logs are looked up: put \`session_id: ${a.session_id}\` on a row of its own, and any other sessions in \`session_ids: [<id>, <id>]\``);
+  }
 
   // Schema: a lean summary (schema: 3) and a full interaction log (schema: 2) are validated.
   const warnings: string[] = [...keyValues];

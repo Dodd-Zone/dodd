@@ -707,6 +707,26 @@ try {
     writeFileSync(file, covers(`session_id: ${a1}\n`, "Mine."));
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id:\n- ${a1}\n`, "A list under the single key.") }));
     check(`a ${kind} listing the caller under session_id gets no second session_id key`, !r.err && readFileSync(file, "utf8").startsWith(`---\nsession_ids: [${a1}]\ntype: session\nsession_id:\n`), JSON.stringify(r.v));
+    // Both keys are taken and the caller stands in neither, or only where YAML alone finds it.
+    const mine = readFileSync(file, "utf8");
+    for (const [form, rows] of Object.entries({
+      "both id keys empty": "session_id:\nsession_ids: []\n",
+      "the caller only in a list without indent": `session_id: ${a2}\nsession_ids:\n- ${a2}\n- ${a1}\n`,
+    })) {
+      for (const dry_run of [true, false]) {
+        r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(rows, "Who am I?"), dry_run }));
+        check(`a ${kind} with ${form} is refused, saying which row to add${dry_run ? " in a dry run" : ""}`, r.err && r.v.error.includes(`session_id: ${a1}`) && readFileSync(file, "utf8") === mine, JSON.stringify(r.v));
+      }
+    }
+    // A text that opens with a rule: closed or not, the caller can be read and the text stays.
+    rmSync(file);
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: "---\n\nNo second rule.\n" }));
+    check(`a ${kind} that opens with a rule nothing closes gets frontmatter above it`, !r.err && readFileSync(file, "utf8") === `---\nsession_id: ${a1}\n---\n\n---\n\nNo second rule.\n`, JSON.stringify(r.v));
+    rmSync(file);
+    const prose = "---\nSome words.\n---\n\nMore words.\n";
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: prose }));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
+    check(`a ${kind} that opens with prose between rules can be sent again with an addition`, !r.err && ["Some words.", "More words.", "And an addition."].every((x) => readFileSync(file, "utf8").includes(x)), JSON.stringify(r.v));
     // Broken YAML: any other row that can name a session makes the list incomplete.
     for (const [form, rows] of Object.entries({
       "an indented key": `session_id: ${a1}\ntitle: Fix: x\n  session_id: ${a2}\n`,

@@ -623,7 +623,9 @@ the workspace the server runs for (`DODD_HOME`):
     refuses the write, naming the rule and line, never the value;
   - a credential-named key with a real-looking value is a warning;
   - a frontmatter that names sessions, the caller not among them, is refused. All of
-    it is read, in any list form YAML allows. A missing `session_id` is added;
+    it is read, in any list form YAML allows. A missing `session_id` is added; when both
+    id keys are there and the caller can't be found by line, the write is refused and
+    names the row to add;
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
     (a checkpoint 12 KB);
