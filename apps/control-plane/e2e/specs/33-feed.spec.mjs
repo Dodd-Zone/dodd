@@ -91,6 +91,8 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.deepEqual(said, [time, type, words, who]);
     assert.ok((await links(page).nth(i).getAttribute("href")).startsWith(href), words);
   }
+  const colours = await rows(page).locator(".dodd-owner-mark").evaluateAll((all) => all.map((e) => getComputedStyle(e).color));
+  assert.deepEqual([colours.length > 3, new Set(colours).size], [true, 1], "who did it has one colour for me, an agent and a job");
   const gone = row(page, "Old retry flag");
   assert.deepEqual([await gone.locator("a").count(), await text(gone)], [0, '09:30 Task ORBIT-12 "Old retry flag" moved to the trash Command line']);
   assert.equal(await rows(page).locator("a, button").count(), 49, "one row is one link");

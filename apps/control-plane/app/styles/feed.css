@@ -9,6 +9,8 @@
 /* The arrow stands at the row's end, and a key apart from what follows. */
 .feed .dodd-row [data-part='cell']:nth-child(2) { justify-content: end; padding-inline-end: 0; }
 .feed .dodd-row [data-as='key'] { margin-inline-end: calc(var(--dodd-space-xs) / 2); }
+/* Here all who did something look the same; the mark itself draws an agent fainter. */
+.feed .dodd-owner-mark[data-owner] { color: var(--dodd-color-text-secondary); }
 .feed .dodd-row time { min-width: calc(var(--dodd-space-xxl) + var(--dodd-space-sm)); }
 .feed .dodd-disclosure > [data-part='header'] > [data-part='label'] { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
 
