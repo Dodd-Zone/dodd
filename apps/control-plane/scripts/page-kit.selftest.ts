@@ -5,7 +5,7 @@
 //   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
 //   - a record says whether it is there, missing, failed or read in part, and each looks different;
 //   - the example page is no route of a normal build.
-// The rest is in e2e/specs/27-page-kit.spec.mjs and 29-page-kit-record.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
+// The rest is in e2e/specs/27-page-kit.spec.mjs and 31-page-kit-record.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";

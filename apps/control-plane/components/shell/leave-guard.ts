@@ -2,7 +2,7 @@
 
 // Asks before typed text is lost: a link, Back, another record, a key that changes the page, and closing the window.
 // A form says what is not saved with useLeaveGuard(); whoever navigates in code does it through leave(). Links and Back are seen here.
-// Browser tests: e2e/specs/29-page-kit-record.spec.mjs.
+// Browser tests: e2e/specs/31-page-kit-record.spec.mjs.
 
 import { useEffect } from "react";
 import { askConfirm } from "@/components/shell/AppDialog";

@@ -84,4 +84,6 @@
   /* A long title makes the bar taller instead of being cut; the line under it stays one line. */
   .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
   .topbar p { color: var(--dodd-color-text-muted); }
+  /* A link in the line has a finger's size, up over the title, which can't be pressed. The bar stays as high as it is. */
+  .topbar p:has(a) { --_up: 24px; --_down: 6px; }
 }

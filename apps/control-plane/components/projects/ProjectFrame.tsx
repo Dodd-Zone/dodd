@@ -6,11 +6,13 @@
 
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { ProjectStatus } from "@/components/projects/ProjectRegister";
 import { ProjectSwitch } from "@/components/projects/ProjectSwitch";
 import { PageHeading, PageTabs } from "@/components/ui/PageFrame";
+import { StatusTag, type TagTone } from "@/components/ui/StatusTag";
 import type { Branding } from "@/lib/project-branding";
 import type { ProjectDetail } from "@/lib/projects-model";
+
+const TONE: Record<ProjectDetail["status"], TagTone> = { active: "doing", paused: "waiting", archived: "off" };
 
 /** overview, settings, a report tab's id, or app. */
 export type ProjectTab = string;
@@ -49,7 +51,7 @@ export function ProjectFrame({ project: p, tab, branding, switcher, notice, extr
         { id: "tasks", label: "Tasks", badge: `${p.open} open`, href: `/tasks?project=${encodeURIComponent(p.key)}` },
       ]} />
       <div className="pj-meta">
-        <ProjectStatus status={p.status} />
+        <StatusTag tone={TONE[p.status]}>{p.status.charAt(0).toUpperCase() + p.status.slice(1)}</StatusTag>
         <span>{p.source === "manifest" ? "Native project workspace" : "Task settings only"}</span>
         <span className="pj-scope">{scope}</span>
         <ProjectSwitch current={p.key} projects={switcher} />
