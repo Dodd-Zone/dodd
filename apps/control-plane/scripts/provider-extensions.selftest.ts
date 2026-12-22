@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: provider attention lists and task chips, through a fixture pack in a
 // temporary workspace (an invented "fixture" feed; no real workspace is read).
 //   - attention may return several items, each with its own key: Today lists up to

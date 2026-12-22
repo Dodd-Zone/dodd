@@ -240,6 +240,7 @@ for (const s of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valu
 check('docs only is T3', diff('docs/a.md', 'changelog/unreleased/2026-12-18-x.md', 'ops/scripts/a.selftest.mjs') === 'T3');
 check('docs + code is T2', diff('docs/a.md', 'ops/scripts/new-tool.mjs') === 'T2');
 check('docs + hook is T1', diff('docs/a.md', 'plugins/dodd/hooks/git-guard.mjs') === 'T1');
+check('a dashboard page with its self-test is T2', diff('apps/control-plane/app/new-page/page.tsx', 'apps/control-plane/components/new-page/NewPageView.tsx', 'apps/control-plane/scripts/new-page.selftest.ts') === 'T2');
 check('tests + manifest is T1', diff('ops/scripts/a.selftest.mjs', 'package.json') === 'T1');
 check('tests + lockfile is T1', diff('ops/scripts/a.selftest.mjs', 'pnpm-lock.yaml') === 'T1');
 check('code + critical is T1', diff('ops/scripts/new-tool.mjs', '.github/workflows/ci.yml') === 'T1');
