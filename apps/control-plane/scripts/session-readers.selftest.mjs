@@ -433,11 +433,15 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
 }
 
 {
-  const { maskSecrets, buildSnippet } = createRequire(import.meta.url)("./sessions-shared.cjs");
+  const { maskSecrets, titleOf, buildSnippet } = createRequire(import.meta.url)("./sessions-shared.cjs");
   for (const [name, mask] of [["mask", maskSecrets], ["search snippet", (t) => buildSnippet(t, [t.slice(0, 3).toLowerCase()]) ?? ""]]) {
     const bad = unmasked(mask);
     check(`${name}: no piece of a GitHub token or JWT is left, in any place or at any cut`, bad.length === 0, bad[0]);
   }
+  const pasted = "aZ3_x-9Qk7".repeat(105_000), started = performance.now(), title = titleOf(`Look at this: ${pasted}`);
+  check("title: a megabyte in one piece doesn't hold the list", performance.now() - started < 1000 && title.length === 240 && title.startsWith("Look at this: aZ3_"), title);
+  const over = titleOf(`x ${"A1b2C3d4".repeat(230)} yy ${"E5f6-".repeat(100)}`);
+  check("title: a long text that masks to a short title ends without a cut word", over === "x ••• yy •••", over);
   check("mask: the first part of a JWT alone is masked, an ordinary name is not", maskSecrets("a eyJfake12345 b highs_52_week.min.js") === "a ••• b highs_52_week.min.js", maskSecrets("a eyJfake12345 b highs_52_week.min.js"));
 }
 
