@@ -173,6 +173,15 @@ rolled over to (30 February as 2 March). A task file that already holds one stil
 written; a patch that does not set `due` or `scheduled` still saves, and one that does must give a real date
 (or `null` to clear it).
 
+**A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
+an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
+The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
+"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
+Notes with a zero byte in them are refused, because the file would count as broken.
+A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
+
 **Rules**
 
 - The store sets `id`, `created`, `updated` and `done_at`. `done_at` is set when
@@ -222,7 +231,7 @@ priorities:                       # highest first
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
   `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
-  the counts, the brief and "ready for an agent" use the category, never the
+  the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
   task goes when it is created without one, from any path: the MCP
@@ -247,7 +256,8 @@ priorities:                       # highest first
 - the agent's name (`actor` query/header or harness in HTTP mode, `DODD_ACTOR` in stdio, default `claude`), from the MCP server;
 - `api`, from other HTTP callers.
 
-A comment can carry the session id (a UUID) it came from.
+A comment can carry the session id (a UUID) it came from. An add takes the same write lock as a task edit, so two at
+the same moment are both kept; when the lock stays taken, the add is refused as busy (HTTP 409) and nothing is written.
 
 ## The brain dump (inbox)
 
@@ -799,10 +809,10 @@ workspace points at the core checkout.
 | `presence_set` | This session's note in the feed (`doing`, `committed`, `next`, `task`, `parent`); leak-scanned. `next` is what the brief's "Next actions" shows, for up to 24 hours after the session was last seen. |
 | `session_find` | Find saved workspace logs by full session id, optionally filtered by native harness and logical provider instance. Returns bounded paths and continuation metadata. |
 | `session_log_write` | Write a summary, handoff or checkpoint. Summaries and handoffs can record a dated next action and evidence files. |
-| `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, and the done steps without proof (`unprovenCount`). |
-| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, and milestones. |
-| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. |
-| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. |
+| `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, the done steps without proof (`unprovenCount`), and `stalledSince` on an active roadmap whose `updated` dates (its own, its streams' and its linked tasks') are all older than 14 days. |
+| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
+| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
+| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
 
 ### Tools from installed packs
 

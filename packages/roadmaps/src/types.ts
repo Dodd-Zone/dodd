@@ -210,12 +210,17 @@ export interface ResolvedRoadmap {
   sections: RoadmapCustomSection[];
   streams: ResolvedRoadmapStream[];
   waitingOnOwner: RoadmapWaitingItem[];
+  /** Owner actions whose task is closed. They no longer count as waiting: remove each one, or point it at an open
+   *  task when the owner still has something to do. */
+  staleOwnerActions: RoadmapWaitingItem[];
   counts: StatusCounts;
   driftCount: number;
   /** Steps that are ready across every stream. */
   readyCount: number;
   /** Steps that are done without proof (ResolvedRoadmapItem.unproven). */
   unprovenCount: number;
+  /** Set on an active roadmap where nothing has moved for STALLED_MS: when it last did. */
+  stalledSince?: string;
   mtime: number;
   error?: string;
 }
@@ -238,6 +243,8 @@ export interface RoadmapSummary {
   driftCount: number;
   readyCount: number;
   unprovenCount: number;
+  /** Set on an active roadmap where nothing has moved for STALLED_MS: when it last did. */
+  stalledSince?: string;
   counts: StatusCounts;
   mtime: number;
   error?: string;
@@ -245,7 +252,7 @@ export interface RoadmapSummary {
 
 export interface RoadmapHealthProblem {
   slug: string;
-  kind: "error" | "missing-task" | "stale-stream";
+  kind: "error" | "missing-task" | "stale-stream" | "stale-action";
   message: string;
   streamId?: string;
   taskId?: string;

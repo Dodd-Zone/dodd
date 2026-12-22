@@ -23,7 +23,7 @@ export function registerRoadmapTools(
     {
       title: "List roadmaps",
       description:
-        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts (dropped steps apart, never as progress), waiting-on-owner count, drift count, steps done without proof (unprovenCount) and ready-step count (steps whose blocking tasks or dependencies have closed).",
+        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts (dropped steps apart, never as progress), waiting-on-owner count, drift count, steps done without proof (unprovenCount), ready-step count (steps whose blocking tasks or dependencies have closed) and, on an active roadmap where nothing has moved for 14 days, when it last did (stalledSince).",
       inputSchema: {
         status: z.enum(["active", "draft", "complete", "all"]).optional().describe("Filter by derived status (default all)."),
       },
@@ -42,7 +42,7 @@ export function registerRoadmapTools(
     {
       title: "Read one roadmap",
       description:
-        "Read a roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` on a step whose blockers have all closed, and `unproven: true` on a done step whose note has no `Proof:`), waitingOnOwner items, and milestones. Readiness is derived on read; the stream file is not rewritten.",
+        "Read a roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` on a step whose blockers have all closed, and `unproven: true` on a done step whose note has no `Proof:`), waitingOnOwner items, staleOwnerActions (owner actions whose task is closed: remove or re-point them), and milestones. Readiness is derived on read; the stream file is not rewritten.",
       inputSchema: {
         slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
         stream: z.string().optional().describe("Optional stream id to filter to."),

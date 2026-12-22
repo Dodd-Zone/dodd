@@ -149,6 +149,7 @@ function summary(t: Task) {
     id: t.id,
     ...(t.key ? { key: t.key } : {}),
     title: t.title,
+    ...(t.broken ? { broken: t.broken } : {}),
     status: t.status,
     owner: t.owner,
     ...(t.priority ? { priority: t.priority } : {}),
@@ -246,7 +247,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         unfiled: z.boolean().optional().describe("Only tasks with no project (a project named 'none' is a project, not this)."),
         label: z.string().optional(),
         query: z.string().optional().describe("Case-insensitive text in the title or body."),
-        ready_for_agent: z.boolean().optional().describe("Only AI tasks that have a brief and are still todo."),
+        ready_for_agent: z.boolean().optional().describe("Only AI tasks that have a brief, are still todo and are not scheduled for a later day."),
         scope: z.enum(WORK_SCOPES).optional().describe(`The records behind a count the brief or the dashboard shows, by its name: ${WORK_SCOPES.map((s) => `${s} (${SCOPE_DEFS[s].label})`).join("; ")}.`),
         due_by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Only tasks due on or before this date."),
         limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
@@ -271,7 +272,9 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           .filter((t) => !a.due_by || (!!t.due && t.due <= a.due_by))
           .sort(compareTasks);
         const limit = a.limit ?? 50;
-        return ok({ total: rows.length, returned: Math.min(limit, rows.length), today, ...(a.scope ? { scope: a.scope } : {}), tasks: rows.slice(0, limit).map(summary) });
+        // A broken file has no project, due date or priority left to filter by, so it is named whatever was asked.
+        const broken = all.filter((t) => t.broken).map((t) => `${t.id}: content/${t.path}`);
+        return ok({ total: rows.length, returned: Math.min(limit, rows.length), today, ...(a.scope ? { scope: a.scope } : {}), ...(broken.length ? { broken_files: broken } : {}), tasks: rows.slice(0, limit).map(summary) });
       }),
   );
 
@@ -378,14 +381,14 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           const { id, append, if_updated, ...patch } = a;
           const s = store();
           const tid = id.trim().toUpperCase();
-          if (append) {
-            const cur = s.get(tid);
-            if (!cur) return fail(`no task ${id}; call task_list to find it`);
+          if (!append && !Object.keys(patch).length) return fail("nothing to change: pass at least one field, body or append");
+          if (!append) return ok(s.update(tid, patch, if_updated));
+          if (!s.get(tid)) return fail(`no task ${id}; call task_list to find it`);
+          // Added to the notes as they are under the write lock, never to a copy read before it.
+          return ok(s.update(tid, (cur: Task) => {
             const base = (patch.body ?? cur.body).trimEnd();
-            patch.body = `${base ? `${base}\n\n` : ""}${append.trim()}\n`;
-          }
-          if (!Object.keys(patch).length) return fail("nothing to change: pass at least one field, body or append");
-          return ok(s.update(tid, patch, if_updated));
+            return { ...patch, body: `${base ? `${base}\n\n` : ""}${append.trim()}\n` };
+          }, if_updated));
         }),
       ),
   );
