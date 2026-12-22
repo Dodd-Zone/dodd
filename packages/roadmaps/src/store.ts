@@ -91,9 +91,11 @@ function taskStatusToRoadmap(t: Task): RoadmapItemStatus {
   return "todo";
 }
 
-function parseFrontmatter(raw: string): { data: Record<string, unknown>; h1?: string } {
+/** `broken`: there is frontmatter, but it can't be parsed, so nothing it says is in `data`. */
+function parseFrontmatter(raw: string): { data: Record<string, unknown>; h1?: string; broken?: true } {
   const m = raw.match(/^---(?:yaml|json)?\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   let data: Record<string, unknown> = {};
+  let broken = false;
   let body = raw;
   if (m) {
     try {
@@ -102,12 +104,12 @@ function parseFrontmatter(raw: string): { data: Record<string, unknown>; h1?: st
         data = parsed as Record<string, unknown>;
       }
     } catch {
-      /* ignore malformed frontmatter; surface via title fallback */
+      broken = true; // surfaces via the title fallback
     }
     body = raw.slice(m[0].length);
   }
   const h1 = body.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  return { data, h1 };
+  return { data, h1, ...(broken ? { broken } : {}) };
 }
 
 /** Keys whose values name a step or a task. YAML reads an unquoted `1.2` or `1.10` as a number (1.10 as
@@ -136,6 +138,11 @@ function parseDataFile(filePath: string): unknown {
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+/** Absent, or a list with nothing but text: strArr leaves nothing out of it. */
+function isTextList(v: unknown): boolean {
+  return v === undefined || v === null || (Array.isArray(v) && v.every((x) => typeof x === "string"));
 }
 
 function strArr(v: unknown): string[] {
@@ -586,6 +593,7 @@ function readFailure(e: unknown): string {
   const err = e as NodeJS.ErrnoException;
   if (err.code === "ENOENT") return "File not found";
   if (err.syscall) return `File can't be read (${err.code})`;
+  if (err.code?.startsWith("ERR_")) return "File can't be read"; // Node refused the path, and its message repeats it
   return String(err.message).split("\n")[0].replace(/:$/, "");
 }
 
@@ -614,16 +622,18 @@ function readRoadmapDir(
 
   let fm: Record<string, unknown> = {};
   let h1: string | undefined;
+  let readmeBroken = false;
   let mtime = 0;
 
   if (existsSync(readmePath)) {
     try {
       mtime = Math.max(mtime, statSync(readmePath).mtimeMs);
-      const parsed = parseFrontmatter(readFileSync(readmePath, "utf8"));
+      const parsed = parseFrontmatter(readFileSync(readmePath, "utf8").replace(/^\uFEFF/, ""));
       fm = parsed.data;
       h1 = parsed.h1;
+      readmeBroken = !!parsed.broken;
     } catch {
-      /* ignore */
+      readmeBroken = true;
     }
   }
 
@@ -904,8 +914,9 @@ function readRoadmapDir(
       .pop();
   const missions = [...new Set([...strArr(fm.missions), ...strArr(cfg.missions), ...resolvedStreams.map((s) => s.mission).filter((m): m is string => !!m)])];
   const written = [cfg.project, fm.project].find((v) => v !== undefined && v !== null && !(typeof v === "string" && !v.trim()));
-  // A roadmap file that can't be parsed may name another project than the missions do, so they don't speak for it.
-  const project = written !== undefined ? projects.keyOf(written) : parseError ? undefined : projects.sharedBy(missions);
+  // What can't be read may name another project or another mission, so then the missions don't speak for the roadmap.
+  const unread = !!parseError || readmeBroken || streamErrors.length > 0 || ![fm.missions, cfg.missions].every(isTextList);
+  const project = written !== undefined ? projects.keyOf(written) : unread ? undefined : projects.sharedBy(missions);
   if (written !== undefined && !project) {
     notes.projectProblem =
       typeof written === "object"

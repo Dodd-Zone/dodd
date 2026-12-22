@@ -698,7 +698,19 @@ phases:
     put("content/roadmaps/unparsed/roadmap.yaml", "title: [\n");
     put("content/roadmaps/unparsed/streams/a.yaml", `stream: a\nmission: meta-a\n${steps}`);
 
+    // A stream, a README or a list of missions that can't be read in full may name another project or mission.
+    put("content/roadmaps/stream-unread/streams/a.yaml", `stream: a\nmission: meta-a\n${steps}`);
+    put("content/roadmaps/stream-unread/streams/b.yaml", "stream: b\ntitle: a: b\nmission: shop\n");
+    roadmap("stream-unread-named", "project: META\nstreams:\n  - file: streams/gone.yaml\n");
+    roadmap("readme-unread", missions("meta-a"), "title: a: b\nproject: SHOP");
+    roadmap("mission-not-text", "missions: [meta-a, {path: missions/shop}]\n");
+    roadmap("missions-not-a-list", "missions: missions/shop\n", "missions: [meta-a]");
+    put("content/roadmaps/readme-bom/README.md", "\uFEFF---\nproject: SHOP\n---\n");
+    put("content/roadmaps/readme-bom/roadmap.yaml", `${missions("meta-a")}${steps}`);
+
     const expected: Record<string, string | undefined> = {
+      "stream-unread": undefined, "stream-unread-named": "META", "readme-unread": undefined, "mission-not-text": undefined,
+      "missions-not-a-list": undefined, "readme-bom": "SHOP",
       "yaml-first": "SHOP", "from-readme": "OPS", "by-name": "OPS", "by-alias": "META", shared: "META", "shared-manifest": "SHOP",
       "empty-line": "META", "stream-mission": "SHOP", "two-projects": undefined, "one-without": undefined, "one-unknown": undefined,
       "one-missing": undefined, "no-mission": undefined, leaves: undefined, "leaves-by-content": undefined, "leaves-by-link": undefined,
@@ -717,7 +729,7 @@ phases:
     const named = auditRoadmaps(content, state).filter((p) => p.kind === "unknown-project");
     assert.deepEqual(named.map((p) => p.slug).sort(), ["not-a-name", "unknown-name"]);
     assert.match(named.find((p) => p.slug === "unknown-name")!.message, /"Nobody"/);
-    assert.ok(listed.every((r) => !("streamErrors" in r)), "a healthy roadmap gives no stream error");
+    assert.deepEqual(listed.filter((r) => "streamErrors" in r).map((r) => r.slug).sort(), ["stream-unread", "stream-unread-named"], "a healthy roadmap gives no stream error");
 
     // The project settings are read once for all roadmaps, each mission file at most once. (The task store reads the
     // settings once for itself.)
@@ -745,7 +757,7 @@ phases:
     mkdirSync(join(content, "roadmaps", "broken", "streams", "folder.yaml"));
     put("content/roadmaps/listed/roadmap.yaml", [
       "title: listed", "streams:", "  - file: streams/gone.yaml", "  - file: ../../.env", `  - file: '${join(root, "outside", "secret.yaml")}'`,
-      "  - just text", "  - stream: inline", "    title: Inline", "",
+      "  - just text", "  - stream: inline", "    title: Inline", '  - file: "streams/a\\0b.yaml"', "",
     ].join("\n"));
     const errors = (slug: string) => listRoadmaps(content, state).find((r) => r.slug === slug)!.streamErrors!;
     const broken = errors("broken");
@@ -758,6 +770,7 @@ phases:
       { stream: ".env", file: "../../.env", reason: "Stream path escapes roadmap folder" },
       { stream: "secret", file: "secret.yaml", reason: "Stream path escapes roadmap folder" },
       { stream: "stream-4", reason: "Stream file must be a mapping" },
+      { stream: "a\0b", file: "streams/a\0b.yaml", reason: "File can't be read" },
     ]);
     for (const e of [...broken, ...errors("listed")]) assert.ok(!e.reason.includes(basename(ws)) && !(e.file ?? "").includes(basename(ws)), e.reason);
   }
