@@ -269,7 +269,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     await form.getByText("Saving…").waitFor();
     assert.deepEqual(await events(), ["save Atlas"]);
-    for (const name of ["conflict", "error"]) {
+    for (const name of ["conflict", "error", "right-to-left"]) {
       const [words, change] = await Promise.all(["[role=status] > [dir=auto]", "[data-part=change]"].map((part) => box(ex("save-bar", name).locator(part))));
       assert.ok(near(words.x, change.x) && change.y >= words.bottom - 1, `${name}: the change stands under the words`);
     }

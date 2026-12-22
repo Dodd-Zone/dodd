@@ -38,8 +38,12 @@
 .dodd-save-bar[data-state='saved'] [data-part='status'] { color: var(--dodd-color-emerald); }
 .dodd-save-bar[data-state='conflict'] [data-part='status'] { color: var(--dodd-color-amber); }
 .dodd-save-bar[data-state='error'] [data-part='status'] { color: var(--dodd-color-coral); }
-/* Under the words, not under their glyph. */
-.dodd-save-bar:is([data-state='conflict'], [data-state='error']) [data-part='change'] { margin-inline-start: calc(var(--dodd-size-icon-sm) + var(--dodd-space-sm)); }
+/* The change stands under the words, not under their glyph. Set on the elements whose direction is the page's, not the text's. */
+.dodd-save-bar:is([data-state='conflict'], [data-state='error']) {
+  --_glyph: calc(var(--dodd-size-icon-sm) + var(--dodd-space-sm));
+}
+.dodd-save-bar:is([data-state='conflict'], [data-state='error']) > [data-part='text'] { padding-inline-start: var(--_glyph); }
+.dodd-save-bar:is([data-state='conflict'], [data-state='error']) [data-part='status'] { margin-inline-start: calc(-1 * var(--_glyph)); }
 
 /* A list of many fields must not cover the form: after three lines it is cut, and all of it is there for assistive technology. */
 .dodd-save-bar [data-part='change'] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
