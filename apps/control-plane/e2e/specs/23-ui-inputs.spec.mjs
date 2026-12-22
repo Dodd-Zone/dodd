@@ -1,56 +1,14 @@
 // The input components of @dodd/ui in a real browser: keyboard, focus, native form submit, layout. No dashboard is involved:
 // the page is built from the package's own examples (packages/ui/src/examples) and served from a fake origin.
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { describe } from "node:test";
 import axe from "axe-core";
-import playwright from "playwright-core";
-import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
-import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { check, rgb, style } from "../lib/examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
-const ORIGIN = "https://examples.test";
-const VIEW = {
-  desktop: { viewport: { width: 1920, height: 1080 } },
-  phone: { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true },
-};
 const FAMILY = ["field", "text-field-and-textarea", "search-field", "checkbox-and-radio", "choice-chips", "switch"];
 
-let browser;
-let html;
-before(async () => {
-  html = await examplesPage();
-  const pool = process.env.E2E_BROWSER_WS_POOL ? JSON.parse(process.env.E2E_BROWSER_WS_POOL) : [];
-  const ws = pool.length ? pool[process.pid % pool.length] : process.env.E2E_BROWSER_WS;
-  browser = ws ? await playwright.chromium.connect(ws) : await launchBrowser(playwright, process.env.E2E_BROWSER);
-});
-after(async () => { await browser?.close(); });
-
-/** One test on the examples page. `ex(component, example)` finds an example; `events()` is what the examples reported. */
-function check(name, body, { view = "desktop", ...context } = {}) {
-  test(name, { timeout: 60_000 }, async () => {
-    const ctx = await browser.newContext({ ...VIEW[view], colorScheme: "dark", ...context });
-    try {
-      await ctx.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
-      const page = await ctx.newPage();
-      page.setDefaultTimeout(10_000);
-      const errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      await page.goto(ORIGIN);
-      await page.locator("main").waitFor();
-      const ex = (component, example) => page.locator(`[data-component="${component}"] [data-example="${example}"]`);
-      await body({ page, ex, events: () => page.evaluate(() => globalThis.doddEvents) });
-      assert.deepEqual(errors, []);
-    } finally {
-      await ctx.close();
-    }
-  });
-}
-
-const rgb = (token) => { const hex = cssVariables[`--dodd-color-${token}`]; return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`; };
-const style = (locator, prop) => locator.evaluate((el, p) => getComputedStyle(el)[p], prop);
 /** The computed style once its transition is over. */
 const becomes = (locator, prop, value, what) => eventually(async () => assert.equal(await style(locator, prop), value, what), { timeout: 3000 });
 const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
