@@ -36,7 +36,8 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
     try {
       await action();
     } catch (e) {
-      await showNotice((e as Error).message, { title });
+      // A browser's own words for "no answer" are "Failed to fetch" and the like.
+      await showNotice(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message, { title });
     } finally {
       setBusy(false);
     }

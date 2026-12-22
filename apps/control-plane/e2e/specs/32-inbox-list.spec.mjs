@@ -116,7 +116,8 @@ flow("inbox.address", desktop, async ({ page, go }) => {
   await eventually(() => assert.equal(query(page), "?status=processed"));
   assert.match(await said(page, "Bank holidays"), /Agent Processed$/);
   await page.getByRole("searchbox", { name: "Search notes" }).fill("helix");
-  await eventually(() => assert.equal(query(page), "?q=helix&status=processed"));
+  // Whichever was set first stands first: a page reads the names, not their order.
+  await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { q: "helix", status: "processed" }));
   await page.reload();
   await settle(page);
   assert.deepEqual(await links(page).allTextContents(), ["Renew the HELIX test certificate"], "a reload shows the same");
@@ -162,6 +163,13 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(await title.inputValue(), "Half a senten", `at ${width}px`);
     }
+    // A change that gets no answer says so, and takes nothing away.
+    await page.context().setOffline(true);
+    await button(page, "Create task").click();
+    await page.getByText("The dashboard did not answer.").waitFor();
+    await page.keyboard.press("Enter");
+    await page.context().setOffline(false);
+    assert.equal(await title.inputValue(), "Half a senten", "after a change that failed");
     fs.rmSync(fileOf(ws, "typed"));
     await panel(page).getByText("This note is no longer in the Inbox. What you typed is still here.").waitFor();
     assert.equal(await title.inputValue(), "Half a senten");
@@ -197,7 +205,7 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     for (const [name, press, confirm] of [["to-archive", "Archive note", "Archive"], ["to-delete", "Delete note Note to-delete", "Delete"]]) {
       await row(page, `Note ${name}`).click();
       await button(page, press).click();
-      await afterWrite(page, dashboard.base, () => page.getByRole("dialog").getByRole("button", { name: confirm, exact: true }).press("Enter"));
+      await afterWrite(page, dashboard.base, () => page.getByRole("alertdialog").getByRole("button", { name: confirm, exact: true }).press("Enter"));
       await row(page, `Note ${name}`).waitFor({ state: "detached" });
       await eventually(() => assert.equal(page.url(), url()));
       await eventually(async () => assert.ok(await held(), `focus after ${confirm}`));
