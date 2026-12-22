@@ -116,7 +116,7 @@ const shot = async (page, name) => {
 const counters = (page) => page.evaluate(() => ({
   rail: document.querySelector('.rail a[data-page="review"] .nav-badge')?.textContent ?? "",
   phoneTab: document.querySelector('.phone-tabs a[href="/review"] .nav-badge')?.textContent ?? "",
-  inbound: document.querySelector('.dest-tabs a[data-page="inbound"] .dest-tab-count')?.textContent ?? "",
+  inbound: document.querySelector('.dest-tabs a[data-page="inbound"] .dest-tab-count')?.textContent.trim() ?? "",
 }));
 
 const arrived = (page) => eventually(async () => {
@@ -197,13 +197,8 @@ for (const kind of ["desktop", "phone"]) {
       await shot(page, `${kind}-arrived`);
       assert.deepEqual(values, first, "the same numbers as at the first load");
       const late = await boxes(page);
-      for (const name of ["rail", "phone", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
-      // A counted tab grows by its own count; Inbound is the last of Work's tabs, so no tab moves.
-      for (const [i, tab] of early.tabs.entries()) {
-        const now = late.tabs[i];
-        assert.deepEqual({ ...now, width: 0 }, { ...tab, width: 0 }, `tab ${tab.id} did not move`);
-        if (tab.id !== "inbound") assert.equal(now.width, tab.width, `tab ${tab.id} kept its width`);
-      }
+      // With a one-digit Inbound count nothing moves at all: its tab held the width.
+      for (const name of ["rail", "phone", "tabs", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
       assert.deepEqual(problems, [], "no console error and no hydration warning");
     } finally {
       await close();

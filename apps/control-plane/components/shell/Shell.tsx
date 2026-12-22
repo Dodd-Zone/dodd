@@ -226,7 +226,7 @@ function ShellInner({
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
-        <DestinationTabs nav={nav} pathname={here} badges={badges} />
+        <DestinationTabs nav={nav} pathname={here} badges={badges} awaiting={arrived ? undefined : "inbound"} />
         {/* ============== PAGES ============== */}
         <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
       </div>

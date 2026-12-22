@@ -127,7 +127,13 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
 }
 
 /** The destination's pages as tabs, under the top bar (Work, Knowledge, Activity, System). */
-export function DestinationTabs({ nav, pathname, badges }: { nav: NavDestination[]; pathname: string; badges: Record<string, number | null> }) {
+export function DestinationTabs({ nav, pathname, badges, awaiting }: {
+  nav: NavDestination[];
+  pathname: string;
+  badges: Record<string, number | null>;
+  /** The tab whose count has not arrived yet: it keeps one digit's width, so the row does not move when it does. */
+  awaiting?: string;
+}) {
   const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
   if (!dest || dest.children.length < 2) return null;
   const current = activePageId(dest.children, pathname);
@@ -140,6 +146,8 @@ export function DestinationTabs({ nav, pathname, badges }: { nav: NavDestination
           <Link key={p.id} href={p.href} className="dest-tab" data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
             {n != null && n > 0 ? <span className="dest-tab-count">{n > 99 ? "99+" : n}</span> : null}
+            {/* A figure space: as wide as a digit, and nothing to see or read. */}
+            {p.id === awaiting ? <span className="dest-tab-count" aria-hidden="true">{"\u2007"}</span> : null}
           </Link>
         );
       })}
