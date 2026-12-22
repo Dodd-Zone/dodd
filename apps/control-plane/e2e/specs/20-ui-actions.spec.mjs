@@ -795,7 +795,8 @@ describe("the whole page", { concurrency: true }, () => {
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
   }, { reducedMotion: "reduce" });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
-    await expectTargets(page, { min: 44 });
+    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures.
+    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title]" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }, { view: "phone" });

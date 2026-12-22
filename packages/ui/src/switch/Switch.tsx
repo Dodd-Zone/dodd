@@ -2,6 +2,7 @@
 import { useId, type ChangeEvent, type ComponentPropsWithRef, type MouseEvent, type ReactElement } from 'react';
 import { spinnerTree } from '../button/spinner.ts';
 import { ids, useField } from '../field/Field.tsx';
+import { ownPresses } from '../host-events.ts';
 import { toReact } from '../react.ts';
 import { textOf, textOr } from '../text.ts';
 
@@ -55,7 +56,7 @@ export function Switch({ label, busy = false, busyLabel = 'Saving…', error, di
   const press = (e: MouseEvent<HTMLInputElement>) => (refused ? e.stopPropagation() : onClick?.(e));
 
   return (
-    <span className={className ? `dodd-switch ${className}` : 'dodd-switch'} data-state={state}>
+    <span className={className ? `dodd-switch ${className}` : 'dodd-switch'} data-state={state} {...ownPresses}>
       <label data-part="target">
         <input
           {...rest}

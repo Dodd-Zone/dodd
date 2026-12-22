@@ -1,6 +1,7 @@
 'use client';
 import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react';
 import { ids, useField, useGroupError } from '../field/Field.tsx';
+import { ownPresses } from '../host-events.ts';
 import { Icon } from '../icons/Icon.tsx';
 import { textOr } from '../text.ts';
 import { Options, type OptionsProps } from './Options.tsx';
@@ -14,7 +15,7 @@ export interface CheckboxProps extends Omit<ComponentPropsWithRef<'input'>, 'typ
 export function Checkbox({ label, className, ...rest }: CheckboxProps): ReactElement {
   const error = useGroupError();
   return (
-    <label className={className ? `dodd-choice ${className}` : 'dodd-choice'}>
+    <label className={className ? `dodd-choice ${className}` : 'dodd-choice'} {...ownPresses}>
       <span data-part="box">
         <input
           {...rest}
