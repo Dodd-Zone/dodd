@@ -1,0 +1,45 @@
+/* Sheet: what a phone opens over the page, at its lower edge. Needs tokens.css and button.css. Knobs: --sheet-max-height (of the box, as a
+   part of what is seen of the page). Parts: scrim, box, head, title, actions. */
+.dodd-sheet {
+  position: fixed;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  text-align: start;
+}
+.dodd-sheet[open] { display: flex; flex-direction: column; justify-content: flex-end; }
+/* The scrim is a part of the sheet, so that a press on it is a press on something. */
+.dodd-sheet::backdrop { background: none; }
+
+.dodd-sheet > [data-part='scrim'] { position: absolute; inset: 0; background: var(--dodd-color-canvas); opacity: 0.72; touch-action: none; }
+.dodd-sheet > [data-part='box'] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  max-height: var(--sheet-max-height, 85%);
+  padding: var(--dodd-space-sm) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
+  overflow: hidden auto;
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-lg) var(--dodd-radius-lg) 0 0;
+  background: var(--dodd-color-surface);
+}
+.dodd-sheet > [data-part='box'] > [data-part='head'] { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); padding-inline-start: var(--dodd-space-sm); }
+.dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='title'] {
+  min-width: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
+  overflow-wrap: anywhere;
+}
+.dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='actions'] { display: flex; flex: none; gap: var(--dodd-space-xs); }

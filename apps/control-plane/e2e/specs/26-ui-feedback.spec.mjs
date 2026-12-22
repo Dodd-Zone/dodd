@@ -1,7 +1,7 @@
 // The feedback and form components of @dodd/ui in a real browser: announcements, timing, focus, narrow places, large text.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
+import { LARGE } from "../lib/device.mjs";
 import { check, rgb, style } from "../lib/examples.mjs";
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
@@ -12,8 +12,6 @@ const mark = (locator) => locator.evaluate((e) => { e.dataset.seen = "yes"; });
 /** Longer than a press is ignored after things have moved. */
 const settled = (page) => page.waitForTimeout(600);
 const answer = (page, name, value) => page.evaluate(([n, v]) => globalThis[n](v), [name, value]);
-/** The type of the page at twice its size, as with a browser's text-only zoom. */
-const LARGE = `:root { ${Object.entries(cssVariables).filter(([name]) => /^--dodd-type-.*-(size|line)$/.test(name)).map(([name, value]) => `${name}: ${parseFloat(value) * 2}px;`).join(" ")} }`;
 const COMPONENTS = ["toast", "inline-alert", "freshness-line", "form-section", "save-bar"];
 
 describe("Feedback and forms", { concurrency: true }, () => {

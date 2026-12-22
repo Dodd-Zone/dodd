@@ -9,6 +9,7 @@ import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
 import { rowExamples } from './rows.tsx';
 import { selectExamples } from './selects.tsx';
+import { sheetExamples } from './sheets.tsx';
 import { statusExamples } from './status.tsx';
 
 const examples = [
@@ -18,6 +19,7 @@ const examples = [
   ...chartExamples,
   ...inputExamples,
   ...selectExamples,
+  ...sheetExamples,
   ...rowExamples,
   ...listExamples,
   ...feedbackExamples,

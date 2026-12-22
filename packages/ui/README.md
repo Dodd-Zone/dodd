@@ -36,6 +36,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
+| `@dodd/ui/sheet`, `/sheet.css`, `/use-close-request` | What a phone opens over the page, and Back for what is open. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
@@ -243,27 +244,56 @@ The same contract. A **Field** gives one input its label, help and error; the in
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `scrim`, `box`, `head`, `title`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note` |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said` |
 | **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
-- All three need `text-field.css`, `button.css` and `focus.css` too.
+- All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
 - **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
-  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`.
+  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`; in a sheet only its "Clear" does that, which it has
+  where nothing is `required`, and "Close" keeps the choice.
+- A `value` of `undefined` means uncontrolled, also when it comes later. For "nothing chosen" pass `null`, or `[]` with several.
 - `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
 - `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
   and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
-- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is a sheet at the lower edge
-  of the screen; the Combobox then has its text field in the sheet.
-- The focus stays on the control, which names the active option (`aria-activedescendant`). Arrows, Home, End, Page Up and Page Down move,
+- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is in a `Sheet`;
+  the Combobox then has its text field there.
+- The focus stays on the control, which names the active option (`aria-activedescendant`); in a sheet it is on the list or its text field. Arrows, Home, End, Page Up and Page Down move,
   Enter chooses, Space too except in a Combobox, letters find an option by its key or label, Tab goes on without choosing.
 - Escape closes the list and is then handled (`defaultPrevented`): a panel or dialog that listens for it must look at that. The next one is theirs.
 - It opens on a click, not on the press before it, so a second click that something else refused does not open it.
+- `loading` says "Loading…" in the list and in place of a chosen value that has no name yet, never its raw id. A chosen value keeps its last name
+  when a search takes its option away. A screen reader hears that options load, that there are none, and how many match.
 - With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `form` names one that is not around it.
   The `required` of a Field is only said; on a Combobox itself the browser checks it too, also with `multiple`.
-- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside.
+- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside, and Back.
 
 `src/examples/selects.tsx` has the examples, `src/selects.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-selects.spec.mjs` the browser tests.
+
+### Sheets, and Back on a phone
+
+Back closes what lies over the page, one thing at a time, and stays on the page. Nothing is added to the history, so a router hears nothing.
+
+```tsx
+{open ? <Sheet title="Add a note" start={field} onClose={() => setOpen(false)}>…</Sheet> : null}
+
+useCloseRequest(open, () => setOpen(false)); // in a panel, which is no dialog
+```
+
+| | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `actions` (other buttons), `start` (a ref: what has the focus first), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions` |
+
+- **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
+  alone when nobody pressed anything since the last time, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
+- A Sheet is open while it is rendered. `onClose` gets the press on its button or beside it; without one it was Escape or Back. The focus goes back to
+  where it was. To move it somewhere else in the same step, first call `close()` on the Sheet's ref: until then the page takes no focus.
+- `useCloseRequest` is about Back. Handle Escape as before and call `preventDefault`, then it does not count twice.
+- A host may keep something open, for example for unsaved text. It is asked once, and again only after the next press, so nobody is caught in it.
+- It rests on `CloseWatcher`. A browser without it leaves the page on Back, as before, and everything else works.
+- To test it, use `escapeIsBack` in `apps/control-plane/e2e/lib/device.mjs`: `page.goBack` is not Back on a phone.
+
+`src/examples/sheets.tsx` has the examples and `apps/control-plane/e2e/specs/32-ui-sheet.spec.mjs` the browser tests.
 
 ## Rows and lists
 

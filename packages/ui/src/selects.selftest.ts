@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createElement as h, type ReactElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { selectExamples } from './examples/selects.tsx';
-import { Combobox, Field, MultiSelect, Select } from './index.ts';
+import { sheetExamples } from './examples/sheets.tsx';
+import { Combobox, Field, MultiSelect, Select, Sheet } from './index.ts';
 import { matching, namesOf, valuesOf, type ListOption } from './select/options.ts';
 
 let passed = 0;
@@ -29,7 +30,7 @@ test('examples: each renders without a report of React, and no name is used twic
   const said: unknown[][] = [];
   const { error } = console;
   console.error = (...args) => { said.push(args); };
-  try { for (const e of selectExamples) render(e.node); } finally { console.error = error; }
+  try { for (const e of [...selectExamples, ...sheetExamples]) render(e.node); } finally { console.error = error; }
   assert.deepEqual(said, []);
   const names = selectExamples.map((e) => `${e.component} ${e.name}`);
   assert.equal(new Set(names).size, names.length);
@@ -84,6 +85,22 @@ test('Combobox: shows what is chosen as its text, or as chips with a button each
   const chips = render(h(Combobox, { 'aria-label': 'P', multiple: true, options: PROJECTS, value: ['a', 'gone', 'a'] }));
   assert.deepEqual(Array.from(chips.matchAll(/aria-label="(Remove [^"]*)"/g), (m) => m[1]), ['Remove ATLAS Payments', 'Remove gone']);
   assert.match(chips, /Chosen: ATLAS Payments, gone/);
+});
+
+test('names: the option, else what it was called before, else "Loading…" while options load, else the value', () => {
+  const before = new Map([['gone', 'ORBIT Search'], ['a', 'Old name']]);
+  assert.deepEqual(namesOf(['a', 'gone', 'x', ''], PROJECTS, before), ['ATLAS Payments', 'ORBIT Search', 'x']);
+  assert.deepEqual(namesOf(['gone', 'x', ''], [], before, true), ['ORBIT Search', 'Loading…']);
+  const seen = (props: object) => words(render(h(MultiSelect, { 'aria-label': 'Type', options: [], loading: true, value: ['p1', 'p2'], ...props })));
+  assert.deepEqual([seen({}).seen, seen({ label: 'Type' })], ['Loading…', { seen: 'Type · 2', value: '2 chosen: Loading…' }]);
+});
+
+test('Sheet: a dialog with its title as its name, closed until a browser shows it', () => {
+  const html = render(h(Sheet, { title: 'Status', done: 'Done', onClose: () => {}, className: 'mine' }, 'Text'));
+  const id = attr(html, /<dialog[^>]*>/, 'aria-labelledby');
+  assert.ok(id && html.includes(`<span id="${id}" data-part="title" dir="auto">Status</span>`));
+  assert.match(html, /^<dialog [^>]*class="dodd-sheet mine"/);
+  assert.doesNotMatch(html, /<dialog[^>]* open/);
 });
 
 test('data that is missing or odd never throws and never leaves an empty name', () => {
