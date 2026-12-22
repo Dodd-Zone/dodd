@@ -15,6 +15,7 @@ summary: "Job schedules are planned with cron-parser 5 — the library that work
 - A day-of-month field that names almost every day, or names many days twice, beside a day of the week (`0 9 1-30 * 1`)
   is planned on the days it names and on that weekday, in every month. Version 4 ignored such a list in some or all
   months.
-- Known limit: on Lord Howe Island (`Australia/Lord_Howe`) and in Greenland (`America/Nuuk`, `America/Scoresbysund`) the
-  last or next run can't be worked out for a short time around a clock change. The job still starts on time; only
-  catch-up and the next run shown wait until that time is over.
+- A malformed field that version 4 let pass, such as `5*` or `0-`, is refused now, with a reason.
+- Known limit: on Lord Howe Island (`Australia/Lord_Howe`), on the Chatham Islands (`Pacific/Chatham`) and in Greenland
+  (`America/Nuuk`, `America/Scoresbysund`) the last or next run can't be worked out for some hours around a clock change.
+  The job still starts on time; catch-up, the next run shown and saving a new schedule wait until that time is over.

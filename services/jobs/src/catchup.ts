@@ -43,9 +43,12 @@ const FIELDS: [min: number, max: number, names: string[]][] = [[0, 59, []], [0, 
 
 /** A schedule as cron-parser 5 is given it. It refuses a value listed twice, and a full range such as 1-31 is no longer
  *  "any day" to it; version 4 planned both. So a repeated value is listed once and a full range becomes `*`. Every
- *  other field stays as written, a wrong one too, so that the error names what the user typed. */
+ *  other field stays as written, a wrong one too, so that the error names what the user typed. `H` is an error, as in
+ *  version 4 and node-cron: version 5 reads it as a random value, a new one each time, so a job would always look late. */
 export function plannerCron(cron: string): string {
   const fields = cron.trim().split(/\s+/);
+  // The names of months and days are taken out first: THU holds an H too.
+  if (fields.some((field) => field.replace(/[a-z]{3}/gi, "").includes("H"))) throw new Error("a schedule can't use H (a random value)");
   return fields.map((field, i) => {
     const [min, max, names] = FIELDS[i + 6 - fields.length] ?? [1, 0, []];
     const week = names === DAYS;
@@ -63,7 +66,8 @@ export function plannerCron(cron: string): string {
       for (let v = first; v <= last; v += step) if (!week || last < 7 || (v > 0 && first < 7)) values.push(v);
     }
     const once = [...new Set(values)];
-    if (week ? values.length === 8 : once.length === max - min + 1) return "*"; // the week as version 4 counted it: 1-7, not 0-6
+    // The week as version 4 counted it: 1-7, not 0-6. And really all seven days: 1-5,1,3,5 lists eight values.
+    if (week ? values.length === 8 && new Set(values.map((v) => v % 7)).size === 7 : once.length === max - min + 1) return "*";
     return sunday || once.length < values.length ? once.filter((v) => !week || v < 7).join() : field;
   }).join(" ");
 }

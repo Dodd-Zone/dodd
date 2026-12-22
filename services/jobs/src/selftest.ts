@@ -175,6 +175,12 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     check(`'${cron}' is accepted and planned as before`, cronError(cron, "UTC") === null && p.cron === cron && p.prevFire === `${prev}:00.000Z` && p.nextFire === `${next}:00.000Z`, JSON.stringify(p));
   }
   check("a step that passes over Sunday keeps it, as before", plannerCron("0 9 * * 2-7/2") === "0 9 * * 0,2,4,6", plannerCron("0 9 * * 2-7/2"));
+  check("days listed twice don't become every day", plannerCron("0 9 * * 1-5,1,3,5") === "0 9 * * 1,2,3,4,5", plannerCron("0 9 * * 1-5,1,3,5"));
+  // cron-parser 5 alone would plan H at a random time, a new one at every look.
+  for (const cron of ["H 9 * * *", "0H 9 * * *", "0 H(8-10) * * *", "0 9 H * *", "0 9 * * H"]) {
+    const [bad, good] = planRuns([{ ...daily, name: "random", cron }, { ...daily, name: "beside-it" }], store, now, on);
+    check(`'${cron}' is refused and never planned`, cronError(cron, "UTC") !== null && bad.reason === "error" && good.reason === "seed", JSON.stringify([cronError(cron, "UTC"), bad]));
+  }
   const asWritten = ["0 9 * * *", "*/15 * * * *", "15 9 * * MON-FRI", "0 9 1,15 JAN,jul *", "0 */6 * * 1-5", "0 9 1 * 0-6", "0 */10 * * * *",
     "61 9 * * *", "0 9 * * MON#1", "0 9 L * *", "0 9 * * FRI-MON", "*/00 9 * * *", "0 9 * *", "@daily"];
   check("an ordinary expression and a wrong one reach cron-parser as written", asWritten.every((e) => plannerCron(e) === e), asWritten.filter((e) => plannerCron(e) !== e).join(" | "));
