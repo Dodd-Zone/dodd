@@ -679,7 +679,7 @@ try {
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Mine again.") }));
     check(`a ${kind} with broken YAML that plainly names only this session is rewritten`, !r.err, JSON.stringify(r.v));
     // A file that opens with a rule has no frontmatter: what stands between two rules is text.
-    const ruled = "---\n\n---\n\nKeep me.\n\n---\n\nThe end.\n";
+    const ruled = "---\n---\n\nKeep me.\n\n---\n\nThe end.\n";
     writeFileSync(file, ruled);
     writeFileSync(join(lw, sharedDir, "interaction-log.md"), covers(`session_id: ${a1}\n`, "x"));
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "The end.") }));
