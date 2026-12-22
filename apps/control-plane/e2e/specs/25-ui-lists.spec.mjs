@@ -69,7 +69,7 @@ describe("Lists", { concurrency: true }, () => {
     await bar.getByRole("searchbox").fill("a");
     await bar.getByRole("button", { name: "Select" }).focus();
     await page.keyboard.press("Enter");
-    assert.deepEqual([await focused(page), await live(bar)], ["0 selected", "0 selected"]);
+    assert.deepEqual([await focused(page), await live(bar)], ["Selection", "0 selected"]);
     assert.equal(await bar.getByRole("searchbox").count(), 0);
     for (let i = 0; i < 3; i += 1) await page.keyboard.press("Tab"); // Reject, Cancel, the first checkbox
     await page.keyboard.press("Space");

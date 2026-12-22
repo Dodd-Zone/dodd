@@ -1,8 +1,9 @@
 'use client';
-import { useRef, type MouseEvent, type ReactElement } from 'react';
+import { useId, useRef, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Icon } from '../icons/Icon.tsx';
 import { toReact } from '../react.ts';
+import { refuseSecondPress } from '../second-press.ts';
 import { glyphTree } from '../status/glyphs.ts';
 import { textOr } from '../text.ts';
 import { timeWords, type TimeInput } from '../time/words.ts';
@@ -18,7 +19,7 @@ export interface SaveBarProps {
   state: SaveState;
   /** What will change, in one plain line: "2 unsaved changes: description, default tab". It stays until the changes are saved. */
   change?: string | null;
-  /** Saving also does something else ("its 14 tasks move to Waiting"): amber. */
+  /** `change` says that saving also does something else ("its 14 tasks move to Waiting"): amber, announced and never cut. */
   warns?: boolean;
   /** In place of the state's own words: "Could not save: the file is locked". */
   message?: string | null;
@@ -31,7 +32,7 @@ export interface SaveBarProps {
   form?: string;
   /** Puts the fields back. The bar itself never touches them. */
   onDiscard?: () => void;
-  /** Shows what was changed elsewhere, beside what was typed here. */
+  /** Shows what was changed elsewhere, beside what was typed here. Without it a conflict offers Discard. */
   onReview?: () => void;
   /** `page` is a strip across the page with its content in the middle; `box` stands in a panel. */
   layout?: (typeof LAYOUTS)[number];
@@ -49,10 +50,12 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   if (!SAVE_STATES.includes(state)) throw new Error(`SaveBar: unknown state ${String(state)}`);
   if (!LAYOUTS.includes(layout)) throw new Error(`SaveBar: unknown layout ${String(layout)}`);
   const bar = useRef<HTMLDivElement>(null);
+  const id = useId();
   const keepFocus = useLostFocus(() => bar.current);
   const tooSoon = usePressGuard(state);
   const press = (then?: () => void) => (e: MouseEvent) => {
     if (tooSoon(e)) return e.preventDefault(); // nor submit the form
+    refuseSecondPress(e.nativeEvent);
     then?.();
   };
 
@@ -62,6 +65,9 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const line = state === 'clean' || state === 'saved' ? '' : textOr(change, state === 'dirty' ? 'Unsaved changes' : '');
   const time = state === 'saved' && savedAt ? timeWords({ ...savedAt, format: 'ago' }) : undefined;
   const saves = state === 'dirty' || state === 'saving' || state === 'error';
+  const reviews = state === 'conflict' && onReview;
+  const discards = onDiscard && (state === 'dirty' || state === 'error' || (state === 'conflict' && !onReview));
+  const about = line ? <span id={id} data-part="change" data-tone={warns ? 'attention' : undefined} dir="auto">{line}</span> : null;
   return (
     <div
       ref={bar} role="group" aria-label="Save changes" tabIndex={-1} data-state={state} data-layout={layout}
@@ -73,19 +79,21 @@ export function SaveBar(props: SaveBarProps): ReactElement {
           {state === 'saved' || failed ? <span data-part="glyph" aria-hidden="true">{state === 'conflict' ? <Icon name="alert-triangle" /> : toReact(glyphTree(state === 'saved' ? 'done' : 'failed'))}</span> : null}
           {words ? <span dir="auto">{words}</span> : null}
         </span>
-        {line ? <span data-part="change" data-tone={warns ? 'attention' : undefined} dir="auto">{line}</span> : null}
+        {warns ? null : about}
+        {/* A consequence is announced, though. */}
+        <span data-part="consequence" role="status">{warns ? about : null}</span>
       </div>
       {time ? <time data-part="time" dateTime={time.dateTime}>{time.text[0].toUpperCase() + time.text.slice(1)}</time> : null}
-      {saves || (state === 'conflict' && onReview) ? (
+      {saves || reviews || discards ? (
         <div data-part="actions">
-          {onDiscard && (state === 'dirty' || state === 'error') ? <Button key="discard" variant="quiet" onClick={press(onDiscard)}>Discard</Button> : null}
+          {discards ? <Button key="discard" variant="quiet" onClick={press(onDiscard)}>Discard</Button> : null}
           {/* One button through every state, so that it keeps focus. */}
-          <Button
-            key="main" variant={failed ? 'secondary' : 'primary'} busy={state === 'saving'}
+          {saves || reviews ? <Button
+            key="main" aria-describedby={saves && line ? id : undefined} variant={failed ? 'secondary' : 'primary'} busy={state === 'saving'}
             {...(saves ? { type: onSave ? 'button' : 'submit', form, onClick: press(onSave) } : { onClick: press(onReview) })}
           >
             {state === 'conflict' ? 'Review' : state === 'error' ? 'Retry' : textOr(saveLabel, 'Save')}
-          </Button>
+          </Button> : null}
         </div>
       ) : null}
     </div>

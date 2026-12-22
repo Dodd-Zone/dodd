@@ -54,8 +54,9 @@
   overflow-wrap: anywhere;
 }
 
-.dodd-metric [data-part='trend'] { display: inline-flex; gap: var(--dodd-space-xs); color: var(--_tone); }
-.dodd-metric[data-tone='neutral'] [data-part='trend'] { color: var(--dodd-color-text-secondary); }
+.dodd-metric [data-part='trend'] { display: inline-flex; gap: var(--dodd-space-xs); color: var(--dodd-color-text-secondary); }
+/* Emerald always means "better", whatever the card's own tone is. */
+.dodd-metric [data-part='trend'][data-verdict='better'] { color: var(--dodd-color-emerald); }
 .dodd-metric [data-part='trend'] > svg { flex: none; }
 /* The words, not the icon, stand on the line of the number. */
 .dodd-metric [data-part='trend'] > span { align-self: baseline; }
