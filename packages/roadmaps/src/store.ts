@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isScalar, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml, visit } from "yaml";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { loadTaskSettings, openTaskStore, projectResolver, type Task } from "@dodd/tasks";
+import { loadTaskSettings, openTaskStore, projectResolver, recordActivity, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
@@ -1109,12 +1109,26 @@ export function updateRoadmapStep(opts: {
   if (opts.status === "done" && !hasProof(opts.note ?? found.note)) {
     throw new Error(`Step ${opts.stepId} needs proof before it is done: put "Proof: <what was checked, and how>" in its note. Merged or closed is not proof; use "waiting" until it is released and checked.`);
   }
+  const was = found.status;
   if (opts.status !== undefined) found.status = opts.status;
   if (opts.note !== undefined) found.note = opts.note;
   if (opts.task !== undefined) found.task = opts.task;
   if (opts.links !== undefined) found.links = opts.links;
 
-  return { updated: true, streamUpdatedAt: save() };
+  const streamUpdatedAt = save();
+  if (found.status !== was) recordStep(opts, opts.streamId, found, was);
+  return { updated: true, streamUpdatedAt };
+}
+
+/** The feed's line for a step that changed its status. */
+function recordStep(at: { stateDir: string; slug: string }, streamId: string, step: Record<string, unknown>, was: unknown): void {
+  recordActivity(at.stateDir, {
+    kind: "roadmap.step",
+    ref: `${at.slug}#${streamId}`,
+    title: str(step.title) ?? refText(step.task) ?? refText(step.id) ?? refText(step.step) ?? "A step",
+    detail: `${str(was) ?? "todo"} -> ${String(step.status)}`,
+    href: `/roadmaps/${encodeURIComponent(at.slug)}#stream-${encodeURIComponent(streamId)}`,
+  });
 }
 
 /** A stream's steps as they are in its file, to edit in place; `save` stamps the stream and writes the file. */
@@ -1154,17 +1168,18 @@ export function syncRoadmap(opts: {
     const target = findStreamTargetFile(dir, id);
     if (!target) throw new Error(`Stream not found: ${opts.slug}/${id}`);
     const { items, save } = openStream(target);
-    let changed = 0;
+    const changed: [Record<string, unknown>, unknown][] = [];
     for (const raw of items) {
       const it = normalizeItem(raw);
       if (!it || resolveTask(it.task)?.category !== "closed") continue;
       const ended = baseStatus(it, resolveTask);
       if (it.status === ended) continue;
+      changed.push([raw, raw.status]);
       raw.status = ended;
-      changed += 1;
     }
-    if (changed) save();
-    updatedCount += changed;
+    if (changed.length) save();
+    for (const [raw, was] of changed) recordStep(opts, id, raw, was);
+    updatedCount += changed.length;
   }
   const after = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   return { updatedCount, remainingDrifts: after?.driftCount ?? 0 };
