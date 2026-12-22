@@ -133,7 +133,7 @@ export function inspectorParts(inspect: MissionInspect, closeHref: string): { ti
         </section>
       ) : null}
 
-      <section className="mi-sec mi-preview" aria-labelledby="mi-prev-h" data-ready={checkpoints.length > 0 && !open.length ? "" : undefined}>
+      <section className="mi-sec mi-preview" aria-labelledby="mi-prev-h" data-ready={total > 0 && !open.length ? "" : undefined}>
         <h3 id="mi-prev-h">Completion preview</h3>
         {!checkpoints.length ? (
           <p>Cannot be previewed: the mission has no checkpoints.</p>
@@ -145,6 +145,8 @@ export function inspectorParts(inspect: MissionInspect, closeHref: string): { ti
             </ul>
             {open.length > 5 ? <p className="mi-note">and {open.length - 5} more</p> : null}
           </>
+        ) : !total ? (
+          <p><b>Nothing to finish:</b> every checkpoint was dropped. Completing or archiving the mission is still your decision.</p>
         ) : (
           <p><b>Ready:</b> all {total} checkpoints are done. Completing the mission is still your decision.</p>
         )}

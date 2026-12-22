@@ -395,7 +395,7 @@ phases:
   assert.equal(upd.updated, true);
   const alphaFile = join(rmDir, "streams", "alpha.yaml");
   const beforeRefusal = readFileSync(alphaFile, "utf8");
-  for (const note of [undefined, "Merged in #12", "Waterproof: yes", "Proof:  "]) {
+  for (const note of [undefined, "Merged in #12", "Waterproof: yes", "Proof:  ", "No proof: nobody has tried it", "Needs proof: TBD", "Proof: none yet", "Proof: TBD"]) {
     assert.throws(
       () => updateRoadmapStep({ contentDir, stateDir, slug: "2026-test-program", streamId: "alpha", stepId: "1.1", status: "done", note }),
       /needs proof/, `done without proof is refused: ${note}`,
@@ -437,6 +437,21 @@ phases:
 
     assert.deepEqual(syncRoadmap({ contentDir, stateDir, slug: "2026-dropped" }), { updatedCount: 2, remainingDrifts: 0 });
     assert.deepEqual(read().streams[0].phases[0].items.map((i) => i.status), ["dropped", "dropped", "done", "dropped", "blocked", "todo"]);
+
+    // A step dropped by hand stays dropped when the task it shares with another step is done.
+    const shared = store.create({ title: "Shared and done", status: "done", owner: "ai", project: "META" });
+    const byHand = [
+      { step: "1", title: "Its half was done", status: "done", task: shared.id, note: "No proof needed for the spec. Proof: tried it" },
+      { step: "2", title: "The other half was dropped", status: "dropped", task: shared.id, note: "Dropped by the owner" },
+      { step: "3", title: "Waits on the dropped half", status: "blocked", blocked_by: ["2"] },
+    ];
+    writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: byHand }] }));
+    const stored = readFileSync(file, "utf8");
+    const kept = read();
+    assert.deepEqual(kept.streams[0].phases[0].items.map((i) => i.effectiveStatus), ["done", "dropped", "blocked"]);
+    assert.deepEqual([kept.counts.done, kept.counts.total, kept.unprovenCount, kept.driftCount], [1, 2, 0, 0]);
+    assert.deepEqual(syncRoadmap({ contentDir, stateDir, slug: "2026-dropped" }), { updatedCount: 0, remainingDrifts: 0 });
+    assert.equal(readFileSync(file, "utf8"), stored, "a sync leaves the drop alone");
 
     writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: items.slice(0, 4) }] }));
     assert.equal(read().status, "complete", "nothing is left to do");

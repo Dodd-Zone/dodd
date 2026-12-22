@@ -155,6 +155,14 @@ void (async () => {
     assert.match(m, /<b>Ready:<\/b> all 2 checkpoints are done\. Completing the mission is still your decision/);
   });
 
+  check("completion preview: nothing is ready when every checkpoint was dropped", () => {
+    const gone = lib.checkpointsBySlug([roadmap("r", [stream("s", "missions/quiet", [item("a", "dropped"), item("b", "dropped")])])]);
+    const q = inspectorParts(lib.inspectMission("quiet", lib.withCheckpoints(data, gone), gone, 0), "/missions");
+    const m = renderToStaticMarkup(h(Fragment, null, q.children));
+    assert.match(m, /<b>Nothing to finish:<\/b> every checkpoint was dropped/);
+    assert.doesNotMatch(m, /<b>Ready:|data-ready/);
+  });
+
   check("open tasks and Needs-you flags are listed with their links", () => {
     assert.match(markup, /href="\/tasks\?task=T-9">Verify the probes<\/a>/);
     assert.match(markup, /aria-label="Needs you 2: Attention, Answer Q-017"/);

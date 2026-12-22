@@ -419,6 +419,8 @@ function taskResolver(tasks: readonly Task[]): TaskResolver {
 /** A step's status before readiness: as its linked task ended (done or dropped) when that task is closed, else
  *  as written. A step done with proof stays done when its task is dropped: the proof is the step's own. */
 function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapItemStatus {
+  // Dropping a step is its own decision: a task it shares with another step does not bring it back.
+  if (it.status === "dropped") return "dropped";
   const task = resolveTask(it.task);
   if (task?.category !== "closed") return it.status;
   const ended = taskStatusToRoadmap(task);
