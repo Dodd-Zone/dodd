@@ -37,8 +37,13 @@ export function Menu({ items, onSelect, label = 'More actions', className, ...op
     trigger.current?.focus();
     setOpen(false);
   };
-  const latestClose = useRef(close);
-  useLayoutEffect(() => { latestClose.current = close; });
+  /** A press elsewhere. The page must not scroll back to the button under it, or the press would miss its target. */
+  const closeFromOutside = () => {
+    if (list.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+    setOpen(false);
+  };
+  const outside = useRef(closeFromOutside);
+  useLayoutEffect(() => { outside.current = closeFromOutside; });
 
   useLayoutEffect(() => {
     if (!open || !list.current || !trigger.current) return;
@@ -46,7 +51,7 @@ export function Menu({ items, onSelect, label = 'More actions', className, ...op
     if (entry.current) entries().at(entry.current === 'first' ? 0 : -1)?.focus();
     entry.current = 'first';
     const onPress = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) latestClose.current();
+      if (!root.current?.contains(e.target as Node)) outside.current();
     };
     document.addEventListener('pointerdown', onPress, true);
     return () => {

@@ -1,5 +1,5 @@
 /* Copy button: an icon that becomes "Copied" or "Copy failed". Needs tokens.css, focus.css and tooltip.css.
-   Knobs: --copy-size. Parts: control, result, tip, live. */
+   Knobs: --copy-size. Parts: control, label, result, tip, live. */
 .dodd-copy {
   --_size: var(--copy-size, var(--dodd-size-control));
   position: relative;
@@ -47,7 +47,8 @@
 .dodd-copy-result[data-result='copied'] { color: var(--dodd-color-emerald); }
 .dodd-copy-result[data-result='failed'] { color: var(--dodd-color-coral); }
 
-.dodd-copy-live {
+/* Read by assistive technology only: the name and the announced result. */
+.dodd-copy-hidden {
   position: absolute;
   width: 1px;
   height: 1px;

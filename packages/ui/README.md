@@ -52,7 +52,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, one control as the child | `--tooltip-max-width` | `tip` |
-| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult` | `--copy-size` | `control`, `result`, `tip`, `live` |
+| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult` | `--copy-size` | `control`, `label`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange` | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
 | **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `trigger`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |

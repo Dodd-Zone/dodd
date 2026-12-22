@@ -248,6 +248,7 @@ describe("Path", { concurrency: true }, () => {
     const path = example.getByRole("button", { name: FILE, exact: true });
     const tip = example.locator(".dodd-tip");
     assert.equal(await example.locator("[data-part=text]").textContent(), "…/projects/atlas/project.yaml");
+    await path.scrollIntoViewIfNeeded();
     const before = await box(path);
     await path.hover();
     assert.ok(await tip.isVisible());
@@ -365,6 +366,16 @@ describe("Menu", { concurrency: true }, () => {
     await item("Copy link").click();
     assert.deepEqual(await events(), ["link"]);
     assert.equal(await ex("menu", "open").getByRole("menu").count(), 0, "the menu that was open at first closed too");
+  });
+
+  check("a press far from an open menu reaches what it was aimed at", async ({ page, ex, events }) => {
+    const { button, list } = parts(ex("menu", "closed"));
+    await button.click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await ex("button", "primary-idle").getByRole("button").click();
+    await list.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["primary"]);
+    assert.equal(await page.evaluate(() => scrollY), 0);
   });
 });
 

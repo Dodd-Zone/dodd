@@ -14,6 +14,8 @@ import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon,
 import { actionExamples } from './examples/actions.tsx';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
+// React reports a wrong attribute or a missing key as a console error: here that is a failure.
+console.error = (...args: unknown[]) => assert.fail(`console.error: ${args.map(String).join(' ')}`);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 let passed = 0;
@@ -335,13 +337,13 @@ test('Path and Copy button: the full value is what is named, shown in the toolti
   const escaped = full.replace('&', '&amp;');
   assert.ok(html.includes(`data-copy="${escaped}"`) && html.includes(`<span data-part="full">${escaped}</span>`) && html.includes(`aria-hidden="true">${escaped}</span>`));
   assert.match(html, /<span data-part="text" aria-hidden="true">/);
-  assert.match(html, /<span class="dodd-copy-live" data-part="live" role="status"><\/span>/);
+  assert.match(html, /<span class="dodd-copy-hidden" data-part="live" role="status"><\/span>/);
   assert.match(pathHtml({ path: full, state: 'failed' }), /role="status">Copy failed</);
   assert.ok(!/<button|data-copy|role="status"/.test(pathHtml({ path: full, copy: false })), 'without copy there is nothing to press');
   assert.match(pathHtml({ path: full, missing: true }), /data-missing="true".*Missing/);
   assert.throws(() => pathHtml({ path: '  ' }), /cannot be empty/);
   assert.equal(renderToStaticMarkup(createElement(Path, { path: full, missing: true, className: 'x' })), pathHtml({ path: full, missing: true, className: 'x' }));
-  assert.match(copyButtonHtml({ value: 'a "b"', label: 'Copy command' }), /aria-label="Copy command" data-copy="a &quot;b&quot;"/);
+  assert.match(copyButtonHtml({ value: 'a "b"', label: 'Copy command' }), /data-copy="a &quot;b&quot;"><span class="dodd-copy-hidden" data-part="label">Copy command</);
   assert.throws(() => copyButtonHtml({ value: 'a', label: ' ' }), /needs a label/);
   assert.throws(() => copyButtonHtml({ value: 'a', state: 'done' as never }), /unknown copy state/);
   assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a' })), copyButtonHtml({ value: 'a' }));

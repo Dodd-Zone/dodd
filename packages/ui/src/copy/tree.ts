@@ -20,7 +20,7 @@ export function copyResult(state: CopyResult): El {
 
 /** Always present, so a change of its text is announced; it sits outside the button, whose content is not live. */
 export function copyLive(state: CopyState): El {
-  return el('span', [['class', 'dodd-copy-live'], ['data-part', 'live'], ['role', 'status']], WORDS[state]);
+  return el('span', [['class', 'dodd-copy-hidden'], ['data-part', 'live'], ['role', 'status']], WORDS[state]);
 }
 
 export interface CopyButtonOptions {
@@ -32,13 +32,15 @@ export interface CopyButtonOptions {
   className?: string;
 }
 
-/** Parts: control, result, tip, live. The value is in `data-copy`, where a plain host's script reads it. */
+/** Parts: control, label, result, tip, live. The value is in `data-copy`, where a plain host's script reads it. */
 export function copyButtonTree({ value, label = 'Copy', state = 'idle', className }: CopyButtonOptions): El {
   const name = label.trim();
   if (!name) throw new Error('a copy button needs a label');
   if (!COPY_STATES.includes(state)) throw new Error(`unknown copy state: ${String(state)}`);
   return el('span', [['class', className ? `dodd-copy ${className}` : 'dodd-copy'], ['data-state', state]], [
-    el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['aria-label', name], ['data-copy', value]], [
+    el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['data-copy', value]], [
+      // The name is hidden text, so it stays the same while the result is shown.
+      el('span', [['class', 'dodd-copy-hidden'], ['data-part', 'label']], name),
       state === 'idle' ? iconTree('copy') : copyResult(state),
     ]),
     tipTree(name),
