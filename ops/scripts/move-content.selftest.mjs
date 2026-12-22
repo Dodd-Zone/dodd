@@ -91,6 +91,70 @@ try {
     check('backslash and absolute forms of a content path are rewritten', w.text === 'C:\\Lab\\dodd\\content\\projects\\work\\a\\README.md and content/projects/work/a/x', w.text);
   }
 
+  // ---- what a move must not change, and what it keeps as it was written
+  {
+    const moves = [{ from: 'missions/m', to: 'archive/x/m' }];
+    const back = [{ from: 'archive/x/m', to: 'missions/m' }];
+    const names = ['c#.md', 'a).md', 'a b#.md', 'with space.md'];
+    const there = new Set(['missions/m', 'missions/o'].flatMap((dir) => names.map((name) => `${dir}/${name}`)));
+    const exists = (rel) => there.has(rel.replace('archive/x/m', 'missions/m'));
+    const inMoved = (text, give = exists) => rewriteText(text, 'missions/m/README.md', 'archive/x/m/README.md', moves, undefined, give).text;
+    const pointing = (text, give = exists) => rewriteText(text, 'missions/o/README.md', 'missions/o/README.md', moves, undefined, give).text;
+    // [name, the text in a file that moves, the text in a file that points into the moved folder]
+    const stays = [
+      ['a tag after an empty line', '[Demo]:\n\n<img src="../../projects/p/a.png" width="300">\n', '[Demo]:\n\n<img src="../m/a.png" width="300">\n'],
+      ['a tag on the next line', '[Demo]:\n<img src="../../projects/p/a.png">\n', '[Demo]:\n<img src="../m/a.png">\n'],
+      ['words after an empty line', '[Note]:\n\nSee the plan.\n', '[Note]:\n\n../m/plan.md\n'],
+      ['a tag as an address', '[Demo]: <img src="https://example.com/a.png">\n[Demo](<img src="https://example.com/a.png">)\n', '[Demo]: <img src="../m/a.png">\n[Demo](<img src="../m/a.png">)\n'],
+      ['a citation', '[1]: <Smith, https://example.com/paper>\n[1](<Smith, https://example.com/paper>)\n', '[1]: <Smith, ../m/paper>\n[1](<Smith, ../m/paper>)\n'],
+      ['a component in code', '```jsx\nrender[0](<Image src="https://example.com/i.png" />)\n[0]: <Image src="https://example.com/i.png" />\n```\n', '    render[0](<Image src="../m/i.png" />)\n'],
+      ['an open angle mark', '[g]: <img alt="a>b" src=x>\n[h](<i "t")\n', '[g]: <../m/x <y>>\n'],
+    ];
+    for (const [name, moved, into] of stays) {
+      check(`${name} stays in a moved file`, inMoved(moved) === moved, JSON.stringify(inMoved(moved)));
+      check(`${name} stays in a file that points into the folder`, pointing(into) === into, JSON.stringify(pointing(into)));
+    }
+    const forms = (at) => `[x](${at}c%23.md 'T') [x](${at}a%29.md 'T') [x](<${at}a b%23.md>)\n[r]: ${at}c%23.md 'T'\n[s]: <${at}a b%23.md>\n[t]: ${at}a%29.md (T)\n`;
+    check('encoded names that move with their file are not touched', inMoved(forms('')) === forms(''), inMoved(forms('')));
+    check('encoded names stay encoded in a moved file', inMoved(forms('../o/')) === forms('../../../missions/o/'), inMoved(forms('../o/')));
+    check('encoded names stay encoded in a file that points into the folder', pointing(forms('../m/')) === forms('../../archive/x/m/'), pointing(forms('../m/')));
+    const spaced = '[a](<../m/with space.md>)\n[b]: <../m/with space.md>\n[c](<../m/no such.md>)\n';
+    check('words in angle marks are a link only when the file is there', pointing(spaced) === '[a](<../../archive/x/m/with space.md>)\n[b]: <../../archive/x/m/with space.md>\n[c](<../m/no such.md>)\n', pointing(spaced));
+    check('and stay when nobody can say', pointing(spaced, null) === spaced, pointing(spaced, null));
+    const odd = rewriteText('[a](../m/x.md) [b](<../m/y.md>)', 'missions/o/README.md', 'missions/o/README.md', [{ from: 'missions/m', to: 'archive/my (old) #1 100%' }], undefined, exists).text;
+    check('a new folder name is written so that it reads back', odd === '[a](../../archive/my%20(old)%20%231%20100%25/x.md) [b](<../../archive/my (old) %231 100%25/y.md>)', odd);
+    const all = [
+      "[a](c%23.md) [b](../o/c%23.md \"t\") [c](<../o/with space.md> 't') [d](../o/a%29.md (t)) ![i](./pic.png) [e](./sub/) [f](../o/paren(1).md#h) [g](x.md?q=1#h)",
+      '[h](../o/a%20b.md) [i](../o/100%25.md) [j](../o/why%3F.md) [k](../o/%28x%29.md) [web](https://example.com/a(b)) [own](#top)',
+      '[r]: ../o/c%23.md "t"',
+      '[s]: <../o/with space.md>',
+      '[u]:\n  ../o/next.md',
+      '<img src="../o/a.png"> and [w](<img src="../o/a.png">)',
+      '',
+    ].join('\n');
+    const gone = inMoved(all);
+    const home = rewriteText(gone, 'archive/x/m/README.md', 'missions/m/README.md', back, undefined, exists).text;
+    check('a move there and back gives the same bytes', gone !== all && home === all, JSON.stringify([gone, home]));
+    // The plan itself looks whether such a file is there.
+    const ws = path.join(TMP, 'angle');
+    put(path.join(ws, 'content', 'missions', 'm', 'a b.md'), 'x\n');
+    put(path.join(ws, 'content', 'vault', 'v.md'), '[a](<../missions/m/a b.md>) [n](<../missions/m/no b.md>)\n');
+    const plan = planContentMove(ws, moves);
+    check('a plan rewrites words in angle marks only for a file that is there', plan.files.length === 1 && plan.files[0].text === '[a](<../archive/x/m/a b.md>) [n](<../missions/m/no b.md>)\n', JSON.stringify(plan.files));
+  }
+
+  // ---- a definition is rewritten only when nothing but a title follows its address
+  {
+    // One file to another depth: here the path of everything beside it changes.
+    const one = [{ from: 'missions/m/README.md', to: 'archive/x/m.md' }];
+    const moved = (text) => rewriteText(text, 'missions/m/README.md', 'archive/x/m.md', one).text;
+    for (const words of ['[TODO]: check the plan\n', '[^1]: See the log\n', '[a]: other.md is old\r\n', '[a]: other.md "t" and more\n']) {
+      check(`words after an address stay: ${words.trim()}`, moved(words) === words, JSON.stringify(moved(words)));
+    }
+    const definitions = (at) => `[a]: ${at}a.md "t"\n[b]: ${at}b.md 't'\r\n[c]: ${at}c.md (t)\n[d]: ${at}d.md\n[e]: <${at}e.md>  \n[f]:\n  ${at}f.md\n"a title below"\n`;
+    check('a definition with any title, or none, is rewritten', moved(definitions('')) === definitions('../../missions/m/'), JSON.stringify(moved(definitions(''))));
+  }
+
   // ---- a real move: links, paths, state, tasks; intakes see nothing new
   {
     const ws = workspace('move');

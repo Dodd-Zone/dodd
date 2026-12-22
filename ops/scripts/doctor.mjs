@@ -27,6 +27,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
+import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
 import { capturePnpmAsync } from './lib/pnpm.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
@@ -503,6 +504,16 @@ section = 'Content';
   // makes them visible. Same rule as declaredLanguage() in apps/control-plane/lib/frontmatter.mjs.
   const odd = oddFrontmatterFiles(path.join(WS, 'content'));
   if (odd.length) warn('frontmatter language', `${odd.length} file(s) declare a frontmatter language other than YAML or JSON and are refused by the dashboard: ${list(odd.map((o) => `${o.rel} (---${o.language})`))}`);
+  // The same count as Knowledge > Health; a warning only, never a failed install.
+  try {
+    const { broken, unread } = brokenMarkdownLinks(WS);
+    const left = unread.length ? `; ${unread.length} file(s) or folder(s) not checked` : '';
+    if (broken.length) warn('links between files', `${broken.length} broken link(s) between Markdown files (Knowledge > Health lists them)${left}`);
+    else if (left) warn('links between files', `no broken link found${left}`);
+    else ok('links between files', 'every link between Markdown files resolves');
+  } catch (e) {
+    skip('links between files', `not checked: ${e.message.split('\n')[0]}`);
+  }
 }
 
 // ------------------------------------------------------------------ 6. Claude Code
