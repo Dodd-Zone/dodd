@@ -60,3 +60,10 @@ export async function freePort() {
   warnedInside = true;
   const port = await ephemeralPort(); pickedPorts.add(port); return port;
 }
+
+/** Several of them, all different. */
+export async function freePorts(count) {
+  const out = [];
+  while (out.length < count) out.push(await freePort());
+  return out;
+}
