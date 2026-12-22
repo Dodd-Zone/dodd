@@ -107,6 +107,9 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
 
 const eventuallyLong = (fn) => eventually(fn, { timeout: 12_000 });
 
+/** The page's read after a save: waiting for it means a close that follows lands while it is in flight. */
+const reread = (page, url) => page.waitForRequest((r) => url.test(r.url()) && r.headers().rsc && !r.headers()["next-router-prefetch"]);
+
 /** A task of the mission, made through the API, so each flow has its own. */
 async function seed(page, base, title, extra = {}) {
   const made = await page.request.post(`${base}/api/tasks`, { data: { title, links: [`[[${MISSION}]]`], ...extra } });
@@ -162,31 +165,17 @@ flow("address.stale-delete", { server: "rw" }, async ({ page, phone, base, go })
   await eventuallyLong(async () => assert.equal(await link().count(), 0, "the mission still lists the deleted task"));
 });
 
-// The same for a shallow page, where close only rewrites the address (a roadmap after a deep link).
-flow("address.stale-shallow", { server: "rw" }, async ({ page, base, go }) => {
-  const ROADMAP = "/roadmaps/2026-q4-orbit-release";
-  const chip = page.locator("li", { hasText: "Fix the cold start crash" }).locator("button.rm-chip").first();
-  await go(ROADMAP);
-  const id = (await chip.getAttribute("title")).match(/\bT-\d+/)[0];
-  const to = /doing/i.test(await chip.textContent()) ? "To do" : "Doing";
+// The same for a shallow page, where close only rewrites the address (the Tasks list after a deep link).
+flow("address.stale-shallow", { server: "rw" }, async ({ page, phone, base, go }) => {
+  const title = `Deleted on the list, ${phone ? "phone" : "desktop"} ${Date.now()}`;
+  const id = await seed(page, base, title);
   // From outside the dashboard, so close rewrites the address instead of going back.
   await page.goto("about:blank");
-  await go(`${ROADMAP}?task=${id}`);
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const status = page.locator("button[aria-label^='Status:']");
-  await status.waitFor({ state: "visible" });
-  await settle(page);
-  await page.route(/\/roadmaps\//, async (route) => {
-    if (route.request().headers().rsc) await new Promise((r) => setTimeout(r, 1500));
-    await route.continue().catch(() => {});
-  });
-  await status.click();
-  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
-  await page.getByRole("option", { name: to }).click();
-  await saved;
-  await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
-  await eventually(() => assert.equal(page.url(), `${base}${ROADMAP}`));
-  await eventuallyLong(async () => assert.match(await chip.textContent(), new RegExp(to.replace(" ", " ?"), "i"), "the roadmap still shows the old status"));
+  await go(`/tasks?view=list&task=${id}`);
+  await page.locator("button[aria-label='Delete task']").click();
+  await page.locator(".app-dialog .abtn--primary").click();
+  await eventually(() => assert.equal(page.url(), `${base}/tasks?view=list`));
+  await eventuallyLong(async () => assert.equal(await page.locator("main").getByText(title, { exact: true }).count(), 0, "the list still shows the deleted task"));
 });
 
 flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go }) => {
@@ -204,9 +193,9 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
     await route.continue().catch(() => {});
   });
   await status.click();
-  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+  const read = reread(page, /\/tasks\?/);
   await page.getByRole("option", { name: "Doing" }).click();
-  await saved;
+  await read;
   await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
   await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
   await eventuallyLong(async () => assert.match(await page.locator("li.mi-task", { hasText: title }).innerText(), /doing/i, "the mission still shows the old status"));
