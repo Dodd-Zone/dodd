@@ -725,7 +725,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return saved.projects.find((project) => project.key === key)!;
   }
 
-  return { dir, settings, idOf, list, get, validate, create, update, linkSession, trash, trashed, restore, saveSettings, addProject };
+  return { dir, settings, idOf, list, listFromDisk, get, validate, create, update, linkSession, trash, trashed, restore, saveSettings, addProject };
 }
 
 export type TaskStore = ReturnType<typeof openTaskStore>;

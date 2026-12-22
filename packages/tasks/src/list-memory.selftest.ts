@@ -9,6 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { answerPreconditionOf, askDecision, claimAnswer, getDecision, listDecisions, taskResolver } from "./decisions.ts";
 import { DEFAULT_SETTINGS, saveTaskSettings } from "./settings.ts";
 import { openTaskStore, TaskConflictError, TaskNotFoundError } from "./store.ts";
 
@@ -30,6 +31,8 @@ const disk = fs as { readFileSync: typeof fs.readFileSync; statSync: typeof fs.s
 let reads: string[] = [];
 /** A path whose next read fails, as while another program holds the file. */
 let busyOnce: string | undefined;
+/** A path that no read gets through to until this is cleared. */
+let held: string | undefined;
 /** Runs right after the next read of a path: something replaces the file while it is being read. */
 let afterRead: { path: string; run: () => void } | undefined;
 /** Paths whose dates, size and file number stay as told, whatever happens to them. */
@@ -37,7 +40,7 @@ const frozen = new Map<string, BigIntStats>();
 let clockSkew = 0;
 
 disk.readFileSync = ((path: string, ...rest: unknown[]) => {
-  if (path === busyOnce) {
+  if (path === busyOnce || path === held) {
     busyOnce = undefined;
     throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
   }
@@ -122,6 +125,8 @@ try {
   saveTaskSettings(moved.contentDir, PARKED);
   const broken = workspace("---\nid: T-0001\ntitle: Alpha\n");
   const busy = workspace();
+  const asked = workspace(taskText("Alpha", { key: "WEB-1", project: "WEB" }));
+  saveTaskSettings(asked.contentDir, WEB);
   const scoped = workspace();
   const scopedFirst = workspace();
   const gone = workspace();
@@ -301,6 +306,25 @@ try {
     const free = busy.list()[0];
     check("check 5: a file another program held for a moment is fine again, though nothing about it changed",
       !!held.broken && !free.broken && free.title === "Alpha", `${held.broken} then ${free.broken}`);
+  }
+
+  // A question is tied to its task for good, so "there is no such task" must come from the disk.
+  {
+    const ask = (resolve: boolean) => askDecision(asked.stateDir, { question: "Ship it?", options: ["yes", "no"], asked_by: { kind: "task", ref: "WEB-1" } },
+      resolve ? { resolveTask: taskResolver(asked.open()) } : {});
+    const refused = (run: () => unknown) => { try { run(); return false; } catch (e) { return String(e).includes("can't tell which task WEB-1 is"); } };
+    const older = ask(false); // as saved before questions kept their task's id
+    asked.list();
+    held = asked.file;
+    const shown = asked.title();
+    const noAsk = refused(() => ask(true));
+    check("a question about a task whose file is held is refused, not saved without its task",
+      shown === "Alpha" && noAsk && listDecisions(asked.stateDir).length === 1, `${shown}, refused ${noAsk}, ${listDecisions(asked.stateDir).length} saved`);
+    const answer = () => claimAnswer(asked.stateDir, older.id, { choice: "yes", requestId: "held-file-0001", expected: answerPreconditionOf(getDecision(asked.stateDir, older.id)!) }, { resolveTask: taskResolver(asked.open()) });
+    const noAnswer = refused(answer);
+    check("an answer to it is refused too, and nothing is saved", noAnswer && !getDecision(asked.stateDir, older.id)?.answer, `refused ${noAnswer}`);
+    held = undefined;
+    check("both work once the file is free", ask(true).task_id === "T-0001" && !refused(answer) && getDecision(asked.stateDir, older.id)?.answer?.task_id === "T-0001");
   }
 
   // A scoped read neither uses the memory nor fills it.
