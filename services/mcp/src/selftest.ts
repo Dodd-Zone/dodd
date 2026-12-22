@@ -646,6 +646,8 @@ try {
         String(serialized.length));
 
       // task_get gives each linked session its own harness's command, from the worker, its log or its presence.
+      const loggedOther = "66660000-0000-4000-8000-000000000006"; // its log names an agent Dodd has no command for
+      put("content/missions/example/sessions/unsupported/summary.md", log(`session_id: ${loggedOther}\nharness: grok\nstatus: complete\n`));
       const [worker, noted, unrecorded, unknownV7, other] = [
         "66660000-0000-4000-8000-000000000001", "66660000-0000-4000-8000-000000000002", "66660000-0000-4000-8000-000000000003",
         "01977777-0000-7000-8000-000000000004", "66660000-0000-4000-8000-000000000005"];
@@ -653,7 +655,7 @@ try {
       presence(noted, "codex");
       presence(other, "grok");
       const made = body(await consumer.callTool({ name: "task_create", arguments: {
-        title: "Sessions of several harnesses", sessions: [completed, blocked, legacy, worker, noted, unrecorded, unknownV7, other],
+        title: "Sessions of several harnesses", sessions: [completed, blocked, legacy, worker, noted, unrecorded, unknownV7, other, loggedOther],
         worker: { session: worker, harness: "codex" } } }));
       const opened = body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }));
       check("task_get names the resume command of each session's own harness",
@@ -662,7 +664,7 @@ try {
           `codex resume ${noted}`, `claude --resume ${unrecorded}`]),
         JSON.stringify(opened.resume));
       check("...and lists the sessions whose command is not known instead of guessing one",
-        JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other]), JSON.stringify(opened.resume_unknown));
+        JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other, loggedOther]), JSON.stringify(opened.resume_unknown));
     } finally {
       await consumer.close();
     }

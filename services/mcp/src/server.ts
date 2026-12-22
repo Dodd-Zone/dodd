@@ -118,13 +118,13 @@ const createShape = {
 };
 const patchShape = described(TaskPatchSchema.shape);
 
-/** How to reopen each session of a task. Its harness comes from the task's worker, then the session's log, then its
- *  presence record; a session with no known command goes to `resume_unknown`, never to a wrong command. */
+/** How to reopen each session of a task. Its harness comes from the task's worker, then its presence record,
+ *  then the session's log (the slow one, so only for what is left); a session with no known command goes to `resume_unknown`, never to a wrong command. */
 function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: string[] } {
   const sessions = t.sessions ?? [];
-  const worker = (id: string) => (t.worker?.session === id ? t.worker.harness : undefined);
-  const logged = sessionLogHarnesses(ws.contentDir, sessions.filter((id) => !worker(id)));
-  const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, worker(id) ?? logged.get(id) ?? readPresence(ws.stateDir, id)?.harness) }));
+  const known = new Map(sessions.map((id) => [id, (t.worker?.session === id ? t.worker.harness : undefined) ?? readPresence(ws.stateDir, id)?.harness]));
+  const logged = sessionLogHarnesses(ws.contentDir, sessions.filter((id) => !known.get(id)));
+  const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, known.get(id) ?? logged.get(id)) }));
   const unknown = rows.filter((r) => !r.command).map((r) => r.id);
   return { resume: rows.flatMap((r) => r.command ?? []), ...(unknown.length ? { resume_unknown: unknown } : {}) };
 }
