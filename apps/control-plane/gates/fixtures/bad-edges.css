@@ -1,0 +1,8 @@
+/* Every rule below draws a coloured left edge; only the 2px accent bar on a selected row may. */
+.dodd-a { border-left: 3px solid var(--warn); }
+.dodd-b[data-selected] { box-shadow: inset 3px 0 0 var(--accent); }
+.dodd-c:hover { border-left: 2px solid var(--accent); }
+.dodd-d[data-selected], .dodd-e { box-shadow: inset 2px 0 0 var(--accent); }
+.dodd-f[data-selected] { border-left: 2px solid var(--danger); }
+.dodd-g { border-left-color: var(--ok); }
+.dodd-h { border-inline-start: thick solid; }

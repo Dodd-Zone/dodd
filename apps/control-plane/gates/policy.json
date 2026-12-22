@@ -23,6 +23,15 @@
     "bannedImports": ["**/ui/Inspector", "./Inspector"],
     "colourAttributes": ["style", "fill", "stroke", "color", "stopColor"]
   },
+  "edges": {
+    "neutral": [
+      "none", "transparent", "inherit", "var(--line)", "var(--line-strong)", "var(--border)", "var(--border-strong)",
+      "var(--dodd-color-separator)"
+    ],
+    "allowedWidth": ["2px", "var(--dodd-border-selected-bar)"],
+    "allowedColours": ["var(--accent)", "var(--dodd-color-emerald)"],
+    "selectedSelectors": [".selected", "[data-selected]", "[data-selected=\"true\"]", "[aria-selected=\"true\"]"]
+  },
   "legacy": {
     "prefixes": [
       "a", "abtn", "ac", "act", "acts", "badge", "btn", "capture", "card", "cm", "dest", "dp", "ds", "ib", "ibd", "ie", "ip",

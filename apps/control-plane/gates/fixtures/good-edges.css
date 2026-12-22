@@ -1,0 +1,4 @@
+.dodd-a[data-selected] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+.dodd-b.selected { border-left: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
+.dodd-c { border-left: 1px solid var(--line); box-shadow: inset 0 2px 0 var(--accent), inset 0 0 0 1px var(--line); }
+.dodd-d { border-left: 0; border-inline-start: none; }
