@@ -67,6 +67,12 @@ check("due this week includes started and agent-ready deadlines and excludes pla
   assert.equal(scoped.load.soon, 3);
   assert.deepEqual(scoped.dueThisWeek.map((t) => t.id).sort(), [activeDue.id, agentDue.id, due19.id].sort());
 });
+check("strip: agent work planned for later is not ready today, and shows as agent work on its day", () => {
+  const laterAgent = task({ title: "agent later", owner: "ai", body: "## Brief\nRun tests", scheduled: "2026-11-17" });
+  const p = buildWorkPlan([laterAgent], TODAY, []);
+  assert.equal(p.readyTotal, 0);
+  assert.equal(p.horizon.days.find((d) => d.date === "2026-11-17")?.tasks[0]?.bucket, "agent");
+});
 check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.label), ["Today", "Fri 13", "Tue 17", "Thu 19"]));
 
 // ---------------------------------------------------------------- counts and the records their links open

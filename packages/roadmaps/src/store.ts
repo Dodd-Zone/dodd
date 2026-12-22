@@ -936,7 +936,7 @@ function findStreamTargetFile(
           if (id === streamId) return { file: yamlPath, isRootConfig: true, streamIndex: i };
         }
       }
-    } else if (cfg && Array.isArray(cfg.phases) && streamId === "main") {
+    } else if (cfg && Array.isArray(cfg.phases) && streamId === (str(cfg.stream) ?? str(cfg.id) ?? "main")) {
       return { file: yamlPath, isRootConfig: true };
     }
   } catch {
@@ -1031,7 +1031,7 @@ export function syncRoadmap(opts: {
   let updatedCount = 0;
   for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
     const target = findStreamTargetFile(dir, id);
-    if (!target) continue;
+    if (!target) throw new Error(`Stream not found: ${opts.slug}/${id}`);
     const { items, save } = openStream(target);
     let changed = 0;
     for (const raw of items) {

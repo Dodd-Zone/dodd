@@ -215,7 +215,7 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
   const waiting = take((t) => inScope(t, "waiting", today));
   const overdue = take((t) => inScope(t, "overdue-workable", today));
   const doing = take((t) => cat(t) === "active" || ctx.live?.has(t.id) === true);
-  take((t) => isReadyForAgent(t)); // shown as ready for an agent, not as open work
+  take((t) => isReadyForAgent(t, today)); // shown as ready for an agent, not as open work
   // The ready list is its own scope, not this bucket: a ready task that is overdue or started is still ready.
   const readyAll = open.filter((t) => inScope(t, "ready", today));
   const rest = take((t) => cat(t) === "open" && (!t.scheduled || t.scheduled <= today || focusStep(t, today) === 1));
@@ -241,7 +241,8 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
       planned = true;
     }
     if (!t.due && !t.scheduled) continue; // no dates: Can work on, not the strip
-    const v = plannedTasks.get(t.id) ?? view(t, isReadyForAgent(t) ? "agent" : "open");
+    // Agent work shows as such on its planned day, also before that day comes.
+    const v = plannedTasks.get(t.id) ?? view(t, isReadyForAgent(t, t.scheduled ?? today) ? "agent" : "open");
     if (!date) {
       later.push(v);
       continue;
@@ -264,7 +265,7 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
   const stuck = [...blocked.map((t) => view(t, "blocked")), ...waiting.map((t) => view(t, "waiting"))];
   const stuckById = new Map(stuck.map((t) => [t.id, t]));
   // From every open task, before the picks are cut to `limit`: a sixth planned task is still planned.
-  const planned = open.filter((t) => inScope(t, "planned", today)).map((t) => plannedTasks.get(t.id) ?? stuckById.get(t.id) ?? view(t, isReadyForAgent(t) ? "agent" : "open"));
+  const planned = open.filter((t) => inScope(t, "planned", today)).map((t) => plannedTasks.get(t.id) ?? stuckById.get(t.id) ?? view(t, isReadyForAgent(t, today) ? "agent" : "open"));
   return {
     overdue: ov,
     doing: dg,

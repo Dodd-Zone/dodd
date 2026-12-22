@@ -567,11 +567,16 @@ phases:
     assert.deepEqual(syncRoadmap(at), { updatedCount: 0, remainingDrifts: 0 });
     assert.equal(readFileSync(file, "utf8"), synced, "a sync with nothing to change does not write");
 
+    // A roadmap in one file can carry an id of its own, which is then its stream's id.
+    writeFileSync(file, JSON.stringify({ id: "shared-work", title: "Shared", phases: [{ id: "1", title: "One", items }] }));
+    assert.deepEqual(syncRoadmap(at), { updatedCount: 2, remainingDrifts: 0 });
+    assert.deepEqual(stored(), ["done", "done", "todo", "todo", "todo"]);
+
     const streamId = getRoadmap(contentDir, stateDir, at.slug)!.streams[0].id;
     updateRoadmapStep({ ...at, streamId, stepId: shared.id, status: "waiting" });
     assert.deepEqual(stored(), ["done", "done", "waiting", "todo", "todo"], "an id wins over a task link");
     assert.throws(() => updateRoadmapStep({ ...at, streamId, stepId: "Twin", status: "doing" }), /names 2 steps/);
-    writeFileSync(file, JSON.stringify({ title: "Shared", phases: [{ id: "1", title: "One", items: items.slice(0, 2) }] }));
+    writeFileSync(file, JSON.stringify({ id: "shared-work", title: "Shared", phases: [{ id: "1", title: "One", items: items.slice(0, 2) }] }));
     assert.throws(() => updateRoadmapStep({ ...at, streamId, stepId: shared.id, status: "waiting" }), /"First half", "Second half"/);
     updateRoadmapStep({ ...at, streamId, stepId: "Second half", status: "waiting" });
     assert.deepEqual(stored(), ["doing", "waiting"]);
