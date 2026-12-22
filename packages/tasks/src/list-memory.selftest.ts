@@ -24,6 +24,8 @@ function check(name: string, ok: boolean, detail = "") {
 const realRead = fs.readFileSync;
 const realStat = fs.statSync;
 const realNow = Date.now;
+// The types call these read-only; syncBuiltinESMExports() hands what is set here to the store's own imports.
+const disk = fs as { readFileSync: typeof fs.readFileSync; statSync: typeof fs.statSync };
 /** Task files read since the last call of readsOf(). */
 let reads: string[] = [];
 /** A path whose next read fails, as while another program holds the file. */
@@ -34,7 +36,7 @@ let afterRead: { path: string; run: () => void } | undefined;
 const frozen = new Map<string, BigIntStats>();
 let clockSkew = 0;
 
-fs.readFileSync = ((path: string, ...rest: unknown[]) => {
+disk.readFileSync = ((path: string, ...rest: unknown[]) => {
   if (path === busyOnce) {
     busyOnce = undefined;
     throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
@@ -48,7 +50,7 @@ fs.readFileSync = ((path: string, ...rest: unknown[]) => {
   }
   return out;
 }) as typeof fs.readFileSync;
-fs.statSync = ((path: string, options?: { bigint?: boolean }) =>
+disk.statSync = ((path: string, options?: { bigint?: boolean }) =>
   (options?.bigint && frozen.get(path)) || (realStat as (...a: unknown[]) => unknown)(path, options)) as typeof fs.statSync;
 syncBuiltinESMExports();
 Date.now = () => realNow() + clockSkew;
@@ -326,8 +328,8 @@ try {
 
   // Check 6: 430 tasks, on the real disk functions.
   {
-    fs.readFileSync = realRead;
-    fs.statSync = realStat;
+    disk.readFileSync = realRead;
+    disk.statSync = realStat;
     syncBuiltinESMExports();
     const timed = () => {
       const from = performance.now();
