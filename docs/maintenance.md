@@ -199,7 +199,7 @@ It checks:
   `ensure-native` leaves beside the binary it replaced) is not counted as a change.
   A file in `.next/server/route-cache/` passes only as a copy of a prerendered file the
   release ships in `.next/server/app/`: the same bytes for a `.body`, the same status and
-  headers for a `.meta`. Any other file there is reported as not in the release;
+  headers for a `.meta`. Any other file there is reported as not in the release.
   Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
   exist;
