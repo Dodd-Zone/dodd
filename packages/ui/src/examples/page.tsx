@@ -3,11 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
+import { numberExamples } from './numbers.tsx';
 import { statusExamples } from './status.tsx';
 
 const examples = [
   ...actionExamples,
   ...statusExamples,
+  ...numberExamples,
   ...inputExamples,
 ];
 
