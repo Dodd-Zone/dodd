@@ -606,6 +606,14 @@ phases:
     put("live.json", stream([{ id: "x", step: "2", title: "Has its own id", status: "todo" }, { id: "2", title: "By id", status: "todo" }]));
     updateRoadmapStep({ ...at, streamId: "one", stepId: "2", status: "waiting" });
     assert.deepEqual(status("live.json"), ["todo", "waiting"], "an id wins over the number of a step that has its own id");
+    // Two steps with number 2, one of them shown by it and the other by its id: "2" could mean either.
+    put("live.json", stream([{ step: "2", title: "Shown as 2", status: "todo", note: "Mine." }, { id: "b", step: 2, title: "Shown as b", status: "todo" }]));
+    const shared = readFileSync(join(dir, "live.json"), "utf8");
+    assert.throws(() => updateRoadmapStep({ ...at, streamId: "one", stepId: "2", note: "For b." }), /names 2 steps.*"Shown as 2".*"Shown as b" \(b\)/);
+    assert.equal(readFileSync(join(dir, "live.json"), "utf8"), shared);
+    updateRoadmapStep({ ...at, streamId: "one", stepId: "b", status: "waiting" });
+    updateRoadmapStep({ ...at, streamId: "one", stepId: "Shown as 2", status: "doing" });
+    assert.deepEqual(status("live.json"), ["doing", "waiting"]);
   }
 
   // Stalled: active, and neither its files nor a task its steps link to moved for 14 days.
