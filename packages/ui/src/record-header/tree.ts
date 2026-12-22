@@ -42,7 +42,8 @@ export interface HeaderExtras {
   title?: El;
   error?: El;
   titleAttrs?: Attrs;
-  lineAttrs?: Attrs;
+  /** The id of the line with the key, the status and the facts. The title is described by it, where there is one. */
+  lineId?: string;
 }
 
 const inside = (content: Plain): readonly El[] | string => (typeof content === 'object' && content !== null ? [content] : textOf(content));
@@ -61,10 +62,11 @@ export function recordHeaderTree(options: RecordHeaderOptions, extras: HeaderExt
     ...(known.length ? [el('span', [['data-part', 'facts']], known)] : []),
   ];
   const figures = (metrics ?? []).flatMap((metric) => (typeof metric === 'object' && metric !== null ? [metric] : textOf(metric) ? [el('span', [], textOf(metric))] : []));
+  const id = line.length ? extras.lineId : undefined;
   const head = [
-    ...(line.length ? [el('div', [['data-part', 'line'], ...(extras.lineAttrs ?? [])], line)] : []),
+    ...(line.length ? [el('div', [['data-part', 'line'], ...(id ? [['id', id] as const] : [])], line)] : []),
     ...(extras.tools ? [el('div', [['data-part', 'tools']], [extras.tools])] : []),
-    ...(hideTitle ? [] : [el(heading, [['data-part', 'title'], ...(extras.titleAttrs ?? [])], [extras.title ?? el('span', [['data-part', 'name'], ['dir', 'auto']], textOr(title, extras.blank ?? 'Untitled'))])]),
+    ...(hideTitle ? [] : [el(heading, [['data-part', 'title'], ...(extras.titleAttrs ?? []), ...(id ? [['aria-describedby', id] as const] : [])], [extras.title ?? el('span', [['data-part', 'name'], ['dir', 'auto']], textOr(title, extras.blank ?? 'Untitled'))])]),
     ...(extras.error && !hideTitle ? [extras.error] : []),
     ...part('aside', aside),
   ];

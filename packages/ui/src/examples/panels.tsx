@@ -173,13 +173,18 @@ const phone = (name: string, content: ReactNode): Example => ({
   ),
 });
 
-type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean }) => void };
+type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean }) => void };
+/** Takes itself away: the panel hears nothing of it. */
+function Hint(): ReactElement | null {
+  const [there, setThere] = useState(true);
+  return there ? <Button variant="quiet" onClick={() => setThere(false)}>Hide this hint</Button> : null;
+}
 const ROWS = ['Verify webhook retry backoff limits', 'Rotate the staging tokens', 'Check dead-letter alerts', 'Index the nightly logs', 'Update the webhook schema'].map((title, i) => ({ id: `ATLAS-14${i}`, title }));
 /** What a page does: a list, the open record in the state of the page instead of its address, and Delete in the footer. */
 function BesideAList(): ReactElement {
   const [rows, setRows] = useState(ROWS);
   const [open, setOpen] = useState<string | null>(null);
-  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean }>({});
+  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean }>({});
   const [asks, setAsks] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const form = usePanelForm();
@@ -194,7 +199,7 @@ function BesideAList(): ReactElement {
           {rows.map((row) => (
             <Row
               key={row.id} recordKey={row.id} title={row.title} href={`#${row.id}`} selected={row.id === open}
-              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead({}); setOpen(row.id); } }}
+              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead(({ hideTitle }) => ({ hideTitle })); setOpen(row.id); } }}
             />
           ))}
         </RowList>
@@ -203,7 +208,7 @@ function BesideAList(): ReactElement {
       {shown ? (
         <SidePanel
           record={shown.id} recordKey={shown.id} status="Doing" title={read.title ?? shown.title} fullPage="#full" list={list} onClose={close}
-          state={read.state} retrying={read.retrying} onRetry={() => { emit('retry'); setRead((before) => ({ ...before, retrying: true })); }} sources={[{ name: 'tasks/ATLAS-142.md', reason: 'timed out after 10 s' }]}
+          hideTitle={read.hideTitle} state={read.state} retrying={read.retrying} onRetry={() => { emit('retry'); setRead((before) => ({ ...before, retrying: true })); }} sources={[{ name: 'tasks/ATLAS-142.md', reason: 'timed out after 10 s' }]}
           onRename={(title) => { emit(`rename ${title}`); setRead((before) => ({ ...before, title })); }}
           footer={read.footer === false ? undefined : (
             <div className="ex-end"><InlineConfirm
@@ -212,7 +217,7 @@ function BesideAList(): ReactElement {
             /></div>
           )}
         >
-          <PanelSection title="Comment">{read.field === false ? null : <Textarea aria-label="Comment" rows={2} />}<Button>Send</Button></PanelSection>
+          <PanelSection title="Comment">{read.field === false ? null : <Textarea aria-label="Comment" rows={2} />}<div className="ex-line"><Button>Send</Button><Hint /></div></PanelSection>
           {task}
         </SidePanel>
       ) : null}

@@ -1,6 +1,6 @@
 /* Side panel: one record as a column beside its list, as a sheet over the page, or as a part of the page. Needs tokens.css, focus.css, record-header.css, section-header.css,
    button.css, tooltip.css, text-link.css, and for its states skeleton.css, row.css, key.css, empty-state.css, inline-alert.css and disclosure.css.
-   Knobs: --panel-width, --panel-height and --panel-top (of the column, and what stands above it), --panel-bottom (what stands below it on a phone), --panel-padding, --panel-layer.
+   Knobs: --panel-width, --panel-height and --panel-top (of the column, and what stays in view above it), --panel-bottom (what stands below it on a phone), --panel-padding, --panel-layer.
    Parts: header, body, notice, footer, spoken. A box around it with a transform, a filter or a container-type would hold the sheet inside it. */
 
 /* A part of the page: its ground is the page's, and the app's own bar has the way back. The names with an underscore are what the other forms change. */
@@ -25,6 +25,7 @@
   color: var(--dodd-color-text);
   font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
   overflow-wrap: break-word;
+  scroll-margin-top: var(--panel-top, 0px);
 }
 /* Around all of it a ring would be cut off by the window. */
 .dodd-panel:focus-visible { outline-offset: calc(-1 * var(--dodd-focus-width)); }
@@ -57,8 +58,9 @@
 .dodd-panel[data-tall-footer] > [data-part='footer'] { position: static; }
 .dodd-panel > [data-part='spoken'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* What takes focus does not end up under the parts that stay in view: where the page scrolls each control says so, a panel that scrolls says it once. */
-.dodd-panel > [data-part='body'] :is(a, button, input, textarea, select, summary, [tabindex]) { scroll-margin-block: var(--dodd-space-sm) var(--_clear); }
+/* What takes focus does not end up under the parts that stay in view: where the page scrolls each control says so, a panel that scrolls says it once.
+   With `:where`, a margin that the host gives its own control wins. */
+:where(.dodd-panel > [data-part='body']) :where(a, button, input, textarea, select, summary, [tabindex]) { scroll-margin-block: var(--dodd-space-sm) var(--_clear); }
 
 .dodd-panel-section {
   display: grid;

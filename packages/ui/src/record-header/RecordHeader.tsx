@@ -13,11 +13,11 @@ export interface InPanel {
   blank?: string;
   tools?: ReactNode;
   titleAttrs?: Attrs;
-  lineAttrs?: Attrs;
+  lineId?: string;
   titleRef?: Ref<HTMLHeadingElement>;
 }
 
-export function PanelHeader({ onRename, renaming, renameError, status, facts, aside, details, metrics, tabs, record, blank = 'Untitled', tools, titleRef, titleAttrs, lineAttrs, ...options }: RecordHeaderProps & InPanel): ReactElement {
+export function PanelHeader({ onRename, renaming, renameError, status, facts, aside, details, metrics, tabs, record, blank = 'Untitled', tools, titleRef, titleAttrs, lineId, ...options }: RecordHeaderProps & InPanel): ReactElement {
   const rename = useRename({ title: options.title, record, blank, onRename, renaming, renameError });
   const slots: Record<string, ReactNode> = { aside, details, tabs, tools, title: rename?.title, error: rename?.error };
   const each = (name: string, nodes: readonly ReactNode[] | undefined) => nodes?.map((node, i) => {
@@ -30,7 +30,7 @@ export function PanelHeader({ onRename, renaming, renameError, status, facts, as
   const place = (name: string): El | undefined => (slots[name] ? slot(name) : undefined);
   const tree = recordHeaderTree(
     { ...options, status: control ? slot('status') : typeof status === 'boolean' ? undefined : (status as RecordHeaderOptions['status']), facts: each('fact', facts), metrics: each('metric', metrics), aside: hold('aside', aside), details: hold('details', details), tabs: hold('tabs', tabs) },
-    { blank, tools: place('tools'), title: place('title'), error: place('error'), titleAttrs, lineAttrs },
+    { blank, tools: place('tools'), title: place('title'), error: place('error'), titleAttrs, lineId },
   );
   return toReact(tree, { slots, parts: { title: { ref: titleRef } } });
 }

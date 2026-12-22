@@ -1,19 +1,32 @@
-/** What stays within reach beside a sheet: other dialogs, and what announces or shows messages. */
-const STAYS = '.dodd-panel-scrim, .dodd-toasts, [aria-live], dialog[open], [aria-modal="true"]';
+/** What stays within reach beside a sheet: other dialogs, what a control of the record opened at the end of the page, and what announces or shows messages. */
+const STAYS = '.dodd-panel-scrim, .dodd-toasts, [aria-live], dialog[open], [aria-modal="true"], body > [popover]:popover-open';
 
-/** Takes everything outside `panel` out of reach, for the pointer, the keyboard and assistive technology. Returns what undoes it. */
+/** Takes everything outside `panel` out of reach, for the pointer, the keyboard and assistive technology, also what comes later. Returns what undoes it. */
 export function holdBack(panel: Element): () => void {
-  const held: HTMLElement[] = [];
+  const held = new Set<HTMLElement>();
   const hold = (el: Element) => {
     if (!(el instanceof HTMLElement) || el.inert || el.matches(STAYS)) return;
     if (el.querySelector(STAYS)) return Array.from(el.children).forEach(hold);
     el.inert = true;
-    held.push(el);
+    held.add(el);
   };
-  for (let at = panel; at !== document.body && at.parentElement; at = at.parentElement) {
-    for (const other of Array.from(at.parentElement.children)) if (other !== at) hold(other);
-  }
-  return () => { for (const el of held) el.inert = false; };
+  const letGo = (el: HTMLElement) => {
+    el.inert = false;
+    held.delete(el);
+  };
+  const holdAll = () => {
+    for (const el of held) if (el.querySelector(STAYS)) letGo(el); // a message or a dialog came into it: only what is around that is held
+    for (let at = panel; at !== document.body && at.parentElement; at = at.parentElement) {
+      for (const other of Array.from(at.parentElement.children)) if (other !== at) hold(other);
+    }
+  };
+  holdAll();
+  const later = new MutationObserver((changes) => { if (changes.some((c) => c.addedNodes.length && !panel.contains(c.target))) holdAll(); });
+  later.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    later.disconnect();
+    held.forEach(letGo);
+  };
 }
 
 const ROW = '.dodd-row [data-part="title"][href]';
