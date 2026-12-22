@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "Shared UI package: Button, Text link and Tooltip — Nothing in an install changes: no host uses @dodd/ui yet."
+summary: "Shared UI package: Button, Text link and Tooltip — nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed

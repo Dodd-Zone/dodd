@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "Shared UI package: hover, outline and tint colours and one focus style — Nothing in an install changes: no host uses @dodd/ui yet."
+summary: "Shared UI package: hover, outline and tint colours and one focus style — nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed
