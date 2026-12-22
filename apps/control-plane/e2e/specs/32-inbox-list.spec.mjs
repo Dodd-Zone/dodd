@@ -159,7 +159,7 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     await page.getByRole("searchbox", { name: "Search notes" }).fill("helix");
     await eventually(async () => assert.equal((await expectCount(page))[0], 2));
     assert.equal(await title.inputValue(), "Half a senten", "after a search that hides its row");
-    for (const width of [1000, 390, 1440]) {
+    for (const width of [1200, 1440, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(await title.inputValue(), "Half a senten", `at ${width}px`);
     }
@@ -180,7 +180,7 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
 
 // Process, Archive and Delete, one after the other: each says what happened, the list follows, and focus is never lost.
 flow("inbox.actions", desktop, async ({ page, go }) => {
-  const names = ["to-process", "to-archive", "to-delete"];
+  const names = ["to-process", "to-archive", "to-delete", "slow"];
   const clean = names.map((name, i) => own(page, name, `Note ${name}`, { hours: i / 100 }));
   const held = () => page.evaluate(() => document.activeElement !== document.body);
   try {
@@ -210,6 +210,21 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
       await eventually(() => assert.equal(page.url(), url()));
       await eventually(async () => assert.ok(await held(), `focus after ${confirm}`));
     }
+    // The answer comes after another note was opened: that one stays.
+    let answer;
+    const later = new Promise((ok) => { answer = ok; });
+    await page.route("**/api/inbox/archive", async (r) => { await later; await r.continue(); });
+    await row(page, "Note slow").click();
+    await button(page, "Archive note").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Archive", exact: true }).press("Enter");
+    await row(page, NOVA).click();
+    await eventually(() => assert.equal(query(page), at("reverse-charge")));
+    await afterWrite(page, dashboard.base, () => answer());
+    await row(page, "Note slow").waitFor({ state: "detached" });
+    assert.equal(query(page), at("reverse-charge"), "the note opened meanwhile stays open");
+    await page.unroute("**/api/inbox/archive");
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
     assert.deepEqual(await expectCount(page), [18, all - 1], "the deleted one is in no list");
     await go(url("?status=archived"));
     await row(page, "Note to-archive").click();

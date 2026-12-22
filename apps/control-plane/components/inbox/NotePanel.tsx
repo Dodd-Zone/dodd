@@ -6,7 +6,7 @@
 // What is typed stays while the list is read again, filtered or drawn at another width: it is kept here, by the note.
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
@@ -30,6 +30,14 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
   // The result and an unfinished preview outlive the note they are about.
   const shown = note ?? (draft || outcome ? last : undefined);
 
+  // An answer that comes after another note was opened leaves that one open.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  const closeThis = () => { if (here.current) onClose(); };
+
   async function run(title: string, action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -49,7 +57,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
     await run("Could not archive the note", async () => {
       const r = await fetch("/api/inbox/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ noteId: id, reason: "Archived from the Inbox without creating a task" }) });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`);
-      onClose();
+      closeThis();
     });
   }
 
@@ -106,7 +114,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
     effect = "Opening a note changes nothing. Processing shows a preview first; archiving removes it from the Inbox without creating a task.";
     buttons = (
       <>
-        <DeleteNoteButton id={id} title={note.title} className="c-btn c-btn--secondary c-btn--lg" onDeleted={onClose} />
+        <DeleteNoteButton id={id} title={note.title} className="c-btn c-btn--secondary c-btn--lg" onDeleted={closeThis} />
         <Button size="lg" disabled={busy} onClick={() => void archive(note)}>Archive note</Button>
         <Button variant="open" size="lg" onClick={() => setDraft(draftFor(note))}>Process note</Button>
       </>
