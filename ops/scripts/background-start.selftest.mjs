@@ -185,6 +185,14 @@ async function unit() {
   for (const ws of [here, copy]) write(backgroundFile(ws), JSON.stringify(claim));
   check('a claim belongs to the workspace it names, not to a copy of the folder', backgroundRecord(here)?.nonce === 'n' && backgroundRecord(copy) === null);
 
+  // ---- what an end may reach: 1 has ended and another process has its number; only the numbers are made up here
+  const row = (n, parent, born, birth = `b${born}`) => ({ pid: 5_000_000 + n, ppid: 5_000_000 + parent, birth, born });
+  const root = row(1, 9, 10), early = row(2, 1, 11), late = row(3, 1, 40), below = row(4, 3, 55);
+  const strangers = [row(1, 8, 50, 'another process'), row(5, 1, 60), row(6, 5, 61)];
+  const now = new Map([early, late, below, ...strangers].map((r) => [r.pid, r])), ended = [], kill = process.kill;
+  process.kill = (pid) => { ended.push(pid - 5_000_000); now.delete(pid); };
+  try { check("an end leaves out a process that got an ended one's number, and what it started", await endTree(root, { seen: [root, early], graceMs: 0, snapshot: () => new Map(now) }) && [...new Set(ended)].sort().join() === '2,3,4', ended); } finally { process.kill = kill; }
+
   // ---- arguments
   const args = ['-d', '--port', '1234', '--timeout', '30', '--restart'];
   const flags = takeStartFlags(args);
@@ -396,6 +404,7 @@ async function adapter() {
   // strategy's own stop finds nothing to end. (A fast runner can be there first: `had` says so.)
   for (const [when, claimed] of [['before the claim exists', false], ['while the claim is written', true]]) {
     let mine = [], had = null;
+    const old = processSnapshot(); // not of this start, such as the test's own console host
     const code = await startBackground({ ws, port, strategy: 'adapter/fixture-launch', env, timeoutS: 0, command: argv(CORE, ws, ['start', ...at]), stop: async () => {
       had = !!backgroundRecord(ws);
       const rows = processSnapshot();
@@ -404,7 +413,7 @@ async function adapter() {
       if (claimed) { await until(() => backgroundRecord(ws)); mine.push(...below(processSnapshot())); }
       return 0;
     } });
-    const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)));
+    const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)) && !sameProcess(x, old.get(x.pid)));
     const later = await until(() => backgroundRecord(ws), 6000);
     check(`an end ${when} leaves nothing running`, code === 1 && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
   }
