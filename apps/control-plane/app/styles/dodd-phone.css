@@ -82,6 +82,5 @@
   .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
   .topbar p { color: var(--dodd-color-text-muted); }
   /* A link in the line has a finger's size, up over the title, which can't be pressed. The bar stays as high as it is. */
-  .topbar p:has(a) { margin-block: -24px -6px; }
-  .topbar p:has(a), .topbar p a { padding-block: 24px 6px; }
+  .topbar p:has(a) { --_up: 24px; --_down: 6px; }
 }

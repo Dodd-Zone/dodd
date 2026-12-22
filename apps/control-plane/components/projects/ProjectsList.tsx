@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { scopeHref } from "@dodd/tasks/selectors";
-import { InlineAlert, ProjectRow, TextLink } from "@dodd/ui";
+import { Disclosure, InlineAlert, ProjectRow, TextLink } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
 import { order, pick, search, type ListFields } from "@/lib/pages/list-spec";
@@ -23,18 +23,25 @@ const FIELDS: ListFields<ListedProject> = {
   }, "attention"),
 };
 
-/** Tasks can show one project at a time, so each label has a link of its own; the rest are named in the fold. */
+/** Tasks can show one project at a time, so each label has a link of its own: the first in the alert, and all of them in the fold if there are more. */
 const LINKED = 3;
+const openLabel = (label: string) => <TextLink key={label} as={Link} href={scopeHref("open", { project: label })} kind="filter" label={`Open ${label}`} />;
 function OtherLabels({ labels }: Pick<ProjectsPage, "labels">) {
   if (!labels.length) return null;
   const tasks = labels.reduce((n, l) => n + l.open, 0);
   return (
-    <InlineAlert
-      tone="warning"
-      text={`${counted(tasks, "task")} ${tasks === 1 ? "uses" : "use"} ${labels.length === 1 ? "a project label that is not a project" : "project labels that are not projects"}: ${firstNames(labels.map((l) => l.label), LINKED)}`}
-      sources={labels.length > LINKED ? labels.map(({ label, open }) => ({ name: label, reason: counted(open, "open task") })) : undefined}
-      action={labels.slice(0, LINKED).map(({ label }) => <TextLink key={label} as={Link} href={scopeHref("open", { project: label })} kind="filter" label={`Open ${label}`} />)}
-    />
+    <>
+      <InlineAlert
+        tone="warning"
+        text={`${counted(tasks, "task")} ${tasks === 1 ? "uses" : "use"} ${labels.length === 1 ? "a project label that is not a project" : "project labels that are not projects"}: ${firstNames(labels.map((l) => l.label), LINKED)}`}
+        action={labels.slice(0, LINKED).map(({ label }) => openLabel(label))}
+      />
+      {labels.length > LINKED ? (
+        <Disclosure label="Details" detail={counted(labels.length, "label")}>
+          <ul>{labels.map(({ label, open }) => <li key={label}>{openLabel(label)}<span>{counted(open, "open task")}</span></li>)}</ul>
+        </Disclosure>
+      ) : null}
+    </>
   );
 }
 

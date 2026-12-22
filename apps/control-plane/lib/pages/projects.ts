@@ -74,10 +74,10 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
       unfiled: unassigned,
     },
     partial: [
-      ...invalid.map(({ file, key, open }) => ({ name: key, reason: `${file} is not a valid project file. ${open ? `${counted(open, "open task")} of this project ${open === 1 ? "is" : "are"} not in the list. ` : ""}Correct the file, then retry.`, item: true })),
+      ...invalid.map(({ file, key, open }) => ({ name: key, reason: `${file} is not a valid project file. ${open ? `${counted(open, "open task")} of this project ${open === 1 ? "is" : "are"} not counted here. ` : ""}Correct the file, then retry.`, item: true })),
       ...unreadable.map(({ id, path, why }) => ({ name: `Task ${id}`, reason: `${path} can't be read: ${why}. The task is in none of the numbers. Correct the file, then retry.` })),
-      ...(questions ? [{ name: "Decisions", reason: questions }] : []),
-      ...(items ? [{ name: "Missions and sessions", reason: `${items}. The last activity is that of the tasks only.` }] : []),
+      ...(questions ? [{ name: "Decisions", reason: `Which decisions wait for you is not known. Check the folder .dodd/decisions, then retry. The system says: ${questions}` }] : []),
+      ...(items ? [{ name: "Missions and sessions", reason: `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${items}` }] : []),
       ...(settings ? [{ name: "Task settings", reason: `content/tasks/settings.yaml can't be used: ${settings.split("\n")[0]!.replace(/[.:]$/, "")}. Projects that only this file names are missing, and numbers can be too high: a status of your own for finished tasks counts as open.` }] : []),
     ],
   };

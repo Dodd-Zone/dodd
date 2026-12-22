@@ -31,6 +31,26 @@ const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter
 /** The list behind a number has as many tasks as the number says. */
 const expectTasks = (page, n) => eventually(async () => assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), n));
 const line = (page) => page.locator(".topbar p");
+const loose = (page) => line(page).getByRole("link", { name: "6 tasks without a project" });
+/** With focus on the link in the line, no box around it cuts its ring, and it is underlined without it. */
+const expectRing = async (page, at) => {
+  await loose(page).focus();
+  const ring = await loose(page).evaluate((a) => {
+    const css = getComputedStyle(a);
+    const out = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+    const r = a.getBoundingClientRect();
+    const cut = [];
+    for (let box = a.parentElement; box; box = box.parentElement) {
+      if (box !== document.documentElement && getComputedStyle(box).overflow === "visible") continue;
+      const b = box.getBoundingClientRect();
+      const [left, top] = [b.left + box.clientLeft, b.top + box.clientTop];
+      const over = Math.max(left - (r.left - out), top - (r.top - out), r.right + out - (left + box.clientWidth), r.bottom + out - (top + box.clientHeight));
+      if (over > 0.5) cut.push(`${box.tagName}.${box.className} by ${over}px`);
+    }
+    return { drawn: css.outlineStyle, wide: parseFloat(css.outlineWidth), line: css.textDecorationLine, cut };
+  });
+  assert.deepEqual(ring, { drawn: "solid", wide: 2, line: "underline", cut: [] }, at);
+};
 
 flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.addInitScript(() => {
@@ -73,13 +93,12 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal((await links(page).allTextContents())[0], "Billing exports");
   await go(url("?q=ledger&status=paused"));
   assert.deepEqual([await expectCount(page), await links(page).allTextContents()], [[1, 12], ["Ledger archive"]]);
-  const loose = line(page).getByRole("link", { name: "6 tasks without a project" });
   if (phone) {
     // The whole of a finger's size opens it, not only the words.
-    const box = await loose.boundingBox();
+    const box = await loose(page).boundingBox();
     assert.ok(box.height >= 44, `the link is ${box.height}px high`);
     await page.touchscreen.tap(box.x + box.width / 2, box.y + 4);
-  } else await loose.click();
+  } else await loose(page).click();
   await page.waitForURL("**/tasks?**unfiled=1");
   await expectTasks(page, 6);
   // More of them than the first view of Tasks shows.
@@ -99,8 +118,35 @@ flow("projects.widths", desktop, async ({ page, go }) => {
   const clean = writeLabels(ws, ["OLD", "OLD", "MISC", "a-label-that-somebody-typed-in-full-a-long-time-ago", "2026-01-01-notes"]);
   await go(url("?status=all"));
   await page.getByText("5 tasks use project labels that are not projects").waitFor();
+  // Three have their link in the alert, and every one has it in the fold.
+  await page.locator("summary").filter({ hasText: "4 labels" }).click();
+  const fold = page.locator(".dodd-page .dodd-disclosure li");
+  assert.deepEqual(await fold.getByRole("link").count(), 4);
+  assert.ok((await fold.filter({ hasText: "Open OLD" }).innerText()).includes("2 open tasks"));
+  await expectAccessible(page);
   await expectWidths(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectRing(page, `at ${width}px`);
+  }
   clean();
+});
+
+// Wider than a phone, and still used with a finger.
+flow("projects.touch", { server: "empty", kinds: ["tablet"] }, async ({ page, go }) => {
+  const clean = writeLabels(ws, ["OLD", "MISC"]);
+  try {
+    await go(url());
+    for (const link of [loose(page), page.getByRole("link", { name: "Open OLD" })]) {
+      const { height } = await link.boundingBox();
+      assert.ok(height >= 44, `${await link.innerText()} is ${height}px high`);
+    }
+    const [left, right] = (await Promise.all(["Open OLD", "Open MISC"].map((name) => page.getByRole("link", { name }).boundingBox()))).sort((a, b) => a.x - b.x);
+    assert.ok(right.x - left.x - left.width >= 16, "the links of two labels stand apart");
+    await expectRing(page, "on a tablet");
+  } finally {
+    clean();
+  }
 });
 
 flow("projects.unreadable", desktop, async ({ page, go }) => {
@@ -115,7 +161,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     await page.getByText("2 tasks use project labels that are not projects: MISC, OLD").waitFor();
     await expectAccessible(page);
     await page.getByText("Details").click();
-    await page.getByText("content/projects/kite/project.yaml is not a valid project file. 3 open tasks of this project are not in the list.").waitFor();
+    await page.getByText("content/projects/kite/project.yaml is not a valid project file. 3 open tasks of this project are not counted here.").waitFor();
 
     fs.writeFileSync(manifest(ws, "KITE"), yaml("KITE"));
     clean();
@@ -123,6 +169,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     fs.writeFileSync(decisions, "");
     await retry(page);
     await page.getByText("Some of this page could not be read: Decisions").waitFor();
+    await page.getByText("Check the folder .dodd/decisions, then retry.").waitFor({ state: "attached" });
     assert.deepEqual(await expectCount(page), [10, 12]);
     const first = await rows(page).first().innerText();
     for (const words of ["– decisions", "1 overdue", "Needs attention"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
@@ -140,6 +187,8 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
   fs.writeFileSync(twin, yaml("ATLAS"));
   await go(url());
   await page.getByText("Projects could not be read").waitFor();
+  await page.getByText("Details").click();
+  await page.getByText("content/projects/atlas/project.yaml and content/projects/twin/project.yaml use the same key, ATLAS.").waitFor();
   assert.equal(await page.getByText("No projects yet").count(), 0);
   fs.rmSync(path.dirname(twin), { recursive: true });
   await retry(page);

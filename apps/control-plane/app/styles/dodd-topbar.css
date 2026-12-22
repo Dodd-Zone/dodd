@@ -35,9 +35,20 @@
 }
 .topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+/* The line cuts what runs out of it, so a line with a link has room of its own for the link's ring and, under a finger, for its height
+   (--_up and --_down). It takes that room back outside, so nothing moves. */
+.topbar p:has(a) {
+  --_up: 0px;
+  --_down: 0px;
+  --_ring: calc(var(--dodd-focus-width) + var(--dodd-focus-offset));
+  margin: calc(-1 * (var(--_up) + var(--_ring))) calc(-1 * var(--_ring)) calc(-1 * (var(--_down) + var(--_ring)));
+  padding: calc(var(--_up) + var(--_ring)) var(--_ring) calc(var(--_down) + var(--_ring));
+}
 /* Inline: a link that is a box of its own is cut whole, with everything after it. */
-.topbar p a { display: inline; color: inherit; font: inherit; text-decoration: none; }
-.topbar p a:hover { color: var(--dodd-color-text); text-decoration: underline; }
+.topbar p a { display: inline; padding-block: var(--_up) var(--_down); border-radius: var(--dodd-radius-sm); color: inherit; font: inherit; text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+.topbar p a:hover { color: var(--dodd-color-text); }
+.topbar p a:focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
+@media (pointer: coarse) { .topbar p:has(a) { --_up: 15px; --_down: 15px; } }
 /* What the line leaves out where it has little room, so that a link after it is not cut off. */
 @media (max-width: 1024px) { .topbar p [data-part='wide'] { display: none; } }
 

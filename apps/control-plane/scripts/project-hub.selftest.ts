@@ -161,7 +161,14 @@ void (async () => {
     fs.renameSync(`${real}-away`, real);
     assert.ok(view.rows.every((p) => p.decisions === null && ["Needs attention", "Unknown", "Paused"].includes(p.state)), JSON.stringify(view.rows.map((p) => p.state)));
     assert.equal(view.counts.attention, null);
-    assert.ok(view.partial.some((p) => p.name === "Decisions"));
+    assert.match(view.partial.find((p) => p.name === "Decisions")!.reason, /^Which decisions wait for you is not known\. Check the folder \.dodd\/decisions, then retry\. The system says: ./);
+  });
+
+  await check("a key that two project files share: nothing is listed, and both files are named", async () => {
+    put("content/projects/twin/project.yaml", 'version: 1\nkey: "ATL" # copied\nname: Twin\n');
+    const view = await loadProjectsPage();
+    fs.rmSync(path.join(root, "content/projects/twin"), { recursive: true });
+    assert.deepEqual([view.rows, view.error?.reason], [[], "content/projects/atlas/project.yaml and content/projects/twin/project.yaml use the same key, ATL. Give each project a key of its own, then retry."]);
   });
 
   await check("a task file that can't be read is named, is no task without a project, and its project is not called quiet", async () => {
