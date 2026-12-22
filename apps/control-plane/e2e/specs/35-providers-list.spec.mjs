@@ -23,6 +23,23 @@ after(() => {
   dashboard?.stop();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+/** A dashboard over homes of its own, of which one never answers. */
+async function withHangingHome(body) {
+  const own = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-providers-hang-")));
+  const made = writeHomes(own);
+  const dead = path.join(made.user, "dead", "claude");
+  fs.mkdirSync(path.join(dead, "projects"), { recursive: true });
+  fs.writeFileSync(machineFile(made.ws), made.machine([dead]));
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const preload = `--require ${JSON.stringify(path.resolve(here, "..", "fixtures", "hanging-home.cjs"))}`;
+  const slow = await startDashboard({ app: path.resolve(here, "..", ".."), env: dashboardEnv({ home: made.ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...made.env, NODE_OPTIONS: preload, DODD_TEST_HANGING_HOME: dead } }) });
+  try {
+    await body(slow, own, `${dead}.log`);
+  } finally {
+    slow.stop();
+    fs.rmSync(own, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
 const url = () => `${dashboard.base}/system?tab=providers`;
 const settings = (text) => fs.writeFileSync(machineFile(homes.ws), text);
 
@@ -76,6 +93,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(await expectCount(page), [9, 9]);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
+  await page.locator(".dodd-page .dodd-status", { hasText: "Checking" }).first().waitFor({ state: "detached" }); // on a slow computer a home can miss the first view
 
   const groups = await shown(page);
   assert.deepEqual(groups.map((g) => g.header), ["Claude Code · 6", "Codex · 2", "Antigravity · 1"]);
@@ -211,4 +229,51 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await page.title(), "System · Providers · Dodd"));
   await page.locator(".dodd-tabs").getByRole("link", { name: "Jobs" }).click();
   await page.locator(".sys").waitFor();
+});
+
+flow("providers.hanging-home", desktop, async ({ page }) => {
+  await withHangingHome(async (slow, own, asked) => {
+    const address = `${slow.base}/system?tab=providers`;
+    const health = async () => {
+      const from = performance.now();
+      const answer = await fetch(`${slow.base}/api/health`, { signal: AbortSignal.timeout(10_000) });
+      await answer.arrayBuffer();
+      assert.equal(answer.status, 200);
+      return performance.now() - from;
+    };
+    // Both are built once before anything is timed.
+    await (await fetch(`${slow.base}/system`)).text();
+    await health();
+
+    // The page is on its way for as long as the home has not answered, and the dashboard goes on meanwhile.
+    const from = performance.now();
+    let reading = true;
+    const answer = await fetch(address);
+    const firstByte = performance.now() - from;
+    const whole = answer.text().then((text) => { reading = false; return { text, ms: performance.now() - from }; });
+    const took = [];
+    while (reading) {
+      took.push(await health());
+      await new Promise((go) => setTimeout(go, 100));
+    }
+    const { text, ms } = await whole;
+    assert.ok(fs.existsSync(asked), "the home was asked, and hung");
+    assert.ok(firstByte < 1_500, `the first byte came after ${Math.round(firstByte)} ms`);
+    assert.ok(ms > 4_900 && ms < 12_000, `the page was whole after ${Math.round(ms)} ms`);
+    assert.ok(took.length >= 5 && Math.max(...took) < 1_500, `/api/health answered in ${took.map(Math.round)} ms`);
+    assert.ok(!text.includes(own) && !text.includes("avery-lane"), "no full path");
+    console.log(`first byte ${Math.round(firstByte)} ms, whole ${Math.round(ms)} ms, ${took.length} x /api/health, slowest ${Math.round(Math.max(...took))} ms`);
+
+    // In the browser: the title, then the other homes, and in the end the word for this one.
+    const claude = HOMES["Claude Code"].map((home) => home[4]);
+    const states = async () => (await shown(page))[0].rows.map((row) => row[4]);
+    await page.goto(address, { waitUntil: "commit" });
+    await eventually(async () => assert.deepEqual(await states(), [...claude, "Checking"], "the others are there first"));
+    assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked/);
+    await expectAccessible(page);
+    await eventually(async () => assert.deepEqual(await states(), [...claude, "Can't be read"]));
+    assert.deepEqual((await shown(page))[0].rows.at(-1).slice(0, 4), ["dead/claude", "~/dead/claude", "–", "–"]);
+    assert.deepEqual(await expectCount(page), [10, 10]);
+    assert.equal(await page.locator(".dodd-alert").count(), 0);
+  });
 });
