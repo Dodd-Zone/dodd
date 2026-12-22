@@ -92,6 +92,7 @@ describe("Transcript", { concurrency: true }, () => {
   check("typing searches from the first hit; Enter goes on, Shift and Enter back, Escape empties", async ({ page, ex }) => {
     const it = ex("transcript", "with-every-kind-of-entry");
     const field = it.getByRole("searchbox", { name: "Search this session" });
+    await field.evaluate((e) => e.scrollIntoView({ block: "start" })); // the first hit is in sight then
     await field.fill("bank b");
     await says(it, "bank b · 1 of 5");
     await field.press("Enter");
@@ -191,12 +192,19 @@ describe("Transcript", { concurrency: true }, () => {
     await page.evaluate(() => { location.hash = "cases"; });
     await page.reload();
     const it = page.locator("[data-case=transcript-long]");
-    /** Milliseconds from something the reader does to the first drawing with its result. */
     const took = [];
+    /** Milliseconds from a press to the drawing with its result, taken in the page: the click of the test tool alone takes more than a second in a page this long. */
+    const press = async (locator) => took.push(await locator.evaluate((e) => new Promise((done) => {
+      const start = performance.now();
+      e.click();
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(Math.round(performance.now() - start)))));
+    })));
+    /** The same for words that are typed, with the time of the test tool. */
     const time = async (act, ready) => { const start = Date.now(); await act(); await ready(); took.push(Date.now() - start); };
-    await time(() => it.getByRole("button", { name: "Open the session" }).click(), () => it.getByRole("searchbox").waitFor());
+    await press(it.getByRole("button", { name: "Open the session" }));
     await time(() => it.getByRole("searchbox").fill("ledger"), () => says(it, "ledger · 1 of 50"));
-    await time(() => it.getByRole("button", { name: "Previous match" }).click(), () => says(it, "ledger · 50 of 50"));
+    await press(it.getByRole("button", { name: "Previous match" }));
+    await says(it, "ledger · 50 of 50");
     assert.deepEqual(await at(it), { hit: 49, seen: true });
     await time(() => it.getByRole("searchbox").fill("never sent"), () => says(it, "1 of the first 1000"));
     console.log(`# 5000 entries, ms to open, search, go, search for much: ${took.join(", ")}`);
