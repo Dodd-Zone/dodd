@@ -71,8 +71,8 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(groups.map(([name]) => name), ["Core", "CI & monitoring", "Learning loop", "Maintenance", "inbound-mail", "Reports", "Sources", "studio-tools", "Housekeeping", "Knowledge", "Reports"]);
   for (const [name, said, drawn] of groups) assert.equal(said, drawn, name);
 
-  assert.match(await said(page, "content-review"), /Failed.*Daily at 03:00/);
-  assert.match(await said(page, "session-index"), /On.*Every 15 min/);
+  assert.match(await said(page, "content-review"), /Agent · claude.*Failed.*Daily at 03:00/);
+  assert.match(await said(page, "session-index"), /Script · node.*On.*Every 15 min/);
   assert.match(await said(page, "weekly-review"), /On.*Mondays at 08:00/);
   assert.match(await said(page, "Release Check"), /On.*Daily at 12:05/, "at the time it is in this workspace");
   assert.match(await said(page, "Maintenance Review"), /Degraded.*Monthly on the 1st at 13:30/);
@@ -275,6 +275,12 @@ flow("jobs.scheduler", desktop, async ({ page, go }) => {
       await button(page, "Pause all").press("Enter");
     });
     await eventually(async () => assert.match(await said(page, "backup-nightly"), /On.*paused/, "while all are paused, nothing was due to start it"));
+    // The toolbar and the line beside the title wait for the same read as the rows, whoever gets it first.
+    for (let i = 0; i < 5; i++) {
+      await page.reload();
+      await button(page, "Resume all jobs").waitFor();
+      await page.locator(".topbar").getByText(/^Updated/).waitFor();
+    }
     await afterWrite(page, dashboard.base, () => button(page, "Resume all jobs").press("Enter"));
     await eventually(async () => assert.match(await said(page, "content-health"), /On.*Hourly/));
   } finally {
@@ -308,8 +314,9 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("Some of this page could not be read: Run state").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
-    assert.match(await said(page, "content-review"), /State unknown.*Runs unavailable/);
-    assert.equal(await page.getByRole("button", { name: "Pause all jobs" }).getAttribute("aria-disabled"), "true");
+    assert.match(await said(page, "content-review"), /State unknown Schedule unknown Runs unavailable/);
+    await page.getByText("The scheduler is off: no job starts by itself.").waitFor();
+    assert.equal(await page.getByRole("button", { name: /(Pause|Resume) all jobs/ }).count(), 0, "nobody knows which of them it would be");
     runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
     blind = false;
     await retry();

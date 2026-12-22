@@ -40,7 +40,7 @@ export function jobStatus({ state: st, invalid }: Pick<JobSummary, "state" | "in
 
 /** An agent job spends tokens; a script does not. The words are of its own definition: "Agent · claude", "Script · node". */
 export function jobRunner(st: Pick<JobState, "runner" | "agent">): { is: "agent" | "script"; label: string } {
-  const agent = st.agent?.harness ?? (st.runner === "node" ? undefined : st.runner);
+  const agent = (st.agent?.harness ?? (st.runner === "node" ? undefined : st.runner))?.replace(/^claude-code$/, "claude");
   return agent ? { is: "agent", label: `Agent · ${agent}` } : { is: "script", label: `Script · ${st.runner}` };
 }
 

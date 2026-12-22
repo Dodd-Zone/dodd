@@ -49,6 +49,7 @@ test("failing is what the counter of failing jobs counts", () => {
 test("what runs a job, and what it does", () => {
   assert.deepEqual(jobRunner(state()), { is: "script", label: "Script · node" });
   assert.deepEqual(jobRunner(state({ runner: "claude" })), { is: "agent", label: "Agent · claude" });
+  assert.equal(jobRunner(state({ runner: "claude", agent: { harness: "claude-code", model: "m", promptFile: "p" } })).label, "Agent · claude");
   assert.deepEqual(jobRunner(state({ runner: "claude", agent: { harness: "codex", model: "m", promptFile: "p" } })), { is: "agent", label: "Agent · codex" });
   assert.equal(jobSummary(state({ display: { name: "d", label: "D", color: "", summary: "Sums up." }, description: "Long. More." })), "Sums up.");
   assert.equal(jobSummary(state({ description: "Reads the notes.\nThen it writes." })), "Reads the notes.");

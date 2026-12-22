@@ -54,7 +54,7 @@ export const loadJobsPage = pageLoader("Jobs", BLANK, () => {
   };
 
   const packs = read("Packs", "All jobs stand under Core.", () => listPacks().map(({ id, label, dir }) => ({ id, label, dir })), []);
-  const { states, paused, configError } = read("Run state", "Which jobs are on, their schedules and their runs are not known.", () => ({
+  const { states, paused, configError } = read("Run state", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
     states: new Map(jobsWithState().map((s) => [s.name, s as JobState])),
     paused: allJobsPaused() as boolean | null,
     configError: workspaceConfigStatus().error,

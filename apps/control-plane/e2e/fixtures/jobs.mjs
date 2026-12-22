@@ -81,7 +81,8 @@ export function writeRuns(ws) {
     runs.due(name, (nextOf(`${minute % 60} ${Math.floor(minute / 60)} * * *`, now) - now) / MINUTE);
   }
   runs.run("maintenance-review", 5000, "success", { degraded: true, deniedTools: ["WebFetch"] });
-  runs.due("maintenance-review", 9 * 1440);
+  const today = new Date(now);
+  runs.due("maintenance-review", (Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1, 9, 30) - now) / MINUTE);
   for (let i = 7; i > 0; i--) runs.run("dodd-improve-weekly", (i + 3) * 7 * 1440);
   runs.close();
 }

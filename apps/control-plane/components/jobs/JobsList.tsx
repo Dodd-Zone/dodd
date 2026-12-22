@@ -37,8 +37,7 @@ const runState = (r: JobRunBrief): RunState => (r.lockBusy ? "skipped" : r.statu
 
 /** When a job starts next. One that is off, or that another scheduler runs, has no such time here. */
 function nextRun({ state: st }: ListedJob, view: JobsView, clock: RowClock): ReactNode {
-  if (!st) return "–";
-  if (st.managedBy !== "jobs" || !st.enabled) return null;
+  if (st?.managedBy !== "jobs" || !st.enabled) return null;
   if (!view.scheduler.running) return "not scheduled";
   if (view.paused) return "paused";
   const due = Date.parse(st.nextDueAt ?? "");
@@ -64,7 +63,7 @@ function JobRow({ job, view, clock, link }: { job: ListedJob; view: JobsView; cl
       )}
       meta={[
         <Status key="status" kind={status.kind} label={status.label} />,
-        words && st?.managedBy === "jobs" && !st.enabled ? wouldRun(words) : words,
+        !st ? "Schedule unknown" : words && st.managedBy === "jobs" && !st.enabled ? wouldRun(words) : words,
         nextRun(job, view, clock),
         <RunDots key="runs" label={job.name} runs={st ? st.recent.slice(-10).map(runState) : null} />,
       ]}
@@ -75,7 +74,7 @@ function JobRow({ job, view, clock, link }: { job: ListedJob; view: JobsView; cl
 /** What holds for all jobs at once. */
 function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { view: JobsView }) {
   const on = rows.filter((j) => jobStatus(j, false).is.includes("on")).length;
-  const jobs = `${counted(on, "job")} ${on === 1 ? "is" : "are"} on and will not start by ${on === 1 ? "itself" : "themselves"}`;
+  const jobs = rows.every((j) => j.state) ? `${counted(on, "job")} ${on === 1 ? "is" : "are"} on and will not start by ${on === 1 ? "itself" : "themselves"}` : "no job starts by itself";
   const why = scheduler.message && scheduler.reason !== "DODD_SCHEDULER=0" ? `The scheduler says: ${scheduler.message.replace(/\.$/, "")}.` : "This dashboard was started with DODD_SCHEDULER=0: restart it without that.";
   return (
     <>
