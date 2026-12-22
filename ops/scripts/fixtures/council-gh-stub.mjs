@@ -16,6 +16,7 @@
 //                                              state.queuePages = [[nodes], [nodes], ...] pages them (cursor "p<k>", -f after=p<k>)
 //                                              state.queueSeq = [[nodes], [nodes], ...] answers the 1st listing with the 1st, the 2nd with the 2nd, ... (the last sticks); an entry null = a queue with
 //                                              no merge queue, 'fail' = the listing fails (HTTP 500): a queue that changes between two runs' reads (a group that merges while it is judged)
+//   graphql (open pull requests)               state.openPrs = [{ number, head, parents: [..] }] (council-carry.mjs)
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } (the bare name: what a tag named stage could answer)
@@ -60,6 +61,7 @@ if (hit !== undefined) {
 let m;
 if (endpoint === 'graphql') {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
+  if (/\bpullRequests\(/.test(f.query ?? '')) out({ data: { repository: { pullRequests: { nodes: (st.openPrs ?? []).map((p) => ({ number: p.number, headRefOid: p.head, commits: { nodes: [{ commit: { oid: p.head, parents: { nodes: p.parents.map((oid) => ({ oid })) } } }] } })) } } } });
   if (st.queuePages) {
     const k = f.after ? Number(f.after.slice(1)) : 0;
     st.graphqlCalls = (st.graphqlCalls ?? 0) + 1;
