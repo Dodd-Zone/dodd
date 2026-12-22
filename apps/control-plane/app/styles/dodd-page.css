@@ -1,7 +1,9 @@
 /* The page kit's list page (components/page/ListPage.tsx): its width, the room between its parts, the filters' dropdown and the place of
    the side panel. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
 .dodd-page { --input-height: var(--dodd-size-control); min-width: 0; }
-.dodd-page > [data-part='list'] { min-width: 0; }
+.dodd-page > [data-part='list'] { container-type: inline-size; min-width: 0; }
+/* The toolbar's line is the first row's, too. */
+.dodd-page .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows']) { margin-top: calc(-1 * var(--dodd-border-width)); }
 .dodd-page .dodd-alert { margin-block: var(--dodd-space-md); }
 .dodd-page [data-part='rows'] > .dodd-empty { margin-top: var(--dodd-space-md); }
 
@@ -37,6 +39,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
+  /* The rows are cards there, each in a frame of its own. */
+  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom: 0; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
   /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a

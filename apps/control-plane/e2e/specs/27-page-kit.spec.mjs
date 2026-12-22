@@ -1,6 +1,6 @@
 // The page kit (components/page) in a real browser, on its example page (app/page-kit): address, count, states, focus, width.
 import assert from "node:assert/strict";
-import { count, expectAccessible, expectCount, expectKeyboard, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectCount, expectKeyboard, expectWidths, focused, links, openedRow, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -62,7 +62,7 @@ flow("page-kit.more", desktop, async ({ page, ctx, base, go }) => {
   const top = () => page.locator(".page-container").evaluate((e) => e.scrollTop);
   const [name, was] = [await row.textContent(), await top()];
   await row.click();
-  await page.waitForURL(`**${URL_}/T-*`);
+  await openedRow(page);
   await page.goBack();
   await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2], [name, true], "Back finds the row where it was"));
   await page.getByRole("button", { name: "Show 20 more" }).click();
@@ -108,6 +108,8 @@ flow("page-kit.states", {}, async ({ page, ctx, base, phone, go }) => {
   await show(ctx, base, "grouped");
   await go(`${URL_}?status=all`);
   assert.deepEqual([await page.locator(".dodd-page").getByRole("heading").count(), (await expectCount(page))[0]], [3, 14]);
+  await go(URL_);
+  assert.equal(await page.getByText("1 of 5", { exact: true }).count(), 1, "a group's progress also counts the rows that a filter hides");
   if (phone) await expectAccessible(page);
 });
 
@@ -160,6 +162,7 @@ flow("page-kit.phone", { kinds: ["phone"] }, async ({ page, go }) => {
   await search(page).focus();
   await eventually(async () => assert.ok((await width()) > 330, "the search takes the line while it is typed in"));
   await search(page).blur();
+  await eventually(async () => assert.ok((await width()) < 200, "and gives it back"));
   await page.getByRole("button", { name: "Filters" }).click();
   await page.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" }).check();
   await choose(page, "Project", "ATLAS");

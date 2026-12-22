@@ -48,6 +48,9 @@ export async function expectWidths(page, widths = WIDTHS) {
   }
 }
 
+/** The record is on the screen in place of the list. Its address comes earlier, and Back during that time is another case. */
+export const openedRow = (page) => page.locator(".dodd-page").waitFor({ state: "detached" });
+
 /** With the keys only: from the search through the filters to a row, into it, and Back to the same row. */
 export async function expectKeyboard(page) {
   await page.locator(".dodd-page input[type='search']").focus();
@@ -61,14 +64,15 @@ export async function expectKeyboard(page) {
   assert.equal(await first.evaluate((e) => e.matches(":focus-visible")), true);
   const list = page.url();
   await page.keyboard.press("Enter");
-  await page.waitForURL((url) => url.href !== list);
+  await openedRow(page);
   await page.goBack();
   await eventually(async () => assert.equal(await focused(page), name, "Back returns to the row"));
   assert.equal(page.url(), list, "and to the same list");
 }
 
+/** The page's own part: the menu and the top bar have specs of their own. */
 export async function expectAccessible(page) {
   await page.evaluate(axe.source);
-  const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
+  const { violations } = await page.evaluate(() => globalThis.axe.run("main", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
   assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`), []);
 }

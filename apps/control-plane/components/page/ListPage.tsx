@@ -35,6 +35,7 @@ export interface ListPageProps<R> {
   row: (row: R, clock: RowClock) => ReactElement;
   /** Fields held at a value, for the same list inside a project: no control, not in the address, and "of M" counts inside it. */
   fixed?: Record<string, string>;
+  /** `head` gets every row of the group, also those the filters hide, so its progress does not change with them. */
   groups?: { of: (row: R) => string; head: (id: string, rows: R[]) => Omit<GroupHeaderProps, "children"> };
   /** An event stream that says when to read again. */
   events?: string;
@@ -71,7 +72,7 @@ export function ListPage<R>({ view, noun: [one, many], layout, fields, row, fixe
   const drawn = [...grouped].map(([id, all]) => {
     const rows = all.slice(0, left);
     left -= rows.length;
-    return { id, all, rows };
+    return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = Math.min(limit, found.length);
 
@@ -111,9 +112,9 @@ export function ListPage<R>({ view, noun: [one, many], layout, fields, row, fixe
           <InlineAlert key="partial" tone="partial" text={partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many} could not be read` : "Some of this page could not be read"} sources={partial} {...alert} />
         ) : null}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
-          {drawn.map(({ id, all, rows }) => {
+          {drawn.map(({ id, rows }) => {
             if (!groups) return rowList(Many, rows);
-            const head = groups.head(id, all);
+            const head = groups.head(id, scope.filter((r) => groups.of(r) === id));
             return <GroupHeader key={id} {...head}>{rowList(String(head.label), rows)}</GroupHeader>;
           })}
           {good && !scope.length && !partial.length && !view.error ? <EmptyState text={none ?? `No ${many} yet`} /> : null}
