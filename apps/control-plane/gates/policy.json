@@ -3,6 +3,7 @@
     "roots": ["apps/control-plane", "packages/ui"],
     "ignores": ["**/node_modules/**", "**/.*/**", "apps/control-plane/gates/**"],
     "tokenFiles": ["apps/control-plane/app/styles/tokens.css", "packages/ui/src/tokens/tokens.css"],
+    "referenceFiles": ["apps/control-plane/app/styles/controls.css", "apps/control-plane/app/styles/page-frame.css"],
     "colourFunctions": ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "device-cmyk"]
   },
   "code": {

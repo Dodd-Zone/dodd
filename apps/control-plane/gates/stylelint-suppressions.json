@@ -1,0 +1,182 @@
+{
+  "apps/control-plane/app/globals.css": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 150
+    }
+  },
+  "apps/control-plane/app/styles/atlas.css": {
+    "selector-disallowed-list": {
+      "count": 39
+    }
+  },
+  "apps/control-plane/app/styles/capture.css": {
+    "selector-disallowed-list": {
+      "count": 34
+    }
+  },
+  "apps/control-plane/app/styles/components.css": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/app/styles/controls.css": {
+    "selector-disallowed-list": {
+      "count": 33
+    }
+  },
+  "apps/control-plane/app/styles/inbound.css": {
+    "selector-disallowed-list": {
+      "count": 106
+    }
+  },
+  "apps/control-plane/app/styles/inbox-editor.css": {
+    "selector-disallowed-list": {
+      "count": 104
+    }
+  },
+  "apps/control-plane/app/styles/library-health.css": {
+    "selector-disallowed-list": {
+      "count": 65
+    }
+  },
+  "apps/control-plane/app/styles/library-lessons.css": {
+    "selector-disallowed-list": {
+      "count": 86
+    }
+  },
+  "apps/control-plane/app/styles/library-register.css": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 123
+    }
+  },
+  "apps/control-plane/app/styles/library.css": {
+    "selector-disallowed-list": {
+      "count": 29
+    }
+  },
+  "apps/control-plane/app/styles/missions.css": {
+    "selector-disallowed-list": {
+      "count": 99
+    }
+  },
+  "apps/control-plane/app/styles/packs.css": {
+    "selector-disallowed-list": {
+      "count": 51
+    }
+  },
+  "apps/control-plane/app/styles/page-frame.css": {
+    "selector-disallowed-list": {
+      "count": 27
+    }
+  },
+  "apps/control-plane/app/styles/primitives.css": {
+    "selector-disallowed-list": {
+      "count": 21
+    }
+  },
+  "apps/control-plane/app/styles/projects.css": {
+    "function-disallowed-list": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 147
+    }
+  },
+  "apps/control-plane/app/styles/reader-extras.css": {
+    "selector-disallowed-list": {
+      "count": 7
+    }
+  },
+  "apps/control-plane/app/styles/register.css": {
+    "selector-disallowed-list": {
+      "count": 71
+    }
+  },
+  "apps/control-plane/app/styles/review.css": {
+    "selector-disallowed-list": {
+      "count": 290
+    }
+  },
+  "apps/control-plane/app/styles/roadmaps.css": {
+    "no-unknown-custom-properties": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 175
+    }
+  },
+  "apps/control-plane/app/styles/sessions.css": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "selector-disallowed-list": {
+      "count": 186
+    }
+  },
+  "apps/control-plane/app/styles/shell.css": {
+    "color-named": {
+      "count": 2
+    },
+    "selector-disallowed-list": {
+      "count": 80
+    }
+  },
+  "apps/control-plane/app/styles/state-kit.css": {
+    "selector-disallowed-list": {
+      "count": 34
+    }
+  },
+  "apps/control-plane/app/styles/status.css": {
+    "selector-disallowed-list": {
+      "count": 24
+    }
+  },
+  "apps/control-plane/app/styles/surfaces.css": {
+    "selector-disallowed-list": {
+      "count": 158
+    }
+  },
+  "apps/control-plane/app/styles/system.css": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 210
+    }
+  },
+  "apps/control-plane/app/styles/tasks.css": {
+    "selector-disallowed-list": {
+      "count": 434
+    }
+  },
+  "apps/control-plane/app/styles/text.css": {
+    "selector-disallowed-list": {
+      "count": 20
+    }
+  },
+  "apps/control-plane/app/styles/today.css": {
+    "function-disallowed-list": {
+      "count": 1
+    },
+    "selector-disallowed-list": {
+      "count": 199
+    }
+  },
+  "apps/control-plane/app/library/project-context/project-context.module.css": {
+    "selector-disallowed-list": {
+      "count": 3
+    }
+  }
+}

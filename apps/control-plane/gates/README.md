@@ -10,7 +10,8 @@ in two suppression files, and those counts may only go down. `scripts/gates.self
 | ESLint (`eslint.gates.mjs`) | the dashboard's JS and TS, without tests and scripts | raw `button`, `input`, `select`, `textarea` outside `components/ui`; the old `ui/Inspector`; legacy classes in `className`; colour literals in `style`, `fill`, `stroke`, `color` |
 
 No recommended rule set is on. `policy.json` holds what is covered, exempt and banned. A disable comment
-cannot switch a gate off, and one that names a gate rule (or no rule) fails.
+cannot switch a gate off, and one that names a gate rule (or no rule) fails. A custom property is known when
+its own file, a `tokens.css` or a `css.referenceFiles` sheet defines it.
 
 ## Commands
 

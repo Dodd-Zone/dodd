@@ -8,11 +8,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
 const { css, legacy } = JSON.parse(fs.readFileSync(path.join(here, 'policy.json'), 'utf8'));
 
+// Stylelint reads a relative path from the config's folder, so every path it gets is absolute.
+const absolute = (file) => path.join(root, file).replaceAll('\\', '/');
+
 // `.tk`-style families: any class starting `<prefix>-`, or exactly one of the listed classes.
 const legacySelector = new RegExp(`\\.(?:(?:${legacy.prefixes.join('|')})-|(?:${legacy.classes.join('|')})(?![\\w-]))`);
 
 export default {
-  referenceFiles: css.tokenFiles.map((file) => path.join(root, file).replaceAll('\\', '/')),
+  // Where a shared custom property may come from: the token files and the sheets that declare :root ones.
+  referenceFiles: [...css.tokenFiles, ...css.referenceFiles].map(absolute),
   rules: {
     'color-no-hex': true,
     'color-named': 'never',
@@ -22,7 +26,7 @@ export default {
   },
   overrides: [
     {
-      files: css.tokenFiles.map((file) => `**/${file}`),
+      files: css.tokenFiles.map(absolute),
       rules: { 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null },
     },
   ],
