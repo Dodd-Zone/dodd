@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { runCodexHook } from "./codex-hook.mjs";
 import { decide, workspace } from "./verify-hook.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +23,7 @@ function check(name, cond, detail = "") {
 }
 
 // The stand-in `wt` command: records its arguments, stdin and DODD_CORE_ROOT, then answers
-// as FAKE_MODE says (block, nothing, crash, junk).
+// as FAKE_MODE says (block, nothing, crash, junk, slow).
 const WT = `const fs = require("node:fs");
 let input = ""; process.stdin.on("data", (c) => (input += c)); process.stdin.on("end", () => {
   fs.writeFileSync(process.env.FAKE_SEEN, JSON.stringify({ args: process.argv.slice(2), input: JSON.parse(input || "{}"), core: process.env.DODD_CORE_ROOT, ws: process.env.DODD_WORKSPACE_ROOT }));
@@ -30,6 +31,7 @@ let input = ""; process.stdin.on("data", (c) => (input += c)); process.stdin.on(
   if (mode === "block") process.stdout.write(JSON.stringify({ decision: "block", reason: "verify --quick failed" }));
   if (mode === "crash") { process.stderr.write("boom\\n"); process.exit(1); }
   if (mode === "junk") process.stdout.write("not json");
+  if (mode === "slow") setTimeout(() => {}, 4000);
 });
 `;
 
@@ -62,6 +64,24 @@ try {
   check("nothing to say: no output", decide(payload, { ...env, FAKE_MODE: "none" }) === null && read() !== null);
   check("a pack error allows the stop", decide(payload, { ...env, FAKE_MODE: "crash" }) === null);
   check("unreadable pack output allows the stop", decide(payload, { ...env, FAKE_MODE: "junk" }) === null);
+
+  // Cut off at the deadline (0.5 s here; the stand-in ends by itself): allowed, and said on both channels.
+  const said = [];
+  const write = process.stderr.write;
+  process.stderr.write = (s) => (said.push(String(s)), true);
+  let late, codex;
+  try {
+    late = decide(payload, { ...env, FAKE_MODE: "slow" }, { deadlineMs: 500 });
+    codex = JSON.parse(runCodexHook("verify", payload, { env: { ...env, FAKE_MODE: "slow" }, ws, verifyMs: 500 }));
+  } finally {
+    process.stderr.write = write;
+  }
+  check("checks that ran out of time allow the stop", late !== null && late.decision === undefined, JSON.stringify(late));
+  check("...and tell the user the work is not verified", /ran out of time/.test(late?.systemMessage ?? "") && /not verified/.test(late?.systemMessage ?? "") && /ran out of time/.test(said.join("")), JSON.stringify([late, said]));
+
+  check("...in Codex too, with nothing that blocks the stop", codex.systemMessage === late?.systemMessage && Object.keys(codex).length === 1, JSON.stringify(codex));
+  const codexBlock = JSON.parse(runCodexHook("verify", payload, { env: { ...env, FAKE_MODE: "block" }, ws }));
+  check("a block still reaches Codex as a block", codexBlock.decision === "block" && codexBlock.reason === "verify --quick failed" && !("systemMessage" in codexBlock), JSON.stringify(codexBlock));
 
   fs.rmSync(seen, { force: true });
   check("DODD_VERIFY_ON_STOP=0: off, the pack is not run", decide(payload, { ...env, DODD_VERIFY_ON_STOP: "0", FAKE_MODE: "block" }) === null && read() === null);

@@ -585,9 +585,14 @@ try {
   check("a question needs two options", (() => { try { askDecision(stateDir, { question: "Yes?", options: ["only"], asked_by: { kind: "job", ref: "x" } }); return false; } catch (e) { return e instanceof TaskValidationError; } })());
   check("an answer outside the options is refused when other is not allowed", (() => { try { answerDecision(stateDir, asked.id, "APAC"); return false; } catch (e) { return e instanceof TaskValidationError; } })());
   const bodyBefore = store.get(tr.tasks[0].id)!.body;
+  const zone = process.env.TZ;
+  process.env.TZ = new Date().getUTCHours() >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago"; // a zone whose day is not UTC's now
   const delivered = answerAndDeliver(store, stateDir, asked.id, "EU", "start small");
+  const answeredOn = localDate(new Date(delivered.answer!.at));
+  if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
   const after = store.get(tr.tasks[0].id)!.body;
   check("answering a task's question writes the answer into its notes", after.startsWith(bodyBefore.trimEnd()) && after.includes("Which region first? -> EU (start small)"), after);
+  check("...dated by the local day", answeredOn !== delivered.answer!.at.slice(0, 10) && after.includes(`**Answered ${answeredOn} (`), after);
   check("and marks it delivered", !!delivered.delivered_at && listDecisions(stateDir, { open: true }).every((q) => q.id !== asked.id));
   const free = askDecision(stateDir, { question: "Any notes for the release?", options: ["none", "later"], asked_by: { kind: "session", ref: "abcdefgh-1" } });
   check("free text is accepted when other is allowed", answerDecision(stateDir, free.id, "mention the migration").answer?.choice === "mention the migration");

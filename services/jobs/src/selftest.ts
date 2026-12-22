@@ -243,6 +243,54 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   }
 }
 
+// A zone Dodd doesn't know takes only its own job off the schedule. cron-parser accepts UTC+4, so the planner has to ask.
+{
+  const fixture = join(dir, "unknown-zone");
+  const code = join(fixture, "code");
+  const ws = join(fixture, "workspace");
+  mkdirSync(join(ws, "content"), { recursive: true });
+  const define = (name: string, extra: Record<string, unknown>) => {
+    const at = join(code, "modules", "test", "jobs", name);
+    mkdirSync(at, { recursive: true });
+    const cfg = { ...daily, name, timezone: "UTC", runner: "node", model: "none", exec: { command: "node", args: ["job.mjs"] }, enabled: true, managedBy: "jobs", type: "cache-writer", outputs: [`.dodd/cache/${name}.json`], ...extra };
+    writeFileSync(join(at, "config.yaml"), JSON.stringify(cfg));
+    return cfg as unknown as JobConfig;
+  };
+  const jobs = [define("zone-daily", { cron: "0 9 * * *" }), define("zone-biweekly", { cron: "0 9 * * 1", runIsoWeeks: "even" }), define("zone-fine", { cron: "0 9 * * *" })];
+  writeFileSync(join(code, "modules", "test", "dodd.module.yaml"), "name: test\n");
+  writeFileSync(join(code, "job.mjs"), "\n");
+  const oldHome = process.env.DODD_HOME;
+  for (const zone of ["UTC+4", "local"]) {
+    const dbPath = join(ws, `${zone}.db`);
+    const st = openRunStore(dbPath);
+    for (const cfg of jobs) st.setNextDue(cfg.name, "2026-01-01T09:00:00.000Z"); // seen before, so a passed fire is a catch-up
+    const moved = jobs.map((cfg) => (cfg.name === "zone-fine" ? cfg : { ...cfg, timezone: zone }));
+    let planned: ReturnType<typeof planRuns> | string;
+    try { planned = planRuns(moved, st, new Date(), on); } catch (e) { planned = (e as Error).message; }
+    check(`zone ${zone}: a daily and a biweekly job are errors that name it, and the job beside them is still planned`, typeof planned !== "string" && planned.map((p) => p.reason).join() === "error,error,catchup" && planned.slice(0, 2).every((p) => p.detail?.includes(zone) && !p.prevFire), JSON.stringify(planned));
+    st.recordSkip({ jobName: "zone-fine", trigger: "manual", reason: "test" });
+    st.close();
+    writeFileSync(join(ws, "dodd.config.yaml"), `jobs:\n  zone-daily:\n    timezone: ${zone}\n  zone-biweekly:\n    timezone: ${zone}\n`);
+    let registered = 0;
+    let runs = -1;
+    let failure = "";
+    let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
+    try {
+      process.env.DODD_HOME = ws;
+      handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: () => (registered++, { stop() {} }) });
+      runs = jobs.reduce((n, cfg) => n + handle!.svc.store.recentRuns(cfg.name, 10).filter((r) => r.status !== "skipped").length, 0);
+      const row = listJobsWithState(handle.svc).find((r) => r.name === "zone-biweekly");
+      check(`zone ${zone}: the job's row says why`, Boolean(row?.scheduleError?.includes(zone)), String(row?.scheduleError));
+    } catch (e) {
+      failure = (e as Error).message;
+    } finally {
+      await handle?.stop();
+      if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+    }
+    check(`zone ${zone}: the scheduler starts, registers only the other job and runs nothing`, !failure && registered === 1 && runs === 0, JSON.stringify({ failure, registered, runs }));
+  }
+}
+
 // --- 2a. backfill: cost and denials are read back out of a claude run log ---
 {
   const env = JSON.stringify({ is_error: false, total_cost_usd: 1.5, usage: { input_tokens: 1, output_tokens: 2 }, permission_denials: [{ tool_name: "Bash" }], session_id: "sess-1" });
@@ -346,6 +394,15 @@ check(
   "executeJob persists cost and the denied tools",
   store.getLastRun("daily-briefing")?.costUsd === 0.02 && JSON.stringify(store.getLastRun("daily-briefing")?.deniedTools) === '["Edit"]',
 );
+
+// a run that cannot be recorded never starts, and must not leave the lock behind: it would refuse every other job
+const brokenStore = Object.assign(Object.create(store), { startRun: () => { throw new Error("database is locked"); } }) as typeof store;
+let started = false;
+const unrecorded = await executeJob(daily, "manual", { store: brokenStore, repoRoot, logDir, lockPath, runner: async (...args) => { started = true; return fakeOk(...args); } }).then(() => null, (e: Error) => e.message);
+check("a run whose start cannot be recorded fails with the reason and starts nothing", unrecorded === "database is locked" && !started, String(unrecorded));
+const lockFree = acquireLock(lockPath, "held-by-test");
+releaseLock(lockPath);
+check("...and the run lock is free again", lockFree === true);
 
 // lock busy -> executeJob returns null and nothing runs; the refusal leaves one distinct record
 const runsBefore = store.recentRuns("daily-briefing", 100).length;

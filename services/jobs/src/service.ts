@@ -31,7 +31,7 @@ import type { RenderContext } from "./render.ts";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, RUN_LOCK_BUSY, openRunStore, type RunStore, type RunRow, type JobStateRow } from "@dodd/run-state";
 import { CANCELLED_AT_SHUTDOWN, isHeld, readLock, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { isSeedRecord, nextFireIso, planRuns } from "./catchup.ts";
+import { isSeedRecord, nextFireIso, planRuns, validTimezone } from "./catchup.ts";
 import { REFUSED_PREFIX, executeJob, type JobRunner } from "./execute.ts";
 import { recordActivity } from "@dodd/tasks";
 
@@ -541,16 +541,6 @@ export function effectiveJobs(svc: JobsService): JobConfig[] {
 export function findJob(svc: JobsService, name: string): JobConfig | undefined {
   const cfg = svc.jobs.find((j) => j.name === name);
   return cfg && effectiveJob(svc, cfg);
-}
-
-/** Whether this runtime knows the IANA zone. node-cron throws on an unknown one. */
-export function validTimezone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Why a cron expression cannot schedule a job, or null when it can. Both

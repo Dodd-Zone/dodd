@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { localDate } from "@dodd/tasks/derive";
 
 import { CONTENT_ROOT } from "./config";
 import { captureSpecFor, contentModel } from "./content-model";
@@ -19,13 +20,9 @@ const log = makeLogger("capture");
 const SLUG_RE = /^[a-zA-Z0-9._-]+$/;
 const DATED_SLUG_RE = /^\d{4}-\d{2}-\d{2}-[a-zA-Z0-9._-]+$/;
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function ensureDatedSlug(slug: string | null | undefined): string | null {
   if (!slug) return null;
-  return DATED_SLUG_RE.test(slug) ? slug : `${todayISO()}-${slug}`;
+  return DATED_SLUG_RE.test(slug) ? slug : `${localDate()}-${slug}`;
 }
 
 // Options passed to a capture kind's validate/resolve hooks.
@@ -94,7 +91,7 @@ function resolveCapture(spec: CaptureSpec, { slug, title, domain }: CaptureOpts)
     slug: s,
     slugFile: s.endsWith(".md") ? s : `${s}.md`,
     domain: (domain as string) ?? "",
-    today: todayISO(),
+    today: localDate(),
   };
   return {
     folder: fill(spec.folder, vars),
