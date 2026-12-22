@@ -329,10 +329,11 @@ const BROWSER_TOOLS = /browser|preview|playwright|puppeteer|chrome|devtools|sele
  * it can at worst pause lessons (docs/lessons.md, "The guard").
  */
 /**
- * The state folder as a shell may spell it: `.dodd`, a glob that can match it (`.dod?`, `.d*`, `.[d]odd`, `.*`)
+ * The state folder as a shell may spell it: `.dodd`, a glob that can match it (`.dod?`, `.d*`, `.[d]odd`, `.*`: what stands
+ * before the wildcard is a beginning of `.dodd`, and no `:` follows it, so `.cache*` and the `.?:)` of a regular expression are none)
  * or its 8.3 short name `DODD~1`. Each state pattern below starts with it.
  */
-const DODD_DIR = String.raw`(?:\.dodd|\.[\w-]*[*?[][^\s\\/]*|\bDODD~\d)`;
+const DODD_DIR = String.raw`(?:\.dodd|\.(?:d(?:o(?:dd?)?)?)?[*?[](?!:\)?[\\/])[^\s\\/]*|\bDODD~\d)`;
 const stateRe = (rest) => new RegExp(DODD_DIR + String.raw`[\\/]+` + rest, "i");
 const SHELL_STATE_RES = [
   stateRe(String.raw`(\*|lessons\b|l[\w-]*[*?[])`),
@@ -479,9 +480,9 @@ const BROWSER_LAUNCHERS = new Set(["start-process", "saps", "start", "xdg-open",
 /**
  * Split a command into its simple commands at ; && || | and new lines outside quotes,
  * so `grep -E "a|b"` stays one command. With unbalanced quotes (`echo it's; rm x`)
- * it splits everywhere, so nothing hides behind a stray quote.
+ * it splits everywhere, so nothing hides behind a stray quote. `pipes` false keeps a pipeline in one piece.
  */
-function segmentsOf(text) {
+function segmentsOf(text, pipes = true) {
   const t = String(text);
   const out = [];
   let cur = "";
@@ -498,7 +499,7 @@ function segmentsOf(text) {
     }
     if (c === '"' || c === "'") quote = c;
     const two = t.slice(i, i + 2);
-    if (two === "||" || two === "&&" || c === ";" || c === "|" || c === "\n") {
+    if (two === "||" || two === "&&" || c === ";" || (pipes && c === "|") || c === "\n") {
       out.push(cur);
       cur = "";
       if (two === "||" || two === "&&") i++;
@@ -789,7 +790,7 @@ function fileProgramRelief(command, powershell, cwd, live, env = process.env) {
 function grantCommandReason(command, skeleton, powershell, live) {
   if (!GRANT_NAME_RE.test(skeleton.replace(/[\\'"`^$]/g, ""))) return "";
   const segments = literalSegments(command, powershell);
-  if (!segments) return GRANT_REASON;
+  if (!segments) return !powershell && onlyReadsGrantCode(command) ? "" : GRANT_REASON;
   const all = segments.flat().map((w) => w.toLowerCase());
   if (!all.some((w) => w.includes("yes") || w.includes("confirm"))) return "";
   if (segments.length !== 1) return GRANT_REASON;
@@ -802,6 +803,167 @@ function grantCommandReason(command, skeleton, powershell, live) {
   if (!all.includes("pack-grant")) return GRANT_REASON;
   const target = words[ws[0] + 1];
   return target && isAbsolutePath(target) && pathOk(target, [], live) ? "" : GRANT_REASON;
+}
+
+/**
+ * Commands that only write text or read files (owner decision Q82). Each helper below knows a few exact Bash
+ * shapes and says no to everything else, so a command that can't be read with certainty asks as before. They look
+ * at a command (without its here-document texts) of at most LAST_MAX characters.
+ */
+/** An escaped character, a quoted string or a comment, found from the left as Bash reads them. */
+const SHELL_TOKEN_RE = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|(?<![^\s;&|()])#[^\n]*/g;
+/** The command with its quoted strings as `_` and its comments as `#`; a string with a substitution stays (with `variables` false: one with a variable too). */
+const withoutStrings = (text, variables = true) => text.replace(SHELL_TOKEN_RE, (t) => {
+  const live = variables ? /`|\$\(|\$\{(?!\w+\})/ : /[`$]/;
+  if (t[0] === "#") return "#";
+  return t[0] === "'" || (t[0] === '"' && !live.test(t.replace(/\\[\s\S]|\$\?/g, ""))) ? "_" : t;
+});
+/** The command with the variables filled in that its first steps set to a plain value (`S=C:/notes; ...`; the date stays a variable), or null. */
+function withPlainVariables(command) {
+  if (command.length > LAST_MAX) return null;
+  const step = /[ \t\n]*(?:cd[ \t]+(?:"[^"'$`\\\n]*"|[\w./:-]+)|(?!(?:CD)?PATH=|IFS=|ENV=)([A-Za-z][A-Za-z0-9]*)=(?:"([\w ./:-]*)"|([\w./:-]+)|\$\(date(?: [\w+%:-]+)*\)))[ \t]*(?:&&|;|\n)/y;
+  const values = new Map();
+  let steps = "";
+  let at = 0;
+  for (let m; (m = step.exec(command)); at = step.lastIndex) {
+    if (!m[1]) steps += m[0];
+    else values.set(m[1], values.has(m[1]) ? null : m[2] ?? m[3] ?? null);
+  }
+  const rest = command.slice(at);
+  // A name that comes up again without `$` may get another value.
+  for (const [name] of rest.matchAll(/(?<![$\w{])[A-Za-z]\w*/g)) if (values.has(name)) values.set(name, null);
+  const text = steps + rest.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, a, b) => values.get(a ?? b) ?? all);
+  return text.length > LAST_MAX ? null : text;
+}
+
+/** The two here-documents that are read: `cat > file <<'END'` (or `>>`) and `node - <<'END'`, at the end of a line. */
+const HEREDOC_RE = /(?:^|;|&&)[ \t]*(?:cat[ \t]*>{1,2}[ \t]*("[^"'\\<]*"|[^\s"'\\;&|<>()]+)|node[ \t]+-)[ \t]*<<[ \t]*(['"]?)([A-Za-z_]\w*)\2$/;
+/**
+ * The here-documents of a command: { rest, docs: [{ file, body, end }] }, where `rest` is the command without their texts
+ * and a NUL stands where each one began. Null when one has another form, no end, a second line that looks like its
+ * end, or a text in which Bash would expand more than a plain variable.
+ */
+function hereDocuments(command) {
+  if (command.includes("\0")) return null;
+  const docs = [];
+  let rest = "";
+  let at = 0;
+  for (let open; (open = command.indexOf("<<", at)) >= 0; ) {
+    const from = Math.max(at, command.lastIndexOf("\n", open) + 1);
+    const line = command.indexOf("\n", open);
+    const m = line < 0 ? null : HEREDOC_RE.exec(command.slice(from, line));
+    if (!m || from + m.index + m[0].indexOf("<<") !== open) return null;
+    const end = `\n${m[3]}`;
+    let stop = command.indexOf(end, line);
+    while (stop >= 0 && !["\n", undefined].includes(command[stop + end.length])) stop = command.indexOf(end, stop + 1);
+    if (stop < 0) return null;
+    const body = command.slice(line, stop);
+    if (!m[2] && (/\\\r?\n/.test(`${body}\n`) || /`|\$[({[]/.test(body.replace(/\\[\\$`]/g, "")))) return null;
+    docs.push({ file: Boolean(m[1]), body, end: m[3] });
+    rest += `${command.slice(at, open)}\0`;
+    at = stop + end.length;
+  }
+  rest += command.slice(at);
+  if (!docs.length || rest.length > LAST_MAX) return null;
+  // Each one began where Bash reads commands: outside quotes, comments, substitutions and a continued line.
+  const before = withoutStrings(rest.slice(0, rest.lastIndexOf("\0") + 1));
+  if (before.split("\0").length <= docs.length || /["'`\\]|\$_|\$\{(?!\w+\})/.test(before)) return null;
+  const ends = new Set(docs.map((d) => d.end));
+  return rest.split("\n").some((l) => ends.has(l.trim())) ? null : { rest, docs };
+}
+/** Words that may run a saved text, or read their commands from one. */
+const RUNS_TEXT_RE = /\b(?:(?:ba|z|da|k|c|fi|pw)?sh|powershell|cmd|wsl|source|eval|exec|xargs|chmod|alias)\b|(?:^|[\s;&|(])\.\s|\(\s*\)/i;
+/** Does `dodd open` stand only in the text of here-documents that no shell runs? */
+function opensOnlyInText({ rest, docs }) {
+  if (RUNS_TEXT_RE.test(rest.replace(/[\\'"]/g, "")) || docs.some((d) => d.body.startsWith("\n#!"))) return false;
+  return !opensBrowser([rest, ...docs.map((d) => d.body.replace(/\bdodd(\.mjs)?\s+open\b/g, "dodd"))].join("\n"));
+}
+
+/** Options with which a reader runs a program or writes a file, and an assignment before it. */
+const READER_RUNS_RE = /^\s*\w+=|--(?:pre\b|comp|open|out|ext-)|(?:^|\s)-[A-Za-z]*[Oo]/;
+/** What may stand beside a saved text: readers, mkdir, and Node on another script. */
+const BESIDE_TEXT_RE = /^(?:(?:mkdir|ls|cat|head|tail|grep|wc|echo)(?=\s|$)|git (?:diff|log|show|status|switch)(?=\s|$)|sed -n '?\d+(?:,\d+)?p'?\s|(?:timeout \d+ )?node (?!-)[\w./:-]+\.m?js(?=\s|$)|node -p "require\('[\w./:-]+\.json'\)\.version"$)/;
+/** A literal path of a command that runs in `base` (null: unknown), or null. */
+function literalPath(word, base) {
+  const p = process.platform === "win32" ? word.replace(/^\/([A-Za-z])(?=\/)/, "$1:") : word;
+  if (!/^(?:[A-Za-z]:)?[\w./+-]+$/.test(p)) return null;
+  return isAbsolutePath(p) ? path.resolve(p) : base && !p.startsWith("/") ? path.resolve(base, p) : null;
+}
+/** A file for text: in a temp, `.wt` or `.scratch` folder or the workspace's content/, and there not in a dot or hooks folder. */
+function ordinaryFile(file, ws) {
+  const target = realTarget(file);
+  const roots = within(target, realTarget(ws)) ? [path.join(ws, "content")] : [os.tmpdir(), /^.*[\\/]\.(?:wt|scratch)(?=[\\/])/.exec(file)?.[0]];
+  return roots.filter(Boolean).map(realTarget).some((root) => target !== root && within(target, root)
+    && !path.relative(root, target).split(path.sep).some((name) => /^\.|^hooks(?:\.|$)|^dodd\.packs\.|~/i.test(name)));
+}
+/** Do all here-documents only save text into ordinary files, and does nothing else in the command run, source, move or name them? */
+function onlySavesText({ rest, docs }, ws) {
+  const text = docs.every((d) => d.file) ? withPlainVariables(rest) : null;
+  if (text === null) return false;
+  // Outside quotes: literal words and `; && | > ( )`. No wildcard, variable, escape, comment or substitution.
+  const words = withoutStrings(text, false).replace(/&&|[12]?>&[12]|\$\?|\$TE?MP(?=\/[\w.-]+(?:[\s;)]|$))/g, "_");
+  if (!/^[\w\s./:=+,%@;|>()\0-]*$/.test(words) || words.includes("||")) return false;
+  const files = [];
+  const folders = [];
+  let others = "";
+  let base = null;
+  let inner = false; // after a `(`, a cd may count only up to its `)`
+  for (const part of segmentsOf(text)) {
+    inner ||= withoutStrings(part).includes("(");
+    const s = part.replace(/^[\s(]+/, "").trimEnd().replace(/\)$/, "");
+    const [, save, cd] = /^(?:cat\s*>{1,2}\s*"?([\w./:+-]+)"?\s*\0|cd\s+"?([\w./:+-]+)"?)$/.exec(s) ?? [];
+    if (/\.(?:\/|$)/.test(save ?? cd ?? "")) return false; // `..`, and a dot that Windows drops
+    if (save) files.push(inner ? null : literalPath(save, base));
+    else if (cd) folders.push((base = inner ? null : literalPath(cd, null)));
+    else if (s && (!BESIDE_TEXT_RE.test(s) || READER_RUNS_RE.test(s))) return false;
+    else if (!s.startsWith("mkdir")) folders.push(...s.split(/[\s"'=,]+/).map((w) => literalPath(w, base)));
+    if (cd && !base) return false;
+    if (!save) others += `${s.replace(/["']/g, "").toLowerCase()}\n`;
+  }
+  return files.every((f) => f && ordinaryFile(f, ws) && !others.includes(path.basename(f).toLowerCase()) && !folders.some((d) => d && foldCase(d) === foldCase(path.dirname(f))));
+}
+
+const ACTIVATION_FOLDER_RE = /\bpackages[\\/]+activation\b/i;
+/** Words with which a command may do more to the activation package than read its package.json. */
+const MORE_THAN_NAMED_RE = /approve|restore|\bsrc\b|(?<![\w-])index|write|append|copy|unlink|rename|truncate|exec|spawn|eval|delete|\b(?:rm|mv|cp|ln|dd|tee)|readdir|glob/i;
+/** Is the folder packages/activation only named: in a list of packages or as its package.json, beside no word of MORE_THAN_NAMED_RE? */
+function onlyNamesActivation(command) {
+  if (command.length > LAST_MAX || MORE_THAN_NAMED_RE.test(command.replace(/["'\\]/g, ""))) return false;
+  const loops = [];
+  const rest = command
+    .replace(/\[\s*(?:'[\w./-]+'[\s,]*)+\]/g, "_") // a list in code
+    .replace(/\bfor (\w+) in(?: [\w./-]+)+;/g, (all, name) => {
+      if (ACTIVATION_FOLDER_RE.test(all)) loops.push(name);
+      return "_;";
+    })
+    .replace(/(^|;|&&)\s*node (?!-)[\w./:-]+\.m?js(?: [\w./:-]+)*[ \t]*(?=$|;|&&|\n)/g, (call, before) => (/activation(?!\/package\.json(?: |$))/.test(call) ? call : `${before}_`));
+  // The loop's variable is only read as `require('./$p/package.json')` or printed as `$p:`.
+  return !ACTIVATION_FOLDER_RE.test(rest) && loops.every((name) =>
+    !new RegExp(String.raw`\$\{?${name}\b`).test(rest.replace(new RegExp(String.raw`require\('\./\$${name}/package\.json'\)|\$${name}:`, "g"), "_")));
+}
+
+/** Filters that a read may be piped into. */
+const FILTER_RE = /^(?:(?:cut|tr)(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?=\s|$)|awk(?: -F\S)? '\{print \$\d+\}'$)/;
+/** The grant source file or its self-test, run with literal words. */
+const GRANT_SOURCE_RUN_RE = /^(?:[A-Z_]+=\w+ )*node --import tsx "?(?:[\w./:-]*\/)?pack-grant-cli(?:\.selftest)?\.ts"?(?: [\w./:=+-]+)*(?: 2>&1| [12]?>{1,2} ?(?:"[\w./:$-]+"|[\w./:$-]+))*$/;
+/** Does the command only read the grant code or run its source file, with no yes or confirm and no other way to the grant? */
+function onlyReadsGrantCode(command) {
+  const text = command.includes("<<") ? null : withPlainVariables(command);
+  const plain = (s) => s.replace(/[\\'"`^$]/g, "");
+  if (text === null || [command, text].some((t) => /yes|confirm/i.test(plain(t))) || /["']/.test(text.replace(SHELL_TOKEN_RE, ""))) return false;
+  const named = (s) => GRANT_NAME_RE.test(plain(s));
+  const reads = (s) => ((!/^(?:sed|find)\b|^\S*[\\/]/.test(s) && readOnlySegment(s)) || FILTER_RE.test(s))
+    && !READER_RUNS_RE.test(s) && !/[`&(<>\\|#\n]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")));
+  return segmentsOf(text, false).every((pipeline) => {
+    const parts = segmentsOf(pipeline).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git "));
+    const first = parts.findIndex(named);
+    return parts.every((s, i) => {
+      if (named(s)) return (reads(s) && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"))) || GRANT_SOURCE_RUN_RE.test(s);
+      if (reads(s) || !s) return true;
+      // Anything else comes before the read and is literal enough not to find the file by itself.
+      return (first < 0 || i < first) && !/[*?[{$`~<]/.test(s.replace(/\$\?|\$\(wc -[lc] < [\w./-]+\)/g, "")) && !/[\\|#]/.test(withoutStrings(s));
+    });
+  });
 }
 
 /** Every string in a tool input, at any depth (MCP arguments nest paths in lists and objects). */
@@ -840,8 +1002,12 @@ function approvalGuard(input, ws, cwd, env = process.env) {
   const tool = String(input.tool_name ?? "");
   const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
   if (SHELL_TOOLS.test(tool)) {
-    const full = toolInputText(input.tool_input);
-    if (opensBrowser(full)) return BROWSER_REASON;
+    let full = toolInputText(input.tool_input);
+    const texts = tool === "Bash" && full.includes("<<") ? hereDocuments(full) : null;
+    // Text that is only saved is taken out, and a folder that is only named gets another name: the rest is judged as any command.
+    if (texts && onlySavesText(texts, ws)) full = texts.rest.replaceAll("\0", "");
+    if (opensBrowser(full) && !(texts && opensOnlyInText(texts))) return BROWSER_REASON;
+    if (tool === "Bash" && ACTIVATION_FOLDER_RE.test(full) && onlyNamesActivation(full)) full = full.replace(new RegExp(ACTIVATION_FOLDER_RE, "gi"), "packages/named");
     // $( ), backticks, here-docs, xargs and pipes into a shell or a delete hide what
     // runs: naming the state anywhere in such a command asks. Commit and PR messages
     // (their `"$(cat <<'EOF' ...)"` form too) are prose and left out; other heredocs stay.
@@ -850,7 +1016,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // A `packs ... --write` may go on in the next line (`\`, in PowerShell a backtick): the text with such lines as one.
     const joined = (text) => text.replace(powershell ? /`\r?\n/g : /\\\r?\n/g, " ");
     if (full.length > LAST_MAX && namesTrust(unquote(joined(runs)))) return TRUST_REASON;
-    const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) : "";
+    const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) || (SHELL_LOCK_RES[1].test(unquote(joined(runs))) ? LOCK_REASON : "") : "";
     if (hidden) return hidden;
     const text = commandSkeleton(full);
     const skeleton = unquote(text);
@@ -895,7 +1061,12 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // A single-line MCP string (a shell tool's command) with `pack-grant` and a yes or a confirm (Q58): no relief here.
     if (strings.some((v) => !/[\r\n]/.test(v) && GRANT_NAME_RE.test(v.replace(/[\\'"`^$]/g, "")) && /yes|confirm/i.test(v))) return GRANT_REASON;
     if (strings.some((v) => !/[\r\n]/.test(v) && SHELL_LOCK_RES[1].test(v.replace(/[\\'"`^$]/g, "")))) return LOCK_REASON;
-    const long = JSON.stringify(args).length > LAST_MAX;
+    let long = true;
+    try {
+      long = JSON.stringify(args).length > LAST_MAX;
+    } catch {
+      // Arguments that can't be written as text count as long.
+    }
     let trust = strings.some((v) => !/[\r\n]/.test(v) && SHELL_TRUST_RES[1].test(v.replace(/[\\'"`^$]/g, "")));
     if (trust && long) return TRUST_REASON;
     if (BROWSER_TOOLS.test(tool) && strings.some((v) => LESSONS_PAGE_RE.test(pagePath(v)))) return BROWSER_TOOL_REASON;

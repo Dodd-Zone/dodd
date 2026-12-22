@@ -302,6 +302,46 @@ try {
   silent("a glob in another dot-folder", "Bash", bash("rm -rf .cache/*"));
   silent("a glob on file names", "Bash", bash("rm -f dist/*.map"));
   silent("git grep -O with a plain pager", "Bash", bash("git grep -Oless foo"));
+
+  // ---- Commands that only write text or read files (Q82) -------------------------------------------
+  // The grant's source file by name, with no yes or confirm in the command.
+  const RUN = "node --import tsx src/pack-grant-cli";
+  for (const [name, command] of [
+    ["a diff of the grant source", `W=${W}; cd $W; git diff HEAD -- src/pack-grant-cli.ts src/pack-grant-cli.selftest.ts | head -20`],
+    ["a search for the grant source", 'grep -rn "pack-grant-cli" --include=*.ts . | grep -v node_modules | head'],
+    ["reading pack-grant.mjs from another folder", `G="git -C ${W}"; $G show HEAD:ops/scripts/pack-grant.mjs | cut -c1-80 | head -20`],
+    ["lines of the grant source", "cat ops/scripts/pack-grant.mjs; sed -n 1,12p src/pack-grant-cli.ts"],
+    ["the grant source's help", `${RUN}.ts --help > "$TEMP/help.txt" 2>&1; echo "exit=$?"`],
+    ["the grant source's self-test", `export DODD_NO_BROWSER=1; ${RUN}.selftest.ts 2>&1 | tail -3`],
+  ]) silent(name, "Bash", bash(command));
+  for (const [name, command] of [
+    ["the grant beside a read of its source", "cat src/pack-grant-cli.ts; dodd pack-grant tool acme read $ARGS"],
+    ["the grant source with a variable", `${RUN}.ts tool acme read $ARGS`],
+    ["the grant source with a yes", `${RUN}.ts tool acme read --yes 2>&1 | head -3`],
+    ["the grant source with a confirm from a variable", `A=--confirm; ${RUN}.ts tool acme read $A abc123`],
+    ["the grant code read into a program", "cat ops/scripts/pack-grant.mjs | node -"],
+  ]) asks(name, "Bash", bash(command));
+  // A wildcard counts as the .dodd folder only when it can spell it.
+  silent("a wildcard in another dot-folder's name", "Bash", bash("rm -rf .cache*/lessons"));
+  silent("a list index before a path", "Bash", bash(`python -c "import sys; print(sys.argv[1]+'/*.html')" > a.txt`));
+  silent("a selector in a script", "Bash", bash(`node -e "cut('.tab[data-tone]','/* note')"`));
+  for (const glob of [".D*", ".[D]ODD", ".?odd", ".do??", ".dodd*", ".[a-z]*"]) asks(`the wildcard ${glob}`, "Bash", bash(`rm -rf ${glob}/lessons`));
+  // `dodd open` in the text of a here-document.
+  const note = `cat > ${T}/note.md <<'EOF'\nStart it with \`dodd start\`, then \`dodd open\`.\nEOF`;
+  const script = "node - <<'EOF'\nreplace('README.md', 'dodd open', 'dodd start');\nEOF";
+  silent("dodd open in a note", "Bash", bash(`${note}\ngit commit -q -F ${T}/note.md`));
+  silent("dodd open in a script that edits text", "Bash", bash(`${script}\ngit diff --stat`));
+  for (const [name, command] of [
+    ["dodd open after the note", `${note}\ndodd open`],
+    ["dodd open before the note", `node ops/scripts/dodd.mjs open; ${note}`],
+    ["dodd open after the script", `${script}\nnode ops/scripts/dodd.mjs open`],
+    ["dodd open in a text for a shell", "bash <<'EOF'\ndodd open\nEOF"],
+    ["dodd open in a script that is run", `cat > ${T}/a.sh <<'EOF'\ndodd open\nEOF\nbash ${T}/a.sh`],
+  ]) asks(name, "Bash", bash(command));
+  for (const harness of ["codex", "antigravity"]) {
+    silent(`${harness}: a note, a read and a wildcard`, "Bash", bash(`${note}\nrm -rf .cache*/lessons`), { env: { DODD_HARNESS: harness } });
+    asks(`${harness}: dodd open after the note`, "Bash", bash(`${note}\ndodd open`), { env: { DODD_HARNESS: harness } });
+  }
   silent("relief still holds for a literal temp path", "Bash", bash(`rm -rf ${T}/.dodd/lessons`));
   silent("a temp copy of the pack trust record", "Bash", bash(`cp ${T}/a.json ${T}/dodd.packs.trust.json`));
   asks("the live pack trust record", "Bash", bash(`cp ${T}/a.json ${L}/dodd.packs.trust.json`));

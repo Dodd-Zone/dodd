@@ -749,9 +749,9 @@ asks for:
   `||`, `|` and new lines outside quotes, so `grep -E "a|b"` is one segment),
   after removing shell quotes, with message arguments left out (`-m`, `-am`,
   `-b`, `--message`, `--body`, `--title`, `--notes`, `echo`, `printf`, and
-  their `"$(cat <<'EOF' ...)"` form; other here-docs stay, since they run), when a segment names a path under `.dodd/lessons` (either
+  their `"$(cat <<'EOF' ...)"` form; other here-docs stay, since they run, except text that is only saved, see below), when a segment names a path under `.dodd/lessons` (either
   slash, or a glob such as `.dodd/*` or `.dodd/les*`; the folder may also be a
-  glob such as `.dod?` or `.d*`, or its short name `DODD~1`), `activations.json` or
+  glob that can spell it, such as `.dod?` or `.d*`, or its short name `DODD~1`), `activations.json` or
   `activations*`, the short name `ACTIVA~1`, or the approval code by name
   (`approveLesson`, `approveCurrentLessons`, `createBaseline`, the lessons
   `activation.mjs` (not `ops/scripts/activation.mjs`), `baseline-git.mjs`), unless that segment only reads (`ls`, `cat`, `grep`,
@@ -814,12 +814,34 @@ Other fields, browser clicks, API routes and approval pages stay guarded.
 
 For source edits, use the editor or a patch. For commit and PR text with
 command examples, prepare a file and use `git commit -F` or `--body-file`.
-Shell code in a here-document can run commands, so the guard still checks it.
+Shell code in a here-document can run commands, so the guard still checks it;
+text that a here-document only saves is let through (next paragraph).
 For a queue, a direct file read avoids executing an inline interpreter.
 The [dashboard test runner](dashboard.md#end-to-end-suite) can prepare
 example data without hand-editing state.
 
-It also covers pack grants (owner decision Q58: agents don't grant themselves
+**Commands that only write text or read files** (owner decision Q82). In Bash, a
+protected name doesn't ask when the whole command has one of these shapes. Anything
+that doesn't fit exactly, or can't be read with certainty, asks as before, and every
+other check still runs:
+
+- **Saved text:** each here-document is `cat > <file> <<'EOF'` (or `>>`), and the
+  file lies in a temp, `.wt` or `.scratch` folder or in the workspace's `content/`,
+  there not in a dot or `hooks` folder. Beside it stand only an absolute `cd`,
+  `mkdir`, readers (`ls`, `cat`, `head`, `tail`, `grep`, `wc`, `echo`, `sed -n` with
+  line numbers, `git diff`, `log`, `show`, `status`, `switch`) and Node on another
+  script, with literal words, and none of them names the file or its folder.
+- **`dodd open` in the text** of a here-document that is saved or handed to Node, when
+  no shell runs in the same command.
+- **The grant source:** the command reads `pack-grant-cli.ts`, its self-test or
+  `pack-grant.mjs`, or runs the source with literal words, and has no `yes` or `confirm`.
+- **The folder `packages/activation`** in a list of packages or as its `package.json`,
+  without an approve, a restore or its source.
+
+A variable counts when the first steps of the command set it to a plain value
+(`S=C:/notes; ...`). Without its texts, such a command has at most 4000 characters.
+
+The guard also covers pack grants (owner decision Q58: agents don't grant themselves
 tools). It asks for the same kinds of call against the grant store
 `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock` (globs and the
 short name `PACK-G~1` included), and before `dodd pack-grant` (or `pack-grant.mjs`,
