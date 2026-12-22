@@ -185,7 +185,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
-  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. A Side panel does that by itself, for its own record. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
   One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
@@ -431,10 +431,25 @@ The same contract. One record, in the same elements everywhere: a column beside 
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
 
 - **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`, which only a panel with `form="page"` may leave out; the host changes its address and takes the panel away.
+  So that Back on a phone and in the browser closes the record and stays on the page: add an entry to the history when a record opens from the list, replace it when another record follows (another row, Next in Review), and
+  in `onClose` go back to the list's entry, or replace the address where there is none, as after a link from elsewhere. The panel itself never touches the history, in any of its forms. In the dashboard `useDetailParam`
+  (`apps/control-plane/lib/use-detail-param.ts`) does all of it:
+
+  ```tsx
+  const { value, open, close } = useDetailParam('task'); // ?task=ATLAS-142
+  const press = (id: string) => (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab: the browser's
+    e.preventDefault();
+    refuseSecondPress(e.nativeEvent);
+    open(id);
+  };
+  <Row title={task.title} href={`?task=${task.id}`} selected={task.id === value} linkProps={{ onClick: press(task.id) }} />
+  {value ? <SidePanel record={value} list={list} onClose={close} title={…}>…</SidePanel> : null}
+  ```
 - **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
   them. The sections and the footer are only drawn while the state is `ready`: nobody decides on a record that could not be read.
-- **Another `record`** starts at its top, with the header and the sections drawn anew: what somebody typed or was asked for one record does not stand under the next. Keep a draft in the host if it has to come back.
-  The `footer` stays: give a question or a Decision bar in it the `record` as well, so that its answer cannot reach another record.
+- **Another `record`** starts at its top, with everything in it drawn anew: what somebody typed or was asked for one record does not stand under the next. Keep a draft in the host if it has to come back.
+  An open question closes with its record and tells the host, also one whose open state you hold, and it stays closed until you have heard it.
 - **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
   to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
@@ -442,6 +457,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there, or take focus from it.
 - **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar, and `--panel-top` to that of a top bar that stays in view. The footer stands above that bar and above
   the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
+- **Beside a sheet** the page is out of reach. What a control of the record adds to the end of `body` while the sheet is open stays within reach. A menu that is drawn into a container that was in the page before is the host's part: add the container when the menu opens, or draw the menu in the panel.
 - No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
   `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
 - A Record header without a panel takes a `record` too: its key is not enough, because the missions of one project share it.

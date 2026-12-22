@@ -169,12 +169,15 @@ describe("Side panel", { concurrency: true }, () => {
   });
 
   const QUESTIONS = { footer: ["Delete", "Move", "delete"], body: ["Stop", "Stop it", "stop"] };
-  /** Asks about one record, opens another one, and answers there. The host holds whether the question is open, and does nothing about it by itself. */
-  const askThenMove = async ({ page, ex, events }, where, slow) => {
+  /**
+   * Asks about one record, opens another one, and answers there. The host holds whether the question is open, and does nothing about it by itself.
+   * `slow`: the next record is read first. `late`: the host closes a question a second after it has heard of it.
+   */
+  const askThenMove = async ({ page, ex, events }, where, { slow = false, late = false } = {}) => {
     const { panel, title, row, close } = parts(ex);
     const [ask, answer, done] = QUESTIONS[where];
     const button = (name) => panel.getByRole("button", { name, exact: true });
-    await set(page, { slow });
+    await set(page, { slow, late });
     const open = async (n) => {
       await row(n).click();
       if (slow) {
@@ -196,7 +199,7 @@ describe("Side panel", { concurrency: true }, () => {
     await asks();
     await close.click();
     await panel.waitFor({ state: "detached" });
-    await settled(page);
+    await page.clock.runFor(2000); // a late host has heard of it
     await open(2);
     const answers = async () => (await events()).filter((e) => e.startsWith(done));
     assert.deepEqual(await answers(), []);
@@ -205,10 +208,10 @@ describe("Side panel", { concurrency: true }, () => {
     assert.deepEqual(await answers(), [`${done} ATLAS-142`]);
   };
   for (const where of Object.keys(QUESTIONS)) {
-    for (const slow of [false, true]) {
-      check(`a question in the ${where} closes when another record opens${slow ? ", also when that one is read first" : ""}: the answer reaches no other record`, async (on) => {
+    for (const [when, how] of [["", {}], [", also when that one is read first", { slow: true }], [", also when the host closes it late", { late: true }], [", also when both are slow", { slow: true, late: true }]]) {
+      check(`a question in the ${where} closes when another record opens${when}: the answer reaches no other record`, async (on) => {
         await standStill(on.page);
-        await askThenMove(on, where, slow);
+        await askThenMove(on, where, how);
       });
     }
   }
@@ -216,13 +219,20 @@ describe("Side panel", { concurrency: true }, () => {
     const { page, ex, events } = on;
     const body = await examplesPage({ strict: true });
     await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
-    // The development build also comments on how other examples are drawn, such as one that takes over changed HTML on purpose. An exception still fails.
-    await page.addInitScript(() => { console.error = () => {}; });
+    // The development build has two things to say about one other example, "Opened early", which takes over changed HTML on purpose. Everything else fails.
+    await page.addInitScript(() => {
+      const say = console.error;
+      console.error = (...words) => {
+        const text = words.join(" ");
+        const known = text.startsWith("You are calling ReactDOMClient.createRoot() on a container that has already been passed") || (text.startsWith("A tree hydrated but some attributes") && text.includes("Opened early"));
+        if (!known) say(...words);
+      };
+    });
     await standStill(page);
     await page.reload();
     await ex("inline-confirm", "cost").getByRole("button", { name: "Cancel" }).waitFor();
     assert.deepEqual(await events(), []);
-    await askThenMove(on, "body", false);
+    await askThenMove(on, "body");
   });
 
   check("a held Escape leaves the field and goes no further", async ({ page, ex, events }) => {
@@ -317,6 +327,33 @@ describe("Side panel", { concurrency: true }, () => {
     await sheet.waitFor({ state: "detached" });
     await hasFocus(open, "the button");
     assert.deepEqual(await events(), ["close sheet"]);
+  });
+
+  check("two sheets: Escape closes the one on top, also with the focus in the one under it, then the other", async ({ page, ex, events }) => {
+    await standStill(page);
+    const over = ex("side-panel", "over-the-page-live");
+    await over.getByRole("button", { name: "Open ATLAS-142" }).click();
+    const lower = page.getByRole("dialog", { name: "Verify webhook retry backoff limits" });
+    const upper = page.getByRole("dialog", { name: "Rotate the staging tokens" });
+    const link = lower.getByRole("button", { name: "Open ATLAS-143" });
+    const opens = async () => {
+      await settled(page);
+      await link.click();
+      await hasFocus(upper.getByRole("heading", { level: 2 }), "the heading of the upper sheet");
+    };
+    await opens();
+    await page.keyboard.press("Escape");
+    await upper.waitFor({ state: "detached" });
+    await hasFocus(link, "what opened the upper sheet");
+    await opens();
+    await lower.getByRole("heading", { level: 2 }).focus();
+    await page.keyboard.press("Escape");
+    await upper.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["close linked", "close linked"]);
+    await page.keyboard.press("Escape");
+    await lower.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["close linked", "close linked", "close sheet"]);
+    assert.equal(await page.locator("[inert]").count(), 0);
   });
 
   check("a double click opens, closes and decides once, whatever stands under the second press", async ({ page, ex, events }) => {

@@ -171,7 +171,7 @@ function LiveReview(): ReactElement {
         record={QUEUE[at]} form="panel" takeFocus={at > 0} title={QUEUE[at]} facts={['Lesson change']} onClose={() => emit('close')}
         footer={(
           <DecisionBar
-            record={QUEUE[at]} revision={now.revision} revisionLabel={now.revision} revisionNote="An agent updated this change" onReview={(r) => emit(`review ${r}`)}
+            revision={now.revision} revisionLabel={now.revision} revisionNote="An agent updated this change" onReview={(r) => emit(`review ${r}`)}
             choices={[...LESSON.slice(0, 1), { ...LESSON[1], tone: 'destructive', confirm: 'Decline this change? It is dropped.' }, LESSON[2]]} checks={REVIEWED} note={NOTE} state={now.state} message={now.message}
             onDecide={(d) => { emit(`${d.choice} ${d.revision} ${d.checks.join()} ${d.note}`.trim()); setNow({ ...now, state: 'busy', message: undefined }); }}
             onCheck={() => emit('check')}

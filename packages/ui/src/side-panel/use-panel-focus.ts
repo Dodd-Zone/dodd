@@ -5,7 +5,12 @@ import type { PanelForm } from './use-panel-form.ts';
 
 const nowhere = () => !document.activeElement || document.activeElement === document.body;
 const FIELD = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, select, [contenteditable]:not([contenteditable=false])';
+const SHEET = '.dodd-panel[aria-modal="true"]';
 const OTHER_DIALOG = 'dialog[open], [aria-modal="true"], [popover="auto"]:popover-open, [popover=""]:popover-open';
+
+/** Whether another dialog lies over `panel`. Of two sheets it is the one that stands later in the page; a sheet always lies over a column. */
+const liesOver = (other: Element, panel: Element, form: PanelForm) =>
+  other !== panel && !other.contains(panel) && !(form === 'sheet' && other.matches(SHEET) && other.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 interface PanelFocus {
   root: RefObject<HTMLElement | null>;
@@ -66,8 +71,9 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       const panel = root.current!;
       // A key that is held down says it again and again: it left a field, and must not go on to close the panel.
       if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || !onClose) return;
-      if (!nowhere() && !panel.contains(active) && !(form === 'panel' && list?.current?.contains(active))) return;
-      if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => other !== panel && !other.contains(panel))) return;
+      // From the list too, and for a sheet from another sheet under it.
+      if (!nowhere() && !panel.contains(active) && !(form === 'panel' ? list?.current?.contains(active) : form === 'sheet' && active!.closest(SHEET))) return;
+      if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => liesOver(other, panel, form))) return;
       e.preventDefault();
       // What was typed must not go with one press: the first one only leaves the field.
       if (panel.contains(active) && active!.matches(FIELD)) target.current?.focus({ preventScroll: true });

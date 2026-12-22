@@ -175,7 +175,7 @@ const phone = (name: string, content: ReactNode): Example => ({
   ),
 });
 
-type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean }) => void };
+type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean }) => void };
 /** Takes itself away: the panel hears nothing of it. */
 function Hint(): ReactElement | null {
   const [there, setThere] = useState(true);
@@ -186,7 +186,7 @@ const ROWS = ['Verify webhook retry backoff limits', 'Rotate the staging tokens'
 function BesideAList(): ReactElement {
   const [rows, setRows] = useState(ROWS);
   const [open, setOpen] = useState<string | null>(null);
-  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean }>({});
+  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean }>({});
   const [asks, setAsks] = useState(false);
   const [stops, setStops] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -195,6 +195,8 @@ function BesideAList(): ReactElement {
   const shown = rows.find((row) => row.id === open);
   (globalThis as Live).doddPanel = (next) => setRead((before) => ({ ...before, ...next }));
   const close = () => { emit('close'); setOpen(null); setAsks(false); };
+  /** A host that keeps it elsewhere, such as in the address, closes a question a moment later. */
+  const soon = (set: (open: boolean) => void) => (next: boolean) => { if (next || !read.late) set(next); else setTimeout(set, 1000, false); };
   return (
     <div className="ex-split">
       <div ref={list} className="ex-list-of" hidden={form === 'page' && shown !== undefined}>
@@ -202,7 +204,7 @@ function BesideAList(): ReactElement {
           {rows.map((row) => (
             <Row
               key={row.id} recordKey={row.id} title={row.title} href={`#${row.id}`} selected={row.id === open}
-              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead(({ hideTitle, slow }) => ({ hideTitle, slow, state: slow ? 'loading' : undefined })); setOpen(row.id); } }}
+              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead(({ hideTitle, slow, late }) => ({ hideTitle, slow, late, state: slow ? 'loading' : undefined })); setOpen(row.id); } }}
             />
           ))}
         </RowList>
@@ -215,27 +217,29 @@ function BesideAList(): ReactElement {
           onRename={(title) => { emit(`rename ${title}`); setRead((before) => ({ ...before, title })); }}
           footer={read.footer === false ? undefined : (
             <div className="ex-end"><InlineConfirm
-              question="Move to trash?" confirmLabel="Move" tone="destructive" layout="stacked" record={shown.id} open={asks} onOpenChange={setAsks} trigger={<Button variant="destructive">Delete</Button>}
+              question="Move to trash?" confirmLabel="Move" tone="destructive" layout="stacked" open={asks} onOpenChange={soon(setAsks)} trigger={<Button variant="destructive">Delete</Button>}
               onConfirm={() => { emit(`delete ${shown.id}`); setRows(rows.filter((row) => row !== shown)); setOpen(null); setAsks(false); }}
             /></div>
           )}
         >
           <PanelSection title="Comment">{read.field === false ? null : <Textarea aria-label="Comment" rows={2} />}<div className="ex-line"><Button>Send</Button><Hint /></div></PanelSection>
           {task}
-          <PanelSection title="Session"><InlineConfirm question="Stop the session?" confirmLabel="Stop it" open={stops} onOpenChange={setStops} trigger={<Button>Stop</Button>} onConfirm={() => emit(`stop ${shown.id}`)} /></PanelSection>
+          <PanelSection title="Session"><InlineConfirm question="Stop the session?" confirmLabel="Stop it" open={stops} onOpenChange={soon(setStops)} trigger={<Button>Stop</Button>} onConfirm={() => emit(`stop ${shown.id}`)} /></PanelSection>
         </SidePanel>
       ) : null}
       <Toasts toasts={toasts} onDismiss={dismiss} label="Messages of the panel" />
     </div>
   );
 }
-/** A page without a list opens its record in a sheet, in a wide window too. */
+/** A page without a list opens its record in a sheet, in a wide window too, and another one over that. */
 function OverThePage(): ReactElement {
   const [open, setOpen] = useState(false);
+  const [linked, setLinked] = useState(false);
   return (
     <>
       <Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setOpen(true); }}>Open ATLAS-142</Button>
-      {open ? <SidePanel {...TASK} record="ATLAS-142" form="sheet" onClose={() => { emit('close sheet'); setOpen(false); }} footer={remove}>{task}</SidePanel> : null}
+      {open ? <SidePanel {...TASK} record="ATLAS-142" form="sheet" onClose={() => { emit('close sheet'); setOpen(false); }} footer={remove}>{task}<PanelSection title="Linked"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setLinked(true); }}>Open ATLAS-143</Button></PanelSection></SidePanel> : null}
+      {linked ? <SidePanel record="ATLAS-143" recordKey="ATLAS-143" title="Rotate the staging tokens" form="sheet" onClose={() => { emit('close linked'); setLinked(false); }} /> : null}
     </>
   );
 }
