@@ -136,6 +136,92 @@ flow("record.change", {}, async ({ page, phone, go }) => {
   await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [1, before], "the list knows it, too"));
 });
 
+flow("record.after-change", { kinds: ["desktop"] }, async ({ page, ctx, base, go }) => {
+  await show(ctx, base, "slow-list");
+  const next = async (row) => { await row.focus(); await page.keyboard.press("ArrowDown"); };
+  for (const [name, id, move] of [["Write the release notes, part 4", "T-0023", next], ["Move the reports to the new layout, part 4", "T-0025", () => back(page)]]) {
+    await go(`${URL_}?status=open`);
+    const total = Number((await count(page)).split(" of ")[0]);
+    const opened = await openRow(page, name);
+    await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+    await panel(page).getByRole("button", { name: "Open again" }).waitFor();
+    // The list is still being read, and Next drops that when the address changes.
+    await move(opened);
+    await page.waitForURL((url) => url.searchParams.get("task") !== id);
+    await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [0, `${total - 1} of 40`], `${id}: the row and the count are new also for somebody who moved on`));
+  }
+});
+
+flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
+  const id = "T-0027";
+  const elsewhere = (change) => page.request.post(`${base}${FROM}`, { data: { id, ...change } });
+  const save = bar(page).getByRole("button", { name: /Save|Retry/ });
+  await go(`${URL_}?task=${id}`);
+  await note(page).fill("Mine");
+  await elsewhere({ note: "From another window" });
+  // Nothing has read the record since: only the save itself can find out.
+  await save.press("Enter");
+  await bar(page).getByText("The note is now “From another window”").waitFor();
+  assert.equal((await (await page.request.get(`${base}${FROM}?id=${id}`)).json()).note, "From another window", "nothing was replaced unseen");
+  assert.equal(await note(page).inputValue(), "Mine");
+  assert.equal(await save.count(), 0, "it can't be saved before it was looked at");
+  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
+
+  // Gone meanwhile: what was typed is still there, and the panel says what happened.
+  await elsewhere({ gone: true });
+  await save.press("Enter");
+  await panel(page).getByRole("alert").filter({ hasText: "This task is not there any more" }).waitFor();
+  assert.equal(await note(page).inputValue(), "Mine");
+  await elsewhere({ gone: false });
+  await panel(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await panel(page).getByRole("alert").filter({ hasText: "not there any more" }).waitFor({ state: "detached" });
+  await save.press("Enter");
+  await bar(page).getByText("Saved", { exact: true }).waitFor();
+});
+
+flow("record.late", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(URL_);
+  const late = async (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    await new Promise((done) => setTimeout(done, 500));
+    return route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"The file is locked"}' });
+  };
+  await page.route((url) => url.pathname === FROM, late);
+  const onward = async (row) => { await row.focus(); await page.keyboard.press("ArrowDown"); };
+  const said = (text) => page.locator(".dodd-toasts").getByText(text).waitFor();
+  const first = "Move the reports to the new layout, part 3";
+  const one = await openRow(page, first);
+  await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+  await onward(one);
+  await said(`“${first}” was not changed: The file is locked`);
+  const second = "Answer the audit's questions, part 3";
+  await heading(page).getByRole("button", { name: second }).press("Enter");
+  await panel(page).getByRole("textbox", { name: "Title" }).fill("Another title");
+  await page.keyboard.press("Enter");
+  await onward(links(page).filter({ hasText: second }));
+  await said(`Could not save the title of “${second}”: The file is locked`);
+});
+
+flow("record.look", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await go(`${URL_}/T-0009`);
+  await panel(page).getByText("Step 1", { exact: true }).waitFor();
+  const at = await page.evaluate(() => {
+    const [main, header, frame, first] = ["main", ".dodd-panel > [data-part=header]", ".dodd-record-header > [data-part=frame]", ".dodd-panel-section"].map((s) => document.querySelector(s));
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.background = "var(--dodd-color-sidebar)";
+    const side = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const [a, b] = [main, header].map((e) => e.getBoundingClientRect());
+    return {
+      ground: getComputedStyle(frame).backgroundColor === side, wide: [b.left - a.left, a.left + main.clientWidth - b.right], line: getComputedStyle(frame).borderBottomWidth,
+      second: getComputedStyle(first).borderTopWidth, field: Math.max(...[...document.querySelectorAll(".dodd-record .dodd-field")].map((e) => e.offsetWidth)),
+    };
+  });
+  assert.deepEqual(at, { ground: true, wide: [0, 0], line: "1px", second: "0px", field: 760 }, "the header is a band over the whole page (frame 0054), and the fields are no wider than 760px");
+});
+
 flow("record.draft", {}, async ({ page, base, phone, go }) => {
   const [id, name] = phone ? ["T-0016", "Write the release notes, part 3"] : ["T-0017", "Check the backup of the ledger, part 3"];
   await go(URL_);
@@ -164,6 +250,28 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   await asks(page).getByRole("button", { name: "Keep editing" }).click();
   await asks(page).waitFor({ state: "detached" });
   assert.equal(new URL(page.url()).pathname, URL_);
+
+  if (!phone) {
+    await row(page, id).locator("a").first().click();
+    assert.equal(await asks(page).count(), 0, "a press on the open row changes nothing");
+    await links(page).nth(1).click();
+    await asks(page).getByRole("button", { name: "Keep editing" }).click();
+    await links(page).nth(1).focus();
+    await page.keyboard.press("ArrowDown");
+    await asks(page).getByRole("button", { name: "Keep editing" }).click();
+    // A page that opens by itself once something was captured.
+    await page.route("**/api/inbox", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"id":"x","title":"A thought"}' }));
+    await page.getByRole("button", { name: "Capture" }).click();
+    await page.getByRole("button", { name: "More options" }).click();
+    await page.locator("#capture-title-input").fill("A thought");
+    await page.locator("#capture-submit").click();
+    await asks(page).getByRole("button", { name: "Keep editing" }).click();
+    await asks(page).waitFor({ state: "detached" });
+    const [closing] = await Promise.all([page.waitForEvent("dialog"), page.close({ runBeforeUnload: true })]);
+    assert.equal(closing.type(), "beforeunload", "closing the window asks, too");
+    await closing.dismiss();
+    assert.deepEqual([new URL(page.url()).pathname, query(page).get("task"), await note(page).inputValue()], [URL_, id, "please refuse this"]);
+  }
 
   // Changed elsewhere meanwhile: named, and only replaced on purpose.
   await page.request.post(`${base}${FROM}`, { data: { id, note: "From another window" } });
@@ -198,11 +306,15 @@ flow("record.rename", { kinds: ["desktop"] }, async ({ page, go }) => {
   };
   await edit("Remove the old importer, part 3", "please refuse");
   await field.press("Enter");
-  await panel(page).getByText("The file is locked").waitFor();
+  await panel(page).getByText("Could not save the title: The file is locked").waitFor();
   assert.equal(await field.inputValue(), "please refuse");
   await field.fill("Remove the importer");
   await page.goBack();
   await row(page, "T-0021").filter({ hasText: "Remove the importer" }).waitFor();
+  // An agent's task keeps its title.
+  await openRow(page, "Write the release notes");
+  await panel(page).getByText("Step 1", { exact: true }).waitFor();
+  assert.equal(await heading(page).getByRole("button").count(), 0);
 });
 
 flow("record.page", {}, async ({ page, ctx, base, phone, go }) => {
@@ -214,6 +326,7 @@ flow("record.page", {}, async ({ page, ctx, base, phone, go }) => {
   await expectAccessible(page);
   await go(`${URL_}/gone%20for%20good`);
   await page.getByText("No task called “gone for good”").waitFor();
+  assert.equal(await page.getByRole("link", { name: "All tasks" }).locator("svg").count(), 0, "it does not open anything larger");
   await page.getByRole("link", { name: "All tasks" }).click();
   await page.waitForURL(`**${URL_}`);
   await show(ctx, base, "failed");
@@ -230,10 +343,15 @@ flow("record.first-load", {}, async ({ page, ctx, base }) => {
     globalThis.shift = 0;
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
-  for (const address of [`${URL_}?task=T-0002`, `${URL_}/T-0002`]) {
+  // The middle of the title's words.
+  const title = () => heading(page).locator("[data-part=name]").evaluate((e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; });
+  for (const address of [`${URL_}?task=T-0003`, `${URL_}/T-0003`]) {
     await page.goto(address, { waitUntil: "commit" });
     await panel(page).locator(".dodd-skeleton").waitFor();
+    const before = address.includes("?") ? await eventually(async () => { assert.match(await heading(page).textContent(), /Check the backup/); return title(); }) : null;
     await panel(page).getByText("Step 1", { exact: true }).waitFor();
+    if (before !== null) assert.ok(Math.abs((await title()) - before) <= 1, "a title that can be renamed stays where it was");
+    await page.waitForTimeout(300); // the browser tells of a shift a moment after it
     const shift = await page.evaluate(() => globalThis.shift);
     assert.ok(shift < 0.05, `${address}: layout shift ${shift}`);
   }

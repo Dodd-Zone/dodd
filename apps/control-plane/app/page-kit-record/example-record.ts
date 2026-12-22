@@ -1,5 +1,5 @@
 // Made-up records that open beside their list, for the example of the page kit. What is changed lives as long as the server.
-// The cookie `dodd-example` says how the record is read: "slow", "failed" or as it is. T-0004 can be read only in part.
+// The cookie `dodd-example` says how it is read: "slow" (the record), "slow-list", "failed" or as it is. T-0004 can be read only in part.
 
 import { cookies } from "next/headers";
 import { exampleTask, type ExampleTask } from "@/app/page-kit/example-data";
@@ -11,7 +11,7 @@ export interface ExampleRecord extends ExampleTask {
   place: string;
   steps: string[];
 }
-type Change = Partial<Pick<ExampleRecord, "title" | "note" | "place" | "status">>;
+type Change = Partial<Pick<ExampleRecord, "title" | "note" | "place" | "status">> & { gone?: boolean };
 
 const changes = ((globalThis as { doddExampleRecords?: Map<string, Change> }).doddExampleRecords ??= new Map());
 const all = (): ExampleRecord[] => Array.from({ length: 40 }, (_, i) => {
@@ -19,19 +19,22 @@ const all = (): ExampleRecord[] => Array.from({ length: 40 }, (_, i) => {
   return { ...task, note: "Ask the bank first.", place: "Room 4", steps: Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`), ...changes.get(task.id) };
 });
 
-export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, () => ({ rows: all() }));
+export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, async () => {
+  if ((await cookies()).get("dodd-example")?.value === "slow-list") await new Promise((done) => setTimeout(done, 1200));
+  return { rows: all() };
+});
 
 export const loadExampleRecord = recordLoader<ExampleRecord>("example-record", async (id) => {
   const state = (await cookies()).get("dodd-example")?.value;
   if (state === "slow") await new Promise((done) => setTimeout(done, 1500));
   if (state === "failed") throw new Error("The file is locked");
-  const found = all().find((r) => r.id === id);
+  const found = changes.get(id)?.gone ? null : all().find((r) => r.id === id);
   return found ? { ...found, partial: id === "T-0004" ? [{ name: "steps.yaml", reason: "Line 3 is not valid YAML" }] : [] } : null;
 });
 
-/** Null when it is done, else why not. A note or a title with the word "refuse" is refused. */
+/** Null when it is done, else why not. A note or a title with the word "refuse" is refused. `gone` takes a record away, and gives it back. */
 export function changeExampleRecord(id: string, change: Change): string | null {
-  if (!all().some((r) => r.id === id)) return "The task is gone";
+  if (!all().some((r) => r.id === id) || (changes.get(id)?.gone && change.gone === undefined)) return "The task is gone";
   if ([change.note, change.title].some((text) => text?.includes("refuse"))) return "The file is locked";
   changes.set(id, { ...changes.get(id), ...change });
   return null;

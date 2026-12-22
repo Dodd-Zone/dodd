@@ -75,15 +75,29 @@ export async function expectRecord(page, go, { url, param, name, noun, from, pho
     await eventually(async () => assert.deepEqual([page.url(), await focused(page), await scrolled(page)], [list, await row.textContent(), top], `${way} leads to the same place`));
   }
 
-  // From a link: Back leaves the page, and the cross stays on it.
+  // From a link, in a window where nothing came before: closing stays on the page, and Back leaves it.
   const link = new URL(list);
   link.searchParams.set(param, id);
-  await go(link.href);
-  await heading(page).filter({ hasText: name }).waitFor();
+  for (const [way, leave] of Object.entries({
+    "the cross": (tab) => (phone ? tab.locator(".topbar [data-part='back']") : panel(tab).getByRole("button", { name: "Close panel" })).click(),
+    Back: (tab) => tab.goBack(),
+  })) {
+    const tab = await page.context().newPage();
+    await tab.goto("about:blank");
+    await tab.goto(link.href, { waitUntil: "load" });
+    await heading(tab).filter({ hasText: name }).waitFor();
+    await settled(tab);
+    assert.equal(await heading(tab).evaluate((h) => h === document.activeElement), false, "nobody has asked for the focus");
+    await leave(tab);
+    await eventually(async () => assert.equal(tab.url(), way === "Back" ? "about:blank" : list, `${way}, from a link`));
+    if (way !== "Back") await panel(tab).waitFor({ state: "detached" });
+    await tab.close();
+  }
 
   link.searchParams.set(param, "gone-for-good");
   await go(link.href);
   await panel(page).getByText(`No ${noun} called “gone-for-good”`).waitFor();
+  assert.equal(await panel(page).getByRole("link", { name: "Open full page" }).count(), 0, "there is no page of it either");
 
   link.searchParams.set(param, id);
   await whileFailing(page, from, async () => {
