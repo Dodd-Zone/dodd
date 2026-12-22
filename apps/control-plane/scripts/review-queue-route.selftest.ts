@@ -10,6 +10,7 @@
 //
 //   node --conditions=react-server --import tsx scripts/review-queue-route.selftest.ts
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -162,7 +163,7 @@ async function main() {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
-      "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
+      "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "currentSetPreview"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
@@ -208,7 +209,7 @@ async function main() {
     assert.deepEqual(dates, [...[...dated].sort(), null, null]);
     assert.deepEqual(queue.items.slice(0, 5).map((i) => i.id), ["candidate:c-new", "proposal:p-1", "candidate:c-known", "proposal:p-2", "inbound:feed/deploy-1"]);
     assert.deepEqual(queue.held.map((i) => i.id), ["candidate:c-held"]);
-    assert.deepEqual(byId(`update:AA/${moved.id}`).actions.map((a) => a.id), ["decline"], "an update whose base changed can still be declined");
+    assert.deepEqual(byId(`update:AA/${moved.id}`).actions.map((a) => a.id), ["decline", "ask-changes"], "an update whose base changed can still be declined");
     assert.equal(queue.count, queue.items.length);
     assert.deepEqual(queue.notices, []);
   });
@@ -268,8 +269,8 @@ async function main() {
       question: (i) => put(`.dodd/decisions/${ref(i)}.json`, { ...JSON.parse(read(`.dodd/decisions/${ref(i)}.json`)), question: "Something else?" }),
       candidate: (i) => editItem(".dodd/lessons/queue.json", ref(i), (x) => { x.draft.summary += " Really."; }),
       lesson: (i) => lessonFile(ref(i), "guard: ask\n"),
-      // An update whose file changed can still be declined.
-      update: (_, action) => { if (action === "decline") return false; for (const s of sources) put(`content/${s.path}`, "# Notes\nAnother edit.\n"); },
+      // An update whose file changed can still be declined, and changes can be asked for.
+      update: (_, action) => { if (action !== "apply") return false; for (const s of sources) put(`content/${s.path}`, "# Notes\nAnother edit.\n"); },
       // A revision that is returned to never changes.
       activation: (i) => (i.id.endsWith("|restore") ? false : i.id.includes("check:") ? activation.observeCheck(workspace, { key: "check:AA/main", commands: [{ label: "verify", command: "pnpm test --all" }] }) : skill("one", "Third.")),
       proposal: (i) => editItem(".dodd/proposals/queue.json", ref(i), (x) => { x.draft.summary += " Really."; }),
@@ -286,7 +287,7 @@ async function main() {
       // The same decision twice is one, so the other one came first. The file of the moved one changed, so it can't be applied.
       update: (i, action) => {
         if (action === "decline") return i.id.endsWith(moved.id) ? false : context.applyUpdate({ project: "AA", proposalId: proposed.id, reviewedDigest: proposed.nextDigest, confirmed: true });
-        context.declineUpdate({ project: "AA", proposalId: proposed.id, expected: proposed.nextDigest });
+        for (const p of [proposed, moved]) context.declineUpdate({ project: "AA", proposalId: p.id, expected: p.nextDigest });
       },
       activation: (i) => {
         const group = ref(i).replace("|restore", "");
@@ -375,7 +376,7 @@ async function main() {
     assert.deepEqual([r.status, r.body.reason, /Reconcile/.test(String(r.body.error))], [409, undefined, true]);
     assert.deepEqual(changed(before, snapshot()), []);
     fs.rmSync(at(`.dodd/knowledge-updates/${set.id}.receipt.json`));
-    assert.deepEqual((await full(`update:BB/${set.id}`)).item.actions.map((a) => a.id), ["apply", "decline"]);
+    assert.deepEqual((await full(`update:BB/${set.id}`)).item.actions.map((a) => a.id), ["apply", "decline", "ask-changes"]);
     assert.equal((await send(interrupted)).status, 200);
     const page = (await import("../lib/review-index")).updateWord, listed = context.listAllUpdates().updates.find((u) => u.id === set.id)!;
     assert.deepEqual([page(listed).word, listed.declined?.reason, listed.declined?.by], ["Declined", null, "me"], "the set as a whole");
@@ -436,11 +437,53 @@ async function main() {
     }
     assert.deepEqual(changed(before, snapshot()), []);
   });
+  await check("Ask for changes: the item waits as before, the note is on it and where its agent reads it; a second one replaces it, a new version starts without", async () => {
+    const clean = snapshot(), cli = (script: string, ...args: string[]) => {
+      const r = spawnSync(process.execPath, [path.join(APP, "..", "..", "ops", "scripts", script), ...args, "--ws", workspace], { encoding: "utf8", windowsHide: true });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    const agentReads: Record<string, () => string> = {
+      candidate: () => cli("lessons.mjs", "queue"), proposal: () => cli("proposals.mjs", "list") + cli("proposals.mjs", "show", "p-1"),
+      update: () => JSON.stringify([context.getUpdate({ project: "AA", proposalId: proposed.id }), context.listUpdates({ project: "AA" })]),
+    };
+    for (const id of ["candidate:c-new", "candidate:c-held", "proposal:p-1", `update:AA/${proposed.id}`]) {
+      const of = async () => { const q = await loadReviewQueue(); return { count: q.count, item: [...q.items, ...q.held].find((i) => i.id === id)! }; };
+      const before = await of(), ask = before.item.actions.find((a) => a.id === "ask-changes")!, seen = agentReads[before.item.kind];
+      const send1 = await send(reviewRequest(ask, { note: "Name the file." })), first = send1.body.changesAsked as { note: string; at: string };
+      assert.deepEqual([send1.status, send1.body.id, first.note], [200, id, "Name the file."], JSON.stringify(send1.body));
+      assert.ok(changed(clean, snapshot()).every((f) => /^\.dodd\/(lessons|proposals|knowledge-updates)\//.test(f)), "beside the item, nowhere else");
+      const now = await of();
+      assert.deepEqual([now.count, { ...now.item, changesAsked: null }], [before.count, before.item], "the same item, the same version, still waiting");
+      assert.deepEqual([now.item.changesAsked, (await full(id)).item.changesAsked], [first, first]);
+      if (id !== "candidate:c-held") assert.match(seen(), /Name the file\./);
+      assert.equal((await send(reviewRequest(ask, { note: "Shorter, please." }))).status, 200, "it is still the version that was shown");
+      assert.equal((await of()).item.changesAsked?.note, "Shorter, please.");
+      if (id !== "candidate:c-held") assert.ok(!seen().includes("Name the file."), "agents get the last one");
+      assert.ok([...snapshot()].some(([f, { bytes }]) => f.startsWith(".dodd/") && bytes.includes("Name the file.") && bytes.includes("Shorter, please.")), "both are kept");
+      if (!id.startsWith("update")) {
+        editItem(id.startsWith("proposal") ? ".dodd/proposals/queue.json" : ".dodd/lessons/queue.json", ref(before.item), (x) => { x.draft.summary += " In a.md."; });
+        const next = (await of()).item, bound = (i: Item) => { const c = i.actions.find((a) => a.id === "ask-changes")!.call; return "body" in c && c.body.expected; };
+        assert.deepEqual([next.changesAsked, bound(next) === bound(before.item)], [null, false], "a new version");
+      }
+      restore(clean);
+    }
+    for (const [body, error] of [[{ id: `question:${byTask.id}`, note: "x" }, /only\.$/], [{ id: "lesson:alpha", note: "x" }, /only\.$/], [{ id: "proposal:p-1" }, /The note is required/], [{ id: "proposal:p-1", note: "x".repeat(801) }, /at most 800 characters; this one has 801/]] as [object, RegExp][]) {
+      const r = await send({ path: "/api/review/ask-for-changes", body: { expected: BASE, ...body } });
+      assert.equal(r.status, 400);
+      assert.match(String(r.body.error), error);
+    }
+    const interrupted = await send({ path: "/api/review/ask-for-changes", body: { id: `update:BB/${set.id}`, expected: set.revisionSetDigest, note: "x" } });
+    assert.deepEqual([interrupted.status, interrupted.body.reason, /finish it first/.test(String(interrupted.body.error))], [409, undefined, true]);
+    assert.deepEqual(changed(clean, snapshot()), []);
+  });
   await check("no other caller writes there: no browser, another origin, another site, a host that isn't trusted", async () => {
     process.env.DODD_ALLOW_REMOTE_WRITES = "1"; // it opens the writes that need no click, never these
     const before = snapshot(), bare = { host: HOST, "content-type": "application/json" };
     try {
-      for (const call of [{ path: "/api/review/reject-several", body: { items: [shown("proposal:p-1")], reason: "x" } }]) {
+      const asks = ["candidate:c-new", "proposal:p-1", `update:AA/${proposed.id}`].map((id) => reviewRequest(byId(id).actions.find((a) => a.id === "ask-changes")!, { note: "x" }));
+      const decline = reviewRequest(byId(`update:AA/${proposed.id}`).actions.find((a) => a.id === "decline")!);
+      for (const call of [{ path: "/api/review/reject-several", body: { items: [shown("proposal:p-1")], reason: "x" } }, decline, ...asks]) {
         for (const headers of [bare, { ...bare, origin: `http://${HOST}` }, { ...bare, "sec-fetch-site": "same-origin" }, { ...BROWSER, origin: "http://localhost:38472" }, { ...BROWSER, "sec-fetch-site": "cross-site" }, { ...BROWSER, host: "dodd.example", origin: "http://dodd.example" }] as Record<string, string>[]) {
           const r = await send(call, headers);
           assert.deepEqual([r.status, r.body.code], [403, "browser-only"], `${call.path} ${JSON.stringify(headers)}`);
@@ -916,10 +959,10 @@ async function main() {
     const clean = snapshot();
     editItem(".dodd/lessons/queue.json", "c-new", (x) => Object.assign(x, { source: { kind: "memory", path: "memory/port.md", memFile: at("memory/port.md") } }));
     const before = (await loadReviewQueue()).items.find((i) => i.id === "candidate:c-new")!;
-    assert.deepEqual([before.risk, before.actions.map((a) => a.id)], ["outside", ["accept", "merge", "reject"]]);
+    assert.deepEqual([before.risk, before.actions.map((a) => a.id)], ["outside", ["accept", "merge", "reject", "ask-changes"]]);
     put(".dodd/staging.json", {});
     const q = await loadReviewQueue(), item = q.items.find((i) => i.id === "candidate:c-new")!;
-    assert.deepEqual([item.state.word, item.actions.map((a) => a.id)], ["Not on a staging copy", ["reject"]]);
+    assert.deepEqual([item.state.word, item.actions.map((a) => a.id)], ["Not on a staging copy", ["reject", "ask-changes"]]);
     assert.equal((await send(reviewRequest(before.actions[0]))).status, 403);
     assert.equal((await send(reviewRequest(item.actions[0]))).status, 200);
     assert.ok(q.items.filter((i) => i.kind === "proposal").every((i) => !i.actions.some((a) => a.id.startsWith("issue"))), "and nothing can be posted");

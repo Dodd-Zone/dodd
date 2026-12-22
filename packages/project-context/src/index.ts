@@ -14,6 +14,7 @@ import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type Tas
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { discoveryBudget } from "./discovery.ts";
+import { addNote, lastNote, NOTES_MAX_BYTES, type ChangesAsked } from "./changes-asked.ts";
 import { createReceipt } from "./receipt-file.ts";
 
 export const REGISTRY_FILE = "project-context.yaml";
@@ -123,10 +124,13 @@ export interface UpdateSummary {
   status: "proposed" | "conflict" | "interrupted" | "applied" | "declined" | "unavailable"; appliedAt?: string;
   /** With status "declined". */
   declined?: UpdateDecline;
+  /** What the owner asked to change in one that waits. */
+  changesAsked?: ChangesAsked;
 }
+export type { ChangesAsked };
 /** The owner's decision not to apply an update. `reason`: null without one. `by`: "me" from the dashboard's own page, else null. */
 export interface UpdateDecline { at: string; reason: string | null; by: string | null }
-/** The longest reason of a decision, as for lessons and ideas (NOTE_MAX there). A longer one is refused, never cut. */
+/** The longest reason or note of the owner, as for lessons and ideas (NOTE_MAX there). A longer one is refused, never cut. */
 export const DECISION_NOTE_MAX = 800;
 /** An update summary that says which project it belongs to (listAllUpdates). */
 export interface ProjectUpdateSummary extends UpdateSummary {
@@ -1075,6 +1079,30 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (!first) throw new ProjectContextError("update_busy", "Another decision on this update is in progress; try again.");
     return answer(u, first, true);
   }
+  const notesOf = (id: string) => { const file = stateFile(id, ".changes-asked.jsonl"); return fs.existsSync(file) ? textOf(readBounded(file, NOTES_MAX_BYTES).bytes) : ""; };
+  /** What the owner said about it, as a part of what a read returns: its decline, or while nobody decided it what should change. */
+  function ownersWord(id: string, digest: string, declined: UpdateDecline | undefined, receipt: object | undefined): Pick<UpdateSummary, "declined" | "changesAsked"> {
+    if (declined || receipt) return declined ? { declined } : {};
+    try { const note = lastNote(notesOf(id), digest); return note ? { changesAsked: note } : {}; } catch { return {}; } // a file that can't be read never hides the update
+  }
+  /** The owner asks for changes to an update that nobody decided, from the Review page only (no MCP tool calls this). It
+   *  decides nothing: the update waits as before. An agent reads the note with the update (getUpdate, listUpdates), and
+   *  answers with a new proposal. The same note again changes nothing. */
+  function askUpdateChanges(args: { project: string; proposalId: string; expected: string; note: string }): ChangesAsked {
+    const note = args.note.trim();
+    if (!note) throw new ProjectContextError("input_invalid", "A note is required: what should change.");
+    if (note.length > DECISION_NOTE_MAX) throw new ProjectContextError("input_invalid", `The note must be at most ${DECISION_NOTE_MAX} characters; this one has ${note.length}.`);
+    const u = getStoredUpdate(args);
+    if (u.digest !== args.expected) throw new ProjectContextError("update_conflict", "The reviewed revision does not match this proposal. The note wasn't stored.");
+    if (u.declined || u.receipt) throw new ProjectContextError("update_conflict", u.receipt?.status === "intent" ? "Applying this update was interrupted: finish it first." : "This update was decided already, so no agent would read the note.");
+    let stored: string;
+    try { stored = notesOf(u.id); } catch { throw new ProjectContextError("update_unavailable", "The notes of this update cannot be read safely."); }
+    const last = lastNote(stored, u.digest), asked = { note, at: now().toISOString() };
+    if (last?.note === note) return last;
+    if (Buffer.byteLength(stored) > NOTES_MAX_BYTES - 8192) throw new ProjectContextError("input_invalid", "This update has too many notes. Decline it and ask for a new proposal.");
+    addNote(stateFile(u.id, ".changes-asked.jsonl"), { ...asked, shown: u.digest });
+    return asked;
+  }
   /** The changed block of one file, cut to what a reviewer can read; `truncated` means the review would be partial. */
   function diffOf(beforeText: string, afterText: string) {
     const before = beforeText.split("\n"), after = afterText.split("\n");
@@ -1090,7 +1118,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { id: record.id, project: record.project, projects, shared: projects.length > 1, ...(global ? { global: true as const, exceptProjects: global.exceptProjects } : {}), sourceId: record.sourceId, path: record.path, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}),
       baseDigest: record.baseDigest, nextDigest: record.nextDigest, currentDigest: currentHash,
       status: (declined ? "declined" : receipt?.status === "applied" ? "applied" : receipt?.status === "intent" ? "interrupted" : currentHash !== record.baseDigest ? "conflict" : "proposed") as UpdateSummary["status"],
-      appliedAt: receipt?.appliedAt, ...(declined ? { declined } : {}), diff: diffOf(record.before, record.after) };
+      appliedAt: receipt?.appliedAt, ...ownersWord(record.id, record.nextDigest, declined, receipt), diff: diffOf(record.before, record.after) };
   }
   function proposeUpdate(args: { project: string; sourceId: string; expectedDigest: string; text: string; reason: string; origin?: string } & Omit<ProjectSignals, "project">, carried?: Evidence) {
     if (typeof args.text !== "string" || Buffer.byteLength(args.text) > MAX_SOURCE_BYTES || args.text.includes("\0") || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(args.text) || typeof args.reason !== "string" || !args.reason.trim() || args.reason.length > 2000) throw new ProjectContextError("input_invalid", "A valid text update of at most 1 MiB and a reason of at most 2000 characters are required.");
@@ -1158,7 +1186,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       const contradicted = files.some((f) => f.currentDigest === f.baseDigest) || !files.some((f) => f.currentDigest === f.nextDigest);
       const status = declined ? "declined" : receipt?.status === "applied" || receipt?.status === "reconciled" ? (contradicted ? "conflict" : "applied") : receipt?.status === "intent" ? "interrupted" : files.some((f) => f.currentDigest !== f.baseDigest) ? "conflict" : "proposed";
       const currentRevisionSetDigest = revisionSetDigest(files.map((file) => ({ path: file.path, nextDigest: file.currentDigest })));
-      return { id: related.record.id, project: related.record.project, reason: related.record.reason, createdAt: related.record.createdAt, ...(related.record.origin ? { origin: related.record.origin } : {}), revisionSetDigest: related.record.revisionSetDigest, currentRevisionSetDigest, status, files, receipt: receipt ?? null, ...(declined ? { declined } : {}) };
+      return { id: related.record.id, project: related.record.project, reason: related.record.reason, createdAt: related.record.createdAt, ...(related.record.origin ? { origin: related.record.origin } : {}), revisionSetDigest: related.record.revisionSetDigest, currentRevisionSetDigest, status, files, receipt: receipt ?? null, ...ownersWord(related.record.id, related.record.revisionSetDigest, declined, receipt) };
     } catch (error) {
       if (!(error instanceof ProjectContextError) || error.code !== "update_unavailable") throw error;
     }
@@ -1195,15 +1223,16 @@ export function createProjectContextService(options: { workspaceRoot: string; no
        if (record.project !== p.key) continue;
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
-       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, declined: UpdateDecline | undefined;
+       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, declined: UpdateDecline | undefined, changesAsked: ChangesAsked | undefined;
        try {
          declined = declineOf(record.id, shownAs(record)); // whatever became of its source
          const u = declined ? { status: "declined", files: [] } : getUpdate({ project: p.key, proposalId: record.id });
          status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt;
+         if ("changesAsked" in u) changesAsked = u.changesAsked;
        } catch { /* unavailable */ }
        const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
        const recordPath = "files" in record ? record.files[0].path : record.path;
-       updates.push({ id: record.id, sourceId, path: recordPath, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(declined ? { declined } : {}) });
+       updates.push({ id: record.id, sourceId, path: recordPath, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(declined ? { declined } : {}), ...(changesAsked ? { changesAsked } : {}) });
     }
     return { project: p, updates, total, truncated };
   }
@@ -1249,8 +1278,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
-      const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; else receipt = u.receipt?.status; review = reviewOf(u); };
-      let declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
+      const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; else receipt = u.receipt?.status; review = reviewOf(u); changesAsked = u.changesAsked; };
+      let changesAsked: ChangesAsked | undefined, declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
       try { declined = declineOf(record.id, shownAs(record)); } catch { /* the read says so */ }
       if (declined) status = "declined"; // whatever became of its source
       else try { read(quick()); } catch { try { read(complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
@@ -1261,7 +1290,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
       const recordPath = "files" in record ? record.files[0].path : record.path;
       const paths = "files" in record ? record.files.map((file) => file.path) : [record.path];
-      updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}) });
+      updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}), ...(changesAsked ? { changesAsked } : {}) });
     }
     return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(undecided.unavailable || undecided.unregistered ? { undecided } : {}) };
   }
@@ -1453,7 +1482,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     });
     return { registryPresent: s.registryPresent, discovery: s.registry.discover.frontmatter ? "frontmatter" as const : "off" as const, discoveryTruncated: s.discoveryTruncated, projects, listed };
   }
-  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, listUpdates, listAllUpdates, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
+  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, askUpdateChanges, listUpdates, listAllUpdates, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }

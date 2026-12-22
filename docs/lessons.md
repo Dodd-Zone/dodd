@@ -686,6 +686,8 @@ doesn't have them.
   digest of the version it is about (`shown`); `history` holds every one. Read it with
   `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
   the candidate's source is edited, the revision reads as new, with the note in its history.
+  Agents get the note from `lessons.mjs queue` and `proposals.mjs list` / `show`, which print it
+  with the item while it waits; `dodd:improve` and `dodd:maintain` read those and answer it.
 
 **Needs you** shows:
 - the number of candidates waiting;

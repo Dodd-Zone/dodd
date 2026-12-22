@@ -481,5 +481,33 @@ try {
     assert.equal(f.service.declineUpdate({ ...args, reason: "€".repeat(800) }).declined.reason?.length, 800);
     assert.equal(f.service.getStoredUpdate(args).declined?.reason?.length, 800);
   });
+  test("a note asks for changes and decides nothing: agents read the last one while the update waits, and all are kept", () => {
+    const f = relatedFixture(), p = f.propose(), before = contentOf(f.root);
+    for (const [id, digest] of [[p.id, p.nextDigest], [f.proposal.id, f.proposal.revisionSetDigest]]) {
+      const args = { project: "AA", proposalId: id, expected: digest }, file = path.join(f.root, ".dodd/knowledge-updates", `${id}.changes-asked.jsonl`);
+      const reads = () => [f.service.getUpdate(args), f.service.listUpdates({ project: "AA" }).updates.find((u) => u.id === id)!, f.service.listAllUpdates().updates.find((u) => u.id === id)!].map((u) => [u.status, u.changesAsked]);
+      fails(() => f.service.askUpdateChanges({ ...args, note: "x", expected: hash("other") }), "update_conflict");
+      assert.throws(() => f.service.askUpdateChanges({ ...args, note: " " }), /A note is required/);
+      assert.throws(() => f.service.askUpdateChanges({ ...args, note: "a".repeat(801) }), /at most 800 characters; this one has 801/);
+      assert.equal(fs.existsSync(file), false);
+      const first = f.service.askUpdateChanges({ ...args, note: " Say why. " });
+      assert.equal(first.note, "Say why.");
+      assert.deepEqual(reads(), Array(3).fill(["proposed", first]));
+      const once = fs.readFileSync(file, "utf8");
+      assert.deepEqual([f.service.askUpdateChanges({ ...args, note: "Say why." }), fs.readFileSync(file, "utf8")], [first, once], "the same note again");
+      fs.appendFileSync(file, '{"note":"cut o'); // a crash while writing
+      const second = f.service.askUpdateChanges({ ...args, note: "€".repeat(800) });
+      assert.deepEqual(reads(), Array(3).fill(["proposed", second]));
+      assert.match(fs.readFileSync(file, "utf8"), /Say why\./, "the first one is kept");
+      fs.writeFileSync(file, "x".repeat(513 * 1024));
+      assert.deepEqual(reads(), Array(3).fill(["proposed", undefined]), "a file that can't be read hides no update");
+      fails(() => f.service.askUpdateChanges({ ...args, note: "Again." }), "update_unavailable");
+      fs.writeFileSync(file, once);
+      f.service.declineUpdate(args);
+      assert.deepEqual(reads(), Array(3).fill(["declined", undefined]));
+      fails(() => f.service.askUpdateChanges({ ...args, note: "Too late." }), "update_conflict");
+      assert.deepEqual(contentOf(f.root), before);
+    }
+  });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

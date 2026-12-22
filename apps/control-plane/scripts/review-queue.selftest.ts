@@ -40,7 +40,9 @@ const proposal = (item: object = {}, more: Partial<ProposalRecord> = {}): Review
 } });
 const inbound = (more: Partial<InboundRecord> = {}): ReviewRecord => ({ kind: "inbound", record: { source: "feed", sourceLabel: "Feed", key: "a:b/1", title: "Approve the deploy", ask: "Approve", url: "https://example.org/1", activityAt: DAY(6), ...more } });
 
-const ids = (r: ReviewRecord) => reviewItem(r).actions.map((a) => a.id);
+/** What decides the item. "Ask for changes" doesn't; it has a check of its own. */
+const decides = (actions: ReviewAction[]) => actions.map((a) => a.id).filter((id) => id !== "ask-changes");
+const ids = (r: ReviewRecord) => decides(reviewItem(r).actions);
 const action = (r: ReviewRecord, id: string) => reviewItem(r).actions.find((a) => a.id === id)!;
 const bodyOf = (a: ReviewAction) => ("href" in a.call ? {} : a.call.body);
 
@@ -115,13 +117,13 @@ check("candidates: Accept or Merge as the main choice, held ones admit first and
   assert.deepEqual(ids(candidate({}, { valid: false })), ["merge", "reject"]);
   assert.match(reviewItem(candidate()).effect, /approves it/);
   for (const held of [false, true]) assert.equal(reviewItem(candidate({}, { held, lessonsOn: false })).effect, "Writes the lesson. Agents get it only once lessons are switched on.");
-  for (const a of reviewItem(candidate()).actions) assert.deepEqual(bodyOf(a), { cid: "c1", action: a.id, expected: D("2") });
+  for (const a of reviewItem(candidate()).actions.slice(0, 3)) assert.deepEqual(bodyOf(a), { cid: "c1", action: a.id, expected: D("2") });
   const merge = action(candidate({}, { exists: true, target: ALPHA }), "merge");
   assert.deepEqual([merge.primary, merge.target, merge.effect, bodyOf(merge).into], [true, ALPHA, 'Adds the source to the lesson "Alpha", without a new lesson.', undefined], "the target is named, and the click still has to give it");
   assert.equal(action(candidate(), "merge").target, undefined);
   const held = reviewItem(candidate({}, { held: true }));
-  assert.deepEqual(held.actions.map((a) => a.id), ["accept", "merge"]);
-  for (const a of held.actions) assert.deepEqual(a.first, { method: "POST", path: "/api/lessons/candidates", body: { cid: "c1", action: "admit", expected: D("2") } });
+  assert.deepEqual(decides(held.actions), ["accept", "merge"]);
+  for (const a of held.actions.slice(0, 2)) assert.deepEqual(a.first, { method: "POST", path: "/api/lessons/candidates", body: { cid: "c1", action: "admit", expected: D("2") } });
   assert.deepEqual([held.rejectTogether, reviewItem(candidate()).rejectTogether, reviewItem(proposal()).rejectTogether, reviewItem(question()).rejectTogether], [false, true, true, false]);
   assert.equal(reviewItem(candidate({ source: { kind: "memory", path: "m.md" } })).risk, "outside");
   for (const id of ["accept", "merge"]) assert.match(action(candidate({ source: { kind: "memory", path: "m.md" } }), id).effect, / The memory file it came from is replaced by a pointer to the lesson\.$/);
@@ -142,9 +144,23 @@ check("a candidate that reaches every session, or that guards, says so, and Acce
   assert.equal(reviewRequest(both.actions[0], { reviewed: true }).body.action, "accept");
 });
 
+check("Ask for changes: on a candidate, an idea and an update that an agent can read, never the main or the only choice; the note is on the item", () => {
+  const offered = (r: ReviewRecord) => reviewItem(r).actions.find((a) => a.id === "ask-changes");
+  for (const [r, expected] of [[candidate(), D("2")], [candidate({}, { held: true }), D("2")], [proposal(), D("4")], [update("proposed", {}), D("c")], [update("conflict", { changedElsewhere: true }), D("c")]] as [ReviewRecord, string][]) {
+    const i = reviewItem(r), a = offered(r)!;
+    assert.deepEqual([a.primary, a.needs, a.first, i.changesAsked], [false, ["note"], undefined, null], i.id);
+    assert.deepEqual(reviewRequest(a, { note: " Name the log. " }), { method: "POST", path: "/api/review/ask-for-changes", body: { id: i.id, expected, note: "Name the log." } });
+    assert.throws(() => reviewRequest(a, { note: " " }), /missing: note/);
+    assert.match(a.effect, /^Keeps your note with it for the next agent that .*\. It waits here as before\.$/);
+  }
+  const memory = { source: { kind: "memory", path: "m.md" } };
+  for (const r of [question(), lesson(), group("change"), inbound(), update("interrupted", {}), update("interrupted", { set: true }), update("unavailable", undefined, { declinable: { digest: D("c"), set: false } }), candidate(memory, { staging: true, held: true })]) assert.equal(offered(r), undefined, reviewItem(r).id);
+  const asked = { note: "Name the log.", at: DAY(8) };
+  for (const r of [candidate({}, { changesAsked: asked }), proposal({}, { changesAsked: asked }), update("proposed", {}, { changesAsked: asked })]) assert.deepEqual([reviewItem(r).changesAsked, reviewItem(r).decidable, buildReviewQueue({ records: [r] }).count], [asked, true, 1]);
+});
 check("on a staging copy a candidate from a memory file can only be rejected, and its state says why", () => {
   const memory = { source: { kind: "memory", path: "m.md" } }, i = reviewItem(candidate(memory, { staging: true }));
-  assert.deepEqual([i.actions.map((a) => a.id), i.state.word], [["reject"], "Not on a staging copy"]);
+  assert.deepEqual([decides(i.actions), i.state.word], [["reject"], "Not on a staging copy"]);
   const held = reviewItem(candidate(memory, { staging: true, held: true }));
   assert.deepEqual([held.decidable, held.effect], [false, "It would change a memory file outside this staging copy."]);
   assert.deepEqual(ids(candidate({}, { staging: true })), ["accept", "merge", "reject"], "a candidate from a log is written inside the copy");

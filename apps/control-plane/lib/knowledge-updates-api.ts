@@ -48,13 +48,17 @@ export function knowledgeUpdateResponse(input: unknown, workspaceRoot: string, o
 /** Why a decision on a proposal was refused, as every Review action says it (lib/review-refusal.ts). */
 function refusal(args: z.infer<typeof Input>, workspaceRoot: string): Refusal | object {
   if (args.action !== "apply" && args.action !== "reconcile" && args.action !== "decline") return {};
+  // An apply of a single file is refused in an interrupted state only because the file changed.
+  return updateRefusal(workspaceRoot, args.project, args.action === "decline" ? args.id : args.proposalId, (set) => (set || args.action === "decline" ? null : CHANGED)) ?? {};
+}
+/** What became of the stored update since it was shown. `interrupted`: some of its files may be written; null then,
+ *  because the message of the refusal says what to do. */
+export function updateRefusal(workspaceRoot: string, project: string, proposalId: string, interrupted: (set: boolean) => Refusal | null = () => null): Refusal | null {
   try {
     // The stored proposal: its file may be gone.
-    const u = createProjectContextService({ workspaceRoot }).getStoredUpdate({ project: args.project, proposalId: args.action === "decline" ? args.id : args.proposalId });
+    const u = createProjectContextService({ workspaceRoot }).getStoredUpdate({ project, proposalId });
     if (u.declined) return decidedAt(u.declined.at);
-    // Interrupted: some of its files may be written, and the message says what to do. A single file's apply is refused
-    // then only because the file changed.
-    if (u.receipt?.status === "intent") return u.set || args.action === "decline" ? {} : CHANGED;
+    if (u.receipt?.status === "intent") return interrupted(u.set);
     return u.receipt ? decidedAt(u.receipt.appliedAt) : CHANGED;
   } catch {
     return CHANGED; // it can't be read any more

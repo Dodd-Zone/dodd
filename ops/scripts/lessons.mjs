@@ -53,6 +53,7 @@ import {
   acceptCandidate,
   addCandidate,
   admitCandidate,
+  changesAskedOf,
   heldOrder,
   alwaysSet,
   applyEscalation,
@@ -231,6 +232,8 @@ const commands = {
       const where = i.source.memFile ?? (i.source.kind === "memory" ? i.source.path : path.join(content, i.source.path));
       console.log(`         from ${where}${i.lesson ? ` -> ${i.lesson}` : ""}`);
       if (i.suggestion) console.log(`         suggested: ${i.suggestion.action}${i.suggestion.target ? ` -> ${i.suggestion.target}` : ""}: ${i.suggestion.note}`);
+      const asked = ["pending", "deferred"].includes(i.status) ? changesAskedOf("candidate", i) : null;
+      if (asked) console.log(`         the user asks for changes (${asked.at.slice(0, 10)}): ${asked.note.replace(/\s+/g, " ")}`);
     }
     console.log(`${q.items.filter((i) => i.status === "pending").length} pending, ${heldOrder(q.items).length} held back, ${q.items.length} in all`);
   },

@@ -1278,10 +1278,24 @@ own Reject. It is as many single decisions as items. The answer names the ones t
 the `refused` ones, each with `reason` (`changed`, `decided` or `error`) and a sentence in
 `message`; those stay as they are, and none undoes another.
 
-The reason of a Reject or a Decline is kept with the item, at most 800 characters; a longer one is
-refused, never cut. `decidedBy: "me"` is stored only for a click on the dashboard's own page.
-**Decline** and **Reject several** take nothing else: an agent, curl, another origin and an
-address the dashboard doesn't trust get 403 `browser-only`, and no MCP tool does either.
+**Ask for changes** (`ask-changes`, with `needs: ["note"]`) is `POST /api/review/ask-for-changes`
+with `{ id: "<kind>:<id>", expected, note }` and answers `{ id, changesAsked: { note, at } }`. It
+decides nothing: the item waits, counts and keeps its `expected` as before, and shows the note in
+`changesAsked`. A second note replaces the first; the store keeps both. Once the item is a new
+version `changesAsked` is null again. It is offered only where an agent reads the note:
+
+- a lesson candidate and an idea: `lessons.mjs queue` and `proposals.mjs list` / `show` print it, and
+  `dodd:improve` and `dodd:maintain` act on it;
+- a knowledge update that isn't interrupted and whose files are there: `knowledge_update_get` and
+  `knowledge_update_list` give it, and the agent answers with a new proposal;
+- not a question (**Another answer** reaches the asker), a lesson change, activation or an Inbound
+  request: no agent reads those again before the decision.
+
+The reason of a Reject or a Decline and a note are kept with the item, at most 800 characters; a
+longer one is refused, never cut. `decidedBy: "me"` is stored only for a click on the dashboard's
+own page. **Decline**, **Reject several** and **Ask for changes** take nothing else: an agent, curl,
+another origin and an address the dashboard doesn't trust get 403 `browser-only`, and no MCP tool
+does any of them.
 
 What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 (`lib/review-queue.ts`) builds the body and stops while something is missing:
@@ -1780,6 +1794,7 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
+| `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |

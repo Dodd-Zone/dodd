@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
-import { broadPrompts, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
+import { broadPrompts, changesAskedOf, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { currentSetPreview as activationSet } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
@@ -105,7 +105,7 @@ export async function readStores(only?: ReviewKind): Promise<ReviewStores> {
       const { id, fm } = lessonFromCandidate(item);
       records.push({ kind: "candidate", record: {
         item, expected: shownDigest("candidate", item), held, exists: ID_RE.test(id) && lessonText(id) !== null, target: (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null) ?? lessonTarget(id),
-        ...advisedEdits(item), valid: !validateLesson(fm, id).errors.length, ...reachOf(fm), staging, lessonsOn, askedBy: sourceOf(item.source, jobs),
+        ...advisedEdits(item), valid: !validateLesson(fm, id).errors.length, ...reachOf(fm), staging, lessonsOn, askedBy: sourceOf(item.source, jobs), changesAsked: changesAskedOf("candidate", item),
       } });
     });
     for (const item of items) if (item.status === "pending") add(item, false);
@@ -138,7 +138,7 @@ export async function readStores(only?: ReviewKind): Promise<ReviewStores> {
     for (const item of pending) {
       const s = item.suggestion, other = s?.action === "merge" ? [...pending, ...sent].find((i) => i.cid === s.target && i !== item) : undefined;
       const target = other ? { id: other.cid, title: other.draft.title, expected: shownDigest("proposal-target", other) } : null;
-      records.push({ kind: "proposal", record: { item, expected: shownDigest("proposal", item), repo, work: instance?.kind === "work", target, askedBy: sourceOf(item.source, jobs) } });
+      records.push({ kind: "proposal", record: { item, expected: shownDigest("proposal", item), repo, work: instance?.kind === "work", target, askedBy: sourceOf(item.source, jobs), changesAsked: changesAskedOf("proposal", item) } });
     }
   });
 

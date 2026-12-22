@@ -3,11 +3,14 @@
 // that the request is the owner's click (lib/dashboard-request.ts): that alone makes `decidedBy: "me"`.
 
 import { publishOutcome } from "@dodd/core-lib/outcomes";
-import { NOTE_MAX, rejectCandidate, rejectionOutcomeOf, rejectProposal, ShownStateError, type DecidedBy, type ExpectedItem } from "@dodd/lessons";
+import { askCandidateChanges, askProposalChanges, changesAskedOf, NOTE_MAX, rejectCandidate, rejectionOutcomeOf, rejectProposal, ShownStateError, type DecidedBy, type ExpectedItem } from "@dodd/lessons";
+import { createProjectContextService, ProjectContextError, type ChangesAsked } from "@dodd/project-context";
 import { z } from "zod";
 import { WORKSPACE_ROOT } from "@/lib/config";
+import { updateRefusal } from "@/lib/knowledge-updates-api";
 import { makeLogger } from "@/lib/logger";
 import { parseReviewId } from "@/lib/review-queue";
+import { RefusedError } from "@/lib/review-refusal";
 
 const log = makeLogger("review");
 type Rejection = { note?: string } & ExpectedItem & DecidedBy;
@@ -42,6 +45,32 @@ export const RejectSeveral = z.object({
   reason: words("reason"),
 }).strict();
 export interface RejectedSeveral { done: string[]; refused: { id: string; reason: "changed" | "decided" | "error"; message: string }[] }
+
+const askUpdate = (ref: string, expected: string, note: string) => {
+  const at = ref.lastIndexOf("/"), project = ref.slice(0, at), proposalId = ref.slice(at + 1);
+  try {
+    return createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).askUpdateChanges({ project, proposalId, expected, note });
+  } catch (e) {
+    if (!(e instanceof ProjectContextError)) throw e;
+    const why = e.code === "update_conflict" || e.code === "update_unavailable" ? updateRefusal(WORKSPACE_ROOT, project, proposalId) : null;
+    throw why ? new ShownStateError(why.reason, e.message, "at" in why ? why.at : null) : new RefusedError(e.message);
+  }
+};
+/** The kinds an agent reads again before the owner decides, so that somebody gets the note. */
+const ASK: Record<string, (ref: string, expected: string, note: string) => ChangesAsked | null | undefined> = {
+  candidate: (cid, expected, note) => changesAskedOf("candidate", askCandidateChanges(WORKSPACE_ROOT, cid, note, { expected })),
+  proposal: (cid, expected, note) => changesAskedOf("proposal", askProposalChanges(WORKSPACE_ROOT, cid, note, { expected })),
+  update: askUpdate,
+};
+export const AskForChanges = z.object({
+  id: z.string().max(500).refine((id) => refOf(id, Object.keys(ASK)), "Changes can be asked for lesson candidates, ideas and knowledge updates only."), expected: digest, note: words("note"),
+}).strict();
+
+/** Keep the owner's note with an item that waits. It decides nothing: the item waits as before, as the same version. */
+export function askForChanges({ id, expected, note }: z.infer<typeof AskForChanges>): { id: string; changesAsked: ChangesAsked } {
+  const { kind, ref } = parseReviewId(id)!;
+  return { id, changesAsked: ASK[kind](ref, expected, note)! };
+}
 
 /** As many single rejections as items, each with the reason. One that isn't as it was shown stays and is named; none undoes another. */
 export function rejectSeveral({ items, reason }: z.infer<typeof RejectSeveral>): RejectedSeveral {

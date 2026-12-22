@@ -52,7 +52,8 @@ The learning loop collects lessons, candidates and proposals; projects collect k
   - lessons by `last_verified` and file time;
   - proposals by `created`;
   - knowledge files by file time;
-  - the shared sources always.
+  - the shared sources always;
+  - always also what the user asked to change: `lessons.mjs queue` (and `queue --held`) and `proposals.mjs list` say so on the item ("the user asks for changes"), `knowledge_update_list` in `changesAsked`. Answer each: an improved draft in the suggestion, or a new knowledge proposal.
 - **Read the whole store** only when the user asks for a full review. It costs far more tokens.
 
 ### 3. Audit, read-only

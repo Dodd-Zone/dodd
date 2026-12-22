@@ -594,6 +594,13 @@ then say `status: "declined"` with `declined: { at, reason, by }`, which agents 
 Dodd up to 0.65.0 can't read such a receipt: it shows the update as unavailable and never
 applies it.
 
+**Ask for changes** in Review (`POST /api/review/ask-for-changes`, the user's click too) keeps a
+note with an update that nobody decided, and decides nothing. It is one JSON line in
+`.dodd/knowledge-updates/<id>.changes-asked.jsonl`; the last one counts and the earlier ones stay.
+An agent reads it as `changesAsked: { note, at }` in `knowledge_update_get` and
+`knowledge_update_list` and answers with a new proposal, because a stored one never changes; the
+user then declines the old one. An older Dodd doesn't read that file.
+
 What this does not stop: a local process that forges the browser headers, a
 script that drives a browser already on the page, and a script that imports
 `applyUpdate` or `applyRelatedUpdate` from `@dodd/project-context`. The
