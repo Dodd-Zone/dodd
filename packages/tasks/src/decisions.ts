@@ -157,7 +157,7 @@ function newId(): string {
  *  broken task file leaves the answer open: null is kept for good, an error can be retried. */
 export type TaskResolver = (ref: string, notAfter?: string) => string | null;
 
-export function taskResolver(store: Pick<TaskStore, "get" | "list" | "trashed">): TaskResolver {
+export function taskResolver(store: Pick<TaskStore, "get" | "listFromDisk" | "trashed">): TaskResolver {
   return (ref, notAfter) => {
     const r = ref.trim().toUpperCase();
     const unknown = (broken: Task | undefined) => {
@@ -167,7 +167,8 @@ export function taskResolver(store: Pick<TaskStore, "get" | "list" | "trashed">)
     const hidden = (tasks: () => Task[]) => { if (!TASK_ID.test(r)) unknown(tasks().find((x) => x.broken && !x.key)); };
     let t = store.get(r) ?? undefined;
     if (!t) {
-      hidden(() => store.list());
+      // From disk: list() can still show a task whose file another program holds right now, and null is kept for good.
+      hidden(() => store.listFromDisk());
       const trash = store.trashed();
       t = trash.find((x) => x.id === r || x.key === r);
       if (!t) hidden(() => trash);
