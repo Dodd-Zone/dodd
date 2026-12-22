@@ -103,8 +103,11 @@ export function startKeptDocuments(): void {
     if (busy) return;
     busy = true;
     while (answering()) await pause(20);
-    saved = lastContentChange();
-    if (recheck) checked = Date.now();
+    // Only a round that rechecks has looked for what changed.
+    if (recheck) {
+      saved = lastContentChange();
+      checked = Date.now();
+    }
     await saveKept({ recheck }).catch(failed);
     busy = false;
   };

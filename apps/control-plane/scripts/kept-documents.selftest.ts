@@ -3,6 +3,8 @@
 // different from a fresh read (lib/data/kept.ts, lib/data/doc-cache.ts, lib/data/read-ahead.ts).
 // Run: node --conditions=react-server --import tsx scripts/kept-documents.selftest.ts
 import assert from "node:assert/strict";
+import { channel } from "node:diagnostics_channel";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -75,7 +77,7 @@ void (async () => {
   const { itemsList, reportsList } = await import("../lib/scan");
   const { clearDocCache, docCacheStats, readListing } = await import("../lib/data/doc-cache");
   const { keepDocuments, saveKept, stopKeeping } = await import("../lib/data/kept");
-  const { closeContentWatchers } = await import("../lib/content-watch");
+  const { bumpContentGeneration, closeContentWatchers } = await import("../lib/content-watch");
   const { readAhead, startKeptDocuments } = await import("../lib/data/read-ahead");
 
   const file = at(".dodd/cache/kept/documents-1.json");
@@ -320,10 +322,37 @@ void (async () => {
   stopKeeping();
   forget();
   fs.rmSync(file, { force: true });
+  // The minute's rounds are run by hand.
+  let round: (() => void) | undefined;
+  const interval = globalThis.setInterval;
+  globalThis.setInterval = ((run: () => void, ms: number) => {
+    if (ms !== 60_000) return interval(run, ms);
+    round = run;
+    return { unref() {} };
+  }) as unknown as typeof setInterval;
   startKeptDocuments();
   for (let i = 0; i < 100 && !fs.existsSync(file); i++) await pause(100);
   assert.ok(fs.existsSync(file), "the dashboard's own start writes the kept file");
   assert.ok(keptNames().includes(note("stays")) && keptNames().includes("content/ops-runs/digest/loose.md"));
+
+  // A round that only saves has looked for nothing. A note is deleted while one waits for an open request, and
+  // the next round is skipped because that one is busy: the round after takes the note's text out.
+  for (let i = 0; i < 100 && !round; i++) await pause(20);
+  assert.ok(round, "the rounds are started");
+  const held = () => fs.readFileSync(file, "utf8").includes("paragraph of stays");
+  const response = new EventEmitter();
+  channel("http.server.request.start").publish({ response });
+  round();
+  fs.rmSync(at(path.dirname(note("stays"))), { recursive: true });
+  bumpContentGeneration();
+  round();
+  response.emit("close");
+  for (let i = 0; i < 100 && held(); i++) {
+    await pause(20);
+    round();
+  }
+  assert.ok(!held(), "the deleted note's text left the kept file");
+  globalThis.setInterval = interval;
 
   stopKeeping();
   closeContentWatchers();
