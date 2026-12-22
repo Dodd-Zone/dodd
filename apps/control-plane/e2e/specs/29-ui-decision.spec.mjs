@@ -168,7 +168,7 @@ describe("Properties line", { concurrency: true }, () => {
     const failed = ex("properties-line", "one-could-not-be-saved");
     const [alert, chips] = [await box(failed.locator(".dodd-alert")), await failed.getByRole("combobox").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().bottom))];
     assert.ok(chips.every((bottom) => bottom <= alert.y), JSON.stringify([chips, alert]));
-    await failed.getByRole("button", { name: "Retry" }).click();
+    await failed.getByRole("button", { name: "Retry", exact: true }).click();
     assert.equal((await events()).at(-1), "retry owner");
   });
 
