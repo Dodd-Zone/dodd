@@ -68,6 +68,7 @@ test('Count badge: exact, partial, unavailable, and nothing at all for zero', ()
     assert.match(html, /data-state="unavailable".*>–<.*>count to review unavailable</, JSON.stringify(props));
     assert.ok(!/\d/.test(text(html)), 'an unknown count is never a number');
   }
+  for (const count of [0, 4]) assert.throws(() => badge({ count, tone: 'red' as never }), /unknown count badge tone: red/);
 });
 
 test('Tag, Key, Owner mark, Risk mark: their words, escaped', () => {
@@ -75,18 +76,33 @@ test('Tag, Key, Owner mark, Risk mark: their words, escaped', () => {
   assert.equal(tagHtml({ label: ' a & b ', note: ' ' }), '<span class="dodd-tag" data-kind="label"><span data-part="label">a &amp; b</span></span>');
   assert.throws(() => tagHtml({ label: 'x', kind: 'status' as never }), /unknown tag kind/);
   assert.equal(keyHtml({ value: 'META-65', className: 'wide' }), '<span class="dodd-key wide">META-65</span>');
-  assert.deepEqual([{ owner: 'me' }, { owner: 'agent' }, { owner: 'agent', readOnly: true }].map((p) => text(render(createElement(OwnerMark, p as never)))), ['Me', 'Agent', 'Agent: read-only']);
+  const owners: [unknown, string][] = [['me', 'Me'], ['agent', 'Agent'], ['ai', 'Agent'], ...['Me', 'human', '', 'constructor', null, undefined, 0, {}].map((o): [unknown, string] => [o, 'Unknown owner'])];
+  for (const [owner, want] of owners) assert.equal(text(render(createElement(OwnerMark, { owner } as never))), want, String(owner));
+  assert.equal(text(render(createElement(OwnerMark, { owner: 'ai', readOnly: true }))), 'Agent: read-only');
   assert.deepEqual((['public', 'outside'] as const).map((risk) => text(render(createElement(RiskMark, { risk })))), ['Posts publicly', 'Writes outside the workspace']);
+  for (const risk of ['high', 'constructor', undefined]) assert.throws(() => render(createElement(RiskMark, { risk } as never)), /unknown risk: /);
+  for (const value of [null, undefined, '', '  ', NaN, {}, true]) {
+    assert.equal(text(keyHtml({ value: value as never })), '–');
+    assert.equal(text(tagHtml({ label: value as never, note: value as never })), '–');
+  }
+  assert.deepEqual([keyHtml({ value: 142 }), tagHtml({ label: 0, note: 7 })].map(text), ['142', '07']);
+  assert.match(statusHtml('done', { label: 5 as never }), />5</);
 });
 
 test('Working now: how long, when it ended, and no link to an unsafe address', () => {
-  const html = (props: object) => render(createElement(WorkingNow, { now: NOW, ...props } as never) as ReactElement);
+  const html = (props: object) => render(createElement(WorkingNow, { now: NOW, timeZone: ZONE, ...props } as never) as ReactElement);
   assert.match(html({ href: '#s', startedAt: '2026-12-22T10:00:59Z' }), /^<a class="dodd-working-now dodd-focus" data-state="active" href="#s">.*Agent working now · 4 min</);
   assert.equal(text(html({ href: '#s', startedAt: '2026-12-21T06:05:00Z' })), 'Agent working now · 28h');
-  for (const startedAt of [null, 'soon', '2026-12-22T10:04:30Z', '2026-12-23T00:00:00Z']) assert.equal(text(html({ href: '#s', startedAt })), 'Agent working now');
-  assert.ok(!html({ href: 'javascript:x', startedAt: NOW }).includes('href'));
-  assert.equal(text(html({ finishedAt: '2026-12-22T09:53:00Z', timeZone: ZONE })), 'Finished 12 min ago');
-  assert.equal(text(html({ finishedAt: null, timeZone: ZONE })), 'Finished');
+  for (const startedAt of ['2026-12-22T10:04:30Z', '2026-12-22T10:10:00Z']) assert.equal(text(html({ href: '#s', startedAt })), 'Agent working now', 'less than a minute, and clocks that disagree');
+  // A full record: the value of `finishedAt` decides, not whether the key is there.
+  for (const finishedAt of [null, undefined, '']) assert.match(html({ href: '#s', startedAt: '2026-12-22T10:00:00Z', finishedAt }), /^<a .*data-state="active" href="#s">.*Agent working now · 5 min</);
+  assert.equal(text(html({ href: '#s', startedAt: '2026-12-22T09:00:00Z', finishedAt: '2026-12-22T09:53:00Z' })), 'Finished 12 min ago');
+  const unknown = [{ startedAt: null }, {}, { startedAt: 'soon' }, { startedAt: '2026-12-22T10:10:01Z' }, { startedAt: '2026-12-22T09:00:00Z', finishedAt: '2026-12-22T08:00:00Z' }];
+  for (const record of unknown) assert.match(html({ href: '#s', ...record }), /^<a .*data-state="unknown" href="#s"><span data-part="label">Session state unknown</, JSON.stringify(record));
+  for (const href of ['javascript:x', null, undefined, 5]) assert.match(html({ href, startedAt: NOW }), /^<span class="dodd-working-now" data-state="active">/);
+  assert.equal(text(html({ finishedAt: '2026-12-22T10:08:00Z' })), 'Finished just now');
+  for (const finishedAt of ['soon', '2026-12-22T10:10:01Z']) assert.equal(text(html({ startedAt: '2026-12-22T09:00:00Z', finishedAt })), 'Finished, time unknown');
+  assert.equal(text(html({ finishedAt: NOW, timeZone: undefined })), 'Finished, time unknown');
 });
 
 /** The words for `value`, seen from `now` in `timeZone`. */
@@ -113,6 +129,8 @@ test('Time, relative: each step, and the edges between them', () => {
 
 test('Time, the other formats: due, agenda, date, clock, waited', () => {
   assert.deepEqual(['2026-12-19', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-25'].map((d) => said(d, 'due')), ['3 days overdue', '1 day overdue', 'Today', 'Tomorrow', 'in 3 days']);
+  assert.deepEqual(['2026-12-22T10:04:59Z', '2026-12-22T07:30:00Z', '2026-12-21T10:05:00Z', '2026-12-22T10:06:00Z'].map((d) => said(d, 'due')), ['1 min overdue', '2h overdue', '1 day overdue', 'Today'], 'a clock time that has passed');
+  assert.deepEqual([words('2026-12-22T07:30:00Z', 'due')?.tone, said('2026-12-22T07:30:00Z', 'agenda')], ['attention', '2h overdue']);
   assert.deepEqual(['2026-12-19', '2026-12-22', '2026-12-23', '2026-12-24', '2027-01-02'].map((d) => said(d, 'agenda')), ['3 days overdue', 'Today', 'Tomorrow', 'Thu 24 Dec', 'Sat 2 Jan 2027']);
   assert.deepEqual(['2026-12-19', '2026-12-23', '2026-12-24'].map((d) => words(d, 'agenda')?.tone), ['attention', 'attention', 'normal']);
   assert.deepEqual(['2026-12-19', '2026-12-23'].map((d) => words(d, 'due')?.tone), ['attention', 'normal'], 'tomorrow is amber in an agenda only');
@@ -120,15 +138,21 @@ test('Time, the other formats: due, agenda, date, clock, waited', () => {
   const clock = ['2026-12-21T14:05:00Z', '2026-12-21T23:00:00Z', '2026-12-22T10:05:00Z', '2026-12-22T10:23:00Z', '2026-12-22T11:05:00Z', '2026-12-22T23:00:00Z', '2026-12-28T04:00:00Z', '2025-12-28T04:00:00Z'];
   assert.deepEqual(clock.map((v) => said(v, 'clock')), ['yesterday 18:05', 'today 03:00', 'today 14:05', 'in 18 min', 'today 15:05', 'tomorrow 03:00', '28 Dec 08:00', '28 Dec 2025 08:00']);
   assert.equal(said('2026-12-23', 'clock'), 'tomorrow', 'a plain date has no clock time to invent');
-  const waited = ['2026-12-22T10:04:50Z', '2026-12-22T09:50:00Z', '2026-12-22T05:00:00Z', '2026-12-20T08:00:00Z', '2026-11-20', '2026-12-22', '2026-12-22T11:00:00Z'];
+  const waited = ['2026-12-22T10:04:50Z', '2026-12-22T09:50:00Z', '2026-12-22T05:00:00Z', '2026-12-20T08:00:00Z', '2026-11-20', '2026-12-22', '2026-12-22T10:10:00Z'];
   assert.deepEqual(waited.map((v) => said(v, 'waited')), ['waited 1 min', 'waited 15 min', 'waited 5h', 'waited 2 days', 'waited 32 days', 'waited less than a day', 'waited 1 min']);
+});
+
+test('Time: what has happened is never ahead, but two clocks may differ by five minutes', () => {
+  assert.deepEqual(['2026-12-22T07:00:00Z', '2026-12-22T10:10:00Z', '2026-12-22', '2026-12-21'].map((v) => said(v, 'ago')), ['3h ago', 'just now', 'today', 'yesterday']);
+  assert.equal(said('2026-12-22T20:02:00Z', 'ago', '2026-12-22T19:58:00Z'), 'just now', 'also across midnight');
+  for (const format of ['ago', 'waited'] as const) for (const value of ['2026-12-22T10:10:01Z', '2026-12-24T00:00:00Z', '2026-12-23']) assert.equal(said(value, format), undefined, value);
 });
 
 test('Time: both sides of midnight are counted in the given zone', () => {
   // 23:59 and 00:01 in Yerevan, seen from 00:30 on the 23rd there (20:30Z on the 22nd).
   const now = '2026-12-22T20:30:00Z';
   assert.deepEqual(['2026-12-22T19:59:00Z', '2026-12-22T20:01:00Z'].map((v) => said(v, 'clock', now)), ['yesterday 23:59', 'today 00:01']);
-  assert.deepEqual(['2026-12-22T19:59:00Z', '2026-12-22T20:01:00Z'].map((v) => said(v, 'due', now)), ['1 day overdue', 'Today']);
+  assert.deepEqual(['2026-12-22T19:59:00Z', '2026-12-22T20:01:00Z'].map((v) => said(v, 'due', now)), ['31 min overdue', '29 min overdue']);
   assert.deepEqual([said('2026-12-23', 'due', '2026-12-22T19:59:59Z'), said('2026-12-23', 'due', '2026-12-22T20:00:00Z')], ['Tomorrow', 'Today']);
   // The same moments and the same `now` in another zone.
   assert.deepEqual(['2026-12-22T19:59:00Z', '2026-12-22T20:01:00Z'].map((v) => said(v, 'clock', now, 'UTC')), ['today 19:59', 'today 20:01']);
@@ -167,15 +191,15 @@ test('Time: 31 December', () => {
 });
 
 test('Time: an unreadable value, `now` or zone says so and never throws', () => {
-  const bad = [null, undefined, '', 'next Tuesday', '5', '2026-02-30', '2026-13-01', '2026-2-3', '2026-02-30T10:00:00Z', '2026-12-22T25:00:00Z', '2026-12-22T10:00', '2026-12-22 10:00', '0001-01-01T00:00:00Z', NaN, Infinity, 8.64e15, new Date(NaN), {}, true];
+  const bad = [null, undefined, '', 'next Tuesday', '5', '2026-02-30', '2026-13-01', '2026-2-3', '2026-02-30T10:00:00Z', '2026-12-22T25:00:00Z', '2026-12-22T10:00', '2026-12-22 10:00', '2026-12-22T10:00:00+04', '2026-12-22T10:00:00+9900', '0001-01-01T00:00:00Z', NaN, Infinity, 8.64e15, new Date(NaN), {}, true];
   for (const value of bad) for (const format of TIME_FORMATS) assert.equal(words(value as never, format), undefined, `${String(value)} ${format}`);
   assert.equal(words(NOW, 'relative', 'now'), undefined);
   assert.equal(words(NOW, 'relative', '2026-12-22'), undefined, '`now` is a moment, not a day');
-  assert.equal(words(NOW, 'relative', NOW, 'Mars/Olympus'), undefined);
+  for (const zone of ['Mars/Olympus', '', undefined, null, 4, {}]) for (const value of [NOW, '2026-12-22']) assert.equal(timeWords({ value, now: NOW, timeZone: zone as never }), undefined, String(zone));
   assert.equal(timeHtml({ value: null, now: NOW, timeZone: ZONE }), '<span class="dodd-time" data-tone="muted"><span data-part="text" aria-hidden="true">–</span><span data-part="exact">Time unknown</span></span>');
   assert.throws(() => words(NOW, 'fuzzy' as never), /unknown time format/);
-  // The three ways to give one moment.
-  for (const value of ['2026-12-22T11:00:00+04:00', '2026-12-22 07:00:00.000Z', Date.parse('2026-12-22T07:00:00Z'), new Date('2026-12-22T07:00:00Z')]) assert.equal(said(value), '3h ago');
+  // The ways to give one moment; the third is what git prints.
+  for (const value of ['2026-12-22T11:00:00+04:00', '2026-12-22T11:00:00+0400', '2026-12-22 11:00:00 +0400', '2026-12-22T02:30:00-0430', '2026-12-22 07:00:00.000Z', Date.parse('2026-12-22T07:00:00Z'), new Date('2026-12-22T07:00:00Z')]) assert.equal(said(value), '3h ago');
 });
 
 test('Time: <time datetime>, and the exact time in the name of a control', () => {

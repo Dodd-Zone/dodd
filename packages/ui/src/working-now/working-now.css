@@ -13,6 +13,7 @@
 }
 
 .dodd-working-now[data-state='finished'] { display: inline; vertical-align: baseline; color: var(--dodd-color-text-muted); }
+.dodd-working-now[data-state='unknown'] { color: var(--dodd-color-text-muted); }
 .dodd-working-now > [data-part='glyph'] { display: inline-flex; flex: none; }
 .dodd-working-now[href] > [data-part='label'] { text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
 

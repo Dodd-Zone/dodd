@@ -1,5 +1,6 @@
 import { iconTree } from '../icons/svg.ts';
 import { el, toHtml, type El } from '../markup.ts';
+import { textOf } from '../text.ts';
 
 /** The eight statuses (D33): one glyph per status, the same on every page. */
 export const STATUS_KINDS = ['todo', 'running', 'waiting', 'late', 'done', 'failed', 'blocked', 'skipped'] as const;
@@ -89,7 +90,7 @@ export interface StatusOptions {
 export function statusTree(kind: StatusName, { label, className }: StatusOptions = {}): El {
   if (!isStatusName(kind)) throw new Error(`unknown status: ${String(kind)}`);
   const own = isStatusKind(kind) ? kind : TONE_GLYPH[kind];
-  const word = label?.trim() || (isStatusKind(kind) ? STATUS_LABEL[kind] : TONE_LABEL[kind]);
+  const word = textOf(label) || (isStatusKind(kind) ? STATUS_LABEL[kind] : TONE_LABEL[kind]);
   return el('span', [['class', className ? `dodd-status ${className}` : 'dodd-status'], ['data-kind', kind]], [
     el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], own ? [glyphTree(own)] : kind === 'protected' ? [iconTree('lock')] : '?'),
     el('span', [['data-part', 'label']], word),

@@ -8,5 +8,5 @@
   font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
 }
 
-.dodd-owner-mark[data-owner='agent'] { color: var(--dodd-color-text-muted); }
+.dodd-owner-mark:is([data-owner='agent'], [data-owner='unknown']) { color: var(--dodd-color-text-muted); }
 .dodd-owner-mark > svg { flex: none; }
