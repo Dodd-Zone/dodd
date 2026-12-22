@@ -54,8 +54,8 @@ before(async () => {
   for (const [kind, key] of [["desktop", "DESK"], ["phone", "PHON"]]) {
     put(path.join(ws, "content", "roadmaps", `reads-${kind}`, "streams", "a.yaml"), [
       "stream: a", "title: Work", "phases:", '  - id: "1"', "    title: Ship", "    items:",
-      '      - { step: "1.1", title: Open change, status: doing, links: ["https://github.com/acme/reads/pull/1"] }',
-      '      - { step: "1.2", title: Merged change, status: doing, links: ["https://github.com/acme/reads/pull/2"] }', "",
+      `      - { step: "1.1", title: Open change, status: doing, links: ["https://github.com/acme/reads-${kind}/pull/1"] }`,
+      `      - { step: "1.2", title: Merged change, status: doing, links: ["https://github.com/acme/reads-${kind}/pull/2"] }`, "",
     ].join("\n"));
     put(path.join(ws, "content", "projects", `reads-${kind}`, "project.yaml"),
       `version: 1\nkey: ${key}\nname: Reads ${kind}\nui:\n  widgets:\n    - { id: btc, label: Price, source: { feed: btc } }\n`);
@@ -98,7 +98,7 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
 
   await press(page, "Refresh pull request states");
   await shows(page, /Pull request states checked just now/);
-  await shows(page, /pull\/2 ↗\s*merged/i);
+  await shows(page, /#2 ↗\s*merged/i);
 
   const cached = snapshot();
   assert.deepEqual(await opened(page, go, url), [], "a cached roadmap is opened with GET only");
@@ -109,7 +109,7 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
   try {
     await press(page, "Refresh pull request states");
     await eventually(async () => assert.match(await page.getByRole("alert").filter({ hasText: "gh could not check" }).innerText(), /1 of 1 pull requests/));
-    await shows(page, /pull\/1 ↗\s*open/i);
+    await shows(page, /#1 ↗\s*open/i);
   } finally {
     fs.rmSync(offline);
   }
