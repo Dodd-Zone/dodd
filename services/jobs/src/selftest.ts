@@ -305,12 +305,21 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   try {
     process.env.DODD_HOME = ws;
     handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: () => ({ stop() {} }) });
-    // The definition's own zone is wrong here, not one the workspace set.
-    const own = { ...handle.svc, jobs: handle.svc.jobs.map((cfg) => (cfg.name === "zone-fine" ? { ...cfg, timezone: "local" } : cfg)) };
-    const row = () => listJobsWithState(own).find((r) => r.name === "zone-fine");
+    // The definition's own schedule or zone is wrong here, not one the workspace set.
+    const svc = handle.svc;
+    const withOwn = (extra: Partial<JobConfig>) => ({ ...svc, jobs: svc.jobs.map((cfg) => (cfg.name === "zone-fine" ? { ...cfg, ...extra } : cfg)) });
+    const rowOf = (from: typeof svc) => listJobsWithState(from).find((r) => r.name === "zone-fine");
+    const own = withOwn({ timezone: "local" });
+    const row = () => rowOf(own);
     check("a wrong zone in the job's own definition is reported on its row", Boolean(row()?.scheduleError?.includes("local")), String(row()?.scheduleError));
     own.store.setNextDue("zone-fine", new Date(Date.now() + 3_600_000).toISOString());
     check("a job off its schedule promises no next run", row()?.nextDueAt === null, String(row()?.nextDueAt));
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    svc.store.setNextDue("zone-fine", later);
+    const six = rowOf(withOwn({ cron: "0 */10 * * * *" }));
+    check("a definition's schedule that the scheduler accepts, such as six fields, gets no reason and keeps its next run", six?.scheduleError === null && six.nextDueAt === later, JSON.stringify([six?.scheduleError, six?.nextDueAt]));
+    const none = rowOf(withOwn({ cron: undefined, frequency: "sometimes" }));
+    check("a definition with no usable schedule says why", Boolean(none?.scheduleError?.includes("cannot derive cron")), String(none?.scheduleError));
     own.store.setNextDue("zone-fine", "2026-01-01T09:00:00.000Z");
     check("...but a due time that has passed stays on the row", row()?.nextDueAt === "2026-01-01T09:00:00.000Z", String(row()?.nextDueAt));
   } catch (e) {

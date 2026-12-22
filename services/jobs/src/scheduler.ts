@@ -25,6 +25,7 @@ import {
   schedulerPaused,
   jobPackHeld,
   liveRunJob,
+  scheduleRefusal,
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
@@ -164,9 +165,9 @@ export async function runOne(
     return;
   }
   // A zone saved in the config after this fire was planned or queued. The job is off its schedule now, and the week
-  // check below throws on such a zone. next_due stays, as for a job the planner leaves out.
+  // check below throws on such a zone, which would end the start. next_due stays, as for a job the planner leaves out.
   if (!validTimezone(cfg.timezone)) {
-    log(`${name}: not run, unknown timezone '${cfg.timezone}'`);
+    log(`${name}: not run, unknown time zone '${cfg.timezone}'`);
     return;
   }
   // Pause-all (scheduler.paused, the Pulse switch): the fire is recorded as a
@@ -333,9 +334,6 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     active = { name, id, abort, done };
     try {
       await done;
-    } catch (e) {
-      // One job's fault never ends the boot plan, or the scheduler would not start.
-      log(`${name}: ERROR ${(e as Error).message}`);
     } finally {
       active = null;
     }
@@ -472,22 +470,9 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     /** The cron expression to register for a job, or null (with the reason in the
      *  log unless quiet) when its schedule or timezone cannot be used. */
     function scheduleOf(cfg: (typeof owned)[number], quiet = false): string | null {
-      let expr: string;
-      try {
-        expr = toCron(cfg);
-      } catch (e) {
-        if (!quiet) log(`cannot schedule ${cfg.name}: ${(e as Error).message}`);
-        return null;
-      }
-      if (!cron.validate(expr)) {
-        if (!quiet) log(`invalid cron for ${cfg.name}: '${expr}'`);
-        return null;
-      }
-      if (!validTimezone(cfg.timezone)) {
-        if (!quiet) log(`cannot schedule ${cfg.name}: unknown timezone '${cfg.timezone}'`);
-        return null;
-      }
-      return expr;
+      const refusal = scheduleRefusal(cfg);
+      if (refusal && !quiet) log(`cannot schedule ${cfg.name}: ${refusal}`);
+      return refusal ? null : toCron(cfg);
     }
 
     /** Register (or re-register) one job's cron with an expression scheduleOf accepted. */
