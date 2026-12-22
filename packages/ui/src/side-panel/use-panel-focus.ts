@@ -1,0 +1,89 @@
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLostFocus } from '../use-lost-focus.ts';
+import { giveBack, holdBack, placeOf, type Place } from './behind.ts';
+import type { PanelForm } from './use-panel-form.ts';
+
+const nowhere = () => !document.activeElement || document.activeElement === document.body;
+const FIELD = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, select, [contenteditable]:not([contenteditable=false])';
+const OTHER_DIALOG = 'dialog[open], [aria-modal="true"], [popover="auto"]:popover-open, [popover=""]:popover-open';
+
+interface PanelFocus {
+  root: RefObject<HTMLElement | null>;
+  /** What names the record: its heading, or the panel itself. */
+  target: RefObject<HTMLElement | null>;
+  list: RefObject<HTMLElement | null> | undefined;
+  record: string;
+  form: Exclude<PanelForm, 'auto'>;
+  /** The record has an address of its own: there is no list to go back to. */
+  alone: boolean;
+  takeFocus: boolean;
+  onClose: (() => void) | undefined;
+}
+
+/** Where focus is while a panel opens, changes its record, loses a control and closes; and what Escape does. Spread the result on the panel. */
+export function usePanelFocus({ root, target, list, record, form, alone, takeFocus, onClose }: PanelFocus) {
+  const opener = useRef<Element | null>(null);
+  const place = useRef<Place | undefined>(undefined);
+  const shown = useRef<string | null>(null);
+  const lost = useRef(false);
+  const now = useRef({ list, alone, onClose, form });
+  now.current = { list, alone, onClose, form };
+
+  useLayoutEffect(() => {
+    const panel = root.current!;
+    const active = document.activeElement;
+    if (!nowhere() && !panel.contains(active)) opener.current = active;
+    if (shown.current !== record) {
+      if (shown.current !== null) panel.scrollTop = 0;
+      place.current = undefined;
+    }
+    // On every change, because the row is no longer marked, or gone, by the time the panel closes.
+    place.current = placeOf(list?.current, opener.current) ?? place.current;
+    const moved = shown.current !== record;
+    shown.current = record;
+    const kept = panel.contains(active) || Boolean(active?.closest('.dodd-toasts, dialog, [aria-modal="true"]') && !panel.contains(active));
+    if (moved ? takeFocus || (form === 'sheet' && !kept) : form === 'sheet' && !kept) target.current?.focus({ preventScroll: form !== 'page' });
+  });
+
+  useLayoutEffect(() => (form === 'sheet' ? holdBack(root.current!) : undefined), [form, root]);
+
+  useLayoutEffect(() => {
+    const panel = root.current!;
+    return () => {
+      const ours = nowhere() || panel.contains(document.activeElement);
+      // Once the page has changed: the list may only be there then.
+      queueMicrotask(() => {
+        if (ours && !panel.isConnected && !now.current.alone && (nowhere() || !document.activeElement!.isConnected)) giveBack(now.current.list?.current, place.current, opener.current);
+      });
+    };
+  }, [root]);
+
+  useEffect(() => {
+    // On the window, after everything in the page had its chance to use the key.
+    const onKey = (e: KeyboardEvent) => {
+      const { list, form, onClose } = now.current;
+      const active = document.activeElement;
+      const panel = root.current!;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !onClose) return;
+      if (!nowhere() && !panel.contains(active) && !(form === 'panel' && list?.current?.contains(active))) return;
+      if ([...document.querySelectorAll(OTHER_DIALOG)].some((other) => other !== panel && !other.contains(panel))) return;
+      e.preventDefault();
+      // What was typed must not go with one press: the first one only leaves the field.
+      if (panel.contains(active) && active!.matches(FIELD)) target.current?.focus({ preventScroll: true });
+      else onClose();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [root, target]);
+
+  // A control that goes away with focus in it. A component in the panel that gives focus on by itself, such as a question, does that first.
+  const keepFocus = useLostFocus(() => {
+    lost.current = true;
+    return null;
+  });
+  useEffect(() => {
+    if (lost.current && nowhere()) target.current?.focus({ preventScroll: true });
+    lost.current = false;
+  });
+  return keepFocus;
+}

@@ -1,0 +1,33 @@
+/* Section header: the title of a section with its count, and one link or a few words at the end. Needs tokens.css, focus.css and the CSS of its action.
+   Knobs: --section-header-gap. Parts: title, name, count, action. */
+.dodd-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--section-header-gap, var(--dodd-space-md));
+  min-width: 0;
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-section-header > [data-part='title'] {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.dodd-section-header a[data-part='name'] { border-radius: var(--dodd-radius-sm); color: inherit; text-decoration: none; text-underline-offset: var(--dodd-space-xs); }
+@media (hover: hover) {
+  .dodd-section-header a[data-part='name']:hover { text-decoration: underline; }
+}
+
+.dodd-section-header > [data-part='count'] { min-width: 0; overflow-wrap: anywhere; }
+.dodd-section-header > [data-part='action'] { min-width: 0; max-width: 100%; margin-inline-start: auto; overflow-wrap: anywhere; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-section-header a[data-part='name'] { display: inline-block; min-width: var(--dodd-size-control-phone); padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-section-title-line)) / 2); }
+}

@@ -20,6 +20,7 @@ import './inputs.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
+import './panels.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.

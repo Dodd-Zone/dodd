@@ -332,6 +332,45 @@ const { toasts, show, dismiss } = useToasts();
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 
+## Side panel, record header, tabs and section header
+
+The same contract. One record, in the same elements everywhere: a column beside its list from 1241px, a sheet over the page from 761px, a part of the page on a phone.
+
+```tsx
+<div ref={list}><RowList label="Tasks">{rows}</RowList></div>
+{open ? (
+  <SidePanel record={open.id} recordKey={open.id} status={open.status} title={open.title} state={state} onRetry={read}
+    fullPage={hrefOf(open)} as={Link} list={list} onClose={backToList} footer={<Button variant="destructive">Delete</Button>}>
+    <PanelSection title="Notes" action={<TextLink kind="page" href="#edit" label="Edit" />}>…</PanelSection>
+  </SidePanel>
+) : null}
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `body`, `notice`, `footer`, `spoken` |
+| **Record header** | `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
+| **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
+| **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
+
+- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`; the host changes its address and takes the panel away.
+- **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
+  them. While it loads, the sections are not drawn.
+- **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
+  to the open row in `list`, to what opened the panel, to the row that took its place, or to the list.
+- **Escape** closes the topmost thing. A question, a menu or a dialog inside handles its own; in a text field the first press only leaves the field. A host's own overlay calls `preventDefault()`.
+- **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there.
+- **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar. The footer stands above that bar and above
+  the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
+- No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
+  `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
+- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
+  keeps what was typed.
+- Local tabs are views of one record. Pages with an address of their own are links, in `tabs` of the header. Every Tab panel stays in the page, so nothing typed in one is lost.
+- A `count` of `null` could not be read: "–", never 0.
+
+`src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
+
 ## Tokens
 
 `src/tokens/tokens.json` is the only source. `scripts/build-tokens.mjs` writes `tokens.css` and

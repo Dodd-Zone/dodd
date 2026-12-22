@@ -1,0 +1,90 @@
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { textOf, textOr } from '../text.ts';
+import { useLostFocus } from '../use-lost-focus.ts';
+
+export interface RenameProps {
+  /** Makes the title a button that turns into a field. Gets the new title, in one line and never blank. */
+  onRename?: (title: string) => void;
+  /** The new title is being saved. The field stays until this ends, or until `title` is the new one. */
+  renaming?: boolean;
+  /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins. */
+  renameError?: string | null;
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** The title of a record that can be renamed in place, and what went wrong with it. `record` changing drops an open field. */
+export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement | null } | undefined {
+  const [edit, setEdit] = useState<{ record: unknown; text: string; saving: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const sent = useRef<string | null>(null);
+  const keepFocus = useLostFocus(() => button.current);
+  const id = useId();
+  const failed = textOf(renameError);
+  const now = textOf(title);
+
+  if (edit && edit.record !== record) setEdit(null);
+  else if (edit && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
+  else if (edit && !failed && sent.current !== null && sent.current === now) setEdit(null);
+
+  const open = edit !== null;
+  const text = edit?.text ?? '';
+  useLayoutEffect(() => {
+    if (!open) return;
+    sent.current = null;
+    field.current?.focus();
+    field.current?.select();
+  }, [open]);
+  useLayoutEffect(() => {
+    if (!field.current) return;
+    field.current.style.height = 'auto';
+    field.current.style.height = `${field.current.scrollHeight + field.current.offsetHeight - field.current.clientHeight}px`;
+  }, [open, text]);
+
+  if (!onRename) return undefined;
+  /** `again` sends a title once more that could not be saved. */
+  const save = (again: boolean) => {
+    const next = oneLine(text);
+    if (renaming || (!again && next === sent.current)) return;
+    if (!next || next === now) return setEdit(null);
+    sent.current = next;
+    onRename(next);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    // Handled here: the panel around it must not close on the same key.
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Enter') save(true);
+    else if (!renaming) setEdit(null);
+  };
+  const error = failed ? <p key="error" data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null;
+  if (!edit) {
+    return {
+      error,
+      title: (
+        <span data-part="edit" {...keepFocus}>
+          <button ref={button} type="button" className="dodd-focus" data-part="rename" aria-describedby={`${id}-hint`} onClick={() => setEdit({ record, text: now, saving: renaming })}>
+            <span data-part="name" dir="auto">{textOr(title, blank)}</span>
+          </button>
+          <span id={`${id}-hint`} hidden>Edit the title</span>
+        </span>
+      ),
+    };
+  }
+  return {
+    error,
+    title: (
+      <span data-part="edit" {...keepFocus}>
+        <textarea
+          ref={field} rows={1} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
+          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : undefined}
+          onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
+          // Not when the whole window loses focus: the field still has it then.
+          onBlur={(e) => { if (document.activeElement !== e.target) save(false); }}
+        />
+      </span>
+    ),
+  };
+}

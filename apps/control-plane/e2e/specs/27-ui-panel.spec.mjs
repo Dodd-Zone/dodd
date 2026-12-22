@@ -1,0 +1,437 @@
+// The side panel, record header, local tabs and section header of @dodd/ui in a real browser: three forms, focus, Escape, second presses, narrow places, large text.
+import assert from "node:assert/strict";
+import { describe } from "node:test";
+import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
+import { check, rgb, style } from "../lib/examples.mjs";
+
+const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
+const near = (a, b, by = 1) => Math.abs(a - b) <= by;
+const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
+/** Focus moves with the drawing, not with the press. */
+const hasFocus = async (locator, what) => {
+  const page = locator.page();
+  await page.waitForFunction((e) => e === document.activeElement, await locator.elementHandle(), { timeout: 5_000 }).catch(async () => {
+    assert.fail(`focus is not on ${what}, but on ${await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))}`);
+  });
+};
+/** The time of the page stands still, so no press is late or early because the machine is slow. */
+const standStill = async (page) => { await page.clock.install(); await page.clock.pauseAt(new Date(Date.now() + 60_000)); };
+/** Longer than a press is ignored after things have moved. */
+const settled = (page) => page.clock.runFor(600);
+const set = (page, next) => page.evaluate((n) => globalThis.doddPanel(n), next);
+const WINDOW = { page: { width: 700, height: 900 }, sheet: { width: 1024, height: 900 }, panel: { width: 1920, height: 1080 } };
+/** The type of the page at twice its size, as with a browser's text-only zoom. */
+const LARGE = `:root { ${Object.entries(cssVariables).filter(([name]) => /^--dodd-type-.*-(size|line)$/.test(name)).map(([name, value]) => `${name}: ${parseFloat(value) * 2}px;`).join(" ")} }`;
+
+const parts = (ex) => {
+  const live = ex("side-panel", "beside-a-list-live");
+  const panel = live.locator(".dodd-panel");
+  return { live, panel, title: panel.getByRole("heading", { level: 2 }), row: (n) => live.locator(`.dodd-rows a[href="#ATLAS-14${n}"]`), close: panel.getByRole("button", { name: "Close panel" }) };
+};
+
+describe("Side panel", { concurrency: true }, () => {
+  check("opening focuses the heading; every way to close gives focus back to the row, and never touches the address", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { panel, title, row, close } = parts(ex);
+    const address = await page.evaluate(() => [location.href, history.length]);
+    for (const [way, act] of [["the button", () => close.click()], ["Escape", () => page.keyboard.press("Escape")], ["Escape from the row", async () => { await row(2).focus(); await page.keyboard.press("Escape"); }]]) {
+      await row(2).click();
+      await hasFocus(title, "the heading of the record");
+      assert.equal(await panel.getAttribute("role"), "complementary");
+      await settled(page);
+      await act();
+      await panel.waitFor({ state: "detached" });
+      await hasFocus(row(2), `the row, after ${way}`);
+      await settled(page);
+    }
+    assert.deepEqual(await events(), Array(3).fill(["open ATLAS-142", "close"]).flat());
+    assert.deepEqual(await page.evaluate(() => [location.href, history.length]), address);
+  });
+
+  check("when the row is gone, focus goes to the one in its place, to the last one, and at the end to the list", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { live, panel, row } = parts(ex);
+    const remove = async (n) => {
+      await row(n).click();
+      await panel.waitFor();
+      await settled(page);
+      await panel.getByRole("button", { name: "Delete" }).click();
+      await settled(page);
+      await panel.getByRole("button", { name: "Move" }).click();
+      await panel.waitFor({ state: "detached" });
+      await settled(page);
+    };
+    await remove(2);
+    await hasFocus(row(3), "the row that took its place");
+    await remove(4);
+    await hasFocus(row(3), "the last row");
+    for (const n of [3, 1, 0]) await remove(n);
+    await hasFocus(live.locator(".ex-list-of"), "the empty list");
+    assert.equal((await events()).filter((e) => e.startsWith("delete")).length, 5);
+  });
+
+  check("Escape closes only the topmost thing: a question, a field, then the panel", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    const closes = async () => (await events()).filter((e) => e === "close").length;
+    await row(1).click();
+    await settled(page);
+    await panel.getByRole("button", { name: "Delete" }).click();
+    await hasFocus(panel.getByRole("button", { name: "Cancel" }), "the question");
+    await page.keyboard.press("Escape");
+    await hasFocus(panel.getByRole("button", { name: "Delete" }), "the button that asked");
+    const field = panel.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Half a thought");
+    await page.keyboard.press("Escape");
+    await hasFocus(title, "the heading, out of the field");
+    assert.equal(await field.inputValue(), "Half a thought");
+    await panel.getByRole("button", { name: "Rotate the staging tokens" }).click();
+    await panel.getByRole("textbox", { name: "Title" }).waitFor();
+    await page.keyboard.press("Escape");
+    await hasFocus(panel.getByRole("button", { name: "Rotate the staging tokens" }), "the title");
+    // Another dialog, and a control elsewhere on the page, keep the key.
+    await page.evaluate(() => { const d = document.createElement("dialog"); d.innerHTML = "<button>In a dialog</button>"; document.body.append(d); d.showModal(); });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    assert.equal(await closes(), 0);
+    await ex("section-header", "with-a-link").getByRole("link").focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await closes(), 0, "not from somewhere else on the page");
+    await title.focus();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    assert.equal(await closes(), 1);
+  });
+
+  check("column, sheet and page are the same elements: a resize keeps focus, typed text and the scroll", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, row } = parts(ex);
+    await row(0).click();
+    const field = panel.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Half a thought");
+    const marked = await panel.locator("*").evaluateAll((all) => { all.forEach((e, i) => { e.dataset.seen = String(i); }); return all.length; });
+    for (const [form, role] of [["sheet", "dialog"], ["page", "region"], ["panel", "complementary"], ["sheet", "dialog"], ["panel", "complementary"]]) {
+      await page.setViewportSize(WINDOW[form]);
+      await page.waitForFunction((r) => document.querySelector('[data-example="beside-a-list-live"] .dodd-panel').getAttribute("role") === r, role);
+      assert.equal(await panel.locator("[data-seen]").count(), marked, `${form}: no element is new`);
+      assert.deepEqual([await field.inputValue(), await focused(field), await panel.getAttribute("aria-modal")], ["Half a thought", true, form === "sheet" ? "true" : null], form);
+      const [{ x, width, height, right }, view] = [await box(panel), page.viewportSize()];
+      if (form === "sheet") assert.ok(near(width, 520) && near(right, view.width, 16) && near(height, view.height), JSON.stringify([x, width, height, right]));
+      if (form === "panel") assert.ok(near(width, 520) && height === 640 && (await box(ex("side-panel", "beside-a-list-live").locator(".dodd-rows"))).right < x, "beside the list");
+      if (form === "page") assert.ok(width > 600 && !(await panel.getByRole("button", { name: "Close panel" }).count()), "as wide as the page, whose own bar has the way back");
+      // Beside a sheet and a column the page scrolls no part of it away.
+      assert.equal(await style(panel, "overflowY"), form === "page" ? "visible" : "auto", form);
+    }
+  });
+
+  check("sheet: the page behind is out of reach, messages are not; a press beside it closes it once", async ({ page, ex, events }) => {
+    await page.setViewportSize(WINDOW.sheet);
+    await standStill(page);
+    const { live, panel, title, row } = parts(ex);
+    await live.getByRole("button", { name: "Show a message" }).click();
+    await row(1).click();
+    await hasFocus(title, "the heading");
+    const reach = () => page.evaluate(() => ({ list: document.querySelector('[data-example="beside-a-list-live"] .ex-list-of').matches("[inert]"), heading: Boolean(document.querySelector("main > h1").closest("[inert]")), toast: Boolean(document.querySelector('[aria-label="Messages of the panel"]').closest("[inert]")) }));
+    assert.deepEqual(await reach(), { list: true, heading: true, toast: false });
+    const seen = new Set();
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press("Tab");
+      seen.add(await page.evaluate(() => { const a = document.activeElement; return a === document.body ? "window" : a.closest(".dodd-panel, .dodd-toasts") ? "sheet" : a.outerHTML.slice(0, 80); }));
+    }
+    seen.delete("window");
+    assert.deepEqual([...seen], ["sheet"]);
+    await settled(page);
+    // Beside the sheet, on a row: the second press of the double click must not open it.
+    const at = await box(row(3));
+    await page.mouse.dblclick(at.x + 5, at.y + 5);
+    await panel.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["open ATLAS-141", "close"]);
+    await hasFocus(row(1), "the row");
+    assert.deepEqual(await reach(), { list: false, heading: false, toast: false });
+    assert.equal(await page.locator("[inert]").count(), 0);
+  });
+
+  check("sheet over a wide window, for a page without a list: focus goes back to what opened it", async ({ page, ex, events }) => {
+    await standStill(page);
+    const open = ex("side-panel", "over-the-page-live").getByRole("button", { name: "Open ATLAS-142" });
+    await open.focus();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Verify webhook retry backoff limits" });
+    await hasFocus(sheet.getByRole("heading", { level: 2 }), "the heading");
+    const { right, height } = await box(sheet);
+    assert.ok(near(right, 1920, 16) && near(height, 1080));
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(open, "the button");
+    assert.deepEqual(await events(), ["close sheet"]);
+  });
+
+  check("a double click opens, closes and decides once, whatever stands under the second press", async ({ page, ex, events }) => {
+    await page.setViewportSize(WINDOW.sheet);
+    await standStill(page);
+    const { panel, row, close } = parts(ex);
+    // Where the row is, the sheet will have its own controls and its scrim.
+    const at = await box(row(1));
+    await page.mouse.dblclick(at.x + 20, at.y + 20);
+    await panel.waitFor();
+    assert.deepEqual(await events(), ["open ATLAS-141"], "the scrim that came under the pointer is not pressed");
+    await page.clock.runFor(100);
+    await close.dispatchEvent("click", { detail: 2 });
+    await panel.locator('a[href="#full"]').dispatchEvent("click", { detail: 2 });
+    assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open ATLAS-141"], ""], "nor a control that is new");
+    await settled(page);
+    await close.dblclick();
+    await panel.waitFor({ state: "detached" });
+    assert.deepEqual(await events(), ["open ATLAS-141", "close"]);
+    await settled(page);
+    await row(0).click();
+    await panel.waitFor();
+    assert.equal((await events()).length, 3, "a later press works");
+  });
+
+  check("loading, missing, failed and loaded share one frame: the panel stays, focus and scroll with it", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    await row(2).click();
+    await panel.evaluate((e) => { e.dataset.seen = "yes"; e.querySelector("h2").dataset.seen = "yes"; });
+    const frame = await box(panel);
+    const same = async (what) => {
+      assert.deepEqual([await panel.getAttribute("data-seen"), await title.getAttribute("data-seen")], ["yes", "yes"], what);
+      const now = await box(panel);
+      assert.deepEqual([now.x, now.width, now.height], [frame.x, frame.width, frame.height], what);
+    };
+    await set(page, { state: "loading" });
+    await panel.getByRole("status").filter({ hasText: "Loading" }).waitFor();
+    assert.equal(await panel.locator(".dodd-panel-section").count(), 0);
+    await same("loading");
+    await hasFocus(title, "still the heading");
+    await set(page, { state: "error" });
+    const retry = panel.getByRole("button", { name: "Retry" });
+    await retry.focus();
+    await settled(page);
+    await page.keyboard.press("Enter");
+    await panel.getByRole("button", { name: "Retrying…" }).waitFor();
+    await same("failed");
+    await set(page, { state: "ready", retrying: false });
+    await panel.getByText("Loaded").waitFor({ state: "attached" });
+    await hasFocus(title, "the retry worked and its button is gone");
+    await set(page, { state: "missing" });
+    await panel.getByText("not there any more").waitFor();
+    await same("missing");
+    await set(page, { state: "ready" });
+    await panel.evaluate((e) => { e.scrollTop = 200; });
+    await set(page, { title: "Read again" });
+    await panel.getByRole("heading", { name: "Read again" }).waitFor();
+    assert.equal(await panel.evaluate((e) => e.scrollTop), 200, "a new reading of the same record leaves the scroll");
+    await same("loaded");
+    assert.deepEqual(await events(), ["open ATLAS-142", "retry"]);
+    // Another record starts at its top.
+    await row(0).click();
+    await hasFocus(title, "the heading of the other record");
+    assert.equal(await panel.evaluate((e) => e.scrollTop), 0);
+  });
+
+  check("a control that goes away with focus in it leaves focus in the panel; nobody else loses it", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    await row(2).click();
+    await panel.getByRole("textbox", { name: "Comment", exact: true }).focus();
+    await set(page, { field: false });
+    await hasFocus(title, "the field is gone");
+    await row(4).focus();
+    await set(page, { state: "loading" });
+    await panel.locator(".dodd-skeleton").waitFor();
+    assert.equal(await focused(row(4)), true, "focus in the list is left alone");
+    // Panels that stand on the page from the start took no focus.
+    await page.reload();
+    await page.locator("main").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  });
+
+  check("the footer stays in view, toasts stand above it, and a focused control is never under it", async ({ page, ex }) => {
+    await page.setViewportSize(WINDOW.sheet);
+    await standStill(page);
+    const { live, panel, row } = parts(ex);
+    await live.getByRole("button", { name: "Show a message" }).click();
+    await row(0).click();
+    const footer = panel.locator("> [data-part=footer]");
+    const toast = live.locator("[data-part=toast]");
+    // The room is measured once the page has been drawn.
+    const above = (what) => page.waitForFunction(([f, t]) => {
+      const [bar, message] = [f, t].map((e) => e.getBoundingClientRect());
+      return Math.abs(bar.bottom - innerHeight) <= 1 && message.bottom <= bar.y - 15 && message.bottom > bar.y - 40;
+    }, [await footer.elementHandle(), await toast.elementHandle()], { timeout: 5_000 }).catch(async () => assert.fail(`${what} ${JSON.stringify([await box(footer), await box(toast)])}`));
+    await above("closed question");
+    const low = (await box(footer)).height;
+    await settled(page);
+    await panel.getByRole("button", { name: "Delete" }).click();
+    await page.waitForFunction((h) => document.querySelector('[data-example="beside-a-list-live"] [data-part=footer]').offsetHeight > h + 10, low);
+    await above("open question");
+    await page.keyboard.press("Escape");
+    const covered = await panel.evaluate((root) => {
+      const out = [];
+      const [head, foot] = ["header", "footer"].map((part) => root.querySelector(`:scope > [data-part=${part}]`).getBoundingClientRect());
+      for (const way of [1, -1]) for (const e of [...root.querySelectorAll("[data-part=body] :is(a, button, input, textarea, summary)")].sort(() => way)) {
+        e.focus();
+        const b = e.getBoundingClientRect();
+        if (document.activeElement === e && (b.bottom > foot.y + 1 || b.y < head.bottom - 1)) out.push(e.outerHTML.slice(0, 80));
+      }
+      return out;
+    });
+    assert.deepEqual(covered, []);
+    await set(page, { footer: false });
+    await footer.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "", "and goes back without it");
+  });
+
+  check("a phone: the record is a page between the app's bars, and its footer stands above the tab bar and the keyboard", async ({ page, ex }) => {
+    for (const name of ["page-on-a-phone", "phone-long-record", "phone-title-in-the-top-bar"]) {
+      const app = ex("side-panel", name).locator(".ex-app");
+      const [frame, bar, footer] = [await box(app), await box(app.locator(".ex-tabbar")), app.locator("> .dodd-panel > [data-part=footer]")];
+      assert.ok((await box(app.locator(".dodd-panel"))).right <= frame.right, name);
+      if (name !== "phone-title-in-the-top-bar") assert.ok(near((await box(footer)).bottom, bar.y), `${name}: right above the tab bar`);
+    }
+    const alone = ex("side-panel", "phone-title-in-the-top-bar").locator(".dodd-panel");
+    assert.deepEqual([await alone.getByRole("heading", { level: 2 }).count(), await alone.getAttribute("aria-label")], [0, "Verify webhook retry backoff limits"], "one title, and the panel still has its name");
+    // A keyboard of 300px: the browser makes only the visible part of the window smaller.
+    const lift = () => ex("side-panel", "page-on-a-phone").locator(".dodd-panel > [data-part=footer]").evaluate((e) => getComputedStyle(e).bottom);
+    assert.equal(await lift(), "56px");
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - 300 });
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    assert.equal(await lift(), "300px");
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "scale", { configurable: true, get: () => 2 });
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    assert.equal(await lift(), "56px", "a page that is zoomed in is not a keyboard");
+  }, { view: "phone" });
+
+  check("a phone, live: the list makes room for the record and comes back with focus on its row", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    await row(3).tap();
+    await hasFocus(title, "the heading");
+    assert.deepEqual([await panel.getAttribute("role"), await row(3).isVisible()], ["region", false]);
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    await hasFocus(row(3), "the row, which was hidden while the record was open");
+  }, { view: "phone" });
+
+  check("header: one under the other in a panel, in a row on a page; tabs close it below", async ({ ex }) => {
+    const at = async (root, part) => box(root.locator(`[data-part=${part}]`).first());
+    const narrow = ex("side-panel", "task").locator(".dodd-record-header");
+    const [key, tools, title] = [await at(narrow, "key"), await at(narrow, "tools"), await at(narrow, "title")];
+    assert.ok(key.x < tools.x && near(key.y + key.height / 2, tools.y + tools.height / 2) && title.y >= tools.bottom && near(title.x, key.x), JSON.stringify([key, tools, title]));
+    const wide = ex("record-header", "project").locator(".dodd-record-header");
+    const [k, t, s, f, a, frame, tabs] = [await at(wide, "key"), await at(wide, "title"), await at(wide, "status"), await at(wide, "facts"), await at(wide, "aside"), await box(wide), await at(wide, "tabs")];
+    assert.ok(k.right < t.x && t.right < s.x && s.right < a.x && f.y >= t.bottom && near(a.right, frame.right - 32) && near(tabs.bottom, frame.bottom, 2), JSON.stringify([k, t, s, f, a, tabs, frame]));
+    assert.deepEqual([await style(narrow.locator("[data-part=title]"), "fontSize"), await style(wide.locator("[data-part=title]").first(), "fontSize")], ["15px", "20px"]);
+    const review = ex("side-panel", "review-760px");
+    const [list, head] = [await box(review.locator(".dodd-tab-list")), await box(review.locator(".dodd-record-header"))];
+    assert.ok(near(list.bottom, head.bottom, 2), "the tabs stand on the line of the header");
+  });
+
+  check("title: Enter saves, a failure keeps what was typed, Escape drops it, leaving the field saves", async ({ page, ex, events }) => {
+    await standStill(page);
+    const live = ex("record-header", "title-live");
+    const end = (value) => page.evaluate((v) => globalThis.doddTitle(v), value);
+    const button = (name) => live.getByRole("button", { name, exact: true });
+    const field = live.getByRole("textbox", { name: "Title" });
+    const first = "Verify webhook retry backoff limits";
+    await button(first).focus();
+    assert.equal(await live.getByRole("heading", { name: first }).count(), 1);
+    await page.keyboard.press("Enter");
+    await hasFocus(field, "the field");
+    await page.keyboard.type("Retry  once\tmore ");
+    await page.keyboard.press("Enter");
+    assert.equal(await field.getAttribute("aria-busy"), "true");
+    await page.keyboard.press("Escape");
+    assert.equal(await field.count(), 1, "not while it is being saved");
+    await end("Could not save the title: the file is locked");
+    await live.getByRole("alert").filter({ hasText: "the file is locked" }).waitFor();
+    assert.deepEqual([await focused(field), await field.getAttribute("aria-invalid")], [true, "true"]);
+    await ex("section-header", "with-a-link").getByRole("link").focus();
+    assert.equal((await events()).length, 1, "leaving the field does not send the same again");
+    await field.focus();
+    await page.keyboard.press("Enter");
+    await end("saved");
+    await hasFocus(button("Retry once more"), "the new title");
+    assert.deepEqual(await events(), ["rename Retry once more", "rename Retry once more"]);
+    await page.keyboard.press("Enter");
+    await field.fill("Something else");
+    await page.keyboard.press("Escape");
+    await hasFocus(button("Retry once more"), "the old title is back");
+    await page.keyboard.press("Enter");
+    await field.fill(" ");
+    await page.keyboard.press("Enter");
+    await button("Retry once more").waitFor();
+    assert.equal((await events()).length, 2, "a blank title is not sent");
+    await page.keyboard.press("Enter");
+    await field.fill("From the next field");
+    await ex("section-header", "with-a-link").getByRole("link").focus();
+    await end("saved");
+    await button("From the next field").waitFor();
+    assert.equal(await focused(ex("section-header", "with-a-link").getByRole("link")), true, "focus stays where it went");
+  });
+
+  check("tabs: the arrow keys show another one, what was typed stays, and without a script the first look is right", async ({ page, ex, plain, events }) => {
+    const live = ex("local-tabs", "live");
+    const tab = (name) => live.getByRole("tab", { name });
+    await live.getByRole("textbox", { name: "Note" }).fill("Kept");
+    await tab("Summary").focus();
+    await page.keyboard.press("ArrowRight");
+    await hasFocus(tab("Compare files"), "the next tab");
+    assert.deepEqual([await tab("Compare files").getAttribute("aria-selected"), await live.getByRole("textbox").count()], ["true", 0]);
+    await page.keyboard.press("Tab");
+    await hasFocus(live.getByRole("tabpanel", { name: "Compare files" }), "its panel");
+    await tab("Compare files").focus();
+    for (const [key, name] of [["ArrowRight", "Summary"], ["ArrowLeft", "Compare files"], ["Home", "Summary"], ["End", "Compare files"]]) {
+      await page.keyboard.press(key);
+      await hasFocus(tab(name), key);
+    }
+    await tab("Summary").click();
+    assert.equal(await live.getByRole("textbox", { name: "Note" }).inputValue(), "Kept");
+    assert.equal((await events()).length, 6);
+    assert.equal(await style(tab("Summary"), "borderBottomColor"), rgb("emerald"));
+    const still = plain("local-tabs", "two-views");
+    assert.deepEqual([await still.getByText("3 files").isVisible(), await still.getByText("The summary").isVisible()], [true, false]);
+  });
+
+  for (const [what, options, css] of [["360px", { view: "phone" }, ""], ["360px and text of twice the size", { view: "phone" }, LARGE], ["text of twice the size", {}, LARGE]]) {
+    check(`${what}: long titles, 40 references, 200 comments and an empty record stay inside, nothing covers anything`, async ({ page }) => {
+      if (css) await page.addStyleTag({ content: css });
+      const wrong = await page.evaluate((phone) => {
+        const out = [];
+        const shown = (e) => e.getClientRects().length && !e.closest("[popover], [data-part=spoken], svg, .dodd-tip");
+        for (const root of document.querySelectorAll('[data-component="side-panel"] .dodd-panel, [data-component="record-header"] .dodd-record-header, [data-component="local-tabs"] .dodd-tab-list, [data-component="section-header"] .dodd-section-header')) {
+          const r = root.getBoundingClientRect();
+          const name = `${root.closest("[data-example]").dataset.example}: `;
+          if (r.right > innerWidth + 0.5 || r.x < -0.5) out.push(`${name}wider than the window`);
+          if (root.scrollWidth > root.clientWidth + 1) out.push(`${name}scrolls sideways`);
+          for (const e of [...root.querySelectorAll("*")].filter(shown)) {
+            const b = e.getBoundingClientRect();
+            if (b.right > r.right + 0.5 || b.x < r.x - 0.5) out.push(`${name}${e.outerHTML.slice(0, 80)} sticks out sideways`);
+            // A checkbox is pressed on its label, and a link in a line of text keeps the height of the line.
+            if (phone && e.matches("button, a[href], textarea") && !e.matches("[data-kind=inline]") && (b.height < 43.5 || b.width < 43.5)) out.push(`${name}${e.outerHTML.slice(0, 80)} is ${b.width}x${b.height}`);
+          }
+          for (const parent of root.querySelectorAll("[data-part=head], [data-part=line], [data-part=facts], [data-part=metrics], [data-part=tools], .dodd-section-header, .dodd-tab-list, .dodd-panel-section")) {
+            const boxes = [...parent.children].filter(shown).map((e) => [e, e.getBoundingClientRect()]).filter(([, b]) => b.width && b.height);
+            boxes.forEach(([e, a], i) => boxes.slice(i + 1).forEach(([, b]) => {
+              if (Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1) out.push(`${name}${e.outerHTML.slice(0, 80)} lies on what follows`);
+            }));
+          }
+        }
+        return [...new Set(out)];
+      }, options.view === "phone");
+      assert.deepEqual(wrong, []);
+      // With little height, or very large text, the header and the footer scroll with the rest: something of the record is always in view.
+      const room = await page.locator('[data-component="side-panel"] .dodd-panel').evaluateAll((all) => all.flatMap((panel) => {
+        const kept = ["header", "footer"].map((part) => panel.querySelector(`:scope > [data-part=${part}]`)).filter((e) => e && getComputedStyle(e).position === "sticky").reduce((sum, e) => sum + e.offsetHeight, 0);
+        return getComputedStyle(panel).overflowY === "auto" && kept > panel.clientHeight * 0.61 ? [`${panel.closest("[data-example]").dataset.example}: ${kept} of ${panel.clientHeight}`] : [];
+      }));
+      assert.deepEqual(room, []);
+    }, options);
+  }
+});

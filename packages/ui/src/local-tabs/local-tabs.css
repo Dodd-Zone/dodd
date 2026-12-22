@@ -1,0 +1,47 @@
+/* Local tabs: views of one record. Needs tokens.css and focus.css. Square, with an emerald line under the one that shows.
+   Knobs: --tabs-gap, --tabs-line (the width of the line under all of them; 0px where they stand on another line). Parts: tab, label, count. */
+.dodd-tab-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--tabs-gap, var(--dodd-space-xl));
+  min-width: 0;
+  border-bottom: var(--tabs-line, var(--dodd-border-width)) solid var(--dodd-color-separator);
+}
+
+.dodd-tab-list > [data-part='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--dodd-size-control);
+  margin: 0 0 calc(-1 * var(--tabs-line, var(--dodd-border-width)));
+  padding: var(--dodd-border-selected-bar) 0 0;
+  border: 0 solid transparent;
+  border-bottom-width: var(--dodd-border-selected-bar);
+  border-radius: 0;
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+.dodd-tab-list > [aria-selected='true'] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+@media (hover: hover) {
+  .dodd-tab-list > [data-part='tab']:hover { color: var(--dodd-color-text); }
+}
+
+.dodd-tab-list [data-part='label'] { min-width: 0; overflow-wrap: anywhere; }
+.dodd-tab-list [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
+
+.dodd-tab-panel { min-width: 0; }
+.dodd-tab-panel[hidden] { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-tab-list > [data-part='tab'] { justify-content: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}
+
+@media (forced-colors: active) {
+  .dodd-tab-list > [aria-selected='true'] { border-bottom-color: Highlight; }
+}
