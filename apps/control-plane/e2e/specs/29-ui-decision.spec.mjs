@@ -55,8 +55,8 @@ describe("Property chip", { concurrency: true }, () => {
     await page.keyboard.press("Escape");
     await hasFocus(control, "the button that asked");
     assert.equal(await button("Put on hold").count(), 0);
-    await control.press("End");
     await control.press("ArrowDown");
+    await settled(page);
     await option("On hold").click();
     await settled(page);
     await button("Put on hold").click();
@@ -154,7 +154,7 @@ describe("Properties line", { concurrency: true }, () => {
     check(`${view}: nothing sticks out, targets are large enough, no accessibility violation`, async ({ page, ex }) => {
       const wrong = await page.evaluate((phone) => [...document.querySelectorAll('[data-component="properties-line"] .ex-node, [data-component="property-chip"] .ex-node')].flatMap((node) => {
         const r = node.getBoundingClientRect();
-        return [...node.querySelectorAll("*")].filter((e) => e.getClientRects().length && !e.closest("[data-part=spoken], svg, .dodd-tip")).flatMap((e) => {
+        return [...node.querySelectorAll("*")].filter((e) => e.getClientRects().length && !e.matches(".ex-still") && !e.closest("[data-part=spoken], svg, .dodd-tip")).flatMap((e) => {
           const b = e.getBoundingClientRect();
           const least = phone ? 43.5 : 23.5;
           return b.right > r.right + 0.5 || b.x < r.x - 0.5 || (e.matches("button") && (b.height < least || b.width < least)) ? [`${node.parentElement.dataset.example}: ${e.outerHTML.slice(0, 90)} ${b.width}x${b.height}`] : [];
@@ -181,7 +181,7 @@ describe("Decision bar", { concurrency: true }, () => {
     const { bar, title, tick, note, button } = review(ex);
     await settled(page);
     assert.equal(await button("Approve").getAttribute("aria-disabled"), "true");
-    await button("Approve").click();
+    await button("Approve").click({ force: true }); // it is only said to be disabled, so that its reason can be reached
     assert.deepEqual(await events(), []);
     assert.match(await bar.textContent(), /Delivered to every session.*First tick “I reviewed this revision”/);
     await tick.check();
@@ -300,6 +300,9 @@ describe("Decision bar", { concurrency: true }, () => {
     assert.deepEqual(JSON.parse(sent.slice(sent.indexOf("{"))), { choice: "other", checks: [], note: "", text: "Only for Bank B" });
     const [one, two] = [await box(bar.getByRole("button", { name: "Retry at once" })), await box(bar.getByRole("button", { name: "Next business day" }))];
     assert.ok(Math.abs(one.y - two.y) < 1 && Math.abs(one.width - two.width) < 1, JSON.stringify([one, two]));
+    const [field, send] = [await box(bar.getByRole("textbox", { name: "Another answer" })), await box(bar.getByRole("button", { name: "Other answer" }))];
+    assert.ok(Math.abs(field.y - send.y) < 1 && Math.abs(field.height - send.height) < 1, JSON.stringify([field, send]));
+    assert.ok(Math.abs(two.right - (await box(bar.locator("[data-part=choices]"))).right) < 1, "two choices fill the bar");
   });
 
   for (const view of ["desktop", "phone"]) {

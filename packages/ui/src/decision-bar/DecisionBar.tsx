@@ -1,5 +1,5 @@
 'use client';
-import { useId, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { AppliedConfirmation, type AppliedConfirmationProps } from '../applied-confirmation/AppliedConfirmation.tsx';
 import { Button, type ButtonVariant } from '../button/Button.tsx';
 import { spinnerTree } from '../button/spinner.ts';
@@ -103,7 +103,6 @@ function Bar(props: DecisionBarProps): ReactElement {
   if (!DECISION_STATES.includes(state)) throw new Error(`DecisionBar: unknown state ${String(state)}`);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  const keepFocus = useLostFocus(() => root.current);
   const [read, setRead] = useState(revision);
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const [texts, setTexts] = useState<Readonly<Record<string, string>>>({});
@@ -148,6 +147,11 @@ function Bar(props: DecisionBarProps): ReactElement {
 
   // A question whose choice lost what it needs is not asked any more.
   const asking = choices.some((c) => c.id === asked && !missing(c)) ? asked : null;
+  const offers = phase === 'open' || phase === 'failed';
+  // A question that closes gives the focus back to its own choice, where that is still offered. Everything else that goes leaves it to the bar.
+  const before = useRef(asking);
+  const keepFocus = useLostFocus(() => (offers && asking === null && choices.some((c) => c.id === before.current && c.confirm) ? null : root.current));
+  useLayoutEffect(() => { before.current = asking; });
 
   const draw = (choice: DecisionChoice) => {
     const { tone = 'secondary', field, confirm } = choice;
@@ -173,7 +177,8 @@ function Bar(props: DecisionBarProps): ReactElement {
   };
 
   const repeats = choices.find((c) => c.id === last);
-  const offers = phase === 'open' || phase === 'failed';
+  /** As many choices as stand side by side where there is room; one alone is not as wide as the bar. */
+  const columns = Math.max(2, choices.filter((c) => c.tone !== 'quiet' && !c.field).length);
   const tick = (check: string, on: boolean) => {
     setAsked(null);
     setTicked(on ? [...ticked, check] : ticked.filter((t) => t !== check));
@@ -221,7 +226,7 @@ function Bar(props: DecisionBarProps): ReactElement {
           {note ? <Textarea rows={1} aria-label={note.label} placeholder={note.placeholder} value={noted} onChange={(e) => setNoted(e.target.value)} /> : null}
         </div>
       ) : null}
-      {offers ? <div data-part="choices">{choices.map(draw)}</div> : null}
+      {offers ? <div data-part="choices" style={{ '--_columns': columns } as CSSProperties}>{choices.map(draw)}</div> : null}
     </div>
   );
 }
