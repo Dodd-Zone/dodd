@@ -3,7 +3,7 @@ body { margin: 0; background: var(--dodd-color-canvas); color: var(--dodd-color-
 main { max-width: 1680px; margin: 0 auto; padding: var(--dodd-space-xxl) clamp(16px, 4vw, 48px); }
 h1 { margin: 0; font: 600 20px / 28px var(--dodd-font-display); }
 h2 { margin: 0 0 var(--dodd-space-xl); font: 600 15px / 22px var(--dodd-font-display); }
-section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-color-separator); }
+section[data-component] { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-color-separator); }
 .ex-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--dodd-space-xl) var(--dodd-space-xxl); }
 .ex { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; max-width: 100%; }
 .ex-name { color: var(--dodd-color-text-muted); font: 500 12px / 16px var(--dodd-font-mono); }
