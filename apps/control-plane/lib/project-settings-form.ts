@@ -56,6 +56,9 @@ export const EDITABLE: Record<ProjectKind, string[]> = {
   settings: ["name", "description", "color", "aliases"],
 };
 
+/** As many as a project.yaml takes. */
+const ALIAS_LIMIT = 50;
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** `{ ifRevision, patch?, logo? }` and nothing else: a key the save doesn't know would be dropped silently. */
@@ -83,19 +86,30 @@ export function planChanges(kind: ProjectKind, current: ProjectValues, patch: Re
     }
     let value = raw;
     if (field === "aliases") {
-      if (!Array.isArray(raw) || raw.some((a) => typeof a !== "string" || !a.trim() || a.trim().length > 120) || raw.length > 50) {
-        issues.push({ field, message: "up to 50 names of 1 to 120 characters" });
+      if (!Array.isArray(raw) || raw.some((a) => typeof a !== "string")) {
+        issues.push({ field, message: "a list of names" });
         continue;
       }
-      const next = [...new Map((raw as string[]).map((a) => [normalizeProjectName(a), a.trim()])).values()];
+      const sent = (raw as string[]).map((a) => a.trim());
+      // Sent back as they are, in any order, they change nothing, also when a file edited by hand is over a limit.
+      if ([...sent].sort().join("\n") === [...current.aliases].sort().join("\n")) continue;
+      const next = [...new Map(sent.map((a) => [normalizeProjectName(a), a])).values()];
       const lost = current.aliases.filter((a) => !next.some((b) => normalizeProjectName(a) === normalizeProjectName(b)));
       if (lost.length) {
         issues.push({ field, message: `an alias can't be removed, tasks and links may still use it: ${lost.join(", ")}` });
         continue;
       }
-      if ([...next].sort().join("\n") === [...current.aliases].sort().join("\n")) continue;
+      if (next.length > ALIAS_LIMIT || next.some((a) => !a || a.length > 120)) {
+        issues.push({ field, message: `up to ${ALIAS_LIMIT} names of 1 to 120 characters` });
+        continue;
+      }
       value = next;
     } else {
+      // Anything but text is refused here: an object would be merged away, not stored.
+      if (typeof raw !== "string" && (raw !== null || field === "name")) {
+        issues.push({ field, message: field === "name" ? "must be text" : "must be text or null" });
+        continue;
+      }
       // An emptied optional field is removed.
       if (field !== "name" && typeof raw === "string" && !raw.trim()) value = null;
       if (typeof value === "string") value = value.trim();
@@ -119,13 +133,31 @@ export function nameClashes(current: ProjectValues, changes: Partial<ProjectValu
   });
 }
 
+/** The aliases a project.yaml has after the save: `updateProjectMetadata` keeps the old ones and the old name. */
+export function aliasesAfter(current: ProjectValues, changes: Partial<ProjectValues>): string[] {
+  const all = [...current.aliases, ...(changes.name === undefined ? [] : [current.name]), ...(changes.aliases ?? [])];
+  return [...new Map(all.map((a) => [normalizeProjectName(a), a])).values()];
+}
+
+/** A project.yaml takes over a task-settings entry whose key or name is one of its aliases (@dodd/tasks), and the
+ *  entry is then no project of its own. Give the manifests and the entries as the save would leave them. */
+export function takenOver(manifests: { key: string; aliases?: string[] }[], entries: { key: string; name: string }[]): string[] {
+  return entries.flatMap(({ key, name }) => manifests.flatMap((m) => {
+    const label = m.key === key ? undefined : (m.aliases ?? []).find((a) => [key, name].some((n) => normalizeProjectName(n) === normalizeProjectName(a)));
+    return label ? [`with ${label} as an alias of ${m.key}, the project ${key} would be gone`] : [];
+  }));
+}
+
 const FIELD: Record<string, string> = { purpose: "description", "branding.accent": "color", "branding.logo": "logo", "ui.defaultTab": "defaultTab" };
+
+/** project.yaml takes no text that reads like a path of this PC, and `a: b` reads like a drive. */
+const LOOKS_LIKE_A_PATH = "project.yaml can't store it, it reads like a path of this PC (one letter and a colon at the start, or a slash before a word)";
 
 const schemaIssues = (error: { issues: { path: PropertyKey[]; code: string; message: string }[] }): Issue[] =>
   error.issues.map(({ path, code, message }) => {
     const at = path.map(String);
     const field = FIELD[at.slice(0, 2).join(".")] ?? FIELD[at[0]] ?? at[0] ?? "(project)";
-    return { field, message: code === "custom" ? "holds a path of this PC, which a project.yaml can't store" : message };
+    return { field, message: code === "custom" ? LOOKS_LIKE_A_PATH : message };
   });
 
 /** An object with the changes applied: null removes, an absent key is kept, an object left empty goes. */
@@ -158,7 +190,13 @@ export function manifestPatch(manifest: ProjectManifest, changes: Partial<Projec
     ...(changes.defaultTab !== undefined ? { ui: { defaultTab: changes.defaultTab } } : {}),
   };
   const result = ProjectManifestSchema.safeParse(applied(manifest, patch));
-  return { patch, issues: result.success ? [] : schemaIssues(result.error) };
+  const issues = result.success ? [] : schemaIssues(result.error);
+  const current = { name: manifest.name, aliases: manifest.aliases ?? [] } as ProjectValues;
+  if ((changes.name !== undefined || changes.aliases) && aliasesAfter(current, changes).length > ALIAS_LIMIT) {
+    const field = changes.name === undefined ? "aliases" : "name";
+    issues.push({ field, message: `the limit of ${ALIAS_LIMIT} aliases is reached, and a rename keeps the old name as one` });
+  }
+  return { patch, issues };
 }
 
 /** The changes as the task settings store them. A rename keeps the old name as an alias, as project.yaml does, so a

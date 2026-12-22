@@ -43,10 +43,21 @@ function patched(text: string, item: YAMLMap, patch: TaskProjectPatch): string |
   return text.slice(0, from) + lines.join("\n") + text.slice(to);
 }
 
+const refusal = (message: string) => new TaskSettingsInvalidError([{ field: "settings.yaml", message }]);
+
+/** The text of the file. Bytes that aren't UTF-8 would be lost on the way back, so such a file is not written. */
+function utf8(bytes: Buffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw refusal("content/tasks/settings.yaml isn't UTF-8 text. Save it as UTF-8, then change the project here.");
+  }
+}
+
 /** Save one project of the settings. `ifMtime` is the file's, from loadTaskSettings. */
 export function saveTaskProject(contentDir: string, key: string, patch: TaskProjectPatch, ifMtime: number): void {
   const file = settingsPath(contentDir);
-  const raw = readFileSync(file, "utf8");
+  const raw = utf8(readFileSync(file));
   if (statSync(file).mtimeMs !== ifMtime) throw new TaskSettingsConflictError();
   const mark = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
   const text = raw.slice(mark.length);
@@ -55,14 +66,19 @@ export function saveTaskProject(contentDir: string, key: string, patch: TaskProj
   const index = isSeq(list) ? list.items.findIndex((item) => isMap(item) && item.get("key") === key) : -1;
   if (!isSeq(list) || index < 0) throw new TaskSettingsConflictError();
 
-  const next = patched(text, list.items[index] as YAMLMap, patch);
   const expected = doc.toJS();
   expected.projects[index] = applied(expected.projects[index], patch);
-  const written = next === undefined ? undefined : parseDocument(next);
   // Nothing is written unless the text says exactly what was asked, and nothing else changed.
-  if (next === undefined || written!.errors.length || !isDeepStrictEqual(written!.toJS(), expected)) {
-    throw new TaskSettingsInvalidError([{ field: "settings.yaml", message: "This entry can't be changed in place; edit content/tasks/settings.yaml by hand." }]);
+  let next: string | undefined;
+  let exact = false;
+  try {
+    next = patched(text, list.items[index] as YAMLMap, patch);
+    const written = next === undefined ? undefined : parseDocument(next);
+    exact = !!written && !written.errors.length && isDeepStrictEqual(written.toJS(), expected);
+  } catch {
+    // An anchor the change takes away while another value still refers to it, or a value that refers to one.
   }
+  if (!exact) throw refusal("This entry can't be changed in place (another value may refer to it); edit content/tasks/settings.yaml by hand.");
   const valid = TaskSettingsSchema.safeParse({
     projects: expected.projects,
     statuses: expected.statuses ?? DEFAULT_SETTINGS.statuses,

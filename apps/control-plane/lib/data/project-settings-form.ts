@@ -15,13 +15,16 @@ import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { isNetworkOrDevicePath } from "@/lib/data/fs-browse";
 import { readProjectLogo } from "@/lib/project-branding";
 import {
-  checkLogo, EDITABLE, entryPatch, invalid, manifestPatch, nameClashes, planChanges, ProjectSettingsError, readSaveRequest,
+  aliasesAfter, checkLogo, EDITABLE, entryPatch, invalid, manifestPatch, nameClashes, planChanges, ProjectSettingsError, readSaveRequest, takenOver,
   type Issue, type ProjectSettingsForm, type ProjectValues, type SavedProjectSettings,
 } from "@/lib/project-settings-form";
 
-type Found =
-  | { kind: "file"; record: ManifestRecord; settings: LoadedSettings }
-  | { kind: "settings"; row: TaskProject; settings: LoadedSettings; broken?: string };
+/** `unreadable` names the project files and the settings file that can't be read: another project may be in them. */
+type Found = { settings: LoadedSettings; canonical: ManifestRecord[]; unreadable: string[] } & (
+  | { kind: "file"; record: ManifestRecord }
+  | { kind: "settings"; row: TaskProject; broken?: string });
+
+const SETTINGS = "content/tasks/settings.yaml";
 
 /** A store that can't be read is named; its reason holds no path of this PC. */
 const unreadable = (source: string, reason: string) => new ProjectSettingsError(422, reason, [{ field: source, message: reason }]);
@@ -38,15 +41,20 @@ function manifests(onInvalid: (issue: InvalidProjectManifest) => void = () => {}
 
 function find(key: string): Found | null {
   if (!PROJECT_KEY.test(key)) return null;
-  const canonical = manifests();
+  const unread: string[] = [];
+  const canonical = manifests((issue) => unread.push(issue.file));
   const record = canonical.find(({ manifest }) => manifest.key === key);
-  if (record) return { kind: "file", record, settings: loadTaskSettings(CONTENT_ROOT, canonical) };
+  if (record) {
+    const settings = loadTaskSettings(CONTENT_ROOT, canonical);
+    if (settings.error) unread.push(SETTINGS);
+    return { kind: "file", record, settings, canonical, unreadable: unread };
+  }
   const settings = loadTaskSettings(CONTENT_ROOT);
-  if (settings.error) throw unreadable("content/tasks/settings.yaml", "The task settings file can't be read.");
+  if (settings.error) throw unreadable(SETTINGS, "The task settings file can't be read.");
   // A broken project.yaml may own this key: the entry is shown, but not edited in that file's place.
   const broken = settings.manifestIssues && projectManifestError(settings, key);
   const row = settings.projects.find((p) => p.key === key);
-  if (row) return { kind: "settings", row, settings, broken };
+  if (row) return { kind: "settings", row, settings, canonical, unreadable: unread, broken };
   if (broken) throw unreadable("project.yaml", broken);
   return null;
 }
@@ -82,14 +90,15 @@ function isFolder(dir: string): boolean {
 }
 
 function formOf(key: string, found: Found): ProjectSettingsForm {
-  const base = { key, kind: found.kind, revision: revisionOf(found), values: valuesOf(found), editable: EDITABLE[found.kind] };
-  if (found.kind === "settings") {
-    const unread = found.broken ? [{ source: "project.yaml", reason: found.broken }] : [];
-    return { ...base, ...(found.broken ? { editable: [] } : {}), logo: null, folder: found.row.dir ?? null, repositories: [], unread };
-  }
+  const blocked = found.kind === "settings" && found.broken;
+  const editable = blocked ? [] : EDITABLE[found.kind].filter((field) => !found.unreadable.length || (field !== "name" && field !== "aliases"));
+  const unread: ProjectSettingsForm["unread"] = blocked
+    ? [{ source: "project.yaml", reason: blocked }]
+    : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and aliases can't change." }));
+  const base = { key, kind: found.kind, revision: revisionOf(found), values: valuesOf(found), editable };
+  if (found.kind === "settings") return { ...base, logo: null, folder: found.row.dir ?? null, repositories: [], unread };
   const { manifest, directory } = found.record;
   const folder = path.join(WORKSPACE_ROOT, directory);
-  const unread: ProjectSettingsForm["unread"] = [];
   let bindings: Record<string, { base?: string }> | undefined;
   let bound = true;
   try {
@@ -172,9 +181,24 @@ export function saveProjectSettings(key: string, body: unknown): SavedProjectSet
   if (request.ifRevision !== revisionOf(found)) throw changedSince();
   const current = valuesOf(found);
   const { changes, issues } = planChanges(found.kind, current, request.patch);
-  issues.push(...nameClashes(current, changes, found.settings.projects.filter((p) => p.key !== key)));
+  const clashes = nameClashes(current, changes, found.settings.projects.filter((p) => p.key !== key));
+  issues.push(...(clashes.length ? clashes : namingIssues(key, found, current, changes)));
   const warnings = found.kind === "file" ? saveFile(key, found.record, changes, request.logo, issues) : saveEntry(key, found, changes, request.logo, issues);
   return { ...loadProjectSettings(key)!, warnings };
+}
+
+/** Why a new name or alias is not safe: a file that can't be read, or an entry that would be gone. */
+function namingIssues(key: string, found: Found, current: ProjectValues, changes: Partial<ProjectValues>): Issue[] {
+  if (changes.name === undefined && !changes.aliases) return [];
+  const field = changes.name === undefined ? "aliases" : "name";
+  if (found.unreadable.length) {
+    return [{ field, message: `it can't change while ${found.unreadable[0]} can't be read: another project may use it` }];
+  }
+  const manifestList = found.canonical.map(({ manifest }) => (found.kind === "file" && manifest.key === key ? { key, aliases: aliasesAfter(current, changes) } : manifest));
+  const entries = found.kind === "settings"
+    ? [{ key, name: changes.name ?? current.name }]
+    : found.settings.projects.filter((p) => !found.settings.registered?.[p.key]);
+  return takenOver(manifestList, entries).map((message) => ({ field, message }));
 }
 
 function saveFile(key: string, record: ManifestRecord, changes: Partial<ProjectValues>, upload: unknown, issues: Issue[]): string[] {
@@ -208,11 +232,6 @@ function saveFile(key: string, record: ManifestRecord, changes: Partial<ProjectV
 function saveEntry(key: string, found: Extract<Found, { kind: "settings" }>, changes: Partial<ProjectValues>, upload: unknown, issues: Issue[]): string[] {
   if (upload !== undefined) issues.push({ field: "logo", message: "a project without a project.yaml can't have a logo" });
   const next = entryPatch(found.row, changes);
-  // As for a project.yaml: a new name may be one that a file that can't be read uses.
-  const broken = found.settings.manifestIssues?.invalid[0];
-  if (broken && (next.patch.name !== undefined || next.patch.aliases)) {
-    issues.push({ field: next.patch.name !== undefined ? "name" : "aliases", message: `it can't change while ${broken.file} can't be read: that project may use it` });
-  }
   issues.push(...next.issues);
   if (issues.length) throw invalid(issues);
   if (!Object.keys(next.patch).length) return [];

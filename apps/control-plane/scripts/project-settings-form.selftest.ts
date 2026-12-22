@@ -105,8 +105,12 @@ void (async () => {
     const res = await route.GET(new Request(url(key), { headers: { host: HOST } }), context(key));
     return { status: res.status, body: await res.json() };
   };
+  const { loadTaskSettings, projectResolver } = await import("@dodd/tasks");
+  const listed = () => loadTaskSettings(at("content")).projects.map((p) => p.key);
   const send = async (key: string, body: unknown, headers = BROWSER) => {
+    const before = listed();
     const res = await route.PUT(new Request(url(key), { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), context(key));
+    if (res.status === 200) assert.deepEqual(before.filter((k) => !listed().includes(k)), [], `a project is gone after a save of ${key}`);
     return { status: res.status, body: await res.json() };
   };
   const revision = async (key: string) => (await get(key)).body.revision as string;
@@ -157,7 +161,6 @@ void (async () => {
     assert.equal(res.status, 200, JSON.stringify(res.body));
     // The old name stays, so a task filed under it stays in the project.
     assert.deepEqual((await get("SID")).body.values, { name: "Side Quest", description: "Two\nlines: # here", status: null, color: "#abcdef", aliases: ["SQ", "Side"], defaultTab: null });
-    const { loadTaskSettings, projectResolver } = await import("@dodd/tasks");
     const projectOf = projectResolver(loadTaskSettings(at("content")));
     assert.deepEqual(["Side", "Side Quest", "SQ"].map(projectOf), ["SID", "SID", "SID"]);
     const text = read(SETTINGS);
@@ -372,6 +375,95 @@ void (async () => {
     put(SETTINGS, "projects: [oops\n");
     assert.equal((await get("SID")).status, 422);
     assert.equal((await get("ATL")).status, 200);
+  });
+
+  await check("a project.yaml written between braces is refused, not damaged", async () => {
+    const shapes = [
+      "{version: 1, key: ATL, name: Atlas}\n",
+      '{\n  "version": 1,\n  "key": "ATL",\n  "name": "Atlas"\n}\n',
+      // Two fields on one line: replacing the line would leave a valid file without the second.
+      "{\n  version: 1,\n  key: ATL,\n  name: Atlas, status: active,\n}\n",
+    ];
+    for (const shape of shapes) {
+      put(ATLAS, shape);
+      for (const rest of [{ patch: { color: "#000000" } }, { patch: { defaultTab: "tasks" } }, { patch: { name: "Renamed" } }, { logo: image(PNG) }]) {
+        const res = await refused("ATL", rest, 422, ["(project)"]);
+        assert.match(res.error, /between braces/);
+      }
+      assert.equal((await get("ATL")).status, 200);
+    }
+  });
+
+  await check("a rename that would make another project disappear is refused", async () => {
+    // Both are named Atlas: the old name would become an alias of the file, and the file takes the entry over.
+    put(SETTINGS, settings.replace("name: Side  # short", "name: Atlas"));
+    assert.ok(listed().includes("SID"));
+    assert.match((await refused("ATL", { patch: { name: "Atlas Maps" } }, 422, ["name"])).error, /SID would be gone/);
+    // Both have the alias lab: a rename to it would hand the entry to the file.
+    put(ATLAS, atlas.replace("status: active", "status: active\naliases: [lab]"));
+    put(SETTINGS, settings.replace("description: A side thing", "aliases: [lab]"));
+    assert.ok(listed().includes("SID"));
+    assert.match((await refused("SID", { patch: { name: "lab" } }, 422, ["name"])).error, /SID would be gone/);
+  });
+
+  await check("while another file can't be read, no name or alias changes; editable and unread say so", async () => {
+    const cases = [
+      { broken: SETTINGS, text: "projects: [oops\n", patches: [{ name: "Side" }, { aliases: ["SID"] }] },
+      { broken: "content/projects/bare/project.yaml", text: "version: 1\nkey: BARE\nname: Bare\nbogus: true\n", patches: [{ name: "Bare" }, { aliases: ["Bare"] }] },
+    ];
+    for (const { broken, text, patches } of cases) {
+      seed();
+      put(broken, text);
+      const form = (await get("ATL")).body;
+      assert.deepEqual(form.editable, ["description", "status", "color", "defaultTab", "logo"]);
+      assert.deepEqual(form.unread.map((u: { source: string }) => u.source), [broken]);
+      for (const patch of patches) await refused("ATL", { patch }, 422, Object.keys(patch));
+      assert.equal((await save("ATL", { patch: { color: "#000000" } })).status, 200);
+    }
+    const entry = (await get("SID")).body;
+    assert.deepEqual([entry.editable, entry.unread[0].source], [["description", "color"], "content/projects/bare/project.yaml"]);
+  });
+
+  await check("a settings file that isn't UTF-8 is refused and keeps its bytes", async () => {
+    put(SETTINGS, Buffer.from(settings.replace('"Lab"', '"M\u00fcller"'), "latin1"));
+    assert.match((await refused("SID", { patch: { color: "#000000" } }, 422, ["settings.yaml"])).error, /isn't UTF-8/);
+  });
+
+  await check("a value another one refers to is refused with a sentence, not a failure", async () => {
+    for (const text of [
+      settings.replace("description: A side thing", "description: &d A side thing").replace('name: "Lab"', 'name: "Lab"\n    description: *d'),
+      settings.replace("description: A side thing", "description: &d A side thing").replace("{key: FLO, name: Flow}", "{key: FLO, name: Flow, description: *d}"),
+    ]) {
+      put(SETTINGS, text);
+      await refused("SID", { patch: { description: "Changed" } }, 422, ["settings.yaml"]);
+    }
+  });
+
+  await check("each wrong value is answered at its own field", async () => {
+    await refused("ATL", { patch: { color: {} } }, 422, ["color"]);
+    await refused("SID", { patch: { color: {}, description: [] } }, 422, ["color", "description"]);
+    assert.match((await refused("ATL", { patch: { name: "a: b" } }, 422, ["name"])).error, /one letter and a colon/);
+    assert.equal((await save("SID", { patch: { name: "a: b" } })).status, 200);
+    const deep = `${'{"a":'.repeat(20000)}1${"}".repeat(20000)}`;
+    const ifRevision = await revision("ATL");
+    const nested = await send("ATL", `{"ifRevision":"${ifRevision}","patch":{"name":${deep}}}`);
+    assert.deepEqual([nested.status, fields(nested.body)], [422, ["name"]]);
+    const huge = await send("ATL", { ifRevision, patch: { description: "x".repeat(600 * 1024) } });
+    assert.deepEqual([huge.status, fields(huge.body)], [422, ["(body)"]]);
+  });
+
+  await check("aliases: the limit is said, and more than the limit by hand stays saveable", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => `a${i}`);
+    put(ATLAS, atlas.replace("status: active", `status: active\naliases: [${many.join(", ")}]`));
+    assert.match((await refused("ATL", { patch: { name: "One more" } }, 422, ["name"])).error, /limit of 50 aliases is reached/);
+    assert.match((await refused("ATL", { patch: { aliases: [...many, "a50"] } }, 422, ["aliases"])).error, /up to 50/);
+    const sixty = Array.from({ length: 60 }, (_, i) => `b${i}`);
+    put(SETTINGS, settings.replace("aliases: [laboratory]", `aliases: [${sixty.join(", ")}]`));
+    assert.equal((await save("LAB", { patch: { aliases: [...sixty].reverse(), color: "#000000" } })).status, 200);
+    assert.ok(read(SETTINGS).includes(`aliases: [${sixty.join(", ")}]`));
+    const before = snapshot();
+    assert.equal((await save("LAB", { patch: { aliases: [...sixty].reverse() } })).status, 200);
+    assert.deepEqual(snapshot(), before, "the same aliases in another order change nothing");
   });
 
   console.log(`project settings form: ${passed} checks passed`);
