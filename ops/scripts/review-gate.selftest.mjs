@@ -65,6 +65,7 @@ for (const p of ['apps/control-plane/e2e/known-bugs.json', 'apps/control-plane/e
   not(`${p}, which decides what is tested`, /decides what is tested/, file(p, add('x')), test());
 }
 not('a file moved out of a place that decides what is tested', /decides what is tested/, file('ops/x.mjs', add('x'), { from: 'apps/control-plane/gates/x.mjs', status: 'renamed' }), test());
+small('a changelog fragment whose name has a word of that list', file('changelog/unreleased/2026-01-01-steady-timing-checks.md', add('x'), { class: 'doc', tier: 'T3' }));
 check('...but the tests themselves are not held there', RULE.small.never.length > 0 && why(file('apps/control-plane/e2e/specs/01-a.spec.mjs', add("await expect(page).toBe(1);"), { class: 'test', tier: 'T3' })) === null);
 
 // lines that cannot be counted or read

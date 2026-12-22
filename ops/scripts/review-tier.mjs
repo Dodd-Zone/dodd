@@ -590,14 +590,14 @@ function stackedT1(repo, head, stage) {
   return whole.tier === 'T1' ? whole.reasons[0] : null;
 }
 
-const HISTORY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid commits(first:100){totalCount nodes{commit{author{user{databaseId}}}}} timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT],first:1){totalCount}}}}';
+const HISTORY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid commits(first:100){totalCount nodes{commit{author{user{databaseId}}}}} timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT],first:1){filteredCount}}}}'; // totalCount would count every event
 
 /** Why the history of a pull request keeps it from being small, or null: it was stacked on another one, or holds work of somebody else. */
-function historyProblem({ repo, pr, head, accounts }) {
+export function historyProblem({ repo, pr, head, accounts }) {
   const [owner, name] = repo.split('/');
   const pull = ghObject(['api', 'graphql', '-f', `query=${HISTORY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${pr}`], 'history').data?.repository?.pullRequest;
   const commits = pull?.commits;
-  const moves = pull?.timelineItems?.totalCount;
+  const moves = pull?.timelineItems?.filteredCount;
   if (!Array.isArray(commits?.nodes) || !Number.isInteger(moves)) throw new TierError('the history of the pull request is unreadable');
   if (pull.headRefOid !== head) throw new TierError('the pull request has another head now');
   if (moves > 0) return 'it was stacked on another pull request before';

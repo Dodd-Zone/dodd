@@ -14,7 +14,7 @@
       "{,**/}gates/**",
       "{,**/}{fixtures,__fixtures__,tests,__tests__}/**",
       "{,**/}*{selftest,testkit,fixture,acceptance,smoke,harness,preload,suppressions,known-bugs,baseline}*",
-      "{,**/}*{runner,lint,parity,-check}*",
+      "{,**/}*{runner,lint,parity,-check}*.{js,mjs,cjs,ts,mts,cts,tsx,json,yml,yaml,sh}",
       "{,**/}{tsconfig,next.config,eslint.config,vitest.config,playwright.config}*",
       "ops/scripts/ci-*",
       "ops/parity/**",
