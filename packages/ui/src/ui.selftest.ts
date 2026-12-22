@@ -259,7 +259,7 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Reading.
-Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare' });
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare', log: 'log' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });

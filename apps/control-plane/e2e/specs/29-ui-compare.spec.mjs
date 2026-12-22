@@ -1,4 +1,4 @@
-// Compare files of @dodd/ui in a real browser: the look of a change, the two layouts, folds, long files, narrow places.
+// Compare files and Log of @dodd/ui in a real browser: the look of a change, the two layouts, folds, long texts, what is copied, narrow places.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { check, rgb, style } from "../lib/examples.mjs";
@@ -157,4 +157,78 @@ describe("Compare files", { concurrency: true }, () => {
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }, { view: "phone" });
+});
+
+describe("Log", { concurrency: true }, () => {
+  check("the sheet's look: times grey, the error coral, the line that is being written bright", async ({ ex }) => {
+    const [failed, running] = [ex("log", "failed"), ex("log", "running")];
+    assert.equal(await style(failed.getByText("14:06:11"), "color"), rgb("text-muted"));
+    assert.equal(await style(failed.getByText("Connecting to staging worker pool"), "color"), rgb("text-secondary"));
+    assert.equal(await style(failed.getByText(/^ERROR Retry limit/), "color"), rgb("coral"));
+    assert.equal(await style(running.getByText("Waiting for mock webhook server…"), "color"), rgb("text"));
+    const head = failed.locator("[data-part=header]");
+    assert.ok(near((await box(head)).height, 40, 2) && near((await box(line(failed, "Connecting"))).height, 24));
+    const button = head.getByRole("button", { name: "Copy whole log", exact: true });
+    const [icon, words] = [await box(button.locator("svg")), await box(button.getByText("Copy whole log"))];
+    assert.ok(icon.right <= words.x && words.width > 60, "the icon, then the words");
+    assert.ok(near((await box(ex("log", "unavailable").locator(".dodd-log"))).height, 98, 2));
+  });
+
+  check("a log that is cut off has nothing to copy and says so; the whole one is copied with what is not drawn", async ({ page, ex, events }) => {
+    await ex("log", "cut-off").getByText("Only the end of this log: its last 3 lines. What came before is not shown.").waitFor();
+    for (const name of ["cut-off", "fetching", "unavailable", "empty", "running-nothing-written"]) assert.equal(await ex("log", name).getByRole("button").count(), 0, name);
+    const live = ex("log", "live");
+    await live.getByRole("button", { name: "Copy whole log" }).click();
+    await live.getByText("Copied", { exact: true }).first().waitFor();
+    assert.deepEqual(await events(), ["copied 30 lines"]);
+    await ex("log", "unavailable-with-a-reason-and-a-way-on").getByRole("button", { name: "Try again" }).press("Enter");
+    assert.equal((await events()).at(-1), "retry");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+
+  check("a log that grows stays at its end, but not when the reader has gone up; its end is announced", async ({ ex }) => {
+    const live = ex("log", "live");
+    const lines = live.getByRole("group", { name: "Lines" });
+    const gap = () => lines.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+    assert.equal(await gap(), 0);
+    await live.getByRole("button", { name: "Write more" }).click();
+    await live.getByText("Step 35", { exact: true }).waitFor();
+    assert.equal(await gap(), 0);
+    await lines.evaluate((e) => new Promise((done) => { e.addEventListener("scroll", () => requestAnimationFrame(done), { once: true }); e.scrollTop = 40; }));
+    await live.getByRole("button", { name: "Write more" }).click();
+    await live.getByText("Step 40", { exact: true }).waitFor();
+    assert.equal(await lines.evaluate((e) => e.scrollTop), 40);
+    await live.getByRole("button", { name: "Fail" }).click();
+    await live.getByRole("status").getByText("Failed").waitFor();
+  });
+
+  check("thousands of lines: the last ones first, earlier ones by a press, in the same place", async ({ page, ex }) => {
+    const it = ex("log", "thousands-of-lines");
+    const lines = it.locator("[data-part=line]");
+    assert.deepEqual([await lines.count(), await lines.first().textContent(), await lines.last().textContent()], [2000, "line 2501", "line 4500"]);
+    await it.getByRole("group", { name: "Lines" }).evaluate((e) => { e.scrollTop = 0; });
+    const first = it.getByText("line 2501", { exact: true });
+    const before = (await box(first)).y;
+    const more = it.getByRole("button", { name: "Show 2000 earlier lines" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await it.getByRole("button", { name: "Show 500 earlier lines" }).waitFor();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.ok(near((await box(first)).y, before, 2), "what was in sight stays there");
+    await page.keyboard.press("Enter");
+    await it.getByText("line 1", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "line 1");
+    assert.equal(await lines.count(), 4500);
+  });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`${view}: long and odd lines wrap, and stay text`, async ({ page, ex }) => {
+      const it = ex("log", "long-and-odd-lines");
+      assert.deepEqual(await sideways(it), []);
+      await it.getByText("<script>alert(1)</script> &amp;").waitFor();
+      await it.getByText("ok 12 checks", { exact: true }).waitFor();
+      await it.getByText("hidden[U+202E]", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
+    }, { view });
+  }
 });

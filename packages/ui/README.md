@@ -378,10 +378,11 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 ## Reading
 
 ```tsx
-import { asCleanHtml, CodeBlock, CompareFiles, Document } from '@dodd/ui';
+import { asCleanHtml, CodeBlock, CompareFiles, Document, Log } from '@dodd/ui';
 
 <Document html={asCleanHtml(renderedAndCleaned)} fields={frontmatter} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
+<Log label="Log of maintenance-review" text={log} whole={false} status="Failed" />
 <CompareFiles files={[{ path: 'knowledge/limits.md', before: approved, after: proposed, stale: base !== current }]} />
 ```
 
@@ -390,6 +391,7 @@ import { asCleanHtml, CodeBlock, CompareFiles, Document } from '@dodd/ui';
 | **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
+| **Log** (React only) | `label`, `text`, `whole`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
 | **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
@@ -416,9 +418,14 @@ import { asCleanHtml, CodeBlock, CompareFiles, Document } from '@dodd/ui';
 - Long stretches without a change are folded behind a button. Files of 5000 lines are drawn at once; what is beyond 6000 lines waits behind a button. More than 3000 changed lines are not matched
   one by one, and the component says so. `diffLines` gives the same lines and counts to a host.
 - Below 640px the list stands above the lines, and the layout is always unified.
+- **Log** offers "Copy whole log" only when the host says that `text` is the whole log (`whole`). Otherwise it says that this is only the end, and has nothing to copy: an end alone would pass for all of it.
+  While `text` is `undefined` it is being fetched; `null` is a log that is gone or could not be read, with the host's `reason` and a way to try again.
+- With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. It draws its last 2000 lines first; earlier ones wait behind a button.
+- A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
+- `CopyButton` has `words`, which shows its label beside the icon in place of a tooltip.
 
 `src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
-Compare files has `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`.
+Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`.
 
 ## Tokens
 

@@ -28,22 +28,24 @@ export interface CopyButtonOptions {
   value: string;
   /** The button's name and tooltip: "Copy path". */
   label?: string;
+  /** Shows the label beside the icon, in place of a tooltip. */
+  words?: boolean;
   state?: CopyState;
   className?: string;
 }
 
 /** Parts: control, label, glyph, result, tip, live. The button keeps its size: the words stand in a box under it. The value is in `data-copy`, where a plain host's script reads it. */
-export function copyButtonTree({ value, label = 'Copy', state = 'idle', className }: CopyButtonOptions): El {
+export function copyButtonTree({ value, label = 'Copy', words = false, state = 'idle', className }: CopyButtonOptions): El {
   const name = label.trim();
   if (!name) throw new Error('a copy button needs a label');
   if (!COPY_STATES.includes(state)) throw new Error(`unknown copy state: ${String(state)}`);
-  return el('span', [['class', className ? `dodd-copy ${className}` : 'dodd-copy'], ['data-state', state]], [
+  return el('span', [['class', className ? `dodd-copy ${className}` : 'dodd-copy'], ['data-state', state], ...(words ? [['data-words', ''] as const] : [])], [
     el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['data-copy', value]], [
       // The name is hidden text, so it stays the same while the result is shown.
-      el('span', [['class', 'dodd-copy-hidden'], ['data-part', 'label']], name),
+      el('span', [...(words ? [] : [['class', 'dodd-copy-hidden'] as const]), ['data-part', 'label']], name),
       state === 'idle' ? iconTree('copy') : el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [glyphTree(state === 'copied' ? 'done' : 'failed')]),
     ]),
-    tipTree(name),
+    ...(words ? [] : [tipTree(name)]),
     ...(state === 'idle' ? [] : [el('span', [['class', 'dodd-tip'], ['data-part', 'result'], ['data-result', state], ['popover', 'manual'], ['aria-hidden', 'true']], WORDS[state])]),
     copyLive(state),
   ]);

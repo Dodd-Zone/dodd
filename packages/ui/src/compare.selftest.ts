@@ -1,10 +1,11 @@
-// Self-test of Compare files: which lines count as changed, and what each state says.
+// Self-test of Compare files and Log: which lines count as changed, what a log may offer to copy, and what each state says.
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { linesOf, MOST_CHANGES, sideBySide, stretches } from './compare-files/diff.ts';
 import { compareExamples, STATES } from './examples/compare.tsx';
-import { CompareFiles, diffLines, type ComparedFile, type CompareFilesProps } from './index.ts';
+import { CompareFiles, diffLines, Log, type ComparedFile, type CompareFilesProps, type LogProps } from './index.ts';
+import { logLines } from './log/lines.ts';
 import { textInMarkup } from './markup-text.ts';
 
 let passed = 0;
@@ -132,6 +133,51 @@ test('Compare files: the list marks the file that shows; one that is not there g
   for (const file of [99, -1, NaN]) assert.equal(marked(compare({ files: STATES, file })), 'knowledge/retry-policy.md');
   assert.doesNotMatch(one({}), /data-part="files"/, 'one file needs no list');
   assert.match(textInMarkup(one({ before: 'a\n', after: Array.from({ length: 7_000 }, (_, i) => `n${i}`).join('\n') })), /Show the last 1001 lines$/);
+});
+
+const log = (props: Partial<LogProps>) => render(createElement(Log, { label: 'Log', text: '14:06:11 a\nb\n', whole: true, ...props }));
+
+test('Log: its end alone is never offered to copy, and says what it is', () => {
+  assert.ok(log({}).includes('data-copy="14:06:11 a\nb\n"'), 'the whole of it, to the letter');
+  assert.match(log({}), /data-part="label">Copy whole log</);
+  assert.doesNotMatch(log({}), /data-part="note"/);
+  // Anything but a clear yes of the host counts as a no.
+  for (const whole of [false, undefined, null, 'true', 1] as never[]) {
+    assert.doesNotMatch(log({ whole }), /<button|data-copy|Copy/, String(whole));
+    assert.match(textInMarkup(log({ whole })), /Only the end of this log: its last 2 lines\. What came before is not shown\./);
+  }
+  assert.match(textInMarkup(log({ whole: false, text: 'a' })), /its last line\./);
+  for (const text of [undefined, null, '']) assert.doesNotMatch(log({ text }), /data-copy/);
+  // A page shows the last lines first, but copies all.
+  const long = Array.from({ length: 4_500 }, (_, i) => `n${i + 1}`).join('\n');
+  const html = log({ text: long });
+  assert.ok(html.includes(`data-copy="${long}"`));
+  assert.match(textInMarkup(html), /Show 2000 earlier linesn2501n2502.*n4500$/);
+});
+
+test('Log: every state says so in words', () => {
+  const words = (props: Partial<LogProps>) => textInMarkup(log(props));
+  assert.equal(words({ text: undefined }), 'Fetching the log…');
+  assert.equal(words({ text: null }), 'Log unavailable');
+  assert.equal(words({ text: null, reason: 'This run kept no log.', onRetry: () => {} }), 'Log unavailableThis run kept no log.Try again');
+  assert.equal(words({ text: undefined, reason: 'x', onRetry: () => {} }), 'Fetching the log…', 'nothing to try again yet');
+  assert.equal(words({ text: '' }), 'This log is empty.');
+  assert.match(words({ text: '', status: 'Running' }), /^RunningNothing written yet\.$/);
+  assert.match(words({ status: 'Failed' }), /^Failed/);
+  assert.match(log({ status: { kind: 'done', label: 'Success' } }), /data-kind="done".*Success</);
+  assert.match(words({ status: null }), /^\?Unknown/);
+  assert.match(log({ status: 'Running' }), /<div data-part="line" data-now="true"><span data-part="text">b</);
+  assert.doesNotMatch(log({ status: 'Failed' }), /data-now/);
+  for (const odd of [NaN, {}, 5, true] as never[]) assert.match(words({ text: odd }), /^Log unavailable/);
+});
+
+test('Log: times and errors are told apart, colours of a terminal go, and nothing is markup', () => {
+  const shape = (text: string) => logLines(text).map(({ time, text: rest, error }) => [time, rest, error]);
+  assert.deepEqual(shape('14:06:18 ERROR gone\n[14:06:18] Error: x\n2026-12-22T03:00:01.481Z ok\n2026-12-22 03:00:01,481 TypeError: x\n14:06 no time'), [
+    ['14:06:18 ', 'ERROR gone', true], ['[14:06:18] ', 'Error: x', true], ['2026-12-22T03:00:01.481Z ', 'ok', false], ['2026-12-22 03:00:01,481 ', 'TypeError: x', true], ['', '14:06 no time', false]]);
+  for (const calm of ['0 errors', 'ERRORS: none', 'No error: fine', 'errored', 'Checking Error: handling']) assert.equal(logLines(calm)[0].error, false, calm);
+  assert.deepEqual(shape('\u001b[1;31mred\u001b[0m\u001b]0;title\u0007!\r\n\ra\tb\u200b\n\n'), [['', 'red!', false], ['', '', false], ['', 'a\tb[U+200B]', false], ['', '', false]]);
+  assert.match(log({ text: '<img src=x onerror=1>' }), /<span data-part="text">&lt;img src=x onerror=1&gt;</);
 });
 
 console.log(`compare: ${passed} passed`);

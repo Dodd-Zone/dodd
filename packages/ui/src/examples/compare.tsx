@@ -1,7 +1,8 @@
-// One example per state of Compare files, with made-up data.
+// One example per state of Compare files and of Log, with made-up data.
 import { useState, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { CompareFiles, type ComparedFile, type CompareFilesProps } from '../compare-files/CompareFiles.tsx';
+import { Log, type LogProps } from '../log/Log.tsx';
 import { emit, type Example } from './actions.tsx';
 
 const LONG = 'services/payments/reconcile_every_partner_settlement_before_the_freeze_of_the_ledger_at_the_end_of_the_quarter.yaml';
@@ -90,6 +91,40 @@ export function LongComparison({ lines = 5_000 }: { lines?: number }): ReactElem
   );
 }
 
+const FAILED = '14:06:11 Connecting to staging worker pool\n14:06:15 Attempt 3 timed out after 300s\n14:06:18 ERROR Retry limit exceeded for ATLAS-142 (exit code 1)\n';
+const RUNNING = '14:05:01 Starting test suite for ATLAS-142\n14:05:04 Running 14 assertions in retry.test.ts\n14:05:09 Waiting for mock webhook server…\n';
+const ODD_LOG = `2026-12-22T03:00:01.481Z ${LONG} ${LONG}\n\u001b[32mok\u001b[0m 12 checks\n\tat run (retry.ts:14)\n<script>alert(1)</script> &amp; ${ARABIC}\nstep 1\rstep 2\r\nhidden\u202e\n\nTypeError: x is undefined\n`;
+
+const log = (name: string, props: Partial<LogProps>): Example => ({ component: 'Log', name, frame: 'ex-read', node: <Log label={`Log, ${name}`} text={FAILED} whole {...props} /> });
+
+/** A run that goes on writing. The host asks for its log again and again. */
+function RunningLog(): ReactElement {
+  const [count, setCount] = useState(30);
+  const [status, setStatus] = useState('Running');
+  const text = Array.from({ length: count }, (_, i) => `03:00:${String(i % 60).padStart(2, '0')} Step ${i + 1}\n`).join('');
+  return (
+    <div className="ex-stack">
+      <div className="ex-line"><Button onClick={() => setCount(count + 5)}>Write more</Button><Button onClick={() => setStatus('Failed')}>Fail</Button></div>
+      <div className="ex-full ex-log-panel"><Log label="Log of maintenance-review" text={text} whole status={status} write={(value) => emit(`copied ${value.split('\n').length - 1} lines`)} /></div>
+    </div>
+  );
+}
+
+const logs: Example[] = [
+  log('running', { text: RUNNING, status: 'Running' }),
+  log('failed', { status: 'Failed' }),
+  log('finished', { text: '03:00:01 Starting maintenance-review\n03:04:12 Wrote the report\n', status: { kind: 'done', label: 'Success' } }),
+  log('cut off', { whole: false, status: 'Failed' }),
+  log('fetching', { text: undefined, status: 'Done' }),
+  log('unavailable', { text: null }),
+  log('unavailable, with a reason and a way on', { text: null, status: 'Failed', reason: 'The file of this run could not be read. Try again in a moment.', onRetry: () => emit('retry') }),
+  log('empty', { text: '', status: 'Done' }),
+  log('running, nothing written', { text: '', status: 'Running' }),
+  log('long and odd lines', { text: ODD_LOG }),
+  log('thousands of lines', { text: Array.from({ length: 4_500 }, (_, i) => `line ${i + 1}`).join('\n'), className: 'ex-log-panel' }),
+  { component: 'Log', name: 'live', frame: 'ex-read', node: <RunningLog /> },
+];
+
 export const compareExamples: readonly Example[] = [
   compare('unified', { files: [RETRY, { ...LIMITS, path: 'services/payments/retry.test.ts' }, { ...GLOSSARY, path: 'config.json' }] }),
   compare('split', { files: [RETRY], defaultLayout: 'split' }),
@@ -103,4 +138,5 @@ export const compareExamples: readonly Example[] = [
   compare('no files', { files: [] }),
   compare('files that could not be read', { files: null }),
   { component: 'Compare files', name: 'live', frame: 'ex-full', node: <Live /> },
+  ...logs,
 ];

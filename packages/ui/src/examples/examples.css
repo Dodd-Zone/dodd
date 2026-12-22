@@ -51,3 +51,4 @@ section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-
 .ex-reason { width: 260px; max-width: 100%; }
 .ex-mark > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ex-compare-panel { --compare-max-height: 320px; width: min(710px, 100%); }
+.ex-log-panel { --log-max-height: 240px; }

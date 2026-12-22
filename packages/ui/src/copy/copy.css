@@ -34,6 +34,17 @@
   .dodd-copy > [data-part='control']:hover { background: var(--dodd-color-hover); color: var(--dodd-color-text); }
 }
 
+/* With its label beside the icon. */
+.dodd-copy[data-words] > [data-part='control'] {
+  gap: var(--dodd-space-sm);
+  width: auto;
+  padding: 0 var(--dodd-space-md);
+  border-color: var(--dodd-color-separator);
+  background: var(--dodd-color-surface);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-copy[data-words] > [data-part='control'] > [data-part='label'] { order: 1; }
+
 /* The words take the place of the tooltip. They cover what is under them for a moment and let every press through. */
 .dodd-copy > [data-part='control'] > [data-part='glyph'] { display: inline-flex; }
 .dodd-copy > [data-part='result'] { pointer-events: none; white-space: nowrap; }

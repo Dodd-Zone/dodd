@@ -60,6 +60,7 @@ export { CodeBlock, type CodeBlockProps } from './code-block/CodeBlock.tsx';
 export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
 export { CompareFiles, COMPARE_LAYOUTS, type ComparedFile, type CompareFilesProps, type CompareLayout } from './compare-files/CompareFiles.tsx';
 export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compare-files/diff.ts';
+export { Log, type LogProps } from './log/Log.tsx';
 export { refuseSecondPress } from './second-press.ts';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';

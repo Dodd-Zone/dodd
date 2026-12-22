@@ -1,0 +1,53 @@
+/* Log: what a run wrote, line by line. Needs tokens.css, focus.css, status.css, copy.css and button.css.
+   Knobs: --log-max-height (a longer log then scrolls). Parts: header, status, note, none, words, reason, retry, lines, earlier, line, time, text. */
+.dodd-log {
+  --_mono: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / calc(var(--dodd-type-mono-line) * 1.5) var(--dodd-type-mono-family);
+  --_meta: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  --_line: var(--dodd-border-width) solid var(--dodd-color-separator);
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--_line);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text-secondary);
+  font: var(--_meta);
+}
+
+.dodd-log > [data-part='header'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-md);
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-sm));
+  padding: 0 var(--dodd-space-xs) 0 var(--dodd-space-md);
+  border-bottom: var(--_line);
+}
+.dodd-log > [data-part='header'] > [data-part='status'] { min-width: 0; overflow-wrap: anywhere; }
+.dodd-log > [data-part='note'] { margin: 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-bottom: var(--_line); color: var(--dodd-color-amber); }
+
+.dodd-log > [data-part='none']:not(:empty) { display: grid; place-content: center; gap: var(--dodd-space-xs); box-sizing: border-box; min-height: 96px; padding: var(--dodd-space-lg); text-align: center; overflow-wrap: anywhere; }
+.dodd-log > [data-part='none'] > [data-part='reason'] { color: var(--dodd-color-text-muted); }
+.dodd-log > [data-part='retry'] { display: flex; justify-content: center; padding: 0 var(--dodd-space-lg) var(--dodd-space-lg); }
+
+.dodd-log > [data-part='lines'] {
+  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
+  box-sizing: border-box;
+  max-height: var(--log-max-height, none);
+  padding: var(--dodd-space-lg);
+  overflow: auto;
+  background: var(--dodd-color-canvas);
+  font: var(--_mono);
+}
+.dodd-log [data-part='earlier'] { display: flex; justify-content: center; padding-bottom: var(--dodd-space-sm); }
+.dodd-log [data-part='line'] { display: flex; min-height: calc(var(--dodd-type-mono-line) * 1.5); }
+.dodd-log [data-part='line'] > [data-part='time'] { flex: none; color: var(--dodd-color-text-muted); font-variant-numeric: tabular-nums; white-space: pre; }
+.dodd-log [data-part='line'] > [data-part='text'] { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; tab-size: 4; }
+.dodd-log [data-part='line'][data-now] { color: var(--dodd-color-text); }
+.dodd-log [data-part='line'][data-error] { color: var(--dodd-color-coral); }
+
+/* A whole date leaves no room for the text beside it. */
+@media (max-width: 760px) {
+  .dodd-log [data-part='line'] { flex-wrap: wrap; }
+  .dodd-log [data-part='line'] > [data-part='text'] { flex: 1 1 60%; }
+}
