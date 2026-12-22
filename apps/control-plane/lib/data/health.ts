@@ -129,7 +129,7 @@ function findGaps(): Gap[] {
         entries = fs.readdirSync(path.join(CONTENT_ROOT, rel), { withFileTypes: true });
       } catch (e) {
         // A folder that isn't there is empty, not unreadable.
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+        if (notThere(e, path.join(CONTENT_ROOT, rel))) return;
         if (rel === folder) gaps.push(...unreadableFolder(folder, `The folder content/${folder} can't be read.`, ids));
         else gaps.push({ source: rel, reason: "This folder can't be read.", ids, whole: false });
         return;
@@ -146,13 +146,26 @@ function findGaps(): Gap[] {
   return gaps;
 }
 
-/** Whether something that is there can't be read; what isn't there is no fault. */
-function cantRead(read: () => unknown): boolean {
+/** Not there: also what would lie under a file, which Linux calls ENOTDIR and Windows ENOENT. Something that is
+ *  there, such as a file where a folder belongs, can't be read. */
+function notThere(e: unknown, abs: string): boolean {
+  const code = (e as NodeJS.ErrnoException).code;
+  if (code !== "ENOTDIR") return code === "ENOENT";
   try {
-    read();
+    fs.lstatSync(abs);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Whether something that is there can't be read; what isn't there is no fault. */
+function cantRead(abs: string, read: (abs: string) => unknown): boolean {
+  try {
+    read(abs);
     return false;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+    return !notThere(e, abs);
   }
 }
 
@@ -161,7 +174,7 @@ function otherGaps(): Gap[] {
   const gaps: Gap[] = [];
   const gap = (source: string, reason: string, id: CheckId) => gaps.push({ source, reason, ids: [id], whole: false });
   for (const folder of [".claude/skills", ".agents/skills"]) {
-    if (cantRead(() => fs.readdirSync(path.join(WORKSPACE_ROOT, folder)))) gap(folder, "This folder can't be read.", "activation");
+    if (cantRead(path.join(WORKSPACE_ROOT, folder), (at) => fs.readdirSync(at))) gap(folder, "This folder can't be read.", "activation");
   }
   let projects: fs.Dirent[] = [];
   try {
@@ -170,10 +183,10 @@ function otherGaps(): Gap[] {
     /* absent, or named by the walk */
   }
   for (const project of projects.filter((p) => p.isDirectory())) {
-    if (cantRead(() => fs.readFileSync(path.join(CONTENT_ROOT, "projects", project.name, "project.yaml")))) gap(`projects/${project.name}`, "The project file can't be read.", "activation");
+    if (cantRead(path.join(CONTENT_ROOT, "projects", project.name, "project.yaml"), (at) => fs.readFileSync(at))) gap(`projects/${project.name}`, "The project file can't be read.", "activation");
   }
-  if (cantRead(() => fs.readFileSync(path.join(CONTENT_ROOT, KNOWN_ISSUES)))) gap(path.posix.dirname(KNOWN_ISSUES), "This file can't be read.", "known-issues");
-  if (cantRead(() => fs.readFileSync(path.join(memoryDirFor(WORKSPACE_ROOT), "MEMORY.md")))) gap("MEMORY.md", "This file can't be read.", "loaded-size");
+  if (cantRead(path.join(CONTENT_ROOT, KNOWN_ISSUES), (at) => fs.readFileSync(at))) gap(path.posix.dirname(KNOWN_ISSUES), "This file can't be read.", "known-issues");
+  if (cantRead(path.join(memoryDirFor(WORKSPACE_ROOT), "MEMORY.md"), (at) => fs.readFileSync(at))) gap("MEMORY.md", "This file can't be read.", "loaded-size");
   return gaps;
 }
 
@@ -240,7 +253,7 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
   const memory = r.instructions.memoryIndex;
   // An instruction file that is there but can't be read is not "missing".
   const absent = r.instructions.missingImports.filter((file) => {
-    const unreadable = cantRead(() => fs.readFileSync(file));
+    const unreadable = cantRead(file, (at) => fs.readFileSync(at));
     if (unreadable) gap(path.basename(file), "This file can't be read.");
     return !unreadable;
   });
@@ -249,7 +262,7 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
     return rel.startsWith("..") || path.isAbsolute(rel);
   });
   const settings = process.env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
-  if (outside && cantRead(() => JSON.parse(fs.readFileSync(settings, "utf8")))) gap("Claude settings", "The record of approved imports can't be read.");
+  if (outside && cantRead(settings, (at) => JSON.parse(fs.readFileSync(at, "utf8")))) gap("Claude settings", "The record of approved imports can't be read.");
   return {
     "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${l.last_verified}`, l.last_verified ?? null)),
     lessons: [

@@ -17,7 +17,30 @@ import type { Health } from "../lib/health-checks";
 
 const SELF = fileURLToPath(import.meta.url);
 
+/** Linux says ENOTDIR for a path under a file, Windows ENOENT: this makes Windows answer as Linux does. */
+function likeLinux() {
+  const stat = fs.statSync;
+  const underFile = (file: string) => {
+    for (let at = path.dirname(file); at !== path.dirname(at); at = path.dirname(at)) {
+      try { return !stat(at).isDirectory(); } catch { /* look further up */ }
+    }
+    return false;
+  };
+  for (const name of ["readFileSync", "readdirSync", "lstatSync"] as const) {
+    const real = fs[name] as (...args: unknown[]) => unknown;
+    (fs as any)[name] = (...args: unknown[]) => {
+      try {
+        return real(...args);
+      } catch (e: any) {
+        if (e.code === "ENOENT" && underFile(String(args[0]))) e.code = "ENOTDIR";
+        throw e;
+      }
+    };
+  }
+}
+
 async function readOne() {
+  if (process.env.HEALTH_LIKE_LINUX) likeLinux();
   const { GET } = await import("../app/api/health/content/route");
   const res = await GET();
   process.stdout.write(`\nHEALTH ${await res.text()}\n`);
@@ -36,8 +59,8 @@ const workspace = (files: Record<string, string>) => {
   return ws;
 };
 const home = temp();
-const read = (ws: string): Health => {
-  const env: NodeJS.ProcessEnv = { ...process.env, DODD_HOME: ws, DODD_SCHEDULER: "0", CLAUDE_CONFIG_DIR: path.join(home, ".claude") };
+const read = (ws: string, extra: Record<string, string> = {}): Health => {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra, DODD_HOME: ws, DODD_SCHEDULER: "0", CLAUDE_CONFIG_DIR: path.join(home, ".claude") };
   delete env.DODD_STAGING;
   delete env.DODD_WORKSPACE;
   const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF, "read"], { env, encoding: "utf8" });
@@ -155,6 +178,11 @@ async function main() {
     assert.equal(h.unread[0].source, "content");
     const empty = read(workspace({ "CLAUDE.md": "Rules.\n" }));
     assert.deepEqual([unknown(empty), empty.unread], [[], []], "folders that aren't there are empty");
+  });
+
+  await check("what would lie under a file in place of a folder is no second fault, whatever the system calls it", () => {
+    const h = read(workspace({ "CLAUDE.md": "Rules.\n", "content/vault": "a file where the folder belongs\n" }), { HEALTH_LIKE_LINUX: "1" });
+    assert.deepEqual(h.unread.map((u) => u.source), ["vault"]);
   });
 
   await check("a file that can't be read, or with damaged front matter, keeps its check from passing and is named", () => {
