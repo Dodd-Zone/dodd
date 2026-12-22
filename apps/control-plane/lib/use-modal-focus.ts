@@ -53,7 +53,7 @@ if (typeof document !== "undefined") {
 }
 
 /** A text field, where Escape belongs to the field (clearing, closing a popup, leaving it). */
-const TYPING = "input,textarea,select,[contenteditable=''],[contenteditable='true']";
+export const TYPING = "input,textarea,select,[contenteditable=''],[contenteditable='true']";
 
 /** Marks every element outside `node` inert; returns the undo. */
 function inertOutside(node: HTMLElement): () => void {
@@ -121,7 +121,7 @@ export function useModalFocus<T extends HTMLElement>(
       const last = items[items.length - 1];
       const active = document.activeElement;
       const inside = active instanceof Node && dialog.contains(active);
-      if (e.shiftKey ? !inside || active === first : !inside || active === last) {
+      if (e.shiftKey ? !inside || active === first || active === dialog : !inside || active === last) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       }
