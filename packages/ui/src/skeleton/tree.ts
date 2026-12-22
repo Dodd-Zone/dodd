@@ -22,7 +22,7 @@ const part = (name: string, on: unknown, children: readonly El[] = [bar]): El[] 
 export function skeletonTree({ label, rows = 4, layout = PLAIN, note = false, className }: SkeletonOptions): El {
   const { lead, key, progress, cells, status } = layoutOf(layout);
   const row = el('li', [['class', 'dodd-row']], [
-    ...part('lead', lead), ...part('key', key),
+    ...part('lead', lead), ...part('key', key, [el('span', [['class', 'dodd-key']], [bar])]),
     ...part('main', true, [bar, ...part('note', note)]),
     ...part('progress', progress), ...part('meta', cells?.length ? true : undefined, (cells ?? []).flatMap(() => part('cell', true))), ...part('status', status),
   ]);
@@ -34,5 +34,5 @@ export function skeletonTree({ label, rows = 4, layout = PLAIN, note = false, cl
   ]);
 }
 
-/** A loading skeleton as plain HTML for the View Kit; pair it with skeleton.css and row.css. */
+/** A loading skeleton as plain HTML for the View Kit; pair it with skeleton.css, row.css and key.css. */
 export const skeletonHtml = (options: SkeletonOptions): string => toHtml(skeletonTree(options));

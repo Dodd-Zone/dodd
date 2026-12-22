@@ -1,4 +1,4 @@
-/* Loading skeleton: rows without content. Needs tokens.css and row.css, which gives the rows their height and columns. It stands still.
+/* Loading skeleton: rows without content. Needs tokens.css, and row.css and key.css, which give the rows their height and columns. It stands still.
    Knobs: --skeleton-bar (the height of a bar). Parts: bar, name, note, main, cell. */
 .dodd-skeleton { position: relative; }
 
@@ -12,6 +12,7 @@
 }
 
 .dodd-skeleton [data-part='bar'] {
+  display: block;
   flex: 0 1 auto;
   width: 100%;
   min-width: calc(2 * var(--dodd-space-xl));

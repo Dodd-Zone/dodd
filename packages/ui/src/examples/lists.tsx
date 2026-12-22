@@ -51,7 +51,7 @@ function Register({ choose = false, ...rest }: Partial<RegisterToolbarProps> & {
   ];
   const clear = () => { setQuery(''); setOwner('all'); setDue('open'); emit('cleared'); };
   return (
-    <>
+    <div className="ex-register">
       <RegisterToolbar
         label="Filter tasks" search={<SearchField label="Search tasks" value={query} onChange={(e) => setQuery(e.currentTarget.value)} />}
         filters={filters} sort={<Pick name="Sort" value={sort} onChange={setSort} from={options('Due', 'Updated')} />}
@@ -73,7 +73,7 @@ function Register({ choose = false, ...rest }: Partial<RegisterToolbarProps> & {
           />
         ))}
       </RowList>
-    </>
+    </div>
   );
 }
 
