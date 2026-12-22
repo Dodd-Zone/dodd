@@ -24,23 +24,43 @@ export type PackAboutData =
   | {
       kind: "pack";
       pack: PackInfo;
-      jobs: Record<string, PackJob[]>;
+      /** By module; null when the jobs could not be read. */
+      jobs: Record<string, PackJob[]> | null;
       config: Record<string, Record<string, unknown>>;
       release: { newer: string | null; atTag: string | null; uncommitted: number } | null;
     }
   | { kind: "unavailable"; row: PackStateRow }
+  /** It is installed and none of its parts is loaded, though nothing holds the pack itself. */
+  | { kind: "unread"; dir: string; version: string | null; why: string[] }
   | { kind: "missing"; id: string };
 
+export interface LoadedPacks {
+  packs: PackInfo[];
+  about: (releases: PackRelease[]) => Record<string, PackAboutData>;
+  facts: Record<string, PackFacts>;
+  /** Why the jobs could not be read; the pages and the settings are there all the same. */
+  jobsError: string | null;
+  /** Every module and job that is not loaded because its file is not right, with the file. */
+  problems: { module: string; message: string; file: string }[];
+}
+
 /** The packs that are loaded, with what each panel shows, and the numbers of its row. */
-export function loadedPacks(): { packs: PackInfo[]; about: (releases: PackRelease[]) => Record<string, PackAboutData>; facts: Record<string, PackFacts> } {
+export function loadedPacks(): LoadedPacks {
   const packs = listPacks();
-  const defs = packs.length ? discoverJobDefinitions(ROOT, WORKSPACE_ROOT).jobs : [];
-  const state = new Map(packs.length ? jobsWithState().map((j) => [j.name, j]) : []);
+  let jobsError: string | null = null;
+  let defs: ReturnType<typeof discoverJobDefinitions> | null = null;
+  let state = new Map<string, ReturnType<typeof jobsWithState>[number]>();
+  try {
+    defs = discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+    state = new Map(packs.length ? jobsWithState().map((j) => [j.name, j]) : []);
+  } catch (err) {
+    jobsError = err instanceof Error ? err.message : String(err);
+  }
   const { config } = contributions();
   const jobsOf = new Map(packs.map((pack) => {
     const jobs: Record<string, PackJob[]> = {};
     for (const { name } of pack.modules) {
-      const own = defs.filter((d) => d.module === name).map((d) => {
+      const own = (defs?.jobs ?? []).filter((d) => d.module === name).map((d) => {
         const s = state.get(d.name);
         return { name: d.name, enabled: s ? s.enabled : null, cron: s?.cron ?? null, last: s?.lastRun ? { status: s.lastRun.status, at: s.lastRun.startedAt } : null };
       });
@@ -50,16 +70,18 @@ export function loadedPacks(): { packs: PackInfo[]; about: (releases: PackReleas
   }));
   return {
     packs,
+    jobsError,
+    problems: (defs?.errors ?? []).map((e) => ({ module: e.job.replace(/^(module|packs?):/, ""), message: e.message, file: e.configPath })),
     facts: Object.fromEntries(packs.map((pack) => {
       const jobs = Object.values(jobsOf.get(pack.id)!).flat();
-      return [pack.id, { pages: pack.pages.length, jobs: jobs.length, jobsOn: jobs.filter((j) => j.enabled).length }];
+      return [pack.id, { pages: pack.pages.length, jobs: jobsError ? null : jobs.length, jobsOn: jobs.filter((j) => j.enabled).length }];
     })),
     about: (releases) => Object.fromEntries(packs.map((pack) => {
       const r = releases.find((x) => x.dir.toLowerCase() === pack.dir.toLowerCase());
       return [pack.id, {
         kind: "pack",
         pack,
-        jobs: jobsOf.get(pack.id)!,
+        jobs: jobsError ? null : jobsOf.get(pack.id)!,
         // Only this pack's: the config of another module has no place in the page.
         config: Object.fromEntries(pack.modules.flatMap(({ name }) => (config[name] ? [[name, config[name]]] : []))),
         release: r ? { newer: r.newerRelease, atTag: r.atTag, uncommitted: r.uncommitted } : null,

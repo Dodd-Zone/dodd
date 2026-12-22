@@ -26,12 +26,30 @@ function releaseLine(release: { newer: string | null; atTag: string | null; unco
   return { severity: "notice", text: releaseTagText(release) };
 }
 
+const Checkout = ({ dir, version }: { dir: string; version: string | null }) => (
+  <dl className="pk-kv">
+    <dt>Folder</dt>
+    <dd className="pk-path"><code>{dir}</code><CopyValue value={dir} label="the folder path" /></dd>
+    <dt>Version</dt>
+    <dd>{version ?? "none"}</dd>
+  </dl>
+);
+
 /** `inList`: it stands beside the list, so nothing in it leads back there. */
 export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: boolean }) {
   if (data.kind === "missing") {
     return (
       <div className="pk-about">
-        <p className="pulse-dim" role="status">There is no pack {data.id} on this PC. It may have been removed or renamed.</p>
+        <p className="pulse-dim" role="status">There is no pack &quot;{data.id}&quot; in this workspace. It may have been removed or renamed.</p>
+      </div>
+    );
+  }
+  if (data.kind === "unread") {
+    return (
+      <div className="pk-about">
+        <p className="pk-lead"><b>This pack is installed, and what it holds is not loaded.</b></p>
+        {data.why.map((text) => <p key={text}>{text}</p>)}
+        <Checkout dir={data.dir} version={data.version} />
       </div>
     );
   }
@@ -49,17 +67,12 @@ export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: 
             <Link href={inVersions(data.row.id)} className="a-link">Versions and updates</Link>.
           </p>
         )}
-        <dl className="pk-kv">
-          <dt>Folder</dt>
-          <dd className="pk-path"><code>{data.row.dir}</code><CopyValue value={data.row.dir} label="the folder path" /></dd>
-          <dt>Version</dt>
-          <dd>{data.row.version ?? "none"}</dd>
-        </dl>
+        <Checkout dir={data.row.dir} version={data.row.version} />
       </div>
     );
   }
   const { pack, jobs, config, release } = data;
-  const all = Object.values(jobs).flat();
+  const all = Object.values(jobs ?? {}).flat();
   const on = all.filter((j) => j.enabled).length;
   const rel = releaseLine(release);
   return (
@@ -68,7 +81,7 @@ export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: 
       <dl className="pk-strip" aria-label="Pack summary">
         <div><dt>Version</dt><dd>{pack.version ?? "none"}</dd></div>
         <div><dt>Modules</dt><dd>{pack.modules.length}</dd></div>
-        <div><dt>Jobs</dt><dd>{on} of {all.length} on</dd></div>
+        <div><dt>Jobs</dt><dd>{jobs ? `${on} of ${all.length} on` : "Not known"}</dd></div>
         <div><dt>Pages</dt><dd>{pack.pages.length}</dd></div>
       </dl>
 
@@ -104,11 +117,11 @@ export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: 
       </section>
 
       {pack.modules.map((m) => {
-        const rows = jobs[m.name] ?? [];
+        const rows = jobs?.[m.name] ?? [];
         const cfg = Object.entries(config[m.name] ?? {});
         return (
           <section key={m.name} className="pk-sec" aria-label={`Module ${m.name}`}>
-            <h3 className="pk-sec-h">Module · {m.name} · {rows.length} job{rows.length === 1 ? "" : "s"}</h3>
+            <h3 className="pk-sec-h">Module · {m.name}{jobs ? ` · ${rows.length} job${rows.length === 1 ? "" : "s"}` : ""}</h3>
             {rows.length ? (
               <ul className="pk-jobs">
                 {rows.map((j) => (
@@ -121,7 +134,7 @@ export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: 
                 ))}
               </ul>
             ) : (
-              <p className="pulse-dim">No jobs: this module adds pages, cards or config only.</p>
+              <p className="pulse-dim">{jobs ? "No jobs: this module adds pages, cards or config only." : "Its jobs could not be read."}</p>
             )}
             {cfg.length ? (
               <>

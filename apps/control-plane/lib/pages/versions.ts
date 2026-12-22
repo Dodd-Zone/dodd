@@ -2,13 +2,16 @@
 // what stands under the rows. Read from this PC only; the release check, a job, is what asks for new releases.
 // Pinned by scripts/versions.selftest.ts.
 
-import { loadWorkspaceConfig } from "@dodd/jobs";
-import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { loadedPacks, type PackAboutData } from "@/lib/data/pack-about";
+import path from "node:path";
+import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { loadedPacks, type LoadedPacks, type PackAboutData } from "@/lib/data/pack-about";
 import { getInstallStatus, type InstallStatus } from "@/lib/data/install";
+import { identityOf } from "@/lib/data/packs";
+import { bare, versionSources } from "@/lib/data/version-sources";
 import { packStates, type PackStateRow } from "@/lib/pack-state";
+import { entriesOf } from "@/lib/readable-roots";
 import { unreleasedEmptyText, unreleasedRows } from "@/lib/unreleased";
-import { historyRows, installAlerts, inWords, updateRuns, waitingMigrations, type Detail, type FoldRow, type PageAlert, type WaitingMigration } from "@/lib/version-history";
+import { atWork, historyRows, installAlerts, noteInWords, waitingMigrations, type AtWork, type Detail, type FoldRow, type PageAlert, type WaitingMigration } from "@/lib/version-history";
 import { CORE_ID, versionRows, type VersionRow } from "@/lib/version-rows";
 import { pageLoader, type PageError } from "./page-view";
 
@@ -21,8 +24,8 @@ export interface VersionsPage {
   install: {
     /** The staging dashboard: updating is for the real one. */
     staging: boolean;
-    /** What an update that runs now installs; null when none runs. */
-    running: string[] | null;
+    /** An update or a restart that runs now. */
+    running: AtWork | null;
     alerts: PageAlert[];
     migrations: WaitingMigration[];
     /** Migrations that are done; null when they could not be checked. */
@@ -31,28 +34,31 @@ export interface VersionsPage {
     noneUnreleased: string;
     history: FoldRow[];
     /** What the shared list or the manifests say of a pack without a fault: it is not on this PC, or a page of it is off. */
-    packNotes: { pack: string; message: string }[];
+    packNotes: { pack: string; lines: string[] }[];
   } | null;
-  /** False: the workspace's settings, which name the packs, could not be read. */
+  /** False: the workspace's settings, which name the packs, or a folder that they name could not be read. */
   packsRead: boolean;
   checkedAt: string | null;
+  /** There was a release check, and its file can't be read. */
+  checkUnread: boolean;
 }
-
-/** An error message without the folders of this PC, which are in the text of every failed command. */
-const bare = (text: string) => [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"]].reduce((t, [dir, name]) => t.replaceAll(dir!, name!).replaceAll(dir!.replaceAll("\\", "/"), name!), text).split("\n")[0]!;
 
 /** The facts of the core's own panel. */
 function coreFacts(s: InstallStatus): Detail[] {
   const changed = s.uncommitted ? `, ${s.uncommitted} local change${s.uncommitted === 1 ? "" : "s"}` : "";
+  const commits = [s.ahead ? `${s.ahead} not on origin/main` : "", s.behind ? `${s.behind} behind it` : ""].filter(Boolean).join(", ");
   return [
     { label: "Installed", value: s.version ?? "Not known" },
     { label: "Release", value: s.staging ? "The development copy" : s.atTag ? `At v${s.atTag}${changed || ", no local changes"}` : `Not at a release tag${changed}` },
-    ...(s.layout === "versions" ? [] : [{ label: "Branch", value: `${s.branch ?? "None"}${s.behind == null ? ", no origin/main: releases arrive as bundles" : s.behind ? `, ${s.behind} commit${s.behind === 1 ? "" : "s"} behind origin/main` : ""}` }]),
+    ...(s.layout === "versions" ? [] : [{ label: "Branch", value: `${s.branch ?? "None (detached)"}${s.behind == null ? ", no origin/main: releases arrive as bundles" : ""}` }, { label: "Commits", value: commits || null }]),
     { label: "Instance", value: s.instance?.name ? `${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}` : null },
   ];
 }
 
-export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null } as VersionsPage, async () => {
+const FULL_CHECK = "node ops/scripts/doctor.mjs --ws <workspace>";
+const inside = (dir: string, file: string) => !path.relative(dir, file).startsWith("..") && !path.isAbsolute(path.relative(dir, file));
+
+export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null, checkUnread: false } as VersionsPage, async () => {
   const partial: PageError[] = [];
   const read = async <T,>(name: string, use: string, work: () => T | Promise<T>, blank: T): Promise<T> => {
     try {
@@ -62,39 +68,61 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
       return blank;
     }
   };
-  const s = await read<InstallStatus | null>("Installed versions", "Versions, migrations and the update history are missing. Run node ops/scripts/doctor.mjs --ws <workspace> in the core for the full check.", getInstallStatus, null);
+  const s = await read<InstallStatus | null>("Installed versions", `Versions, migrations and the update history are missing. Run ${FULL_CHECK} in the core for the full check.`, getInstallStatus, null);
   const states = await read<PackStateRow[]>("Pack states", "Which packs are on is not known, so none can be switched here. Check .dodd/machine.yaml, then retry.", () => packStates(ROOT, WORKSPACE_ROOT), []);
-  const { packs, about, facts } = await read("Pack contents", "Pages and jobs of the packs are missing.", loadedPacks, { packs: [], about: () => ({}), facts: {} });
+  const { packs, about, facts, jobsError, problems: found } = await read<LoadedPacks>("Pack contents", "Pages and jobs of the packs are missing.", loadedPacks, { packs: [], about: () => ({}), facts: {}, jobsError: null, problems: [] });
   if (partial.length === 3) throw new Error(partial[0]!.reason);
-  // Settings that are not valid name no pack, and that must not look like "no pack is installed".
-  const settings = loadWorkspaceConfig(WORKSPACE_ROOT).error;
-  if (settings) partial.push({ name: "dodd.config.yaml", reason: `The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry. The system says: ${bare(settings.replace(/\n\s*/g, " "))}` });
+  const contents = partial.find((p) => p.name === "Pack contents")?.reason;
+  if (jobsError) partial.push({ name: "Jobs", reason: `Which jobs the packs have, and which of them are on, is not known. The system says: ${bare(jobsError)}` });
+  const sources = versionSources(s, [...states, ...packs].map((p) => p.dir));
+  const { roots, unread } = sources;
+  partial.push(...sources.errors);
   if (s?.migrationsError) partial.push({ name: "Migrations", reason: `Which migrations wait is not known. The system says: ${bare(s.migrationsError)}` });
 
+  // The install status has what concerns an update; a file of a module or a job that is not right belongs here as much.
+  const told = s?.packProblems ?? [];
+  const problems = [...told, ...found.filter((p) => roots.some((r) => inside(r, p.file)) && !told.some((t) => t.message === p.message))]
+    .filter((p) => !(sources.allHeld && /Pack identity cannot be checked/.test(p.message)))
+    .map((p) => ({ module: p.module, message: bare(p.message.replace(/\n\s*/g, " ")) }));
+
   const now = Date.now();
-  const rows = versionRows(s, states, packs, facts, now);
+  const names = Object.fromEntries([...states, ...packs, ...(s?.packs ?? [])].flatMap(({ dir }) => {
+    const { id, label } = identityOf(dir);
+    return label === id ? [] : [[dir.toLowerCase(), label]];
+  }));
+  const rows = versionRows(s, states, packs, facts, now, { names, checkUnread: Boolean(unread.check) });
+  /** A pack that stands in the list and has no loaded part: what is known of the reason. */
+  const notLoaded = (id: string, dir: string, version: string | null): PackAboutData => {
+    const own = roots.filter((r) => inside(dir, r)).flatMap((r) => entriesOf(r) ?? []);
+    const why = problems.filter((p) => p.module === id || own.includes(p.module)).map((p) => p.message);
+    return { kind: "unread", dir, version, why: contents ? [contents] : why.length ? why : [`The full check says why: ${FULL_CHECK} in the folder of the core.`] };
+  };
   const loaded = about(s?.packs ?? []);
   const waiting = waitingMigrations(s?.migrations ?? []);
   return {
     rows,
     about: Object.fromEntries(rows.filter((r) => r.id !== CORE_ID).map((r): [string, PackAboutData] => {
       const row = states.find((p) => p.id === r.id);
-      return [r.id, loaded[r.id] ?? (row ? { kind: "unavailable", row } : { kind: "missing", id: r.id })];
+      if (row && row.state !== "active") return [r.id, loaded[r.id] ?? { kind: "unavailable", row }];
+      const at = row ?? s?.packs.find((p) => p.name === r.repo);
+      return [r.id, loaded[r.id] ?? (at ? notLoaded(r.id, at.dir, r.installed) : { kind: "missing", id: r.id })];
     })),
     core: s ? coreFacts(s) : [],
     install: s && {
       staging: s.staging,
-      running: updateRuns(s.lastUpdate, now) ? (s.lastUpdate!.what ?? []).map(inWords) : null,
-      alerts: installAlerts(s, states.filter((p) => p.state !== "active").map((p) => p.id)),
+      running: atWork(s.lastUpdate, now),
+      alerts: installAlerts({ ...s, packProblems: problems }, states.filter((p) => p.state !== "active").map((p) => p.id)),
       migrations: waiting,
-      migrated: s.migrationsError ? null : s.migrations.length - waiting.length,
+      migrated: s.migrationsError || unread.migrations ? null : s.migrations.length - waiting.length,
       unreleased: unreleasedRows(s.lastCheck),
-      noneUnreleased: unreleasedEmptyText(s.lastCheck),
-      history: historyRows(s, now),
-      packNotes: s.packNotes,
+      noneUnreleased: unread.check ? "Not known, because the last release check could not be read." : unreleasedEmptyText(s.lastCheck),
+      history: historyRows(s, now, unread),
+      // Without the settings, or with a folder missing, a pack that is installed looks as if it were gone: no advice to forget its "off".
+      packNotes: sources.settingsRead ? s.packNotes.filter((n) => !n.stale || sources.packsKnown).map((n) => ({ pack: n.pack, lines: noteInWords(n) })) : [],
     },
-    packsRead: !settings,
+    packsRead: sources.packsKnown,
     checkedAt: s?.lastCheck?.checkedAt ?? null,
+    checkUnread: Boolean(unread.check),
     counts: { waiting: s ? rows.filter((r) => r.newer).length : null },
     partial,
   };

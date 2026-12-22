@@ -1,0 +1,98 @@
+import "server-only";
+
+// The sources of System > Versions and updates that say nothing when they can't be read: their readers answer "nothing there", as for a
+// file that was never written. Only a file or folder that is missing counts as that. One that is damaged, or that may not be read, is
+// named on the page, and nothing on the page then says "none" or "not checked yet" in its place.
+// Pinned by scripts/versions-sources.selftest.ts.
+
+import fs from "node:fs";
+import path from "node:path";
+import { isVolumeFolder } from "@dodd/core-lib";
+import { readPackOverrides } from "@dodd/core-lib/pack-gate";
+import { LOCK_FILE_NAME, readPacksLockFile } from "@dodd/core-lib/pack-host";
+import { jobSources, loadWorkspaceConfig } from "@dodd/jobs";
+import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import type { InstallStatus } from "@/lib/data/install";
+import type { PageError } from "@/lib/pages/page-view";
+import { entriesOf } from "@/lib/readable-roots";
+
+/** An error message without the folders of this PC, which are in the text of every failed command. */
+export const bare = (text: string) => [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"]].reduce((t, [dir, name]) => t.replaceAll(dir!, name!).replaceAll(dir!.replaceAll("\\", "/"), name!), text).split("\n")[0]!;
+
+/** Why a file of the state folder can't be used; null when it can, or was never written. */
+function broken(rel: string, fits: (v: Record<string, unknown>) => boolean): string | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, rel), "utf8")) as Record<string, unknown> | null;
+    return v && typeof v === "object" && !Array.isArray(v) && fits(v) ? null : "Its content is not what Dodd writes there.";
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : bare((err as Error).message);
+  }
+}
+/** Whether a module's folder is there and can't be opened. */
+function shut(dir: string): boolean {
+  try {
+    fs.readdirSync(dir);
+    return false;
+  } catch (err) {
+    return !["ENOTDIR", "ENOENT"].includes((err as NodeJS.ErrnoException).code ?? "");
+  }
+}
+const real = (dir: string) => {
+  try {
+    return fs.realpathSync.native(dir).toLowerCase();
+  } catch {
+    return dir.toLowerCase();
+  }
+};
+
+/** `dirs`: the folders of the packs that the page lists. */
+export function versionSources(s: InstallStatus | null, dirs: string[]) {
+  const errors: PageError[] = [];
+  const say = (name: string, reason: string, system?: string | null) => errors.push({ name, reason: system ? `${reason} The system says: ${system}` : reason });
+
+  // Settings that are not valid name no pack, and that must not look like "no pack is installed".
+  const settings = loadWorkspaceConfig(WORKSPACE_ROOT).error ?? null;
+  if (settings) say("dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", bare(settings.replace(/\n\s*/g, " ")));
+  const roots = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1); // the first is the core's own
+  const missing = roots.filter((dir) => !entriesOf(dir));
+  for (const dir of missing) {
+    const pack = path.basename(path.basename(dir) === "modules" ? path.dirname(dir) : dir);
+    // A pack that the shared list names and this PC never had has its note already.
+    if (!fs.existsSync(dir) && s?.packNotes.some((n) => n.pack === pack && !n.stale)) continue;
+    say(`the folder of ${pack}`, "dodd.config.yaml names this folder, and it is not there or can't be opened. Put it back, or take its line out of moduleRoots, then retry.");
+  }
+  for (const root of roots) {
+    for (const name of entriesOf(root) ?? []) if (!isVolumeFolder(name) && shut(path.join(root, name))) say(`the folder of the module ${name}`, "It can't be opened, so nothing of it is loaded. Allow this user to read it, then retry.");
+  }
+
+  const overrides = readPackOverrides(WORKSPACE_ROOT);
+  if (!overrides.ok) say(".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", overrides.message);
+  const lock = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
+  if (!lock.ok) say(LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", lock.errors[0]?.message);
+
+  for (const p of s?.packs ?? []) if (!p.version) say(`the version of ${p.name}`, "Its package.json is damaged or does not say a version, so nobody can say if a newer release is out.");
+  const known = new Set((s?.packs ?? []).map((p) => real(p.dir)));
+  for (const dir of s ? dirs : []) if (fs.existsSync(path.join(dir, ".git")) && !known.has(real(dir)) && fs.existsSync(path.join(dir, "package.json"))) say(`the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
+
+  const unread = {
+    check: broken("cache/updates/release-check.json", (v) => typeof v.checkedAt === "string" && Array.isArray(v.repos)),
+    update: broken("updates/status.json", (v) => typeof v.state === "string" && typeof v.at === "string"),
+    cli: broken("updates/cli-status.json", () => !s || Boolean(s.lastCliUpgrade)),
+    migrations: broken("migrations.json", () => true),
+  };
+  if (unread.check) say("the last release check", "Which releases are out is not known. Check for releases writes it anew.", unread.check);
+  if (unread.update) say("the last update", "How it ended is not known. The next update or restart writes it anew.", unread.update);
+  if (unread.cli) say("the last command-line upgrade", "How it ended is not known. The next upgrade writes it anew.", unread.cli);
+  if (unread.migrations) say("the record of the migrations", "Which ones ran or were skipped is not known, so one that is done can stand here as waiting.", unread.migrations);
+
+  return {
+    errors,
+    roots,
+    unread,
+    /** The settings, or a folder that they name, could not be read: a pack that is installed can then look as if it were gone. */
+    packsKnown: !settings && !missing.length,
+    settingsRead: !settings,
+    /** Every pack is held for this, and the page says so once. */
+    allHeld: !overrides.ok || !lock.ok,
+  };
+}

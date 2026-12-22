@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { Button, InlineAlert, TextLink } from "@dodd/ui";
 import type { VersionsPage } from "@/lib/pages/versions";
-import { UpdateButton } from "./UpdateButton";
+import { workInWords } from "@/lib/version-history";
 import type { useReleaseCheck } from "./use-release-check";
 import type { Update } from "./use-update";
 
@@ -21,15 +21,20 @@ function whatWaits(waiting: string[]): string {
 export function VersionAlerts({ install, waiting, update, check }: { install: NonNullable<VersionsPage["install"]>; waiting: string[]; update: Update; check: ReturnType<typeof useReleaseCheck> }) {
   const failed = check.run?.status === "failed" && !check.running;
   const job = <TextLink as={Link} href={CHECK_JOB} kind="filter" label="Open the job" />;
+  // The only button that updates: one press takes the core and every pack. Its name says all of it.
+  const now = (
+    <Button variant="primary" aria-label={`Update now: ${waiting.join(", ")}`} busy={update.step !== "idle"} busyLabel={update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update now"} onClick={() => void update.update()}>Update now</Button>
+  );
   return (
     <>
       {install.staging ? <InlineAlert tone="info" text="This is the staging dashboard: the development copy of the core on a copy of the workspace. Updates are for the real one: release from the development clone, then update there." /> : null}
-      {update.away ? (
-        <InlineAlert tone="info" text={update.step === "updating" ? `An update is running${install.running?.length ? `: ${install.running.join(", ")}` : ""}. The dashboard restarts, and this page loads again when it is back.` : "The dashboard is restarting. This page loads again when it is back."} />
+      {update.work ? (
+        // The button that was pressed goes away, so what came of it gets the focus.
+        <InlineAlert key="work" tone="info" takeFocus={update.work.pressed} text={workInWords(update.work, update.names)} />
       ) : !install.staging && waiting.length ? (
-        <InlineAlert tone="info" text={`${whatWaits(waiting)} ${waiting.length === 1 ? "is" : "are"} ready. The dashboard restarts after the update.`} action={<UpdateButton primary update={update} waiting={waiting} />} />
+        <InlineAlert key="waiting" tone="info" text={`${whatWaits(waiting)} ${waiting.length === 1 ? "is" : "are"} ready. The dashboard restarts after the update.`} action={now} />
       ) : null}
-      {update.away ? null : install.alerts.map((a) => (
+      {update.work ? null : install.alerts.map((a) => (
         <InlineAlert
           key={a.key} tone={a.tone} text={a.text} sources={a.sources}
           action={a.retry || a.clear ? (

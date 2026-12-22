@@ -3,11 +3,12 @@
 // Update, restart and clearing the message of the last update. They are the page's only way to start one, whichever button is pressed.
 // An update asks the server what it would do and what blocks it, asks the owner, and starts ops/scripts/update.mjs, which stops this
 // dashboard, upgrades the core and every pack, and starts it again. While the dashboard is away this page keeps asking for it, and
-// loads again when it is back.
+// loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
-import { BUSY_STATES } from "@/lib/version-history";
+import type { UpdateStatus } from "@/lib/data/install";
+import { atWork, type AtWork } from "@/lib/version-history";
 
 const ADDRESS = "/api/install/update";
 const ASK_EVERY = 3000;
@@ -18,8 +19,9 @@ interface Plan {
   blockers?: string[];
   mcpOnly?: boolean;
   error?: string;
+  status?: UpdateStatus | null;
 }
-export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "updating" | "coming-back";
+export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
 const said = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check that it runs, then try again." : (err as Error).message);
@@ -28,64 +30,76 @@ const problem = async (r: Response) => {
   return `${body.error ?? `The dashboard answered with error ${r.status}.`}${body.blockers?.length ? `\n\n${lines(body.blockers)}` : ""}`;
 };
 
-/** Waits until the update or restart is over, then loads the page again. False: it took too long. */
-async function comeBack(from: number, stop: AbortSignal): Promise<boolean> {
+/** What an update would do, and what is at work by the server's own clock: null for nothing, undefined where the answer does not say. */
+async function ask(signal: AbortSignal): Promise<Plan & { work?: AtWork | null }> {
+  const r = await fetch(ADDRESS, { cache: "no-store", signal });
+  const answer = (await r.json()) as Plan;
+  return { ...answer, work: answer.status === undefined ? undefined : atWork(answer.status, Date.parse(r.headers.get("date") ?? "") || Date.now()) };
+}
+
+/** Waits until nothing is at work any more, then loads the page again. False: it took too long. `show` gets what the server says meanwhile. */
+async function comeBack(show: (work: AtWork) => void, stop: AbortSignal): Promise<boolean> {
   const until = Date.now() + GIVE_UP;
-  let away = false;
   while (Date.now() < until && !stop.aborted) {
     await new Promise((r) => setTimeout(r, ASK_EVERY));
     if (stop.aborted) break;
     try {
-      const { status } = (await (await fetch(ADDRESS, { cache: "no-store", signal: stop })).json()) as { status?: { state?: string; at?: string } };
-      if (status?.state && !BUSY_STATES.includes(status.state) && (away || (status.at && Date.parse(status.at) >= from))) {
+      const { work } = await ask(stop);
+      if (work) show(work);
+      if (work === null) {
         location.reload();
         return true;
       }
     } catch {
-      away = true;
+      // It is away.
     }
   }
   return stop.aborted;
 }
 
-/** `running`: the page was read while an update is at work, started here or anywhere else. */
-export function useUpdate(running: boolean) {
+/** `running`: what was at work when the page was read, started here or anywhere else. `names`: of the packs, by their name in the updater's answers. */
+export function useUpdate(running: AtWork | null, names: Record<string, string>) {
   const [step, setStep] = useState<UpdateStep>("idle");
+  /** What is followed, and whether a press on this page led to it. */
+  const [work, setWork] = useState<(AtWork & { pressed: boolean }) | null>(null);
   const left = useRef<AbortController>(null);
   useEffect(() => {
     left.current = new AbortController();
     return () => left.current?.abort();
   }, []);
 
-  const follow = async (now: UpdateStep, from: number, late: string) => {
-    setStep(now);
-    if (await comeBack(from, left.current!.signal)) return;
+  const follow = async (now: AtWork, pressed: boolean) => {
+    setStep("away");
+    setWork({ ...now, pressed });
+    // The first second does not say which of the two it is: what was known before stays.
+    if (await comeBack((w) => setWork((was) => (w.kind === "either" && was ? was : { ...w, pressed })), left.current!.signal)) return;
     setStep("idle");
-    await showNotice(`The dashboard did not come back within ten minutes. ${late}`, { title: now === "updating" ? "Still updating?" : "Still restarting?" });
+    const restart = now.kind === "restart";
+    await showNotice(`The dashboard did not come back within ten minutes. ${restart ? "Check .dodd/updates." : "Look at its window, or start it with start.bat. The log of the update is in .dodd/updates."}`, { title: restart ? "Still restarting?" : "Still updating?" });
   };
-  const followUpdate = (from: number) => follow("updating", from, "Look at its window, or start it with start.bat. The log of the update is in .dodd/updates.");
 
   const at = useRef(step);
   useEffect(() => { at.current = step; });
   useEffect(() => {
-    if (running && at.current === "idle") void followUpdate(0);
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page says so
+    if (running && at.current === "idle") void follow(running, false);
+  }, [Boolean(running)]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page says so
 
-  /** Does `work` unless something is at work already; what goes wrong is said, and the buttons can be pressed again. */
-  const only = async (first: UpdateStep, title: string, work: () => Promise<void>) => {
+  /** Does `todo` unless something is at work already; what goes wrong is said, and the buttons can be pressed again. */
+  const only = async (first: UpdateStep, title: string, todo: () => Promise<void>) => {
     if (step !== "idle") return;
     setStep(first);
     try {
-      await work();
+      await todo();
     } catch (err) {
-      await showNotice(said(err), { title });
+      if (!left.current?.signal.aborted) await showNotice(said(err), { title });
     } finally {
-      setStep((now) => (now === "updating" || now === "coming-back" ? now : "idle"));
+      setStep((now) => (now === "away" ? now : "idle"));
     }
   };
 
   const update = () => only("checking", "Cannot check the update", async () => {
-    const pre = (await (await fetch(ADDRESS, { cache: "no-store" })).json()) as Plan;
+    const pre = await ask(left.current!.signal);
+    if (pre.work) return follow(pre.work, true);
     const wrong = pre.error || pre.plan?.error;
     if (wrong) return showNotice(wrong, { title: "Cannot check the update" });
     if (pre.plan?.upToDate) return showNotice("Everything is on its newest release.", { title: "Up to date" });
@@ -101,25 +115,25 @@ export function useUpdate(running: boolean) {
       return showNotice(`These run from the folders that the update replaces, so nothing was stopped. Close them (each Claude session starts a Dodd MCP server), then try again:\n\n${lines(pre.blockers)}`, { title: "Close these first" });
     }
     const { core, packs = [] } = pre.plan ?? {};
-    const what = [...(core?.target ? [`the core from ${core.current} to ${core.target}`] : []), ...packs.filter((p) => p.target).map((p) => `${p.name} from ${p.current} to ${p.target}`)].join(", ");
+    const what = [...(core?.target ? [`the core from ${core.current} to ${core.target}`] : []), ...packs.filter((p) => p.target).map((p) => `${names[p.name] ?? p.name} from ${p.current} to ${p.target}`)].join(", ");
     const ok = await askConfirm(
       `This updates ${what}.\n\nThe dashboard stops, the upgrade runs (automatic migrations only; one that needs your yes waits here), and the dashboard starts again in its own window. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
       { title: "Update now?", confirmLabel: "Update" },
     );
     if (!ok) return;
     setStep("starting");
-    const from = Date.now() - 2000;
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stopMcp }) });
     if (!r.ok) return showNotice(await problem(r), { title: "The update did not start" });
-    await followUpdate(from);
+    await follow({ kind: "update", what: [] }, true);
   });
 
   const restart = () => only("restarting", "Could not restart", async () => {
     if (!(await askConfirm("Restart the dashboard now? Scheduled jobs pause while it restarts.", { title: "Restart Dodd?", confirmLabel: "Restart" }))) return;
-    const from = Date.now() - 2000;
+    const { work: other } = await ask(left.current!.signal);
+    if (other) return follow(other, true);
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ restartOnly: true }) });
     if (!r.ok) return showNotice(await problem(r), { title: "Could not restart" });
-    await follow("coming-back", from, "Check .dodd/updates.");
+    await follow({ kind: "restart", what: [] }, true);
   });
 
   const clear = () => only("clearing", "Could not clear the message", async () => {
@@ -128,6 +142,6 @@ export function useUpdate(running: boolean) {
     location.reload();
   });
 
-  return { step, away: step === "updating" || step === "coming-back", update, restart, clear };
+  return { step, work: step === "away" ? work : null, names, update, restart, clear };
 }
 export type Update = ReturnType<typeof useUpdate>;

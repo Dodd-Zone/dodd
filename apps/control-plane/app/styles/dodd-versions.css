@@ -3,6 +3,9 @@
 .dodd-row [data-part='version'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: nowrap; }
 .dodd-row [data-part='version'][data-newer] { color: var(--dodd-color-emerald); }
 
+/* The knob says on or off, and the role says it to a screen reader. */
+.dodd-versions-switch [data-part='state'] { display: none; }
+
 .dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
 .dodd-versions section { min-width: 0; }
 .dodd-versions section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin-bottom: var(--dodd-space-md); }

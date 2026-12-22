@@ -65,7 +65,8 @@ function readJson(file: string): Record<string, unknown> {
   }
 }
 
-function identityOf(dir: string): { id: string; label: string; description?: string; version: string | null } {
+/** What a pack says of itself, also one that does not run. */
+export function identityOf(dir: string): { id: string; label: string; description?: string; version: string | null } {
   let meta: Record<string, unknown> = {};
   try {
     const raw = yaml.load(fs.readFileSync(path.join(dir, "dodd.pack.yaml"), "utf8"));

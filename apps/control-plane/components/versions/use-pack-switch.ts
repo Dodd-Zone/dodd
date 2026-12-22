@@ -1,8 +1,8 @@
 "use client";
 
 // Turning a pack on or off. Off keeps the pack's settings, caches and history; on loads them again. The row shows the answer at once and
-// holds it until the page that is read again says the same (lib/pack-row.ts, shownState). The message says what changed at once, and
-// what waits for the next start.
+// holds it until the page was read after it (lib/pack-row.ts). The message says what changed at once, and what waits for the next start.
+// An answer that got lost, or that says that something broke on the way, leaves open whether the pack was switched: the page is read again.
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -20,7 +20,8 @@ export interface SwitchPress {
   switched?: Switched;
   /** What came of the last press. */
   message?: string;
-  failed?: boolean;
+  /** It did not work, or nobody knows. */
+  failed?: "Not changed" | "Not known";
 }
 
 function inWords(on: boolean, { services = [], skippedFires, restartNote }: Answer): string {
@@ -39,17 +40,25 @@ export function usePackSwitch() {
   const press = async (row: VersionRow, on: boolean) => {
     if (!row.switch || presses[row.id]?.busy) return;
     const say = (now: SwitchPress) => setPresses((all) => ({ ...all, [row.id]: now }));
-    const from = row.switch.state;
-    const held = presses[row.id]?.switched;
-    say({ switched: held, busy: true });
+    const switched = presses[row.id]?.switched;
+    say({ switched, busy: true });
+    const lost = async (why: string) => {
+      // Reading the page again while the dashboard is away would leave the page for the browser's own error.
+      const there = await fetch("/api/health?scope=web", { cache: "no-store" }).then((r) => r.ok, () => false);
+      say({ switched, failed: "Not known", message: `${why} It is not known if the pack was turned ${on ? "on" : "off"}. ${there ? "The switch shows what was read after that." : "Reload the page when the dashboard runs again."}` });
+      if (there) router.refresh();
+    };
     try {
       const r = await fetch(`/api/packs/${encodeURIComponent(row.id)}/enabled`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: on }) });
-      const answer = (await r.json().catch(() => ({}))) as Answer;
-      if (!r.ok) return say({ switched: held, message: answer.error || `The pack could not be switched: the dashboard answered with error ${r.status}.`, failed: true });
-      say({ switched: { from, to: on ? "active" : "disabled" }, message: inWords(on, answer) });
+      const answer = (await r.json().catch(() => null)) as Answer | null;
+      if (r.status >= 500 || (r.ok && !answer)) return await lost(answer?.error ?? "The answer of the dashboard could not be read.");
+      if (!r.ok) return say({ switched, failed: "Not changed", message: answer?.error || `The pack could not be switched: the dashboard answered with error ${r.status}.` });
+      // By the clock of the server, as the time of a read is.
+      const at = Date.parse(r.headers.get("date") ?? "") || Date.now();
+      say({ switched: { to: on ? "active" : "disabled", at }, message: inWords(on, answer!) });
       router.refresh();
     } catch {
-      say({ switched: held, message: "The result could not be confirmed. Reload the page to see the pack's state.", failed: true });
+      await lost("The answer of the dashboard got lost.");
     }
   };
   return { presses, press };

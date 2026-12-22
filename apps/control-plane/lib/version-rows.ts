@@ -7,12 +7,14 @@ import type { InstallStatus, PackRelease } from "@/lib/data/install";
 import type { PackInfo } from "@/lib/data/packs";
 import type { PackStateRow } from "@/lib/pack-state";
 import { versionFactsOf, versionHealth, type VersionFacts } from "@/lib/version-tone";
+import { plainProblem } from "./format/plain-problem";
 import { isPackOff } from "./pack-row";
 import { counted } from "./pages/words";
 
 export const CORE_ID = "core";
 export const NOT_CHECKED = "Not checked yet";
 export const CHECK_FAILED = "Check failed";
+const NOT_KNOWN = "Not known";
 
 export interface VersionState {
   kind: StatusName;
@@ -21,7 +23,10 @@ export interface VersionState {
 export interface VersionRow {
   /** "core", or the pack's id: the open record in the address. */
   id: string;
+  /** What it calls itself; the id, when it has no name of its own. */
   name: string;
+  /** Its name in the updater's answers and files, where it is a checkout of its own. */
+  repo: string | null;
   installed: string | null;
   /** What a check found; never the installed version in its place. */
   newest: string | null;
@@ -39,7 +44,8 @@ export interface VersionRow {
 }
 export interface PackFacts {
   pages: number;
-  jobs: number;
+  /** Null: the jobs could not be read. */
+  jobs: number | null;
   jobsOn: number;
 }
 
@@ -63,16 +69,29 @@ export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "s
   const is = (kind: StatusName, label: string, said?: string) => ({ state: { kind, label }, reasons: reasons.filter((r) => r !== said).map(sentence) });
   if (tone === "danger") return is("failed", "Update failed");
   if (f.newerRelease) return is("waiting", "Update ready", `${f.newerRelease} is out`);
-  if (!f.staging && !f.atTag) return is("attention", "Not a release");
+  if (!f.staging && !f.atTag) {
+    const here = is("attention", "Not a release");
+    if (f.name !== CORE_ID || f.layout === "versions") return here;
+    // The branch, the commits and the changes of a development checkout are in its panel. What the release check says stays.
+    return { ...here, reasons: ["A development copy, not a release", ...versionHealth({ ...f, staging: true }, now).reasons.filter((r) => f.check || r !== "releases not checked yet").map(sentence)] };
+  }
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
   if (!f.check?.found) return is("unknown", NOT_CHECKED, "releases not checked yet");
   if (f.check.fetchError) return is("attention", CHECK_FAILED);
   return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");
 }
 
+/** Why a pack does not run, in a sentence for its row. The words of the check are in its panel. */
+function whyStopped({ code, message }: PackStateRow["reasons"][number]): string {
+  if (code === "overrides-unreadable") return "Which packs are on is not known, so none is loaded";
+  if (code === "lock-invalid") return "The shared list of packs can't be read, so none is loaded";
+  const core = /^core (\S+) is outside the tested range (.+)$/.exec(message);
+  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(message, "It can't be loaded. Its panel says why.").lead);
+}
+
 /** The state of a pack that does not run. */
 function stopped(st: PackStateRow): Pick<VersionRow, "state" | "reasons"> {
-  const reasons = isPackOff(st) ? [] : st.reasons.map((r) => sentence(r.message));
+  const reasons = isPackOff(st) ? [] : st.reasons.map(whyStopped);
   const state: Record<Exclude<PackStateRow["state"], "active">, VersionState> = {
     disabled: { kind: "off", label: "Off" },
     incompatible: { kind: "failed", label: "Not compatible" },
@@ -82,8 +101,11 @@ function stopped(st: PackStateRow): Pick<VersionRow, "state" | "reasons"> {
   return { state: state[st.state as keyof typeof state], reasons };
 }
 
-/** `s` is null when the versions could not be read: the packs are listed all the same, with the version that they name themselves. */
-export function versionRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number): VersionRow[] {
+/**
+ * `s` is null when the versions could not be read: the packs are listed all the same, with the version that they name themselves.
+ * `names`: what a pack calls itself, by its folder in lower case. `checkUnread`: there was a release check, and its file can't be read.
+ */
+export function versionRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false }: { names?: Record<string, string>; checkUnread?: boolean } = {}): VersionRow[] {
   /** A newer release that the checkout's own tags show wins over an older check. */
   const newest = (name: string, newer: string | null): Pick<VersionRow, "newest" | "newestNote"> => {
     const r = s?.lastCheck?.repos.find((x) => same(x.name, name));
@@ -96,12 +118,17 @@ export function versionRows(s: InstallStatus | null, states: PackStateRow[], pac
     // Two folders can claim one name; each keeps a row and an address of its own.
     let id = row.id;
     for (let n = 2; rows.some((r) => r.id === id); n++) id = `${row.id}-${n}`;
+    if (checkUnread) {
+      if (row.newestNote === NOT_CHECKED) row.newestNote = NOT_KNOWN;
+      if (row.state.label === NOT_CHECKED) row.state = { kind: "unknown", label: NOT_KNOWN };
+      row.reasons = row.reasons.filter((r) => r !== "Releases not checked yet");
+    }
     rows.push({ ...row, id, newestNote: row.newestNote === row.state.label ? null : row.newestNote });
   };
 
   add(s
-    ? { id: CORE_ID, name: "Dodd core", installed: s.version, ...newest("dodd-core", s.newerRelease), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
-    : { id: CORE_ID, name: "Dodd core", installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
+    ? { id: CORE_ID, name: "Dodd core", repo: null, installed: s.version, ...newest("dodd-core", s.newerRelease), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
+    : { id: CORE_ID, name: "Dodd core", repo: null, installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
 
   const dirs = new Map<string, string>([...(s?.packs ?? []), ...states, ...packs].map((p) => [p.dir.toLowerCase(), p.dir]));
   for (const dir of dirs.values()) {
@@ -111,18 +138,20 @@ export function versionRows(s: InstallStatus | null, states: PackStateRow[], pac
     const id = st?.id ?? info?.id ?? release!.name;
     const has = info && facts[info.id];
     const here = release && s
-      ? versionState(versionFactsOf(s, release), now)
+      // Without its own version nobody can say that no newer one is out.
+      ? release.version ? versionState(versionFactsOf(s, release), now) : { state: { kind: "unknown", label: "Not known" } as const, reasons: ["Its package.json does not say its version"] }
       : s
         ? { state: { kind: "unknown", label: "Not checked" } as const, reasons: ["Not a release checkout, so there is no newer version to compare with"] }
         : { state: { kind: "unknown", label: "Could not be read" } as const, reasons: [] };
     add({
       id,
-      name: id,
+      name: names[dir.toLowerCase()] ?? id,
+      repo: release?.name ?? null,
       installed: release?.version ?? st?.version ?? info?.version ?? null,
       ...(release ? newest(release.name, release.newerRelease) : { newest: null, newestNote: null }),
       newer: Boolean(release?.newerRelease),
       ...(st && st.state !== "active" ? stopped(st) : here),
-      facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs ? `${has.jobsOn} of ${counted(has.jobs, "job")} on` : ""].filter(Boolean).join(" · ") || null : null,
+      facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs === null ? "jobs not known" : has.jobs ? `${has.jobsOn} of ${counted(has.jobs, "job")} on` : ""].filter(Boolean).join(" · ") || null : null,
       switch: st?.switchable ? { state: st.state, blocked: st.switchBlocked } : null,
     });
   }

@@ -18,6 +18,7 @@ import { compareVersions, coreVersion } from "@dodd/core-lib";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { readableRoots } from "@/lib/readable-roots";
 import { isStaging } from "@/lib/staging";
 import { installedRevision, updateOutcome, type CliUpgradeReceipt } from "../../../../ops/scripts/lib/update-receipts.mjs";
 import { repoName, versionInfo } from "../../../../ops/scripts/lib/versions.mjs";
@@ -53,7 +54,7 @@ export interface InstallStatus {
   /** Modules skipped for their requires.core, or with a malformed range. */
   packProblems: { module: string; message: string }[];
   /** Lock entries for packs that are not installed on this machine. Informational, not a problem. */
-  packNotes: { pack: string; message: string }[];
+  packNotes: { pack: string; message: string; /** The pack is gone and its "off" is still remembered. */ stale?: boolean }[];
   /** Modules that declare requires.core and fit. */
   packsChecked: number;
   /** Each pack repo behind moduleRoots: its version and the newest release git knows. */
@@ -224,8 +225,8 @@ async function migrations(): Promise<{ rows: MigrationRow[]; error: string | nul
 }
 
 /** Lock entries whose pack is not installed here (the lock is shared between machines). Not problems. */
-export function installPackNotes(notes: { id: string; message: string }[]): { pack: string; message: string }[] {
-  return notes.map((n) => ({ pack: n.id, message: n.message }));
+export function installPackNotes(notes: { id: string; message: string; kind?: string }[]): InstallStatus["packNotes"] {
+  return notes.map((n) => ({ pack: n.id, message: n.message, ...(n.kind === "stale-override" ? { stale: true } : {}) }));
 }
 
 /** Modules a core update skipped, and packs the pack host holds (damaged, incompatible, duplicate, uncertain identity), as install problems. */
@@ -280,7 +281,7 @@ export async function getInstallStatus(): Promise<InstallStatus> {
   const latest = artifact ? artifactLatest() : releases[releases.length - 1];
   const newerRelease = version && latest && compareVersions(latest, version) > 0 ? latest : null;
 
-  const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
+  const moduleRoots = readableRoots(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots);
   const { modules, errors, packErrors, notes } = listModules(moduleRoots, { coreVersion: version, workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
   const packProblems = installPackProblems(errors, packErrors);
   const packNotes = installPackNotes(notes);
