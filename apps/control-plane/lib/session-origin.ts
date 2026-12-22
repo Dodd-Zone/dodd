@@ -1,7 +1,8 @@
-// Who started a session and where it ran, as the readers in scripts/ write it on
-// each row (startedBy and ranIn in sessions-shared.cjs). Client-safe.
+// Who started a session and where it ran, as the readers of Claude Code and Codex
+// write it on each row (startedBy and ranIn in sessions-shared.cjs). Antigravity's
+// files don't say either, so its rows have neither field. Client-safe.
 
-/** "agent": a T3 thread or a T3 schedule started it. Everything without such a mark is "me". */
+/** "agent": T3 Code or Codex says that no person typed its first message. Everything without such a mark is "me". */
 export type SessionStartedBy = "me" | "agent";
 
 /** From what the harness writes about itself. "other": a name not seen before. null: the file does not say. */
@@ -13,7 +14,7 @@ export type SessionBy = (typeof SESSION_BY)[number];
 
 export const isSessionBy = (value: string): value is SessionBy => (SESSION_BY as readonly string[]).includes(value);
 
-/** What every row and every detail of a session carries about its origin. */
+/** What every row and every detail of a Claude Code or Codex session carries about its origin. */
 export interface SessionOrigin {
   startedBy: SessionStartedBy;
   ranIn: SessionRanIn;

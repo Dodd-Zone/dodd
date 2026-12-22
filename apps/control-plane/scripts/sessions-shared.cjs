@@ -42,15 +42,19 @@ function parseDuration(s) {
 }
 
 // Who started a session. T3 Code puts a note before a message that did not come
-// from the person: another thread sent it, or a schedule did. A child of a
-// thread that goes on in a new session starts with a handover that names it. A
+// from the person: another thread sent it, a schedule did, or it came through
+// T3 Code's tools from an agent it can't name. A child of a thread that goes on
+// in a new session starts with a handover that names it, in one of T3 Code's
+// forms (with its history, without it, or shortened for many handovers). A
 // handover of any other thread does not say who started it, so it stays "me".
-const AGENT_START = /^(?:\[T3 Code: (?:the agent in T3 thread |scheduled task )|Context handoff \([^)]*\):?\s*Thread:\s*thread:delegated-task:)/;
+const AGENT_NOTE = /^\[T3 Code: (?:the agent in T3 thread |scheduled task |this message came through T3 Code's tools)/;
+const CHILD_HANDOVER = /^Context handoff \([^)]*\)(?::?\s*(?:Provider context handoff\.\s*Thread:|From thread|Thread:)\s*|\.\s*\d+ handoff records;[^{]*\{threadId:")thread:delegated-task:/;
 const T3_NOTE = /^\s*\[T3 Code:(?:"[^"]*"|[^\]"])*\]\s*/;
 
 /** "agent" or "me", from the first message of a session (without the blocks a harness adds). */
 function startedBy(firstMessage) {
-  return AGENT_START.test(firstMessage || '') ? 'agent' : 'me';
+  const text = firstMessage || '';
+  return AGENT_NOTE.test(text) || CHILD_HANDOVER.test(text) ? 'agent' : 'me';
 }
 
 /** Whether --by asks for a session: "me", "agents", or everything ("all" and no --by). */
@@ -217,6 +221,22 @@ async function processInChunks(items, n, fn) {
   return results.filter(Boolean);
 }
 
+/**
+ * The lines of a file, one after the other. Only a line feed or a carriage
+ * return ends one: readline also breaks at U+2028 and U+2029, which stand
+ * unescaped in JSON, and a message that holds one was lost.
+ */
+async function* linesOf(filePath) {
+  let rest = '';
+  for await (const chunk of fs.createReadStream(filePath, { encoding: 'utf8' })) {
+    const lines = chunk.split(/[\r\n]/);
+    lines[0] = rest + lines[0];
+    rest = lines.pop();
+    yield* lines;
+  }
+  if (rest) yield rest;
+}
+
 /** The first `bytes` of a file as lines, without the last one (cut, or the empty one after the final newline). */
 function readHead(filePath, bytes) {
   let fd;
@@ -283,6 +303,7 @@ module.exports = {
   capTimeline,
   topWords,
   processInChunks,
+  linesOf,
   readHead,
   finishList,
 };
