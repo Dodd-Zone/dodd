@@ -125,7 +125,7 @@ test('Side panel: the same elements in every form; only the role and the scrim d
 test('Side panel: a title shown elsewhere still names it; no close, page or footer that is not there', () => {
   const html = panel({ hideTitle: true, onClose: undefined });
   assert.match(html, /^<div role="complementary" tabindex="-1" data-form="auto" data-state="ready" aria-label="Payouts" /);
-  assert.ok(!html.includes('<h2'));
+  assert.ok(!words(html).includes('Payouts'));
   for (const footer of [undefined, null, false, '']) assert.ok(!panel({ footer }).includes('data-part="footer"'));
   for (const fullPage of [undefined, null, '', 'javascript:alert(1)']) assert.ok(!panel({ fullPage }).includes('Open full page'));
   assert.ok(!html.includes('Close panel') && panel({ fullPage: '/work/atlas' }).includes('href="/work/atlas"'));
