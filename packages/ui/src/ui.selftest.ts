@@ -468,7 +468,12 @@ test('Path and Copy button: the full value is what is named, shown in the toolti
     const said = copyButtonHtml({ value: 'a', state });
     assert.ok(!/<button.*<\/button>/.exec(said)![0].includes(words), 'the words are not in the button, whose size they would change');
     assert.match(said, new RegExp(`data-result="${state}" popover="manual" aria-hidden="true">${words}</span><span [^>]*role="status">${words}<`));
+    assert.ok(!said.includes('data-part="tip"'), 'no tooltip while the words stand');
+    assert.match(pathHtml({ path: full, state }), /data-part="icon".*data-part="result"/, 'the icon keeps its place under the words');
   }
+  assert.ok(!copyButtonHtml({ value: 'a' }).includes('data-align'));
+  assert.match(copyButtonHtml({ value: 'a', align: 'end' }), /^<span class="dodd-copy" data-state="idle" data-align="end">/);
+  assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a', align: 'end' })), copyButtonHtml({ value: 'a', align: 'end' }));
 });
 
 test('Path: hidden characters are shown by their code, right-to-left names stay apart, the copied value is exact', () => {
