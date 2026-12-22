@@ -139,7 +139,7 @@ for (const [name, reason, branch, o] of [
   check('not checked: a workspace folder that does not exist is not made', refused(scan('clean', { e: { DODD_HOME: at('nope') } }), 'no-workspace') && !fs.existsSync(at('nope')));
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
   fs.writeFileSync(path.dirname(file), 'a file where the folder should be');
-  check('not checked: the result cannot be saved, even for a clean head', refused(scan('clean'), 'save'));
+  check('not checked: the result cannot be saved, even for a clean head', refused(scan('clean', { keep: true }), 'save'));
   fs.rmSync(path.dirname(file));
   const setup = scanRefusal(scan('clean', { e: { LEAK_SCAN_DENYLIST_FILE: '' } }), { head: SHA.clean, baseSha: SHA.stage });
   check('a missing setting is named, with how to set it', /set LEAK_SCAN_DENYLIST_FILE to the path/.test(setup) && /set LEAK_SCAN_DENYLIST_MIN_TERMS to the number/.test(setup), setup);
