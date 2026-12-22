@@ -5,7 +5,8 @@
 // What keeps a list from being stale:
 //   - an entry stands for a file only while its dates, size and file number are those taken right
 //     before the read that made it, so every file is still asked for them at every start;
-//   - a file changed less than 2 seconds before it was read is not kept (as packages/tasks/src/store.ts);
+//   - a file changed less than 2 seconds before it was read is not kept (as packages/tasks/src/store.ts),
+//     nor one whose file system gives no change date;
 //   - any doubt about the kept file (another version or schema number, another workspace, cut off,
 //     not readable, not this user's, written "later than now") and all of it is ignored.
 //
@@ -15,7 +16,7 @@
 // Off until keepDocuments() is called (lib/data/read-ahead.ts, not in next dev). The startup code and
 // the page code are separate bundles, so what they share hangs on globalThis.
 
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, type Stats } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, type BigIntStats } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -26,6 +27,15 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 export const KEPT_SCHEMA = 1;
 const SETTLED_MS = 2000;
 const MAX_BYTES = 32 * 1024 * 1024;
+// A header is written out only up to this size.
+const MAX_VALUES = 10_000;
+const MAX_TEXT = 64 * 1024;
+// A file system with no change date (FAT, exFAT) says 0 to Windows, which is the year 1601; Node cuts
+// that to 32 bits and it reads as this. Elsewhere "none" is 0 or less.
+const NO_CHANGE_DATE = 1_240_428_288_000_000_000n;
+const MAX_FAILURES = 3;
+/** Another port's file that nothing has written for this long is removed. */
+const UNUSED_MS = 7 * 24 * 60 * 60_000;
 
 export interface FileStamp {
   stamp: string;
@@ -59,26 +69,54 @@ interface State extends KeptPlace {
   /** The file on disk no longer says what the entries say. */
   dirty: boolean;
   saving: boolean;
-  /** The furthest the wall clock has run ahead of the process's steady clock. */
+  /** How far the wall clock ran ahead of the process's steady clock at the last look. */
   lead: number;
+  /** Saves that failed in a row. */
+  failures: number;
 }
 
 const KEY = Symbol.for("dodd.kept-documents");
 const host = globalThis as unknown as { [KEY]?: State };
 
-const stampOfStats = (s: Stats): FileStamp => ({
-  // The change date and the file number also catch a file put in place with an old modification date.
-  stamp: `${s.mtimeMs} ${s.ctimeMs} ${s.size} ${s.ino} ${s.dev}`,
-  mtimeMs: s.mtimeMs,
-  changed: Math.max(s.mtimeMs, s.ctimeMs),
+// The same number as `mtimeMs` of a stat without bigint.
+const msOf = (ns: bigint) => Number(ns / 1_000_000_000n) * 1e3 + Number(ns % 1_000_000_000n) / 1e6;
+
+// The change date and the file number also catch a file put in place with an old modification date. Taken as
+// bigint: a file number above 2^53 does not fit a number, and two files could then share a stamp.
+const stampOfStats = (s: BigIntStats): FileStamp => ({
+  stamp: `${s.mtimeNs} ${s.ctimeNs} ${s.size} ${s.ino} ${s.dev}`,
+  mtimeMs: msOf(s.mtimeNs),
+  // With no change date it never counts as settled, so it is never kept.
+  changed: s.ctimeNs > 0n && s.ctimeNs !== NO_CHANGE_DATE ? Math.max(msOf(s.mtimeNs), msOf(s.ctimeNs)) : Infinity,
 });
 
 export function stampOf(file: string): FileStamp | null {
   try {
-    return stampOfStats(statSync(file));
+    return stampOfStats(statSync(file, { bigint: true }));
   } catch {
     return null;
   }
+}
+
+/** A header is written out only up to this size. */
+function fits(header: unknown): boolean {
+  const todo: unknown[] = [header];
+  let values = 0;
+  let text = 0;
+  while (todo.length) {
+    const value = todo.pop();
+    if (typeof value === "string") text += value.length;
+    else if (value && typeof value === "object") {
+      for (const key in value) {
+        text += key.length;
+        todo.push((value as Record<string, unknown>)[key]);
+        if (values + todo.length >= MAX_VALUES) return false;
+      }
+    }
+    values++;
+    if (text > MAX_TEXT) return false;
+  }
+  return true;
 }
 
 // JSON has no dates and a header may hold them. A row is kept only if it reads back as what was read.
@@ -99,13 +137,33 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
 const isText = (v: unknown) => v === null || typeof v === "string";
 
+/** A stop in the middle of writing leaves a temporary file beside the kept one, and a port no dashboard uses
+ *  any more leaves its whole file, with what may since have been deleted. */
+function sweep(file: string): void {
+  const dir = path.dirname(file);
+  const own = path.basename(file);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    try {
+      const other = path.join(dir, name);
+      const left = name.startsWith(`${own}.`) && name.endsWith(".tmp");
+      const unused = name !== own && /^documents-\d+\.json$/.test(name) && Date.now() - lstatSync(other).mtimeMs > UNUSED_MS;
+      if (left || unused) rmSync(other, { force: true });
+    } catch {
+      // Left for the next start.
+    }
+  }
+}
+
 function load(place: State): Map<string, Entry> {
   const none = new Map<string, Entry>();
   try {
-    // A stop in the middle of writing leaves a temporary file beside the kept one.
-    const dir = path.dirname(place.file);
-    const left = `${path.basename(place.file)}.`;
-    for (const name of readdirSync(dir)) if (name.startsWith(left) && name.endsWith(".tmp")) rmSync(path.join(dir, name), { force: true });
+    sweep(place.file);
     const s = lstatSync(place.file);
     if (!s.isFile() || s.size > MAX_BYTES) return none;
     // Where the system can say whose a file is: only this user's, and nobody else may have written it.
@@ -134,14 +192,15 @@ function entriesOf(state: State): Map<string, Entry> {
   if (lead < state.lead - 500) {
     state.entries.clear();
     state.dirty = true;
-    state.lead = lead;
-  } else state.lead = Math.max(state.lead, lead);
+  }
+  // Against the last look, not the highest of the run: a clock that drifts slowly does not empty the file.
+  state.lead = lead;
   return state.entries;
 }
 
 /** Start keeping. The file is read at the first ask, not here. */
 export function keepDocuments(place: KeptPlace): void {
-  host[KEY] = { ...place, dirty: false, saving: false, lead: -Infinity };
+  host[KEY] = { ...place, dirty: false, saving: false, lead: -Infinity, failures: 0 };
 }
 
 export function stopKeeping(): void {
@@ -166,6 +225,7 @@ export function keepDocument(file: string, stamp: FileStamp, readAt: number, doc
   if (!(readAt - stamp.changed >= SETTLED_MS)) return;
   try {
     const { data, card } = doc;
+    if (!fits(data)) return;
     const row = encode([file, stamp.stamp, data, card.h1, card.lead]);
     if (!isDeepStrictEqual((JSON.parse(row, decode) as unknown[])[2], data)) return;
     entries.set(file, { stamp: stamp.stamp, data, card, row });
@@ -181,16 +241,17 @@ export function forgetDocument(file: string): void {
 }
 
 /** Write the kept file, in one step, if it no longer says what is known. With `recheck`, what was deleted,
- *  renamed or changed since it was read is dropped first, so that nothing of it stays behind. */
+ *  renamed or changed since it was read is dropped first, so that nothing of it stays behind. After three
+ *  failures in a row it throws, once, and nothing more is saved until the next start. */
 export async function saveKept({ recheck = false } = {}): Promise<void> {
   const state = host[KEY];
-  if (!state || state.saving || (!recheck && !state.dirty)) return;
+  if (!state || state.saving || state.failures >= MAX_FAILURES || (!recheck && !state.dirty)) return;
   state.saving = true;
   try {
     const entries = entriesOf(state);
     if (recheck) {
       for (const [file, entry] of [...entries]) {
-        const now = await stat(file).then(stampOfStats, () => null);
+        const now = await stat(file, { bigint: true }).then(stampOfStats, () => null);
         if (now?.stamp !== entry.stamp && entries.get(file) === entry) {
           entries.delete(file);
           state.dirty = true;
@@ -201,13 +262,17 @@ export async function saveKept({ recheck = false } = {}): Promise<void> {
     state.dirty = false;
     const rows = [...entries].map(([file, e]) => (e.row ??= encode([file, e.stamp, e.data, e.card.h1, e.card.lead])));
     const head = JSON.stringify({ schema: KEPT_SCHEMA, version: state.version, workspace: state.workspace, writtenAt: Date.now() });
+    const text = `${head.slice(0, -1)},"docs":[${rows.join(",")}]}`;
     const dir = path.dirname(state.file);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (process.getuid) chmodSync(dir, 0o700);
-    writeFileAtomic(state.file, `${head.slice(0, -1)},"docs":[${rows.join(",")}]}`, "utf8", 0o600);
+    // One above the limit would never be read. The one before goes too: it may hold what was deleted since.
+    if (Buffer.byteLength(text) > MAX_BYTES) rmSync(state.file, { force: true });
+    else writeFileAtomic(state.file, text, "utf8", 0o600);
+    state.failures = 0;
   } catch (error) {
     state.dirty = true;
-    throw error;
+    if (++state.failures === MAX_FAILURES) throw error;
   } finally {
     state.saving = false;
   }

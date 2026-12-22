@@ -3,6 +3,7 @@
 // Run: node --conditions=react-server --import tsx scripts/kept-documents.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -19,6 +20,32 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const doc = (title: string, extra = "") => `---\ntitle: ${title}\n${extra}---\n\n# Heading\n\nThe first paragraph of ${title}.\n`;
 const note = (name: string) => `content/vault/learnings/${name}/README.md`;
 
+/** Stat answers for these files as a file system could: given file numbers, or no change date. Every faked
+ *  file has the same dates. Returns how to put stat back. */
+function fakeStat(faked: Map<bigint, { ino?: bigint; ctimeNs?: bigint }>): () => void {
+  type Stat = (p: fs.PathLike, o?: { bigint?: boolean }) => fs.BigIntStats;
+  const disk = fs as unknown as { statSync: Stat };
+  const later = fs.promises as unknown as { stat: (p: fs.PathLike, o?: { bigint?: boolean }) => Promise<object> };
+  const real = { sync: disk.statSync, later: later.stat };
+  const ms = Date.parse("2026-01-01T00:00:00Z");
+  const answer: Stat = (p, o) => {
+    const exact = real.sync(p, { ...o, bigint: true });
+    const as = exact && faked.get(exact.ino);
+    if (!as) return real.sync(p, o);
+    const ns = BigInt(ms) * 1_000_000n;
+    if (o?.bigint) return Object.assign(exact, { ino: as.ino ?? exact.ino, mtimeNs: ns, ctimeNs: as.ctimeNs ?? ns });
+    return Object.assign(real.sync(p), { ino: Number(as.ino ?? exact.ino), mtimeMs: ms, ctimeMs: ms }) as unknown as fs.BigIntStats;
+  };
+  disk.statSync = answer;
+  later.stat = async (p, o) => answer(p, o);
+  syncBuiltinESMExports();
+  return () => {
+    disk.statSync = real.sync;
+    later.stat = real.later;
+    syncBuiltinESMExports();
+  };
+}
+
 void (async () => {
   put("dodd.config.yaml", "moduleRoots: []\n");
   for (const name of ["changed", "deleted", "renamed", "same-size", "stays"]) put(note(name), doc(name));
@@ -32,6 +59,9 @@ void (async () => {
   put(note("unclosed"), "---\ntitle: never closed\n\n# Unclosed\n");
   put(note("zeros"), "\0\0\0\0");
   put(note("empty"), "");
+  // Headers over the size that is written out: many short values, and one long text.
+  put(note("many-values"), doc("many values", `metrics: [${Array(10_001).fill(1).join(",")}]\n`));
+  put(note("long-text"), doc("long text", `summary: ${"a".repeat(70_000)}\n`));
   put("content/ops-runs/digest/2026-12/2026-12-01-digest.md", "---\njob: digest\ndate: 2026-12-01\nreviewed: false\n---\n\n# Digest\n\nThree notes.\n");
   put("content/ops-runs/digest/loose.md", "# Beside the months\n\nA report the Library does not list.\n");
   // A whole-second date, so that it can be put back exactly.
@@ -40,7 +70,7 @@ void (async () => {
   await pause(2100); // a file changed less than 2 seconds before it was read is not kept
 
   const { itemsList, reportsList } = await import("../lib/scan");
-  const { clearDocCache, docCacheStats } = await import("../lib/data/doc-cache");
+  const { clearDocCache, docCacheStats, readListing } = await import("../lib/data/doc-cache");
   const { keepDocuments, saveKept, stopKeeping } = await import("../lib/data/kept");
   const { closeContentWatchers } = await import("../lib/content-watch");
   const { readAhead, startKeptDocuments } = await import("../lib/data/read-ahead");
@@ -74,8 +104,11 @@ void (async () => {
   same(first.got, "the first start");
   const kept = () => JSON.parse(fs.readFileSync(file, "utf8")) as { writtenAt: number; docs: [string, string, Record<string, unknown>, string | null, string | null][] };
   const keptNames = () => kept().docs.map((row) => path.relative(root, row[0]).split(path.sep).join("/")).sort();
-  for (const name of ["broken-yaml", "unclosed", "zeros", "empty", "numbers", "look-alike"]) {
+  for (const name of ["broken-yaml", "unclosed", "zeros", "empty", "numbers", "look-alike", "many-values", "long-text"]) {
     assert.ok(!keptNames().includes(note(name)), `${name} is read at each start, never kept`);
+  }
+  for (const [name, title] of [["many-values", "many values"], ["long-text", "long text"]]) {
+    assert.equal(readListing(at(note(name)))?.data.title, title, `${name} is listed all the same`);
   }
   assert.ok(keptNames().includes(note("dates")), "a header with dates is kept");
 
@@ -84,6 +117,7 @@ void (async () => {
   assert.equal(second.opened, all - keptNames().length, "kept documents are not opened");
   assert.ok(second.opened < all / 2);
   same(second.got, "a start from the kept file");
+  assert.equal(readListing(at(note("stays")))?.mtimeMs, fs.statSync(at(note("stays"))).mtimeMs, "the date the lists had before");
 
   // Between two starts: changed, new, deleted, renamed, and one of the same size with an old date.
   const old = fs.statSync(at(note("same-size")));
@@ -111,11 +145,15 @@ void (async () => {
 
   // A file read right after it changed is not kept: a second save could leave its dates as they are.
   put(note("just-now"), doc("just now"));
+  // Dated a minute ahead, so that it is "just now" however long the read takes.
+  const soon = new Date(Date.now() + 60_000);
+  fs.utimesSync(at(note("just-now")), soon, soon);
   keepDocuments(place);
   forget();
   lists();
   await saveKept();
   assert.ok(!keptNames().includes(note("just-now")));
+  fs.utimesSync(at(note("just-now")), OLD, OLD);
   await pause(2100);
 
   // Any doubt about the kept file and all of it is ignored, then written new.
@@ -161,12 +199,34 @@ void (async () => {
   assert.ok(!planted.got.items.some((item) => item.title === "planted" || item.title === "forged"));
   same(planted.got, "rows that fit no file on disk");
 
+  // A clock that falls behind in small steps empties nothing; one set back at once does.
+  await good();
+  const rows = kept().docs.length;
+  const clock = Date.now;
+  let behind = 0;
+  Date.now = () => clock() - behind;
+  for (let i = 0; i < 8; i++) {
+    behind += 100;
+    await saveKept({ recheck: true });
+  }
+  assert.equal(kept().docs.length, rows, "slow drift");
+  behind += 600;
+  await saveKept({ recheck: true });
+  assert.equal(kept().docs.length, 0, "a clock set back");
+  Date.now = clock;
+
   // A stop in the middle of writing leaves a temporary file: gone at the next start, another port's stays.
+  // Another port's kept file goes once nothing has written it for a week.
   await good();
   fs.writeFileSync(`${file}.999.1.tmp`, "half");
   put(".dodd/cache/kept/documents-2.json.999.1.tmp", "half");
+  put(".dodd/cache/kept/documents-8.json", "{}");
+  put(".dodd/cache/kept/documents-9.json", "{}");
+  const weekAgo = new Date(Date.now() - 8 * 24 * 3_600_000);
+  fs.utimesSync(at(".dodd/cache/kept/documents-9.json"), weekAgo, weekAgo);
   start();
   assert.ok(!fs.existsSync(`${file}.999.1.tmp`) && fs.existsSync(at(".dodd/cache/kept/documents-2.json.999.1.tmp")));
+  assert.ok(!fs.existsSync(at(".dodd/cache/kept/documents-9.json")) && fs.existsSync(at(".dodd/cache/kept/documents-8.json")));
 
   // Two dashboards on one workspace each keep their own file.
   const mine = fs.readFileSync(file, "utf8");
@@ -180,9 +240,48 @@ void (async () => {
   fs.rmSync(at(".dodd/cache/kept"), { recursive: true, force: true });
   put(".dodd/cache/kept", "a file where the folder should be");
   const blocked = start();
-  await assert.rejects(saveKept());
-  same(blocked.got, "a folder that cannot be written");
+  await saveKept();
+  await saveKept();
+  await assert.rejects(saveKept(), "the third failure in a row is the one that is told");
   fs.rmSync(at(".dodd/cache/kept"));
+  await saveKept();
+  assert.ok(!fs.existsSync(at(".dodd/cache/kept")), "and nothing more is saved until the next start");
+  same(blocked.got, "a folder that cannot be written");
+
+  // Two files with equal dates and size, and file numbers one apart where a number cannot tell them apart,
+  // change places. And a file on a file system with no change date is never kept.
+  put(note("swap-a"), doc("swap one"));
+  put(note("swap-b"), doc("swap two"));
+  put(note("undated"), doc("undated"));
+  const inoOf = (name: string) => fs.statSync(at(note(name)), { bigint: true }).ino;
+  const unfake = fakeStat(
+    new Map([
+      [inoOf("swap-a"), { ino: 2n ** 53n }],
+      [inoOf("swap-b"), { ino: 2n ** 53n + 1n }],
+      [inoOf("undated"), { ctimeNs: 1_240_428_288_000_000_000n }],
+    ]),
+  );
+  const titleOfA = (got: ReturnType<typeof lists>) => got.items.find((item) => item.id.includes("/swap-a/"))?.title;
+  keepDocuments(place);
+  forget();
+  assert.equal(titleOfA(lists()), "swap one");
+  await saveKept();
+  assert.ok(keptNames().includes(note("swap-a")) && keptNames().includes(note("swap-b")));
+  assert.ok(!keptNames().includes(note("undated")), "no change date");
+  forget();
+  const folder = (name: string) => at(path.dirname(note(name)));
+  fs.renameSync(folder("swap-a"), folder("swap-x"));
+  fs.renameSync(folder("swap-b"), folder("swap-a"));
+  fs.renameSync(folder("swap-x"), folder("swap-b"));
+  const swapped = start();
+  assert.equal(titleOfA(swapped.got), "swap two");
+  same(swapped.got, "two files that changed places");
+  keepDocuments(place);
+  forget();
+  lists();
+  await saveKept({ recheck: true });
+  assert.equal(titleOfA(start().got), "swap two", "and at the start after");
+  unfake();
 
   // Reading ahead reads what the lists read: the first page then opens nothing.
   keepDocuments({ ...place, file: at(".dodd/cache/kept/documents-3.json") });

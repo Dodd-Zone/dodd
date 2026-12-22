@@ -13,13 +13,15 @@ import path from "node:path";
 import { coreVersion } from "@dodd/core-lib";
 import { CACHE_ROOT, CONTENT_ROOT, DASHBOARD_DIR, OPS_RUNS_DIR, PORT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { lastContentChange } from "@/lib/content-watch";
-import { readListing } from "@/lib/data/doc-cache";
+import { clearDocCache, readListing } from "@/lib/data/doc-cache";
 import { keepDocuments, saveKept } from "@/lib/data/kept";
 import { classifyItem, itemRoots } from "@/lib/scan";
 
 /** After register() has returned and the server answers. */
 const START_MS = 250;
 const SAVE_MS = 60_000;
+/** Deleted notes are looked for at least this often, also when no watcher saw anything. */
+const RECHECK_MS = 60 * 60_000;
 /** How long one portion may hold the process. */
 const PORTION_MS = 8;
 /** A response open for longer than this is a stream, not a page someone waits for. */
@@ -91,19 +93,24 @@ export function startKeptDocuments(): void {
     workspace: `${WORKSPACE_ROOT}\n${CONTENT_ROOT}`,
   });
   watchRequests();
-  const failed = report("the list of documents could not be kept");
+  // saveKept() throws only when it gives up.
+  const failed = report("the list of documents could not be kept, not tried again until the next start");
   let saved = lastContentChange();
+  let checked = Date.now();
   const save = async (recheck: boolean) => {
     while (answering()) await pause(20);
     saved = lastContentChange();
+    if (recheck) checked = Date.now();
     await saveKept({ recheck }).catch(failed);
   };
   setTimeout(() => {
     void (async () => {
       await readAhead().catch(report("reading ahead stopped"));
+      // This bundle serves no page: what it read stays only as what is kept, not the texts a second time.
+      clearDocCache();
       await save(true);
-      // What was deleted or changed is looked for only when the watchers saw something.
-      setInterval(() => void save(lastContentChange() !== saved), SAVE_MS).unref();
+      // What was deleted or changed is looked for when the watchers saw something, and once an hour.
+      setInterval(() => void save(lastContentChange() !== saved || Date.now() - checked >= RECHECK_MS), SAVE_MS).unref();
     })();
   }, START_MS).unref();
 }

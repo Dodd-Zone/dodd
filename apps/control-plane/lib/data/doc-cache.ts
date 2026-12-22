@@ -141,8 +141,7 @@ export function docCacheStats(): { entries: number; hits: number; misses: number
   return { entries: cache.size, hits, misses };
 }
 
-/** Test and diagnostic use only. Normal operation never needs this —
- *  mtime keying handles invalidation on its own. */
+/** For memory, tests and diagnostics: keying by the file handles invalidation on its own. */
 export function clearDocCache(): void {
   cache.clear();
   hits = 0;
