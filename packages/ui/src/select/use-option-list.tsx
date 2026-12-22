@@ -1,18 +1,21 @@
-import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../button/Button.tsx';
-import { OutsideField, useFieldLabel, type ControlNames } from '../field/Field.tsx';
+import { useFieldLabel, type ControlNames } from '../field/Field.tsx';
 import { Icon } from '../icons/Icon.tsx';
 import { refuseSecondPress } from '../second-press.ts';
 import { textOf } from '../text.ts';
-import { showListAt, showSheet } from '../tooltip/place.ts';
+import { showListAt } from '../tooltip/place.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
 import { usePhone, usePopover } from '../use-popover.ts';
-import { begins, labelOf, valueOf, type ListOption } from './options.ts';
+import { begins, labelOf, LOADING, valueOf, type ListOption } from './options.ts';
+import { Popup } from './Popup.tsx';
 
 /** After this long without a key, typing starts a new word. */
 const TYPING_MS = 600;
 const PAGE = 10;
+/** A screen reader first says what the last key or the opening did. Words that are there from the start it may not say at all. */
+const SAID_MS = 400;
 
 export interface ListProps extends OpenProps {
   options: readonly ListOption[];
@@ -32,25 +35,37 @@ interface OptionList extends ListProps {
   /** The names of the control: the list and the title of its sheet take them too. */
   names: ControlNames;
   root: RefObject<HTMLElement | null>;
-  /** What keeps the focus while the list is open. */
+  /** What keeps the focus while the list is open. In a sheet the list itself has it, or `search`, and this gets it back. */
   control: RefObject<HTMLButtonElement | HTMLInputElement | null>;
   onPick: (value: string) => void;
   onClosed?: (how: Closed) => void;
+  /** In a sheet: a button that takes the choice away. */
+  onClear?: () => void;
   /** Only for a control that is typed into: letters, Space, Home and End are its own, and in a sheet this text field has the focus. */
   search?: RefObject<HTMLInputElement | null>;
   /** A text narrows the list: it starts at its first option, not at the chosen one. */
   narrowed?: boolean;
 }
 
-/** The list of a Select, Multi-select or Combobox. Focus stays on the control, which names the active option. */
+/** What a screen reader hears of the list, a moment after it changed. */
+function Said({ words }: { words: string }): ReactElement {
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    const later = setTimeout(() => setSaid(words), SAID_MS);
+    return () => clearTimeout(later);
+  }, [words]);
+  return <span data-part="said" role="status">{said}</span>;
+}
+
+/** The list of a Select, Multi-select or Combobox. What has the focus names the active option. */
 export function useOptionList(props: OptionList) {
-  const { options, loading = false, empty = 'No options', values, several, disabled, names, root, control, onPick, onClosed, search, narrowed = false } = props;
+  const { options, loading = false, empty = 'No options', values, several, disabled, names, root, control, onPick, onClosed, onClear, search, narrowed = false } = props;
   const [asked, setOpen] = useOpen(props);
   const open = asked && !disabled;
   const phone = usePhone();
   const id = useId();
   const field = useFieldLabel();
-  const popup = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<{ index: number; value: string; by: 'key' | 'pointer' } | null>(null);
   /** Whether keys opened it: then its first active option has the ring of the focus. */
@@ -81,6 +96,7 @@ export function useOptionList(props: OptionList) {
     if (!open) setOpen(true);
   };
   const close = (how: Closed) => {
+    if (popup.current instanceof HTMLDialogElement) popup.current.close(); // the page takes no focus before
     focusControl();
     setOpen(false);
     onClosed?.(how);
@@ -101,20 +117,24 @@ export function useOptionList(props: OptionList) {
     onPick(valueOf(options[index]));
   };
 
-  usePopover(open, {
+  const clear = (e: MouseEvent) => {
+    refuseSecondPress(e.nativeEvent);
+    close('pick');
+    onClear?.();
+  };
+
+  usePopover(open && !phone, {
     show: () => {
-      if (!popup.current || !control.current) return;
-      const hide = phone ? showSheet(popup.current) : showListAt(popup.current, control.current.closest('.dodd-input') ?? control.current);
-      if (phone && search?.current) {
-        search.current.focus({ preventScroll: true });
-        if (!narrowed) search.current.select(); // typing takes the place of what is chosen
-      }
-      return hide;
+      if (popup.current && control.current) return showListAt(popup.current, control.current.closest('.dodd-input') ?? control.current);
     },
     owns: (node) => [root.current, ...Array.from(control.current?.labels ?? [])].some((el) => el?.contains(node)),
     onPressOutside: leave,
-  }, phone ? 'sheet' : 'list');
-  // The host closed the list, or the sheet became a list, while its text field had the focus.
+    onCloseRequest: () => close('escape'),
+  });
+  useLayoutEffect(() => {
+    if (open && phone && !narrowed) search?.current?.select(); // typing takes the place of what is chosen
+  }, [open, phone]);
+  // The host closed the list while something in it had the focus.
   const lostFocus = useLostFocus(() => control.current);
 
   useLayoutEffect(() => {
@@ -151,7 +171,7 @@ export function useOptionList(props: OptionList) {
     else if (e.key === ' ' && !search && e.timeStamp - typed.current.at >= TYPING_MS) pick(at);
     else if (isLetter(e)) typeAhead(e.key, e.timeStamp);
     else {
-      if (e.key === 'Tab') close('leave'); // focus is on the control now, so Tab goes on from there
+      if (e.key === 'Tab' && !phone) close('leave'); // focus is on the control now, so Tab goes on from there
       return false;
     }
     return true;
@@ -198,10 +218,14 @@ export function useOptionList(props: OptionList) {
   const label = names['aria-label'];
   const labelledBy = label ? undefined : (names['aria-labelledby'] ?? field?.id);
   const called = { 'aria-label': label ?? (labelledBy ? undefined : 'Options'), 'aria-labelledby': labelledBy };
-  const leaveSheet = (e: MouseEvent) => {
-    refuseSecondPress(e.nativeEvent);
-    close('leave');
-  };
+  const none = loading ? LOADING : options.length ? '' : empty;
+  const aria = {
+    role: 'combobox',
+    'aria-haspopup': 'listbox',
+    'aria-expanded': open,
+    'aria-controls': open ? id : undefined,
+    'aria-activedescendant': open && at >= 0 ? optionId(at) : undefined,
+  } as const;
 
   return {
     open,
@@ -224,43 +248,35 @@ export function useOptionList(props: OptionList) {
     onBlur: (e: FocusEvent) => {
       if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget)) leave();
     },
-    aria: {
-      role: 'combobox',
-      'aria-haspopup': 'listbox',
-      'aria-expanded': open,
-      'aria-controls': open ? id : undefined,
-      'aria-activedescendant': open && at >= 0 ? optionId(at) : undefined,
-    } as const,
+    aria,
     /** The open list; `textField` is the text field of a sheet. */
     view: (textField?: ReactNode): ReactElement | null => (!open ? null : (
-      <OutsideField>
+      <Popup
+        phone={phone}
+        popup={popup}
+        data-several={several || undefined}
+        title={label ?? field?.label ?? 'Options'}
+        done={several ? 'Done' : undefined}
+        actions={onClear ? <Button variant="quiet" onClick={clear}>Clear</Button> : undefined}
+        start={search ?? list}
+        onClose={(press) => close(press ? 'leave' : 'escape')}
+        {...lostFocus}
+      >
+        {phone ? textField : null}
         <div
-          ref={popup}
-          popover="manual"
-          className="dodd-options"
-          data-form={phone ? 'sheet' : 'list'}
-          data-several={several || undefined}
-          {...lostFocus}
-          // The control keeps the focus; only the text field of a sheet takes it.
-          onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+          ref={list}
+          id={id}
+          role="listbox"
+          {...called}
+          aria-multiselectable={several || undefined}
+          data-part="list"
+          {...(phone && !search ? { tabIndex: 0, 'aria-activedescendant': aria['aria-activedescendant'], onKeyDown } : undefined)}
         >
-          {phone ? <div data-part="scrim" onClick={leaveSheet} /> : null}
-          <div data-part="box">
-            {phone ? (
-              <div data-part="head">
-                <span data-part="title" dir="auto">{label ?? field?.label ?? 'Options'}</span>
-                <Button variant="quiet" onClick={leaveSheet}>{several ? 'Done' : 'Close'}</Button>
-              </div>
-            ) : null}
-            {phone ? textField : null}
-            <div ref={list} id={id} role="listbox" {...called} aria-multiselectable={several || undefined} data-part="list">
-              {options.map(option)}
-            </div>
-            {/* Always there, so that its words are announced when it fills. */}
-            <span data-part="note" role="status">{loading ? 'Loading…' : options.length ? '' : empty}</span>
-          </div>
+          {options.map(option)}
         </div>
-      </OutsideField>
+        <span data-part="note" aria-hidden="true">{none}</span>
+        <Said words={none || (narrowed ? `${options.length} ${options.length === 1 ? 'match' : 'matches'}` : '')} />
+      </Popup>
     )),
   };
 }

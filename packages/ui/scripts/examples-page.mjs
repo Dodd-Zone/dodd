@@ -20,7 +20,7 @@ const CSS = [
   'section-header/section-header', 'local-tabs/local-tabs', 'record-header/record-header', 'side-panel/side-panel',
   'document/document', 'code-block/code-block',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
-  'select/select', 'combobox/combobox', 'properties/properties', 'applied-confirmation/applied-confirmation', 'decision-bar/decision-bar',
+  'sheet/sheet', 'select/select', 'combobox/combobox', 'properties/properties', 'applied-confirmation/applied-confirmation', 'decision-bar/decision-bar',
   'examples/examples',
 ];
 

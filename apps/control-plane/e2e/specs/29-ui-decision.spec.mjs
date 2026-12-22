@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
+import { escapeIsBack } from "../lib/device.mjs";
 import { check, rgb, style } from "../lib/examples.mjs";
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
@@ -130,6 +131,30 @@ describe("Property chip", { concurrency: true }, () => {
 });
 
 describe("Property chip in a panel", { concurrency: true }, () => {
+  check("on a phone its list is a sheet: Back closes that alone, chooses nothing, and the panel stays", async ({ page, ex, events }) => {
+    await standStill(page);
+    await escapeIsBack(page);
+    const panel = ex("property-chip", "in-a-panel");
+    const control = panel.locator("[data-part=line]").getByRole("combobox", { name: "Status" });
+    const at = await page.evaluate(() => [location.href, history.length]);
+    await control.click();
+    const sheet = panel.locator("dialog.dodd-sheet");
+    await sheet.waitFor();
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(control, "the chip");
+    assert.equal(await panel.locator(".dodd-panel").count(), 1);
+    // A choice that is asked about first: the question takes the focus once the sheet is gone.
+    await settled(page);
+    await control.click();
+    await settled(page);
+    await panel.getByRole("option", { name: "On hold" }).click();
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(panel.getByRole("button", { name: "Cancel" }), "the question");
+    assert.deepEqual([await events(), await page.evaluate(() => [location.href, history.length])], [[], at]);
+  }, { view: "phone" });
+
   check("another record takes an open question with it, about the status or of the host, and an open list", async ({ page, ex, events }) => {
     await standStill(page);
     const panel = ex("property-chip", "in-a-panel");

@@ -60,7 +60,7 @@ const WORDS = { failed: 'Could not save this change', changed: 'Changed elsewher
 
 /**
  * Property chip: one property of a record. With `onChoose` it is a button that opens the list of its values, in a Properties line or alone,
- * as the status in a record header. It saves nothing itself. Style it with `properties.css`, `select.css`, `status.css`, `confirm.css`,
+ * as the status in a record header. It saves nothing itself. Style it with `properties.css`, `select.css`, `sheet.css`, `status.css`, `confirm.css`,
  * `inline-alert.css`, `button.css` and `focus.css`.
  */
 export function PropertyChip(props: PropertyChipProps): ReactElement {

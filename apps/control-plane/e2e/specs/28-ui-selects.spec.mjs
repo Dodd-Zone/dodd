@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { LARGE } from "../lib/device.mjs";
 import { check, rgb, style } from "../lib/examples.mjs";
 
 const FAMILY = ["select", "multi-select", "combobox"];
@@ -223,7 +224,7 @@ describe("Select", { concurrency: true }, () => {
     for (const [example, words] of [["loading", "Loading…"], ["no-options", "No projects yet"]]) {
       await ex("select", example).getByRole("combobox").focus();
       await keys(page, "ArrowDown", "ArrowDown", "Enter");
-      assert.equal(await ex("select", example).getByRole("status").textContent(), words);
+      assert.equal(await ex("select", example).locator("[data-part=note]").textContent(), words);
       await keys(page, "Escape");
     }
     const example = ex("select", "in-a-field");
@@ -263,7 +264,9 @@ describe("Multi-select", { concurrency: true }, () => {
     await keys(page, "Escape");
     assert.deepEqual([await expanded(control), await focused(control)], ["false", true]);
     assert.equal((await events()).at(-1), "types:session,task,job,decision,mission,inbox");
-    assert.equal(await line(ex("multi-select", "some").getByRole("combobox")), "Type · 3");
+    const some = ex("multi-select", "some").getByRole("combobox");
+    assert.equal(await line(some), "Type · 3");
+    assert.deepEqual([await style(some.locator("[data-part=name]"), "color"), await style(some.locator("[data-part=count]"), "color"), await style(ex("multi-select", "disabled").locator("[data-part=name]"), "color")], ["text", "text-secondary", "text-muted"].map(rgb));
   });
 });
 
@@ -279,7 +282,7 @@ describe("Combobox", { concurrency: true }, () => {
     await keys(page, "Escape");
     assert.deepEqual([await control.inputValue(), await expanded(control), await events()], ["ATLAS Payments", "false", []]);
     await control.fill("zzz");
-    assert.deepEqual([await example.getByRole("status").textContent(), await control.getAttribute("aria-activedescendant")], ["No matches", null]);
+    assert.deepEqual([await example.locator("[data-part=note]").textContent(), await control.getAttribute("aria-activedescendant")], ["No matches", null]);
     await keys(page, "Enter", "Tab");
     assert.deepEqual([await control.inputValue(), await events()], ["ATLAS Payments", []], "a text that is no option is not taken");
     await control.fill("nova");
@@ -311,13 +314,42 @@ describe("Combobox", { concurrency: true }, () => {
     const control = example.getByRole("combobox");
     await control.focus();
     await keys(page, "ArrowDown");
-    assert.equal(await example.getByRole("status").textContent(), "Loading…");
+    assert.equal(await example.locator("[data-part=note]").textContent(), "Loading…");
     const press = (name) => example.getByRole("button", { name }).evaluate((e) => e.click()); // the host, not a press of somebody
     await press("Loaded");
-    assert.deepEqual([await example.getByRole("status").textContent(), await active(control)], ["", "Payments"]);
+    assert.deepEqual([await example.locator("[data-part=note]").textContent(), await active(control)], ["", "Payments"]);
     await keys(page, "ArrowDown");
     await press("One more");
     assert.deepEqual([await example.getByRole("option").count(), await active(control)], [5, "Billing"]);
+  });
+
+  check("a screen reader hears that options load, that there are none and how many match, a moment after each", async ({ page, ex }) => {
+    await standStill(page);
+    const example = ex("combobox", "loading-then-loaded");
+    const [control, said] = [example.getByRole("combobox"), example.getByRole("status")];
+    const later = async () => { const before = await said.textContent(); await page.clock.runFor(500); return [before, await said.textContent()]; };
+    await control.focus();
+    await keys(page, "ArrowDown");
+    assert.deepEqual(await later(), ["", "Loading…"], "not there when the list opens, so it is a change");
+    await example.getByRole("button", { name: "Loaded" }).evaluate((e) => e.click());
+    assert.deepEqual(await later(), ["Loading…", ""]);
+    await control.fill("at");
+    assert.deepEqual(await later(), ["", "2 matches"]);
+    await control.fill("atl");
+    assert.deepEqual(await later(), ["2 matches", "1 match"]);
+    await control.fill("atlz");
+    assert.deepEqual(await later(), ["1 match", "No matches"]);
+  });
+
+  check("a chosen value is no raw id while its options load, and keeps its name when they are gone", async ({ ex }) => {
+    assert.equal(await line(ex("select", "loading-with-a-value-from-a-link").getByRole("combobox")), "Project: Loading…");
+    const example = ex("combobox", "chosen-options-on-their-way");
+    const control = example.getByRole("combobox");
+    assert.equal(await control.inputValue(), "Loading…");
+    for (const press of ["Loaded", "None"]) {
+      await example.getByRole("button", { name: press }).click();
+      assert.equal(await control.inputValue(), "ORBIT Search", press);
+    }
   });
 
   check("a press on its icon selects the text too, so typing takes its place", async ({ page, ex, events }) => {
@@ -469,6 +501,31 @@ describe("the whole family of selects", { concurrency: true }, () => {
     await expectNotClipped(page);
     assert.deepEqual(await violations(page), []);
   });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`text of twice the size, ${view}: the controls and options grow with it and cut nothing`, async ({ page, ex }) => {
+      await page.addStyleTag({ content: LARGE });
+      const cut = () => page.evaluate((family) => {
+        const boxes = document.querySelectorAll(family.map((c) => `[data-component="${c}"] :is(.dodd-input, [data-part=option], .dodd-sheet [data-part=head])`).join());
+        return [...boxes].filter((e) => e.getClientRects().length).flatMap((e) => {
+          const b = e.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(e).lineHeight);
+          const out = [...e.querySelectorAll("[data-part=line], [data-part=chip], [data-part=text], [data-part=title], button, input")].filter((c) => { const r = c.getBoundingClientRect(); return r.height && (r.top < b.top - 1 || r.bottom > b.bottom + 1); });
+          return b.height < line || out.length ? [`${e.closest("[data-example]").dataset.example}: ${e.className || e.dataset.part} ${b.height}px, a line of ${line}px`] : [];
+        });
+      }, FAMILY);
+      assert.deepEqual(await cut(), []);
+      for (const [component, name] of [["select", "disabled-options-keys-and-hints"], ["combobox", "chosen"]]) {
+        const example = ex(component, name);
+        await example.locator("[data-part=control]").focus();
+        await keys(page, "ArrowDown");
+        assert.deepEqual(await cut(), [], `${name}, open`);
+        const list = example.getByRole("listbox");
+        assert.ok(await list.evaluate((e) => e.scrollWidth <= e.clientWidth), name);
+        await keys(page, "Escape");
+      }
+    }, { view });
+  }
 
   check("forced colours keep chosen, active and other options apart", async ({ page, ex }) => {
     const option = (name) => ex("multi-select", "open").getByRole("option", { name });

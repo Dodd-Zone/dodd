@@ -1,5 +1,5 @@
 /* Properties line and Property chip: what a record is, in small boxes; one that can be changed has a chevron and opens a list.
-   Needs tokens.css, focus.css, select.css (its list), status.css, confirm.css, inline-alert.css, button.css and tooltip.css.
+   Needs tokens.css, focus.css, select.css and sheet.css (its list), status.css, confirm.css, inline-alert.css, button.css and tooltip.css.
    Knobs: --property-height. Parts: control or fact, value, saving, spoken. */
 .dodd-properties { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2); min-width: 0; }
 

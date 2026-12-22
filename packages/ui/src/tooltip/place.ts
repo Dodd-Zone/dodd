@@ -22,9 +22,11 @@ export function place(popup: HTMLElement, anchor: Element, { side = 'bottom', al
   popup.style.top = `${Math.max(EDGE, Math.min(top, height - EDGE - p.height))}px`;
 }
 
-/** Shows a popup in the top layer and calls `move` now and whenever the page scrolls or resizes, or a phone's keyboard comes. Returns the way to hide it. */
+/** Shows a popup in the top layer, a `<dialog>` as a modal one, and calls `move` now and whenever the page scrolls or resizes, or a phone's keyboard comes. Returns the way to hide it. */
 function show(popup: HTMLElement, move: () => void): () => void {
-  popup.showPopover();
+  const dialog = popup instanceof HTMLDialogElement ? popup : null;
+  if (dialog) dialog.showModal();
+  else popup.showPopover();
   move();
   const onScroll = (e: Event) => {
     if (!popup.contains(e.target as Node)) move(); // not for a list that scrolls inside it
@@ -39,7 +41,8 @@ function show(popup: HTMLElement, move: () => void): () => void {
     window.removeEventListener('resize', move);
     seen?.removeEventListener('resize', move);
     seen?.removeEventListener('scroll', move);
-    if (popup.isConnected) popup.hidePopover();
+    if (dialog) dialog.close();
+    else if (popup.isConnected) popup.hidePopover();
   };
 }
 
@@ -87,7 +90,7 @@ export function showListAt(popup: HTMLElement, anchor: Element): () => void {
 }
 
 /** Shows a sheet over all that can be seen of the page, which is less while a phone's keyboard is there. */
-export function showSheet(popup: HTMLElement): () => void {
+export function showSheet(popup: HTMLDialogElement): () => void {
   popup.style.cssText = '';
   return show(popup, () => {
     const seen = window.visualViewport;
