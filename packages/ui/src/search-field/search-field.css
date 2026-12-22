@@ -1,0 +1,98 @@
+/* Search field: an icon, the input, a result count and a clear button in one frame. Needs tokens.css, focus.css,
+   text-field.css (the frame) and tooltip.css. Knobs: --search-gap. Parts: control, results, clear, button, tip. */
+.dodd-search.dodd-input {
+  --_gap: var(--search-gap, var(--dodd-space-sm));
+  --_inset: calc(var(--dodd-space-md) - var(--dodd-border-width));
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+}
+
+/* Over the input, which starts under it: a press on the icon is a press on the field. */
+.dodd-search > svg {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--_inset);
+  margin-block: auto;
+  color: var(--dodd-color-text-muted);
+  pointer-events: none;
+}
+.dodd-search:not(:has(> :placeholder-shown)) > svg { color: var(--dodd-color-text-secondary); }
+
+.dodd-search > [data-part='control'] {
+  /* The frame draws the ring for its input. */
+  --dodd-focus-width: 0px;
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  padding-inline: calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)) var(--_inset);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  appearance: none;
+}
+.dodd-search > [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
+.dodd-search > [data-part='control']::-webkit-search-cancel-button { display: none; }
+
+.dodd-search:has(> [data-part='control']:focus-visible) {
+  outline: var(--dodd-focus-width) solid var(--dodd-focus-color);
+  outline-offset: var(--dodd-focus-offset);
+}
+
+.dodd-search > [data-part='results'] {
+  flex: none;
+  align-self: center;
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  white-space: nowrap;
+}
+.dodd-search > [data-part='results']:not(:empty) { margin-inline-end: var(--_inset); }
+.dodd-search:not(:has(> :placeholder-shown)) > [data-part='results']:not(:empty) { margin-inline-end: 0; }
+
+.dodd-search > [data-part='clear'] {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-inline: var(--dodd-space-xs);
+}
+/* Nothing to clear. */
+.dodd-search > :is(:placeholder-shown, :read-only) ~ [data-part='clear'] { display: none; }
+
+.dodd-search [data-part='button'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--dodd-space-xl);
+  height: var(--dodd-space-xl);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing), color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+.dodd-search [data-part='button']:focus-visible { color: var(--dodd-color-text); }
+
+@media (hover: hover) {
+  .dodd-search [data-part='button']:hover { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+}
+
+/* The button is as high as the frame, over its edge, so that it is 44px. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-search > [data-part='clear'] { margin-inline: 0 calc(-1 * var(--dodd-border-width)); margin-block: calc(-1 * var(--dodd-border-width)); }
+  .dodd-search [data-part='button'] { width: var(--dodd-size-control-phone); height: var(--dodd-size-control-phone); }
+}
+
+@media (forced-colors: active) {
+  .dodd-search:has(> [data-part='control']:focus-visible) { outline-color: Highlight; }
+}

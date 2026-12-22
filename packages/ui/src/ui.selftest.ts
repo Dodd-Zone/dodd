@@ -12,6 +12,8 @@ import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs'
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
 import { Button, BUTTON_VARIANTS, Icon, iconSvg, iconNodes, isIconName, isSafeHref, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
+// The self-test of each component family, one line each. CI runs the script as one command, without a shell.
+import './inputs.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -212,6 +214,9 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
 const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link' };
+
+// Inputs.
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {

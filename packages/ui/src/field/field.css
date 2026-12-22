@@ -1,0 +1,32 @@
+/* Field: label, control, help and error. Needs tokens.css. Knobs: --field-gap. Parts: label, required, help, error. */
+.dodd-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--field-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
+  min-width: 0;
+}
+
+.dodd-field > [data-part='label'],
+.dodd-field > [data-part='help'],
+.dodd-field > [data-part='error'] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dodd-field > [data-part='label'] {
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+}
+
+.dodd-field > [data-part='help'],
+.dodd-field > [data-part='error'],
+.dodd-field[data-group] > [data-part='label'] {
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-field [data-part='required'] { color: var(--dodd-color-text-muted); font-weight: var(--dodd-type-meta-weight); }
+.dodd-field > [data-part='error'] { color: var(--dodd-color-coral); }

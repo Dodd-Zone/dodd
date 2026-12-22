@@ -27,6 +27,7 @@ export function escapeText(value: string): string {
 
 export function toHtml(node: El): string {
   const attrs = node.attrs.map(([k, v]) => ` ${k}="${escapeText(v)}"`).join('');
+  if (node.tag === 'input') return `<input${attrs}/>`; // it has no end tag
   const inner =
     node.children === undefined ? '' : typeof node.children === 'string' ? escapeText(node.children) : node.children.map(toHtml).join('');
   return `<${node.tag}${attrs}>${inner}</${node.tag}>`;
