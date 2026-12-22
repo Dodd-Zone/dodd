@@ -389,6 +389,11 @@ try {
   const settings = { extraKnownMarketplaces: { dodd: { source: { source: 'directory', path: path.join(org, 'dodd-core').split(path.sep).join('/') } } } };
   fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(ws, '.claude', 'settings.json'), JSON.stringify(settings, null, 2));
+  // This machine's own state, in both names of the state folder; the same names elsewhere are ordinary.
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.jarvis/remote/tunnel-token', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep']) {
+    fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+    fs.writeFileSync(path.join(ws, rel), 'x');
+  }
   const backedUp = [];
   const reserved = ['System Volume Information', '$Recycle.Bin', '_DevDrive-Check'];
   for (const name of reserved) fs.mkdirSync(path.join(ws, name));
@@ -422,6 +427,8 @@ try {
       reserved.every(name => fs.existsSync(path.join(org, 'junction-copy', name))), result.skipped.join());
   } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
+  check('the copy leaves out remote access and process state, and names them', !['.dodd/remote', '.dodd/run', '.jarvis/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/remote,.dodd/run,.jarvis/remote', JSON.stringify(stats.machine));
+  check('folders named remote or run elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep'].every((f) => fs.existsSync(path.join(st, f))));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));
   // path-rewrite works on Windows path forms (move-workspace's selftest is Windows-only too).
@@ -449,7 +456,12 @@ try {
   }));
 
   // What a refresh carries over: the keep list's files, and staging-only top-level files to .staging-dropped/.
-  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n');
+  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n.dodd/remote/tunnel-token\n.DODD/./Run/control-token\nlinked/tunnel-token\n');
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token']) {
+    fs.mkdirSync(path.dirname(path.join(st, rel)), { recursive: true });
+    fs.writeFileSync(path.join(st, rel), 'x');
+  }
+  fs.symlinkSync(path.join(st, '.dodd', 'remote'), path.join(st, 'linked'), 'junction');
   fs.writeFileSync(path.join(st, 'project-context.yaml'), 'version: 1\n');
   fs.mkdirSync(path.join(st, 'notes'), { recursive: true });
   fs.writeFileSync(path.join(st, 'notes', 'plan.md'), 'plan\n');
@@ -457,6 +469,10 @@ try {
   const own = stagingOwnFiles(st, ws);
   const keys = Object.keys(own.keep).map((k) => k.split(path.sep).join('/')).sort();
   check('a refresh keeps the listed files and the list, and saves other staging-only files', keys.join() === '.staging-dropped/scratch.txt,notes/plan.md,project-context.yaml,staging-keep.txt' && own.dropped.join() === 'scratch.txt', keys.join());
+  // .DODD is a second folder where names are case-sensitive, and absent there.
+  const refused = own.refused.map((k) => k.split(path.sep).join('/').toLowerCase());
+  check('the keep list cannot bring back remote access or process state, by name or through a link', refused.includes('.dodd/remote/tunnel-token') && refused.includes('linked/tunnel-token') && refused.includes('.dodd/run/control-token') === fs.existsSync(path.join(st, '.DODD')), own.refused.join());
+  fs.unlinkSync(path.join(st, 'linked'));
   check('files prod also has, and the staging launchers, are not carried over', !keys.includes('.env') && !keys.some((k) => /start\.bat/.test(k)));
 
   // ---------- refresh: swap in a finished copy, long paths, no prod paths left ----------
@@ -481,6 +497,8 @@ try {
     put('content/tasks/settings.yaml', `projects:\n  META:\n    dir: ${fwd(rws)}\n`);
     put('content/projects/meta/project.yaml', `repos:\n  - base: ${fwd(rws)}/content\n`);
     put('.claude/settings.json', JSON.stringify({ note: rws }));
+    put('.dodd/remote/tunnel-token', 'x');
+    put('.dodd/run/control-token', 'x');
     makeDb(path.join(rws, '.dodd', 'run-state.db'));
     // A database whose destination is about 254 characters long (a nested backup copy's cache.db
     // in real life), once inside upgrade-backups/ (not copied) and once in a real folder.
@@ -523,6 +541,17 @@ try {
     check('the finished copy has no config file naming the prod workspace', prodPathsLeft(RL.stagingWs, RL).length === 0);
     check('the check finds the config files that still name it', prodPathsLeft(rws, RL).sort().join() === 'content/projects/meta/project.yaml,content/tasks/settings.yaml', prodPathsLeft(rws, RL).join());
     check('the deep path is long enough to break SQLite', path.join(RL.stagingWs + '.new', deep(path.join('content', 'missions'))).length >= 254);
+
+    const machineState = ['remote', 'run'].map((d) => path.join(RL.stagingWs, '.dodd', d));
+    check('refresh leaves out remote access and process state, and says so', machineState.every((d) => !fs.existsSync(d)) && /not copied, because .*: \.dodd\/remote, \.dodd\/run$/m.test(out), out.slice(0, 600));
+    // A copy an older version made still has them, even on its keep list: the next refresh drops them.
+    for (const d of machineState) {
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'old-token'), 'x');
+    }
+    fs.writeFileSync(path.join(RL.stagingWs, KEEP_FILE), '.dodd/remote/old-token\n');
+    const again = refresh();
+    check('a refresh removes them from an older copy, also when the keep list names them', again.status === 0 && machineState.every((d) => !fs.existsSync(d)) && /never kept.*old-token/.test(again.stdout), `${again.stdout}${again.stderr}`.slice(0, 600));
 
     // A failed refresh keeps the old copy: a "database" that is not SQLite stops the copy half way.
     fs.writeFileSync(path.join(RL.stagingWs, 'only-on-staging.txt'), 'old copy');

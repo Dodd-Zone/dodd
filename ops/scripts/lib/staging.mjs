@@ -506,8 +506,9 @@ export const KEEP_FILE = 'staging-keep.txt';
  * .staging-dropped/ in the new copy, so nothing made on staging disappears silently.
  */
 export function stagingOwnFiles(stagingWs, prodWs) {
-  const keep = {}, dropped = [];
-  if (!fs.existsSync(stagingWs)) return { keep, dropped };
+  const keep = {}, dropped = [], refused = [];
+  if (!fs.existsSync(stagingWs)) return { keep, dropped, refused };
+  const root = fs.realpathSync.native(stagingWs);
   const listFile = path.join(stagingWs, KEEP_FILE);
   const listed = fs.existsSync(listFile)
     ? fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((l) => l.replace(/#.*/, '').trim()).filter(Boolean)
@@ -516,7 +517,10 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     const norm = path.normalize(rel);
     if (path.isAbsolute(norm) || norm.startsWith('..')) continue;
     const f = path.join(stagingWs, norm);
-    if (fs.existsSync(f) && fs.statSync(f).isFile()) keep[norm] = fs.readFileSync(f);
+    if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
+    // Judged by the listed name and by the file it really is (a link, a Windows short name).
+    if (machineOnly(norm) || machineOnly(path.relative(root, fs.realpathSync.native(f)))) refused.push(norm);
+    else keep[norm] = fs.readFileSync(f);
   }
   for (const e of fs.readdirSync(stagingWs, { withFileTypes: true })) {
     if (!e.isFile() || keep[e.name] || fs.existsSync(path.join(prodWs, e.name))) continue;
@@ -524,7 +528,7 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     keep[`.staging-dropped/${e.name}`] = fs.readFileSync(path.join(stagingWs, e.name));
     dropped.push(e.name);
   }
-  return { keep, dropped };
+  return { keep, dropped, refused };
 }
 
 /** The folders around a core: whichever of prod or dev it is. `ws` names the prod
@@ -579,13 +583,25 @@ const DB_FILE = /\.(db|sqlite3?)$/i;
  *  these out too, and their paths nest deeper than the copy can always write. */
 const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.config.yaml'].some((n) => fs.existsSync(path.join(dir, n)));
 
-/** Copy a workspace. Returns { files, dbs, skipped, nested }. `backupDb(src, dest)` copies one
+/** State folders that belong to the running workspace on this machine and never go into a
+ *  copy: remote/ holds its remote access, credentials included; run/ holds what its
+ *  processes write about themselves (owner, control and lease files), which would describe
+ *  the real workspace's processes to the copy. Dodd creates run/ again when it needs it. */
+const MACHINE_ONLY = new Set(['remote', 'run']);
+
+/** Is this workspace-relative path one of those folders, or inside one? */
+export const machineOnly = (rel) => {
+  const [state, folder] = path.normalize(rel).toLowerCase().split(path.sep);
+  return (state === '.dodd' || state === '.jarvis') && MACHINE_ONLY.has(folder);
+};
+
+/** Copy a workspace. Returns { files, dbs, skipped, nested, machine }. `backupDb(src, dest)` copies one
  *  database consistently while another process writes it (better-sqlite3's backup).
  *  Nested workspace copies under .dodd/ (upgrade-backups/ and the like) are not copied;
- *  `nested` lists them. */
+ *  `nested` lists them. `machine` lists the machine-only state folders left out. */
 export async function copyWorkspace(src, dest, { backupDb } = {}) {
   const mounted = isVolumeRoot(src);
-  const stats = { files: 0, dbs: 0, skipped: [], nested: [] };
+  const stats = { files: 0, dbs: 0, skipped: [], nested: [], machine: [] };
   const walk = async (from, to) => {
     fs.mkdirSync(to, { recursive: true });
     for (const e of fs.readdirSync(from, { withFileTypes: true })) {
@@ -602,6 +618,10 @@ export async function copyWorkspace(src, dest, { backupDb } = {}) {
           continue;
         }
         const rel = path.relative(src, a).split(path.sep);
+        if (machineOnly(rel.join(path.sep))) {
+          stats.machine.push(rel.join('/'));
+          continue;
+        }
         if (rel[0] === '.dodd' && rel.length > 1 && (e.name === 'upgrade-backups' || isNestedCopy(a))) {
           stats.nested.push(rel.join('/'));
           continue;

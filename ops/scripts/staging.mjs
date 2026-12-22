@@ -22,7 +22,8 @@
 // serves the port, and says which, unless --replace. setup clones each repo from its prod checkout's
 // origin and installs it; it never touches prod. refresh builds a new copy beside the
 // staging copy and swaps it in when it is complete (a failure keeps the old one). The
-// copy has no .git (it cannot push to the workspace repo),
+// copy has no .git (it cannot push to the workspace repo) and leaves out this
+// machine's remote-access and process folders (.dodd/remote, .dodd/run);
 // databases are copied through SQLite's online backup while prod writes them,
 // prod paths become dev paths, start.bat and open.bat start the staging
 // dashboard, and its dodd.config.yaml is marked staging with every job paused.
@@ -231,7 +232,7 @@ const commands = {
     // Only a folder this script made is replaced. What exists only on staging is carried over:
     // the files staging-keep.txt lists go back in place, other staging-only top-level files
     // to .staging-dropped/.
-    let own = { keep: {}, dropped: [] };
+    let own = { keep: {}, dropped: [], refused: [] };
     const current = fs.lstatSync(L.stagingWs, { throwIfNoEntry: false });
     if (current) {
       if (!current.isDirectory() || !fs.existsSync(path.join(L.stagingWs, MARKER))) fail(`${L.stagingWs} exists and is not a staging copy; move it away first`);
@@ -306,9 +307,11 @@ const commands = {
     const kept = Object.keys(own.keep).filter((r) => !r.startsWith('.staging-dropped'));
     if (kept.length) console.log(`  kept from the old copy (${KEEP_FILE}): ${kept.join(', ')}`);
     if (own.dropped.length) console.log(`  only on staging, not in ${KEEP_FILE}, saved to .staging-dropped/: ${own.dropped.join(', ')}`);
+    if (own.refused.length) console.log(`  listed in ${KEEP_FILE} but never kept, because it belongs to this machine's running workspace: ${own.refused.join(', ')}`);
     if (swapped.leftover) console.log(`  note: the old copy could not be deleted; remove ${swapped.leftover} yourself`);
     console.log(`  ${stats.files} files, ${stats.dbs} database(s) by online backup, ${rewritten} file(s) pointed at dev${stats.skipped.length ? `; skipped ${stats.skipped.length}: ${stats.skipped.join(', ')}` : ''}`);
     if (stats.nested.length) console.log(`  nested workspace copies not copied (the state backup leaves them out too): ${stats.nested.join(', ')}`);
+    if (stats.machine.length) console.log(`  not copied, because they belong to this machine's running workspace: ${stats.machine.join(', ')}`);
     console.log(`  dodd.config.yaml: instance.staging, scheduler paused; no config file names the prod workspace. start.bat starts the staging dashboard on ${port}.`);
     console.log(`\nNext: node ops/scripts/staging.mjs start (or ${path.join(L.stagingWs, 'start.bat')}).`);
   },
