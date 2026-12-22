@@ -73,3 +73,7 @@ export { Checkbox, CheckboxGroup, RadioGroup, type CheckboxProps, type CheckboxG
 export type { Option } from './choice/Options.tsx';
 export { ChoiceChips, type ChoiceChipsProps } from './choice-chips/ChoiceChips.tsx';
 export { Switch, type SwitchProps } from './switch/Switch.tsx';
+export { Select, type SelectProps } from './select/Select.tsx';
+export type { ListOption } from './select/options.ts';
+export { MultiSelect, type MultiSelectProps } from './multi-select/MultiSelect.tsx';
+export { Combobox, type ComboboxProps } from './combobox/Combobox.tsx';

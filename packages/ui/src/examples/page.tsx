@@ -8,6 +8,7 @@ import { inputExamples } from './inputs.tsx';
 import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
 import { rowExamples } from './rows.tsx';
+import { selectExamples } from './selects.tsx';
 import { statusExamples } from './status.tsx';
 
 const examples = [
@@ -16,6 +17,7 @@ const examples = [
   ...numberExamples,
   ...chartExamples,
   ...inputExamples,
+  ...selectExamples,
   ...rowExamples,
   ...listExamples,
   ...feedbackExamples,
