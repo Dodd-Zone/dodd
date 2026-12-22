@@ -110,6 +110,8 @@ async function main() {
   });
 
   await check("a source that can't be read is null and named without a path", async () => {
+    // Node's folder watcher on Linux throws where nobody can catch it when a folder under it becomes a file.
+    (await import("../lib/content-watch")).closeContentWatchers();
     fs.renameSync(at("content/tasks"), at("content/tasks-away"));
     fs.writeFileSync(at("content/tasks"), "not a folder");
     try {
