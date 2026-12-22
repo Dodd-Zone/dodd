@@ -12,24 +12,32 @@ import { taskStore, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { buildProjects } from "@/lib/projects-model";
 
-export type ProjectsRead = { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[] } | { ok: false; error: string };
+/** `unread`: why a part is missing from the model. Its numbers are then too low, so a page must not show them as they are. */
+export type ProjectsRead = { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; items?: string; settings?: string } } | { ok: false; error: string };
 
 export async function loadProjects(): Promise<ProjectsRead> {
   try {
     const invalid: InvalidProjectManifest[] = [];
     const { canonical } = readProjectDocuments(WORKSPACE_ROOT, (issue) => invalid.push(issue));
-    const settings = loadTaskSettings(CONTENT_ROOT, canonical);
+    // A project file that is not valid also decides which labels still count as a project, as in Tasks: the settings then read the files themselves.
+    const settings = loadTaskSettings(CONTENT_ROOT, invalid.length ? undefined : canonical);
+    const unread: Extract<ProjectsRead, { ok: true }>["unread"] = settings.error && settings.error !== settings.identityError ? { settings: settings.error } : {};
+    const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
     const tasks = taskStore().list();
-    const items = await getItems().catch(() => []);
+    const items = await getItems().catch((err) => {
+      unread.items = reason(err);
+      return [];
+    });
     const questions = (() => {
-      try { return listDecisions(STATE_ROOT, { open: true }); } catch { return []; }
+      try { return listDecisions(STATE_ROOT, { open: true }); } catch (err) { unread.questions = reason(err); return []; }
     })();
     return {
       ok: true,
       records: canonical,
+      unread,
       model: buildProjects({
         manifests: canonical,
-        invalid,
+        invalid: settings.manifestIssues?.invalid ?? invalid,
         settingsProjects: settings.projects,
         tasks,
         projectOf: projectResolver(settings),

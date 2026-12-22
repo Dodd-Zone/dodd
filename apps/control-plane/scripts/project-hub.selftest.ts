@@ -1,10 +1,11 @@
 // Self-test: the project pages (G2a, G2b; contract U6-U8). The loader reads a disposable workspace with
 // three kinds of project (a manifest, a legacy task-settings row, a manifest that does not validate); the
-// a read writes nothing; the rail lists Projects under Work. The markup is project-register.selftest.ts.
+// a read writes nothing; the list's numbers are those of Tasks. The markup of the list is projects-list.selftest.ts.
 // Run: node --conditions=react-server --import tsx scripts/project-hub.selftest.ts
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -45,6 +46,9 @@ void (async () => {
     title: `Provider health checks: verify the staging rollback dry-run before the maintenance window opens (${i + 1})`,
     project: ["ATL", "ATL", "LDG", "WEB", undefined][i % 5], status: i % 4 === 3 ? "done" : "todo", ...(i % 6 === 0 ? { due: "2020-01-01" } : {}),
   }, "Notes.\n"));
+  // Due today, under a former name, and under the project whose file is not valid.
+  store.create({ title: "Call the provider", project: "ATL", status: "todo", due: new Date().toLocaleDateString("sv") }, "Notes.\n");
+  put("content/tasks/T-0900-broken.md", "---\nid: T-0900\ntitle: Under the broken project\nstatus: todo\nowner: me\nproject: brk\n---\n");
   // A free-text label no project claims: the store keeps it as typed, and the Tasks page still counts the task (V60-22).
   const stray = store.create({ title: "Side work under a label no project claims", project: "side-project", status: "todo" }, "Notes.\n");
   put("content/missions/2026-12-01-hardening/README.md", '---\ntype: mission\nschema_version: 1\nstatus: active\ncreated: "2026-12-01"\npriority: P1\ntags: []\nproject: ATL\n---\n\n# Mission: Deployment hardening\n\n## Objective\n\nHarden.\n');
@@ -55,6 +59,9 @@ void (async () => {
 
   const { loadProjects } = await import("../lib/data/projects");
   const { buildProjects } = await import("../lib/projects-model");
+  // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+  const { loadProjectsPage, projectState, projectWeight } = await import("../lib/pages/projects");
   const { resolveNav, activeDestinationId } = await import("../lib/nav");
 
   let passed = 0;
@@ -78,27 +85,86 @@ void (async () => {
   await check("U6/U7: a manifest, a task-settings row and a project with no manifest are listed; the invalid file is named, the rest load", () => {
     assert.deepEqual(model.projects.map((p) => [p.key, p.source]).sort(), [["ATL", "manifest"], ["LDG", "manifest"], ["WEB", "tasks"]]);
     assert.deepEqual(model.invalid.map((i) => i.file), ["content/projects/broken/project.yaml"]);
+    assert.deepEqual(model.invalid.map((i) => [i.key, i.open]), [["BRK", 1]], "its open task is named with it, not as an unknown label");
     const atlas = model.projects.find((p) => p.key === "ATL")!;
-    assert.deepEqual([atlas.open, atlas.closed, atlas.late, atlas.questions, atlas.accent], [5, 1, 2, 1, "#f3b15d"]);
+    assert.deepEqual([atlas.open, atlas.closed, atlas.late, atlas.questions, atlas.accent], [6, 1, 2, 1, "#f3b15d"]);
     assert.deepEqual(atlas.repos, ["atlas-core", "atlas-infra"]);
     assert.deepEqual(atlas.missions.map((m) => m.title), ["Deployment hardening"]);
     assert.equal(model.projects.find((p) => p.key === "LDG")!.status, "paused");
     assert.equal(model.projects.find((p) => p.key === "WEB")!.status, "active", "a row with no manifest counts as active");
-    assert.equal(model.unassigned.open, 3, "tasks with no project");
+    assert.equal(model.unassigned, 3, "tasks with no project");
   });
 
-  await check("V60-22: the total is every open task, and its parts (in projects, none, other labels) add up to it", async () => {
-    const { isOpen } = await import("@dodd/tasks/derive");
-    const everyOpen = [...tasks, stray].filter(isOpen).length; // what the Tasks page lists as open
-    assert.equal(model.openTotal, everyOpen);
-    assert.deepEqual(model.otherLabels, [{ label: "side-project", open: 1 }], "a label no project claims is counted, not dropped");
-    const inProjects = model.projects.reduce((n, p) => n + p.open, 0);
-    assert.equal(inProjects + model.unassigned.open + model.otherLabels.reduce((n, o) => n + o.open, 0), model.openTotal);
+  await check("the list says the numbers of Tasks and of the project's page, and every open task is in one of them", async () => {
+    const { countScope, inProject, projectKeyOfChoices } = await import("@dodd/tasks/selectors");
+    const { projectChoices, workspaceToday } = await import("../lib/data/tasks");
+    const all = store.list();
+    const projectOf = projectKeyOfChoices(projectChoices(all)); // as the Tasks page does it in the browser
+    const inTasks = (filter: { project?: string; unfiled?: boolean }) => (["open", "overdue", "due-today"] as const).map((s) => countScope(all.filter((t) => inProject(t, filter, projectOf)), s, workspaceToday()));
+    const view = await loadProjectsPage();
+    assert.equal(view.error, undefined);
+    for (const p of view.rows) {
+      assert.deepEqual([p.open, p.overdue, p.dueToday], inTasks({ project: p.key }), p.key);
+      const page = detail(p.key)!;
+      assert.deepEqual([p.open, p.overdue, p.decisions], [page.open, page.late, page.questions], p.key);
+    }
+    assert.equal(view.rows.find((p) => p.key === "ATL")!.dueToday, 1);
+    assert.equal(view.counts.unfiled, inTasks({ unfiled: true })[0]);
+    assert.deepEqual(view.labels, [{ label: "side-project", open: 1 }], "a label no project claims is counted, not dropped");
+    assert.equal(view.labels[0]!.open, inTasks({ project: "side-project" })[0]);
+    assert.deepEqual(view.partial.map((p) => [p.name, p.item, p.reason.includes("content/projects/broken/project.yaml")]), [["BRK", true, true]]);
+    const sum = view.rows.reduce((n, p) => n + p.open, 0) + view.counts.unfiled! + view.labels[0]!.open + model.invalid[0]!.open;
+    assert.equal(sum, countScope(all, "open"));
+  });
+
+  await check("one request reads each task file once", async () => {
+    const real = fs.readFileSync;
+    const seen = new Map<string, number>();
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: []) => {
+      const name = path.basename(String(file));
+      if (/^T-\d+/.test(name)) seen.set(name, (seen.get(name) ?? 0) + 1);
+      return real(file, ...rest);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    await loadProjectsPage();
+    fs.readFileSync = real;
+    syncBuiltinESMExports();
+    assert.equal(seen.size, store.list().length);
+    assert.deepEqual([...new Set(seen.values())], [1]);
+  });
+
+  await check("how a project stands follows one rule, and what is not known is not called quiet", () => {
+    const today = "2026-12-15";
+    const at = (iso: string) => Date.parse(iso);
+    const state = (over: object) => projectState({ status: "active", overdue: 0, dueToday: 0, decisions: 0, lastActivity: null, ...over }, today, "UTC");
+    assert.equal(state({ decisions: 1 }), "Needs attention");
+    assert.equal(state({ overdue: 1, decisions: null }), "Needs attention");
+    assert.equal(state({ decisions: null, dueToday: 1 }), "Unknown");
+    assert.equal(state({ dueToday: 1 }), "On track");
+    assert.equal(state({ lastActivity: at("2026-12-14T00:10:00Z") }), "On track", "changed yesterday");
+    assert.equal(state({ lastActivity: at("2026-12-13T23:50:00Z") }), "Quiet", "changed the day before");
+    assert.equal(projectState({ status: "active", overdue: 0, dueToday: 0, decisions: 0, lastActivity: at("2026-12-13T23:50:00Z") }, today, "Asia/Tokyo"), "On track", "the day is the workspace's");
+    assert.equal(state({}), "Quiet");
+    assert.deepEqual([state({ status: "paused", overdue: 3 }), state({ status: "archived", decisions: 1 })], ["Paused", "Archived"]);
+    const weight = (decisions: number | null, overdue: number, dueToday: number) => projectWeight({ status: "active", decisions, overdue, dueToday, lastActivity: null });
+    assert.deepEqual([weight(1, 0, 0), weight(0, 1, 0), weight(0, 0, 1), weight(2, 3, 4), weight(null, 1, 0)], [3, 2, 1, 16, 2]);
+  });
+
+  await check("decisions that can't be read are no number, and no project is called quiet for it", async () => {
+    const real = path.join(root, ".dodd", "decisions");
+    fs.renameSync(real, `${real}-away`);
+    fs.writeFileSync(real, "not a folder");
+    const view = await loadProjectsPage();
+    fs.rmSync(real);
+    fs.renameSync(`${real}-away`, real);
+    assert.ok(view.rows.every((p) => p.decisions === null && ["Needs attention", "Unknown", "Paused"].includes(p.state)), JSON.stringify(view.rows.map((p) => p.state)));
+    assert.equal(view.counts.attention, null);
+    assert.ok(view.partial.some((p) => p.name === "Decisions"));
   });
 
   await check("U8: a project's detail, and no detail for an unknown key", () => {
     const d = detail("ATL")!;
-    assert.equal(d.openTasks.length, 5);
+    assert.equal(d.openTasks.length, 6);
     assert.equal(d.recentClosed.length, 1);
     assert.equal(d.questionList.length, 1);
     assert.match(d.openTasks[0].title, /Provider health checks/);
@@ -129,7 +195,7 @@ void (async () => {
 
   await check("the empty workspace has no projects and no failure", () => {
     const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, statusLabels: {}, missions: [], sessions: [], questions: [], today: "2026-12-14" });
-    assert.deepEqual([empty.projects, empty.invalid, empty.unassigned, empty.openTotal, empty.otherLabels], [[], [], { open: 0, tasks: [] }, 0, []]);
+    assert.deepEqual([empty.projects, empty.invalid, empty.unassigned, empty.otherLabels], [[], [], 0, []]);
     assert.equal(empty.detail("ATL"), null);
   });
 
