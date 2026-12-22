@@ -94,12 +94,12 @@ export function startKeptDocuments(): void {
   const failed = report("the list of documents could not be kept");
   let saved = lastContentChange();
   const save = async (recheck: boolean) => {
+    while (answering()) await pause(20);
     saved = lastContentChange();
     await saveKept({ recheck }).catch(failed);
   };
   setTimeout(() => {
     void (async () => {
-      while (answering()) await pause(20);
       await readAhead().catch(report("reading ahead stopped"));
       await save(true);
       // What was deleted or changed is looked for only when the watchers saw something.
