@@ -103,6 +103,7 @@ describe("Reading", { concurrency: true }, () => {
     const answers = { "/gone.png": "broken" };
     const asked = await websites(page, answers);
     await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change what is seen
     const holder = ex("document", "pictures-from-other-websites").locator(".dodd-picture", { hasText: "charts.example.com" }).last();
     await holder.getByRole("button", { name: "Load picture from charts.example.com", exact: true }).focus();
     await page.keyboard.press("Enter");

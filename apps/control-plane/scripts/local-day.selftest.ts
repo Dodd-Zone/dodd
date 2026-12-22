@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: a day is the workspace's calendar day, not UTC's (capture, Pulse, project pages, content health).
 // Each check runs in a zone where the two differ, so a UTC day fails here at any hour.
 // Run: node --conditions=react-server --import tsx scripts/local-day.selftest.ts
