@@ -71,6 +71,11 @@ const suites = [
     args: ['--conditions=react-server', '--import', 'tsx', 'scripts/sessions-extra-homes.selftest.ts'],
   },
   {
+    name: 'control-plane providers homes selftest',
+    cwd: '../../apps/control-plane',
+    args: ['--conditions=react-server', '--import', 'tsx', 'scripts/providers-homes.selftest.ts'],
+  },
+  {
     name: 'control-plane proposals route selftest',
     cwd: '../../apps/control-plane',
     args: ['--conditions=react-server', '--import', 'tsx', 'scripts/proposals-route.selftest.ts'],

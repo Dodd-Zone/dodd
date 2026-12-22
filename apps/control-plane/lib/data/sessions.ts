@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
-import { isMachinePath, readMachineRegistry } from "@dodd/core-lib/project-identity";
+import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
 import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
@@ -26,7 +26,7 @@ import { SESSION_AGENTS, type SessionAgentId, type SessionAgentTab } from "@/lib
 import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
-import { homeUnreadable } from "@/lib/data/session-homes";
+import { furtherHomes, homeUnreadable, NONE_FURTHER, sessionFiles, TRANSCRIPT_DIR, type FurtherHomes } from "@/lib/data/session-homes";
 
 const SCRIPT_TIMEOUT_MS = 20_000;
 const FAST_CACHE_MS = 30_000;
@@ -78,45 +78,54 @@ function providerEnvironment(agent: SessionAgentId, home: string, workspaceScope
   return env;
 }
 
-const TRANSCRIPT_DIR: Record<SessionAgentId, string> = {
-  claude: "projects",
-  codex: "sessions",
-  antigravity: path.join("antigravity", "brain"),
-};
-
-const EXTRA_HOMES_MAX = 10;
-const sameDir = (a: string, b: string) => (process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
-
 /** Further transcript roots of this machine for Claude Code and Codex: the
  *  `extraHomes` list under `agentHomes.<agent>` in the private
- *  `.dodd/machine.yaml` (T3 Code keeps one Claude config dir per profile). Only
- *  absolute folders that hold the agent's transcript folder count; the primary
- *  home and repeats are dropped. Unset, unreadable or invalid: none. */
+ *  `.dodd/machine.yaml` (T3 Code keeps one Claude config dir per profile), with
+ *  what is wrong in it. Throws when that file cannot be read. */
+function listedHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): FurtherHomes {
+  if (workspaceScoped || agent === "antigravity") return NONE_FURTHER;
+  const homes = readMachineRegistry(WORKSPACE_ROOT).registry.agentHomes as Record<string, Record<string, unknown>> | undefined;
+  return furtherHomes(agent, homes?.[agent]?.extraHomes, primary);
+}
+
+/** Those that are read: absolute folders that hold the agent's transcript
+ *  folder. The primary home and repeats are dropped. Unset, unreadable or invalid: none. */
 function extraHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] {
-  if (workspaceScoped || agent === "antigravity") return [];
-  let listed: unknown;
   try {
-    const homes = readMachineRegistry(WORKSPACE_ROOT).registry.agentHomes as Record<string, Record<string, unknown>> | undefined;
-    listed = homes?.[agent]?.extraHomes;
+    return listedHomes(agent, primary, workspaceScoped).used;
   } catch {
     return [];
   }
-  if (!Array.isArray(listed)) return [];
-  const out: string[] = [];
-  for (const value of listed) {
-    if (typeof value !== "string" || !isMachinePath(value)) continue;
-    const dir = path.resolve(value);
-    if ([primary, ...out].some((h) => sameDir(h, dir)) || !fs.existsSync(path.join(dir, TRANSCRIPT_DIR[agent]))) continue;
-    out.push(dir);
-    if (out.length >= EXTRA_HOMES_MAX) break;
-  }
-  return out;
 }
 
 /** The agent's primary home first, then the extra roots. */
 function sessionHomes(agent: SessionAgentId, workspaceScoped: boolean): string[] {
   const primary = sessionHome(agent, workspaceScoped);
   return [primary, ...extraHomes(agent, primary, workspaceScoped)];
+}
+
+/** The homes of an agent as the owner set them up, for the Providers page: also a home that is missing or holds no sessions. */
+export interface AgentHomes extends Pick<FurtherHomes, "skipped"> {
+  agent: SessionAgentId;
+  /** Full paths, the default home first. They stay on the server. */
+  homes: string[];
+}
+
+/** `workspace`: the homes are the workspace's own. `unread`: the private file cannot be read, so further homes are not known. */
+export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | null; unread: boolean } {
+  const scoped = workspaceSessionMode();
+  let unread = false;
+  const agents = SESSION_AGENTS.map(({ id: agent }) => {
+    const primary = sessionHome(agent, scoped);
+    let further = NONE_FURTHER;
+    try {
+      further = listedHomes(agent, primary, scoped);
+    } catch {
+      unread = true;
+    }
+    return { agent, homes: [primary, ...further.listed], skipped: further.skipped };
+  });
+  return { agents, workspace: scoped ? WORKSPACE_ROOT : null, unread };
 }
 
 /** Rows of several roots as one list: each row says which root it came from,
@@ -252,7 +261,7 @@ const detailCache = new Map<string, { stamp: string; data: ScriptResult }>();
 
 function transcriptFile(sessionId: string, agent: SessionAgentId, home: string): string | null {
   if (!/^[\w-]{8,80}$/.test(sessionId)) return null;
-  if (agent === "codex") return codexFiles(home).find((f) => path.basename(f, ".jsonl").endsWith(`-${sessionId}`)) ?? null;
+  if (agent === "codex") return sessionFiles("codex", home).files.find((f) => path.basename(f, ".jsonl").endsWith(`-${sessionId}`)) ?? null;
   if (agent === "antigravity") {
     const f = path.join(home, "antigravity", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl");
     return fs.existsSync(f) ? f : null;
@@ -306,70 +315,13 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
 
 // ---- Which agents have sessions (the page's tabs) ----
 
-/** Codex's rollout files (sessions/YYYY/MM/DD/rollout-*.jsonl). */
-function codexFiles(home: string): string[] {
-  const files: string[] = [];
-  const walk = (dir: string, depth: number) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 4) walk(p, depth + 1);
-      else if (e.isFile() && e.name.startsWith("rollout-") && e.name.endsWith(".jsonl")) files.push(p);
-    }
-  };
-  walk(path.join(home, "sessions"), 0);
-  return files;
-}
-
-function claudeFileCount(home: string): number {
-  const projects = path.join(home, "projects");
-  let dirs: fs.Dirent[];
-  try {
-    dirs = fs.readdirSync(projects, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  let n = 0;
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    try {
-      n += fs.readdirSync(path.join(projects, d.name)).filter((f) => f.endsWith(".jsonl")).length;
-    } catch {
-      /* an unreadable project folder */
-    }
-  }
-  return n;
-}
-
-function agyFileCount(home: string): number {
-  const brain = path.join(home, "antigravity", "brain");
-  let dirs: fs.Dirent[];
-  try {
-    dirs = fs.readdirSync(brain, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  let n = 0;
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    if (fs.existsSync(path.join(brain, d.name, ".system_generated", "logs", "transcript.jsonl"))) n++;
-  }
-  return n;
-}
-
 /** The agents with at least one transcript on this machine, with how many
  *  (files, before the readers hide empty and subagent ones). Claude Code's tab
  *  stays when no agent has any, so the page has something to say. Counting is
  *  a directory listing; no transcript is opened. */
 export function sessionAgentTabs(): SessionAgentTab[] {
   const workspaceScoped = workspaceSessionMode();
-  const counts: Record<SessionAgentId, (home: string) => number> = { claude: claudeFileCount, codex: (home) => codexFiles(home).length, antigravity: agyFileCount };
-  const tabs = SESSION_AGENTS.map((a) => ({ id: a.id, label: a.label, count: sessionHomes(a.id, workspaceScoped).reduce((n, home) => n + counts[a.id](home), 0) })).filter((t) => t.count > 0);
+  const tabs = SESSION_AGENTS.map((a) => ({ id: a.id, label: a.label, count: sessionHomes(a.id, workspaceScoped).reduce((n, home) => n + sessionFiles(a.id, home).files.length, 0) })).filter((t) => t.count > 0);
   return tabs.length ? tabs : [{ id: "claude", label: SESSION_AGENTS[0].label, count: 0 }];
 }
 
