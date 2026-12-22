@@ -782,6 +782,13 @@ The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redire
 The monthly `maintenance-review` report includes these checks
 ([lessons.md](lessons.md), "Knowledge health").
 
+`GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
+one's items and their addresses (no page uses it yet). It adds two: reports unread for more than 7 days, and relative
+links between Markdown files that lead to a missing file, to one spelled with other upper and lower case, or to a
+missing heading. Links in code or comments, `_template` folders and report files the content rules leave out are not
+checked. A check that can't run has `count: null` and is named in `unread`. `doctor.mjs` warns with the same number of
+broken links.
+
 **Lessons** (`/library/lessons`) is the learning loop's review page. One switch,
 Candidates | Lessons | Recurring (Q98), with counts; a line above it states the intake
 policy and links to the changes that wait for approval (lesson approval moves to Review):
