@@ -719,6 +719,29 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   check('gh source: no gh at all is exit 2', run(['--pr', '1', '--repo', 'o/r'], { env: { DODD_GH_BIN: path.join(tmp, 'missing.mjs'), FAKE_GH_SCENARIO: '' } }).code === 2);
 }
 
+// --- the files of packages/ui that build HTML from data, or decide which address a browser may open or load, are T1.
+// The rule names files. This looks at what is in them, so a builder under a new name fails here until the rule has it.
+{
+  const SIGNS = [
+    /\b(?:toHtml|escapeText)\b/, // writes a tree or a text as HTML
+    /dangerouslySetInnerHTML|\b(?:inner|outer)HTML\b|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|DOMParser|\bsrcdoc\b|document\.write/i, // hands HTML to the browser
+    /[`'"]<(?:\/?[a-z]|\$\{)/i, // a tag as text
+    /\bnew URL\(|javascript:|https\?/, // judges an address
+  ];
+  const withoutComments = (text) => text.replace(/\/\*[^]*?\*\//g, '').replace(/(^|[\s;{}(,])\/\/[^\n]*/g, '$1');
+  const buildsHtml = (text) => SIGNS.some((sign) => sign.test(withoutComments(text)));
+  const files = spawnSync('git', ['ls-files', '-z', 'packages/ui/src'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\0')
+    .filter((p) => /\.[cm]?[jt]sx?$/.test(p) && !/\.selftest\.|\/examples\//.test(p) && fs.existsSync(path.join(ROOT, p)));
+  const builders = files.filter((p) => buildsHtml(fs.readFileSync(path.join(ROOT, p), 'utf8')));
+  check(`html builders: the search finds the known ones (${builders.length} of ${files.length} files)`, ['markup.ts', 'text-link/tree.ts', 'icons/svg.ts', 'status/glyphs.ts'].every((p) => builders.includes(`packages/ui/src/${p}`)) && builders.length < files.length / 2, builders);
+  const missing = builders.filter((p) => tierOf(p) !== 'T1');
+  check('html builders: every file of packages/ui that builds HTML or judges an address is T1 (else add it to "html-builder" in .github/path-map.json)', missing.length === 0, missing);
+  for (const p of ['html.ts', 'new-part/html.ts', 'new-part/tree.ts', 'document/hold.ts', 'document/pictures.ts', 'document/watch.ts', 'document/Document.tsx']) check(`html builders: ${p} is T1`, tierOf(`packages/ui/src/${p}`) === 'T1');
+  for (const p of ['button/Button.tsx', 'button/button.css', 'new-part/index.ts', 'new-part/NewPart.tsx']) check(`html builders: ${p} is not taken by the rule`, classifyPath(`packages/ui/src/${p}`, { path: `packages/ui/src/${p}`, status: 'modified' }).rule !== 'html-builder');
+  for (const text of ['return toHtml(tree);', '<p dangerouslySetInnerHTML={x} />', 'node.innerHTML = x;', 'const END = "</div>";', 'const a = `<b>${x}</b>`;', 'return `<${tag}>${inner}</${tag}>`;', 'return new URL(href).protocol;', 'if (/^https?:/.test(href)) open(href);']) check(`html builders: found under any name: ${text}`, buildsHtml(text));
+  for (const text of ['// toHtml writes this\nexport const a = 1;', '/** Style the `<button>` here. */\nexport const a = 1;', 'return <button type="button">{label}</button>;']) check(`html builders: not taken for one: ${text.slice(0, 40)}`, !buildsHtml(text), text);
+}
+
 // --- C3: the place tiers are data (.github/path-map.json); the invariants stay here and only raise
 {
   const legacy = await import('./fixtures/review-tier-legacy.mjs');
@@ -733,8 +756,12 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   const everyPath = [...new Set([...tracked2, ...history])];
   // The one deliberate difference: a SELF_PROTECTED path (the map, its loader, the classifier, the selector, .github/**, the council scripts) is T1 in code.
   const differs = (p) => { const a = legacy.classifyPath(p, entryOf(p)); const b = classifyPath(p, entryOf(p)); return a.tier !== b.tier || a.class !== b.class || a.rule !== ruleName(b.rule); };
-  const diffs = everyPath.filter((p) => differs(p) && !isSelfProtected(p));
-  check(`parity: the map gives the same tier, class and rule as the code it replaced on all ${everyPath.length} tracked and historical paths, but the self-protected ones`, diffs.length === 0, diffs.slice(0, 8));
+  // Rules the map got after it replaced the code. They may only make a path stricter.
+  const LATER = ['html-builder'];
+  const later = (p) => LATER.includes(classifyPath(p, entryOf(p)).rule);
+  check('parity: a rule added later makes every path it takes T1, and none was heavier before', everyPath.filter(later).every((p) => classifyPath(p, entryOf(p)).tier === 'T1'));
+  const diffs = everyPath.filter((p) => differs(p) && !isSelfProtected(p) && !later(p));
+  check(`parity: the map gives the same tier, class and rule as the code it replaced on all ${everyPath.length} tracked and historical paths, but the self-protected ones and the rules added later`, diffs.length === 0, diffs.slice(0, 8));
   const protectedPaths = everyPath.filter(isSelfProtected);
   const raised = protectedPaths.filter((p) => classifyPath(p, entryOf(p)).tier !== legacy.classifyPath(p, entryOf(p)).tier);
   check(`parity: the ${protectedPaths.length} self-protected paths are all T1 now; ${raised.length} got stricter`, protectedPaths.every((p) => classifyPath(p, entryOf(p)).tier === 'T1' && sev[classifyPath(p, entryOf(p)).tier] >= sev[legacy.classifyPath(p, entryOf(p)).tier]), raised.slice(0, 8));
