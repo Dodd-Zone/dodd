@@ -85,6 +85,8 @@ export function writeFileAtomic(file: string, text: string): void;
 export function cwdMatches(lesson: Lesson, cwd: string): boolean;
 export function alwaysSet(lessons: Lesson[], cwd: string): Lesson[];
 export function matchPrompt(lessons: Lesson[], prompt: string, cwd: string): Lesson[];
+/** The keywords of a prompt trigger that nearly every message has. */
+export function broadPrompts(keywords: string[]): string[];
 export function matchTool(lessons: Lesson[], toolName: string, toolInput: unknown, cwd: string): Lesson[];
 export function commandSkeleton(command: string): string;
 export function emptyMessages(command: string): string;

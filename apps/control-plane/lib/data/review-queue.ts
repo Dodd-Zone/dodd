@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
-import { currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem } from "@dodd/lessons";
+import { broadPrompts, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { currentSetPreview as activationSet } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
@@ -86,8 +86,9 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
       const { id, fm } = lessonFromCandidate(item), same = lessonTarget(id);
       records.push({ kind: "candidate", record: {
-        item, expected: shownDigest("candidate", item), held, exists: same !== null, target: same ?? (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null),
+        item, expected: shownDigest("candidate", item), held, exists: same !== null, target: (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null) ?? same,
         valid: !validateLesson(fm, id).errors.length, always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null,
+        prompts: broadPrompts((fm.triggers as { prompt?: string[] }).prompt ?? []),
         staging, lessonsOn, askedBy: sourceOf(item.source, jobs),
       } });
     });
@@ -219,7 +220,7 @@ function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: strin
   return {
     id: kind === "lesson" ? "lessons-paused" : "activation-paused", kind, title: `${what} paused on this machine`, effect,
     state: { word: damaged ? "Approval record damaged" : "Not approved yet", role: "warn" },
-    actions: n ? [{ id: "approve-current", label: "Approve current set", effect: `Approves the ${n} shown and starts delivering them.`, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
+    actions: n ? [{ id: "approve-current", label: "Approve current set", effect: `Approves the ${n} shown and starts delivering them.`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
   };
 }
 

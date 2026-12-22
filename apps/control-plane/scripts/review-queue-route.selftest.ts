@@ -160,7 +160,7 @@ async function main() {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
-      "@dodd/lessons": ["ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "currentSetPreview", "heldOrder", "lessonFromCandidate", "parseFrontmatter", "readQueue", "shownDigest", "validateLesson"],
+      "@dodd/lessons": ["ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "broadPrompts", "currentSetPreview", "heldOrder", "lessonFromCandidate", "parseFrontmatter", "readQueue", "shownDigest", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "currentSetPreview"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
@@ -511,6 +511,18 @@ async function main() {
     assert.equal((await send(reviewRequest(asked.actions[1]))).status, 200, "the others still work");
     assert.deepEqual(["candidate:c-new", "proposal:p-1", "proposal:p-2"].map((id) => of(id).askedBy?.label), ["port.md", "lessons-intake", "The ports session"]);
     assert.doesNotMatch(JSON.stringify(q.items.map((i) => i.askedBy)), /\\\\|D:/);
+    restore(clean);
+  });
+  await check("the advice stored with a candidate wins over the lesson of the same id, and a trigger that fits every message is shown", async () => {
+    const clean = snapshot(), suggestion = { action: "merge", target: "beta", note: "Same rule", at: DAY(2) };
+    editItem(".dodd/lessons/queue.json", "c-known", (x) => Object.assign(x, { suggestion }));
+    editItem(".dodd/lessons/queue.json", "c-new", (x) => Object.assign(x, { suggestion: { ...suggestion, target: "never-was" }, draft: { ...x.draft, triggers: { prompt: ["port", "the"] } } }));
+    editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { suggestion: { ...suggestion, target: "p-2" } }));
+    const q = await loadReviewQueue(), of = (id: string) => q.items.find((i) => i.id === id)!;
+    assert.deepEqual(of("candidate:c-known").suggested, { action: "merge", target: { id: "beta", title: "Title beta" }, note: "Same rule" });
+    assert.equal(of("candidate:c-known").actions.find((a) => a.id === "merge")!.target!.id, "beta");
+    assert.deepEqual([of("candidate:c-new").suggested?.target, of("candidate:c-new").reach], [null, { always: false, guard: null, prompts: ["the"] }]);
+    assert.deepEqual(of("proposal:p-1").suggested?.target, { id: "p-2", title: "Name the ports" });
     restore(clean);
   });
   await check("a job that isn't found is said to be missing only when every job definition could be read", async () => {

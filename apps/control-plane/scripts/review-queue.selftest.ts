@@ -22,7 +22,7 @@ const question = (more: object = {}): ReviewRecord => ({ kind: "question", recor
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
   item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s" }, why: "", created: DAY(1), ...item }),
-  expected: D("2"), held: false, exists: false, target: null, valid: true, always: false, guard: null, staging: false, lessonsOn: true, askedBy: null, ...more,
+  expected: D("2"), held: false, exists: false, target: null, valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
 } });
 const ALPHA = { id: "alpha", title: "Alpha", expected: D("3") };
 const lesson = (more: object = {}): ReviewRecord => ({ kind: "lesson", record: { changedAt: DAY(4), review: as({
@@ -128,7 +128,10 @@ check("candidates: Accept or Merge as the main choice, held ones admit first and
 
 check("a candidate that reaches every session, or that guards, says so, and Accept needs a yes that it was read", () => {
   const plain = reviewItem(candidate()), wide = reviewItem(candidate({}, { always: true })), ask = reviewItem(candidate({}, { guard: "ask" })), both = reviewItem(candidate({}, { always: true, guard: "deny" }));
-  assert.deepEqual([plain, wide, ask, both].map((i) => i.reach), [null, { always: true, guard: null }, { always: false, guard: "ask" }, { always: true, guard: "deny" }]);
+  assert.deepEqual([plain, wide, ask, both].map((i) => i.reach), [null, { always: true, guard: null, prompts: [] }, { always: false, guard: "ask", prompts: [] }, { always: true, guard: "deny", prompts: [] }]);
+  const broad = reviewItem(candidate({}, { prompts: ["the", "a"] }));
+  assert.deepEqual([broad.reach, broad.actions[0].needs], [{ always: false, guard: null, prompts: ["the", "a"] }, ["reviewed"]]);
+  assert.match(broad.effect, /Its trigger "the" fits nearly every message\.$/);
   assert.deepEqual([plain, wide, ask, both].map((i) => i.actions[0].needs), [[], ["reviewed"], ["reviewed"], ["reviewed"]]);
   assert.match(wide.effect, /every session\.$/);
   assert.match(ask.effect, /asks you before matching tool calls\.$/);
@@ -181,6 +184,29 @@ check("proposals: the suggested choice is the main one; an issue needs a reposit
   for (const a of reviewItem(proposal()).actions) assert.equal(bodyOf(a).expected, D("4"), a.id);
   assert.equal(action(proposal({}, { target: { id: "c9", title: "Older idea", expected: D("5") } }), "merge").effect, 'Adds it to the idea "Older idea"; the mentions count for that one.');
   assert.deepEqual([reviewItem(proposal()).risk, reviewItem(proposal({ suggestion: { action: "issue", note: "", at: "" } })).risk], [null, "public"]);
+});
+
+check("the advice of the monthly review is given only for an action the item offers; a merge names its target while that one exists", () => {
+  const advise = (action: string, more: object = {}) => ({ suggestion: { action, note: ` Same\n${"rule"} `, at: DAY(1), ...more } });
+  const idea = { id: "c9", title: "Older idea", expected: D("5") }, of = (r: ReviewRecord) => reviewItem(r).suggested;
+  assert.deepEqual([of(candidate()), of(proposal())], [null, null]);
+  assert.deepEqual(of(candidate(advise("merge", { target: "alpha" }), { target: ALPHA })), { action: "merge", target: { id: "alpha", title: "Alpha" }, note: "Same rule" });
+  assert.deepEqual(of(candidate(advise("merge", { target: "gone" }), { target: ALPHA, exists: true })), { action: "merge", target: null, note: "Same rule" }, "the target of Merge is another lesson");
+  assert.deepEqual(of(proposal(advise("merge", { target: "c9" }), { target: idea })), { action: "merge", target: { id: "c9", title: "Older idea" }, note: "Same rule" });
+  assert.deepEqual(of(proposal(advise("task", { note: "" }))), { action: "task", target: null, note: null });
+  for (const r of [candidate(advise("keep")), candidate(advise("tool-fix")), candidate(advise("accept"), { exists: true }), candidate(advise("reject"), { held: true }), proposal(advise("keep")), proposal(advise("issue"), { repo: null })]) assert.equal(of(r), null);
+});
+
+check("each action says its own risk, and the item has the one of its main choice", () => {
+  const risks = (r: ReviewRecord) => reviewItem(r).actions.filter((a) => a.risk).map((a) => `${a.id} ${a.risk}`), memory = { source: { kind: "memory", path: "m.md" } };
+  assert.deepEqual(risks(proposal()), ["issue public", "issue-anyway public"], "only an issue is posted");
+  assert.deepEqual(risks(candidate(memory)), ["accept outside", "merge outside"]);
+  for (const r of EVERY) {
+    const i = reviewItem(r);
+    assert.equal(i.risk, i.actions.find((a) => a.primary)?.risk ?? null, i.id);
+    assert.ok(i.actions.every((a) => a.risk !== undefined), i.id);
+    if (i.kind !== "candidate" && i.kind !== "proposal") assert.deepEqual(risks(r), [], i.id);
+  }
 });
 
 check("the owner's input goes into the field the route reads, and a missing one stops the call", () => {

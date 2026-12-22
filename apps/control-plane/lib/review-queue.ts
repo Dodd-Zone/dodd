@@ -66,11 +66,14 @@ export interface ReviewQueueItem {
   project: string | null;
   waitingSince: string | null;
   state: { word: string; role: ReviewRole };
-  /** The main choice posts publicly, or writes outside the workspace. */
-  risk: "public" | "outside" | null;
-  /** A lesson candidate that reaches further than its triggers: every session (`always`), or a guard that asks before
-   *  or refuses a matching tool call. */
-  reach: { always: boolean; guard: "ask" | "deny" | null } | null;
+  /** The risk of the main choice. */
+  risk: ReviewRisk;
+  /** A lesson candidate that reaches further than a trigger should: every session (`always`), a guard that asks before
+   *  or refuses a matching tool call, or words of its prompt trigger that nearly every message has (`prompts`). */
+  reach: { always: boolean; guard: "ask" | "deny" | null; prompts: string[] } | null;
+  /** What the monthly review advised for a candidate or an idea; null when there is no advice, or the item doesn't offer it.
+   *  `action` is the id of one of `actions`. A merge names its target while that one exists. */
+  suggested: { action: string; target: { id: string; title: string } | null; note: string | null } | null;
   /** False: nothing can be chosen now; `state` says why. */
   decidable: boolean;
   /** May be chosen for "Reject several". */
@@ -78,6 +81,8 @@ export interface ReviewQueueItem {
   actions: ReviewAction[];
 }
 export type ReviewNeed = "reviewed" | "reason" | "note" | "target" | "text" | "confirm";
+/** `public`: it posts where others read it. `outside`: it writes outside the workspace. */
+export type ReviewRisk = "public" | "outside" | null;
 export interface ReviewCall { method: "POST"; path: string; body: Record<string, unknown> }
 /** What an item can be merged into. `expected` is its digest as shown, so the merge applies to that state of it. */
 export interface ReviewTarget { id: string; title: string; expected: string }
@@ -86,6 +91,7 @@ export interface ReviewAction {
   id: string;
   label: string;
   effect: string;
+  risk: ReviewRisk;
   primary: boolean;
   /** What the owner must give first; reviewRequest puts it into the body. */
   needs: ReviewNeed[];
@@ -123,13 +129,15 @@ export interface CandidateRecord {
   held: boolean;
   /** There is a lesson with the id Accept would write. */
   exists: boolean;
-  /** The lesson to merge into: the one that exists, else the suggested one. */
+  /** The lesson to merge into: the suggested one, else the one that exists. */
   target: ReviewTarget | null;
   /** The draft is a valid lesson as it is. */
   valid: boolean;
   /** What the lesson would have, as Accept writes it. */
   always: boolean;
   guard: "ask" | "deny" | null;
+  /** The words of its prompt trigger that nearly every message has. */
+  prompts: string[];
   /** A staging copy: the route refuses to touch a memory file, which is outside it. */
   staging: boolean;
   /** Lessons are switched on: their approval state was read and is whole, so the route also approves what Accept writes. */
@@ -160,8 +168,8 @@ interface Records {
 export type ReviewRecord = { [K in ReviewKind]: { kind: K; record: Records[K] } }[ReviewKind];
 
 type ItemBase = Pick<ReviewQueueItem, "title" | "askedBy" | "project" | "waitingSince" | "state"> & {
-  risk?: ReviewQueueItem["risk"];
   reach?: ReviewQueueItem["reach"];
+  suggested?: ReviewQueueItem["suggested"];
   /** Why nothing can be chosen now: the effect of an item without actions. */
   blocked?: string;
 };
@@ -180,9 +188,13 @@ const quote = (s: string, max = 200) => `"${line(s, max).replace(/\p{Quotation_M
 const fold = (s: string) => clean(s).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const iso = (v: string | null | undefined): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
 const post = (path: string, body: Record<string, unknown>): ReviewCall => ({ method: "POST", path, body });
-const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "primary" | "needs" | "first" | "preview" | "onlyWith" | "target">> = {}): ReviewAction =>
-  ({ id, label, effect, primary: false, needs: [], call, ...more });
+const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "risk" | "primary" | "needs" | "first" | "preview" | "onlyWith" | "target">> = {}): ReviewAction =>
+  ({ id, label, effect, risk: null, primary: false, needs: [], call, ...more });
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
+/** The advice stored with a candidate or an idea. `target` is the one of the Merge action, which is the suggested one when it exists. */
+const advice = (s: { action: string; target?: string; note?: string } | undefined, target: ReviewTarget | null) => (s ? {
+  suggested: { action: s.action, note: line(String(s.note ?? ""), 500) || null, target: s.action === "merge" && target?.id === s.target ? { id: target!.id, title: line(target!.title, 200) } : null },
+} : {});
 const WAITING = { word: "Waiting", role: "info" } as const;
 
 const question: Adapter<QuestionRecord> = {
@@ -216,27 +228,27 @@ export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.
 
 const candidate: Adapter<CandidateRecord> = {
   id: (r) => r.item.cid,
-  toItem: ({ item, held, exists, valid, always, guard, staging, askedBy }) => ({
+  toItem: ({ item, held, exists, target, valid, always, guard, prompts, staging, askedBy }) => ({
     title: `Make ${quote(item.draft.title)} a lesson?`, askedBy, project: null,
     waitingSince: iso(held ? item.reopenedAt ?? item.created : item.admittedAt ?? item.reopenedAt ?? item.created),
-    reach: always || guard ? { always, guard } : null,
+    reach: always || guard || prompts.length ? { always, guard, prompts: prompts.map((w) => line(w, 80)) } : null, ...advice(item.suggestion, target),
     blocked: "It would change a memory file outside this staging copy.",
     state: staging && item.source.kind === "memory" ? { word: "Not on a staging copy", role: "muted" } : item.supersededBy ? { word: "A newer draft exists", role: "warn" } : exists ? { word: "The lesson exists already", role: "info" }
       : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" } : WAITING,
-    // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
-    risk: item.source.kind === "memory" ? "outside" : null,
   }),
-  actions: ({ item, expected, held, exists, target, valid, always, guard, staging, lessonsOn }) => {
+  actions: ({ item, expected, held, exists, target, valid, always, guard, prompts, staging, lessonsOn }) => {
     const call = (action: string) => post("/api/lessons/candidates", { cid: item.cid, action, expected });
     const first = held ? { first: call("admit") } : {};
-    const outside = staging && item.source.kind === "memory";
+    // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
+    const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
     const writes = [
       lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.",
       ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
+      ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
     ].join(" ");
     return [
-      ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { needs: always || guard ? ["reviewed"] : [], ...first })] : []),
-      ...(outside ? [] : [act("merge", "Merge", target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", call("merge"), { needs: ["target"], ...aim(target), ...first })]),
+      ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { risk, needs: always || guard || prompts.length ? ["reviewed"] : [], ...first })] : []),
+      ...(outside ? [] : [act("merge", "Merge", target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", call("merge"), { risk, needs: ["target"], ...aim(target), ...first })]),
       // Rejecting a held one would have to admit it first, which uses up a place of this week.
       ...(held ? [] : [act("reject", "Reject", "Keeps it as rejected, so it isn't offered again.", call("reject"))]),
     ].map((a, i) => (i === 0 ? { ...a, primary: true } : a));
@@ -308,10 +320,9 @@ const activation: Adapter<ActivationRecord> = {
 
 const proposal: Adapter<ProposalRecord> = {
   id: (r) => r.item.cid,
-  toItem: ({ item, repo, askedBy }) => ({
-    title: `Build ${quote(item.draft.title)}?`, askedBy, project: null, waitingSince: iso(item.created),
+  toItem: ({ item, target, askedBy }) => ({
+    title: `Build ${quote(item.draft.title)}?`, askedBy, project: null, waitingSince: iso(item.created), ...advice(item.suggestion, target),
     state: item.supersededBy ? { word: "A newer draft exists", role: "warn" } : WAITING,
-    risk: repo && item.suggestion?.action === "issue" ? "public" : null,
   }),
   actions: ({ item, expected, repo, work, target }) => {
     const { cid, suggestion: s } = item;
@@ -319,8 +330,8 @@ const proposal: Adapter<ProposalRecord> = {
     const list = [
       act("task", "Make it a task", "Creates a task with the idea and its sources.", call("task")),
       // The preview answers with the exact text and what the leak scan found; the second press posts that text.
-      ...(repo ? [act("issue", "Open an issue", `Posts the idea as an issue in ${repo}.`, call("issue"), { needs: ["confirm"], preview: call("preview") })] : []),
-      ...(repo && !work ? [act("issue-anyway", "Post anyway", `Posts the issue in ${repo}, with what the leak scan found in its text.`, call("issue", { force: true }), { needs: ["confirm"], preview: call("preview"), onlyWith: "findings" })] : []),
+      ...(repo ? [act("issue", "Open an issue", `Posts the idea as an issue in ${repo}.`, call("issue"), { risk: "public", needs: ["confirm"], preview: call("preview") })] : []),
+      ...(repo && !work ? [act("issue-anyway", "Post anyway", `Posts the issue in ${repo}, with what the leak scan found in its text.`, call("issue", { force: true }), { risk: "public", needs: ["confirm"], preview: call("preview"), onlyWith: "findings" })] : []),
       act("lesson", "Make it a lesson", "Moves it to the lesson candidates, where you decide on it.", call("lesson")),
       act("merge", "Merge", target ? `Adds it to the idea ${quote(target.title)}; the mentions count for that one.` : "Adds it to another idea; the mentions count for that one.", call("merge"), { needs: ["target"], ...aim(target) }),
       act("done", "Already done", "Closes it as built; your note says where.", call("done"), { needs: ["note"] }),
@@ -371,12 +382,13 @@ export function isKnownAction(kind: ReviewKind, a: ReviewAction): boolean {
 /** The item of one record. Throws on a damaged one, and on a call that isn't in CALLS. */
 export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
   const adapter = ADAPTERS[kind] as Adapter<unknown>;
-  const { blocked, risk = null, reach = null, title, askedBy, ...base } = adapter.toItem(record);
-  const actions = adapter.actions(record);
+  const { blocked, reach = null, suggested = null, title, askedBy, ...base } = adapter.toItem(record);
+  const actions = adapter.actions(record), main = actions.find((a) => a.primary) ?? actions[0];
   if (!actions.every((a) => isKnownAction(kind, a))) throw new Error(`unknown action for ${kind}`);
   return {
-    id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, ...base, risk, reach,
-    effect: (actions.find((a) => a.primary) ?? actions[0])?.effect ?? blocked ?? "Nothing can be chosen now.",
+    id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, ...base, risk: main?.risk ?? null, reach,
+    suggested: actions.some((a) => a.id === suggested?.action) ? suggested : null,
+    effect: main?.effect ?? blocked ?? "Nothing can be chosen now.",
     decidable: actions.length > 0, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), actions,
   };
 }

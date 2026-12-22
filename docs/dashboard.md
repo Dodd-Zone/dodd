@@ -1279,8 +1279,14 @@ What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
   exact text and `expectedText`, and only that text is posted.
 - `onlyWith: "findings"`: offered only when the preview found something, as **Post anyway** is.
 
-`reach` says when a lesson candidate goes to every session (`always`) or asks before or refuses
-matching tool calls (`guard`); its Accept then needs `reviewed`. Text that agents wrote is quoted
+`risk`, on an action and for the main choice on the item, says that it posts publicly (`public`) or
+writes outside the workspace (`outside`). `suggested` is the advice of the monthly review for a
+candidate or an idea, when the item offers that action: `action` is the action's id, `target` what
+to merge into while that one exists, and `note` the reason.
+
+`reach` says when a lesson candidate goes to every session (`always`), asks before or refuses
+matching tool calls (`guard`), or has a prompt trigger that fits nearly every message (`prompts`
+names the words, such as "the"); its Accept then needs `reviewed`. Text that agents wrote is quoted
 and cleaned of invisible characters, and an option that reads like one of Dodd's own buttons is
 shown as `Option 1: "…"`. "Asked by" never shows a path, and names a job only when there is one of
 that name now; when not every job definition can be read, the effect of an answer says so.
