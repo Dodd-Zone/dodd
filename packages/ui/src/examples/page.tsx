@@ -1,6 +1,7 @@
 // The examples page: every example with its name, then the plain HTML forms. Bundled by scripts/examples-page.mjs.
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
+import { chartExamples } from './charts.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
 import { numberExamples } from './numbers.tsx';
@@ -10,6 +11,7 @@ const examples = [
   ...actionExamples,
   ...statusExamples,
   ...numberExamples,
+  ...chartExamples,
   ...inputExamples,
 ];
 

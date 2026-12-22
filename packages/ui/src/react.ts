@@ -17,15 +17,17 @@ export interface ReactOptions {
   parts?: Readonly<Record<string, object>>;
   /** Renders the outer element with this component instead of its tag, e.g. a router's link. */
   as?: ElementType;
+  /** Renders every link inside the outer element with this component. */
+  link?: ElementType;
 }
 
 export function toReact(node: El, options: ReactOptions = {}, key?: number): ReactElement {
   const props: Record<string, unknown> = {};
   if (key !== undefined) props.key = key;
   for (const [k, v] of node.attrs) props[reactName(k)] = k === 'style' ? styleProp(v) : v;
-  const { parts } = options;
+  const { parts, link } = options;
   const part = key === undefined ? 'root' : props['data-part'];
   if (parts && typeof part === 'string' && Object.hasOwn(parts, part)) Object.assign(props, parts[part]);
-  const kids = typeof node.children === 'string' ? node.children : node.children?.map((c, i) => toReact(c, { parts }, i));
-  return createElement(options.as ?? node.tag, props, kids);
+  const kids = typeof node.children === 'string' ? node.children : node.children?.map((c, i) => toReact(c, { parts, link }, i));
+  return createElement(options.as ?? (key !== undefined && node.tag === 'a' && link ? link : node.tag), props, kids);
 }

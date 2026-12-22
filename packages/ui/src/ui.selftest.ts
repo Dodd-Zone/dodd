@@ -15,6 +15,7 @@ import { actionExamples } from './examples/actions.tsx';
 // The self-test of each component family, one line each. CI runs the script as one command, without a shell.
 import './status.selftest.ts';
 import './numbers.selftest.ts';
+import './charts.selftest.ts';
 import './inputs.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
@@ -192,8 +193,8 @@ test('contrast: the control outline and the focus ring reach 3:1 on every ground
 });
 
 // The CSS of everything that is drawn: status glyphs, marks with an icon, and the lines, dots and bars of the number components.
-const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps'];
-/** The one drawn colour that may be fainter: the empty part of a bar and the dash between steps. The number, or the order, says it in text. */
+const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps', 'run-dots', 'health-strip', 'flow-chart'];
+/** The one drawn colour that may be fainter: the empty part of a bar, the dash between steps and the lines behind a chart. The number, or the order, says it in text. */
 const DECORATIVE = 'separator';
 
 test('contrast: every glyph, mark, line and bar reaches 3:1 on every ground and tint', () => {
@@ -243,6 +244,8 @@ const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'but
 Object.assign(COMPONENT_CSS, { status: 'status', 'count-badge': 'count-badge', key: 'key', tag: 'tag', 'owner-mark': 'owner-mark', 'working-now': 'working-now', 'risk-mark': 'risk-mark', time: 'time' });
 // Numbers.
 Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-widget': 'value-widget', progress: 'progress', steps: 'steps' });
+// Charts.
+Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });

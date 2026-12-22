@@ -4,8 +4,8 @@ The Dodd component library: one package that the dashboard (React) and the View 
 elements for sandboxed project reports and apps) both build from, so they share tokens, CSS and
 `data-part` names. Its home is this package so neither host owns the components (decisions D31 and
 D32 in the redesign plan). It holds the
-design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, the status, label
-and number components, and the action components. More land here as they are approved. Examples and tests
+design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, the status, label,
+number and chart components, and the action components. More land here as they are approved. Examples and tests
 use made-up data only: the repository is public.
 
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
@@ -23,6 +23,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
 | `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
 | `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
+| `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -94,7 +95,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
+| **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
 | **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
 | **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
@@ -103,15 +104,36 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 - The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
 - With `better`, a metric calls its change better or worse. Those words are for a screen reader only, as on the approved sheet; on screen, "lower is better"
   leads the note where that is so.
-- A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards. A line shows the change and
-  the note, but never draws the history.
+- A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards. The Overview
+  always passes `layout="card"`: its row then looks the same on a day without any history. A line shows the change and the note, but never draws the history.
+- Pass `history="loading"` while only the history is read: the card keeps the room of its line. Give a change its `amount` ("2 points") when the number has
+  a unit or is rounded; `by` alone says which way it went.
 - A number that is missing or can't be read is "–" and "unavailable", never 0, and has no change or line beside it. `stale` (the time it was last read, as for Time)
   greys the number and says so, also when that time can't be read.
 - A sparkline names its lowest, highest and latest number, how old the latest is, and how many days have no number. Such a day is a gap, and a day alone a dot. Without data and while loading, the box keeps its size.
 - A value widget draws its value in the `ok` state only, so a revoked value is not in the page any more. An `asOf` that can't be read is "as of an unknown time".
 - A progress bar always shows its number, because the empty part of the bar is faint on purpose. Percentages are rounded down. A count left out is 0; one
-  that is not a whole number, or parts that exceed the total, make the bar unavailable.
+  that is not a whole number, or parts that exceed the total, make the bar unavailable. Turn `legend` on when something is blocked: without it, only the colour of the
+  bar and the words for a screen reader say so.
 - Steps marks no stage as done unless `current` is a whole number from -1 to the number of stages.
+
+## Charts
+
+Only links in them are tab stops. Everything drawn has its text: run dots are named by a sentence, and the flow chart holds a list of its days for a screen reader.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Run dots** (React only) | `runs` (oldest first: `ok`, `failed`, `degraded`, `running`, `skipped`, `unknown`), `label`, `dense`, `loading` | `--run-dots-size`, `--run-dots-gap` | `dot`, `empty` |
+| **Health strip** (React only) | `label`, `lines` (`name`, `state`, `text`, `detail`, `href`, `runs`), `as` | `--health-strip-padding` | `source`, `glyph`, `text`, `spoken`, `end`, `detail`, `below` |
+| **Flow chart** | `label`, `days` (`date`, `opened`, `closed`), `openedHref`, `closedHref`, `now`, `timeZone`, `loading`, `as` | `--flow-chart-height`, `--flow-chart-padding`, `--flow-chart-bar`, `--flow-chart-gap` | `head`, `totals`, `total`, `period`, `legend`, `entry`, `swatch`, `body`, `axis`, `plot`, `line`, `bar`, `missing`, `empty`, `dates`, `list` |
+
+- A run that never started, or was refused, is `skipped`. A state the component does not know is drawn as a dash and called unknown; it never counts as ok.
+  Use `dense` for a day or more of runs: the text then counts them ("47 runs: 46 ok, 1 failed"). `runs={null}` is "Runs unavailable", an empty list "No runs yet".
+- A health line without a `state`, and a strip without lines, are unavailable, never healthy. `loading` is a state of a line, so each keeps its place.
+  When all is quiet, pass one line: `{ name: 'All healthy', state: 'healthy' }`.
+- The flow chart is drawn for 14 days, up to 680px wide. The host gives the days, zeros included; a day with `null` is marked with a dash and counted in
+  the heading ("1 without a number"). Opened is an outline and closed is filled, so the two differ without colour.
+- A summary of streams is no component of its own: a list of Progress bars with `showLabel` and an `href`, with one `--progress-label-width` (the example "a list of streams").
 
 ## Action components
 
@@ -156,8 +178,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
 
-`src/examples/actions.tsx`, `status.tsx` and `numbers.tsx` have one example per variant and state. The self-tests, the browser tests
-(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`) and the examples page use the same list;
+`src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
 `src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 

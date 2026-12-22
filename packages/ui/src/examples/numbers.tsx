@@ -36,6 +36,8 @@ const metrics: Example[] = [
   metric('stale', { ...sessions, stale: at('2026-12-22T09:23:00Z') }),
   metric('unavailable', { ...sessions, value: null }),
   metric('loading', { ...sessions, value: undefined, loading: true }),
+  metric('a change with its unit', { label: 'On time', value: '64%', href: '#on-time', change: { by: 2.04, amount: '2 points', since: 'since last week' }, better: 'up', history: RISING }),
+  metric('history loading', { ...sessions, history: 'loading' }),
   metric('no history', { label: 'Open tasks', value: 128, href: '#open-tasks' }),
   metric('no history, stale', { label: 'Open tasks', value: 128, href: '#open-tasks', stale: at('2026-12-22T09:23:00Z') }),
   metric('no history, with a note', { label: 'Open tasks', value: 128, href: '#open-tasks', note: 'in 4 projects' }),

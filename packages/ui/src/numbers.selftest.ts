@@ -34,6 +34,11 @@ test('Metric: says in words how it moved and whether that is good', () => {
   assert.equal(part(metric({ better: 'down', note: '7d avg 24' }), 'note'), 'lower is better · 7d avg 24');
   assert.equal(part(metric({ better: 'up' }), 'note'), undefined);
   assert.ok(!metric({ change: { by: NaN, since: 'x' } }).includes('trend'));
+  const points = metric({ value: '64%', change: { by: -2.04, amount: '2 points', since: 'since yesterday' }, better: 'up' });
+  assert.equal(part(points, 'spoken'), 'down 2 points since yesterday, worse');
+  assert.match(points, /<span>2 points<\/span>/);
+  assert.equal(spoken(0.1 + 0.2), 'up 0.3 since yesterday', 'no noise of the arithmetic');
+  assert.equal(part(metric({ change: { by: 0, amount: '0 points', since: 'since yesterday' } }), 'spoken'), 'no change since yesterday');
   for (const bad of [{ better: 'lower' }, { better: null }, { tone: 'muted' }, { tone: 'red' }, { layout: 'grid' }]) assert.throws(() => metric(bad as never), new RegExp(`unknown metric ${Object.keys(bad)[0]}: ${Object.values(bad)[0]}`));
 });
 
@@ -71,6 +76,11 @@ test('Metric: unavailable, loading and stale never read as zero, or as a fresh n
   const loading = metric({ value: 0, loading: true });
   assert.deepEqual([part(loading, 'value'), part(loading, 'state')], [undefined, 'Loading…']);
   assert.ok(loading.includes('dodd-sparkline') && !metric({ history: undefined, loading: true, layout: 'card' }).includes('dodd-sparkline'));
+  for (const layout of ['card', undefined] as const) for (const options of [{ value: 0, loading: true }, { value: 5 }, { value: null }]) {
+    const html = metric({ ...options, history: 'loading', layout });
+    assert.ok(html.includes('data-layout="card"') && html.includes('dodd-sparkline') && !html.includes('No history'), 'a card keeps the room of a line that is still read');
+  }
+  assert.ok(!metric({ history: 'loading', layout: 'line' }).includes('no history yet'));
   const stale = metric({ stale: at('2026-12-22T09:23:00Z'), change: { by: 2, since: 'since yesterday' } });
   assert.deepEqual([part(stale, 'value'), part(stale, 'state')], ['21', 'updated 42 min ago · stale']);
   assert.ok(!stale.includes('trend') && stale.includes('dodd-sparkline" data-tone="muted"'));
@@ -160,7 +170,8 @@ test('Steps: done, current and upcoming, and the ends', () => {
 
 test('no text from data makes a component throw', () => {
   for (const missing of [null, undefined, NaN, {}, true] as never[]) {
-    assert.equal(part(metric({ label: missing, note: missing, change: { by: 1, since: missing } }), 'label'), '–');
+    assert.equal(part(metric({ label: missing, note: missing, change: { by: 1, amount: missing, since: missing } }), 'label'), '–');
+    assert.match(spark([1, 2], { label: missing }), /aria-label="Last 2 days: /);
     assert.equal(part(value({ label: missing, unit: missing, value: 1 }), 'label'), '–');
     assert.equal(part(progress({ label: missing, showLabel: true }), 'label'), '–');
     assert.match(stepsHtml({ label: missing, steps: [missing], current: 0 }), /aria-label="–".*>–</);

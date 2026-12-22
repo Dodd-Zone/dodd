@@ -19,13 +19,16 @@ export interface MetricOptions {
   change?: {
     /** 2 for two more, -3 for three fewer. */
     by: number;
+    /** The size of the change as it is shown, without a sign: "2 points". Give it for a rounded number, and beside a value with a unit. */
+    amount?: string;
     /** "since yesterday". */
     since: string;
   };
   /** Which way is good. The change is then called better or worse, and `down` also shows "lower is better". */
   better?: (typeof FIXED.better)[number];
   note?: string | null;
-  history?: SparklineOptions['values'];
+  /** One number a day, oldest first. `loading` while it is read: a card then keeps the room of the line. */
+  history?: SparklineOptions['values'] | 'loading';
   /** The number is out of date: when it was last read. */
   stale?: TimeInput | null;
   loading?: boolean;
@@ -41,31 +44,35 @@ export function metricTree({ label, value, href, tone = 'neutral', change, bette
   }
   const known = !loading && (typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && value.trim() !== '');
   const moved = change && Number.isFinite(change.by) ? change : undefined;
-  const line = (layout ?? (moved || hasValues(history) || loading ? 'card' : 'line')) === 'line';
+  const reading = history === 'loading';
+  const days = reading ? undefined : history;
+  const line = (layout ?? (moved || reading || hasValues(days) || loading ? 'card' : 'line')) === 'line';
   const read = stale && timeWords({ ...stale, format: 'ago' });
   const state = loading ? 'loading' : !known ? 'unavailable' : stale ? 'stale' : 'ok';
   const words = {
     loading: 'Loading…',
     unavailable: 'unavailable',
     stale: `${read ? `updated ${read.text}` : 'update time unknown'} · stale`,
-    ok: line && !moved && !hasValues(history) ? 'no history yet' : '',
+    ok: line && !moved && !reading && !hasValues(days) ? 'no history yet' : '',
   }[state];
 
   // Room for the line, also while there is no number to draw it for: the card keeps its size and its places.
-  const room = !line && (hasValues(history) || (loading && layout !== 'card'));
+  const room = !line && (reading || hasValues(days) || (loading && layout !== 'card'));
 
   const trend: El[] = [];
   if (state === 'ok' && moved) {
     const { by } = moved;
     const since = textOf(moved.since);
+    // 0.1 + 0.2 is 0.3 here.
+    const amount = textOf(moved.amount) || String(Number(Math.abs(by).toPrecision(12)));
     const verdict = by === 0 || !better ? '' : by > 0 === (better === 'up') ? ', better' : ', worse';
     trend.push(
       el('span', [['data-part', 'trend'], ['aria-hidden', 'true']], [
         ...(by === 0 ? [] : [iconTree(by > 0 ? 'trending-up' : 'trending-down')]),
-        el('span', [], by === 0 ? 'no change' : String(Math.abs(by))),
+        el('span', [], by === 0 ? 'no change' : amount),
         el('span', [['data-part', 'since']], since),
       ]),
-      el('span', [['data-part', 'spoken']], `${by === 0 ? 'no change' : `${by > 0 ? 'up' : 'down'} ${Math.abs(by)}`} ${since}${verdict}`),
+      el('span', [['data-part', 'spoken']], `${by === 0 ? 'no change' : `${by > 0 ? 'up' : 'down'} ${amount}`} ${since}${verdict}`),
     );
   }
   const below = [better === 'down' ? 'lower is better' : '', textOf(note)].filter(Boolean).join(' · ');
@@ -83,7 +90,7 @@ export function metricTree({ label, value, href, tone = 'neutral', change, bette
         ...trend,
         ...(words ? [el('span', [['data-part', 'state']], words)] : []),
       ]),
-      ...(!room ? [] : known ? [sparklineTree({ values: history, tone: stale ? 'muted' : tone })] : [el('span', [['class', 'dodd-sparkline']], [])]),
+      ...(!room ? [] : known ? [sparklineTree({ values: days, loading: reading, tone: stale ? 'muted' : tone })] : [el('span', [['class', 'dodd-sparkline']], [])]),
       ...(below ? [el('span', [['data-part', 'note']], below)] : []),
     ],
   );
