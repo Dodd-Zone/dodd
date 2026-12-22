@@ -1399,17 +1399,19 @@ shared with the acceptance runner.
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
 
-**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch, and keeps the
-pictures they take for 7 days:
+**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
+file, and keeps the pictures they take for 7 days:
 
 ```bash
-gh workflow run browser-specs.yml --ref <branch> -f specs=ui-rows,08-settings
+gh workflow run browser-specs.yml --ref <branch> -f specs=outside-pictures,08-settings
 gh run download <run> -n browser-specs -D <folder>
 ```
 
-A spec saves a picture with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
-`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no check of
-a pull request: only `ci` tests everything.
+Most specs save a picture only when they fail. A spec saves one with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
+`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no
+test of a pull request: only `ci` tests everything. But it does count on its commit. While it runs, and for good when it
+failed, `evidence.mjs check` refuses that commit, and so does the council's PASS. So try things out on a branch with a
+commit of its own, and look at the names twice before you start it on a pull request's last commit.
 
 For screenshots run `node apps/control-plane/e2e/run.mjs --serve-only --examples`
 from the checkout. Use the printed `ro` address for populated pages and `empty`

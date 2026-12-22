@@ -7,13 +7,14 @@ name: browser-specs
 #
 # It is its own workflow, not an input of ci.yml: a ci run that leaves its other jobs out would still report
 # the required check `ci-summary` as passed, on a commit nobody tested. This job is no required check and
-# proves nothing about a pull request.
+# proves nothing about a pull request. It can hold one up: evidence.mjs check, and so the council's PASS, refuse
+# a commit with any unfinished or failed check, this one included.
 # The names go through env, never into the script. Several runs, also of one commit, go side by side.
 on:
   workflow_dispatch:
     inputs:
       specs:
-        description: Parts of the names of files in apps/control-plane/e2e/specs, with commas between them (ui-rows,08-settings)
+        description: Parts of the names of files in apps/control-plane/e2e/specs, with commas between them (outside-pictures,08-settings)
         type: string
         required: true
 
@@ -37,7 +38,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Native modules
         run: node ops/scripts/ensure-native.mjs
+      # Its own limit, below the job's: a job that runs out of time is cancelled and uploads nothing.
       - name: Browser specs
+        timeout-minutes: 10
         env:
           SPECS: ${{ inputs.specs }}
         run: node apps/control-plane/e2e/run.mjs --only="$SPECS" --out "$RUNNER_TEMP/browser-specs"
