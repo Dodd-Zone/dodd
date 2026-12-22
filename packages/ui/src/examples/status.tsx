@@ -70,10 +70,13 @@ const tags: Example[] = [
 const marks: Example[] = [
   example('Owner mark', 'me', <OwnerMark owner="me" />),
   example('Owner mark', 'agent', <OwnerMark owner="agent" />),
+  example('Owner mark', 'unknown', <OwnerMark owner="somebody" />),
   example('Owner mark', 'agent, read-only', <OwnerMark owner="agent" readOnly />),
-  example('Working now', 'live', <WorkingNow href="#session" startedAt="2026-12-22T10:00:40Z" now={NOW} />),
-  example('Working now', 'just started', <WorkingNow href="#session" startedAt="2026-12-22T10:04:40Z" now={NOW} />),
-  example('Working now', 'finished', <WorkingNow finishedAt="2026-12-22T09:53:00Z" {...at} />),
+  example('Working now', 'live', <WorkingNow href="#session" startedAt="2026-12-22T10:00:40Z" finishedAt={null} {...at} />),
+  example('Working now', 'just started', <WorkingNow href="#session" startedAt="2026-12-22T10:04:40Z" {...at} />),
+  example('Working now', 'finished', <WorkingNow href="#session" startedAt="2026-12-22T09:00:00Z" finishedAt="2026-12-22T09:53:00Z" {...at} />),
+  example('Working now', 'finished, time unknown', <WorkingNow finishedAt="soon" {...at} />),
+  example('Working now', 'unknown', <WorkingNow href="#session" startedAt={null} {...at} />),
   example('Risk mark', 'posts publicly', <RiskMark risk="public" />),
   example('Risk mark', 'writes outside', <RiskMark risk="outside" />),
 ];
@@ -100,6 +103,8 @@ const times: Example[] = [
   time('clock tomorrow', { value: '2026-12-22T23:00:00Z', format: 'clock' }),
   time('clock on a date', { value: '2026-12-28T04:00:00Z', format: 'clock' }),
   time('clock soon', { value: '2026-12-22T10:23:00Z', format: 'clock' }),
+  time('due earlier today', { value: '2026-12-22T07:30:00Z', format: 'due' }),
+  time('ago, clocks apart', { value: '2026-12-22T10:08:00Z', format: 'ago' }),
   time('waited', { value: '2026-12-20T08:00:00Z', format: 'waited' }),
   time('inside a link', { value: '2026-12-22T07:00:00Z', exact: false }),
   time('unreadable', { value: 'next Tuesday' }),
@@ -107,6 +112,6 @@ const times: Example[] = [
 ];
 
 /** Example ids the browser tests press; the link reports itself. */
-const live = example('Working now', 'router link', <WorkingNow href="#session" startedAt="2026-12-22T09:00:00Z" now={NOW} as={(props) => <a {...props} onClick={() => emit('session')} />} />);
+const live = example('Working now', 'router link', <WorkingNow href="#session" startedAt="2026-12-22T09:00:00Z" {...at} as={(props) => <a {...props} onClick={() => emit('session')} />} />);
 
 export const statusExamples: readonly Example[] = [...statuses, ...badges, ...keys, ...tags, ...marks, live, ...times];

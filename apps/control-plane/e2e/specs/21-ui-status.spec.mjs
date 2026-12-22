@@ -36,6 +36,14 @@ describe("Status and labels", { concurrency: true }, () => {
     assert.equal(await ex("working-now", "finished").getByRole("link").count(), 0);
   });
 
+  check("Working now keeps its blue on hover, with a thicker underline", async ({ ex }) => {
+    const link = ex("working-now", "live").getByRole("link");
+    const look = async () => [await style(link, "color"), await style(link.locator("[data-part=label]"), "textDecorationThickness")];
+    assert.deepEqual(await look(), [rgb("blue"), "auto"]);
+    await link.hover();
+    assert.deepEqual(await look(), [rgb("blue"), "2px"]);
+  });
+
   check("forced colours keep an edge around badges and tags", async ({ ex }) => {
     const badge = ex("count-badge", "amber").locator(".dodd-count-badge");
     assert.deepEqual([await style(badge, "borderTopStyle"), await style(badge, "borderTopWidth")], ["solid", "1px"]);
@@ -86,6 +94,29 @@ describe("Time", { concurrency: true }, () => {
     await example.locator(".ex-name").tap();
     await tip.waitFor({ state: "hidden" });
   }, { view: "phone" });
+
+  check("pen: the tip comes with the tap, not before it", async ({ page, ex }) => {
+    const example = ex("time", "hours-ago");
+    const [control, tip] = [example.getByRole("button"), example.locator(".dodd-tip")];
+    await control.scrollIntoViewIfNeeded();
+    const { x, y } = await control.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const pen = (type, dx = 5) => cdp.send("Input.dispatchMouseEvent", { type, x: x + dx, y: y + 5, pointerType: "pen", button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+    await control.evaluate((el) => {
+      globalThis.pointers = [];
+      // Chromium follows a change of the layout with a mouse event of its own at the same place; a pen has none.
+      for (const type of ["pointerover", "pointerout"]) window.addEventListener(type, (e) => { if (e.pointerType === "mouse") e.stopImmediatePropagation(); }, true);
+      el.addEventListener("pointerover", (e) => globalThis.pointers.push(e.pointerType));
+      el.parentElement.querySelector(".dodd-tip").addEventListener("beforetoggle", (e) => globalThis.pointers.push(e.newState));
+    });
+    await pen("mouseMoved");
+    await pen("mousePressed");
+    assert.ok(!(await tip.isVisible()));
+    await pen("mouseReleased");
+    assert.ok(await tip.isVisible());
+    await pen("mouseMoved", -200);
+    assert.deepEqual(await page.evaluate(() => globalThis.pointers), ["pen", "open"]);
+  });
 
   check("plain HTML, no script: hover, keyboard focus and a tap show it", async ({ page, plain }) => {
     const example = plain("time", "hours-ago");

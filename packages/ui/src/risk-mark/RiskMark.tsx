@@ -14,6 +14,7 @@ export interface RiskMarkProps {
 
 /** Risk mark: what a decision does beyond the workspace. Style it with `risk-mark.css`. */
 export function RiskMark({ risk, className }: RiskMarkProps): ReactElement {
+  if (!Object.hasOwn(RISKS, risk)) throw new Error(`unknown risk: ${String(risk)}`);
   const { icon, label } = RISKS[risk];
   return (
     <span className={className ? `dodd-risk-mark ${className}` : 'dodd-risk-mark'} data-risk={risk}>

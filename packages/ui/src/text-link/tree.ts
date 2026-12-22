@@ -21,7 +21,8 @@ export interface TextLinkOptions {
 const ICONS: Partial<Record<TextLinkKind, IconName>> = { external: 'external-link', page: 'arrows-maximize', more: 'chevron-right' };
 
 /** False for an address that could run code (`javascript:`, `data:`): only relative, http(s) and mailto links are drawn as links. */
-export function isSafeHref(href: string): boolean {
+export function isSafeHref(href: unknown): href is string {
+  if (typeof href !== 'string') return false;
   // Browsers skip control characters and spaces when they read the scheme, so they are dropped first.
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href.replace(/[\u0000-\u0020\u007f-\u009f]/g, ''))?.[1];
   return scheme === undefined || /^(?:https?|mailto)$/i.test(scheme);

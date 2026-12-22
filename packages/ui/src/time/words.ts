@@ -1,14 +1,14 @@
 // The words for a moment or a day, seen from `now` in one time zone. Pure: no clock and no zone of its own.
 
 /**
- * `relative` "3h ago", "in 3 days"; `due` "Today", "3 days overdue"; `agenda` "Tomorrow", "Wed 23 Dec"; `date` "24 Dec";
+ * `relative` "3h ago", "in 3 days"; `ago` the same for what has happened, never "in …"; `due` "Today", "3 days overdue", "2h overdue"; `agenda` "Tomorrow", "Wed 23 Dec"; `date` "24 Dec";
  * `clock` "tomorrow 03:00", "28 Dec 08:00", and "in 18 min" for what is less than an hour ahead; `waited` "waited 2 days".
  */
-export const TIME_FORMATS = ['relative', 'due', 'agenda', 'date', 'clock', 'waited'] as const;
+export const TIME_FORMATS = ['relative', 'ago', 'due', 'agenda', 'date', 'clock', 'waited'] as const;
 export type TimeFormat = (typeof TIME_FORMATS)[number];
 
 export interface TimeInput {
-  /** A plain date, "2026-12-24", which is that day in every zone; or a moment: a Date, epoch milliseconds, or an ISO string with its offset. */
+  /** A plain date, "2026-12-24", which is that day in every zone; or a moment: a Date, epoch milliseconds, or an ISO string with its offset, also as git prints it (+0400). */
   value: Date | string | number | null | undefined;
   /** The current moment, from the host. */
   now: Date | string | number;
@@ -31,6 +31,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
+/** How far ahead of `now` something that has happened may lie: two clocks never quite agree. */
+const SKEW = 5 * MINUTE;
 const FIRST = Date.UTC(1000, 0, 2);
 const LAST = Date.UTC(9999, 11, 30);
 
@@ -43,6 +45,8 @@ interface Point {
 
 const zones = new Map<string, Intl.DateTimeFormat>();
 function zoneFormat(timeZone: string): Intl.DateTimeFormat | undefined {
+  // Without a zone Intl takes the machine's, and the server and the browser would say different things.
+  if (typeof timeZone !== 'string') return undefined;
   let format = zones.get(timeZone);
   if (!format) {
     try {
@@ -67,8 +71,8 @@ function instant(value: unknown): number | undefined {
   if (value instanceof Date) ms = value.getTime();
   else if (typeof value === 'number') ms = value;
   else if (typeof value === 'string') {
-    const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))$/.exec(value.trim());
-    if (iso && dayNumber(iso[1]) !== undefined) ms = Date.parse(`${iso[1]}T${iso[2]}`);
+    const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?) ?(Z|[+-]\d{2}:?\d{2})$/.exec(value.trim());
+    if (iso && dayNumber(iso[1]) !== undefined) ms = Date.parse(`${iso[1]}T${iso[2]}${iso[3].replace(/(\d\d)(\d\d)$/, '$1:$2')}`);
   }
   return ms >= FIRST && ms <= LAST ? ms : undefined;
 }
@@ -121,7 +125,7 @@ export function elapsed(from: TimeInput['value'], now: TimeInput['now']): string
   return minutes > 0 ? hours(minutes, 0) : undefined;
 }
 
-/** The words for a time, or undefined when the value, `now` or the zone cannot be read. */
+/** The words for a time, or undefined when the value, `now` or the zone cannot be read, or when `ago` or `waited` lies ahead. */
 export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInput): TimeWords | undefined {
   if (!TIME_FORMATS.includes(format)) throw new Error(`unknown time format: ${String(format)}`);
   const then = point(value, timeZone);
@@ -131,12 +135,14 @@ export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInp
   const ms = then.at === undefined ? undefined : then.at - today.at!;
   // Minutes ahead are rounded up and minutes behind down, so neither says more has passed than has.
   const minutes = ms === undefined ? undefined : ms > 0 ? Math.ceil(ms / MINUTE) : -Math.floor(-ms / MINUTE) || 0;
+  if ((format === 'ago' || format === 'waited') && (ms === undefined ? distance > 0 : ms > SKEW)) return undefined;
   const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
 
   let text: string;
   let tone: TimeWords['tone'] = 'normal';
-  if ((format === 'due' || format === 'agenda') && distance < 0) {
-    [text, tone] = [`${count(-distance, 'day')} overdue`, 'attention'];
+  if ((format === 'due' || format === 'agenda') && (ms === undefined ? distance < 0 : ms < 0)) {
+    const passed = minutes === undefined ? undefined : hours(Math.max(1, -minutes), distance);
+    [text, tone] = [`${passed ?? count(-distance, 'day')} overdue`, 'attention'];
   } else if (format === 'due') {
     text = distance < 2 ? capital(nearDay(distance)!) : `in ${days(distance)}`;
   } else if (format === 'agenda') {
@@ -151,7 +157,7 @@ export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInp
     const passed = minutes === undefined ? undefined : hours(Math.max(1, -minutes), distance);
     [text, tone] = [`waited ${passed ?? (distance < 0 ? count(-distance, 'day') : 'less than a day')}`, 'muted'];
   } else {
-    text = relative(distance, minutes);
+    text = relative(distance, format === 'ago' && ms !== undefined && ms > 0 ? 0 : minutes);
   }
   return {
     text,
