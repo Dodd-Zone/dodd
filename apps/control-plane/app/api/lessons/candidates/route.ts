@@ -21,6 +21,10 @@ const list = (v: unknown) =>
 //   reject  keeps it in the queue as rejected, so it is not offered again
 //   admit   offers a held-back candidate now, over the weekly budget (it counts in the window)
 // 400 with the validation errors when the lesson would not validate.
+export async function POST(req: Request) {
+  return recordingDecision(decide, candidateDecided)(req, undefined);
+}
+
 async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
@@ -89,5 +93,3 @@ async function decide(req: Request) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
-
-export const POST = recordingDecision(decide, candidateDecided);

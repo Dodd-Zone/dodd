@@ -30,6 +30,10 @@ import { makeLogger } from "@/lib/logger";
 const log = makeLogger("proposals");
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
+export async function POST(req: Request) {
+  return recordingDecision(decide, proposalDecided)(req, undefined);
+}
+
 async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
@@ -111,5 +115,3 @@ async function decide(req: Request) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
-
-export const POST = recordingDecision(decide, proposalDecided);

@@ -46,6 +46,10 @@ const bad = (error: string) => NextResponse.json({ error, code: "bad-request" },
 //   approve-restore  { group, toRevision, expectedApprovedDigest, expectedTargetDigest, confirmed: true }  owner click
 //   request-restore  { group, toRevision }                                                       any local caller; approves nothing
 // 403 browser-only without an owner click; 409 stale | paused | exists | unavailable; 422 invalid; 503 busy.
+export async function POST(req: Request) {
+  return recordingDecision(decide, activationDecided)(req, undefined);
+}
+
 async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
@@ -82,5 +86,3 @@ async function decide(req: Request) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500, headers });
   }
 }
-
-export const POST = recordingDecision(decide, activationDecided);

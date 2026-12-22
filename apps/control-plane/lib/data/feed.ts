@@ -32,11 +32,14 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
   const source = feedSources(query);
   const windows = feedWindows(query, now);
   let feed!: Feed;
-  for (const lower of windows) {
-    const unread: FeedUnread[] = [];
-    const sessions = source.sessions ? await sessionRows(lower, now, unread) : [];
+  let sessions: Awaited<ReturnType<typeof sessionRows>> | undefined;
+  for (const [step, lower] of windows.entries()) {
+    // Listing sessions starts a reader for each agent: once for the first window, and once for all of
+    // them when a page needs more (a rare filter), never once for every step.
+    if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
+    const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
-    const drafts = [...sessions, ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, unread) : []), ...(source.log ? logRows(lower, unread) : [])];
+    const drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, unread) : []), ...(source.log ? logRows(lower, unread) : [])];
     feed = buildFeed(drafts, unread, query, projects(unread), now, lower);
     if (feed.next) break;
   }
@@ -103,7 +106,8 @@ function runRows(lower: string, unread: FeedUnread[]): FeedDraft[] {
 
 interface ListedSession { sessionId?: string; startTime?: string | null; mtime?: string; label?: string | null; job?: unknown; isJunk?: boolean }
 
-async function sessionRows(lower: string, now: Date, unread: FeedUnread[]): Promise<FeedDraft[]> {
+async function sessionRows(lower: string, now: Date): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] }> {
+  const unread: FeedUnread[] = [];
   const days = Math.ceil((now.getTime() - Date.parse(lower)) / DAY) + 1;
   // The reader narrows by the transcript's last change, which is never before the session's start.
   const args = [...(Date.parse(lower) > 0 ? ["--since", `${days}d`] : []), "--limit", "100000"];
@@ -127,7 +131,7 @@ async function sessionRows(lower: string, now: Date, unread: FeedUnread[]): Prom
       failed(agent.label);
     }
   }));
-  return feedSessionRows(rows);
+  return { rows: feedSessionRows(rows), unread };
 }
 
 function releaseRows(unread: FeedUnread[]): FeedDraft[] {

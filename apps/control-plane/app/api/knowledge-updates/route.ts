@@ -14,6 +14,10 @@ export async function GET(request: Request) {
     : { action: "list", project: query.get("project") }, WORKSPACE_ROOT);
   return NextResponse.json(result.body, { status: result.status, headers });
 }
+export async function POST(request: Request) {
+  return recordingDecision(decide, updateDecided)(request, undefined);
+}
+
 async function decide(request: Request) {
   // Existing middleware guards writes. Bound streamed JSON before parsing it. Only the
   // dashboard page's own request (same-origin browser, trusted host) may apply.
@@ -28,5 +32,3 @@ async function decide(request: Request) {
   } catch { return NextResponse.json({ error: "The request could not be read as JSON" }, { status: 400, headers }); }
   finally { reader.releaseLock(); }
 }
-
-export const POST = recordingDecision(decide, updateDecided);
