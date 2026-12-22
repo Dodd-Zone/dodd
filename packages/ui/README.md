@@ -65,7 +65,7 @@ A component lives in its own folder, `src/<name>/`, and needs no line in `packag
 | `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
 | `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
 
-Every other file stays internal, unless you give it a line in `package.json`. The components that have a line there keep it,
+Every other file is internal: it is not meant to be imported from outside, unless you give it a line in `package.json`. The components that have a line there keep it,
 and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
 self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
 `scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
