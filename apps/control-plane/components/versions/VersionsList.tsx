@@ -49,7 +49,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
         view={view}
         noun={["version", "versions"]}
         fields={{}}
-        layout={{ cells: [56, 56, 152, 128] }}
+        layout={{ cells: [56, 56, 152, 128], wide: true }}
         skeleton={{ rows: 6 }}
         record={{ id, of: (r) => r.id, open }}
         toolbar={{
@@ -72,7 +72,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
               key={r.id} {...link(r.id)} title={r.name} note={note}
               meta={[
                 <span key="installed" data-part="version"><span className="sr-only">Installed </span>{r.installed ?? "–"}</span>,
-                r.newest || r.newestNote ? <span key="newest" data-part="version" data-newer={r.newer ? "" : undefined}><span className="sr-only">Newest release </span>{r.newest ?? r.newestNote}</span> : null,
+                r.newest || r.newestNote ? <span key="newest" data-part={r.newest ? "version" : undefined} data-newer={r.newer ? "" : undefined}><span className="sr-only">Newest release </span>{r.newest ?? r.newestNote}</span> : null,
                 <Status key="state" kind={r.state.kind} label={r.state.label} />,
                 r.facts,
               ]}
@@ -105,18 +105,20 @@ function VersionPanel({ id, page, presses, onClose }: { id: string; page: Versio
   const given = page.rows.find((r) => r.id === id);
   const row = given && afterSwitch(given, presses[id]);
   const about = page.about[id];
+  const title = about?.kind === "pack" ? about.pack.label : row?.name ?? id;
+  const said = presses[id]?.message;
+  // What a pack that does not run says of itself already has the reasons.
+  const reasons = about?.kind === "unavailable" ? "" : row?.reasons.join(". ") ?? "";
   return (
     <RegisterInspector
-      mode={useSplitMode()} onClose={onClose} backLabel="Versions" recordKey={id === CORE_ID ? undefined : id}
+      mode={useSplitMode()} onClose={onClose} backLabel="Versions" recordKey={id === CORE_ID || id === title ? undefined : id}
       tag={row ? <Status kind={row.state.kind} label={row.state.label} /> : null}
-      title={about?.kind === "pack" ? about.pack.label : row?.name ?? id}
+      title={title}
       meta={row ? row.installed ? `Version ${row.installed}` : "Version not known" : "Not installed"}
     >
       <div className="dodd-versions-panel">
-        {row && (presses[id]?.message || row.reasons.length > 0) ? (
-          <InlineAlert tone={presses[id]?.message && !presses[id].failed ? "info" : "warning"} text={presses[id]?.message ?? row.reasons.join(". ")} />
-        ) : null}
-        {id === CORE_ID && row ? <CoreAbout facts={page.core} newest={row.newest ?? row.newestNote} waiting={row.newer} /> : <PackAboutBody data={about ?? { kind: "missing", id }} />}
+        {said || reasons ? <InlineAlert tone={said && !presses[id].failed ? "info" : "warning"} text={said ?? reasons} /> : null}
+        {id === CORE_ID && row ? <CoreAbout facts={page.core} newest={row.newest ?? row.newestNote} waiting={row.newer} /> : <PackAboutBody data={about ?? { kind: "missing", id }} inList />}
       </div>
     </RegisterInspector>
   );

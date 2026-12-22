@@ -16,15 +16,16 @@
 /* A line of the history is a row that opens, so it has the ground of a row. */
 .dodd-versions .dodd-disclosure > [data-part='header'] { background: none; }
 .dodd-versions .dodd-disclosure > [data-part='header'] > [data-part='detail'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-versions .dodd-disclosure + .dodd-disclosure { margin-top: var(--dodd-space-sm); }
 .dodd-versions .dodd-disclosure .dodd-facts { padding: var(--dodd-space-md) var(--dodd-space-md) var(--dodd-space-lg); }
 
 .dodd-facts { display: grid; gap: var(--dodd-space-sm); margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
 .dodd-facts > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--dodd-space-lg); }
 .dodd-facts dt { color: var(--dodd-color-text-muted); }
 .dodd-facts dd { display: grid; gap: var(--dodd-space-xs); min-width: 0; margin: 0; }
-.dodd-facts [data-part='value'] { display: flex; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-facts [data-part='value'] { display: flex; align-items: center; gap: var(--dodd-space-sm); min-width: 0; }
 .dodd-facts [data-part='value'] > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.dodd-facts [data-mono] > span:first-child { font-family: var(--dodd-type-mono-family); }
+.dodd-facts [data-mono] > span:first-child { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
 .dodd-command { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); padding: var(--dodd-space-sm) var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-sidebar); }
 .dodd-command > code { min-width: 0; color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: pre-wrap; overflow-wrap: anywhere; }

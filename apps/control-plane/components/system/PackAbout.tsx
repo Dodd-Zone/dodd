@@ -26,7 +26,8 @@ function releaseLine(release: { newer: string | null; atTag: string | null; unco
   return { severity: "notice", text: releaseTagText(release) };
 }
 
-export function PackAboutBody({ data }: { data: PackAboutData }) {
+/** `inList`: it stands beside the list, so nothing in it leads back there. */
+export function PackAboutBody({ data, inList }: { data: PackAboutData; inList?: boolean }) {
   if (data.kind === "missing") {
     return (
       <div className="pk-about">
@@ -42,10 +43,12 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
           <b>{off ? "This pack is turned off." : "This pack is installed and its pages are unavailable."}</b>{" "}
           {off ? "It keeps its settings, caches and history, and shows no pages and runs no jobs until it is turned on again." : data.row.reasons.map((r) => r.message).join(" ")}
         </p>
-        <p className="pulse-dim">
-          {off ? "Turn it on with its switch in " : "Its row is in "}
-          <Link href={inVersions(data.row.id)} className="a-link">Versions and updates</Link>.
-        </p>
+        {inList ? null : (
+          <p className="pulse-dim">
+            {off ? "Turn it on with its switch in " : "Its row is in "}
+            <Link href={inVersions(data.row.id)} className="a-link">Versions and updates</Link>.
+          </p>
+        )}
         <dl className="pk-kv">
           <dt>Folder</dt>
           <dd className="pk-path"><code>{data.row.dir}</code><CopyValue value={data.row.dir} label="the folder path" /></dd>
@@ -96,7 +99,7 @@ export function PackAboutBody({ data }: { data: PackAboutData }) {
           <dt>Release</dt>
           <dd><SeverityChip severity={rel.severity} label={rel.text} /></dd>
           <dt>Updates</dt>
-          <dd>Together with the core&apos;s: Update now in <Link href={inVersions(pack.id)} className="a-link">Versions and updates</Link>, or upgrade.mjs.</dd>
+          <dd>Together with the core and every other pack, in one update.</dd>
         </dl>
       </section>
 

@@ -138,9 +138,10 @@ async function run(workspace) {
     }
     const versions = await get("/system?tab=versions");
     const versionsHtml = await versions.text();
+    // The rows reach the browser as data and are drawn there.
     check("a pack that is off and one that is held keep their rows", () => {
       assert.equal(versions.status, 200);
-      for (const id of ["fx-held", CONTRACT_PACK_ID]) assert.ok(versionsHtml.includes(`>${id}<`), id);
+      for (const id of ["fx-held", CONTRACT_PACK_ID]) assert.ok(versionsHtml.includes(`\\"id\\":\\"${id}\\"`), id);
     });
 
     // Warm Today's job list while the pack is off.

@@ -126,7 +126,7 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
   await go(url("&pack=core"));
   await panel(page).getByRole("heading", { name: "Full check" }).waitFor();
   await go(url("&pack=maps"));
-  await panel(page).getByText(/needs|requires/i).first().waitFor();
+  await panel(page).getByText(/outside the tested range/).first().waitFor();
   await go(url("&pack=never-there"));
   await panel(page).getByText("Not installed").first().waitFor();
   // What a pack has, with its links.
@@ -201,7 +201,7 @@ flow("versions.states", desktop, async ({ page, go }) => {
     fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
     await go(url());
     assert.match(await said(page, "worktrees"), /Not checked yet/);
-    await page.getByText("Releases not checked yet").waitFor();
+    await page.locator(".topbar").getByText("Releases not checked yet").waitFor();
   } finally {
     writeUpdate(ws, null);
     writeCheck(ws);
