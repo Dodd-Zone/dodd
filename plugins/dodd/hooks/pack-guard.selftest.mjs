@@ -128,6 +128,9 @@ try {
     ["moving it away", "mv dodd.packs.trust.json old.json"],
     ["deleting it", "rm dodd.packs.trust.json"],
     ["PowerShell deleting it", "Remove-Item .\\dodd.packs.trust.json", "PowerShell"],
+    ["deleting it after a line that ends with a folder", "ls C:\\\\temp\\\\\nrm dodd.packs.trust.json"],
+    ["deleting it after a comment that ends with a folder", "ls # C:\\temp\\\nrm dodd.packs.trust.json"],
+    ["the command after such a line", `echo C:\\\\temp\\\\\ndodd packs trust acme/pack --write ${PLAN}`],
   ]) {
     const r = decide(tool, { command });
     check(`asks before ${name}`, r.decision === "ask" && /pack trust record/.test(r.reason) && !/ \| /.test(r.reason), JSON.stringify(r));
@@ -151,6 +154,7 @@ try {
     ["dodd packs untrust", "dodd packs untrust acme --stop"],
     ["a search for the command", 'grep -rn "packs trust acme/pack --write" docs'],
   ]) check(`${name} does not ask`, silent("Bash", { command }), command);
+  check("a long commit message that names the record does not ask", silent("Bash", { command: `git commit -m "dodd.packs.trust.json ${"word ".repeat(1000)}"` }));
   check("an MCP shell showing the trust preview does not ask", silent("mcp__shell__run", { command: "dodd packs trust acme/pack" }));
   check("an MCP shell taking trust away does not ask", silent("mcp__shell__run", { command: "dodd packs untrust acme" }));
 
@@ -175,6 +179,8 @@ try {
   const long = "word/".repeat(20000);
   for (const [name, tool, input] of [
     ["a long command", "Bash", { command: `rm dodd.packs.trust.json; echo ${long}` }],
+    ["a long command with a substitution", "Bash", { command: `rm $(echo dodd.packs.trust.json); echo ${long}` }],
+    ["a long command over two lines", "Bash", { command: `dodd packs trust acme/pack \\\n  --write ${PLAN}; echo ${long}` }],
     ["a long argument of an MCP call", "mcp__filesystem__write_file", { path: trustFile, content: long }],
     ["a long argument beside an MCP shell command", "mcp__shell__run", { command: TRUST, note: long }],
   ]) check(`asks for the record in ${name}`, /pack trust record/.test(decide(tool, input).reason));

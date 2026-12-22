@@ -654,7 +654,8 @@ const shellStateReason = (text) =>
           : SHELL_PROJECT_GRANT_RES.some((re) => re.test(text)) ? PROJECT_GRANT_REASON : "";
 /**
  * The pack trust record comes last: a call that also has another reason asks for that one, as without the record.
- * A call longer than LAST_MAX asks about the record at once, since the checks in between can take long on a long text.
+ * A call longer than LAST_MAX that names the record asks at once, a read included: the checks in between can take long
+ * on a long text.
  */
 const namesTrust = (text) => SHELL_TRUST_RES.some((re) => re.test(text));
 const LAST_MAX = 4000;
@@ -845,12 +846,15 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // runs: naming the state anywhere in such a command asks. Commit and PR messages
     // (their `"$(cat <<'EOF' ...)"` form too) are prose and left out; other heredocs stay.
     const runs = emptyMessages(full);
+    const powershell = tool === "PowerShell";
+    // A `packs ... --write` may go on in the next line (`\`, in PowerShell a backtick): the text with such lines as one.
+    const joined = (text) => text.replace(powershell ? /`\r?\n/g : /\\\r?\n/g, " ");
+    if (full.length > LAST_MAX && namesTrust(unquote(joined(runs)))) return TRUST_REASON;
     const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) : "";
     if (hidden) return hidden;
     const text = commandSkeleton(full);
     const skeleton = unquote(text);
     const segments = segmentsOf(text).map(unquote);
-    const powershell = tool === "PowerShell";
     // Fixture cleanup after a directory change can remove state in the
     // original cwd if the change failed. Keep the ordinary standalone and
     // git index cases separate. Only Q53 can establish a disposable chain.
@@ -867,12 +871,10 @@ function approvalGuard(input, ws, cwd, env = process.env) {
       : into >= 0 && segments.slice(into + 1).some((s) => s.trim() && !readOnlySegment(s)) ? shellStateReason(segments[into]) : "";
     // Q53: a literal file command on a temp or worktree copy, clear of the live workspace, does not ask.
     if (state && !fileProgramRelief(full, powershell, cwd, ws, env)) return state;
-    // A `packs ... --write` may go on in the next line (`\`, in PowerShell a backtick): read those lines as one.
-    const joined = text.replace(powershell ? /`\r?\n/g : /\\\r?\n/g, " ");
-    const whole = joined === text ? segments : segmentsOf(joined).map(unquote);
+    // Both ways to read the lines count: the end of a line can look like `\` and not be one.
+    const whole = joined(text) === text ? segments : [...segments, ...segmentsOf(joined(text)).map(unquote)];
     if (whole.some((s) => SHELL_LOCK_RES[1].test(s) && !readOnlySegment(s))) return LOCK_REASON;
     const trust = (SHELL_INDIRECT_RE.test(runs) && namesTrust(unquote(runs))) || whole.some((s) => namesTrust(s) && !readOnlySegment(s));
-    if (trust && full.length > LAST_MAX) return TRUST_REASON;
     const grant = grantCommandReason(full, text, powershell, ws);
     if (grant) return grant;
     if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
