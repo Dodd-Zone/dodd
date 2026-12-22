@@ -725,7 +725,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   const SIGNS = [
     /\b(?:toHtml|escapeText)\b/, // writes a tree or a text as HTML
     /dangerouslySetInnerHTML|\b(?:inner|outer)HTML\b|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|DOMParser|\bsrcdoc\b|document\.write/i, // hands HTML to the browser
-    /[`'"]<\/?[a-z]/i, // a tag as text
+    /[`'"]<(?:\/?[a-z]|\$\{)/i, // a tag as text
     /\bnew URL\(|javascript:|https\?/, // judges an address
   ];
   const withoutComments = (text) => text.replace(/\/\*[^]*?\*\//g, '').replace(/(^|[\s;{}(,])\/\/[^\n]*/g, '$1');
@@ -738,7 +738,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   check('html builders: every file of packages/ui that builds HTML or judges an address is T1 (else add it to "html-builder" in .github/path-map.json)', missing.length === 0, missing);
   for (const p of ['html.ts', 'new-part/html.ts', 'new-part/tree.ts', 'document/hold.ts', 'document/pictures.ts', 'document/watch.ts', 'document/Document.tsx']) check(`html builders: ${p} is T1`, tierOf(`packages/ui/src/${p}`) === 'T1');
   for (const p of ['button/Button.tsx', 'button/button.css', 'new-part/index.ts', 'new-part/NewPart.tsx']) check(`html builders: ${p} is not taken by the rule`, classifyPath(`packages/ui/src/${p}`, { path: `packages/ui/src/${p}`, status: 'modified' }).rule !== 'html-builder');
-  for (const text of ['return toHtml(tree);', '<p dangerouslySetInnerHTML={x} />', 'node.innerHTML = x;', 'const END = "</div>";', 'const a = `<b>${x}</b>`;', 'return new URL(href).protocol;', 'if (/^https?:/.test(href)) open(href);']) check(`html builders: found under any name: ${text}`, buildsHtml(text));
+  for (const text of ['return toHtml(tree);', '<p dangerouslySetInnerHTML={x} />', 'node.innerHTML = x;', 'const END = "</div>";', 'const a = `<b>${x}</b>`;', 'return `<${tag}>${inner}</${tag}>`;', 'return new URL(href).protocol;', 'if (/^https?:/.test(href)) open(href);']) check(`html builders: found under any name: ${text}`, buildsHtml(text));
   for (const text of ['// toHtml writes this\nexport const a = 1;', '/** Style the `<button>` here. */\nexport const a = 1;', 'return <button type="button">{label}</button>;']) check(`html builders: not taken for one: ${text.slice(0, 40)}`, !buildsHtml(text), text);
 }
 
