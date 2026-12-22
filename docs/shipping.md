@@ -177,7 +177,8 @@ node ops/scripts/review-tier.mjs --base <ref> --head <ref> [--cwd <repo>]
 node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
 ```
 
-It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor }`.
+It prints `{ tier, reasons[], files: [{ path, class, tier, rule }], source, floor, review, ci }`
+(`review`: "Which review a change needs" below; `ci`: the CI groups the map selects).
 `source` names the exact `baseSha`, `headSha` and `mergeBase` the result was
 computed on. Exit 0 means classified; exit 2 means a usage, read or data error (an
 unknown ref, a gh failure, an incomplete file list or tree, a file record with an
@@ -188,8 +189,12 @@ diff is the highest tier of its files:
 | Tier | Paths |
 |---|---|
 | T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), verified test files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `selftest.*`) and fixture data (`fixtures/**` JSON, text, CSV, Markdown or images), and pure visual CSS or an SVG under `docs/` |
-| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
+| T1 critical | CI workflows and actions, package manifests (one exception, below), lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
 | T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
+
+**A manifest that only exports more is T2.** The `package.json` of a package with `"private": true` on both sides is T2 when nothing but
+`exports` changed and every target that is new or changed is a file of that package at the head. Both texts are read. Any other key, the root manifest, a
+new pattern (`*`), a new, deleted or renamed manifest, and anything that cannot be read or is unclear stay T1.
 
 **Spelling.** A path is classified as the file system would read it, and never lighter. The classifier drops `.` segments
 (`ops/scripts/./review-tier.mjs` is `ops/scripts/review-tier.mjs`; `..`, empty segments and absolute paths are exit 2). The
@@ -233,6 +238,45 @@ and new path, so moving code into `docs/` stays T2. A diff with no files is T2.
 least T2; to switch T3 off for good, set `DEFAULT_FLOOR` in the script to `'T2'`.
 A floor can raise a tier, never lower one. Run `node ops/scripts/review-tier.selftest.mjs`
 after changing a rule.
+
+### Which review a change needs
+
+`review-tier.mjs --pr` also answers this, in `review: { needed, reasons[] }`:
+
+| `needed` | When | What a PASS needs |
+|---|---|---|
+| `full` | A T1 file, an author who is not one of our own accounts, a fork, or a rule that is missing or cannot be used | two reviewers (two scores) |
+| `one` | Everything else | one reviewer, one round |
+| `none` | A small change (below) | no review where that is switched on, else one |
+
+- **The rule comes from the base commit.** The limits and our own accounts are data in `.github/review-rule.json` (`lib/review-gate.mjs` reads them); the
+  classifier is the one of the checkout that runs. A PR that changes the rule, the map or the code is judged by the old rule and is T1.
+- **An error is never a lighter answer.** When GitHub does not answer, the command exits 2 and prints nothing; a rule that is missing at the base is `full`
+  (merge `stage` into an older branch).
+- **The whole PR counts**, against its base. A stacked PR counts with what is below it: `full` when anything between `stage` and its head is T1,
+  else `one`. A PR that was stacked before is not small either.
+- **A small change** goes into `stage`, has no T1 file, at most 150 changed lines (documentation and changelog count too), and either a new check in a test or
+  only documentation, tests and CSS. All its commits are from our own accounts. Tests may only be added to: a removed, moved, changed or skipped test line, or
+  changed test data, needs a review, also when only tests change. So do instructions for agents and the files that steer checks (`never` in the rule file).
+- **What landed:** `node ops/scripts/council-report.mjs` (read-only) lists the last 60 merged PRs with the review each needed, and one in five of
+  the small ones to look at later. That sample is chosen by the merge commit, so nobody knows it before the change lands.
+
+### Small changes without a review
+
+Off by default. With `councilSmallChanges: true` in the `updates` module config, the reporter job (`council-queue-reporter`) gives a small change its
+`dodd/council` status after it judged the queue (`council-small.mjs`). The text is exactly `small change, no review needed pr=<n> base=stage@<sha>`; it never says
+PASS, which stands for a review. The job posts it only when
+
+- the PR is open, no draft, from this repository, and its head has no `dodd/council` status (a FIX or HOLD stays);
+- `review-tier.mjs` answers `none`;
+- no check on the head is running or red, `ci-summary`, `leak-scan` and `pr-text` succeeded, and the heavy jobs are attested as for the merge queue;
+- the content check of the machine is clean for that head and base;
+- head and base are the same when they are read again right before the post.
+
+Any doubt or error posts nothing: the PR waits for a review, as before. The reasons are under `small` in the job's `last-run.json`, and
+`small-changes.json` beside it holds the answers that need not be asked again. The queue accepts a PASS or exactly this text, and its own status names such PRs:
+`merge group: council PASS on #7, #9 (no review needed: #9)`. The approval is not carried to a new head; the job judges the new head again.
+To stop one, post a FIX. To stop all, switch the setting off; a status that is already posted keeps counting until its PR gets a FIX or a new commit.
 
 ### Evidence checker
 
@@ -328,7 +372,7 @@ The council records its verdict on a PR's exact head as the `dodd/council` commi
 status, so a check can gate on it without reading text. The council coordinator runs
 `node ops/scripts/council-status.mjs --repo <owner>/<name> --pr <n> --sha <head>
 --state PASS|FIX|HOLD --tier T1 --scores "9/9/8" --round 1`: PASS posts success, FIX
-failure, HOLD pending. The description carries the tier, scores and round and ends with
+failure, HOLD pending. The description carries the tier, the review it stands for (`full review` or `one review`), scores and round and ends with
 the **binding** `pr=<n> base=stage@<40-hex base commit>`: the PR, the branch it targets and
 the base commit the verdict was given against. The script then prints the head's combined
 status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
@@ -361,8 +405,9 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   part of the history the PR merges onto (`council-gate.mjs`, `train.mjs land`).
 - **A PASS also needs the tier and the evidence** (`lib/council-pass.mjs`, both run as child processes of the
   checkout that runs `council-status`, never the PR's). The script computes the tier itself with
-  `review-tier --pr` (the base commit's map, above) and puts it in the description (`PASS T1 ...`; `PASS T1 (computed T3)`
-  when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when
+  `review-tier --pr` (the base commit's map, above) and puts it in the description (`PASS T1 full review ...`; `PASS T1 (computed T3)`
+  when `--tier` is higher). It refuses a PASS when `--tier` is lighter than the computed tier, when a full review (also one asked for with `--tier T1`) names
+  fewer than two scores ("Which review a change needs"), when
   `evidence check --pr <n>` does not pass, when the evidence pack's tier is lighter than the computed tier, or when the PR's
   head or base moved while it checked (the PR is read again right before the post). A tier or evidence tool that cannot
   run is a refusal too. **When the PR changes `.github/workflows/ci.yml`**, the head's file must also pass the **base's** workflow lint
@@ -540,7 +585,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    group (every page of entries is read; a queue too long to read fails closed), because a merge
    commit's subject names a PR but nothing signs it. It posts `dodd/council` success on the group commit, or failure naming the PR (a
    chain that does not reach the base, a commit that is not a PR merge and a group with no PR
-   fail too); on a PR head it posts only a carried PASS. A failed lookup posts nothing and the next run retries; a
+   fail too); on a PR head it posts only a carried PASS and, where it is switched on, the approval of a small change. A failed lookup posts nothing and the next run retries; a
    permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
    it already posted is not posted again, and a failure the app has already posted on the group is never
    flipped back to success by a second run (the status is read again right before posting); the reverse is allowed on
