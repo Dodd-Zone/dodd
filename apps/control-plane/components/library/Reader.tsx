@@ -16,6 +16,7 @@ import { KindChip, StatusBadge } from "@/components/ui/Chips";
 import { LinkPreview } from "@/components/library/LinkPreview";
 import { MetaPanel, type ReaderExtras } from "@/components/library/MetaPanel";
 import { InboxEditor } from "@/components/library/InboxEditor";
+import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
 import { SafeMarkdown } from "@/components/ui/SafeMarkdown";
 import { markReportRead, moveMission } from "@/lib/api-client";
 import { plainText } from "@/lib/format/display";
@@ -308,11 +309,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
                 )}
               </article>
             ) : (
-              <article
-                ref={bodyRef}
-                className="markdown"
-                dangerouslySetInnerHTML={{ __html: render.html }}
-              />
+              <RenderedMarkdown bodyRef={bodyRef} className="markdown" html={render.html} />
             )}
             <Extras kind={kind} extras={extras} onOpen={onOpen} />
           </div>
