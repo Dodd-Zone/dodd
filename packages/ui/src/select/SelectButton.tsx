@@ -38,7 +38,7 @@ export function SelectButton(props: SelectButtonProps): ReactElement {
   const controlRef = useMergedRef(control, ref);
   const named = label === undefined ? undefined : textOr(label, 'Unnamed field');
   const names = useField(component, { ...rest, 'aria-label': textOf(rest['aria-label']) || (named ?? rest['aria-label']) });
-  const { values, choose, posts } = useChosen({ value, defaultValue, name, disabled }, control);
+  const { values, choose, posts } = useChosen({ value, defaultValue, name, disabled, form: rest.form }, control);
   const list = useOptionList({
     options, loading, empty, open, defaultOpen, onOpenChange, values, several, disabled, names, root, control,
     onPick: (pressed) => {

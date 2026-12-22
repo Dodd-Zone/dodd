@@ -8,13 +8,15 @@ interface Chosen {
   defaultValue: unknown;
   name?: string;
   disabled?: boolean;
+  /** The id of a form that is not around it. */
+  form?: string;
 }
 
 /**
  * The chosen values, the host's or its own. `posts` is what a form sees of them: a hidden native select that holds only what is chosen, so
  * submit is the browser's, and the form's own `onChange` hears of a choice.
  */
-export function useChosen({ value, defaultValue, name, disabled }: Chosen, control: RefObject<Element | null>) {
+export function useChosen({ value, defaultValue, name, disabled, form }: Chosen, control: RefObject<Element | null>) {
   const [own, setOwn] = useState(() => valuesOf(defaultValue));
   const [picks, setPicks] = useState(0);
   const select = useRef<HTMLSelectElement>(null);
@@ -30,7 +32,7 @@ export function useChosen({ value, defaultValue, name, disabled }: Chosen, contr
   };
   const posts: ReactElement = (
     // A new one for each choice: its options are then chosen by an attribute, which a form reset keeps.
-    <select key={JSON.stringify(values)} ref={select} name={name} disabled={disabled} multiple hidden defaultValue={values}>
+    <select key={JSON.stringify(values)} ref={select} name={name} form={form} disabled={disabled} multiple hidden defaultValue={values}>
       {values.map((v) => <option key={v} value={v} />)}
     </select>
   );

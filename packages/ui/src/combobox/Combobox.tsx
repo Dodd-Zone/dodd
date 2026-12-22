@@ -45,7 +45,7 @@ export function Combobox(props: ComboboxProps): ReactElement {
   const names = useField('Combobox', rest);
   /** What is typed. Null while nobody types: then the field shows what is chosen. */
   const [text, setText] = useState<string | null>(null);
-  const { values, choose, posts } = useChosen({ value, defaultValue, name, disabled }, control);
+  const { values, choose, posts } = useChosen({ value, defaultValue, name, disabled, form: rest.form }, control);
   const change = (next: string[]) => {
     choose(next);
     if (props.multiple) props.onValueChange?.(next);
@@ -96,11 +96,11 @@ export function Combobox(props: ComboboxProps): ReactElement {
   } as const;
 
   const press = (e: MouseEvent<HTMLElement>) => {
-    if (disabled || (e.target as Element).closest('button')) return;
-    if (e.target !== control.current) return list.toggle(e);
-    if (list.open) return; // the press puts the cursor somewhere
+    const input = control.current;
+    if (!input || input.matches(':disabled') || (e.target as Element).closest('button')) return; // also by a fieldset around it
+    if (list.open && e.target === input) return; // the press puts the cursor somewhere
     list.toggle(e);
-    if (text === null) control.current.select(); // typing takes the place of what is chosen
+    if (!list.open && text === null) input.select(); // typing takes the place of what is chosen
   };
   const remove = (e: MouseEvent, gone: string) => {
     refuseSecondPress(e.nativeEvent); // the next chip takes its place
@@ -133,6 +133,9 @@ export function Combobox(props: ComboboxProps): ReactElement {
           {...typing}
           ref={controlRef}
           disabled={disabled}
+          // Among several the text is empty also when something is chosen.
+          required={rest.required && !(multiple && values.length)}
+          aria-required={names['aria-required'] ?? (rest.required || undefined)}
           // On a phone its sheet has the field that is typed into, so no keyboard comes for this one.
           inputMode={list.phone ? 'none' : rest.inputMode}
           className="dodd-focus"
