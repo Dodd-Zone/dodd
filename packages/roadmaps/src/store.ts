@@ -1147,7 +1147,8 @@ export function syncRoadmap(opts: {
 }): { updatedCount: number; remainingDrifts: number } {
   const rm = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   if (!rm) throw new Error(`Roadmap not found: ${opts.slug}`);
-  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).list());
+  // From the disk, not list(): their status is written into the steps.
+  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).listFromDisk());
   const dir = join(opts.contentDir, "roadmaps", opts.slug);
   let updatedCount = 0;
   for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
