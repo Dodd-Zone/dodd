@@ -43,8 +43,8 @@ or tunnel must forward a loopback Host; a remote-access pack's gateway rewrites 
 JSON), built by `lib/csp.ts`: `script-src 'self'` with a per-request nonce and
 `'strict-dynamic'` (Next stamps the nonce on its own scripts; the root layout is
 dynamic, so every page is rendered per request), `connect-src 'self'`,
-`style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob: https:` (rendered
-Markdown may embed remote images), `object-src 'none'`, `base-uri`, `form-action` and
+`style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob: https:` (a picture from
+another website, once you have pressed its button), `object-src 'none'`, `base-uri`, `form-action` and
 `frame-ancestors 'none'`. An injected `<script>`, an `onclick=` attribute or a
 `javascript:` link has no nonce and is refused by the browser; this is the second
 layer behind the Markdown sanitiser. `DODD_CSP` picks the mode: `report-only` (the
@@ -57,6 +57,18 @@ relative addresses in `href` and `src` (images also allow `data:image/png|jpeg|g
 The address is judged after decoding HTML entities and dropping whitespace and
 control characters, so `javascript&colon;x` and `java<tab>script:x` become `#`;
 `&` is escaped in the attribute (`lib/marked-safe.ts`, `render-safety.selftest.ts`).
+
+**Pictures from other websites.** Rendered Markdown (a document in the Library, a roadmap's notes, a
+project source) asks no other website for a picture until you press its button. In the picture's place
+stands a box with its description, "From example.com" and **Load picture**; a picture inside a line of
+text is a small button with its description, and one inside a link gets its button beside the link.
+Pressing it, by pointer or keyboard, loads that one picture and moves the focus to it. Nothing is
+remembered: after a reload it asks again. When a picture fails the box says "Picture could not be
+loaded" and keeps the button. Pictures from the workspace, built-in `data:` pictures and addresses on
+the dashboard's own host (as the browser knows it, so also through a tunnel) load as usual. With
+`DODD_CSP=enforce` only `https:` pictures can load, as `img-src` says; an `http:` one reports that it
+could not be loaded. The code is `lib/outside-pictures.ts`, used through
+`components/ui/RenderedMarkdown.tsx`, the only component that puts rendered Markdown into a page.
 
 ## Layout
 
@@ -1444,6 +1456,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 16 | `shell`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-6, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
+| 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
