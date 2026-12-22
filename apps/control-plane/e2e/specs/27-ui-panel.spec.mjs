@@ -393,7 +393,7 @@ describe("Side panel", { concurrency: true }, () => {
       if (name !== "phone-title-in-the-top-bar") assert.ok(near((await box(footer)).bottom, bar.y), `${name}: right above the tab bar`);
     }
     const alone = ex("side-panel", "phone-title-in-the-top-bar").locator(".dodd-panel");
-    assert.deepEqual([await alone.getByRole("heading", { level: 2 }).count(), await alone.getAttribute("aria-label")], [0, "Verify webhook retry backoff limits"], "one title, and the panel still has its name");
+    assert.deepEqual([await alone.locator("> [data-part=header]").getByRole("heading").count(), await alone.getAttribute("aria-label")], [0, "Verify webhook retry backoff limits"], "one title, and the panel still has its name");
     // A keyboard of 300px: the browser makes only the visible part of the window smaller.
     const lift = () => ex("side-panel", "page-on-a-phone").locator(".dodd-panel > [data-part=footer]").evaluate((e) => getComputedStyle(e).bottom);
     assert.equal(await lift(), "56px");
@@ -530,8 +530,8 @@ describe("Side panel", { concurrency: true }, () => {
     }, { view });
   }
 
-  check("sections: the words of a quiet button end where the section ends", async ({ ex }) => {
-    const section = ex("side-panel", "task").locator(".dodd-panel-section").filter({ has: ex("side-panel", "task").getByRole("heading", { name: "Notes and brief" }) });
+  check("sections: the words of a quiet button end where the section ends", async ({ page, ex }) => {
+    const section = ex("side-panel", "task").locator(".dodd-panel-section").filter({ has: page.getByRole("heading", { name: "Notes and brief" }) });
     const [header, words] = [await box(section.locator(".dodd-section-header")), await box(section.getByRole("button", { name: "Edit" }).locator("[data-part=label]").first())];
     assert.ok(near(words.right, header.right), JSON.stringify([header, words]));
   });
@@ -572,12 +572,13 @@ describe("Side panel", { concurrency: true }, () => {
     await tab("Summary").click();
     assert.equal(await live.getByRole("textbox", { name: "Note" }).inputValue(), "Kept");
     assert.equal((await events()).length, 6);
-    await live.evaluate((e) => { e.dir = "rtl"; });
-    for (const [key, name] of [["ArrowLeft", "Compare files"], ["ArrowRight", "Summary"], ["ArrowRight", "Compare files"]]) {
+    const three = ex("local-tabs", "with-counts");
+    await three.evaluate((e) => { e.dir = "rtl"; });
+    await three.getByRole("tab").first().focus();
+    for (const [key, to] of [["ArrowLeft", 1], ["ArrowLeft", 2], ["ArrowLeft", 0], ["ArrowRight", 2], ["ArrowRight", 1]]) {
       await page.keyboard.press(key);
-      await hasFocus(tab(name), `${key}, from right to left`);
+      await hasFocus(three.getByRole("tab").nth(to), `${key}, from right to left`);
     }
-    await live.evaluate((e) => { e.dir = ""; });
     assert.equal(await style(tab("Summary"), "borderBottomColor"), rgb("emerald"));
     const still = plain("local-tabs", "two-views");
     assert.deepEqual([await still.getByText("3 files").isVisible(), await still.getByText("The summary").isVisible()], [true, false]);
