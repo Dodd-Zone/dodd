@@ -27,7 +27,8 @@ export const around = (token) => [
   ["as a path segment", `https://git.example.org/a/${token}/b`],
   ["at the end of a sentence", `It printed ${token}.`],
   ["before a comma", `It printed ${token}, then stopped`],
-  ["in brackets", `(${token}) [${token}] <${token}>`],
+  ["in brackets", `see [the value](${token})`],
+  ["in angle brackets", `see <${token}>`],
 ];
 
 /** The token cut after each character of its value, from the first that says it is a JWT. */
