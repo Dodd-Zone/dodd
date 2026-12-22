@@ -1267,6 +1267,11 @@ The read never waits for Inbound, whose requests are at none of these places; a 
 loaded is named in `unread`, and `partial` is then true. So is any other source that can't be
 read.
 
+The waiting items come from the read the shared counter keeps (`GET /api/counts`): read again
+when a file it came from changes, at most 30 seconds old, and never kept when a store failed.
+The roadmaps' steps are kept until a roadmap or task file changes. Which sessions work is read
+on every request, from the records written in the last 10 minutes and their parents.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the

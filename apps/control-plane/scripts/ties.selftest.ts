@@ -118,7 +118,7 @@ async function main() {
     assert.deepEqual(sessions(ties.steps["first/b"].working), [parent]);
     assert.deepEqual(sessions(ties.steps["second/z"].working), [other]);
     assert.equal(ties.projects.BB.working.length, 0);
-    assert.ok(!fs.existsSync(at(`.dodd/presence/${gone}.json`)));
+    assert.ok(!sessions(ties.projects.AA.working).includes(gone));
     assert.deepEqual(ties.steps["first/b"].working[0], {
       session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`,
       task: { id: worked.id, key: worked.key, title: "Build it" }, branch: "feat/build",
@@ -146,6 +146,41 @@ async function main() {
   await check("no path of this PC is in the answer", () => {
     const text = JSON.stringify(ties);
     assert.ok(!text.includes(path.basename(workspace)), text);
+  });
+
+  await check("a read without a change reads no store again; a changed file is read, and who works always", async () => {
+    const then = new Date(Date.now() - 60_000);
+    /** The same old date everywhere, so a rewritten file looks unchanged. */
+    const quiet = (dir = workspace) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) quiet(path.join(dir, e.name));
+        else fs.utimesSync(path.join(dir, e.name), then, then);
+      }
+      fs.utimesSync(dir, then, then);
+    };
+    const rewrite = (rel: string, from: string, to: string) => fs.writeFileSync(at(rel), fs.readFileSync(at(rel), "utf8").replace(from, to));
+    const decision = `.dodd/decisions/${question.id}.json`, stream = "content/roadmaps/first/roadmap.json";
+    const titles = (now: typeof ties) => now.projects.AA.waiting.map((w) => w.title);
+    // Twice: the first read may write the lesson reader's index.
+    quiet();
+    await loadTies();
+    quiet();
+    await loadTies();
+    rewrite(decision, "Use the new port?", "Use the old port?");
+    rewrite(stream, '"b"', '"c"');
+    quiet();
+    const late = agent(10, { task: asking.id });
+    const same = await loadTies();
+    assert.deepEqual([titles(same), Object.keys(same.steps).includes("first/b")], [["Use the new port?"], true], "kept");
+    assert.ok(sessions(same.projects.AA.working).includes(late), "a new agent shows at once");
+    fs.rmSync(at(`.dodd/presence/${late}.json`));
+    fs.utimesSync(at(decision), new Date(), new Date());
+    fs.utimesSync(at(stream), new Date(), new Date());
+    const next = await loadTies();
+    assert.deepEqual([titles(next), Object.keys(next.steps).includes("first/c")], [["Use the old port?"], true]);
+    assert.ok(!sessions(next.projects.AA.working).includes(late));
+    rewrite(decision, "Use the old port?", "Use the new port?");
+    rewrite(stream, '"c"', '"b"');
   });
 
   // ---- each source broken in turn: it is named, and the rest stays
