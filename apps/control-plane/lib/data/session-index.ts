@@ -17,6 +17,10 @@ import { spawn } from "node:child_process";
 import type { DatabaseSync } from "node:sqlite";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 
+/** Raise it when an index built before must not be used any more: other tables, another rule of what counts
+ *  as said, or another mask for secrets (the self-test notices a changed mask). It is then built again. */
+export const INDEX_VERSION = 2;
+
 /** A session or a subagent whose words the index holds. `key` is "<tool>:<session id>". */
 export interface IndexFile {
   key: string;
@@ -103,7 +107,7 @@ export function sessionIndex(dir: string, script: string) {
       const open = db;
       open.exec("PRAGMA busy_timeout = 1000; BEGIN");
       // Made a moment ago and still empty, or by another version: the builder deals with it.
-      if (!open.prepare("SELECT 1 FROM sqlite_master WHERE name = 'words'").get()) return null;
+      if (open.prepare("PRAGMA user_version").get()?.user_version !== INDEX_VERSION) return null;
       return ask({
         sessions: () => new Map(open.prepare("SELECT key, home, done, active_ms, size, mtime FROM sessions").all().map((r) => [String(r.key), {
           done: r.done === 1, activeMs: r.active_ms === null ? null : Number(r.active_ms), bytes: Number(r.size), mtimeMs: Number(r.mtime), home: String(r.home),
@@ -155,7 +159,7 @@ export function sessionIndex(dir: string, script: string) {
     child.on("error", end);
     child.on("close", end);
     child.stdin.on("error", () => { /* it ended before it read everything */ });
-    child.stdin.write(`${JSON.stringify({ dir, files: files.map(({ key, tool, file: at, home, child: sub }) => ({ key, tool, file: at, home, child: sub })), keep, rebuild })}\n`);
+    child.stdin.write(`${JSON.stringify({ dir, files: files.map(({ key, tool, file: at, home, child: sub }) => ({ key, tool, file: at, home, child: sub })), keep, rebuild, version: INDEX_VERSION })}\n`);
     // Neither the process nor its pipes keep a dashboard alive that wants to end.
     child.unref();
     for (const pipe of [child.stdin, child.stdout]) (pipe as unknown as { unref?: () => void }).unref?.();
