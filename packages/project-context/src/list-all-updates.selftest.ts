@@ -138,10 +138,12 @@ test("each summary carries what a decision is bound to, as getUpdate gives it fo
   assert.equal(of("source removed"), undefined, "an unavailable record has nothing to decide on");
   assert.deepEqual(["single pending", "single blocked", "single interrupted", "set pending", "set blocked"].map((n) => of(n)!.changedElsewhere), [false, true, false, false, true]);
   assert.ok(of("single pending")!.complete && of("set pending")!.complete);
+  // The engine refuses to propose a change longer than a review shows; a record that holds one all the same says so.
   const x = make("long");
-  const s = x.addSource("AA", "long");
-  const p = x.service().proposeUpdate({ project: "AA", sourceId: s.id, expectedDigest: hash(read(s.file)), text: read(s.file) + "- A long line of notes.\n".repeat(4000), reason: "long" });
-  assert.equal(p.diff.truncated, true);
+  const { p } = single(x, "AA", "long");
+  const file = path.join(x.stateDir, `${p.id}.json`), record = JSON.parse(read(file)) as { after: string };
+  const after = record.after + "- A long line of notes.\n".repeat(1000);
+  fs.writeFileSync(file, JSON.stringify({ ...record, after, nextDigest: hash(after) }));
   assert.equal(x.service().listAllUpdates().updates[0].review?.complete, false, "a change longer than a review shows");
 });
 

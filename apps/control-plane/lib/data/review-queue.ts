@@ -30,7 +30,7 @@ const INBOUND_WAIT_MS = 8_000;
 export async function loadReviewQueue(): Promise<ReviewQueue> {
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   let ownerActions: ReviewOwnerAction[] = [];
-  /** One store. What fails is named, and the others are still read. */
+  /** One store, or one record of it. What fails is named, and the others are still read. */
   const read = (source: ReviewUnread["source"], reason: string, run: () => void) => {
     try {
       run();
@@ -53,8 +53,10 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT, { open: true });
     const resolveTask = taskResolver(store);
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
-      const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-      records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task), project: projectKey(task?.project) } });
+      read("question", `The question ${q.id} can't be read.`, () => {
+        const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task), project: projectKey(task?.project) } });
+      });
     }
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
   });
@@ -62,10 +64,10 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
   read("candidate", "The lesson candidates can't be read.", () => {
     const { items } = readQueue(WORKSPACE_ROOT);
     const existing = new Set(lessonNames(WORKSPACE_ROOT));
-    const add = (item: QueueItem, held: boolean) => {
+    const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
       const draft = lessonFromCandidate(item);
       records.push({ kind: "candidate", record: { item, held, lesson: draft.id, exists: existing.has(draft.id), valid: !validateLesson(draft.fm, draft.id).errors.length, askedBy: sourceOf(item.source) } });
-    };
+    });
     for (const item of items) if (item.status === "pending") add(item, false);
     for (const item of heldOrder(items)) add(item, true);
   });
