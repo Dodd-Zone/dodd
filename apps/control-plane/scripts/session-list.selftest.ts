@@ -70,7 +70,7 @@ function writeHomes() {
   claude(claudeA, ID.mine, [{ m: 0, me: "Where do the puffins of the northern cliff nest this year" }, { m: 5, agent: "On the ledge above the kittiwakes." }, { m: 60, me: "And the puffins of the south?" }]);
   subagent(ID.mine, "", "agent-aaa0000000000001", [{ m: 1, me: "Count the burrows on the ledge" }, { m: 3, agent: "Forty burrows." }], { description: "Count burrows", finished: true });
   subagent(ID.mine, path.join("workflows", "wf_1"), "agent-aaa0000000000002", [{ m: 2, me: "Measure the ledge in metres" }, { m: 4, agent: "API Error", record: { isApiErrorMessage: true } }], { finished: true });
-  subagent(ID.mine, "", "agent-aaa0000000000003", [{ m: 6, me: "Listen for calls" }, { m: 7, agent: "Listening to the burrows." }], { description: "Listen" });
+  subagent(ID.mine, "", "agent-aaa0000000000003", [{ m: 6, me: "Listen for calls" }, { m: 7, agent: "Listening to the burrows." }], { description: "Listen with TOKEN=abcdef123456" });
   subagent(ID.mine, "model-calls", "agent-aaa0000000000004", [{ m: 6, me: "not an agent" }], null);
   claude(claudeA, ID.inT3, [{ m: 100, me: "Please draw the auk colony as a small map" }], { entrypoint: "t3-code" });
   claude(claudeA, ID.worker, [{ m: 100, me: `${NOTE}Please review the auk map for mistakes` }], { entrypoint: "t3-code" });
@@ -166,7 +166,7 @@ async function main() {
     assert.deepEqual(children, [
       { ...child, id: "agent-aaa0000000000001", title: "Count burrows", startedAt: at(1), lastAt: at(3), activeMs: 120_000, outcome: "done" },
       { ...child, id: "agent-aaa0000000000002", title: "Measure the ledge in metres", startedAt: at(2), lastAt: at(4), activeMs: 120_000, outcome: "failed" },
-      { ...child, id: "agent-aaa0000000000003", title: "Listen", startedAt: at(6), lastAt: at(7), activeMs: 60_000, outcome: null },
+      { ...child, id: "agent-aaa0000000000003", title: "Listen with TOKEN=•••", startedAt: at(6), lastAt: at(7), activeMs: 60_000, outcome: null },
     ]);
     assert.deepEqual(row(ID.codex).children.map((c) => [c.id, c.title, c.outcome]), [[ID.codexChild, "Read the terns table", "done"], [ID.codexGrandchild, "Check one tern", "failed"]]);
     assert.deepEqual(everything.rows.filter((r) => r.live).map((r) => r.id), [`claude-code:${ID.now}`]);

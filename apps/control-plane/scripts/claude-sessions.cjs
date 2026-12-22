@@ -42,7 +42,7 @@ const FAST_READ_BYTES = 65536;
 const FAR_READ_BYTES = 262144;
 const {
   parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, readTail, unreadable, treeRow, finishList,
-  startedBy, wantedBy, withoutT3Note, ranIn,
+  startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
 
@@ -202,7 +202,7 @@ const firstMessage = (userMessages) => userMessages.find((m) => !m.isMeta);
 function pickLabel({ renameLabel, summaryLabel, userMessages }) {
   for (const given of [renameLabel, summaryLabel]) {
     const name = given && withoutT3Note(given);
-    if (name) return name.slice(0, 240);
+    if (name) return titleOf(name);
   }
   userMessages = userMessages.map((m) => ({ ...m, content: withoutT3Note(m.content) })).filter((m) => m.content);
 
@@ -211,12 +211,12 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
   const goodCandidates = genuineCandidates.filter(m => !isBadLabelCandidate(m.content));
   if (goodCandidates.length) {
     goodCandidates.sort((a, b) => b.content.length - a.content.length);
-    return goodCandidates[0].content.slice(0, 240);
+    return titleOf(goodCandidates[0].content);
   }
 
   // Fallbacks
-  if (genuineCandidates.length) return genuineCandidates[0].content.slice(0, 240);
-  if (userMessages.length) return userMessages[0].content.slice(0, 240);
+  if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
+  if (userMessages.length) return titleOf(userMessages[0].content);
   return '(empty session)';
 }
 
@@ -322,7 +322,7 @@ function readSubagent(file) {
   };
 }
 
-const subagentTitle = (meta, asked) => (withoutT3Note(String(meta.description || '')) || withoutT3Note(asked) || String(meta.agentType || '') || '(empty session)').slice(0, 240);
+const subagentTitle = (meta, asked) => titleOf(withoutT3Note(String(meta.description || '')) || withoutT3Note(asked) || String(meta.agentType || '') || '(empty session)');
 
 function readTree() {
   let blocked = 0;

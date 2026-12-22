@@ -29,8 +29,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, readTail, unreadable, treeRow, finishList,
-  startedBy, wantedBy, withoutT3Note, ranIn,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, unreadable, treeRow, finishList,
+  startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { messageText, codexTyped } = require('./sessions-said.cjs');
 
@@ -86,11 +86,11 @@ function isGenuine(text) {
 function pickLabel(threadName, typed) {
   // A thread Claude Code handed over is named "Codex Companion Task: <task>...".
   const name = threadName ? withoutT3Note(threadName.replace(/<\/?[\w-]+>/g, ' ').replace(/\s+/g, ' ').trim()) : '';
-  if (name) return name.slice(0, 240);
+  if (name) return titleOf(name);
   typed = typed.map(withoutT3Note).filter(Boolean);
   const good = typed.filter(isGenuine).slice(0, 5).filter((t) => t.length >= 30 && /\s/.test(t.trim()));
-  if (good.length) return good.sort((a, b) => b.length - a.length)[0].replace(/\s+/g, ' ').slice(0, 240);
-  if (typed.length) return typed[0].replace(/\s+/g, ' ').slice(0, 240);
+  if (good.length) return titleOf(good.sort((a, b) => b.length - a.length)[0].replace(/\s+/g, ' '));
+  if (typed.length) return titleOf(typed[0].replace(/\s+/g, ' '));
   return '(empty session)';
 }
 
@@ -170,14 +170,14 @@ function readSessionFast(filePath, names) {
   const lines = readHead(filePath, FAST_READ_BYTES);
   if (!lines) return null;
 
-  let meta = null, model = null, first = null;
+  let meta = null, model = null, first = null, answered = false;
   const typed = [];
-  for (const line of lines) {
-    if (!line.trim()) continue;
+  const take = (line) => {
+    if (!line.trim()) return;
     let obj;
-    try { obj = JSON.parse(line); } catch { continue; }
+    try { obj = JSON.parse(line); } catch { return; }
     const p = obj.payload || {};
-    if (copied(obj, meta)) continue;
+    if (copied(obj, meta)) return;
     if (obj.type === 'session_meta' && !meta) meta = metaFields(p);
     else if (obj.type === 'turn_context' && !model && p.model) model = p.model;
     else if (obj.type === 'response_item' && p.type === 'message' && p.role === 'user') {
@@ -185,9 +185,20 @@ function readSessionFast(filePath, names) {
       const t = codexTyped(text);
       if (t && !typed.length) first = text.trim();
       if (t) typed.push(t);
-    }
-  }
+    } else if (obj.type === 'response_item' && (p.role === 'assistant' || /^reasoning$|_call$/.test(p.type))) answered = true;
+  };
+  lines.forEach(take);
   if (!meta || !meta.sessionId) return null;
+  // The first message can be longer than the fast read (a picture stands in it as text). Read on to it, and
+  // no further: once Codex answered, nothing is missing.
+  if (!typed.length && !answered && !meta.subagent && stat.size > FAST_READ_BYTES) {
+    try {
+      for (const line of linesAfter(filePath, lines.length)) {
+        take(line);
+        if (typed.length || answered) break;
+      }
+    } catch { /* gone in the meantime */ }
+  }
   if (!meta.startedBy) meta.startedBy = startedBy(first);
 
   const threadName = names.get(meta.sessionId) || null;
