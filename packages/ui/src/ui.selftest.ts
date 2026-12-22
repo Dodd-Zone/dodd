@@ -369,8 +369,8 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.match(textLinkHtml({ href: '', label: '' }), /data-part="label">No address</);
   assert.ok(!/target=|rel=|<svg|new tab/.test(textLinkHtml({ href: 'javascript:x', label: 'X', kind: 'external' })));
   assert.throws(() => textLinkHtml({ href: '#', label: 'x', kind: 'button' as never }), /unknown text link kind/);
-  for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com', '']) assert.ok(isSafeHref(good), good);
-  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x']) {
+  for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com']) assert.ok(isSafeHref(good), good);
+  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x', '', ' ']) {
     assert.ok(!isSafeHref(bad), JSON.stringify(bad));
     assert.ok(!textLinkHtml({ href: bad, label: 'x' }).includes('href='), JSON.stringify(bad));
   }
@@ -404,6 +404,8 @@ test('Link button: a link with the parts of Button, the same in React and plain 
   }
   assert.match(linkButtonHtml({ href: '/tasks', label: ' ', name: 'Tasks' }), /href="\/tasks"><span data-part="content"><span data-part="label">\/tasks</);
   for (const name of ['Show', ' ', '']) assert.throws(() => linkButtonHtml({ href: '#', label: 'Open', name }), /must contain the label/, name);
+  assert.equal(linkButtonHtml({ href: '#', label: 'Open', name: null }), linkButtonHtml({ href: '#', label: 'Open' }));
+  assert.match(linkButtonHtml({ href: '', label: 'Open', external: true }), /data-state="disabled"><a class="dodd-focus" data-part="control"><span/, 'a blank address leads nowhere');
   assert.throws(() => linkButtonHtml({ href: '#', label: 'x', variant: 'destructive' as never }), /unknown variant/);
   // Native props go to the link, and a router link takes over inside the app only.
   assert.match(react({ href: '#a', label: 'x', id: 'go', className: 'wide' }), /^<span class="dodd-button wide"[^>]*><a class="dodd-focus" data-part="control" href="#a" id="go">/);

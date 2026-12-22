@@ -185,7 +185,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
   anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
-- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
+- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:` or a blank one, is drawn as text without a link.
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
