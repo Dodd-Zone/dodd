@@ -34,7 +34,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   view: Loading<V>;
   /** One record and several: ["roadmap", "roadmaps"]. */
   noun: readonly [one: string, many: string];
-  layout: RowListProps["layout"];
+  /** A function where a column depends on the data, as `fields`. */
+  layout: RowListProps["layout"] | ((view: V | undefined) => RowListProps["layout"]);
   /** A function where the choices come from the data, such as the projects of the rows. It gets nothing until that is read. */
   fields: ListFields<R> | ((view: V | undefined) => ListFields<R>);
   /** A Row with a `key`. */
@@ -56,7 +57,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   panel?: ReactNode;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
@@ -67,6 +68,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   if (arrived && !arrived.error && arrived !== good) setGood(arrived);
 
   const fields = typeof of === "function" ? of(good ?? undefined) : of;
+  const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
   const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
   const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good));
