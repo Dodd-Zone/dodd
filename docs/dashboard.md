@@ -1269,7 +1269,9 @@ The list says only what the stores keep:
 - The outcomes `declined` and `kept` are reserved: nothing records them yet.
 
 A store that can't be read is named in `unread` and `partial` is true. The stores are read
-again only after one of their files changed. Reading decides and writes nothing.
+again only after one of their files changed, the applied updates apart from the rest: saying
+which can be restored takes the most time, so a changed task or question doesn't pay it.
+Reading decides and writes nothing.
 
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the

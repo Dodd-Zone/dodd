@@ -26,10 +26,11 @@ const DAY = (n: number) => `2026-11-${String(n).padStart(2, "0")}T09:00:00.000Z`
 
 const at = (rel: string) => path.join(workspace, rel);
 const read = (rel: string) => fs.readFileSync(at(rel), "utf8");
-/** Written as the stores write: into place by a rename. */
+/** Written as the stores write: into place by a rename, and private state for the owner only (on Linux and
+ *  macOS a state file that others may read counts as damaged). */
 const put = (rel: string, text: string | object) => {
   fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
-  fs.writeFileSync(`${at(rel)}.new`, typeof text === "string" ? text : JSON.stringify(text, null, 1));
+  fs.writeFileSync(`${at(rel)}.new`, typeof text === "string" ? text : JSON.stringify(text, null, 1), { mode: rel.startsWith(".dodd/") ? 0o600 : 0o666 });
   fs.renameSync(`${at(rel)}.new`, at(rel));
 };
 const lessonFile = (id: string, extra = "") => put(`content/vault/lessons/${id}/README.md`, `---\ntype: lesson\nid: ${id}\ntitle: Title ${id}\nsummary: Summary for ${id}.\ncategory: action\nstatus: active\nseverity: medium\ntriggers:\n  tools: ["^Bash$"]\n  input: ["deploy"]\ncreated: 2026-10-01\nlast_verified: 2026-10-23\n${extra}---\n\nBody.\n`);
@@ -306,6 +307,47 @@ async function main() {
       restore(clean);
     }
     assert.deepEqual((await loadReviewHistory()).rows.map((r) => r.id).sort(), all);
+  });
+
+  // ---- what is read again
+  await check("a changed task, or a damaged record already seen, doesn't read the applied updates again; a repair is seen", async () => {
+    const taskFile = `content/tasks/${fs.readdirSync(at("content/tasks")).find((n) => n.startsWith(`${asking.id}-`))!}`;
+    const taskText = read(taskFile), torn = "00000000-0000-4000-8000-000000000000";
+    const tornFiles = [".dodd/decisions/Q-torn0001.json", `.dodd/knowledge-updates/${torn}.receipt.json`];
+    /** A value is only kept when nothing it came from changed just before the read. */
+    const age = () => {
+      const then = new Date(Date.now() - 60_000);
+      for (const e of fs.readdirSync(workspace, { recursive: true, withFileTypes: true })) fs.utimesSync(path.join(e.parentPath, e.name), then, then);
+    };
+    const original = fs.readdirSync;
+    let reads = 0;
+    fs.readdirSync = ((dir: string, ...rest: []) => {
+      if (path.basename(String(dir)) === "knowledge-updates") reads += 1;
+      return original(dir, ...rest);
+    }) as typeof fs.readdirSync;
+    const load = async () => {
+      reads = 0;
+      const { rows, unread } = await loadReviewHistory({ limit: 500 });
+      return { reads, project: rows.find((r) => r.id === `question:${byTask.id}`)?.project, unread: unread.map((u) => u.reason).sort() };
+    };
+    try {
+      for (const rel of tornFiles) put(rel, "{");
+      const damaged = ["1 applied knowledge update can't be read.", "The question Q-torn0001 can't be shown: its file can't be read."];
+      age();
+      assert.deepEqual([(await load()).reads > 0, await load()], [true, { reads: 0, project: "AA", unread: damaged }], "damaged records are kept as such");
+
+      put(taskFile, taskText.replace("project: AA", "project: BB"));
+      assert.deepEqual(await load(), { reads: 0, project: "BB", unread: damaged }, "a changed task reads the rest, not the updates");
+
+      // Repaired in place: the folder keeps its date, the file doesn't.
+      fs.writeFileSync(at(tornFiles[1]), JSON.stringify({ status: "intent" }));
+      const after = await load();
+      assert.deepEqual([after.reads > 0, after.unread], [true, damaged.slice(1)]);
+    } finally {
+      fs.readdirSync = original;
+      for (const rel of tornFiles) fs.rmSync(at(rel), { force: true });
+      put(taskFile, taskText);
+    }
   });
 
   // ---- 214 decisions

@@ -6,8 +6,10 @@ import "server-only";
 // sentence, and the others are still listed.
 //
 // The stores are read again only after a file of one of them changed (their dates, no timer), so "Show
-// more" costs a few stat calls. A read that couldn't read everything isn't kept. Inbound isn't kept either:
-// it is the feed's own rows, which the feed caches itself.
+// more" costs a few stat calls. The applied knowledge updates are kept apart from the rest: listing them
+// takes most of a read, and the dashboard waits for it, while tasks, questions and lessons change every
+// few minutes. A damaged record is kept as such until its file changes; a store that fails as a whole is
+// read again each time. Inbound isn't kept here: it is the feed's own rows, which the feed caches itself.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -35,31 +37,47 @@ const LESSON_QUEUE = path.join(STATE_ROOT, "lessons", "queue.json");
 const PROPOSAL_QUEUE = path.join(STATE_ROOT, "proposals", "queue.json");
 const ARCHIVE = path.join(STATE_ROOT, "inbound", "archive.json");
 const OUTCOME_KIND = { decision: "question", knowledge: "update", lesson: "candidate" } as const;
+const TASKS = path.join(CONTENT_ROOT, "tasks");
+const PROJECTS = path.join(CONTENT_ROOT, "projects");
 
 interface Stored {
   rows: ReviewHistoryRow[];
   unread: ReviewHistoryUnread[];
-  /** The source files "can it be restored" was read from, so an edit of one reads again. */
-  sources: string[];
+  /** A store failed as a whole, so nothing says when to read it again: it is read on the next load. */
+  failed: boolean;
+  /** Files the value also depends on: the sources "can it be restored" was read from, and each damaged
+   *  record (one repaired in place leaves its folder's date as it was). */
+  watch: string[];
 }
 
 /** One page of everything decided. */
 export async function loadReviewHistory(query: ReviewHistoryQuery = {}): Promise<ReviewHistory> {
-  const stored = cache.get();
+  const stored = [records.get(), updates.get()];
   const inbound = await archivedRequests();
-  return buildReviewHistory([...stored.rows, ...inbound.rows], [...stored.unread, ...inbound.unread], query);
+  return buildReviewHistory([...stored.flatMap((s) => s.rows), ...inbound.rows], [...stored.flatMap((s) => s.unread), ...inbound.unread], query);
 }
 
-const cache = createReviewCache<Stored>({ compute: readStores, stamp, cacheable: (v) => v.unread.length === 0 });
-
-/** Every store writes a file by renaming it into place, so a folder's date says that something in it changed. */
-function stamp(value?: Stored): ReviewStamp {
-  const times = [
+/** Everything but the applied updates. It looks whether an update's private record is still there, so it depends on their folder. */
+const records = createReviewCache<Stored>({
+  compute: readRecords,
+  stamp: (value) => stamp([
     DECISIONS, UPDATES, LESSON_QUEUE, PROPOSAL_QUEUE, activationsFile(WORKSPACE_ROOT), stateFile(WORKSPACE_ROOT),
     ...Object.keys(OUTCOME_KIND).map((s) => path.join(CONTENT_ROOT, "outcomes", s)),
-    path.join(CONTENT_ROOT, "tasks"), path.join(CONTENT_ROOT, "tasks", "settings.yaml"), path.join(WORKSPACE_ROOT, "project-context.yaml"),
-    ...(value?.sources ?? []),
-  ].map((file) => {
+    TASKS, ...projectFiles(), ...(value?.watch ?? []),
+  ]),
+  cacheable: (v) => !v.failed,
+});
+
+/** The applied updates: their records, the registry and projects that say whether a source is still writable, and the sources. */
+const updates = createReviewCache<Stored>({
+  compute: readUpdates,
+  stamp: (value) => stamp([UPDATES, path.join(WORKSPACE_ROOT, "project-context.yaml"), ...projectFiles(), ...(value?.watch ?? [])]),
+  cacheable: (v) => !v.failed,
+});
+
+/** Every store writes a file by renaming it into place, so a folder's date says that something in it changed. */
+function stamp(files: string[]): ReviewStamp {
+  const times = files.map((file) => {
     try {
       return fs.statSync(file).mtimeMs;
     } catch {
@@ -69,40 +87,67 @@ function stamp(value?: Stored): ReviewStamp {
   return { key: times.join(","), newest: times.reduce((a, b) => Math.max(a, b), 0) };
 }
 
+/** What names the projects: the task settings and each project's own file. */
+function projectFiles(): string[] {
+  let folders: string[] = [];
+  try {
+    folders = names(PROJECTS);
+  } catch { /* the folder's own date stands for it */ }
+  return [path.join(TASKS, "settings.yaml"), PROJECTS, ...folders.map((slug) => path.join(PROJECTS, slug, "project.yaml"))];
+}
+
 const readJson = (file: string) => JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
 const names = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
-function readStores(): Stored {
-  const rows: ReviewHistoryRow[] = [], unread: ReviewHistoryUnread[] = [], sources: string[] = [];
-  const add = (row: ReviewHistoryRow | null) => { if (row) rows.push(row); };
+/** Where one read puts its rows and what it couldn't read. */
+function collector() {
+  const stored: Stored = { rows: [], unread: [], failed: false, watch: [] };
+  const add = (row: ReviewHistoryRow | null) => { if (row) stored.rows.push(row); };
   const read = (source: ReviewKind, reason: string, run: () => void) => {
     try {
       run();
     } catch {
-      unread.push({ source, reason });
+      stored.failed = true;
+      stored.unread.push({ source, reason });
     }
   };
   /** Each record on its own: one damaged record must not hide the others. */
-  const each = <T>(source: ReviewKind, noun: string, records: T[], run: (record: T) => void) => {
+  const each = <T>(source: ReviewKind, noun: string, records: T[], run: (record: T) => void, files: (record: T) => string[] = () => []) => {
     let bad = 0;
     for (const record of records) {
       try {
         run(record);
       } catch {
         bad++;
+        stored.watch.push(...files(record));
       }
     }
-    if (bad) unread.push({ source, reason: `${bad} ${noun}${bad === 1 ? "" : "s"} can't be read.` });
+    if (bad) stored.unread.push({ source, reason: `${bad} ${noun}${bad === 1 ? "" : "s"} can't be read.` });
   };
+  return { stored, add, read, each };
+}
 
+/** A label's project, as the task settings name it; null when they don't, or can't be read. */
+function projects(stored: Stored): (label: string | undefined) => string | null {
+  try {
+    const settings = taskStore().settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
+    return (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
+  } catch {
+    stored.failed = true; // the rows have no project until the settings can be read
+    return () => null;
+  }
+}
+
+function readRecords(): Stored {
+  const { stored, add, read, each } = collector();
+  const projectKey = projects(stored);
   const store = taskStore();
   let tasks: Task[] = [];
-  let projectKey: (label: string | undefined) => string | null = () => null;
   try {
-    const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
-    projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
-  } catch { /* a row then has no project */ }
+  } catch {
+    stored.failed = true; // the rows then name no task
+  }
   const task = (ref: string) => {
     const t = tasks.find((x) => (x.id === ref || x.key === ref) && !x.broken);
     return t ? { id: t.id, label: t.key ?? t.id } : null;
@@ -123,8 +168,11 @@ function readStores(): Stored {
       }
       const asking = id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
       add(questionRow(q, { project: projectKey(asking?.project), task: asking ? { id: asking.id, label: asking.key ?? asking.id } : null }));
-    });
-    for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
+    }, (q) => [path.join(DECISIONS, `${q.id}.json`)]);
+    for (const u of skipped) {
+      stored.watch.push(path.join(DECISIONS, `${u.id}.json`));
+      stored.unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
+    }
   });
 
   // The approval of each lesson, read before the candidates: an Accept from the page approved in the same click.
@@ -174,38 +222,6 @@ function readStores(): Stored {
     each("proposal", "idea", items, (item) => add(proposalRow(item, task, title)));
   });
 
-  read("update", "The knowledge updates can't be read.", () => {
-    const receipts = names(UPDATES).filter((n) => /^[0-9a-f-]{36}\.receipt\.json$/i.test(n));
-    const applied: { update: Omit<AppliedUpdate, "canRestore">; files: { path: string; baseDigest: string }[] }[] = [];
-    each("update", "applied knowledge update", receipts, (name) => {
-      const receipt = readJson(path.join(UPDATES, name)) as { status?: string; appliedAt?: string };
-      if (receipt.status !== "applied" && receipt.status !== "reconciled") return; // "intent": it still waits
-      const id = name.slice(0, -".receipt.json".length);
-      const record = readJson(path.join(UPDATES, `${id}.json`)) as { project?: unknown; reason?: unknown; files?: unknown; path?: unknown; baseDigest?: unknown };
-      const files = (Array.isArray(record.files) ? record.files : [record]) as { path?: unknown; baseDigest?: unknown }[];
-      if (typeof record.project !== "string" || typeof record.reason !== "string" || !files.every((f) => typeof f.path === "string" && typeof f.baseDigest === "string")) throw new Error("not a proposal");
-      applied.push({ update: { id, project: record.project, reason: record.reason, paths: files.map((f) => f.path as string), appliedAt: receipt.appliedAt ?? null }, files: files as { path: string; baseDigest: string }[] });
-    });
-    if (!applied.length) return;
-    // Today's route restores an update whose sources it can still write; the engine's listing says which those are.
-    const open = new Set<string>();
-    read("update", "Which applied updates can be restored can't be checked.", () => {
-      for (const u of createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdates({ limit: 500 }).updates) if (u.status !== "unavailable") open.add(u.id);
-    });
-    /** A source that holds its old text again has nothing to restore. */
-    const changed = (f: { path: string; baseDigest: string }) => {
-      const file = path.resolve(CONTENT_ROOT, f.path);
-      if (!file.startsWith(path.resolve(CONTENT_ROOT) + path.sep)) return false;
-      sources.push(file);
-      try {
-        return createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== f.baseDigest;
-      } catch {
-        return false;
-      }
-    };
-    for (const { update, files } of applied) add(updateRow({ ...update, canRestore: open.has(update.id) && files.filter(changed).length > 0 }, projectKey(update.project)));
-  });
-
   // A shareable outcome stands in only where its private record is gone.
   for (const [name, kind] of Object.entries(OUTCOME_KIND) as [keyof typeof OUTCOME_KIND, ReviewKind][]) {
     read(kind, `The shared ${name} outcomes can't be read.`, () => {
@@ -220,11 +236,48 @@ function readStores(): Stored {
           : name === "knowledge" ? [".json", ".receipt.json"].some((end) => fs.existsSync(path.join(UPDATES, `${outcome.id}${end}`)))
           : rejections === null || rejections.has(outcome.id);
         if (!kept) add(outcomeRow(outcome));
-      });
+      }, (file) => [path.join(folder.dir, file)]);
     });
   }
 
-  return { rows, unread, sources };
+  return stored;
+}
+
+function readUpdates(): Stored {
+  const { stored, add, read, each } = collector();
+  const projectKey = projects(stored);
+  read("update", "The knowledge updates can't be read.", () => {
+    const receipts = names(UPDATES).filter((n) => /^[0-9a-f-]{36}\.receipt\.json$/i.test(n));
+    const applied: { update: Omit<AppliedUpdate, "canRestore">; files: { path: string; baseDigest: string }[] }[] = [];
+    each("update", "applied knowledge update", receipts, (name) => {
+      const receipt = readJson(path.join(UPDATES, name)) as { status?: string; appliedAt?: string };
+      if (receipt.status !== "applied" && receipt.status !== "reconciled") return; // "intent": it still waits
+      const id = name.slice(0, -".receipt.json".length);
+      const record = readJson(path.join(UPDATES, `${id}.json`)) as { project?: unknown; reason?: unknown; files?: unknown; path?: unknown; baseDigest?: unknown };
+      const files = (Array.isArray(record.files) ? record.files : [record]) as { path?: unknown; baseDigest?: unknown }[];
+      if (typeof record.project !== "string" || typeof record.reason !== "string" || !files.every((f) => typeof f.path === "string" && typeof f.baseDigest === "string")) throw new Error("not a proposal");
+      applied.push({ update: { id, project: record.project, reason: record.reason, paths: files.map((f) => f.path as string), appliedAt: receipt.appliedAt ?? null }, files: files as { path: string; baseDigest: string }[] });
+    }, (name) => [name, name.replace(".receipt.json", ".json")].map((file) => path.join(UPDATES, file)));
+    if (!applied.length) return;
+    // Today's route restores an update whose sources it can still write; the engine's listing says which those are.
+    const open = new Set<string>();
+    read("update", "Which applied updates can be restored can't be checked.", () => {
+      for (const u of createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdates({ limit: 500 }).updates) if (u.status !== "unavailable") open.add(u.id);
+    });
+    /** A source that holds its old text again has nothing to restore. */
+    const changed = (f: { path: string; baseDigest: string }) => {
+      const file = path.resolve(CONTENT_ROOT, f.path);
+      if (!file.startsWith(path.resolve(CONTENT_ROOT) + path.sep)) return false;
+      stored.watch.push(file);
+      try {
+        return createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== f.baseDigest;
+      } catch {
+        return false;
+      }
+    };
+    for (const { update, files } of applied) add(updateRow({ ...update, canRestore: open.has(update.id) && files.filter(changed).length > 0 }, projectKey(update.project)));
+  });
+  return stored;
 }
 
 /** The Inbound decision requests that are archived and that their source still sends. The archive keeps only a
